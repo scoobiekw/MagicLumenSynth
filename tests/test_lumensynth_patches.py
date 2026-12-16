@@ -508,6 +508,7 @@ def test_the_bundled_patches_are_the_rig_then_the_named_files():
                               "Mapping: two projectors, edge-blended",
                               "Matrix router: sources to screens", "MIDI and OSC: the TouchOSC layout's tour",
                               "Modulation: LFOs and a Tracker", "Outputs: Full Screen and Video Out side by side",
+                              "Performance instrument: two sides, a crossfader and mirrors",
                               "Video effects rack: another app's picture"]
     with pytest.raises(KeyError):
         bundled.read("nobody")
@@ -534,7 +535,7 @@ def test_every_bundled_patch_opens_and_draws(ctx, name, devices):
         status = host.status()
         assert status["errors"] == {}
         assert all(np.isfinite(host.read_output(i["id"])).all() for i in host.patch()["instances"]
-                   if i["module"] not in ("viewer", "router", "mixer", "video_out"))
+                   if i["module"] not in ("viewer", "router", "mixer", "video_out", "ptz"))     # ptz: no picture
 
 
 def light_patch(size):

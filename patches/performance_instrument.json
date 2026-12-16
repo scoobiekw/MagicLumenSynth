@@ -1,0 +1,4255 @@
+{
+  "format": 5,
+  "name": "Performance instrument: two sides, a crossfader and mirrors",
+  "description": "A playable A/B instrument: cameras, PTZ, two MilkDrop decks, a clip and an FX loop, conditioned once; two sides as copies of one Group (two sources blended, an FX chain, a kaleidoscope), a crossfader in Difference, a logo, composition effects and a mirror stage.",
+  "category": "Routing and outputs",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.3333333333333333,
+                0.3333333333333333,
+                0.3333333333333333
+              ],
+              "children": [
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.72,
+                    0.28
+                  ],
+                  "children": [
+                    {
+                      "pane": "viewer:view_a"
+                    },
+                    {
+                      "split": "row",
+                      "sizes": [
+                        0.5,
+                        0.5
+                      ],
+                      "children": [
+                        {
+                          "pane": "viewer:view_side_a_src1"
+                        },
+                        {
+                          "pane": "viewer:view_side_a_src2"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "pane": "viewer:view_out"
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.72,
+                    0.28
+                  ],
+                  "children": [
+                    {
+                      "pane": "viewer:view_b"
+                    },
+                    {
+                      "split": "row",
+                      "sizes": [
+                        0.5,
+                        0.5
+                      ],
+                      "children": [
+                        {
+                          "pane": "viewer:view_side_b_src1"
+                        },
+                        {
+                          "pane": "viewer:view_side_b_src2"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "groups"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "blow_cam",
+      "module": "camera_in",
+      "name": "Blow camera",
+      "params": {
+        "device": "any",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "blow_clip1",
+      "module": "media",
+      "name": "Blow clip 1",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "blow_clip2",
+      "module": "media",
+      "name": "Blow clip 2",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "blow_router",
+      "module": "router",
+      "name": "Blow router",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "blow_color",
+      "module": "color",
+      "name": "Blow colour"
+    },
+    {
+      "id": "blow_geo",
+      "module": "geometry",
+      "name": "Blow geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "squish_cam",
+      "module": "camera_in",
+      "name": "Squish camera",
+      "params": {
+        "device": "Squish",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "squish_clip1",
+      "module": "media",
+      "name": "Squish clip 1",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "squish_clip2",
+      "module": "media",
+      "name": "Squish clip 2",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "squish_router",
+      "module": "router",
+      "name": "Squish router",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "squish_color",
+      "module": "color",
+      "name": "Squish colour"
+    },
+    {
+      "id": "squish_geo",
+      "module": "geometry",
+      "name": "Squish geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "ptz_cam",
+      "module": "camera_in",
+      "name": "PTZ camera",
+      "params": {
+        "device": "PTZ",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "ptz_clip1",
+      "module": "media",
+      "name": "PTZ clip 1",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "ptz_clip2",
+      "module": "media",
+      "name": "PTZ clip 2",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "ptz_router",
+      "module": "router",
+      "name": "PTZ router",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "ptz_color",
+      "module": "color",
+      "name": "PTZ colour"
+    },
+    {
+      "id": "ptz_geo",
+      "module": "geometry",
+      "name": "PTZ geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "ptz_ptz",
+      "module": "ptz",
+      "name": "PTZ head",
+      "params": {
+        "address": "none"
+      }
+    },
+    {
+      "id": "deck1_preset",
+      "module": "milkdrop_lumensynth_spiral_bloom",
+      "name": "Deck 1 preset",
+      "version": "1.0.3022104589"
+    },
+    {
+      "id": "deck1_color",
+      "module": "color",
+      "name": "Deck 1 colour"
+    },
+    {
+      "id": "deck1_geo",
+      "module": "geometry",
+      "name": "Deck 1 geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "deck2_preset",
+      "module": "milkdrop_lumensynth_shader_tide",
+      "name": "Deck 2 preset",
+      "version": "1.0.3414879673"
+    },
+    {
+      "id": "deck2_color",
+      "module": "color",
+      "name": "Deck 2 colour"
+    },
+    {
+      "id": "deck2_geo",
+      "module": "geometry",
+      "name": "Deck 2 geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "clip_media",
+      "module": "media",
+      "name": "Clip",
+      "params": {
+        "file": "none",
+        "fit": "fill"
+      }
+    },
+    {
+      "id": "clip_color",
+      "module": "color",
+      "name": "Clip colour"
+    },
+    {
+      "id": "clip_geo",
+      "module": "geometry",
+      "name": "Clip geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "loop_send",
+      "module": "router",
+      "name": "FX loop send",
+      "params": {
+        "program": 4,
+        "preview": 1,
+        "quantize": "next_beat"
+      }
+    },
+    {
+      "id": "fx_loop_preset",
+      "module": "milkdrop_lumensynth_spiral_bloom",
+      "name": "FX loop preset",
+      "params": {
+        "source_mix": 0.5,
+        "zoom": 1.02
+      },
+      "version": "1.0.3022104589"
+    },
+    {
+      "id": "fx_loop_color",
+      "module": "color",
+      "name": "FX loop colour"
+    },
+    {
+      "id": "fx_loop_geo",
+      "module": "geometry",
+      "name": "FX loop geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "side_a_src1",
+      "module": "router",
+      "name": "Side A source 1",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "immediate"
+      }
+    },
+    {
+      "id": "side_a_src2",
+      "module": "router",
+      "name": "Side A source 2",
+      "params": {
+        "program": 4,
+        "preview": 7,
+        "quantize": "immediate"
+      }
+    },
+    {
+      "id": "side_a_s1_color",
+      "module": "color",
+      "name": "Side A source 1 colour"
+    },
+    {
+      "id": "side_a_s1_geo",
+      "module": "geometry",
+      "name": "Side A source 1 geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "side_a_s2_color",
+      "module": "color",
+      "name": "Side A source 2 colour"
+    },
+    {
+      "id": "side_a_s2_geo",
+      "module": "geometry",
+      "name": "Side A source 2 geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "side_a_blend",
+      "module": "mixer",
+      "name": "Side A blend",
+      "params": {
+        "mode": "difference",
+        "crossfade": 0.5
+      }
+    },
+    {
+      "id": "side_a_edges",
+      "module": "edges",
+      "name": "Side A edges",
+      "params": {
+        "mix": 0.0,
+        "behind": "input",
+        "colour_mode": "input"
+      }
+    },
+    {
+      "id": "side_a_delay",
+      "module": "delay",
+      "name": "Side A delay RGB",
+      "params": {
+        "mode": "rgb",
+        "delay_red": 0.0,
+        "delay_green": 0.25,
+        "delay_blue": 0.5,
+        "max_length": 32,
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "side_a_feedback",
+      "module": "feedback",
+      "name": "Side A feedback",
+      "params": {
+        "decay": 0.7,
+        "zoom": 1.02,
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "side_a_kaleido",
+      "module": "geometry",
+      "name": "Side A kaleidoscope",
+      "params": {
+        "mirror": "kaleidoscope",
+        "segments": 6,
+        "edge": "mirror",
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "side_b_src1",
+      "module": "router",
+      "name": "Side B source 1",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "immediate"
+      }
+    },
+    {
+      "id": "side_b_src2",
+      "module": "router",
+      "name": "Side B source 2",
+      "params": {
+        "program": 5,
+        "preview": 7,
+        "quantize": "immediate"
+      }
+    },
+    {
+      "id": "side_b_s1_color",
+      "module": "color",
+      "name": "Side B source 1 colour"
+    },
+    {
+      "id": "side_b_s1_geo",
+      "module": "geometry",
+      "name": "Side B source 1 geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "side_b_s2_color",
+      "module": "color",
+      "name": "Side B source 2 colour"
+    },
+    {
+      "id": "side_b_s2_geo",
+      "module": "geometry",
+      "name": "Side B source 2 geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "side_b_blend",
+      "module": "mixer",
+      "name": "Side B blend",
+      "params": {
+        "mode": "difference",
+        "crossfade": 0.5
+      }
+    },
+    {
+      "id": "side_b_edges",
+      "module": "edges",
+      "name": "Side B edges",
+      "params": {
+        "mix": 0.0,
+        "behind": "input",
+        "colour_mode": "input"
+      }
+    },
+    {
+      "id": "side_b_delay",
+      "module": "delay",
+      "name": "Side B delay RGB",
+      "params": {
+        "mode": "rgb",
+        "delay_red": 0.0,
+        "delay_green": 0.25,
+        "delay_blue": 0.5,
+        "max_length": 32,
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "side_b_feedback",
+      "module": "feedback",
+      "name": "Side B feedback",
+      "params": {
+        "decay": 0.7,
+        "zoom": 1.02,
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "side_b_kaleido",
+      "module": "geometry",
+      "name": "Side B kaleidoscope",
+      "params": {
+        "mirror": "kaleidoscope",
+        "segments": 6,
+        "edge": "mirror",
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "logo1",
+      "module": "media",
+      "name": "Logo 1",
+      "params": {
+        "file": "none",
+        "fit": "fit"
+      }
+    },
+    {
+      "id": "logo2",
+      "module": "media",
+      "name": "Logo 2",
+      "params": {
+        "file": "none",
+        "fit": "fit"
+      }
+    },
+    {
+      "id": "logo3",
+      "module": "media",
+      "name": "Logo 3",
+      "params": {
+        "file": "none",
+        "fit": "fit"
+      }
+    },
+    {
+      "id": "logo_router",
+      "module": "router",
+      "name": "Logo picker",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "immediate"
+      }
+    },
+    {
+      "id": "logo_color",
+      "module": "color",
+      "name": "Logo colour"
+    },
+    {
+      "id": "logo_geo",
+      "module": "geometry",
+      "name": "Logo geometry",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "crossfader",
+      "module": "mixer",
+      "name": "Crossfader",
+      "params": {
+        "mode": "difference",
+        "crossfade": 0.5,
+        "auto_length": "8",
+        "quantize": "next_bar"
+      }
+    },
+    {
+      "id": "comp",
+      "module": "compositor",
+      "name": "Composition",
+      "params": {
+        "opacity1": 1.0,
+        "opacity2": 1.0,
+        "mode2": "alpha"
+      }
+    },
+    {
+      "id": "comp_feedback",
+      "module": "feedback",
+      "name": "Composition feedback",
+      "params": {
+        "decay": 0.6,
+        "zoom": 1.01,
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "comp_paint",
+      "module": "edges",
+      "name": "Composition Kuwahara",
+      "params": {
+        "paint": 0,
+        "behind": "painted",
+        "colour_mode": "input",
+        "threshold": 1.0,
+        "mix": 0.0
+      }
+    },
+    {
+      "id": "comp_geo",
+      "module": "geometry",
+      "name": "Composition pan and zoom",
+      "params": {
+        "edge": "mirror"
+      }
+    },
+    {
+      "id": "mirror1",
+      "module": "geometry",
+      "name": "Mirror 1",
+      "params": {
+        "mirror": "left_to_right",
+        "segments": 4
+      }
+    },
+    {
+      "id": "mirror1_mix",
+      "module": "mixer",
+      "name": "Mirror 1 mix",
+      "params": {
+        "mode": "add",
+        "crossfade": 0.0
+      }
+    },
+    {
+      "id": "mirror2",
+      "module": "geometry",
+      "name": "Mirror 2",
+      "params": {
+        "mirror": "top_to_bottom",
+        "segments": 4
+      }
+    },
+    {
+      "id": "mirror2_mix",
+      "module": "mixer",
+      "name": "Mirror 2 mix",
+      "params": {
+        "mode": "add",
+        "crossfade": 0.0
+      }
+    },
+    {
+      "id": "mirror3",
+      "module": "geometry",
+      "name": "Mirror 3",
+      "params": {
+        "mirror": "kaleidoscope",
+        "segments": 4
+      }
+    },
+    {
+      "id": "mirror3_mix",
+      "module": "mixer",
+      "name": "Mirror 3 mix",
+      "params": {
+        "mode": "add",
+        "crossfade": 0.0
+      }
+    },
+    {
+      "id": "projector",
+      "module": "fullscreen_out",
+      "name": "Projector",
+      "params": {
+        "display": "none"
+      }
+    },
+    {
+      "id": "view_a",
+      "module": "viewer",
+      "name": "Side A",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_b",
+      "module": "viewer",
+      "name": "Side B",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_out",
+      "module": "viewer",
+      "name": "Program",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_side_a_src1",
+      "module": "viewer",
+      "name": "A1 next (Preview)",
+      "params": {
+        "follows": "its_wire",
+        "refresh_cap": 15
+      }
+    },
+    {
+      "id": "view_side_a_src2",
+      "module": "viewer",
+      "name": "A2 next (Preview)",
+      "params": {
+        "follows": "its_wire",
+        "refresh_cap": 15
+      }
+    },
+    {
+      "id": "view_side_b_src1",
+      "module": "viewer",
+      "name": "B1 next (Preview)",
+      "params": {
+        "follows": "its_wire",
+        "refresh_cap": 15
+      }
+    },
+    {
+      "id": "view_side_b_src2",
+      "module": "viewer",
+      "name": "B2 next (Preview)",
+      "params": {
+        "follows": "its_wire",
+        "refresh_cap": 15
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "blow_cam",
+        "picture"
+      ],
+      "to": [
+        "blow_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "blow_clip1",
+        "picture"
+      ],
+      "to": [
+        "blow_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "blow_clip2",
+        "picture"
+      ],
+      "to": [
+        "blow_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "blow_router",
+        "program"
+      ],
+      "to": [
+        "blow_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "blow_color",
+        "picture"
+      ],
+      "to": [
+        "blow_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "squish_cam",
+        "picture"
+      ],
+      "to": [
+        "squish_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "squish_clip1",
+        "picture"
+      ],
+      "to": [
+        "squish_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "squish_clip2",
+        "picture"
+      ],
+      "to": [
+        "squish_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "squish_router",
+        "program"
+      ],
+      "to": [
+        "squish_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "squish_color",
+        "picture"
+      ],
+      "to": [
+        "squish_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ptz_cam",
+        "picture"
+      ],
+      "to": [
+        "ptz_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "ptz_clip1",
+        "picture"
+      ],
+      "to": [
+        "ptz_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ptz_clip2",
+        "picture"
+      ],
+      "to": [
+        "ptz_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "ptz_router",
+        "program"
+      ],
+      "to": [
+        "ptz_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "ptz_color",
+        "picture"
+      ],
+      "to": [
+        "ptz_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "deck1_preset",
+        "picture"
+      ],
+      "to": [
+        "deck1_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "deck1_color",
+        "picture"
+      ],
+      "to": [
+        "deck1_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "deck2_preset",
+        "picture"
+      ],
+      "to": [
+        "deck2_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "deck2_color",
+        "picture"
+      ],
+      "to": [
+        "deck2_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "clip_media",
+        "picture"
+      ],
+      "to": [
+        "clip_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "clip_color",
+        "picture"
+      ],
+      "to": [
+        "clip_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "blow_geo",
+        "picture"
+      ],
+      "to": [
+        "loop_send",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "squish_geo",
+        "picture"
+      ],
+      "to": [
+        "loop_send",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ptz_geo",
+        "picture"
+      ],
+      "to": [
+        "loop_send",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "deck1_geo",
+        "picture"
+      ],
+      "to": [
+        "loop_send",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "deck2_geo",
+        "picture"
+      ],
+      "to": [
+        "loop_send",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "clip_geo",
+        "picture"
+      ],
+      "to": [
+        "loop_send",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "loop_send",
+        "program"
+      ],
+      "to": [
+        "fx_loop_preset",
+        "source"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_preset",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_color",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "blow_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src1",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "squish_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src1",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ptz_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src1",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "deck1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src1",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "deck2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src1",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "clip_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src1",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src1",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "blow_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "squish_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ptz_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "deck1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "deck2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "clip_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "side_a_src1",
+        "program"
+      ],
+      "to": [
+        "side_a_s1_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_s1_color",
+        "picture"
+      ],
+      "to": [
+        "side_a_s1_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_src2",
+        "program"
+      ],
+      "to": [
+        "side_a_s2_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_s2_color",
+        "picture"
+      ],
+      "to": [
+        "side_a_s2_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_s1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_blend",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "side_a_s2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_blend",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "side_a_blend",
+        "picture"
+      ],
+      "to": [
+        "side_a_edges",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_edges",
+        "picture"
+      ],
+      "to": [
+        "side_a_delay",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_delay",
+        "picture"
+      ],
+      "to": [
+        "side_a_feedback",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_feedback",
+        "picture"
+      ],
+      "to": [
+        "side_a_kaleido",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "blow_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src1",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "squish_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src1",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ptz_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src1",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "deck1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src1",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "deck2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src1",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "clip_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src1",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src1",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "blow_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "squish_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ptz_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "deck1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "deck2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "clip_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "side_b_src1",
+        "program"
+      ],
+      "to": [
+        "side_b_s1_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_s1_color",
+        "picture"
+      ],
+      "to": [
+        "side_b_s1_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_src2",
+        "program"
+      ],
+      "to": [
+        "side_b_s2_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_s2_color",
+        "picture"
+      ],
+      "to": [
+        "side_b_s2_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_s1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_blend",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "side_b_s2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_blend",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "side_b_blend",
+        "picture"
+      ],
+      "to": [
+        "side_b_edges",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_edges",
+        "picture"
+      ],
+      "to": [
+        "side_b_delay",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_delay",
+        "picture"
+      ],
+      "to": [
+        "side_b_feedback",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_feedback",
+        "picture"
+      ],
+      "to": [
+        "side_b_kaleido",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "logo1",
+        "picture"
+      ],
+      "to": [
+        "logo_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "logo2",
+        "picture"
+      ],
+      "to": [
+        "logo_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "logo3",
+        "picture"
+      ],
+      "to": [
+        "logo_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "logo_router",
+        "program"
+      ],
+      "to": [
+        "logo_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "logo_color",
+        "picture"
+      ],
+      "to": [
+        "logo_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_kaleido",
+        "picture"
+      ],
+      "to": [
+        "crossfader",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "side_b_kaleido",
+        "picture"
+      ],
+      "to": [
+        "crossfader",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "crossfader",
+        "picture"
+      ],
+      "to": [
+        "comp",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "logo_geo",
+        "picture"
+      ],
+      "to": [
+        "comp",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "comp",
+        "picture"
+      ],
+      "to": [
+        "comp_feedback",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "comp_feedback",
+        "picture"
+      ],
+      "to": [
+        "comp_paint",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "comp_paint",
+        "picture"
+      ],
+      "to": [
+        "comp_geo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "comp_geo",
+        "picture"
+      ],
+      "to": [
+        "mirror1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "comp_geo",
+        "picture"
+      ],
+      "to": [
+        "mirror1_mix",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "mirror1",
+        "picture"
+      ],
+      "to": [
+        "mirror1_mix",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "mirror1_mix",
+        "picture"
+      ],
+      "to": [
+        "mirror2",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mirror1_mix",
+        "picture"
+      ],
+      "to": [
+        "mirror2_mix",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "mirror2",
+        "picture"
+      ],
+      "to": [
+        "mirror2_mix",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "mirror2_mix",
+        "picture"
+      ],
+      "to": [
+        "mirror3",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mirror2_mix",
+        "picture"
+      ],
+      "to": [
+        "mirror3_mix",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "mirror3",
+        "picture"
+      ],
+      "to": [
+        "mirror3_mix",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "mirror3_mix",
+        "picture"
+      ],
+      "to": [
+        "projector",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_kaleido",
+        "picture"
+      ],
+      "to": [
+        "view_a",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_kaleido",
+        "picture"
+      ],
+      "to": [
+        "view_b",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "mirror3_mix",
+        "picture"
+      ],
+      "to": [
+        "view_out",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_src1",
+        "preview"
+      ],
+      "to": [
+        "view_side_a_src1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_src2",
+        "preview"
+      ],
+      "to": [
+        "view_side_a_src2",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_src1",
+        "preview"
+      ],
+      "to": [
+        "view_side_b_src1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_src2",
+        "preview"
+      ],
+      "to": [
+        "view_side_b_src2",
+        "picture"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "blow",
+      "name": "Blow",
+      "members": [
+        "blow_cam",
+        "blow_clip1",
+        "blow_clip2",
+        "blow_router",
+        "blow_color",
+        "blow_geo"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "blow_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "program",
+          "name": "On air",
+          "param": [
+            "blow_router",
+            "program"
+          ]
+        },
+        {
+          "id": "preview",
+          "name": "Standby",
+          "param": [
+            "blow_router",
+            "preview"
+          ]
+        },
+        {
+          "id": "take",
+          "name": "Take",
+          "param": [
+            "blow_router",
+            "take"
+          ]
+        },
+        {
+          "id": "red",
+          "name": "Red",
+          "param": [
+            "blow_color",
+            "gain_r"
+          ]
+        },
+        {
+          "id": "green",
+          "name": "Green",
+          "param": [
+            "blow_color",
+            "gain_g"
+          ]
+        },
+        {
+          "id": "blue",
+          "name": "Blue",
+          "param": [
+            "blow_color",
+            "gain_b"
+          ]
+        },
+        {
+          "id": "darken",
+          "name": "Darken",
+          "param": [
+            "blow_color",
+            "brightness"
+          ]
+        },
+        {
+          "id": "exposure",
+          "name": "Exposure",
+          "param": [
+            "blow_color",
+            "value"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "blow_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "hue",
+          "name": "Hue",
+          "param": [
+            "blow_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "levels",
+          "name": "Levels",
+          "param": [
+            "blow_color",
+            "levels_gamma"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "blow_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "blow_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "blow_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "blow_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "flip_x",
+          "name": "Flip X",
+          "param": [
+            "blow_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "flip_y",
+          "name": "Flip Y",
+          "param": [
+            "blow_geo",
+            "flip_v"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "squish",
+      "name": "Squish",
+      "members": [
+        "squish_cam",
+        "squish_clip1",
+        "squish_clip2",
+        "squish_router",
+        "squish_color",
+        "squish_geo"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "squish_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "program",
+          "name": "On air",
+          "param": [
+            "squish_router",
+            "program"
+          ]
+        },
+        {
+          "id": "preview",
+          "name": "Standby",
+          "param": [
+            "squish_router",
+            "preview"
+          ]
+        },
+        {
+          "id": "take",
+          "name": "Take",
+          "param": [
+            "squish_router",
+            "take"
+          ]
+        },
+        {
+          "id": "red",
+          "name": "Red",
+          "param": [
+            "squish_color",
+            "gain_r"
+          ]
+        },
+        {
+          "id": "green",
+          "name": "Green",
+          "param": [
+            "squish_color",
+            "gain_g"
+          ]
+        },
+        {
+          "id": "blue",
+          "name": "Blue",
+          "param": [
+            "squish_color",
+            "gain_b"
+          ]
+        },
+        {
+          "id": "darken",
+          "name": "Darken",
+          "param": [
+            "squish_color",
+            "brightness"
+          ]
+        },
+        {
+          "id": "exposure",
+          "name": "Exposure",
+          "param": [
+            "squish_color",
+            "value"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "squish_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "hue",
+          "name": "Hue",
+          "param": [
+            "squish_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "levels",
+          "name": "Levels",
+          "param": [
+            "squish_color",
+            "levels_gamma"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "squish_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "squish_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "squish_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "squish_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "flip_x",
+          "name": "Flip X",
+          "param": [
+            "squish_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "flip_y",
+          "name": "Flip Y",
+          "param": [
+            "squish_geo",
+            "flip_v"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "ptz",
+      "name": "PTZ",
+      "members": [
+        "ptz_cam",
+        "ptz_clip1",
+        "ptz_clip2",
+        "ptz_router",
+        "ptz_color",
+        "ptz_geo",
+        "ptz_ptz"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "ptz_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "program",
+          "name": "On air",
+          "param": [
+            "ptz_router",
+            "program"
+          ]
+        },
+        {
+          "id": "preview",
+          "name": "Standby",
+          "param": [
+            "ptz_router",
+            "preview"
+          ]
+        },
+        {
+          "id": "take",
+          "name": "Take",
+          "param": [
+            "ptz_router",
+            "take"
+          ]
+        },
+        {
+          "id": "red",
+          "name": "Red",
+          "param": [
+            "ptz_color",
+            "gain_r"
+          ]
+        },
+        {
+          "id": "green",
+          "name": "Green",
+          "param": [
+            "ptz_color",
+            "gain_g"
+          ]
+        },
+        {
+          "id": "blue",
+          "name": "Blue",
+          "param": [
+            "ptz_color",
+            "gain_b"
+          ]
+        },
+        {
+          "id": "darken",
+          "name": "Darken",
+          "param": [
+            "ptz_color",
+            "brightness"
+          ]
+        },
+        {
+          "id": "exposure",
+          "name": "Exposure",
+          "param": [
+            "ptz_color",
+            "value"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "ptz_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "hue",
+          "name": "Hue",
+          "param": [
+            "ptz_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "levels",
+          "name": "Levels",
+          "param": [
+            "ptz_color",
+            "levels_gamma"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "ptz_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "ptz_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "ptz_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "ptz_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "flip_x",
+          "name": "Flip X",
+          "param": [
+            "ptz_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "flip_y",
+          "name": "Flip Y",
+          "param": [
+            "ptz_geo",
+            "flip_v"
+          ]
+        },
+        {
+          "id": "pan",
+          "name": "Pan",
+          "param": [
+            "ptz_ptz",
+            "pan"
+          ]
+        },
+        {
+          "id": "tilt",
+          "name": "Tilt",
+          "param": [
+            "ptz_ptz",
+            "tilt"
+          ]
+        },
+        {
+          "id": "ptz_zoom",
+          "name": "PTZ zoom",
+          "param": [
+            "ptz_ptz",
+            "zoom"
+          ]
+        },
+        {
+          "id": "focus_mode",
+          "name": "Focus mode",
+          "param": [
+            "ptz_ptz",
+            "focus_mode"
+          ]
+        },
+        {
+          "id": "focus",
+          "name": "Focus",
+          "param": [
+            "ptz_ptz",
+            "focus"
+          ]
+        },
+        {
+          "id": "preset",
+          "name": "Preset",
+          "param": [
+            "ptz_ptz",
+            "preset"
+          ]
+        },
+        {
+          "id": "recall",
+          "name": "Recall",
+          "param": [
+            "ptz_ptz",
+            "recall"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "deck1",
+      "name": "Deck 1",
+      "members": [
+        "deck1_preset",
+        "deck1_color",
+        "deck1_geo"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "deck1_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "speed",
+          "name": "Speed",
+          "param": [
+            "deck1_preset",
+            "speed"
+          ]
+        },
+        {
+          "id": "audio",
+          "name": "Audio",
+          "param": [
+            "deck1_preset",
+            "audio"
+          ]
+        },
+        {
+          "id": "deck_zoom",
+          "name": "Deck zoom",
+          "param": [
+            "deck1_preset",
+            "zoom"
+          ]
+        },
+        {
+          "id": "deck_rotation",
+          "name": "Deck rotation",
+          "param": [
+            "deck1_preset",
+            "rot"
+          ]
+        },
+        {
+          "id": "warp",
+          "name": "Warp",
+          "param": [
+            "deck1_preset",
+            "warp"
+          ]
+        },
+        {
+          "id": "red",
+          "name": "Red",
+          "param": [
+            "deck1_color",
+            "gain_r"
+          ]
+        },
+        {
+          "id": "green",
+          "name": "Green",
+          "param": [
+            "deck1_color",
+            "gain_g"
+          ]
+        },
+        {
+          "id": "blue",
+          "name": "Blue",
+          "param": [
+            "deck1_color",
+            "gain_b"
+          ]
+        },
+        {
+          "id": "darken",
+          "name": "Darken",
+          "param": [
+            "deck1_color",
+            "brightness"
+          ]
+        },
+        {
+          "id": "exposure",
+          "name": "Exposure",
+          "param": [
+            "deck1_color",
+            "value"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "deck1_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "hue",
+          "name": "Hue",
+          "param": [
+            "deck1_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "levels",
+          "name": "Levels",
+          "param": [
+            "deck1_color",
+            "levels_gamma"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "deck1_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "deck1_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "deck1_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "deck1_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "flip_x",
+          "name": "Flip X",
+          "param": [
+            "deck1_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "flip_y",
+          "name": "Flip Y",
+          "param": [
+            "deck1_geo",
+            "flip_v"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "deck2",
+      "name": "Deck 2",
+      "members": [
+        "deck2_preset",
+        "deck2_color",
+        "deck2_geo"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "deck2_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "speed",
+          "name": "Speed",
+          "param": [
+            "deck2_preset",
+            "speed"
+          ]
+        },
+        {
+          "id": "audio",
+          "name": "Audio",
+          "param": [
+            "deck2_preset",
+            "audio"
+          ]
+        },
+        {
+          "id": "deck_zoom",
+          "name": "Deck zoom",
+          "param": [
+            "deck2_preset",
+            "zoom"
+          ]
+        },
+        {
+          "id": "deck_rotation",
+          "name": "Deck rotation",
+          "param": [
+            "deck2_preset",
+            "rot"
+          ]
+        },
+        {
+          "id": "warp",
+          "name": "Warp",
+          "param": [
+            "deck2_preset",
+            "warp"
+          ]
+        },
+        {
+          "id": "red",
+          "name": "Red",
+          "param": [
+            "deck2_color",
+            "gain_r"
+          ]
+        },
+        {
+          "id": "green",
+          "name": "Green",
+          "param": [
+            "deck2_color",
+            "gain_g"
+          ]
+        },
+        {
+          "id": "blue",
+          "name": "Blue",
+          "param": [
+            "deck2_color",
+            "gain_b"
+          ]
+        },
+        {
+          "id": "darken",
+          "name": "Darken",
+          "param": [
+            "deck2_color",
+            "brightness"
+          ]
+        },
+        {
+          "id": "exposure",
+          "name": "Exposure",
+          "param": [
+            "deck2_color",
+            "value"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "deck2_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "hue",
+          "name": "Hue",
+          "param": [
+            "deck2_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "levels",
+          "name": "Levels",
+          "param": [
+            "deck2_color",
+            "levels_gamma"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "deck2_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "deck2_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "deck2_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "deck2_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "flip_x",
+          "name": "Flip X",
+          "param": [
+            "deck2_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "flip_y",
+          "name": "Flip Y",
+          "param": [
+            "deck2_geo",
+            "flip_v"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "clip",
+      "name": "Clip",
+      "members": [
+        "clip_media",
+        "clip_color",
+        "clip_geo"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "clip_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "playing",
+          "name": "Playing",
+          "param": [
+            "clip_media",
+            "playing"
+          ]
+        },
+        {
+          "id": "speed",
+          "name": "Speed",
+          "param": [
+            "clip_media",
+            "speed"
+          ]
+        },
+        {
+          "id": "red",
+          "name": "Red",
+          "param": [
+            "clip_color",
+            "gain_r"
+          ]
+        },
+        {
+          "id": "green",
+          "name": "Green",
+          "param": [
+            "clip_color",
+            "gain_g"
+          ]
+        },
+        {
+          "id": "blue",
+          "name": "Blue",
+          "param": [
+            "clip_color",
+            "gain_b"
+          ]
+        },
+        {
+          "id": "darken",
+          "name": "Darken",
+          "param": [
+            "clip_color",
+            "brightness"
+          ]
+        },
+        {
+          "id": "exposure",
+          "name": "Exposure",
+          "param": [
+            "clip_color",
+            "value"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "clip_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "hue",
+          "name": "Hue",
+          "param": [
+            "clip_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "levels",
+          "name": "Levels",
+          "param": [
+            "clip_color",
+            "levels_gamma"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "clip_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "clip_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "clip_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "clip_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "flip_x",
+          "name": "Flip X",
+          "param": [
+            "clip_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "flip_y",
+          "name": "Flip Y",
+          "param": [
+            "clip_geo",
+            "flip_v"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "fx_loop",
+      "name": "FX loop",
+      "members": [
+        "fx_loop_preset",
+        "fx_loop_color",
+        "fx_loop_geo"
+      ],
+      "ports": [
+        {
+          "id": "source",
+          "dir": "in",
+          "port": [
+            "fx_loop_preset",
+            "source"
+          ]
+        },
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "fx_loop_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "speed",
+          "name": "Speed",
+          "param": [
+            "fx_loop_preset",
+            "speed"
+          ]
+        },
+        {
+          "id": "audio",
+          "name": "Audio",
+          "param": [
+            "fx_loop_preset",
+            "audio"
+          ]
+        },
+        {
+          "id": "deck_zoom",
+          "name": "Deck zoom",
+          "param": [
+            "fx_loop_preset",
+            "zoom"
+          ]
+        },
+        {
+          "id": "deck_rotation",
+          "name": "Deck rotation",
+          "param": [
+            "fx_loop_preset",
+            "rot"
+          ]
+        },
+        {
+          "id": "warp",
+          "name": "Warp",
+          "param": [
+            "fx_loop_preset",
+            "warp"
+          ]
+        },
+        {
+          "id": "send_mix",
+          "name": "Send mix",
+          "param": [
+            "fx_loop_preset",
+            "source_mix"
+          ]
+        },
+        {
+          "id": "red",
+          "name": "Red",
+          "param": [
+            "fx_loop_color",
+            "gain_r"
+          ]
+        },
+        {
+          "id": "green",
+          "name": "Green",
+          "param": [
+            "fx_loop_color",
+            "gain_g"
+          ]
+        },
+        {
+          "id": "blue",
+          "name": "Blue",
+          "param": [
+            "fx_loop_color",
+            "gain_b"
+          ]
+        },
+        {
+          "id": "darken",
+          "name": "Darken",
+          "param": [
+            "fx_loop_color",
+            "brightness"
+          ]
+        },
+        {
+          "id": "exposure",
+          "name": "Exposure",
+          "param": [
+            "fx_loop_color",
+            "value"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "fx_loop_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "hue",
+          "name": "Hue",
+          "param": [
+            "fx_loop_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "levels",
+          "name": "Levels",
+          "param": [
+            "fx_loop_color",
+            "levels_gamma"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "fx_loop_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "fx_loop_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "fx_loop_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "fx_loop_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "flip_x",
+          "name": "Flip X",
+          "param": [
+            "fx_loop_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "flip_y",
+          "name": "Flip Y",
+          "param": [
+            "fx_loop_geo",
+            "flip_v"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "side_a",
+      "name": "Side A",
+      "members": [
+        "side_a_s1_color",
+        "side_a_s1_geo",
+        "side_a_s2_color",
+        "side_a_s2_geo",
+        "side_a_blend",
+        "side_a_edges",
+        "side_a_delay",
+        "side_a_feedback",
+        "side_a_kaleido"
+      ],
+      "ports": [
+        {
+          "id": "source_1",
+          "dir": "in",
+          "port": [
+            "side_a_s1_color",
+            "picture"
+          ]
+        },
+        {
+          "id": "source_2",
+          "dir": "in",
+          "port": [
+            "side_a_s2_color",
+            "picture"
+          ]
+        },
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "side_a_kaleido",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "s1_saturation",
+          "name": "1 Saturation",
+          "param": [
+            "side_a_s1_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "s1_hue",
+          "name": "1 Hue",
+          "param": [
+            "side_a_s1_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "s1_x",
+          "name": "1 X",
+          "param": [
+            "side_a_s1_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "s1_y",
+          "name": "1 Y",
+          "param": [
+            "side_a_s1_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "s1_zoom",
+          "name": "1 Zoom",
+          "param": [
+            "side_a_s1_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "s1_rotate",
+          "name": "1 Rotate",
+          "param": [
+            "side_a_s1_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "s1_flip_x",
+          "name": "1 Flip X",
+          "param": [
+            "side_a_s1_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "s1_flip_y",
+          "name": "1 Flip Y",
+          "param": [
+            "side_a_s1_geo",
+            "flip_v"
+          ]
+        },
+        {
+          "id": "s1_mirror",
+          "name": "1 Mirror",
+          "param": [
+            "side_a_s1_geo",
+            "mirror"
+          ]
+        },
+        {
+          "id": "s2_saturation",
+          "name": "2 Saturation",
+          "param": [
+            "side_a_s2_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "s2_hue",
+          "name": "2 Hue",
+          "param": [
+            "side_a_s2_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "s2_x",
+          "name": "2 X",
+          "param": [
+            "side_a_s2_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "s2_y",
+          "name": "2 Y",
+          "param": [
+            "side_a_s2_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "s2_zoom",
+          "name": "2 Zoom",
+          "param": [
+            "side_a_s2_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "s2_rotate",
+          "name": "2 Rotate",
+          "param": [
+            "side_a_s2_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "s2_flip_x",
+          "name": "2 Flip X",
+          "param": [
+            "side_a_s2_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "s2_flip_y",
+          "name": "2 Flip Y",
+          "param": [
+            "side_a_s2_geo",
+            "flip_v"
+          ]
+        },
+        {
+          "id": "s2_mirror",
+          "name": "2 Mirror",
+          "param": [
+            "side_a_s2_geo",
+            "mirror"
+          ]
+        },
+        {
+          "id": "blend_mode",
+          "name": "Blend",
+          "param": [
+            "side_a_blend",
+            "mode"
+          ]
+        },
+        {
+          "id": "blend",
+          "name": "Blend amount",
+          "param": [
+            "side_a_blend",
+            "crossfade"
+          ]
+        },
+        {
+          "id": "edges",
+          "name": "Edges",
+          "param": [
+            "side_a_edges",
+            "mix"
+          ]
+        },
+        {
+          "id": "edges_threshold",
+          "name": "Edges threshold",
+          "param": [
+            "side_a_edges",
+            "threshold"
+          ]
+        },
+        {
+          "id": "edges_width",
+          "name": "Edges width",
+          "param": [
+            "side_a_edges",
+            "width"
+          ]
+        },
+        {
+          "id": "delay",
+          "name": "Delay RGB",
+          "param": [
+            "side_a_delay",
+            "mix"
+          ]
+        },
+        {
+          "id": "delay_green",
+          "name": "Delay green",
+          "param": [
+            "side_a_delay",
+            "delay_green"
+          ]
+        },
+        {
+          "id": "delay_blue",
+          "name": "Delay blue",
+          "param": [
+            "side_a_delay",
+            "delay_blue"
+          ]
+        },
+        {
+          "id": "feedback",
+          "name": "Feedback",
+          "param": [
+            "side_a_feedback",
+            "mix"
+          ]
+        },
+        {
+          "id": "feedback_decay",
+          "name": "Feedback decay",
+          "param": [
+            "side_a_feedback",
+            "decay"
+          ]
+        },
+        {
+          "id": "feedback_zoom",
+          "name": "Feedback zoom",
+          "param": [
+            "side_a_feedback",
+            "zoom"
+          ]
+        },
+        {
+          "id": "feedback_rotate",
+          "name": "Feedback rotate",
+          "param": [
+            "side_a_feedback",
+            "rotate"
+          ]
+        },
+        {
+          "id": "kaleidoscope",
+          "name": "Kaleidoscope",
+          "param": [
+            "side_a_kaleido",
+            "mix"
+          ]
+        },
+        {
+          "id": "segments",
+          "name": "Segments",
+          "param": [
+            "side_a_kaleido",
+            "segments"
+          ]
+        },
+        {
+          "id": "kaleido_x",
+          "name": "Kaleido X",
+          "param": [
+            "side_a_kaleido",
+            "position_x"
+          ]
+        },
+        {
+          "id": "kaleido_y",
+          "name": "Kaleido Y",
+          "param": [
+            "side_a_kaleido",
+            "position_y"
+          ]
+        },
+        {
+          "id": "kaleido_zoom",
+          "name": "Kaleido zoom",
+          "param": [
+            "side_a_kaleido",
+            "scale"
+          ]
+        },
+        {
+          "id": "kaleido_rotate",
+          "name": "Kaleido rotate",
+          "param": [
+            "side_a_kaleido",
+            "rotate"
+          ]
+        },
+        {
+          "id": "kaleido_spin",
+          "name": "Kaleido spin",
+          "param": [
+            "side_a_kaleido",
+            "spin"
+          ]
+        },
+        {
+          "id": "kaleido_centre",
+          "name": "Kaleido centre X",
+          "param": [
+            "side_a_kaleido",
+            "pivot_x"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "side_b",
+      "name": "Side B",
+      "members": [
+        "side_b_s1_color",
+        "side_b_s1_geo",
+        "side_b_s2_color",
+        "side_b_s2_geo",
+        "side_b_blend",
+        "side_b_edges",
+        "side_b_delay",
+        "side_b_feedback",
+        "side_b_kaleido"
+      ],
+      "ports": [
+        {
+          "id": "source_1",
+          "dir": "in",
+          "port": [
+            "side_b_s1_color",
+            "picture"
+          ]
+        },
+        {
+          "id": "source_2",
+          "dir": "in",
+          "port": [
+            "side_b_s2_color",
+            "picture"
+          ]
+        },
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "side_b_kaleido",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "s1_saturation",
+          "name": "1 Saturation",
+          "param": [
+            "side_b_s1_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "s1_hue",
+          "name": "1 Hue",
+          "param": [
+            "side_b_s1_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "s1_x",
+          "name": "1 X",
+          "param": [
+            "side_b_s1_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "s1_y",
+          "name": "1 Y",
+          "param": [
+            "side_b_s1_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "s1_zoom",
+          "name": "1 Zoom",
+          "param": [
+            "side_b_s1_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "s1_rotate",
+          "name": "1 Rotate",
+          "param": [
+            "side_b_s1_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "s1_flip_x",
+          "name": "1 Flip X",
+          "param": [
+            "side_b_s1_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "s1_flip_y",
+          "name": "1 Flip Y",
+          "param": [
+            "side_b_s1_geo",
+            "flip_v"
+          ]
+        },
+        {
+          "id": "s1_mirror",
+          "name": "1 Mirror",
+          "param": [
+            "side_b_s1_geo",
+            "mirror"
+          ]
+        },
+        {
+          "id": "s2_saturation",
+          "name": "2 Saturation",
+          "param": [
+            "side_b_s2_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "s2_hue",
+          "name": "2 Hue",
+          "param": [
+            "side_b_s2_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "s2_x",
+          "name": "2 X",
+          "param": [
+            "side_b_s2_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "s2_y",
+          "name": "2 Y",
+          "param": [
+            "side_b_s2_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "s2_zoom",
+          "name": "2 Zoom",
+          "param": [
+            "side_b_s2_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "s2_rotate",
+          "name": "2 Rotate",
+          "param": [
+            "side_b_s2_geo",
+            "rotate"
+          ]
+        },
+        {
+          "id": "s2_flip_x",
+          "name": "2 Flip X",
+          "param": [
+            "side_b_s2_geo",
+            "flip_h"
+          ]
+        },
+        {
+          "id": "s2_flip_y",
+          "name": "2 Flip Y",
+          "param": [
+            "side_b_s2_geo",
+            "flip_v"
+          ]
+        },
+        {
+          "id": "s2_mirror",
+          "name": "2 Mirror",
+          "param": [
+            "side_b_s2_geo",
+            "mirror"
+          ]
+        },
+        {
+          "id": "blend_mode",
+          "name": "Blend",
+          "param": [
+            "side_b_blend",
+            "mode"
+          ]
+        },
+        {
+          "id": "blend",
+          "name": "Blend amount",
+          "param": [
+            "side_b_blend",
+            "crossfade"
+          ]
+        },
+        {
+          "id": "edges",
+          "name": "Edges",
+          "param": [
+            "side_b_edges",
+            "mix"
+          ]
+        },
+        {
+          "id": "edges_threshold",
+          "name": "Edges threshold",
+          "param": [
+            "side_b_edges",
+            "threshold"
+          ]
+        },
+        {
+          "id": "edges_width",
+          "name": "Edges width",
+          "param": [
+            "side_b_edges",
+            "width"
+          ]
+        },
+        {
+          "id": "delay",
+          "name": "Delay RGB",
+          "param": [
+            "side_b_delay",
+            "mix"
+          ]
+        },
+        {
+          "id": "delay_green",
+          "name": "Delay green",
+          "param": [
+            "side_b_delay",
+            "delay_green"
+          ]
+        },
+        {
+          "id": "delay_blue",
+          "name": "Delay blue",
+          "param": [
+            "side_b_delay",
+            "delay_blue"
+          ]
+        },
+        {
+          "id": "feedback",
+          "name": "Feedback",
+          "param": [
+            "side_b_feedback",
+            "mix"
+          ]
+        },
+        {
+          "id": "feedback_decay",
+          "name": "Feedback decay",
+          "param": [
+            "side_b_feedback",
+            "decay"
+          ]
+        },
+        {
+          "id": "feedback_zoom",
+          "name": "Feedback zoom",
+          "param": [
+            "side_b_feedback",
+            "zoom"
+          ]
+        },
+        {
+          "id": "feedback_rotate",
+          "name": "Feedback rotate",
+          "param": [
+            "side_b_feedback",
+            "rotate"
+          ]
+        },
+        {
+          "id": "kaleidoscope",
+          "name": "Kaleidoscope",
+          "param": [
+            "side_b_kaleido",
+            "mix"
+          ]
+        },
+        {
+          "id": "segments",
+          "name": "Segments",
+          "param": [
+            "side_b_kaleido",
+            "segments"
+          ]
+        },
+        {
+          "id": "kaleido_x",
+          "name": "Kaleido X",
+          "param": [
+            "side_b_kaleido",
+            "position_x"
+          ]
+        },
+        {
+          "id": "kaleido_y",
+          "name": "Kaleido Y",
+          "param": [
+            "side_b_kaleido",
+            "position_y"
+          ]
+        },
+        {
+          "id": "kaleido_zoom",
+          "name": "Kaleido zoom",
+          "param": [
+            "side_b_kaleido",
+            "scale"
+          ]
+        },
+        {
+          "id": "kaleido_rotate",
+          "name": "Kaleido rotate",
+          "param": [
+            "side_b_kaleido",
+            "rotate"
+          ]
+        },
+        {
+          "id": "kaleido_spin",
+          "name": "Kaleido spin",
+          "param": [
+            "side_b_kaleido",
+            "spin"
+          ]
+        },
+        {
+          "id": "kaleido_centre",
+          "name": "Kaleido centre X",
+          "param": [
+            "side_b_kaleido",
+            "pivot_x"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "logo",
+      "name": "Logo",
+      "members": [
+        "logo1",
+        "logo2",
+        "logo3",
+        "logo_router",
+        "logo_color",
+        "logo_geo"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "logo_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "program",
+          "name": "Logo",
+          "param": [
+            "logo_router",
+            "program"
+          ]
+        },
+        {
+          "id": "darken",
+          "name": "Darken",
+          "param": [
+            "logo_color",
+            "brightness"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "logo_color",
+            "saturation"
+          ]
+        },
+        {
+          "id": "hue",
+          "name": "Hue",
+          "param": [
+            "logo_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "logo_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "logo_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "logo_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "logo_geo",
+            "rotate"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "composition",
+      "name": "Composition",
+      "members": [
+        "crossfader",
+        "comp",
+        "comp_feedback",
+        "comp_paint",
+        "comp_geo"
+      ],
+      "ports": [
+        {
+          "id": "a",
+          "dir": "in",
+          "port": [
+            "crossfader",
+            "a"
+          ]
+        },
+        {
+          "id": "b",
+          "dir": "in",
+          "port": [
+            "crossfader",
+            "b"
+          ]
+        },
+        {
+          "id": "logo",
+          "dir": "in",
+          "port": [
+            "comp",
+            "layer2"
+          ]
+        },
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "comp_geo",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "crossfade",
+          "name": "Crossfader",
+          "param": [
+            "crossfader",
+            "crossfade"
+          ]
+        },
+        {
+          "id": "mode",
+          "name": "Crossfader blend",
+          "param": [
+            "crossfader",
+            "mode"
+          ]
+        },
+        {
+          "id": "auto",
+          "name": "Auto fade",
+          "param": [
+            "crossfader",
+            "auto"
+          ]
+        },
+        {
+          "id": "logo",
+          "name": "Logo",
+          "param": [
+            "comp",
+            "opacity2"
+          ]
+        },
+        {
+          "id": "logo_mode",
+          "name": "Logo blend",
+          "param": [
+            "comp",
+            "mode2"
+          ]
+        },
+        {
+          "id": "feedback",
+          "name": "Feedback",
+          "param": [
+            "comp_feedback",
+            "mix"
+          ]
+        },
+        {
+          "id": "feedback_decay",
+          "name": "Feedback decay",
+          "param": [
+            "comp_feedback",
+            "decay"
+          ]
+        },
+        {
+          "id": "feedback_zoom",
+          "name": "Feedback zoom",
+          "param": [
+            "comp_feedback",
+            "zoom"
+          ]
+        },
+        {
+          "id": "feedback_rotate",
+          "name": "Feedback rotate",
+          "param": [
+            "comp_feedback",
+            "rotate"
+          ]
+        },
+        {
+          "id": "paint",
+          "name": "Kuwahara",
+          "param": [
+            "comp_paint",
+            "paint"
+          ]
+        },
+        {
+          "id": "paint_mix",
+          "name": "Kuwahara mix",
+          "param": [
+            "comp_paint",
+            "mix"
+          ]
+        },
+        {
+          "id": "x",
+          "name": "X",
+          "param": [
+            "comp_geo",
+            "position_x"
+          ]
+        },
+        {
+          "id": "y",
+          "name": "Y",
+          "param": [
+            "comp_geo",
+            "position_y"
+          ]
+        },
+        {
+          "id": "zoom",
+          "name": "Zoom",
+          "param": [
+            "comp_geo",
+            "scale"
+          ]
+        },
+        {
+          "id": "rotate",
+          "name": "Rotate",
+          "param": [
+            "comp_geo",
+            "rotate"
+          ]
+        }
+      ],
+      "collapsed": true
+    },
+    {
+      "id": "mirrors",
+      "name": "Mirrors",
+      "members": [
+        "mirror1",
+        "mirror1_mix",
+        "mirror2",
+        "mirror2_mix",
+        "mirror3",
+        "mirror3_mix"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "in",
+          "port": [
+            "mirror1",
+            "picture"
+          ]
+        },
+        {
+          "id": "a",
+          "dir": "in",
+          "port": [
+            "mirror1_mix",
+            "a"
+          ]
+        },
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "mirror3_mix",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "mirror1",
+          "name": "Mirror 1",
+          "param": [
+            "mirror1_mix",
+            "crossfade"
+          ]
+        },
+        {
+          "id": "mirror1_blend",
+          "name": "Mirror 1 blend",
+          "param": [
+            "mirror1_mix",
+            "mode"
+          ]
+        },
+        {
+          "id": "mirror1_mode",
+          "name": "Mirror 1 fold",
+          "param": [
+            "mirror1",
+            "mirror"
+          ]
+        },
+        {
+          "id": "mirror1_rotate",
+          "name": "Mirror 1 rotate",
+          "param": [
+            "mirror1",
+            "rotate"
+          ]
+        },
+        {
+          "id": "mirror2",
+          "name": "Mirror 2",
+          "param": [
+            "mirror2_mix",
+            "crossfade"
+          ]
+        },
+        {
+          "id": "mirror2_blend",
+          "name": "Mirror 2 blend",
+          "param": [
+            "mirror2_mix",
+            "mode"
+          ]
+        },
+        {
+          "id": "mirror2_mode",
+          "name": "Mirror 2 fold",
+          "param": [
+            "mirror2",
+            "mirror"
+          ]
+        },
+        {
+          "id": "mirror2_rotate",
+          "name": "Mirror 2 rotate",
+          "param": [
+            "mirror2",
+            "rotate"
+          ]
+        },
+        {
+          "id": "mirror3",
+          "name": "Mirror 3",
+          "param": [
+            "mirror3_mix",
+            "crossfade"
+          ]
+        },
+        {
+          "id": "mirror3_blend",
+          "name": "Mirror 3 blend",
+          "param": [
+            "mirror3_mix",
+            "mode"
+          ]
+        },
+        {
+          "id": "mirror3_mode",
+          "name": "Mirror 3 fold",
+          "param": [
+            "mirror3",
+            "mirror"
+          ]
+        },
+        {
+          "id": "mirror3_rotate",
+          "name": "Mirror 3 rotate",
+          "param": [
+            "mirror3",
+            "rotate"
+          ]
+        }
+      ],
+      "collapsed": true
+    }
+  ],
+  "perform": [
+    {
+      "param": [
+        "crossfader",
+        "crossfade"
+      ],
+      "name": "Crossfader"
+    },
+    {
+      "param": [
+        "crossfader",
+        "mode"
+      ],
+      "name": "Crossfader blend"
+    },
+    {
+      "param": [
+        "side_a_blend",
+        "crossfade"
+      ],
+      "name": "A blend"
+    },
+    {
+      "param": [
+        "side_b_blend",
+        "crossfade"
+      ],
+      "name": "B blend"
+    },
+    {
+      "param": [
+        "comp",
+        "opacity2"
+      ],
+      "name": "Logo"
+    },
+    {
+      "param": [
+        "mirror1_mix",
+        "crossfade"
+      ],
+      "name": "Mirror 1"
+    }
+  ],
+  "shaders": {
+    "milkdrop_lumensynth_spiral_bloom": {
+      "1.0.3022104589": {
+        "dialect": "milkdrop",
+        "name": "LumenSynth - Spiral Bloom",
+        "text": "[preset00]\nfRating=3.000000\nfGammaAdj=1.000000\nfDecay=0.930000\nfVideoEchoZoom=1.000000\nfVideoEchoAlpha=0.000000\nnVideoEchoOrientation=0\nnWaveMode=0\nbAdditiveWaves=0\nbWaveDots=0\nbWaveThick=1\nbModWaveAlphaByVolume=0\nbMaximizeWaveColor=1\nbTexWrap=0\nbDarkenCenter=1\nfWaveAlpha=0.700000\nfWaveScale=1.000000\nfWaveSmoothing=0.500000\nfWaveParam=0.000000\nfZoomExponent=1.000000\nzoom=1.030000\nrot=0.020000\ncx=0.500000\ncy=0.500000\ndx=0.000000\ndy=0.000000\nwarp=0.200000\nsx=1.000000\nsy=1.000000\nwave_r=1.000000\nwave_g=0.600000\nwave_b=0.200000\nwave_x=0.500000\nwave_y=0.500000\nob_size=0.010000\nob_r=0.100000\nob_g=0.000000\nob_b=0.300000\nob_a=1.000000\nib_size=0.000000\nib_a=0.000000\nnMotionVectorsX=12\nnMotionVectorsY=9\nmv_a=0.000000\nshapecode_0_enabled=1\nshapecode_0_sides=6\nshapecode_0_additive=1\nshapecode_0_thickOutline=1\nshapecode_0_textured=0\nshapecode_0_num_inst=3\nshapecode_0_x=0.5\nshapecode_0_y=0.5\nshapecode_0_rad=0.12\nshapecode_0_ang=0\nshapecode_0_r=0.2\nshapecode_0_g=0.4\nshapecode_0_b=1\nshapecode_0_a=0.5\nshapecode_0_r2=0\nshapecode_0_g2=0\nshapecode_0_b2=0.5\nshapecode_0_a2=0\nshapecode_0_border_r=1\nshapecode_0_border_g=1\nshapecode_0_border_b=1\nshapecode_0_border_a=0.5\nshape_0_per_frame1=x = 0.5 + 0.3*cos(time*0.7 + instance*2.094);\nshape_0_per_frame2=y = 0.5 + 0.3*sin(time*0.7 + instance*2.094);\nshape_0_per_frame3=ang = time + q1;\nwavecode_0_enabled=1\nwavecode_0_samples=128\nwavecode_0_sep=0\nwavecode_0_bSpectrum=0\nwavecode_0_bUseDots=0\nwavecode_0_bDrawThick=0\nwavecode_0_bAdditive=1\nwavecode_0_scaling=1.0\nwavecode_0_smoothing=0.5\nwavecode_0_r=0.3\nwavecode_0_g=1.0\nwavecode_0_b=0.6\nwavecode_0_a=0.8\nwave_0_init1=t1 = 0.25;\nwave_0_per_point1=n = n + 1; // carried from point to point\nwave_0_per_point2=x = sample;\nwave_0_per_point3=y = t1 + 0.1*sin(sample*20 + time) + value1*0.2;\nwave_0_per_point4=g = if(above(sample, 0.5), 1, 0.4);\nper_frame_init_1=q1 = 0.5; mem = 0;\nper_frame_1=wave_r = 0.5 + 0.5*sin(time*1.13);\nper_frame_2=wave_g = 0.5 + 0.5*sin(time*1.37 + 1);\nper_frame_3=zoom = zoom + 0.02*(bass - 1);\nper_frame_4=megabuf(3) = megabuf(3) + 1; mem = megabuf(3);\nper_frame_5=loop(3, q2 = q2 + 1);\nper_pixel_1=rot = rot + 0.05*rad*sin(ang*3 + time);\nper_pixel_2=zoom = zoom + 0.01*equal(rad, 0) + 0.02*(1 - rad);\n"
+      }
+    },
+    "milkdrop_lumensynth_shader_tide": {
+      "1.0.3414879673": {
+        "dialect": "milkdrop",
+        "name": "LumenSynth - Shader Tide",
+        "text": "MILKDROP_PRESET_VERSION=201\nPSVERSION=2\nPSVERSION_WARP=2\nPSVERSION_COMP=2\n[preset00]\nfDecay=1.000000\nfGammaAdj=1.000000\nnWaveMode=6\nfWaveAlpha=1.0\nfWaveParam=0.3\nwave_r=0.9\nwave_g=0.9\nwave_b=1.0\nwave_x=0.5\nwave_y=0.3\nzoom=0.990000\nrot=0.000000\nwarp=0.000000\nper_frame_1=q1 = time*0.5;\nper_frame_2=q2 = 0.5 + 0.4*sin(time);\nper_frame_3=wave_mystery = 0.3 + 0.4*sin(time*0.8);\nper_pixel_1=dx = 0.003*sin(y*10 + q1);\nwarp_1=`sampler sampler_pw_noise_lq;\nwarp_2=`float4 texsize_noise_lq;\nwarp_3=`float3 tint(float3 c) { return lerp(c, c.zxy, 0.02); }\nwarp_4=`shader_body\nwarp_5=`{\nwarp_6=`    float2 d = 0.002 * (tex2D(sampler_pw_noise_lq, uv * 0.5 + q1 * 0.01).xy - 0.5);\nwarp_7=`    float3 c = tex2D(sampler_main, uv + d);\nwarp_8=`    ret = tint(c) * 0.97 + 0.02 * GetBlur1(uv);\nwarp_9=`    ret -= 0.004;\nwarp_10=`}\ncomp_1=`shader_body\ncomp_2=`{\ncomp_3=`    float3 c = tex2D(sampler_main, uv).xyz;\ncomp_4=`    float glow = saturate(lum(GetBlur1(uv)) * 2);\ncomp_5=`    ret = c + float3(0.1, 0.2, 0.4) * glow * q2;\ncomp_6=`    ret *= 1 + 0.2*frac(time);\ncomp_7=`}\n"
+      }
+    }
+  }
+}
