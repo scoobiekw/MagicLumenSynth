@@ -153,8 +153,7 @@ class MidiMap:
         self.dmx_enabled = True         # View > DMX input (#596): False, DMX mappings and DMX learn do nothing
         self._dmx_at = {}               # a DMX mapping's control -> its channel's value last heard (0..255, 0..65535 fine)
         self._dmx_base = {}             # (protocol, universe) -> its channels at the first packet since learn() armed
-        self.on_dmx_universes = None    # f({(protocol, universe)}): the universes DMX mappings use, when they change
-        self._dmx_told = None           # what it was last told
+        self.on_dmx_universes = None    # f(dmx_universes): told when DMX mappings change (DmxIn.watch_also)
         host.listeners.append(self.show)
 
     # ------------------------------------------------------------ learning
@@ -482,9 +481,10 @@ class MidiMap:
                 self._dmx_at.get(self._control(m)) == _dmx_raw(row, m) for m in mapped):
             return
         with self.host.lock:
-            if fresh:                   # what was heard before the quiet is no guide
+            if fresh:                   # what was heard before the quiet is no guide, nor a learn's base
                 for c in [c for c in self._dmx_at if c[0] == protocol and c[2] == universe]:
                     del self._dmx_at[c]
+                self._dmx_base.pop((protocol, universe), None)
             learning = self.learning
             if learning is not None and self.dmx_enabled and self._learn_dmx(learning, protocol, universe, row):
                 bound = True
@@ -551,12 +551,11 @@ class MidiMap:
             return {(m["port"], m["universe"]) for m in self._mappings if m["message"] == DMX}
 
     def _tell_universes(self):
-        """Tell on_dmx_universes the universes DMX mappings use, if they changed (never under
-        the host's lock: DmxIn may restart its listeners)."""
-        found = self.dmx_universes()
-        if self.on_dmx_universes is not None and found != self._dmx_told:
-            self._dmx_told = found
-            self.on_dmx_universes(found)
+        """Tell on_dmx_universes that DMX mappings may have changed, handing it dmx_universes to
+        read when it gets to it (DmxIn.watch_also reads it on a thread of its own, so the latest
+        read wins whatever order calls come in, and a caller holding the host's lock never waits)."""
+        if self.on_dmx_universes is not None:
+            self.on_dmx_universes(self.dmx_universes)
 
     # ------------------------------------------------------------ feedback
     def connect(self, port, send):

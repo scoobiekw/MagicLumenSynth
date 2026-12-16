@@ -146,6 +146,18 @@ def test_a_press_target_binds_a_channel_crossing_up_past_half(host):
     assert [m["channel"] for m in host.midi_map.mappings()] == [4]
 
 
+def test_a_console_back_from_quiet_while_learn_is_armed_binds_nothing_by_itself(host):
+    desk = Console(host)
+    desk.send(ch1=10, ch2=10)
+    host.midi_map.learn(LEVEL)
+    desk.send()
+    desk.fresh = True                               # it went quiet, and comes back on another cue
+    desk.send(ch1=200, ch2=90)
+    assert host.midi_map.mappings() == []           # the values it came back with are learn's base
+    desk.send(ch2=60)
+    assert [m["channel"] for m in host.midi_map.mappings()] == [2]
+
+
 def test_learn_hears_nothing_while_dmx_input_is_off(host):
     desk = Console(host)
     host.midi_map.dmx_enabled = False
@@ -455,7 +467,7 @@ def test_the_dmx_pane_lists_edits_adds_and_clears_mappings():
     assert 'api("/api/midi/dmx", {...who, ...change})' in pane                  # a row's edits
     assert 'api("/api/midi/clear", {...who, kind: "dmx"})' in pane              # a row's ×: DMX only
     assert 'api("/api/midi/dmx", {address, protocol: proto.value' in pane       # the typed row
-    assert "maps.contains(document.activeElement)" in pane                    # never redrawn under typing
+    assert 'document.activeElement.tagName === "INPUT"' in pane              # never redrawn under typing
 
 
 # --- the App: typed over HTTP, kept, a mapped universe heard off the pane's list, the switch
@@ -509,3 +521,25 @@ def test_the_app_drives_a_mapping_over_art_net_keeps_it_and_switches_dmx_off(tmp
         assert settle(lambda: b.json("/api/dmx")["status"]["listening"], {}) == {}
     finally:
         b.close()
+
+
+def test_a_mapping_changing_the_universes_heard_leaves_followers_their_values(host, din, sender):
+    din.configure({"protocol": "artnet", "universes": [0]})
+    to = ("127.0.0.1", din.ports["artnet"])
+    sender.sendto(artdmx(net=0, subuni=0, data=[51]), to)
+    assert settle(lambda: din.store.take().value("dmx/artnet/0/1"), 0.2) == pytest.approx(0.2)
+    host.midi_map.set_dmx(LEVEL, protocol="sacn", universe=9, channel=1)    # the listeners restart
+    assert din.ports.get("sacn")
+    assert din.store.take().value("dmx/artnet/0/1") == pytest.approx(0.2)   # still there, unchanged packets or not
+
+
+def test_watch_also_reads_the_latest_universes_whatever_order_calls_land_in(host, din):
+    din.configure({"protocol": "artnet", "universes": [0]})
+    used = {("sacn", 4)}
+    din.watch_also(lambda: used, wait=True)
+    assert ("sacn", 4) in din.also
+    used = set()                                    # a later change, told before an earlier call ran
+    din.watch_also({("sacn", 4)}, wait=False)
+    din.watch_also(lambda: used, wait=True)
+    time.sleep(0.3)                                 # the earlier call's thread too, whenever it ran
+    assert din.also == frozenset()

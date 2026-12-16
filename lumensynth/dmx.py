@@ -235,7 +235,7 @@ class DmxIn:
         self._version = 0                        # take()'s: changes whenever the channels do
         self.listeners = []                      # f(protocol, universe, row, fresh) after each packet taken
         self.also = frozenset()                  # more (protocol, universe)s to hear (watch_also)
-        self._want_also = self.also              # what watch_also last asked for
+        self._want_also = self.also              # what watch_also last asked for (or a function giving it)
         self._watched = {p: [] for p in PROTOCOLS}   # protocol -> the universes it hears
         self._config_lock = threading.RLock()    # configure, from the HTTP thread or watch_also's
         self._closed = False
@@ -274,6 +274,7 @@ class DmxIn:
                         self.store.offer(measure_name(p, u, c), f"ch {c}", "unipolar", group=group, owner=self)
                         if c < CHANNELS:
                             self.store.offer(measure_name(p, u, c, True), f"ch {c} fine", "unipolar", group=group, owner=self)
+                    self.store.publish(_values(p, u, self._seen[p][u]))    # withdraw dropped them: Followers keep reading
             self.error = None
             self._stop = threading.Event()
             for p in PROTOCOLS:
@@ -282,11 +283,12 @@ class DmxIn:
 
     def watch_also(self, keys, wait=False):
         """Hear these (protocol, universe)s too, listed in the settings or not (the universes DMX
-        mappings use). The listeners restart on a thread of their own, so a caller holding the
+        mappings use); `keys` may be a function giving them (MidiMap.dmx_universes), read when
+        the listeners restart. They restart on a thread of their own, so a caller holding the
         host's lock (which a listening thread may be waiting for) or a listening thread itself
         never waits for them; the latest call wins. wait: return once it is done (tests)."""
         with self._lock:
-            self._want_also = frozenset((p, int(u)) for p, u in keys if p in PROTOCOLS)
+            self._want_also = keys
         t = threading.Thread(target=self._rewatch, name="dmx-rewatch", daemon=True)
         t.start()
         if wait and threading.current_thread() not in self._threads.values():
@@ -305,6 +307,8 @@ class DmxIn:
         with self._config_lock:
             with self._lock:
                 want = self._want_also
+            want = frozenset((p, int(u)) for p, u in (want() if callable(want) else want) if p in PROTOCOLS)
+            with self._lock:
                 if want == self.also:
                     return
                 if self._watching(want) == self._watched:   # heard already (on the pane's list): no restart
@@ -450,6 +454,16 @@ class DmxIn:
             self._closed = True
             self._close_listeners()
         self.store.withdraw(self)
+
+
+def _values(protocol, universe, row):
+    """Every Measurement of a universe's channels (and fine pairs) at `row`."""
+    out = {}
+    for c in range(1, CHANNELS + 1):
+        out[measure_name(protocol, universe, c)] = int(row[c - 1]) / 255
+        if c < CHANNELS:
+            out[measure_name(protocol, universe, c, True)] = (int(row[c - 1]) << 8 | int(row[c])) / 65535
+    return out
 
 
 def _local_ip(toward):

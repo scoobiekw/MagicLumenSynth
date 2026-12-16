@@ -4195,16 +4195,23 @@ const dmxPanel = (() => {
     maps.append(mapHint, table, mapSays);
     return maps;
   }
-  // What can be mapped, for the typed row: [{label, address}] from the patch's parameters.
+  // What can be mapped, for the typed row: [{label, address}] from the patch's parameters and
+  // Triggers; two boxes of one name are told apart by their ids.
   function targets(instances) {
-    const out = [];
+    const out = [], named = {};
+    for (const inst of instances || []) named[inst.name] = (named[inst.name] || 0) + 1;
     for (const inst of instances || [])
       for (const p of inst.params || [])
         if (CFG.midi_learn.types.includes(p.type))
-          out.push({label: `${inst.name} · ${p.name || p.id.replace(/_/g, " ")}`, address: paramAddress(inst.id, p.id)});
+          out.push({label: `${inst.name}${named[inst.name] > 1 ? ` (${inst.id})` : ""} · ${p.name || p.id.replace(/_/g, " ")}`,
+                    address: paramAddress(inst.id, p.id)});
     return out;
   }
-  const said = r => { mapSays.textContent = r && r.ok ? "" : (r && r.error) || "That didn't work"; mapSays.className = r && r.ok ? "hint" : "hint bad"; };
+  const said = r => {
+    mapSays.textContent = r && r.ok ? "" : (r && r.error) || "That didn't work";
+    mapSays.className = r && r.ok ? "hint" : "hint bad";
+    mapsShown = "";                         // redrawn from the host's mappings: a refused edit shows what is kept
+  };
   function mapRow(m, instances) {
     const row = el("tr");
     const who = {address: m.target, args: m.args, value: m.value ?? null};
@@ -4212,7 +4219,8 @@ const dmxPanel = (() => {
     const proto = protocolPick(), uni = number(0, 63999, "Universe"), ch = number(1, 512, "Channel");
     const fine = el("input", {type: "checkbox", title: "16-bit: this channel coarse and the next one fine"});
     proto.value = m.port; uni.value = m.universe; ch.value = m.channel; fine.checked = m.fine;
-    proto.onchange = () => set({protocol: proto.value});
+    proto.onchange = () => set({protocol: proto.value,          // sACN has no universe 0
+                                ...(proto.value === "sacn" && Number(uni.value) < 1 ? {universe: 1} : {})});
     uni.onchange = () => { if (uni.value !== "") set({universe: Number(uni.value)}); };
     ch.onchange = () => { if (ch.value !== "") set({channel: Number(ch.value)}); };
     fine.onchange = () => set({fine: fine.checked});
@@ -4230,7 +4238,7 @@ const dmxPanel = (() => {
   function addRow(instances) {
     const row = el("tr", {className: "add"});
     const list = el("datalist", {id: "dmxTargets"});
-    const target = el("input", {className: "target", placeholder: "Add: a parameter…", title: "The parameter or Trigger to map a channel to: type its name", autocomplete: "off"});
+    const target = el("input", {className: "target", placeholder: "Add: a parameter…", title: "The parameter or Trigger to map a channel to: type its name and pick it from the list", autocomplete: "off"});
     target.setAttribute("list", "dmxTargets");
     target.onfocus = () => { list.replaceChildren(...targets(STATE && STATE.instances).map(t => new Option(t.label))); };
     const proto = protocolPick(), uni = number(0, 63999, "Universe"), ch = number(1, 512, "Channel");
@@ -4260,7 +4268,9 @@ const dmxPanel = (() => {
       : mine.length ? "" : "None yet: click a parameter's MIDI button and move a fader, or type a channel below";
     mapHint.className = off || midi.learning ? "hint warn" : "hint";
     const sig = JSON.stringify([mine, (s.instances || []).map(i => i.name)]);
-    if (sig === mapsShown || maps.contains(document.activeElement)) return;     // never under a hand typing
+    const typing = maps.contains(document.activeElement) && document.activeElement.tagName === "INPUT"
+      && document.activeElement.type !== "checkbox";
+    if (sig === mapsShown || typing) return;                    // never under a hand typing
     mapsShown = sig;
     const add = mapRows.querySelector("tr.add");
     mapRows.replaceChildren(...mine.map(m => mapRow(m, s.instances || [])), add || addRow());
