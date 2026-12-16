@@ -32,7 +32,7 @@
     {"id": "flash", "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 0.6, "group": "Last ten seconds",
      "shown_by": "pulse_flash"},
     {"id": "pulse_trigger", "type": "toggle", "default": true, "group": "Last ten seconds",
-     "tip": "Its Measurement <name>/pulse follows each pulse (0 otherwise): a Trigger from it fires ten times, a Follower of it moves any parameter with the pulse. <name>/ended rises at zero"},
+     "tip": "Its Measurement <name>/pulse is 1 for half a second as each of the last ten numbers appears (0 otherwise): a Trigger from it fires ten times. <name>/ended rises at zero"},
     {"id": "pulse_length", "type": "float", "unit": "s", "range": [0.1, 0.9], "curve": "linear", "default": 0.5, "glide": 0, "group": "Last ten seconds",
      "tip": "How long each pulse lasts"}
   ],

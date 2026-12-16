@@ -121,8 +121,8 @@ A mapping with **falls** ticked (#218) fires the other way: on the way down past
 above `level + gap`. A Media's `remaining` falling past 5 fires a Take 5 s before its end. A Media's
 Measurements are *clocked* (a play head, not a sensor), so a mapping on one needs no settling time;
 opening a file restarts them, and a loop back to the start re-arms a falling mapping for the next pass.
-A **Countdown**'s (scoobiekw/MagicLumenSynth#571) are clocked too: `<name>/pulse` follows each of
-its last ten seconds' pulses (with its `pulse_trigger` on), so a mapping on it at 0.5 fires ten
+A **Countdown**'s (scoobiekw/MagicLumenSynth#571) are clocked too: `<name>/pulse` is 1 for half a
+second as each of its last ten numbers appears (with its `pulse_trigger` on), so a mapping on it at 0.5 fires ten
 times, as 10 .. 1 appear: a flash, a Take or a once modulator's `mod/start`; `<name>/ended` rises
 to 1 at zero, firing once; `<name>/remaining` is the seconds left.
 Controllers reach the same through `/lumensynth/measure/trigger/add <name> <Trigger's address>

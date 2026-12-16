@@ -793,7 +793,8 @@ function control(inst, p) {
       if (when && document.activeElement !== when) {
         const now = STATE && STATE.instances.find(i => i.id === inst.id);
         const at = now && now.countdown && now.countdown.target;
-        if (at && when.value !== at) when.value = at;
+        const seconds = v => v.length === 16 ? v + ":00" : v;   // a datetime-local drops :00 seconds
+        if (at && seconds(when.value) !== at) when.value = at;
       }
       for (const b of browse) b.hidden = !(window.pywebview && window.pywebview.api);
     };

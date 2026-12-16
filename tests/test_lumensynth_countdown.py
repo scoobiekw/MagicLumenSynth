@@ -309,3 +309,39 @@ def test_the_add_menu_lists_countdown_under_sources(host):
     shown_ = node_graph.describe(host)
     sources = next(g for g in shown_["menu"] if g["label"] == "Sources")
     assert any(i.get("module") == "countdown" and i["label"] == "Countdown" for i in sources["items"])
+
+
+def test_its_pulse_fires_all_ten_even_at_a_low_frame_rate_and_the_shortest_pulse(host, clock):
+    feedback = {"id": "f1", "name": "Feedback 1", "module": "feedback", "params": {}}
+    load(host, extra=[feedback], pulse_length=0.1)
+    host.apply_control_message("/lumensynth/measure/trigger/add", ["Countdown 1/pulse", "/lumensynth/f1/reset"])
+    f1 = host.graph.instances["f1"]
+    reset0 = host.graph.values(f1)["reset"]
+    t = 45.013
+    while t < 62:                                              # 4 fps, landing late in each second's pulse
+        at(host, clock, t)
+        t = round(t + 0.25, 4)
+    assert host.graph.values(f1)["reset"] - reset0 == 10
+
+
+def test_a_message_with_newlines_draws_on_one_line(host, clock):
+    load(host, message="Happy\nNew Year")
+    at(host, clock, 61.0)
+    assert host.read_output("c1")[..., 3].max() > 0.5
+    assert service(host).report()["error"] is None
+
+
+def test_size_is_the_line_height_and_a_huge_line_is_drawn_no_taller_than_most_px():
+    _, layout = countdown.render("10", None, 200)
+    assert layout["box"][1] == pytest.approx(200, rel=0.03)
+    image, layout = countdown.render("10", None, 2000, oversample=1.3)
+    assert image.shape[0] <= countdown.MOST_PX * (1 + 2 * countdown.PAD) + 4
+    assert layout["oversample"] == pytest.approx(countdown.MOST_PX / 2000)
+    assert layout["box"][1] == pytest.approx(2000, rel=0.03)
+
+
+def test_the_numbers_leave_room_to_grow_in_a_pulse(host, clock):
+    load(host, size=1.0, bump=1.0)
+    at(host, clock, 50.06)                                     # 10 at its pulse's peak: twice as large
+    cols = np.nonzero(host.read_output("c1")[..., 3].max(axis=0) > 0.05)[0]
+    assert cols.min() > 0 and cols.max() < W - 1
