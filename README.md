@@ -54,6 +54,11 @@ folder's `ports.json`); `--port`, `--osc-port`, `--feedback-port`, `--rtpmidi-po
 `--oscquery-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
 
+**Canvas wizard.** File > Canvas wizard… (also in Edit > Canvas size) sets up a projection
+surface of any shape: it asks the surface's shape and what feeds it (blended projectors, or a wall
+controller's input), measures what a frame costs this computer, and gives the canvas to draw at the
+frame rate below, with how much each Output scales it up or down (`docs/canvas-wizard.md`).
+
 **Frame rate.** File > Settings… also sets the frame rate, 60, 50, 30 or 25 fps or **Automatic**
 (the fastest whose frame the render fits in within the **headroom**, 90% of a frame as it comes),
 at once; it is kept in `frame_rate.json`. The status line shows the fps it runs at against its
