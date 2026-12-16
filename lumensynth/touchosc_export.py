@@ -153,7 +153,8 @@ TARGET_SCRIPT = """\
 -- one block per Group, and the tab row notifies "target" {t, n}: block t is enabled,
 -- the rest not, so it sends to and follows Group t alone. The tag marks the Groups that have
 -- this control, a "1" each: for one that hasn't, it is greyed out and takes no touches.
--- A script after this one may define retargeted(), called after each change (a Take's blink).
+-- A script after this one may define retargeted(), called after each change, and own_colour(),
+-- its colour when not blinking (a Take's), so a first change mid-blink keeps the right shade.
 local shade = nil
 
 function onReceiveNotify(key, value)
@@ -163,7 +164,7 @@ function onReceiveNotify(key, value)
   local per = #msgs / n
   local has = string.sub(self.tag, t, t) == "1"
   for i = 1, #msgs do msgs[i].enabled = has and math.floor((i - 1) / per) + 1 == t end
-  if shade == nil then shade = self.color end
+  if shade == nil then shade = (own_colour ~= nil and own_colour()) or self.color end
   self.interactive = has
   if has then self.color = shade else self.color = Color(shade.r, shade.g, shade.b, 0.2) end
   if retargeted ~= nil then retargeted() end
@@ -257,6 +258,10 @@ end
 
 function retargeted()
   armed = false
+end
+
+function own_colour()
+  return base
 end
 """
 
@@ -694,18 +699,20 @@ def _member(slot):
     return slot.present[0][0].id
 
 
-def _bypass_slot(slots):
+def _bypass_slot(slots, taken=frozenset()):
     """A group's Bypass, for each target the first effect (manifest "mix") among its controls'
-    instances, or None for a group with no effect."""
+    instances, or None for a group with no effect; not one `taken` (laid out already, as a Control
+    or on the strip) or among `slots`."""
     params = [None] * len(slots[0].params)
+    shown = set(taken) | {(ip[0].id, ip[1].id) for slot in slots for ip in slot.present}
     for slot in slots:
         for t, ip in enumerate(slot.params):
-            if params[t] is None and ip is not None and ip[0].manifest.mix:
+            if params[t] is None and ip is not None and ip[0].manifest.mix and (ip[0].id, BYPASS.id) not in shown:
                 params[t] = (ip[0], ip[0].manifest.parameter(BYPASS.id))
     return None if all(p is None for p in params) else Slot(f"{_member(slots[0])}_bypass", "Bypass", params)
 
 
-def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN):
+def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, taken=frozenset()):
     """Lay `slots` out on a page as the rig's: rows of choices in lines along the top (first fit),
     then, left to right, a group per instance, its name over it, its faders, XY pads and buttons
     in narrow columns and, for an effect, a Bypass under it. ([(item, frame)], the slots that
@@ -733,7 +740,7 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN):
             groups[-1][1].append(it)
         else:
             groups.append((_member(it[1]), [it]))
-    bypasses = [_bypass_slot([s for it in g for s in it[1:]]) for _, g in groups]
+    bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
     under = (BYPASS_H + GAP) if any(bypasses) else 0
     room = height + MARGIN - top
     bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page, so
@@ -778,8 +785,9 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN):
             placed.append((("bypass", bypass), (x0 + (min(x - x0, PITCH) - PITCH) // 2, body_top + body_h + GAP,
                                                  min(x - x0, PITCH) - GAP, BYPASS_H)))
         x += GROUP_GAP
-        if k < len(group):                          # wider than a band: the rest of it goes on
+        if k < len(group):                          # wider than a band: the rest of it goes on, its Bypass placed
             groups[n] = (groups[n][0], group[k:])
+            bypasses[n] = None
             if b + 1 < bands:
                 b, x = b + 1, MARGIN
                 continue
@@ -791,16 +799,19 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN):
     return placed, left
 
 
-def _pages_of(slots, height=PAGE_H - 2 * MARGIN):
-    """`slots` cut into pages, nothing dropped: [[(item, frame)], ...]."""
-    out = []
+def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset()):
+    """`slots` cut into pages: ([[(item, frame)], ...], the slots too big for even a page of their own)."""
+    out, dropped = [], []
     while slots:
-        placed, rest = _arrange(slots, height)
+        placed, rest = _arrange(slots, height, taken=taken)
         if len(rest) == len(slots):                     # nothing fits: one too big, on a page of its own
-            placed, rest = _arrange(slots[:1], height)[0], slots[1:]
-        out.append(placed)
+            placed, alone = _arrange(slots[:1], height, taken=taken)
+            dropped += alone
+            rest = slots[1:]
+        if placed:
+            out.append(placed)
         slots = rest
-    return out
+    return out, dropped
 
 
 # --- What goes where
@@ -808,7 +819,7 @@ def _pages_of(slots, height=PAGE_H - 2 * MARGIN):
 def plan(patch, instances):
     """(strip slots, pages, tabs, top tabs, left out). A page is {"targets": n, "top": whether it
     is a top tab's (full height), "items": [(item, frame)]}; a tab is (text, page index, target
-    1..n), a top tab (text, page index). Each parameter is laid out once: the strip first."""
+    1..n), a top tab (text, page index, "input" | "routing"). Each parameter is laid out once: the strip first."""
     pp = _Patch(patch, instances)
     seen, left_out = set(), []
 
@@ -863,8 +874,11 @@ def plan(patch, instances):
     def add(slots, n, full=False):
         """Pages for `slots` playing n targets (full: a top tab's, the full height): their indices."""
         start = len(pages)
-        for items in _pages_of(slots, (SIZE[1] - TOP if full else PAGE_H) - 2 * MARGIN):
+        made, dropped = _pages_of(slots, (SIZE[1] - TOP if full else PAGE_H) - 2 * MARGIN, frozenset(seen))
+        for items in made:
             pages.append({"targets": n, "top": full, "items": items})
+            seen.update((ip[0].id, ip[1].id) for item, _ in items if item[0] == "bypass" for ip in item[1].present)
+        left_out.extend((ip[0].id, ip[1].id) for s in dropped for ip in s.present)
         return list(range(start, len(pages)))
 
     def own(g):
@@ -918,7 +932,13 @@ def plan(patch, instances):
     for g in inputs:                                # a top tab each: an input is set up apart
         slots = own(g)
         if slots:
-            top += [(g["name"] + (f" {k + 1}" if k else ""), i) for k, i in enumerate(add(slots, 1, True))]
+            top += [(g["name"] + (f" {k + 1}" if k else ""), i, "input") for k, i in enumerate(add(slots, 1, True))]
+    master_tabs = []                                # before the Routing, so its source pickers stay its own; its tab last
+    if master is not None and master not in placed:
+        g = next(g for g in pp.groups if g["id"] == master)
+        slots = own(g)
+        if slots:
+            master_tabs = [(g["name"] + (f" {k + 1}" if k else ""), i, 1) for k, i in enumerate(add(slots, 1))]
     routing = []
     for i in patch["instances"]:
         inst = instances.get(i["id"])
@@ -931,13 +951,8 @@ def plan(patch, instances):
                 if usable(slot):
                     routing.append(slot)
     if routing:
-        top += [("Routing" + (f" {k + 1}" if k else ""), i) for k, i in enumerate(add(routing, 1, True))]
-    if master is not None and master not in placed:       # last, over the master
-        g = next(g for g in pp.groups if g["id"] == master)
-        slots = own(g)
-        if slots:
-            tabs += [(g["name"] + (f" {k + 1}" if k else ""), i, 1) for k, i in enumerate(add(slots, 1))]
-    return strip, pages, tabs, top, left_out
+        top += [("Routing" + (f" {k + 1}" if k else ""), i, "routing") for k, i in enumerate(add(routing, 1, True))]
+    return strip, pages, tabs + master_tabs, top, left_out
 
 
 def _tab_text(text, longest=9):
@@ -1049,6 +1064,9 @@ def _row_nodes(pp, name, slot, frame, colour, named=True):
     out.append(node("RADIO", name, (x, y, w, h), props, values=value("x", 0) + value("touch", "false"), messages=msgs))
     step = w / len(steps)
     out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), 12) for i, (c, text) in enumerate(steps)]
+    if counts:                                      # it grows to the inputs offered: the next one's label made,
+        n = len(steps) + 1                          # hidden, as the Router keeps one spare (more: export again)
+        out.append(label(f"{name}_{n}", str(n), (round(x + w - step), y, round(step), h), 12, visible=False))
     return out
 
 
@@ -1186,7 +1204,7 @@ def _strip(pp, strip, tabs, page_names, holds):
         out += [_fader_nodes(master.key, master, frame, colour),
                 label(master.key + "_name", master.text, (frame[0], frame[1] + frame[3] - LINE_H, frame[2], LINE_H), 16)]
         end = round(x0 - GAP / 2)
-    width = end - MARGIN
+    width = max(0, end - MARGIN)
     x = MARGIN
     for s in strip:
         if s.kind in ("choice", "inputs"):
@@ -1203,8 +1221,8 @@ def _strip(pp, strip, tabs, page_names, holds):
         else:
             out += _button_nodes(s.key, s, (x, LINES_Y, rw, LINE_H), colour, text_inside=True)
         x += rw + GAP
-    half = (width - GAP) // 2
-    for n, text in enumerate(LOOKS):
+    half = max(0, (width - GAP) // 2)
+    for n, text in enumerate(LOOKS if half else ()):
         out.append(_reserved(f"reserved_looks_{n + 1}", text, (MARGIN + n * (half + GAP), LINES_Y + LINE_H + GAP, half, LINE_H)))
     out += button("tap", "Tap", TAP, (MARGIN, BOTTOM_Y, CROSSFADER_X - MARGIN - GAP * 2, BOTTOM_H), (0.45, 0.45, 0.5))
     end = SIZE[0] - MARGIN - len(RESERVED) * (RESERVED_W + GAP)
@@ -1226,8 +1244,8 @@ def _tab_targets(pages, tabs):
 def _top_row(top, names):
     """The top row (TAB_SCRIPT, as the tab row), as the rig's outer pager: the inputs' pages, then
     Perform (shown at the start), then Routing."""
-    inputs = [(text, names[i]) for text, i in top if not text.startswith("Routing")]
-    steps = inputs + [("Perform", "perform")] + [(text, names[i]) for text, i in top if text.startswith("Routing")]
+    inputs = [(text, names[i]) for text, i, kind in top if kind == "input"]
+    steps = inputs + [("Perform", "perform")] + [(text, names[i]) for text, i, kind in top if kind == "routing"]
     x, w = MARGIN, SIZE[0] - 2 * MARGIN
     step = w / len(steps)
     tag = " ".join(["tabs"] + [f"{name}:1:1" for _, name in steps])
@@ -1247,15 +1265,20 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
     strip, pages, tabs, top, left_out = plan(patch, instances)
     names = [f"page{n + 1}" for n in range(len(pages))]
     targets = _tab_targets(pages, tabs)
-    strip_nodes, overflow = _strip(pp, strip, targets, names, _holds(pages, targets))
-    if overflow:                                    # the Perform view's beyond the strip's room: a page of their own
-        start = len(pages)
-        for items in _pages_of(overflow):
-            pages.append({"targets": 1, "top": False, "items": items})
+    base_pages, base_tabs, extra = list(pages), list(tabs), []
+    on_strip = frozenset((ip[0].id, ip[1].id) for s in strip for ip in s.present)
+    while True:                                     # the Perform view's beyond the strip's room: pages of their own,
+        drawn = [s for s in strip if s not in extra]            # whose tabs narrow the strip: again till it holds
+        strip_nodes, overflow = _strip(pp, drawn, targets, names, _holds(pages, targets))
+        if not overflow:
+            break
+        extra += overflow
+        made, dropped = _pages_of(extra, taken=on_strip)
+        pages = base_pages + [{"targets": 1, "top": False, "items": items} for items in made]
         names = [f"page{n + 1}" for n in range(len(pages))]
-        tabs += [("Perform" + (f" {k + 1}" if k else ""), start + k, 1) for k in range(len(pages) - start)]
+        tabs = base_tabs + [("Perform" + (f" {k + 1}" if k else ""), len(base_pages) + k, 1) for k in range(len(made))]
         targets = _tab_targets(pages, tabs)
-        strip_nodes, _ = _strip(pp, [s for s in strip if s not in overflow], targets, names, _holds(pages, targets))
+    left_out += [(ip[0].id, ip[1].id) for s in (dropped if extra else []) for ip in s.present]
     first = tabs[0][1] if tabs else 0
     page_nodes, top_nodes, laid = [], [], set()
     for n, page in enumerate(pages):
@@ -1263,12 +1286,13 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
         children = []
         for item, frame in page["items"]:
             children += _item_nodes(pp, names[n], item, frame, colour)
-            laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present if ip[1].id != BYPASS.id}
+            if item[0] != "bypass":                 # an effect's Bypass made for its group: not a Control laid out
+                laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
         group = node("GROUP", names[n], (0, TOP, SIZE[0], SIZE[1] - TOP) if page["top"] else (0, 0, SIZE[0], PAGE_H),
                      [prop("background", "b", False), prop("interactive", "b", True),
                       prop("visible", "b", n == first and not page["top"])], children=children)
         (top_nodes if page["top"] else page_nodes).append(group)
-    laid |= {(ip[0].id, ip[1].id) for s in strip if s not in overflow for ip in s.present}
+    laid |= {(ip[0].id, ip[1].id) for s in drawn for ip in s.present}
     perform_node = node("GROUP", "perform", (0, TOP, SIZE[0], SIZE[1] - TOP),
                         [prop("background", "b", False), prop("interactive", "b", True)], children=page_nodes + strip_nodes)
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
@@ -1276,5 +1300,5 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
                 children=[perform_node] + top_nodes + _top_row(top, names))
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
     return zlib.compress(xml.encode("utf-8"), 9), {"laid_out": len(laid), "left_out": left_out,
-                                                    "pages": [t for t, _, _ in tabs], "top": [t for t, _ in top],
+                                                    "pages": [t for t, _, _ in tabs], "top": [t for t, _, _ in top],
                                                     "controls": xml.count("<node ")}

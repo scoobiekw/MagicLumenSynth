@@ -537,6 +537,50 @@ def test_each_effect_on_a_page_is_a_group_with_its_name_over_it_and_a_bypass_und
     assert instrument.graph.bypassed(instrument.graph.instances["side_a_edges"])
 
 
+def test_an_effects_bypass_a_group_already_shows_is_not_made_again(instrument):
+    """A Group whose Controls hold an effect's Bypass: one Bypass button for it, not two."""
+    patch = instrument.patch()
+    for g in patch["groups"]:
+        if g["id"] in ("side_a", "side_b"):
+            g["controls"].append({"id": "edges_bypass", "name": "Edges bypass", "param": [f"{g['id']}_edges", "bypass"]})
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
+    sending = [n for n in tree(blob).iter("node") if "/lumensynth/side_a_edges/bypass" in paths(n)]
+    assert len(sending) == 1 and info["left_out"] == []
+
+
+def test_every_perform_view_entry_has_a_control_however_many_spill_off_the_strip(instrument):
+    """Perform view entries beyond the strip's room go on Perform pages, whose tabs narrow the
+    strip: drawn again till what spills stops changing, so none is lost on the way."""
+    patch = instrument.patch()
+    patch["perform"] += [{"param": [iid, "bypass"], "name": f"{iid} bypass"}
+                         for iid, inst in instrument.graph.instances.items() if inst.manifest.mix]
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
+    sent_to = {a for n in tree(blob).iter("node") for a in paths(n)}
+    for e in patch["perform"]:
+        inst, p = e["param"]
+        assert any(a.startswith(f"/lumensynth/{inst}/{p}") for a in sent_to), e
+    assert info["left_out"] == []
+    assert any(t.startswith("Perform") for t in info["pages"])
+
+
+def test_an_input_named_like_the_routing_stays_with_the_inputs(instrument):
+    """The top row puts inputs before Perform and the Routing after it, by what each page is, not its name."""
+    patch = instrument.patch()
+    next(g for g in patch["groups"] if g["id"] == "blow")["name"] = "Routing cam"
+    blob, _ = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
+    texts = [t for t, _, _, _ in tab_row(blob, "top")]
+    assert texts.index("Routing cam") < texts.index("Perform")
+
+
+def test_a_take_on_a_shared_page_keeps_its_own_colour_whatever_the_blink(instrument):
+    """A Take that blinks (ARMED_SCRIPT) and follows the tab row (TARGET_SCRIPT) gives the latter
+    its colour when not blinking, so a first tab change mid-blink doesn't keep it amber."""
+    blob, _ = instrument_layout(instrument)
+    both = [prop(n, "script") for n in tree(blob).iter("node")
+            if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")]
+    assert both and all("function own_colour()" in s and "own_colour()) or self.color" in s for s in both)
+
+
 def frame(n):
     v = n.find("properties/property[key='frame']/value")
     return tuple(float(v.findtext(k)) for k in "xywh")
