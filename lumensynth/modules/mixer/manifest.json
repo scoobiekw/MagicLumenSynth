@@ -10,7 +10,7 @@
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
   "parameters": [
-    {"id": "mode", "type": "choice", "choices": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"], "default": "alpha", "group": "Mix"},
+    {"id": "mode", "type": "choice", "choices": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted"], "default": "alpha", "group": "Mix"},
     {"id": "crossfade", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 0.5, "group": "Mix"},
     {"id": "auto", "type": "trigger", "fade": {"parameter": "crossfade", "beats": "auto_length"}, "quantize": "quantize", "group": "Auto"},
     {"id": "auto_length", "type": "choice", "choices": ["1", "2", "4", "8", "16"], "default": "4", "unit": "beats", "group": "Auto"},
@@ -18,6 +18,6 @@
      "tip": "When Auto starts its fade: at once, or on the master clock's next beat or bar"}
   ],
   "passes": [
-    {"fragment": "mixer.frag", "include": ["MoireField.glsl"]}
+    {"fragment": "mixer.frag", "include": ["MoireField.glsl", "LumenMask.glsl"]}
   ]
 }

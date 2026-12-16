@@ -4,7 +4,8 @@ the stack, opacity and blend mode.
 A Compositor (lumensynth/modules/compositor) has a growing row of picture inputs, layer1, layer2,
 ... (manifest "grows", keeping one spare, "most" 16: the samplers every fragment shader is sure
 of), and per layer (manifest "per_port") an opacity<n> (0..1) and a mode<n>, the Mixer's blend
-modes (Magic Moire Studio's blend.py, through MoireField.glsl's blendLayers()). Those are ordinary
+modes (Magic Moire Studio's blend.py, through MoireField.glsl's blendLayers(), then LumenSynth's
+own mask modes, masks.py, where the layer masks everything beneath it). Those are ordinary
 parameters: OSC, MIDI learn, modulators and Presets reach them.
 
 Its z order is the instance's "order" (graph.Instance.extra, kept in the patch): the layer port

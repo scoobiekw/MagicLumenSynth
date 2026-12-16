@@ -13,7 +13,7 @@
     "tiling": ["grid", "custom"]
   },
   "compositor": {
-    "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"]
+    "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted"]
   },
   "delay": {
     "mode": ["all", "rgb", "spectrum"],
@@ -66,7 +66,7 @@
     "fit": ["fit", "fill", "stretch", "native"]
   },
   "mixer": {
-    "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect"],
+    "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted"],
     "auto_length": ["1", "2", "4", "8", "16"],
     "quantize": ["immediate", "next_beat", "next_bar"]
   },
