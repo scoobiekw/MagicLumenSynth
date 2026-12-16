@@ -126,7 +126,7 @@ class FrameCost:
     makes the frame thread wait, and go back to a pool. The CPU's time is the thread's own
     (time.thread_time: on Windows it moves in 15.6 ms steps, which the mean over many frames
     evens out). A GL error turns the GPU's side off for the run (`gpu_error` says why): the
-    frames go on. status() and reset() from any thread."""
+    frames go on. status() from any thread."""
 
     def __init__(self, ctx, frames=CPU_FRAMES, lag=GPU_LAG):
         self.ctx, self.lag = ctx, lag
@@ -198,7 +198,10 @@ class FrameCost:
             self._gpu.clear()
 
     def reset(self):
-        """Forget what was measured (a new canvas or patch): the means start again."""
+        """Forget what was measured (a new canvas or patch): the means start again, and the
+        frames still in flight are dropped, their queries kept for reuse. Frame thread."""
+        while self._pending:
+            self._pool.extend(self._pending.popleft())
         with self._lock:
             self._gpu.clear()
             self._cpu.clear()

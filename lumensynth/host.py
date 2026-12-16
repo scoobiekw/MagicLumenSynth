@@ -2416,7 +2416,7 @@ class Host:
         any other Output, which sends the canvas as it is."""
         with self.lock:
             out = []
-            for inst in list(self.graph.instances.values()):
+            for inst in list(self.graph.instances.values()) if self.graph is not None else []:
                 if inst.send is None and not mapping_module.is_mapping(inst) and not combine_module.is_combine(inst):
                     continue
                 entry = {"id": inst.id, "name": inst.name, "kind": "canvas", "size": list(self.size), "region": None}

@@ -108,6 +108,9 @@ def test_a_mapping_scales_the_part_of_the_canvas_it_shows_to_its_projector():
     left_half = {"surfaces": [{"from": [[0, 0], [0.5, 0], [0.5, 1], [0, 1]]}]}
     assert fit.mapping_region(left_half) == [0, 0, 0.5, 1]
     assert fit.mapping_region({"surfaces": []}) is None
+    # a second surface on another input picture doesn't widen the first's box
+    two = {"surfaces": [left_half["surfaces"][0], {"input": 2, "from": [[0.9, 0], [1, 0], [1, 1], [0.9, 1]]}]}
+    assert fit.mapping_region(two) == [0, 0, 0.5, 1]
     # half of a 1920 x 640 canvas is 960 x 640, onto a 1920 x 1080 projector
     across, down = fit.mapping_scale((1920, 1080), [0, 0, 0.5, 1], (1920, 640))
     assert across == pytest.approx(2.0) and down == pytest.approx(1.6875)
@@ -155,6 +158,7 @@ def test_frame_cost_times_the_gpu_without_waiting_for_it():
         assert cost.status()["gpu_error"] == got["gpu_error"]
         cost.reset()
         assert cost.status()["gpu_ms"] is None and cost.status()["cpu_ms"] is None
+        assert not cost._pending                # frames in flight at the old canvas aren't counted at the new
         cost.release()
     finally:
         ctx.release()
@@ -169,3 +173,46 @@ def test_frame_cost_without_gl_measures_the_cpu_alone():
         cost.end()
     got = cost.status()
     assert got["cpu_ms"] is not None and got["gpu_ms"] is None and got["gpu_error"] is None
+
+
+def test_blended_projectors_light_their_width_less_the_overlaps():
+    # three 1920 x 1080 across, 240 px shared at each of the two seams: 5760 - 480 = 5280
+    assert fit.projector_wall(3, 1, (1920, 1080), 240) == (5280, 1080)
+    # a 2 x 2 grid shares the overlap down too: 2160 - 240
+    assert fit.projector_wall(2, 2, (1920, 1080), 240) == (3600, 1920)
+    assert fit.projector_wall(1, 1, (1920, 1200)) == (1920, 1200)
+    for bad in ((0, 1, (1920, 1080), 0), (3, 1, (1920, 1080), 960), (3, 1, (1920, 1080), -1), (3.0, 1, (1920, 1080), 0)):
+        with pytest.raises(ValueError):
+            fit.projector_wall(*bad)
+
+
+def test_the_surface_fills_as_much_of_the_feed_as_its_shape_allows():
+    assert fit.native(3.0, (5280, 1080)) == [3240, 1080]     # wider than 3:1: as tall as the wall
+    assert fit.native(3.0, (3840, 2160)) == [3840, 1280]     # a UHD input: as wide, black above and below
+    assert fit.native(16 / 9, (1920, 1080)) == [1920, 1080]
+    # four UHD projectors across light 15360 x 2160: more than a canvas may be, so as large as one can
+    assert fit.native(15360 / 2160, (15360, 2160), max_side=8192) == [8192, 1152]
+    assert fit.native(16.0, (8, 8)) == [8, 1]               # never 0 px a side
+
+
+def test_the_canvas_to_set_is_the_surfaces_own_px_when_the_frame_rate_allows_it():
+    plan = fit.plan(gpu_ms=6.0, cpu_ms=8.0, canvas=(2880, 960), fps=60, headroom=0.9, rates=RATES)
+    assert plan["largest"] == [4536, 1512]
+    # the projectors show 3240 x 1080: drawing more is drawn for nobody
+    assert fit.recommend(plan, [3240, 1080]) == {"size": [3240, 1080], "why": "native", "scale": 1.0, "check": False}
+    # they show 5760 x 1920: more than the frame rate allows, so the largest, scaled up 5760 / 4536
+    got = fit.recommend(plan, [5760, 1920])
+    assert got["size"] == [4536, 1512] and got["why"] == "frame_rate" and got["scale"] == pytest.approx(5760 / 4536)
+    # no feed named: the largest
+    assert fit.recommend(plan, None) == {"size": [4536, 1512], "why": "frame_rate", "scale": None, "check": False}
+    # they show 1920 x 640, smaller than the one canvas measured: its GPU time is a guess
+    assert fit.recommend(plan, [1920, 640]) == {"size": [1920, 640], "why": "native", "scale": 1.0, "check": True}
+    rows = {tuple(r["size"]): r for r in plan["rows"]}
+    assert rows[(1920, 640)]["guess"] and not rows[(2880, 960)]["guess"] and not rows[(3840, 1280)]["guess"]
+
+
+def test_a_cpu_over_the_budget_recommends_no_smaller_canvas():
+    plan = fit.plan(gpu_ms=4.0, cpu_ms=18.0, canvas=(1920, 640), fps=60, headroom=0.9, rates=RATES)
+    assert fit.recommend(plan, [3240, 1080]) == {"size": [3240, 1080], "why": "cpu", "scale": 1.0, "check": False}
+    unmeasured = fit.plan(None, None, (1920, 640), 60, 0.9, RATES)
+    assert fit.recommend(unmeasured, [3240, 1080])["why"] is None

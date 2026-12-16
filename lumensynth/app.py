@@ -471,6 +471,7 @@ HTTP_PORT = 8775
 NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # App(draw=False)
 PORT_TRIES = 20
 PREVIEW_FPS = 15
+COST_KEPT = 600         # seconds the Canvas wizard trusts what a frame cost at another canvas
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
 OVERLAP_STEP = 64               # an Overlap picture PNG's grey a Mapping (App.overlap_png; the page divides by it)
 PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
@@ -496,6 +497,12 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>
     "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
 log = logging.getLogger("lumensynth.app")
+
+
+def _instance_ids(graph):
+    """A patch's instance ids, which tell the Canvas wizard's measurements of one patch from
+    another's (App.cost_at)."""
+    return frozenset(graph.instances) if graph is not None else frozenset()
 
 
 def needs_host(method):
@@ -703,8 +710,7 @@ class App:
         self.watchdog = stall.Watchdog("frames")     # logs every thread's stack when frames stall (#429)
         self.meter = FrameMeter(self.fps, headroom=kept["headroom"])   # the fps it runs at (live.py)
         self.cost = None                        # live.FrameCost, once the frames run (the Canvas wizard)
-        self.cost_at = {}                       # (w, h): the GPU's ms there, for this patch (_remember_cost)
-        self._cost_patch = None                 # the instance ids cost_at was measured with
+        self.cost_at = {}                       # (w, h): (GPU ms there, the patch's instance ids, when) (_remember_cost)
         self._epoch = time.perf_counter()
         self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
         self._images = {}                       # preview key -> (uint8 array, frame)
@@ -816,7 +822,7 @@ class App:
             self._ready.set()
 
             self.cost = FrameCost(host.ctx)     # what a frame costs the CPU and the GPU (the Canvas wizard)
-            cost_size = [tuple(host.size)]
+            cost_seen = [host.graph, tuple(host.size), _instance_ids(host.graph)]
 
             def before_frame(n):                # nothing of frame n is drawn yet (#505)
                 self.cost.begin()
@@ -838,9 +844,14 @@ class App:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
                 self.cost.end()
-                if tuple(host.size) != cost_size[0]:    # measured at another canvas: keep it, start again
-                    self._remember_cost(host, cost_size[0])
-                    cost_size[0] = tuple(host.size)
+                if host.graph is not cost_seen[0]:      # a patch loaded, or this one at a new canvas
+                    graph, size, ids = cost_seen
+                    now_ids = _instance_ids(host.graph)
+                    if now_ids == ids and tuple(host.size) != size:
+                        self._remember_cost(size, ids)  # the same patch: keep what it cost there
+                    elif now_ids != ids:
+                        self.cost_at = {}               # another patch: what the last one cost is no guide
+                    cost_seen[:] = [host.graph, tuple(host.size), now_ids]
                     self.cost.reset()
 
             run_live(host, fps=self._rate, stop=self.stopped, clock=self.now, each_frame=each_frame,
@@ -1708,15 +1719,12 @@ class App:
         ok, result = self.on_frame_thread(resize)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
-    def _remember_cost(self, host, size):
-        """Keep the GPU's time measured at canvas `size` (cost_at), for the Canvas wizard's
-        prediction; forget every size when the patch has changed (other instances). Frame thread."""
-        ids = frozenset(host.graph.instances) if host.graph is not None else frozenset()
-        if ids != self._cost_patch:
-            self.cost_at, self._cost_patch = {}, ids
+    def _remember_cost(self, size, ids):
+        """Keep the GPU's time measured at canvas `size` with the patch whose instances are
+        `ids` (cost_at), for the Canvas wizard's prediction. Frame thread, as the canvas changes."""
         gpu = self.cost.status()["gpu_ms"] if self.cost is not None else None
         if gpu is not None:
-            self.cost_at[tuple(size)] = gpu
+            self.cost_at = {**self.cost_at, tuple(size): (gpu, ids, time.monotonic())}
 
     @needs_host
     def canvas_wizard(self, host, asked):
@@ -1740,8 +1748,13 @@ class App:
             if len(parts) != 2:
                 raise ValueError(f"{what} is W x H in px, such as 1920x1080, not {text!r}")
             return canvas_size(*parts)
+        if host.graph is None:
+            return {"ok": False, "error": "no patch is open"}
         try:
             shape = wiz.aspect_of(asked.get("aspect")) if asked.get("aspect") else None
+        except (TypeError, ValueError) as e:
+            return {"ok": False, "error": str(e), "field": "aspect"}
+        try:
             kind, feed = asked.get("feed") or "", None
             if kind == "projectors":
                 count = []
@@ -1765,14 +1778,17 @@ class App:
         canvas = tuple(host.size)
         doc, rate = self.frame_rate, self.setting()
         target = max(RATES) if rate == AUTO else rate       # Automatic aims at the fastest
-        same = self._cost_patch == frozenset(host.graph.instances)
-        earlier = [(size, ms) for size, ms in dict(self.cost_at).items() if same and size != canvas]
+        with host.lock:
+            ids = _instance_ids(host.graph)
+        now = time.monotonic()
+        earlier = [(size, ms) for size, (ms, at_ids, when) in self.cost_at.items()
+                   if at_ids == ids and size != canvas and now - when < COST_KEPT]
         plan = wiz.plan(cost["gpu_ms"], cost["cpu_ms"], canvas, target, doc["headroom"], RATES, shape, MAX_CANVAS,
                         earlier)
         plan.update(canvas=list(canvas), gpu_error=cost["gpu_error"])
         surface = None
         if feed is not None:
-            surface = wiz.native(plan["aspect"], feed)
+            surface = wiz.native(plan["aspect"], feed, MAX_CANVAS)
             feed = {"kind": kind, "size": list(feed), "native": surface,
                     "bars": wiz.input_fit(surface, feed)["bars"] if kind == "controller" else None}
         rec = wiz.recommend(plan, surface)

@@ -162,7 +162,9 @@ def plan(gpu_ms, cpu_ms, canvas, fps, headroom, rates, aspect=None, max_side=MAX
      "limit": "gpu" | "cpu" | None (nothing measured), "largest": [w, h] or None,
      "cpu_rate": the fastest rate the CPU's share keeps (None: none of them),
      "gpu_rate_now": the fastest the GPU keeps at this canvas,
-     "rows": [{"size", "gpu_ms", "fits", "current"}] the ladder in that shape, smallest first,
+     "rows": [{"size", "gpu_ms", "fits", "current", "guess"}] the ladder in that shape, smallest
+     first ("guess": smaller than every canvas measured, where the part per frame, unknown from
+     one canvas, isn't counted, so it may read low),
      with the canvas's own row and `largest`'s among them}"""
     aspect = canvas[0] / canvas[1] if aspect is None else aspect
     budget = frame_budget_ms(fps, headroom)
@@ -175,6 +177,7 @@ def plan(gpu_ms, cpu_ms, canvas, fps, headroom, rates, aspect=None, max_side=MAX
     points = {tuple(size): ms for size, ms in earlier}
     points[tuple(canvas)] = gpu_ms
     model = gpu_model(list(points.items()))
+    smallest = min(pixels(p) for p in points)
     out.update(measured_at=[list(p) for p in points], fixed_ms=model[0], per_mpx_ms=model[1] * 1e6)
     out["cpu_rate"] = fastest_rate(cpu_ms, headroom, rates)
     out["gpu_rate_now"] = fastest_rate(gpu_ms, headroom, rates)
@@ -190,7 +193,7 @@ def plan(gpu_ms, cpu_ms, canvas, fps, headroom, rates, aspect=None, max_side=MAX
     for s in sorted(sizes, key=pixels):
         ms = gpu_ms if tuple(s) == tuple(canvas) else predict_gpu_ms(model, s)
         out["rows"].append({"size": list(s), "gpu_ms": ms, "fits": ms <= budget and cpu_ms <= budget,
-                            "current": tuple(s) == tuple(canvas)})
+                            "current": tuple(s) == tuple(canvas), "guess": pixels(s) < smallest})
     return out
 
 
@@ -202,8 +205,11 @@ def region_px(region, canvas):
 
 def mapping_region(mapping):
     """The bounding box [x0, y0, x1, y1] (frame-relative) of what a Mapping's surfaces show of
-    their input pictures (their `from` corners), or None for no surfaces."""
-    points = [p for s in mapping.get("surfaces", []) for p in s.get("from", [])]
+    one input picture (their `from` corners): the input the first surface reads, since a box
+    round regions of different pictures means nothing. None for no surfaces."""
+    surfaces = mapping.get("surfaces", [])
+    first = surfaces[0].get("input", 1) if surfaces else None
+    points = [p for s in surfaces if s.get("input", 1) == first for p in s.get("from", [])]
     if not points:
         return None
     xs, ys = [p[0] for p in points], [p[1] for p in points]
@@ -246,21 +252,22 @@ def projector_wall(across, down, size, overlap=0):
             round(down * h - (down - 1) * overlap * (down > 1)))
 
 
-def native(aspect, feed):
+def native(aspect, feed, max_side=MAX_SIDE):
     """The surface's own size in the feed's px: its shape `aspect`, as large as fits in `feed`
-    (w, h), whole px."""
-    w = min(feed[0], feed[1] * aspect)
-    return [int(round(w)), int(round(w / aspect))]
+    (w, h) and in a canvas (`max_side` a side), whole px, at least 1 a side."""
+    w = min(feed[0], feed[1] * aspect, max_side, max_side * aspect)
+    return [max(1, int(round(w))), max(1, int(round(w / aspect)))]
 
 
 def recommend(plan, native_size):
     """The canvas to set and why: {"size", "why": "native" (the feed's own px: the frame rate
     allows it), "frame_rate" (the largest the frame rate allows, scaled up to the feed),
     "cpu" (no canvas keeps the rate: the native size, with the rate it keeps), "gpu" (not even
-    the smallest does) or None (nothing measured), "scale": native px over the size's, across}."""
+    the smallest does) or None (nothing measured), "scale": native px over the size's, across,
+    "check": whether it is smaller than every canvas measured, so set it and measure again}."""
     best = plan.get("largest")
     if not plan.get("measured"):
-        return {"size": None, "why": None, "scale": None}
+        return {"size": None, "why": None, "scale": None, "check": False}
     if plan.get("limit") == "cpu":
         size, why = (list(native_size) if native_size else None), "cpu"
     elif native_size is not None and (plan["fixed_ms"] + plan["per_mpx_ms"] * pixels(native_size) / 1e6
@@ -271,4 +278,5 @@ def recommend(plan, native_size):
     else:
         size, why = best, "frame_rate"
     scale = native_size[0] / size[0] if native_size and size else None
-    return {"size": size, "why": why, "scale": scale}
+    smallest = min((pixels(p) for p in plan.get("measured_at") or []), default=0)
+    return {"size": size, "why": why, "scale": scale, "check": bool(size) and why != "cpu" and pixels(size) < smallest}

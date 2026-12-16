@@ -1722,6 +1722,7 @@ def test_the_canvas_wizard_measures_and_scales_to_each_projector(tmp_path):
         # a UHD wall controller input: the 3:1 surface is as wide, black above and below
         got = a.json("/api/canvas/wizard?aspect=3:1&feed=controller&input=3840x2160")
         assert got["feed"] == {"kind": "controller", "size": [3840, 2160], "native": [3840, 1280], "bars": "top and bottom"}
+        assert a.json("/api/canvas/wizard?aspect=wide")["field"] == "aspect"     # the page goes back to step 1
         for bad in ("aspect=wide", "feed=controller&input=3840", "feed=projectors&across=two&projector=64x36",
                     "feed=projectors&across=2&projector=64x36&overlap=40", "feed=cables"):
             assert a.json("/api/canvas/wizard?" + bad)["ok"] is False, bad

@@ -3168,7 +3168,7 @@ const menubar = (() => {
     if (wizardAnswers.feed === "projectors") for (const k of ["across", "down", "projector", "overlap"]) q.set(k, wizardAnswers[k]);
     if (wizardAnswers.feed === "controller") q.set("input", wizardAnswers.input);
     const r = await api("/api/canvas/wizard?" + q);
-    if (!r || r.ok === false) { canvasWizard(2, (r && r.error) || "can't work it out now"); return; }
+    if (!r || r.ok === false) { canvasWizard(r && r.field === "aspect" ? 1 : 2, (r && r.error) || "can't work it out now"); return; }
     const plan = r.plan, rec = r.recommend, feed = r.feed;
     const size = s => `${s[0]} × ${s[1]}`;
     const ms = v => `${v.toFixed(1)} ms`;
@@ -3182,7 +3182,14 @@ const menubar = (() => {
     if (feed) wizardPara(box, feed.kind === "projectors"
       ? `The projectors light ${size(feed.size)} px; the surface is ${size(feed.native)} of them.`
       : `The input is ${size(feed.size)}; the surface fills ${size(feed.native)} of it${feed.bars ? `, black at the ${feed.bars}` : ""}.`);
-    if (!plan.measured) {
+    let fallback = null;                    // what Set sets when the GPU can't be timed here
+    if (!plan.measured && plan.gpu_error) {
+      if (plan.cpu_ms !== null) wizardPara(box, `Now, at ${size(plan.canvas)}: the CPU takes ${ms(plan.cpu_ms)} a frame${plan.cpu_ms > plan.budget_ms ? ", over the budget at any canvas" : ""}.`);
+      if (feed) {
+        fallback = feed.native;
+        wizardPara(box, `Without the GPU's time this can only offer the surface's own px, ${size(feed.native)}: set it and watch the status line's fps.`, "best");
+      }
+    } else if (!plan.measured) {
       wizardPara(box, "Measuring what a frame costs… keep the show's heaviest look on air; this works it out again in a moment.", "dim");
       setTimeout(() => { if ($("dialog").open && $("dialog").contains(box)) { $("dialog").close(); canvasWizard(3); } }, 1500);
     } else {
@@ -3196,11 +3203,12 @@ const menubar = (() => {
         gpu: () => `No ${plan.aspect_label} canvas keeps ${plan.fps} fps on this GPU: lower the frame rate in File > Settings.`,
       }[rec.why];
       if (say) wizardPara(box, say(), rec.why === "cpu" || rec.why === "gpu" ? "bad" : "best");
+      if (rec.check) wizardPara(box, `${size(rec.size)} is smaller than any canvas measured, so its GPU time is a guess: set it and run the wizard again to check.`);
       const t = document.createElement("table");
       t.innerHTML = "<tr><th>Canvas</th><th>GPU, predicted</th><th></th></tr>";
       for (const x of plan.rows) {
         const tr = t.insertRow();
-        const marks = [x.fits ? "fits" : "over", x.current ? "now" : "",
+        const marks = [x.fits ? "fits" : "over", x.guess ? "a guess" : "", x.current ? "now" : "",
           plan.largest && x.size[0] === plan.largest[0] && x.size[1] === plan.largest[1] ? "largest" : ""].filter(Boolean);
         tr.className = marks.includes("largest") ? "best" : x.fits ? "" : "over";
         tr.insertCell().textContent = size(x.size);
@@ -3210,7 +3218,7 @@ const menubar = (() => {
       box.append(t);
       wizardPara(box, plan.measured_at.length > 1
         ? `GPU time predicted from ${plan.measured_at.map(size).join(", ")}: ${ms(plan.fixed_ms)} a frame and ${ms(plan.per_mpx_ms)} per million pixels.`
-        : "GPU time predicted from this canvas alone, in proportion to the pixels: high for a larger canvas, on the safe side. Set a canvas and run the wizard again to measure at two and sharpen it.", "dim");
+        : "GPU time predicted from this canvas alone, in proportion to the pixels: high for a larger canvas, on the safe side, and a guess for a smaller one. Set a canvas and run the wizard again to measure at two and sharpen it.", "dim");
     }
     if (r.outputs.length) {
       const t = document.createElement("table");
@@ -3228,12 +3236,13 @@ const menubar = (() => {
       wizardPara(box, "No Outputs in this patch yet.", "dim");
     }
     wizardPara(box, "Mappings scale for you, each to its projector; a wall controller scales what Video Out, NDI Out or Full Screen send.", "dim");
+    const target = rec.size || fallback;
     const set = async () => {
-      const done = await api("/api/canvas", {width: rec.size[0], height: rec.size[1]});
-      if (done && done.ok === false) canvasDialog(rec.size[0], rec.size[1], done.error);
+      const done = await api("/api/canvas", {width: target[0], height: target[1]});
+      if (done && done.ok === false) canvasDialog(target[0], target[1], done.error);
     };
-    const settable = rec.size && (rec.size[0] !== plan.canvas[0] || rec.size[1] !== plan.canvas[1]);
-    dialog("Canvas wizard", box, [["Back", () => canvasWizard(2)], ...(settable ? [[`Set ${size(rec.size)}`, set]] : []), ["Close", null]]);
+    const settable = target && (target[0] !== plan.canvas[0] || target[1] !== plan.canvas[1]);
+    dialog("Canvas wizard", box, [["Back", () => canvasWizard(2)], ...(settable ? [[`Set ${size(target)}`, set]] : []), ["Close", null]]);
   }
   // File > FFGL plugins (ffgl_sources.py): what the scan made of each plugin file, a rescan, a
   // plugin file anywhere (its path: copied into the plugins folder), and another try for one that failed or stopped
