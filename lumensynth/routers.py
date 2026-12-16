@@ -66,6 +66,29 @@ def input_labels(inst, instances, groups=()):
     return [input_label(inst, p.id, instances, groups) for p in inst.manifest.inputs if p.row == INPUT]
 
 
+def shown_input_label(inst, port, instances, groups=()):
+    """A Router instance's input `port` label as a controller shows it (#526): input_label, an
+    instance's name without the Router's own Group's name in front ("Side A source 1" fed into a
+    Router in Side A: "Source 1"), capitalised. Feedback sends these (Host.controls,
+    /lumensynth/<router>/inputs/labels) and the TouchOSC export draws them, so they agree."""
+    text = input_label(inst, port, instances, groups)
+    src = inst.wires.get(port)
+    fed = instances.get(src[0]) if src is not None else None
+    if fed is None or text != fed.name:                 # a number, a Group's name, a Matrix output's label
+        return text
+    if not text:                                        # an instance with no name: its id
+        return str(src[0])
+    own = next((str(g.get("name") or "") for g in groups if isinstance(g, dict) and inst.id in g.get("members", [])), "")
+    if own and text.lower().startswith(own.lower() + " "):
+        text = text[len(own) + 1:]
+    return text[:1].upper() + text[1:]
+
+
+def shown_input_labels(inst, instances, groups=()):
+    """A Router instance's inputs' labels as a controller shows them, in order (shown_input_label)."""
+    return [shown_input_label(inst, p.id, instances, groups) for p in inst.manifest.inputs if p.row == INPUT]
+
+
 def inputs_in_use(inst):
     """How many inputs a Router instance offers to choose from: up to its highest wired one (an
     unwired input below it is a choice too), not counting the spare; 0 when none is wired.

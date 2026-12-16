@@ -173,8 +173,9 @@ def test_the_button_sends_nothing_itself_and_its_script_sends_the_confirmed_form
     nodes = button_nodes()
     b = nodes["x"]
     assert b.get("type") == "BUTTON"
-    assert [o.findtext("send") for o in b.findall("messages/osc")] == ["0"]     # a tap sends nothing
-    assert [o.findtext("receive") for o in b.findall("messages/osc")] == ["1"]  # it follows the output
+    assert [o.findtext("send") for o in b.findall("messages/osc")] == ["0", "0"]     # a tap sends nothing
+    assert [o.findtext("receive") for o in b.findall("messages/osc")] == ["1", "1"]  # it follows the output,
+    # and the Matrix's inputs' labels (#526)
     p = props(b)
     assert p["tag"] == OUT.format(1) + " 2 0.6"                              # held 0.6 s
     assert 'sendOSC(address, input, "confirm")' in p["script"]
