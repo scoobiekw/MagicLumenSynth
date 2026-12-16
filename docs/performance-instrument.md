@@ -156,6 +156,15 @@ slots; an unused slot is shown as empty. The slots answer at fixed addresses
 gains names: on a swap, and on request, LumenSynth sends each slot's label and value, and the
 TouchOSC layout shows the label next to the control.
 
+Label feedback is built (#526). Feedback sends a label as `<address>/label <text>`: for each
+Group Control, its name at its parameter's address and at the Control's own
+(`/lumensynth/<group>/<control>/label`, which a Swap keeps); for each Matrix output, its label; and for
+each Router, its inputs' labels as one message (`/lumensynth/<router>/inputs/labels <text> ...`).
+They go out on a rename, a Swap, a patch load and `/lumensynth/sync`, as any changed value does. The
+exported layout's labels listen for them: a label shows what the export drew until the name changes,
+then shows the new name, cut the way the export cut it ("1 Saturation" on the sides' shared page reads
+"Saturation"). A slot will answer `/lumensynth/<side>/fx/slot/<n>/label` in the same shape.
+
 ### 4.4 Looks
 
 A look is a snapshot of a side: every parameter in the Group, the FX chain's name, and modulator

@@ -449,7 +449,9 @@ def test_one_set_of_controls_follows_the_tab_row_across_the_sides_chains(instrum
         quarter = len(msgs) // 4
         tag = prop(n, "tag") or ""                      # one the first tab lacks: all off (layer 2's blend mode)
         first = (tag.split()[1].split("|")[0] != "-") if n.get("type") == "RADIO" else tag[:1] != "0"
-        assert [m.findtext("enabled") for m in msgs] == ["1" if first else "0"] * quarter + ["0"] * 3 * quarter, prop(n, "name")
+        labels = [paths(n)[k].endswith("/labels") for k in range(len(msgs))]    # a Router's inputs' labels: every
+        expected = ["1" if first else "0"] * quarter + ["0"] * 3 * quarter       # Group's heard (#526)
+        assert [m.findtext("enabled") for m in msgs] == ["1" if lab else e for lab, e in zip(labels, expected)], prop(n, "name")
         if first:                                       # a missing target's block repeats another's address
             addresses.append(paths(n))
     assert len(addresses) > 10
@@ -892,3 +894,21 @@ def test_a_feedback_crosspoints_buttons_take_their_names_from_the_matrixs_inputs
         paths_ = ["".join(p.findtext("value") for p in m.findall("path/partial")) for m in b.findall("messages/osc")]
         assert "/lumensynth/m/inputs/labels" in paths_
     assert "/inputs/labels" in touchosc_export.CROSSPOINT_SCRIPT
+
+
+def test_a_shared_rows_labels_messages_are_heard_for_every_group(instrument):
+    """CHOICE_SCRIPT keeps each Group's inputs' labels, so a tab switch names the steps after the
+    Group picked: every block's labels message is enabled, the rest one block's alone."""
+    blob, _ = instrument_layout(instrument)
+    shared = 0
+    for n in tree(blob).iter("node"):
+        words = (prop(n, "tag") or "").split()
+        if n.get("type") != "RADIO" or words[:1] != ["inputs"] or "|" not in words[1]:
+            continue
+        msgs = n.findall("messages/osc")
+        labels = [m for m in msgs if "".join(p.findtext("value") for p in m.findall("path/partial")).endswith("/labels")]
+        if labels:
+            shared += 1
+            assert all(m.findtext("enabled") == "1" for m in labels)
+            assert sum(m.findtext("enabled") == "1" for m in msgs if m not in labels) == 2      # one Group's
+    assert shared

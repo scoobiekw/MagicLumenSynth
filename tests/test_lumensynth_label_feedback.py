@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import group_library  # noqa: E402
+from lumensynth import routers  # noqa: E402
 from lumensynth.feedback import OscFeedback  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
@@ -156,3 +157,9 @@ def test_a_routers_input_from_its_own_group_drops_the_groups_name(host):
     for iid, name in (("fringes", "Moire fringes"), ("moire_right", "moire right")):
         assert host.apply_control_message(f"/lumensynth/{iid}/name", [name])
     assert dict(host.controls())["/lumensynth/router1/inputs/labels"][:2] == ["Fringes", "Right"]
+
+
+def test_an_input_from_an_instance_with_no_name_is_labelled_with_its_id(host):
+    host.graph.instances["fringes"].name = ""
+    host.apply_edits([{"op": "ungroup", "id": "group1"}])
+    assert routers.shown_input_labels(host.graph.instances["router1"], host.graph.instances, [])[0] == "fringes"

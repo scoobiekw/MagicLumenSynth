@@ -54,6 +54,8 @@ CHOICE_SCRIPT = """\
 -- count address (how many inputs the Router offers) gives the row that many steps, 1 to n
 -- (up to MAX), and shows and spreads its step labels, named <row>_1 .. <row>_<MAX>, to match;
 -- its feedback on <count address>/labels (the inputs' labels, MagicLumenSynth#526) names them.
+-- Those of every Group are heard and kept (the third message of each block, all enabled), so a
+-- shared row names the steps after the Group picked, or numbers them until its labels come.
 -- On a page shared by several Groups (MagicLumenSynth#534) an address is one per Group,
 -- "a1|a2|...", "-" for a Group without it, and its OSC messages come in one block per Group:
 -- the tab row notifies "target" {t, n}, and the row follows Group t's address alone, hidden
@@ -63,6 +65,7 @@ local kind, address, count, choices = nil, nil, nil, {}
 local addresses, counts, active = {}, {}, 1
 local quiet = false
 local current = nil
+local heard = {}                        -- <count address>/labels in lower case -> the labels
 
 local function split(word)
   local out = {}
@@ -116,6 +119,18 @@ local function resize(n)
   if current ~= nil then select(current) end
 end
 
+local function relabel()                -- the steps named after the inputs' labels heard for this Group
+  if count == nil then return end
+  local got = heard[string.lower(count) .. "/labels"]
+  if got == nil and #addresses < 2 then return end      -- a row of one Group keeps its names until they come
+  for i = 1, MAX do
+    local label = self.parent:findByName(self.name .. "_" .. i)
+    if label ~= nil then
+      if got ~= nil and got[i] ~= nil then label.values.text = got[i] else label.values.text = tostring(i) end
+    end
+  end
+end
+
 local function show(on)                 -- a row a Group lacks: hidden, with its labels
   self.visible = on
   local l = self.parent:findByName(self.name .. "_name")
@@ -141,9 +156,13 @@ function onReceiveNotify(key, value)
   local per = #msgs / n
   active = t
   parse()
-  for i = 1, #msgs do msgs[i].enabled = address ~= nil and math.floor((i - 1) / per) + 1 == t end
+  for i = 1, #msgs do
+    local labels = kind == "inputs" and per == 3 and (i - 1) %% per == 2      -- every Group's labels: kept
+    msgs[i].enabled = labels or (address ~= nil and math.floor((i - 1) / per) + 1 == t)
+  end
   current = nil
   show(address ~= nil)
+  relabel()
 end
 
 function onValueChanged(key)
@@ -163,11 +182,11 @@ function onReceiveOSC(message, connections)
     if arg ~= nil then resize(tonumber(arg.value)) end
     return true
   end
-  if count ~= nil and path == string.lower(count) .. "/labels" then
-    for i, a in ipairs(message[2]) do
-      local label = self.parent:findByName(self.name .. "_" .. i)
-      if label ~= nil then label.values.text = tostring(a.value) end
-    end
+  if string.sub(path, -7) == "/labels" then
+    local got = {}
+    for i, a in ipairs(message[2]) do got[i] = tostring(a.value) end
+    heard[path] = got
+    relabel()
     return true
   end
   if address == nil or path ~= string.lower(address) then return false end
@@ -299,7 +318,7 @@ LABEL_SCRIPT = """\
 -- between them). The host's feedback on an address (<parameter>/label <text>) is the name now:
 -- unchanged, the label shows what it did at export; renamed, the new name without those words.
 -- The tab row notifies "target" {t, n}: the label shows tab t's names.
-local lines, active, names = nil, 1, {}
+local lines, active, names, exported = nil, 1, {}, nil
 
 local function split(s, sep)
   local out, i = {}, 1
@@ -331,7 +350,10 @@ end
 local function show()
   if lines == nil then parse() end
   local f = lines[active]
-  if f == nil or #f < 5 then return end
+  if f == nil or #f < 5 then                  -- a tab without these names: the text it had at export
+    if exported ~= nil then self.values.text = exported end
+    return
+  end
   local parts = {}
   for i = 2, #f - 3, 4 do
     local now = names[string.lower(f[i])]
@@ -346,6 +368,7 @@ end
 
 function init()
   parse()
+  exported = self.values.text
 end
 
 function onReceiveNotify(key, value)
@@ -453,8 +476,11 @@ def followed(names, shown):
         before = got[0][2]
         fields = [before]
         for k, ((address, raw, _), text) in enumerate(zip(got, shown)):
-            if k == 0 and before and text.startswith(before):
-                text = text[len(before):]
+            if k == 0 and before:
+                if text.startswith(before):
+                    text = text[len(before):]
+                else:                                   # shown without it: so it stays
+                    fields[0] = ""
             cut = raw[:len(raw) - len(text)] if len(raw) > len(text) and raw.lower().endswith(text.lower()) else ""
             fields += [address, raw, cut, text]
             addresses.append(address)
@@ -1425,7 +1451,7 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True):
     pairs = [None if a is None else (a, c) for a, c in zip(addrs, counts or [None] * len(addrs))]
     msgs = _blocks(pairs, lambda ac, e: osc(ac[0], "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False, enabled=e)
                    + (osc(ac[1], "ANY", receive=True, send=False, enabled=e) if counts else "")
-                   + (osc(ac[1] + LABELS, "ANY", receive=True, send=False, enabled=e) if counts and labelled else ""))
+                   + (osc(ac[1] + LABELS, "ANY", receive=True, send=False) if counts and labelled else ""))   # every Group's: kept
     props = _shared_props(slot, colour, mask=False) + [prop("steps", "i", len(steps)), prop("orientation", "i", 1),
                                                        prop("tag", "s", tag),
                                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})]

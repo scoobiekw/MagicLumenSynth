@@ -76,6 +76,8 @@ def shown_input_label(inst, port, instances, groups=()):
     fed = instances.get(src[0]) if src is not None else None
     if fed is None or text != fed.name:                 # a number, a Group's name, a Matrix output's label
         return text
+    if not text:                                        # an instance with no name: its id
+        return str(src[0])
     own = next((str(g.get("name") or "") for g in groups if isinstance(g, dict) and inst.id in g.get("members", [])), "")
     if own and text.lower().startswith(own.lower() + " "):
         text = text[len(own) + 1:]
