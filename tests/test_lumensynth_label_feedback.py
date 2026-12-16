@@ -23,7 +23,7 @@ PATTERNS = {"format": 5, "instances": [
     {"id": "fringes", "module": "interference", "position": [300, 0]},
     {"id": "left", "module": "pattern", "params": {"pattern": "circles"}, "position": [0, 0]},
     {"id": "right", "module": "pattern", "position": [0, 200]},
-    {"id": "router1", "module": "bus_router", "position": [600, 0]}],
+    {"id": "router1", "module": "router", "position": [600, 0]}],
     "wires": [{"from": ["left", "phase"], "to": ["fringes", "beam_a"]},
               {"from": ["right", "phase"], "to": ["fringes", "beam_b"]},
               {"from": ["fringes", "picture"], "to": ["router1", "input1"]},
@@ -114,7 +114,7 @@ def test_sync_resends_every_label(host, ctl, fb):
 
 def test_a_swap_relabels_the_controls_own_address(host, ctl, fb):
     doc = group_library.from_patch(host.patch(), "group1", "Wide")
-    next(c for c in doc["groups"][0]["controls"] if c["id"] == "spacing")["name"] = "Spread"
+    next(c for c in doc[group_library.GROUP]["controls"] if c["id"] == "spacing")["name"] = "Spread"
     host.group_library.save("Wide", doc)
     host.swap_group("group1", "Wide")
     got = ctl.received()
@@ -135,3 +135,24 @@ def test_a_routers_inputs_are_labelled_after_what_feeds_them(host):
     labels = got["/lumensynth/router1/inputs/labels"]
     assert labels[:2] == ["Moire", "Moire"]                 # both fed from inside the Group, the Router outside it
     assert got["/lumensynth/router1/inputs"] == [2]
+
+
+def test_a_matrix_outputs_label_follows_its_name_and_its_router_input_too(host, ctl, fb):
+    host.apply_control_message("/lumensynth/instance/add", ["matrix", "matrix1"])
+    host.apply_control_message("/lumensynth/wire/add", ["left", "picture", "matrix1", "input1"])
+    host.apply_control_message("/lumensynth/wire/add", ["matrix1", "output1", "router1", "input3"])
+    ctl.received()
+    assert dict(host.controls())["/lumensynth/matrix1/output1/label"] == ["Output 1"]
+    host.apply_edits([{"op": "label", "id": "matrix1", "port": "output1", "label": "Deck 1"}])
+    got = ctl.received()
+    assert got["/lumensynth/matrix1/output1/label"] == ["Deck 1"]
+    assert got["/lumensynth/router1/inputs/labels"][2] == "Deck 1"
+
+
+def test_a_routers_input_from_its_own_group_drops_the_groups_name(host):
+    host.apply_control_message("/lumensynth/instance/rename", ["right", "moire_right"])
+    host.apply_edits([{"op": "ungroup", "id": "group1"},
+                      {"op": "group", "ids": ["fringes", "left", "moire_right", "router1"], "name": "Moire"}])
+    for iid, name in (("fringes", "Moire fringes"), ("moire_right", "moire right")):
+        assert host.apply_control_message(f"/lumensynth/{iid}/name", [name])
+    assert dict(host.controls())["/lumensynth/router1/inputs/labels"][:2] == ["Fringes", "Right"]

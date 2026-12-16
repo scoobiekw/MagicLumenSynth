@@ -34,14 +34,17 @@ from . import perform
 from . import routers
 from .bus_router import is_bus_router
 from .host import BPM_ADDRESS
+from .host import LABEL
 from .host import PARAM_ADDRESS
 from .host import PENDING
 from .host import ROUTER_INPUTS
+from .host import ROUTER_LABELS
 from .host import TAP
 from .host import armable
 from .manifest import BYPASS
 
 SIZE = (1024, 768)                      # landscape tablet
+LABELS = ROUTER_LABELS[len(ROUTER_INPUTS):]    # "/labels", after a Router's inputs count: their labels (#526)
 MAX_INPUTS = 16                         # the most inputs a Router's row grows to (labels made up front)
 CHOICE_SCRIPT = """\
 -- A row of choices for MagicLumenSynth. The tag is "<names|numbers> <address> <choice> ...",
@@ -49,7 +52,8 @@ CHOICE_SCRIPT = """\
 -- feedback for the address selects the step whose choice it names.
 -- A Router's inputs: "inputs <address> <count address> 1 2 ...": the host's feedback on the
 -- count address (how many inputs the Router offers) gives the row that many steps, 1 to n
--- (up to MAX), and shows and spreads its step labels, named <row>_1 .. <row>_<MAX>, to match.
+-- (up to MAX), and shows and spreads its step labels, named <row>_1 .. <row>_<MAX>, to match;
+-- its feedback on <count address>/labels (the inputs' labels, MagicLumenSynth#526) names them.
 -- On a page shared by several Groups (MagicLumenSynth#534) an address is one per Group,
 -- "a1|a2|...", "-" for a Group without it, and its OSC messages come in one block per Group:
 -- the tab row notifies "target" {t, n}, and the row follows Group t's address alone, hidden
@@ -157,6 +161,13 @@ function onReceiveOSC(message, connections)
   local arg = message[2][1]
   if count ~= nil and path == string.lower(count) then
     if arg ~= nil then resize(tonumber(arg.value)) end
+    return true
+  end
+  if count ~= nil and path == string.lower(count) .. "/labels" then
+    for i, a in ipairs(message[2]) do
+      local label = self.parent:findByName(self.name .. "_" .. i)
+      if label ~= nil then label.values.text = tostring(a.value) end
+    end
     return true
   end
   if address == nil or path ~= string.lower(address) then return false end
@@ -280,6 +291,79 @@ end
 
 """
 
+LABEL_SCRIPT = """\
+-- A label that follows MagicLumenSynth's names (MagicLumenSynth#526). Its tag has a line per tab
+-- its page plays (one, on a page of its own), empty for a tab without it; a line is split by tabs:
+-- the text before the names, then for each name its feedback address, the name at export, the
+-- words the export cut from its front, and the text it showed then (an XY pad has two names, " / "
+-- between them). The host's feedback on an address (<parameter>/label <text>) is the name now:
+-- unchanged, the label shows what it did at export; renamed, the new name without those words.
+-- The tab row notifies "target" {t, n}: the label shows tab t's names.
+local lines, active, names = nil, 1, {}
+
+local function split(s, sep)
+  local out, i = {}, 1
+  while true do
+    local j = string.find(s, sep, i, true)
+    if j == nil then
+      out[#out + 1] = string.sub(s, i)
+      return out
+    end
+    out[#out + 1] = string.sub(s, i, j - 1)
+    i = j + 1
+  end
+end
+
+local function parse()
+  lines = {}
+  for n, line in ipairs(split(self.tag, "\n")) do lines[n] = split(line, "\t") end
+end
+
+local function shorten(text, cut)
+  local n = string.len(cut)
+  if n > 0 and string.len(text) > n and string.lower(string.sub(text, 1, n)) == string.lower(cut) then
+    text = string.sub(text, n + 1)
+    return string.upper(string.sub(text, 1, 1)) .. string.sub(text, 2)
+  end
+  return text
+end
+
+local function show()
+  if lines == nil then parse() end
+  local f = lines[active]
+  if f == nil or #f < 5 then return end
+  local parts = {}
+  for i = 2, #f - 3, 4 do
+    local now = names[string.lower(f[i])]
+    if now == nil or now == f[i + 1] then
+      parts[#parts + 1] = f[i + 3]
+    else
+      parts[#parts + 1] = shorten(now, f[i + 2])
+    end
+  end
+  self.values.text = f[1] .. table.concat(parts, " / ")
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  active = value[1]
+  show()
+end
+
+function onReceiveOSC(message)
+  local arg = message[2][1]
+  if arg ~= nil then
+    names[string.lower(message[1])] = tostring(arg.value)
+    show()
+  end
+  return true
+end
+"""
+
 COLOURS = {"a": (0.10, 0.55, 0.60), "b": (0.50, 0.30, 0.70), "mixer": (0.85, 0.50, 0.15),
            "clock": (0.45, 0.45, 0.50), "text": (1.0, 1.0, 1.0)}
 
@@ -342,11 +426,42 @@ def node(type_, name, frame, props=(), values="", messages="", children=()):
             f"<messages>{messages}</messages>{kids}</node>")
 
 
-def label(name, text, frame, size=18, visible=True):
-    """A label: TouchOSC shows its "text" value (the property alone shows "Label")."""
+def label(name, text, frame, size=18, visible=True, follow=None):
+    """A label: TouchOSC shows its "text" value (the property alone shows "Label"). `follow`: (tag,
+    addresses) of a label that follows the host's names (LABEL_SCRIPT, followed)."""
+    props, messages = [], ""
+    if follow is not None:
+        props = [prop("tag", "s", follow[0]), prop("script", "s", LABEL_SCRIPT)]
+        messages = "".join(osc(a, "ANY", receive=True, send=False) for a in follow[1])
     return node("LABEL", name, frame, [prop("textSize", "i", size), prop("visible", "b", visible),
                                        prop("interactive", "b", False), prop("background", "b", False),
-                                       prop("color", "c", COLOURS["text"])], values=value("text", text))
+                                       prop("color", "c", COLOURS["text"])] + props,
+                values=value("text", text), messages=messages)
+
+
+def followed(names, shown):
+    """The `follow` of a label showing names that feedback sends (LABEL_SCRIPT, #526): `names`, one
+    entry per name the label shows (an XY pad's two), each a list over the tabs its page plays of
+    (feedback address, the name now, the text before it) or None; `shown`, the text the label
+    shows for each name. None when no tab has every name."""
+    lines, addresses = [], []
+    for t in range(len(names[0])):
+        got = [n[t] for n in names]
+        if any(g is None for g in got):
+            lines.append("")
+            continue
+        before = got[0][2]
+        fields = [before]
+        for k, ((address, raw, _), text) in enumerate(zip(got, shown)):
+            if k == 0 and before and text.startswith(before):
+                text = text[len(before):]
+            cut = raw[:len(raw) - len(text)] if len(raw) > len(text) and raw.lower().endswith(text.lower()) else ""
+            fields += [address, raw, cut, text]
+            addresses.append(address)
+        lines.append("\t".join(fields))
+    if not addresses:
+        return None
+    return "\n".join(lines), list(dict.fromkeys(addresses))
 
 
 def button(name, text, address, frame, colour, pending=None, lit=False):
@@ -389,7 +504,7 @@ def row(name, kind, address, steps, frame, colour, count=None):
     # receive only: TouchOSC hands the script (onReceiveOSC) only what a message receives
     messages = osc(address, "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False)
     if count is not None:
-        messages += osc(count, "ANY", receive=True, send=False)
+        messages += osc(count, "ANY", receive=True, send=False) + osc(count + LABELS, "ANY", receive=True, send=False)
     out = [node("RADIO", name, frame, [prop("color", "c", colour), prop("steps", "i", len(steps)),
                                        prop("orientation", "i", 1), prop("tag", "s", tag),
                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})],
@@ -423,7 +538,8 @@ CROSSPOINT_SCRIPT = """\
 -- (routing it feeds back into itself, one frame behind) has a hold in seconds: held that long,
 -- its ring (the RADIAL named <button>_ring) fills, and when it is full the button sends the
 -- confirmed form, "<address> <input> confirm"; let go sooner and it sends nothing, so a tap
--- does nothing. The host's feedback on the address lights it while the output shows its input.
+-- does nothing. The host's feedback on the address lights it while the output shows its input;
+-- its feedback on the Matrix's /inputs/labels (MagicLumenSynth#526) names it (<button>_label).
 local address, input, hold = nil, nil, 0
 local base, ring = nil, nil
 local pressed, sent = nil, false
@@ -474,7 +590,14 @@ end
 
 function onReceiveOSC(message)
   if address == nil then parse() end
-  if string.lower(message[1]) ~= string.lower(address) then return false end
+  local path = string.lower(message[1])
+  if path == string.lower(string.match(address, "^(.*)/[^/]*$") .. "/inputs/labels") then
+    local arg = message[2][input]
+    local label = self.parent:findByName(self.name .. "_label")
+    if arg ~= nil and label ~= nil then label.values.text = tostring(arg.value) end
+    return true
+  end
+  if path ~= string.lower(address) then return false end
   local arg = message[2][1]
   if arg ~= nil and tonumber(arg.value) == input then
     self.color = Color(1, 0.62, 0.1)
@@ -505,7 +628,8 @@ def crosspoint_button(name, text, address, n, frame, colour, hold=False):
     out = [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
                                         prop("tag", "s", tag), prop("script", "s", CROSSPOINT_SCRIPT)],
                 values=value("x", 0) + value("touch", "false"),
-                messages=osc(address, "ANY", receive=True, send=False))]     # receive only: the script sends
+                messages=osc(address, "ANY", receive=True, send=False)       # receive only: the script sends
+                + osc(address.rsplit("/", 1)[0] + "/inputs" + LABELS, "ANY", receive=True, send=False))]
     if hold:
         side = max(8, min(w, h) - 8)
         out.append(node("RADIAL", name + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
@@ -558,7 +682,9 @@ def crosspoint_buttons(name, address, inputs, loops, frame, colour, texts=None):
 #   over it: tall narrow faders named under them, X and Y pairs as one XY pad, buttons, and for an
 #   effect a Bypass under the group.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
-# <row>_<step>), so feedback can set their text later (#526).
+# <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
+# follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT and CROSSPOINT_SCRIPT for the inputs), so a
+# rename relabels the layout with no export: what the export cut from a name it cuts from the new.
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_right": "L→R",
          "right_to_left": "R→L", "top_to_bottom": "T→B", "bottom_to_top": "B→T", "quad_flipped": "Quad flip",
@@ -625,10 +751,12 @@ def _kind(inst, p):
 
 class Slot:
     """One control: `params`, its (instance, parameter) for each tab or Group its page plays
-    (None for one without it; a single entry on a page that plays one)."""
+    (None for one without it; a single entry on a page that plays one). `names`: for each, where
+    its text comes from a name feedback sends (#526), (that label's address, the name, the text
+    before it in `text`), else None; None when no text of it does (the Perform view's own names)."""
 
-    def __init__(self, key, text, params):
-        self.key, self.text, self.params = key, text, params
+    def __init__(self, key, text, params, names=None):
+        self.key, self.text, self.params, self.names = key, text, params, names
 
     @property
     def present(self):
@@ -686,6 +814,15 @@ class _Patch:
         self.group_of = {m: g["id"] for g in self.groups for m in g.get("members", [])}
         self.by_id = {g["id"]: g for g in self.groups}
         self.wires = patch.get("wires", [])
+        self.control_names = {tuple(c["param"]): str(c.get("name") or groups.readable(c["id"]))
+                              for g in self.groups for c in g.get("controls", [])}
+
+    def named(self, ip):
+        """A Control's parameter (instance, parameter)'s label as feedback sends it (Host._labels):
+        (its address, its Control's name, ""), or None for one that isn't a Control."""
+        if ip is None or (ip[0].id, ip[1].id) not in self.control_names:
+            return None
+        return PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) + LABEL, self.control_names[(ip[0].id, ip[1].id)], ""
 
     def resolve(self, iid, pid):
         inst = self.instances.get(iid)
@@ -700,16 +837,10 @@ class _Patch:
         """What feeds `port` of `iid`: a Matrix output's label (routers.source_name, #551), else
         the Group its source is in, or, inside the same Group (or none), the source's name
         (without the Group's name in front)."""
-        for w in self.wires:
-            if list(w["to"]) == [iid, port]:
-                src, own = w["from"][0], self.group_of.get(iid)
-                fed = self.instances.get(src)
-                if fed is not None and matrix.is_matrix(fed) and matrix.is_output(w["from"][1]):
-                    return routers.source_name(src, w["from"][1], self.instances, self.groups, into=iid)
-                if src in self.group_of and self.group_of[src] != own:
-                    return self.by_id[self.group_of[src]]["name"]
-                return _short(self.name(src), self.by_id[own]["name"] if own else None)
-        return None
+        inst = self.instances.get(iid)
+        if inst is None or port not in inst.wires:
+            return None
+        return routers.shown_input_label(inst, port, self.instances, self.groups)   # as feedback sends it (#526)
 
     def gathered(self):
         """{Group id: [Bus router ids]}: each Bus router outside the Groups whose outputs feed the
@@ -1055,7 +1186,8 @@ def plan(patch, instances):
                 k = key if key not in keys or keys[key][0] == _kind(*ip) else f"{key}_{_kind(*ip)}"
                 entry = keys.setdefault(k, (_kind(*ip), [None] * len(targets), [None] * len(targets)))
                 entry[1][t], entry[2][t] = text, ip
-        slots = [Slot(k, _common([x for x in texts if x]), params) for k, (_, texts, params) in keys.items()]
+        slots = [Slot(k, _common([x for x in texts if x]), params, [pp.named(ip) for ip in params])
+                 for k, (_, texts, params) in keys.items()]
         return [s for s in slots if usable(s)]
 
     strip = []
@@ -1097,7 +1229,8 @@ def plan(patch, instances):
         return list(range(start, len(pages)))
 
     def own(g):
-        return [s for s in (Slot(f"{ip[0].id}_{ip[1].id}", text, [ip]) for _, text, ip in flat[g["id"]]) if usable(s)]
+        return [s for s in (Slot(f"{ip[0].id}_{ip[1].id}", text, [ip], [pp.named(ip)]) for _, text, ip in flat[g["id"]])
+                if usable(s)]
 
     for gs in copies:
         short = _short_names([g["name"] for g in gs])
@@ -1163,7 +1296,9 @@ def plan(patch, instances):
             p = inst.manifest.parameter(pid)
             if p is not None:
                 what = matrix.output_label(inst, pid) if _crosspoint(inst, p) else p.name or _readable(pid)
-                slot = Slot(f"{inst.id}_{pid}", f"{pp.name(inst.id)} · {what}", [(inst, p)])
+                named = [(PARAM_ADDRESS.format(instance=inst.id, param=pid) + LABEL, what, f"{pp.name(inst.id)} · ")
+                         if _crosspoint(inst, p) else None]         # a Matrix output's label, as feedback sends it
+                slot = Slot(f"{inst.id}_{pid}", f"{pp.name(inst.id)} · {what}", [(inst, p)], named)
                 if usable(slot):
                     routing.append(slot)
     if routing:
@@ -1219,9 +1354,16 @@ def _script(slot, extra=""):
     return [prop("script", "s", text)] if text else []
 
 
-def _under(name, text, frame):
+def _follow(slots, shown):
+    """followed for the names of `slots` (Slot.names) shown as `shown`, or None."""
+    if any(s.names is None for s in slots):
+        return None
+    return followed([s.names for s in slots], shown)
+
+
+def _under(name, text, frame, follow=None):
     """A control's name under it, smaller when long, to stay within its column."""
-    return label(name + "_name", text, frame, 11 if len(text) <= 12 else 9)
+    return label(name + "_name", text, frame, 11 if len(text) <= 12 else 9, follow=follow)
 
 
 def _fader_nodes(name, slot, frame, colour, orientation=0):
@@ -1253,7 +1395,7 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
                 + _script(slot, ARMED_SCRIPT if pending else ""),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)]
     if text_inside:
-        out.append(label(name + "_label", slot.text, frame, 14))
+        out.append(label(name + "_label", slot.text, frame, 14, follow=_follow([slot], [slot.text])))
     return out
 
 
@@ -1263,7 +1405,7 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True):
     x, y, w, h = frame
     out = []
     if named:
-        out.append(label(name + "_name", slot.text, (x, y, NAME_W - GAP, h), 12))
+        out.append(label(name + "_name", slot.text, (x, y, NAME_W - GAP, h), 12, follow=_follow([slot], [slot.text])))
         x, w = x + NAME_W, w - NAME_W
     steps = _steps(slot)
     addrs = slot.addresses()
@@ -1282,7 +1424,8 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True):
                    + (["|".join(c or "-" for c in counts)] if counts else []) + [c for c, _ in steps])
     pairs = [None if a is None else (a, c) for a, c in zip(addrs, counts or [None] * len(addrs))]
     msgs = _blocks(pairs, lambda ac, e: osc(ac[0], "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False, enabled=e)
-                   + (osc(ac[1], "ANY", receive=True, send=False, enabled=e) if counts else ""))
+                   + (osc(ac[1], "ANY", receive=True, send=False, enabled=e) if counts else "")
+                   + (osc(ac[1] + LABELS, "ANY", receive=True, send=False, enabled=e) if counts and labelled else ""))
     props = _shared_props(slot, colour, mask=False) + [prop("steps", "i", len(steps)), prop("orientation", "i", 1),
                                                        prop("tag", "s", tag),
                                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})]
@@ -1359,16 +1502,17 @@ def _drawn(pp, page, item, frame, colour):
     if kind == "bypass":
         return _button_nodes(name, slot, frame, (0.75, 0.15, 0.15), text_inside=True)
     head = _head_text(pp, slot)
+    text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "fader":
         return [_fader_nodes(name, slot, (x + (PITCH - FADER_W) // 2, y, FADER_W, h - LABEL_H), colour),
-                _under(name, _in_group(slot.text, head, slot.present[0][1]), (x, y + h - LABEL_H, PITCH, LABEL_H))]
+                _under(name, text, (x, y + h - LABEL_H, PITCH, LABEL_H), _follow([slot], [text]))]
     if kind == "xy":
         ys = item[2]
-        text = f"{_in_group(slot.text, head, slot.present[0][1])} / {_in_group(ys.text, head, ys.present[0][1])}"
+        texts = [text, _in_group(ys.text, head, ys.present[0][1])]
         return [_xy_nodes(name, slot, ys, (x, y, w, h - LABEL_H), colour),
-                _under(name, text, (x, y + h - LABEL_H, w, LABEL_H))]
+                _under(name, " / ".join(texts), (x, y + h - LABEL_H, w, LABEL_H), _follow([slot, ys], texts))]
     return _button_nodes(name, slot, (x + (PITCH - BUTTON) // 2, y, BUTTON, BUTTON), colour) + [
-        _under(name, _in_group(slot.text, head, slot.present[0][1]), (x, y + BUTTON, PITCH, LABEL_H))]
+        _under(name, text, (x, y + BUTTON, PITCH, LABEL_H), _follow([slot], [text]))]
 
 
 def _reserved(name, text, frame):

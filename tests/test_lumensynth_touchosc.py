@@ -481,7 +481,8 @@ def test_each_input_has_a_page_of_its_own_on_the_top_row_as_the_rigs_outer_pager
     assert {"/lumensynth/ptz_ptz/pan/norm", "/lumensynth/ptz_router/program"} <= addresses
     assert {a.split("/")[2] for a in addresses} <= set(next(g for g in instrument.patch()["groups"]
                                                             if g["id"] == "ptz")["members"])   # its own alone
-    assert all(len(n.findall("messages/osc")) <= 2 for n in played(ptz))       # one target: no blocks
+    assert all(len(n.findall("messages/osc")) <= 3 for n in played(ptz))       # one target: no blocks (a row of
+    # inputs: its value, its count and its labels)
 
 
 def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
@@ -753,12 +754,13 @@ def test_every_row_of_choices_runs_left_to_right_under_its_labels():
 def test_every_row_of_choices_receives_its_address_so_feedback_reaches_its_script():
     """TouchOSC only hands a control the messages one of its OSC messages receives: without a
     receive-only message for its address, a row's onReceiveOSC never hears the host (a Take's
-    swapped Program and Preview didn't show). A row of a Router's inputs also hears their count."""
+    swapped Program and Preview didn't show). A row of a Router's inputs also hears their count
+    and their labels (#526)."""
     for node_type, name, msgs, tag, _ in controls():
         if node_type != "RADIO":
             continue
         kind, address, *rest = tag.split()
-        heard = [address] + ([rest[0]] if kind == "inputs" else [])      # and a Router's input count
+        heard = [address] + ([rest[0], rest[0] + "/labels"] if kind == "inputs" else [])     # and a Router's inputs
         assert [(m["path"], m["send"], m["receive"]) for m in msgs] == [(a, False, True) for a in heard], name
 
 
@@ -771,3 +773,122 @@ def test_the_layout_asks_for_every_value_as_it_opens():
     init = script[script.index("function init()"):]
     assert 'sendOSC("/lumensynth/sync")' in init[:init.index("\nend")]
     assert "function update()" in script and script.count('sendOSC("/lumensynth/sync")') == 2
+
+
+# --- Labels follow the patch over feedback (scoobiekw/MagicLumenSynth#526)
+
+def label_shown(tag, active, names):
+    """What LABEL_SCRIPT shows, its rules in Python: tab `active`'s line of its tag, given the
+    names feedback last sent ({address in lower case: text}); None for a tab without it."""
+    f = tag.split("\n")[active - 1].split("\t")
+    if len(f) < 5:
+        return None
+    parts = []
+    for i in range(1, len(f) - 3, 4):
+        address, raw, cut, baked = f[i:i + 4]
+        now = names.get(address.lower())
+        if now is None or now == raw:
+            parts.append(baked)
+        elif cut and len(now) > len(cut) and now[:len(cut)].lower() == cut.lower():
+            parts.append(now[len(cut)].upper() + now[len(cut) + 1:])
+        else:
+            parts.append(now)
+    return f[0] + " / ".join(parts)
+
+
+def following(blob):
+    """The labels that follow the host's names (LABEL_SCRIPT): {name: node}."""
+    return {prop(n, "name"): n for n in tree(blob).iter("node")
+            if n.get("type") == "LABEL" and prop(n, "script") == touchosc_export.LABEL_SCRIPT}
+
+
+def rename(h, gid, cid, name):
+    """A Control renamed, as the page's rename does, in the patch as loaded (the instrument's
+    bundled patch is loaded without its devices, so a live edit's check would refuse it)."""
+    patch = h.patch()
+    next(c for g in patch["groups"] if g["id"] == gid for c in g["controls"] if c["id"] == cid)["name"] = name
+    h.load_patch(patch)
+
+
+def names_fed(h):
+    return {a.lower(): v[0] for a, v in h.controls() if a.endswith(LABEL_SUFFIX)}
+
+
+LABEL_SUFFIX = "/label"
+
+
+def test_every_address_the_instrument_layout_listens_on_is_in_feedback(instrument):
+    blob, _ = instrument_layout(instrument)
+    fed = dict(instrument.controls())
+    for _, name, msgs, _, _ in controls(blob):
+        for m in (m for m in msgs if m["receive"]):
+            assert m["path"] in fed, (name, m["path"])
+
+
+def test_the_instruments_control_labels_show_what_they_did_at_export_until_one_is_renamed(instrument):
+    blob, _ = instrument_layout(instrument)
+    labels = following(blob)
+    controls_ = sum(len(g["controls"]) for g in instrument.patch()["groups"])
+    assert len(labels) > controls_ // 3                     # shared pages: one label for several Controls
+    names = names_fed(instrument)
+    for name, n in labels.items():
+        lines = prop(n, "tag").split("\n")
+        for t in range(1, len(lines) + 1):
+            assert label_shown(prop(n, "tag"), t, names) in (None, text_of(n)), (name, t)
+    # side A's first source's saturation, on the page the sides' source chains share
+    lbl = next(n for n in labels.values() if "/lumensynth/side_a_s1_color/saturation/label" in prop(n, "tag"))
+    assert text_of(lbl) == "Saturation"                     # "1 Saturation", "2 Saturation": what they say alike
+    rename(instrument, "side_a", "s1_saturation", "1 Colour")
+    names = names_fed(instrument)
+    lines = prop(lbl, "tag").split("\n")
+    tab = {key: next(t for t, line in enumerate(lines, 1) if f"/lumensynth/{key}/saturation/label" in line)
+           for key in ("side_a_s1_color", "side_b_s1_color")}
+    assert label_shown(prop(lbl, "tag"), tab["side_a_s1_color"], names) == "Colour"       # its chain's "1 " cut
+    assert label_shown(prop(lbl, "tag"), tab["side_b_s1_color"], names) == "Saturation"   # side B's unchanged
+    # an effect's under its name: "Feedback decay" under Feedback reads "Decay"
+    lbl = next(n for n in labels.values() if "/lumensynth/side_a_feedback/decay/label" in prop(n, "tag"))
+    assert text_of(lbl) == "Decay"
+    rename(instrument, "side_a", "feedback_decay", "Feedback fade")
+    assert label_shown(prop(lbl, "tag"), 1, names_fed(instrument)) == "Fade"
+
+
+def test_the_instruments_router_rows_take_their_inputs_labels_from_feedback(instrument):
+    blob, _ = instrument_layout(instrument)
+    fed = dict(instrument.controls())
+    texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
+    checked = 0
+    for _, name, msgs, tag, _ in controls(blob):
+        words = (tag or "").split()
+        if words[:1] != ["inputs"]:
+            continue
+        count = words[2].split("|")[0]
+        steps = [texts.get(f"{name}_{k}") for k in range(1, len(words) - 2)]
+        if None in steps:                                   # a Preview under its Program: no names to set
+            assert count + "/labels" not in [m["path"] for m in msgs], name
+            continue
+        assert count + "/labels" in [m["path"] for m in msgs], name
+        if "|" in words[1]:                                 # a shared page's: named only when alike
+            continue
+        assert steps == fed[count + "/labels"][:len(steps)], name                   # baked as feedback says
+        checked += 1
+    assert checked
+
+
+def test_a_matrix_outputs_label_and_its_routers_inputs_follow_feedback(host):
+    host.add_instance({"id": "matrix1", "module": "matrix"})
+    blob, _ = patch_layout(host)
+    lbl = following(blob)["matrix1_output1_name"]
+    assert text_of(lbl) == "Matrix 1 · Output 1"
+    host.apply_edits([{"op": "label", "id": "matrix1", "port": "output1", "label": "Deck 1"}])
+    assert label_shown(prop(lbl, "tag"), 1, names_fed(host)) == "Matrix 1 · Deck 1"
+
+
+def test_a_feedback_crosspoints_buttons_take_their_names_from_the_matrixs_inputs_labels():
+    nodes = touchosc_export.crosspoint_buttons("m_output1", "/lumensynth/m/output1", [1, 2], [2],
+                                               (0, 0, 200, 40), (1, 1, 1))
+    xml = ET.fromstring("<n>" + "".join(nodes) + "</n>")
+    buttons = [n for n in xml if n.get("type") == "BUTTON"]
+    for b in buttons:
+        paths_ = ["".join(p.findtext("value") for p in m.findall("path/partial")) for m in b.findall("messages/osc")]
+        assert "/lumensynth/m/inputs/labels" in paths_
+    assert "/inputs/labels" in touchosc_export.CROSSPOINT_SCRIPT
