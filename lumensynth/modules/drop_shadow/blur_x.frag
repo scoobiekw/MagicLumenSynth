@@ -3,7 +3,7 @@ layout(location = 0) out vec4 blurred_across;
 
 float shape(ivec2 i)
 {
-    return spread > 0.0 ? target_r(pass_spread_y, i) : shifted_alpha(i);
+    return spread > 0.0 ? target_at(pass_spread_y, i).r : shifted_alpha(i);
 }
 
 void main()

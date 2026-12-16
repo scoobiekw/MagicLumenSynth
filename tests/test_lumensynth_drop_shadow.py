@@ -1,9 +1,11 @@
 """Drop shadow (scoobiekw/MagicLumenSynth#572), through the headless Host: a shadow cast from the
 picture's alpha, in a colour at an opacity, fallen a distance towards an angle, grown by Spread and
-softened by Blur, with the picture over it, or alone. The shape is the Swatch test module split:
-its left half opaque (a 2x2 white marker in its top-left corner), its right half transparent, so
-a shadow falling right shows in the right half, past the edge at x = W / 2. Angles turn clockwise,
-+y down (CODING_STANDARDS.md); lengths are frame heights. At Mix 0 it isn't drawn (#541)."""
+softened by Blur, with the picture over it, or alone. The shape is mostly the Swatch test module
+split: its left half opaque (a 2x2 white marker in its top-left corner), its right half
+transparent, so a shadow falling right shows in the right half, past the edge at x = W / 2; where
+corners matter, the Plate test module's rectangle, inside the frame. Angles turn clockwise, +y
+down (CODING_STANDARDS.md); lengths are frame heights. At Mix 0 it isn't drawn (#541)."""
+import math
 import os
 import sys
 
@@ -33,11 +35,16 @@ def ctx():
     ctx.release()
 
 
-def make_host(ctx, **params):
+SPLIT = {"module": "swatch", "params": {"r": GREY, "g": GREY, "b": GREY, "split": True}}
+PLATE = {"module": "plate", "params": {}}
+# the Plate's rectangle, px: columns PLATE_X0 .. PLATE_X1 - 1, rows PLATE_Y0 .. PLATE_Y1 - 1 (top first)
+PLATE_X0, PLATE_X1, PLATE_Y0, PLATE_Y1 = W // 4, W // 2, H // 4, 3 * H // 4
+
+
+def make_host(ctx, shape=SPLIT, **params):
     h = Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES])
     h.load_patch({"format": 3,
-                  "instances": [{"id": "shape", "module": "swatch",
-                                 "params": {"r": GREY, "g": GREY, "b": GREY, "split": True}},
+                  "instances": [{"id": "shape", **shape},
                                 {"id": "fx", "module": "drop_shadow",
                                  "params": {"color": "#ff0000", "opacity": 1.0, "blur": 0.0, "spread": 0.0,
                                             "distance": 0.0, "angle": 0.0, **params}},
@@ -90,17 +97,22 @@ def test_a_distance_between_pixels_moves_it_between_pixels(ctx):
         assert abs(a[EDGE + 8] - 0.5) < 0.01                          # half way, at the edge
 
 
+def shadow_box(a):
+    """The rows and columns (first, last + 1) where the shadow's alpha is over a half."""
+    rows, cols = np.nonzero(a > 0.5)
+    return rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
+
+
 def test_angles_turn_clockwise_so_90_falls_down(ctx):
-    """Shadow only, so the shadow shows under the picture too: at 90° it is the shape moved 6 px
-    down, so the top 6 rows (whose shadow would come from above the frame) are clear; at -90°, the
-    bottom 6; at 180°, the shadow moves left and leaves the edge's last 6 columns clear."""
-    with make_host(ctx, shadow_only=True) as h:
-        a = frame(h, distance=px(6), angle=90.0)[..., 3]
-        assert a[:6, 10:EDGE - 2].max() < 1e-3 and a[6:, 10:EDGE - 2].min() > 0.999
-        a = frame(h, angle=-90.0)[..., 3]
-        assert a[-6:, 10:EDGE - 2].max() < 1e-3 and a[:-6, 10:EDGE - 2].min() > 0.999
-        a = frame(h, angle=180.0)[..., 3]
-        assert a[ROW, EDGE - 6:EDGE].max() < 1e-3 and a[ROW, :EDGE - 6].min() > 0.999
+    """Shadow only, so the shadow shows under the picture too: the Plate moved 6 px down at 90°,
+    up at -90°, left at 180°, and at 45° down and right by 6 / sqrt 2 each way."""
+    with make_host(ctx, shape=PLATE, shadow_only=True) as h:
+        box = (PLATE_Y0, PLATE_Y1, PLATE_X0, PLATE_X1)
+        assert shadow_box(frame(h, distance=px(6), angle=90.0)[..., 3]) == (box[0] + 6, box[1] + 6, box[2], box[3])
+        assert shadow_box(frame(h, angle=-90.0)[..., 3]) == (box[0] - 6, box[1] - 6, box[2], box[3])
+        assert shadow_box(frame(h, angle=180.0)[..., 3]) == (box[0], box[1], box[2] - 6, box[3] - 6)
+        assert shadow_box(frame(h, distance=px(6 * math.sqrt(2)), angle=45.0)[..., 3]) == tuple(
+            v + 6 for v in box)
 
 
 def test_shadow_only_is_the_shadow_in_its_colour_without_the_picture(ctx):
@@ -112,15 +124,10 @@ def test_shadow_only_is_the_shadow_in_its_colour_without_the_picture(ctx):
 
 
 def gaussian_edge(blur_px, n):
-    """The reference: a hard edge between pixel n-1 and n (alpha 1 left of it) blurred by a
-    Gaussian of sigma blur / 3 taken out to blur px, normalised over its taps, as alpha by pixel."""
+    """The reference: a hard edge at x = n (alpha 1 left of it) blurred by a Gaussian of sigma
+    blur / 3, at each pixel's centre: 1/2 erfc((x - n) / (sigma sqrt 2))."""
     sigma = blur_px / 3
-    reach = int(np.ceil(blur_px))
-    k = np.arange(-reach, reach + 1)
-    w = np.exp(-0.5 * (k / sigma) ** 2)
-    w /= w.sum()
-    step = (np.arange(-3 * reach, W + 3 * reach) < n).astype(np.float64)
-    return np.convolve(step, w, mode="same")[3 * reach:3 * reach + W]
+    return np.array([0.5 * math.erfc((x + 0.5 - n) / (sigma * math.sqrt(2))) for x in range(W)])
 
 
 def test_blur_softens_the_shadow_edge_as_a_gaussian(ctx):
@@ -129,7 +136,7 @@ def test_blur_softens_the_shadow_edge_as_a_gaussian(ctx):
     with make_host(ctx, shadow_only=True) as h:
         a = frame(h, distance=px(8), blur=px(9))[ROW, :, 3]
         want = gaussian_edge(9, EDGE + 8)
-        np.testing.assert_allclose(a[EDGE - 4:], want[EDGE - 4:], atol=4e-3)
+        np.testing.assert_allclose(a[EDGE - 4:], want[EDGE - 4:], atol=0.02)    # sampled, cut at 3 sigma
         assert abs(a[EDGE + 7] + a[EDGE + 8] - 1.0) < 0.01           # half way across the edge
         assert a[EDGE + 8 + 10:].max() < 1e-3
 
@@ -147,16 +154,36 @@ def test_spread_grows_the_shape_before_the_blur(ctx):
 
 
 def test_spread_grows_a_corner_round(ctx):
-    """The shape's corner at the frame's middle top (x = EDGE, y = 0 is cut by the frame, so a
-    vertical shift down makes a corner at (EDGE, 8)): spread 6 px reaches 6 px out along each edge
-    but only about 6 px along the diagonal too (as a disc would), not 6 sqrt 2 (a square's)."""
+    """The Plate's top-right corner (PLATE_X1, PLATE_Y0): spread 6 px reaches 6 px out along each
+    edge but only about 6 px along the diagonal too (as a disc would), not 6 sqrt 2 (a square's)."""
+    with make_host(ctx, shape=PLATE, shadow_only=True, spread=px(6)) as h:
+        a = frame(h)[..., 3]
+        mid_x, mid_y = (PLATE_X0 + PLATE_X1) // 2, (PLATE_Y0 + PLATE_Y1) // 2
+        assert a[PLATE_Y0 - 5, mid_x] > 0.98 and a[PLATE_Y0 - 7, mid_x] < 0.02   # up, off its top edge
+        assert a[mid_y, PLATE_X1 + 4] > 0.98 and a[mid_y, PLATE_X1 + 6] < 0.02  # right, off its right edge
+        d = 6 / math.sqrt(2)
+        assert a[int(PLATE_Y0 - d - 1.5), int(PLATE_X1 + d + 1.5)] < 0.02      # beyond the disc
+        assert a[int(PLATE_Y0 - d + 1.5), int(PLATE_X1 + d - 1.5)] > 0.5       # inside it
+
+
+def test_spread_keeps_a_see_through_shape_as_see_through(ctx):
+    """A Plate at alpha 0.3 grows as far as an opaque one, at 0.3: Spread makes it bolder, not
+    more solid, so a soft Key's faint pixels stay faint."""
+    with make_host(ctx, shape={"module": "plate", "params": {"a": 0.3}}, shadow_only=True) as h:
+        mid_y = (PLATE_Y0 + PLATE_Y1) // 2
+        a = frame(h)[mid_y, :, 3]
+        assert abs(a[PLATE_X1 - 3] - 0.3) < 2e-3
+        a = frame(h, spread=px(6))[mid_y, :, 3]
+        assert abs(a[PLATE_X1 - 3] - 0.3) < 2e-3 and abs(a[PLATE_X1 + 4] - 0.3) < 0.01
+        assert a[PLATE_X1 + 6] < 0.01
+
+
+def test_a_shape_running_off_the_frame_casts_a_solid_shadow_to_its_edge(ctx):
+    """The Swatch's left half runs off the top and bottom of the frame: blurred, its shadow
+    (moved right) stays solid up to the top and bottom rows, as the shape carries on past them."""
     with make_host(ctx, shadow_only=True) as h:
-        a = frame(h, distance=px(14), angle=90.0, spread=px(6))[..., 3]
-        corner_y, corner_x = 14, EDGE                              # the moved shape's top-right corner
-        assert a[corner_y - 5, 10] > 0.98 and a[corner_y - 7, 10] < 0.02        # up, along its top edge
-        d = 6 / np.sqrt(2)
-        assert a[int(corner_y - d - 1.5), int(corner_x + d + 1.5)] < 0.02     # beyond the disc
-        assert a[int(corner_y - d + 1.5), int(corner_x + d - 1.5)] > 0.5      # inside it
+        a = frame(h, distance=px(8), blur=px(9), spread=px(3))[..., 3]
+        assert a[:, 10:EDGE].min() > 0.999
 
 
 def test_at_mix_0_it_isnt_drawn_and_passes_its_input_on(ctx):

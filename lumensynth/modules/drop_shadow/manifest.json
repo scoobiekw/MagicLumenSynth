@@ -20,7 +20,7 @@
     {"id": "blur", "perform": true, "type": "float", "range": [0, 0.05], "default": 0.01, "group": "Edge",
      "tip": "How soft the shadow's edge is: how far it fades out, in frame heights (a Gaussian blur); 0 is a hard edge"},
     {"id": "spread", "type": "float", "range": [0, 0.05], "default": 0, "group": "Edge",
-     "tip": "Grows the shadow's shape before it is blurred, in frame heights, for a bolder outline round thin lines and text"},
+     "tip": "Grows the shadow's shape before it is blurred, in frame heights, round at the corners, for a bolder outline round text; lines and dots thinner than it grow a little less"},
     {"id": "shadow_only", "type": "toggle", "default": false, "group": "Shadow",
      "tip": "Shows the shadow alone, without the picture, to composite elsewhere"}
   ],

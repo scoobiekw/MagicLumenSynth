@@ -6,13 +6,12 @@
 // moving angle glides. Any kind reads as its picture.
 layout(location = 0) out vec4 picture;
 
-float bilinear_r(sampler2D t, vec2 q)   // a target's first channel at q (px), filtered by the GPU;
-{                                       // fading to 0 over the half texel outside the frame
-    vec2 inside = clamp(min(q, resolution - q) + 0.5, 0.0, 1.0);
-    return texture(t, q / resolution).r * inside.x * inside.y;
+float bilinear_r(sampler2D t, vec2 q)   // a target's first channel at q (px), filtered by the GPU
+{                                       // (targets clamp at their edges, as input_alpha does)
+    return texture(t, q / resolution).r;
 }
 
-float bilinear_alpha(vec2 q)            // the picture's alpha at q (px), 0 outside the frame
+float bilinear_alpha(vec2 q)            // the picture's alpha at q (px)
 {
     vec2 s = q - 0.5, f = fract(s);
     ivec2 i = ivec2(floor(s));
