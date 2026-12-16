@@ -11,7 +11,7 @@
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 system-ui, "Segoe UI", sans-serif;
          display: flex; flex-direction: column; }
-  body.pane-window footer, body.pane-window header h1, body.pane-window #patchName { display: none; }
+  body.pane-window footer, body.pane-window header h1, body.pane-window #patchName, body.pane-window #perf { display: none; }
   header { display: flex; gap: 10px; align-items: center; padding: 2px 10px; border-bottom: 1px solid var(--line); }
   header h1 { font-size: 13px; margin: 0 6px 0 0; font-weight: 600; letter-spacing: .02em; }
   #patchName { color: var(--dim); margin-left: auto; }
@@ -20,6 +20,11 @@
                    padding: 1px 8px; border-radius: 3px; border: 0; font: inherit; cursor: pointer; }
   #blackoutBadge.fading { background: var(--warn); color: #1f1300; }
   #blackoutBadge[hidden] { display: none; }
+  /* the frame rate and render time, small at the menu row's end; a click shows the status line */
+  #perf { background: none; border: 0; color: var(--dim); font: 11px/1 ui-monospace, Consolas, monospace;
+          padding: 3px 4px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
+  #perf:hover, #perf:focus-visible { background: var(--line); outline: none; }
+  #perf.amber { color: var(--warn); } #perf.red { color: var(--bad); }
   /* the menu bar (menu.py builds it; Alt opens it, arrows move, Enter chooses, Esc closes) */
   #menubar { display: flex; position: relative; }
   #menubar > .top { background: none; border: 0; color: var(--text); padding: 5px 9px; border-radius: 4px; font: inherit; }
@@ -193,6 +198,9 @@
   .layer-head .layer-name { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .matrix-midi { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--dim); font-size: 11px; }
   footer { color: var(--dim); padding: 6px 14px 12px; font-size: 12px; }
+  /* the status line is hidden until #perf shows it; MIDI Learn's prompt shows anyway */
+  body:not(.show-status) footer #status, body:not(.show-status) footer #fps { display: none; }
+  body:not(.show-status) footer:has(#learning:empty) { display: none; }
   #fps.amber { color: var(--warn); } #fps.red { color: var(--bad); }
   .param button.mod { margin-left: auto; color: var(--dim); }
   .param button.mod.on { color: var(--accent); border-color: var(--accent); }
@@ -501,6 +509,7 @@
   <nav id="menubar" role="menubar" aria-label="Menu bar"></nav>
   <span id="patchName"></span>
   <button id="blackoutBadge" hidden></button>
+  <button id="perf" type="button" aria-pressed="false" title="Frame rate and render time. Click to show or hide the status line"></button>
 </header>
 <div class="popover" id="stageWhitePop" hidden>
   <label>Stage white <input id="stageWhite" type="range" step="50"> <span id="stageWhiteVal"></span></label>
@@ -2447,11 +2456,28 @@ function render(s) {
   foldCards(s);
 }
 
-// The FPS at the end of the status line, coloured as the host says (live.fps_level): amber when
+// The status line is hidden unless shown (a click on the menu row's frame rate, #perf), kept in this
+// browser (localStorage), like MIDI Learn buttons.
+const STATUS_KEY = "lumensynth.status_line";
+function showStatusLine(on) {
+  if (on !== undefined) localStorage.setItem(STATUS_KEY, on ? "on" : "off");
+  const shown = localStorage.getItem(STATUS_KEY) === "on";
+  document.body.classList.toggle("show-status", shown);
+  $("perf").setAttribute("aria-pressed", String(shown));
+}
+$("perf").addEventListener("click", () => showStatusLine(localStorage.getItem(STATUS_KEY) !== "on"));
+addEventListener("storage", e => { if (e.key === STATUS_KEY) showStatusLine(); });
+showStatusLine();
+
+// The FPS at the end of the status line (and, short, on the menu row, #perf), coloured as the host says (live.fps_level): amber when
 // a frame's work takes over the headroom (File > Settings, 90% by default) of a frame, red when it
 // takes longer than a frame and the fps drops. "(auto)": Automatic chose the target. "render a / b
 // ms": a frame's full render cycle (live.FrameMeter) against the time a frame has at the target.
 function renderFps(f) {
+  const perf = $("perf");
+  perf.className = f ? f.level : "";
+  perf.textContent = !f ? "" : f.actual === null ? `${f.target} fps`
+    : `${f.actual.toFixed(1)} fps  ${f.render_ms.toFixed(1)} ms`;
   const el = $("fps");
   el.className = f ? f.level : "";
   el.textContent = !f ? "" : f.actual === null ? `  ·  ${f.target} fps target`
