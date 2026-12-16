@@ -316,7 +316,7 @@ end
 
 local function parse()
   lines = {}
-  for n, line in ipairs(split(self.tag, "\n")) do lines[n] = split(line, "\t") end
+  for n, line in ipairs(split(self.tag, "\\n")) do lines[n] = split(line, "\\t") end
 end
 
 local function shorten(text, cut)
