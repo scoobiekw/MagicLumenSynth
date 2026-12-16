@@ -694,6 +694,10 @@ local function parse()
   end
 end
 
+local function name_size(length)                  -- nest_name_size
+  if length <= 6 then return 15 elseif length <= 9 then return 12 elseif length <= 12 then return 10 else return 9 end
+end
+
 local function show(n)
   local msgs = self.messages.OSC
   local at = nil
@@ -705,7 +709,10 @@ local function show(n)
   local l = self.parent:findByName(self.name .. "_name")
   if l ~= nil then
     l.visible = at ~= nil
-    if at ~= nil then l.values.text = names[n] end
+    if at ~= nil then
+      l.values.text = names[n]
+      l.textSize = name_size(#names[n])
+    end
   end
 end
 
@@ -745,6 +752,13 @@ end
 
 def _nest(v):
     return round(v * NEST_SCALE)
+
+
+def nest_name_size(text):
+    """A fader's name size: the rig's 12 at NEST_SCALE (15), smaller for a longer name, so it stays in its
+    73 px (NEST_FADER_SCRIPT sizes it again as the fader switches)."""
+    n = len(text)
+    return 15 if n <= 6 else 12 if n <= 9 else 10 if n <= 12 else 9
 
 
 def nest_frames(re_entries=NEST_GRID):
@@ -840,7 +854,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
                                                 prop("tag", "s", tag), prop("script", "s", NEST_FADER_SCRIPT),
                                                 prop("visible", "b", first is not None)],
                         values=value("x", 0) + value("touch", "false"), messages=msgs))
-        out.append(label(fname + "_name", first[0] if first else "", below, 12, visible=first is not None))
+        out.append(label(fname + "_name", first[0] if first else "", below, nest_name_size(first[0] if first else ""),
+                         visible=first is not None))
     return out
 
 

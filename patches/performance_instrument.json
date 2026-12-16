@@ -1,7 +1,7 @@
 {
   "format": 5,
   "name": "Performance instrument: two sides, a crossfader and mirrors",
-  "description": "A playable A/B instrument: cameras and NDI inputs conditioned once, and a Matrix routing them, clips and generators (MilkDrop, ISF, Shadertoy, Pattern) to fixed slots; two sides as copies of one Group (two sources blended, an FX chain, a kaleidoscope), a crossfader in Difference, a logo, composition effects, a mirror stage and an FX send and return.",
+  "description": "A playable A/B instrument: cameras and NDI inputs conditioned once, a Matrix routing them, clips and generators to fixed slots, two sides as copies of one Group, a crossfader in Difference, a logo, composition effects and mirrors.",
   "category": "Routing and outputs",
   "stage_white": 5200.0,
   "layout": {
