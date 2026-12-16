@@ -29,6 +29,12 @@ MAX_WRITES = 2000
 MAX_ELEMENTS = 250_000
 
 needs_browser = pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+# On the Linux CI job's software GL (Mesa llvmpipe, serial, 4 cores) the 104-instance patch reached the
+# page in one run and not within the settle time in the next: the counts are checked on Windows, which
+# has a GPU, and are the same on any platform, since they count the page's writes, not its time.
+on_windows = pytest.mark.skipif(sys.platform != "win32",
+                                reason="the page redraw counts are checked on Windows: on software GL the "
+                                       "104-instance patch doesn't reliably reach the page in time")
 
 
 def free_port(kind=socket.SOCK_STREAM):
@@ -63,6 +69,7 @@ def app(tmp_path_factory):
 
 
 @needs_browser
+@on_windows
 def test_an_unchanged_redraw_of_the_performance_instrument_writes_almost_nothing(app):
     instances = len(app.state()["instances"])
     assert instances > 90, "the Performance instrument is the big patch this checks"
