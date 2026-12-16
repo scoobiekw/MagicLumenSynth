@@ -268,6 +268,7 @@ from . import edits as edits_module
 from . import ffgl
 from . import ffgl_host
 from . import ffgl_sources
+from . import fit as fit_module
 from . import graph_history
 from . import group_library as group_library_module
 from . import groups as groups_module
@@ -2405,6 +2406,29 @@ class Host:
                 raise ValueError(f"{instance_id!r} isn't a Combine")
             return {"size": list(service.output_size(self.graph.values(inst))),
                     "tiles": [dict(t) for t in service.status["tiles"]], "warning": service.status["warning"]}
+
+    def output_sizes(self):
+        """What each Output sends, for Render fit (fit.py, #591), in the patch's order:
+        [{"id", "name", "kind", "size": [w, h] px, "region": [x0, y0, x1, y1] or None}]. kind
+        "mapping": a projector's output, drawn from `region` of its input pictures (frame-relative,
+        the bounding box of its surfaces' input regions; None: no surfaces); "combine": several
+        Mappings tiled for a splitter or wall controller, each drawn at its own size; "canvas":
+        any other Output, which sends the canvas as it is."""
+        with self.lock:
+            out = []
+            for inst in list(self.graph.instances.values()):
+                if inst.send is None and not mapping_module.is_mapping(inst) and not combine_module.is_combine(inst):
+                    continue
+                entry = {"id": inst.id, "name": inst.name, "kind": "canvas", "size": list(self.size), "region": None}
+                values = self.graph.values(inst)
+                if mapping_module.is_mapping(inst):
+                    raw = inst.extra.get(mapping_module.FIELD) or mapping_module.default()
+                    entry.update(kind="mapping", size=[max(1, round(values["width"])), max(1, round(values["height"]))],
+                                 region=fit_module.mapping_region(raw))
+                elif combine_module.is_combine(inst):
+                    entry.update(kind="combine", size=[max(1, round(values["width"])), max(1, round(values["height"]))])
+                out.append(entry)
+            return out
 
     def tiles_of(self, instance_id):
         """Where a Mapping's output lands in the Combines it is wired into, as of the last frame:

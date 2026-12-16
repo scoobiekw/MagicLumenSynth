@@ -16,6 +16,8 @@ AUTO = "auto"               # the frame rate setting that picks one of RATES (au
 HEADROOM = 0.9              # default share of a frame the work may take before it counts as tight
 HEADROOMS = (0.7, 0.75, 0.8, 0.85, 0.9, 0.95)   # the headrooms the Settings menu offers
 AUTO_HOLD = 2.0             # seconds Automatic keeps a rate before it may change it again
+CPU_FRAMES = 120            # frames FrameCost averages over (2 s at 60 fps: thread_time's 15.6 ms steps even out)
+GPU_LAG = 4                 # frames FrameCost waits before it reads a frame's GPU time
 
 
 def fps_level(target, actual, render_ms, headroom=HEADROOM):
@@ -108,6 +110,86 @@ class FrameMeter:
             render_ms = 1000.0 * sum(work for _, work in frames) / len(frames)
         return {"target": target, "actual": actual, "render_ms": render_ms, "headroom": self.headroom,
                 "level": fps_level(target, actual, render_ms, self.headroom)}
+
+
+class FrameCost:
+    """What a frame costs on each side, for Render fit (fit.py, #591): the frame thread's CPU
+    time in its work and the GPU's time for it, each a mean over the last `frames` frames.
+
+    begin() and end() go round the frame's work on the frame thread, with the host's GL context
+    current (App's before_frame and each_frame). The GPU's time is a GL_TIME_ELAPSED query
+    round the work; it is read `lag` frames later, from a ring of queries, when the GPU is long
+    done with it, so reading it never makes the frame thread wait. The CPU's is the thread's own
+    time (time.thread_time: on Windows it moves in 15.6 ms steps, which the mean over many frames
+    evens out). A GL error turns the GPU's side off for the run (`gpu_error` says why): the
+    frames go on. Read from any thread."""
+
+    def __init__(self, ctx, frames=CPU_FRAMES, lag=GPU_LAG):
+        self.ctx, self.lag = ctx, lag
+        self._queries = []                  # (query, frame n), the ring
+        self._n = 0
+        self._began = self._open = None
+        self._gpu = collections.deque(maxlen=frames)    # seconds
+        self._cpu = collections.deque(maxlen=frames)
+        self._lock = threading.Lock()
+        self.gpu_error = None
+
+    def begin(self):
+        self._began = time.thread_time()
+        if self.ctx is None or self.gpu_error is not None:
+            return
+        try:
+            if len(self._queries) <= self.lag:
+                self._queries.append(self.ctx.query(time=True))
+            q = self._queries[self._n % len(self._queries)]
+            if self._n >= len(self._queries):       # its last use was `lag` frames ago: done
+                elapsed = q.elapsed
+                with self._lock:
+                    self._gpu.append(elapsed / 1e9)
+            q.__enter__()
+            self._open = q
+        except Exception as e:                      # moderngl.Error, or a driver without timer queries
+            self._fail(e)
+
+    def end(self):
+        if self._began is not None:
+            spent = time.thread_time() - self._began
+            with self._lock:
+                self._cpu.append(spent)
+            self._began = None
+        q, self._open = self._open, None
+        if q is not None:
+            try:
+                q.__exit__(None, None, None)
+                self._n += 1
+            except Exception as e:
+                self._fail(e)
+
+    def _fail(self, e):
+        self.gpu_error = f"the GPU's time can't be measured here: {e}"
+        self._open = None
+        with self._lock:
+            self._gpu.clear()
+
+    def reset(self):
+        """Forget what was measured (a new canvas or patch): the means start again."""
+        with self._lock:
+            self._gpu.clear()
+            self._cpu.clear()
+
+    def status(self):
+        """{"gpu_ms", "cpu_ms", "frames" (how many the GPU's mean is over), "gpu_error"}: each
+        mean None until a quarter of the window is measured."""
+        with self._lock:
+            gpu, cpu = list(self._gpu), list(self._cpu)
+        enough = max(1, self._gpu.maxlen // 4)
+        return {"gpu_ms": 1000.0 * sum(gpu) / len(gpu) if len(gpu) >= enough else None,
+                "cpu_ms": 1000.0 * sum(cpu) / len(cpu) if len(cpu) >= enough else None,
+                "frames": len(gpu), "gpu_error": self.gpu_error}
+
+    def release(self):
+        """Drop the queries (moderngl frees them with the context)."""
+        self._queries, self._open = [], None
 
 
 def to_srgb8(picture):

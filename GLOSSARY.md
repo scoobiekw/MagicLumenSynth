@@ -434,6 +434,10 @@ _Avoid_: active, live, enabled
 File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
 _Avoid_: performance mode, LOD, resolution, Draft/Show, preset (one module's settings); a module has no quality of its own
 
+**Render fit**:
+Edit > Canvas size > Fit to the frame rate… (scoobiekw/MagicLumenSynth#591, `fit.py`): what a frame costs this computer now, the GPU's and the frame thread's CPU time, and from it the largest canvas of a shape (3:1 for a wide wall) whose GPU time fits File > Settings' frame rate and headroom, and how much each Mapping scales the canvas to its projector, or a wall controller's input to its own. The canvas sets only the GPU's share: when the CPU's alone is over, no canvas keeps the rate, and it says which rate the patch keeps. `docs/render-fit.md` has the measurements.
+_Avoid_: resolution calculator, auto-resolution, dynamic resolution (nothing changes by itself)
+
 **Interface size**:
 View > Interface size, 100, 125 or 150 %: the page's text and controls in every window, bigger for a dark stage at arm's length. Kept in the settings folder, never in the patch. It doesn't change the pictures the Outputs send.
 _Avoid_: zoom (the node graph's own view), scale, UI scale, font size

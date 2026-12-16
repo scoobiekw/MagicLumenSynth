@@ -101,6 +101,9 @@ HTTP API (JSON in and out):
                               feedback follows); answers {"ok", "frame"}: the change is in every
                               frame after `frame`
   POST /api/canvas            {"width", "height"}: run the patch at that canvas; {"ok", "frame"}
+  GET  /api/fit               ?aspect=3:1&input=3840x1280: Render fit (App.fit, fit.py): the
+                              largest canvas of that shape the frame rate holds on this computer,
+                              and how each Output (and that input) scales it
   POST /api/patch/save        {"name", "overwrite"?}: keep the running patch in the Patches library
                               (the settings folder's patches/<name>.json, store.Library) and make
                               it the patch's name; {"ok", "name"}, {"ok": false, "exists": <the
@@ -324,6 +327,7 @@ from . import audio_host
 from . import bundled
 from . import combine as combine_module
 from . import first_run
+from . import fit as fit_module
 from . import fonts as fonts_module
 from . import groups
 from . import history as history_module
@@ -398,6 +402,7 @@ from .live import AUTO
 from .live import FPS
 from .live import RATES
 from .live import AutoRate
+from .live import FrameCost
 from .live import FrameMeter
 from .live import fps_readout
 from .live import run_live
@@ -697,6 +702,7 @@ class App:
         self.frame = 0                          # frames run
         self.watchdog = stall.Watchdog("frames")     # logs every thread's stack when frames stall (#429)
         self.meter = FrameMeter(self.fps, headroom=kept["headroom"])   # the fps it runs at (live.py)
+        self.cost = None                        # live.FrameCost, once the frames run (Render fit)
         self._epoch = time.perf_counter()
         self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
         self._images = {}                       # preview key -> (uint8 array, frame)
@@ -807,7 +813,11 @@ class App:
             readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
             self._ready.set()
 
+            self.cost = FrameCost(host.ctx)     # what a frame costs the CPU and the GPU (Render fit)
+            cost_size = [tuple(host.size)]
+
             def before_frame(n):                # nothing of frame n is drawn yet (#505)
+                self.cost.begin()
                 self.viewer_feed.collect(readback, n)
 
             def each_frame(n):
@@ -823,6 +833,10 @@ class App:
                 if n % max(1, round(self.fps / PREVIEW_FPS)) == 0:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
+                self.cost.end()
+                if tuple(host.size) != cost_size[0]:    # measured at another canvas: start again
+                    cost_size[0] = tuple(host.size)
+                    self.cost.reset()
 
             run_live(host, fps=self._rate, stop=self.stopped, clock=self.now, each_frame=each_frame,
                      meter=self.meter, before_frame=before_frame)
@@ -1690,6 +1704,46 @@ class App:
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
     @needs_host
+    def fit(self, host, aspect="", input_size=""):
+        """Render fit (GET /api/fit, fit.py, #591): the largest canvas of a shape that keeps the
+        frame rate on this computer, from what a frame costs now, and how each Output scales it.
+        aspect: "3:1" and the like ("": the canvas's); input_size: "WxH", a wall controller's or
+        processor's input that takes the canvas whole ("": none).
+
+        {"ok", "plan" (fit.plan, with "canvas", "gpu_error"), "outputs": [{"id", "name", "kind",
+        "size", "region", "scale" now and "scale_fit" at the largest size: [across, down] or one
+        factor for "canvas"}], "input": {"size", "now", "fit"} (fit.input_fit) or None,
+        "rate_setting"} or {"ok": false, "error"}. The frame rate is File > Settings' (Automatic:
+        the fastest it offers), its headroom Settings' too."""
+        try:
+            shape = fit_module.aspect_of(aspect) if aspect else None
+            asked = canvas_size(*str(input_size).lower().replace("×", "x").split("x", 1)) if input_size else None
+        except (TypeError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        cost = self.cost.status() if self.cost is not None else {"gpu_ms": None, "cpu_ms": None, "gpu_error": None}
+        canvas = tuple(host.size)
+        doc, rate = self.frame_rate, self.setting()
+        target = max(RATES) if rate == AUTO else rate       # Automatic aims at the fastest
+        plan = fit_module.plan(cost["gpu_ms"], cost["cpu_ms"], canvas, target, doc["headroom"], RATES,
+                               shape, MAX_CANVAS)
+        plan.update(canvas=list(canvas), gpu_error=cost["gpu_error"])
+        best = plan["largest"]
+        outputs = []
+        for o in host.output_sizes():
+            o = dict(o)
+            if o["kind"] == "mapping" and o["region"] is not None:
+                o["scale"] = list(fit_module.mapping_scale(o["size"], o["region"], canvas))
+                o["scale_fit"] = list(fit_module.mapping_scale(o["size"], o["region"], best)) if best else None
+            else:
+                o["scale"] = o["scale_fit"] = None      # a Combine's Mappings scale; a canvas Output sends as it is
+            outputs.append(o)
+        taken = None
+        if asked is not None:
+            taken = {"size": list(asked), "now": fit_module.input_fit(canvas, asked),
+                     "fit": fit_module.input_fit(best, asked) if best else None}
+        return {"ok": True, "plan": plan, "outputs": outputs, "input": taken, "rate_setting": self.setting()}
+
+    @needs_host
     def mapping(self, host, body):
         """A Mapping's mapping files (POST /api/mapping): {"action": "list"} -> {"ok", "names"};
         "save" or "load" with "instance" and "name" (Host.save_mapping, load_mapping) -> {"ok",
@@ -2268,6 +2322,9 @@ def _handler(app):
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
                                               q.get("last", [""])[0] == "1"))
+            if path == "/api/fit":
+                q = urllib.parse.parse_qs(query)
+                return self._json(app.fit(q.get("aspect", [""])[0], q.get("input", [""])[0]))
             if path == "/api/used_by":
                 return self._json(app.used_by(urllib.parse.parse_qs(query).get("id", [""])[0]))
             if path == "/api/audio":

@@ -1678,6 +1678,48 @@ def test_the_blend_helper_plans_over_http_and_fit_canvas_keeps_the_picture_squar
         a.close()
 
 
+def test_fit_to_the_frame_rate_measures_and_scales_to_each_projector(tmp_path):
+    # Render fit (#591): Edit > Canvas size > Fit to the frame rate… asks /api/fit, which measures
+    # what a frame costs, offers the largest canvas of the shape asked for, and says how much each
+    # Mapping scales the half of the canvas it shows to its projector
+    needs_gl()
+    doc = json.loads(json.dumps(MAPPING_PATCH))
+    doc["canvas"] = [96, 32]
+    doc["instances"] = [doc["instances"][0]] + [
+        {"id": f"map{n}", "module": "mapping", "params": {"sender": f"M{n}", "width": 64, "height": 36},
+         "mapping": {"surfaces": [{"id": "surface1", "from": [[x0, 0], [x0 + 0.5, 0], [x0 + 0.5, 1], [x0, 1]]}]}}
+        for n, x0 in ((1, 0.0), (2, 0.5))]
+    doc["wires"] = [{"from": ["pattern1", "picture"], "to": [f"map{n}", "picture1"]} for n in (1, 2)]
+    patch = tmp_path / "wall.json"
+    patch.write_text(json.dumps(doc), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        edit = next(m["items"] for m in a.json("/api/menu?window=main")["menus"] if m["label"] == "Edit")
+        sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
+        assert any(i.get("action") == "canvas_fit" for i in sizes)
+        deadline = time.monotonic() + STARTUP
+        while True:
+            got = a.json("/api/fit?aspect=3:1&input=288x64")
+            assert got["ok"], got
+            if got["plan"]["measured"] or time.monotonic() > deadline:
+                break
+            time.sleep(0.5)
+        plan = got["plan"]
+        assert plan["measured"] and plan["canvas"] == [96, 32] and plan["aspect_label"] == "3:1"
+        assert plan["gpu_ms"] is not None or plan["gpu_error"]
+        # half of 96 x 32 is 48 x 32, onto 64 x 36: x1.33 across, x1.125 down
+        maps = {o["id"]: o for o in got["outputs"] if o["kind"] == "mapping"}
+        assert maps["map1"]["size"] == [64, 36] and maps["map1"]["region"] == [0, 0, 0.5, 1]
+        assert maps["map2"]["region"] == [0.5, 0, 1, 1]
+        assert maps["map1"]["scale"] == pytest.approx([64 / 48, 36 / 32])
+        # the 96 x 32 canvas into a 288 x 64 input: x2 to 192 x 64, bars at the sides
+        assert got["input"]["now"] == {"scale": 2.0, "placed": [192, 64], "bars": "sides"}
+        assert a.json("/api/fit?aspect=wide")["ok"] is False
+        assert a.json("/api/fit?input=3840")["ok"] is False
+    finally:
+        a.close()
+
+
 def test_the_mapping_pane_follows_the_selected_mapping_and_its_drags_undo_in_one_step(tmp_path):
     # the editor pane (#66): its pane and nudge steps come from the host, a selected Mapping's tab
     # shows, a drag (a gesture around throttled point moves) undoes in one step, a nudge moves by
