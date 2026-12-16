@@ -32,7 +32,7 @@ def constants(params, size):
     blend = n - first
     shape = SHAPES.index(params["shape"])
     cell = CELL * h
-    seam = float(params["seam"]) * SEAM * (TAU / first / 2.0 if shape == 0 else cell)
+    seams = [float(params["seam"]) * SEAM * (TAU / k / 2.0 if shape == 0 else cell) for k in (first, first + 1.0)]
     return {
         "kaleido_centre": (float(params["centre_x"]) * w, (1.0 - float(params["centre_y"])) * h),
         "kaleido_pattern": (math.cos(turn) / zoom, math.sin(turn) / zoom),
@@ -42,7 +42,7 @@ def constants(params, size):
         "kaleido_wedges": (TAU / first, TAU / (first + 1.0)),
         "kaleido_blend": blend if shape == 0 else 0.0,
         "kaleido_cell": cell,
-        "kaleido_seam": seam * seam,
+        "kaleido_seam": (seams[0] ** 2, seams[1] ** 2),     # each count's (radial), else the cell's twice
         "kaleido_reflect": int(params["edge"] == "reflect"),
     }
 

@@ -26,7 +26,9 @@
 // derivatives (textureLod, level 0): across a fold line the coordinate's derivative jumps, and
 // a lookup that derived its footprint from it would show a line of wrong texels there; the
 // wires have no mip levels, so level 0 is what any footprint would pick. Any kind reads as its
-// picture (after filtering: a phase between two texels is between their phases).
+// picture: a picture is filtered by the hardware; another kind (a phase, whose texels can be a
+// whole cycle apart) is read as its four nearest texels, each as its picture, blended, as
+// Geometry reads every kind (still through the sampler, so the edge mode wraps each).
 uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;
@@ -40,7 +42,7 @@ uniform int kaleido_shape;              // 0 radial, 1 triangles, 2 square
 uniform vec2 kaleido_wedges;            // radial: each count's wedge, radians (2 pi / n)
 uniform float kaleido_blend;            // radial: how far to the second count (0: only the first)
 uniform float kaleido_cell;             // triangles, square: the cell's side, px (zoomed: pattern px)
-uniform float kaleido_seam;             // the seam's width squared: radians^2 (radial) or px^2
+uniform vec2 kaleido_seam;              // the seam's width squared: radians^2 for each count (radial), or px^2
 uniform int kaleido_reflect;            // 1: the edge mode is reflect (folded here; the sampler clamps)
 
 layout(location = 0) out vec4 picture;
@@ -50,16 +52,22 @@ const float QUARTER = 1.57079632679;    // a quarter turn, radians
 const vec2 N60 = vec2(0.86602540378, -0.5);      // the triangle's mirror at 60°, normal into its cell
 const vec2 N120 = vec2(0.86602540378, 0.5);      // the mirror at 120°, normal towards 60°
 
-float push(float d)                     // how far a seam moves a point d from a mirror line, inwards
+float push(float d, float seam)         // how far a seam moves a point d from a mirror line, inwards
 {
-    return sqrt(d * d + kaleido_seam) - d;
+    return sqrt(d * d + seam) - d;
 }
 
-vec2 radial(vec2 d, float wedge)        // into the wedge from straight up, turning left (GL: anticlockwise)
+float push(float d)
 {
+    return push(d, kaleido_seam.x);
+}
+
+vec2 radial(vec2 d, float wedge, float seam)    // into the wedge from straight up, turning left (GL: anticlockwise)
+{
+    if (d == vec2(0.0)) return d;                   // the centre itself (atan(0, 0) is undefined)
     float a = mod(atan(d.y, d.x) - QUARTER, wedge);
     a = min(a, wedge - a);                          // 0 .. wedge / 2: each wedge mirrored into the first
-    if (kaleido_seam > 0.0) a += push(a) - push(0.5 * wedge - a);
+    if (seam > 0.0) a += push(a, seam) - push(0.5 * wedge - a, seam);
     return length(d) * vec2(-sin(a), cos(a));       // straight up turned left by a
 }
 
@@ -76,7 +84,7 @@ vec2 triangles(vec2 v)                  // into the triangle between the mirrors
     v.y = abs(v.y);                                                     // folded into one by its three
     v -= 2.0 * min(dot(v, N120), 0.0) * N120;                           // mirrors
     v -= 2.0 * min(dot(v, N60), 0.0) * N60;
-    if (kaleido_seam > 0.0) {
+    if (kaleido_seam.x > 0.0) {
         v += vec2(0.0, push(v.y));
         v += push(dot(v, N60)) * N60;
         v -= push(0.5 * SQRT3 * side - dot(v, N120)) * N120;            // the far side
@@ -88,7 +96,7 @@ vec2 square(vec2 v)                     // into the square between the mirrors t
 {
     float side = kaleido_cell;
     v = abs(mod(v + side, 2.0 * side) - side);      // 0 .. side on each axis
-    if (kaleido_seam > 0.0) v += vec2(push(v.x), push(v.y)) - vec2(push(side - v.x), push(side - v.y));
+    if (kaleido_seam.x > 0.0) v += vec2(push(v.x), push(v.y)) - vec2(push(side - v.x), push(side - v.y));
     return v;
 }
 
@@ -98,7 +106,15 @@ vec4 look(vec2 f)                       // the source as a folded point f (patte
                                           kaleido_look.y * f.x + kaleido_look.x * f.y);
     vec2 uv = s / resolution;
     if (kaleido_reflect == 1) uv = 1.0 - abs(1.0 - mod(uv, 2.0));
-    return lumen_picture(textureLod(in_picture, uv, 0.0), kind_picture);
+    if (kind_picture == KIND_PICTURE) return textureLod(in_picture, uv, 0.0);
+    vec2 t = uv * resolution - 0.5;                 // another kind: its four texels, each as its picture
+    vec2 w = fract(t);                              // the second texel's weight on each axis
+    vec2 c = (floor(t) + 0.5) / resolution;         // a texel's centre: the linear sampler reads it alone
+    vec2 px = 1.0 / resolution;
+    return mix(mix(lumen_picture(textureLod(in_picture, c, 0.0), kind_picture),
+                   lumen_picture(textureLod(in_picture, c + vec2(px.x, 0.0), 0.0), kind_picture), w.x),
+               mix(lumen_picture(textureLod(in_picture, c + vec2(0.0, px.y), 0.0), kind_picture),
+                   lumen_picture(textureLod(in_picture, c + px, 0.0), kind_picture), w.x), w.y);
 }
 
 void main()
@@ -110,7 +126,8 @@ void main()
     if (kaleido_shape == 1) picture = look(triangles(d));
     else if (kaleido_shape == 2) picture = look(square(d));
     else {
-        picture = look(radial(d, kaleido_wedges.x));
-        if (kaleido_blend > 0.0) picture = mix(picture, look(radial(d, kaleido_wedges.y)), kaleido_blend);
+        picture = look(radial(d, kaleido_wedges.x, kaleido_seam.x));
+        if (kaleido_blend > 0.0)
+            picture = mix(picture, look(radial(d, kaleido_wedges.y, kaleido_seam.y)), kaleido_blend);
     }
 }

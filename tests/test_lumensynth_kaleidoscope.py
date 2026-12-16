@@ -102,6 +102,23 @@ def test_at_its_defaults_it_draws_geometrys_old_kaleidoscope(ctx, segments, edge
     np.testing.assert_allclose(new, old, atol=BILINEAR)
 
 
+def test_a_phase_reads_as_its_picture_texel_by_texel_across_its_seam(ctx):
+    """A phase whose texels jump whole cycles (an unwrapped phase's seam) is read as Geometry
+    reads it, each texel as its picture and then blended: filtering the raw phases would land
+    half a cycle out between them and draw a line of the wrong brightness through every wedge."""
+    def out(module, **params):
+        with Host((64, 64), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as h:
+            h.load_patch({"format": 3,
+                          "instances": [{"id": "src", "module": "phase_source",
+                                         "params": {"freq_x": 0.37, "freq_y": 0.21, "seam": 3.5}},
+                                        {"id": "fx", "module": module, "params": params}],
+                          "wires": [{"from": ["src", "phase"], "to": ["fx", "picture"]}]})
+            h.run_frame()
+            return h.read_output("fx").astype(np.float64)
+    old = out("geometry", mirror="kaleidoscope", segments=6, edge="mirror")
+    np.testing.assert_allclose(out("kaleidoscope", segments=6), old, atol=BILINEAR)
+
+
 def test_no_bundled_patch_uses_geometrys_kaleidoscope_any_more():
     for path in glob.glob(os.path.join(ROOT, "patches", "*.json")):
         with open(path, encoding="utf-8") as f:

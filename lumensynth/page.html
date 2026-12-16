@@ -752,8 +752,10 @@ function control(inst, p) {
     sel.ondblclick = reset;
     const note = document.createElement("span");      // a history's precision: the memory it takes
     row.append(sel, note);
-    update = q => { if (retired.includes(q.value) && ![...sel.options].some(o => o.value === q.value))
-                      sel.append(new Option(choiceLabel(q.value), q.value));   // selected: listed after all
+    update = q => { for (const o of [...sel.options])          // a retired choice: listed only while selected
+                      if (retired.includes(o.value) && o.value !== q.value) o.remove();
+                    if (retired.includes(q.value) && ![...sel.options].some(o => o.value === q.value))
+                      sel.append(new Option(choiceLabel(q.value), q.value));
                     if (document.activeElement !== sel) sel.value = q.value;
                     note.textContent = q.memory || ""; };
   } else if (p.type === "toggle") {
