@@ -251,7 +251,9 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
-                              "blackout_default", "blackout_range"; "interface": {"size"}
+                              "blackout_default", "blackout_range"; "touchosc": {"palette"}
+                              (settings.read_touchosc: the colours not the rig's), "touchosc_rig":
+                              the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes"; "mouse":
                               {"background_drag"} (settings.read_mouse), "background_drags";
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
@@ -265,7 +267,7 @@ HTTP API (JSON in and out):
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "interface": {"size"},
-                              "mouse": {"background_drag"}} (any of them):
+                              "mouse": {"background_drag"}, "touchosc": {"palette"}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -275,8 +277,9 @@ HTTP API (JSON in and out):
                               Interface size, #406: settings.write_interface; every window's page
                               follows state's "interface") and drag the node graph's background
                               as kept (View > Background drag, #260: settings.write_mouse; state's
-                              "mouse"); {"ok", "ports", "frame_rate", "history", "quality",
-                              "blackout", "interface", "mouse"} or {"ok": false, "error",
+                              "mouse") and colour the exported TouchOSC layout so
+                              (settings.write_touchosc); {"ok", "ports", "frame_rate", "history", "quality",
+                              "blackout", "interface", "mouse", "touchosc"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
@@ -335,6 +338,7 @@ from . import shader_thumbs as shader_thumbs_module
 from . import stall
 from . import store
 from . import touchosc_export
+from . import touchosc_palette
 from . import used_by
 from .advertise import Advertiser
 from .advertise import service_name
@@ -1021,6 +1025,7 @@ class App:
                 "blackout": (dict(self.host.blackout_setting) if self.host is not None
                              else settings.read_blackout(self.folder)),
                 "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS),
+                "touchosc": settings.read_touchosc(self.folder), "touchosc_rig": touchosc_palette.rig(),
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS),
                 "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
@@ -1035,10 +1040,10 @@ class App:
             for field, check in (("ports", settings.check_ports), ("frame_rate", settings.check_frame_rate),
                                  ("history", settings.check_history), ("quality", settings.check_quality),
                                  ("blackout", settings.check_blackout), ("interface", settings.check_interface),
-                                 ("mouse", settings.check_mouse)):
+                                 ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc)):
                 checked[field] = check(body.get(field)) if field in body else None
             field = None
-            ports, rate, kept, level, fade, size, mouse = checked.values()
+            ports, rate, kept, level, fade, size, mouse, tosc = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1062,6 +1067,8 @@ class App:
                 self.interface = out["interface"] = settings.write_interface(self.folder, size)
             if mouse is not None:
                 self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
+            if tosc is not None:
+                out["touchosc"] = settings.write_touchosc(self.folder, tosc)
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e), **({"field": field} if field else {})}
@@ -1818,7 +1825,8 @@ class App:
 
     def touchosc_layout(self):
         """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view on a
-        strip, its Groups' Controls and its Routers' and Matrices' basics on pages): (bytes,
+        strip, its Groups' Controls and its Routers' and Matrices' basics on pages), in File >
+        Settings > TouchOSC's colours: (bytes,
         {"laid_out", "left_out", "pages", "controls"}, file name),
         or None without a Host."""
         host = self.host
@@ -1827,7 +1835,8 @@ class App:
         with host.lock:
             patch, instances = host.patch(), dict(host.graph.instances)
             title = self.patch_name or "MagicLumenSynth"
-            data, info = touchosc_export.for_patch(patch, instances, title)
+            palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])
+            data, info = touchosc_export.for_patch(patch, instances, title, palette)
         return data, info, f"{title}.tosc"
 
     def save_touchosc_file(self, path):

@@ -37,6 +37,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
      blue, light green, gold (Blow, Squish, PTZ: its cameras), red, green, purple (Nest One, Nest
      Two, SpoutJam), then on; Perform the rig's Resolume teal, Setup grey.
    - A tab that continues another's page ("Logo 2" after "Logo") keeps its colour.
+   - File > Settings > TouchOSC replaces any of these (`lumensynth/touchosc_palette.py`, kept in the
+     settings folder's `touchosc.json`): the rules hold for any palette, the rig's is the default.
    - Labels stay white; the strip's own controls (crossfader, its rows) keep their orange.
    - What lights over a tab's colour (the input an output shows, a waiting Take's blink, a hold's
      ring) is white, so it stands apart from every colour a palette has.
