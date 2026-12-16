@@ -759,6 +759,14 @@ def test_a_re_entry_played_on_the_perform_view_keeps_its_page_there_and_an_input
     assert "UVC Camera 1" in setup and "Composition" not in setup and "Mirrors" not in setup
 
 
+def test_a_blend_row_shows_the_mask_modes_short(instrument):
+    """#530's mask modes fit a 40 px step as the others do: Mask, IMask, Luma, ILuma."""
+    blob, _ = instrument_layout(instrument)
+    texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
+    assert [texts[f"crossfader_mode_{c}"] for c in ("mask", "mask_inverted", "luma_mask", "luma_mask_inverted")] == \
+        ["Mask", "IMask", "Luma", "ILuma"]
+
+
 def test_an_input_named_like_the_routing_stays_with_the_inputs(instrument):
     """Setup's tab row puts the inputs before the Routing, by what each page is, not its name."""
     patch = instrument.patch()

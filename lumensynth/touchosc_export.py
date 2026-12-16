@@ -888,7 +888,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_right": "L→R",
          "right_to_left": "R→L", "top_to_bottom": "T→B", "bottom_to_top": "B→T", "quad_flipped": "Quad flip",
-         "kaleidoscope": "Kaleido", "difference": "Diff", "difference_inverted": "IDiff", "intersect": "Inter"}
+         "kaleidoscope": "Kaleido", "difference": "Diff", "difference_inverted": "IDiff", "intersect": "Inter",
+         "mask": "Mask", "mask_inverted": "IMask", "luma_mask": "Luma", "luma_mask_inverted": "ILuma"}   # #530
 BUS_BASICS = ("program", "preview", "take", "quantize")
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
 CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter types with a control
