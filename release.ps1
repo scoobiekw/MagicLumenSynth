@@ -43,7 +43,12 @@ $Workflows = @("MagicLumenSynth release builds")
 $MacLines = @{ checked = "macOS: checked by a Mac tester."; unchecked = "macOS: not yet checked on a Mac." }
 
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
-function Fail($m) { Write-Host "!! $m" -ForegroundColor Red; exit 1 }
+function Fail($m) { Unlock; Write-Host "!! $m" -ForegroundColor Red; exit 1 }
+# The release lock (tools\merge_when_green.py): held from the push until the Tests run ends, so a merge
+# can't cancel that run. In the git folder every worktree of this clone shares; merge_when_green leaves
+# one behind alone once its process is gone.
+$LockFile = $null
+function Unlock { if ($script:LockFile) { Remove-Item -Force $script:LockFile -ErrorAction SilentlyContinue; $script:LockFile = $null } }
 function Native {   # runs a program; stops the release if it fails
     $exe, $rest = $args
     & $exe @rest
@@ -109,7 +114,12 @@ else {
     $message = "MagicLumenSynth $Version"
     Native git commit -q -m $message -- $VersionFile
 }
-if (-not $DryRun) { Native git push -q origin main }
+if (-not $DryRun) {
+    $LockFile = Join-Path "$(Native git rev-parse --path-format=absolute --git-common-dir)".Trim() "release.lock"
+    [IO.File]::WriteAllText($LockFile, (@{pid = $PID; version = $Version;
+        started = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()} | ConvertTo-Json -Compress))
+    Native git push -q origin main
+}
 $sha = (git rev-parse HEAD).Trim()
 
 Step "Waiting for the Tests run on $($sha.Substring(0, 7))"
@@ -120,7 +130,28 @@ for ($i = 0; $i -lt 40 -and -not $run; $i++) {
 }
 if (-not $run) { Fail "No Tests run started for $sha (pushed?)." }
 gh run watch $run.databaseId --exit-status --interval 10
-if ($LASTEXITCODE) { Fail "Tests failed on $($sha.Substring(0, 7)): fix them, then run this again. Nothing was released." }
+if ($LASTEXITCODE) {
+    $short = $sha.Substring(0, 7)
+    $conclusion = (Json run view $run.databaseId --json conclusion).conclusion
+    if ($conclusion -eq "failure") { Fail "Tests failed on ${short}: fix them, then run this again. Nothing was released." }
+    if ($conclusion -ne "cancelled") {
+        $how = if ($conclusion) { "ended $conclusion" } else { "is still going, but watching it broke off" }
+        Fail "The Tests run on $short (run $($run.databaseId)) ${how}: see gh run view $($run.databaseId). Nothing was released."
+    }
+    # Not failed tests: Tests cancels a branch's older run when a newer commit lands on it (its
+    # concurrency group), so a PR merged on top of the version commit cancels the release's run.
+    Native git fetch -q origin
+    $newest = "$(Native git rev-parse origin/main)".Trim()
+    if ($newest -ne $sha) {
+        $subject = "$(Native git log -1 --format=%s $newest)".Trim()
+        Fail ("The Tests run on $short was cancelled, not failed: a newer commit landed on main, " +
+              "$($newest.Substring(0, 7)) ($subject), and GitHub cancelled the older run. No test failed. " +
+              "Nothing was released. Run the release again: git pull --ff-only, then the same release.ps1 " +
+              "command; it tests and releases main's new head.")
+    }
+    Fail "The Tests run on $short (run $($run.databaseId)) was cancelled, not failed, and main hasn't moved since. Nothing was released. Run the release again."
+}
+Unlock
 
 Step "Building the Windows exe"
 Native cmd /c "$PSScriptRoot\$BuildScript"   # its full path: cmd may not start in this folder; it moves a copy running from dist\ aside

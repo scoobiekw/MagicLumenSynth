@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from gl_context import standalone_context  # noqa: E402
+from gl_context import check_context  # noqa: E402
 from key_dispatch import node  # noqa: E402
 from key_dispatch import page_code  # noqa: E402
 from lumensynth import layout  # noqa: E402
@@ -260,7 +260,7 @@ def check(app, *pages):
 
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
-    standalone_context(330).release()
+    check_context(330)
     folder = str(tmp_path_factory.mktemp("settings"))
     before = os.environ.get("LUMENSYNTH_CONFIG_DIR")
     os.environ["LUMENSYNTH_CONFIG_DIR"] = folder

@@ -14,6 +14,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from gl_context import check_context  # noqa: E402
 from lumensynth import window  # noqa: E402
 from lumensynth.version import APP_VERSION  # noqa: E402
 from lumensynth.window import launch_mode  # noqa: E402
@@ -135,9 +136,9 @@ SELF_TEST_TIMEOUT = window.PAGE_WAIT + window.FRAMES_WAIT + 60
 
 def _gl_available():
     try:
-        importlib.import_module("moderngl").create_standalone_context(require=330).release()
+        check_context(330)          # on a thread of its own: this one's current context stays
         return True
-    except Exception:
+    except (Exception, pytest.skip.Exception, pytest.fail.Exception):
         return False
 
 

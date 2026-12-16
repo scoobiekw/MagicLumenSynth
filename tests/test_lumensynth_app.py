@@ -26,7 +26,7 @@ MMS_ROOT = os.path.join(ROOT, "reference")    # Magic Moire Studio, as the tests
 
 import app_state  # noqa: E402
 import app_window  # noqa: E402
-from gl_context import standalone_context  # noqa: E402
+from gl_context import check_context  # noqa: E402
 from lumensynth import app as lumen_app  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import feedback  # noqa: E402
@@ -74,7 +74,7 @@ def free_udp_port(count=1):
 
 
 def needs_gl():
-    standalone_context(330).release()
+    check_context(330)
 
 
 STARTUP = 90            # seconds the app may take to start: macOS CI draws the rig on a software renderer

@@ -18,7 +18,8 @@ seconds) and:
     --update-branch, the first time they fail it merges main into the branch instead
     (`gh pr update-branch`, a merge, never a rebase), for a branch too old to have a test fix;
   - once they pass, hands the PR to merge_when_green (with --skip, --session and what is left of
-    --timeout), which merges it when every check is green.
+    --timeout), which merges it when every check is green and no release's Tests run is going on
+    main (a merge would cancel it).
 It stops the queue at the first PR that won't merge, saying why.
 
 It prints progress to stderr and one line per PR to stdout, then a last line:
@@ -209,9 +210,10 @@ def handle(opts, n, *, gh, sleep, clock, log, merge):
         sleep(opts.interval)
 
 
-def run_queue(opts, gh=mwg.run_gh, sleep=time.sleep, clock=time.monotonic, log=None, out=None, merge=None):
+def run_queue(opts, gh=mwg.run_gh, sleep=time.sleep, clock=time.monotonic, log=None, out=None, merge=None,
+              lock=None):
     """The queue. Returns the exit status; prints one line per PR, then a last line, through `out`.
-    `gh`, `sleep`, `clock`, `log`, `out` and `merge` are seams for the tests."""
+    `gh`, `sleep`, `clock`, `log`, `out`, `merge` and `lock` (merge_when_green's) are seams for the tests."""
     log = log or (lambda msg: print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True))
     out = out or (lambda line: print(line, flush=True))
 
@@ -224,7 +226,7 @@ def run_queue(opts, gh=mwg.run_gh, sleep=time.sleep, clock=time.monotonic, log=N
         if opts.repo:
             argv += ["--repo", opts.repo]
         log(f"#{n}: merge_when_green {' '.join(argv)}")
-        return mwg.watch(mwg.parse_args(argv), gh=gh, sleep=sleep, clock=clock, log=log)
+        return mwg.watch(mwg.parse_args(argv), gh=gh, sleep=sleep, clock=clock, log=log, lock=lock)
 
     merge = merge or merge_when_green
     for n in opts.prs:
