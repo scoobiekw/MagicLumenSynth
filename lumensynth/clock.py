@@ -213,6 +213,17 @@ class TapTempo(ClockSource):
                 return bpm
         return None
 
+    def set_tempo(self, now, bpm):
+        """Set the tempo (×2, ÷2) without moving the beat: it carries on from where it is now."""
+        if not valid_bpm(bpm):
+            return False
+        position = self.clock.position(now, self.tempo)
+        self.tempo = float(bpm)
+        if position is not None:
+            self.clock.count = math.floor(position)
+            self.clock.anchor = now - (position - self.clock.count) * 60.0 / self.tempo
+        return True
+
     def alive(self, now):
         return True
 
@@ -311,17 +322,63 @@ class MasterClock:
                 **({"restart_on_bar": True} if self.restart else {})}
 
     # ------------------------------------------------------------ running
-    def tap_tempo(self, now):
+    def tap_tempo(self, now, share=True):
         """A tap on tap tempo (/lumensynth/tap). Once the taps make a tempo, a leading source that
-        takes one (take_tempo: Link) is given it, so the session's peers follow the tap; while
+        takes one (take_tempo: Link) is given it, so the session's peers follow the tap, unless
+        not `share` (the tap goes to Pulse, which moves the session itself: pulse_out.py); while
         tap tempo leads, on_master offers it as for any tempo."""
         bpm = self.tap.tap(now)
-        leader = self.sources.get(self.leader)
-        if bpm is not None and leader is not None and leader is not self.tap:
-            take = getattr(leader, "take_tempo", None)
-            if take is not None:
-                take(bpm, now)
+        if bpm is not None and share:
+            self._share(bpm, now)
         return bpm
+
+    def _share(self, bpm, now):
+        """Give `bpm` to a leading source that takes a tempo (Link), so its peers follow."""
+        leader = self.sources.get(self.leader)
+        take = getattr(leader, "take_tempo", None) if leader is not None and leader is not self.tap else None
+        if take is not None:
+            take(bpm, now)
+
+    def scaled_tempo(self, now, factor):
+        """The leader's tempo times `factor` (the master's before anything leads), or None outside
+        20-500 BPM: what ×2 or ÷2 would make it."""
+        leader = self.sources.get(self.leader)
+        bpm = leader.bpm(now) if leader is not None else None
+        bpm = (bpm if valid_bpm(bpm) else self.bpm) * factor
+        return bpm if valid_bpm(bpm) else None
+
+    def scale_tempo(self, now, factor, share=True):
+        """Tap tempo's ×2 or ÷2 (/lumensynth/double_tempo, /lumensynth/halve_tempo, #532): the
+        leader's tempo times `factor` (scaled_tempo), for tap tempo while it leads, or as a tap's
+        (`share`) for a leading source that takes a tempo (Link: its peers follow; tap tempo
+        keeps in step). A source that only sends its own tempo (Pulse over OSC, Resolume) keeps
+        leading at it: Pulse is told over OSC (pulse_out.py). Returns the new tempo, or None when
+        nothing takes it (or it is outside 20-500 BPM)."""
+        bpm = self.scaled_tempo(now, factor)
+        leader = self.sources.get(self.leader)
+        take = getattr(leader, "take_tempo", None) if leader not in (None, self.tap) else None
+        if bpm is None or not (leader in (None, self.tap) or share and take is not None):
+            return None
+        self.tap.set_tempo(now, bpm)
+        if take is not None:
+            take(bpm, now)
+        return bpm
+
+    def resync(self):
+        """Resync (/lumensynth/resync, #532), as Pulse's: the beat nearest now starts a bar. The
+        count moves by whole beats, by as few as it can (a bar's half or less, back or on). While
+        a source whose beats carry the bar leads (Link) its bars are kept: Pulse, told over OSC,
+        moves the session's. In the first bar it moves on, never back before the clock's start.
+        Returns the beats moved, or None when kept."""
+        leader = self.sources.get(self.leader)
+        if leader is not None and leader.bars:
+            return None
+        bar = self.beats_per_bar
+        k = round(self.beat) % bar
+        shift = -k if k <= bar / 2 and self.beat >= k else (bar - k) % bar     # never before beat 0
+        self.beat += shift
+        self._offset += shift               # while following a leader's beats, they move too
+        return shift
 
     def handle(self, address, args, now):
         """Offer a control message to the sources; True if one took it."""

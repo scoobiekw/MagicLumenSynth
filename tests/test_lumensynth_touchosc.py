@@ -234,6 +234,9 @@ def perform_group(blob):
     return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == "perform")
 
 
+TEMPO = ["half_tempo", "double_tempo", "resync"]     # tap tempo's ÷2, ×2 and Pulse's Resync (#532)
+
+
 def strip(blob):
     """The controls on the strip (#534), in order: Perform's own, not a page's, nor the tab row."""
     return [prop(n, "name") for n in perform_group(blob).findall("children/node")
@@ -317,7 +320,7 @@ def test_with_a_perform_view_the_patch_layout_is_its_entries_in_order_and_leaves
     assert (info["laid_out"], info["left_out"]) == (2 * len(touchosc_export.BUS_BASICS) + 2, [])  # routera's Take: a basic
     named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
     # the Perform view's in order, but its first float is the crossfader, along the bottom by Tap
-    assert strip(blob) == ["routera_take", "mixer_bypass", "tap", "mixer_crossfade"]
+    assert strip(blob) == ["routera_take", "mixer_bypass", "tap", "mixer_crossfade", *TEMPO]
     assert named.count("routera_take") == 1                                          # on the strip, not its page too
     assert prop_of("mixer_bypass", "buttonType", blob) == "2"          # on/off, following the host
     labels = [n for n in tree(blob).iter("node") if prop(n, "name") == "mixer_crossfade_name"]
@@ -682,10 +685,10 @@ def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
         ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX"]      # the Source matrix's output labels (#551)
 
 
-def test_the_strip_holds_the_perform_view_tap_and_room_for_later_tickets(instrument):
+def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     """As on the rig's Resolume page: under each tab its level (a side's layer 1 and 2 opacities,
     its FX and kaleidoscope mixes, the logo, the mirrors), the Master tall at the right under the
-    composition's tab, the crossfader along the bottom by Tap."""
+    composition's tab, the crossfader along the bottom by Tap, ÷2, ×2 and Resync on its right."""
     blob, _ = instrument_layout(instrument)
     root = perform_group(blob)
     nodes = {prop(n, "name"): n for n in root.findall("children/node")}
@@ -703,13 +706,13 @@ def test_the_strip_holds_the_perform_view_tap_and_room_for_later_tickets(instrum
     x, _, w, _ = tab_x["Composition"]
     assert x <= mx and mx + mw <= x + w and mh > 200 and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
     assert frame(root) == (0, 0, touchosc_export.SIZE[0], touchosc_export.BODY_H)
-    assert strip(blob)[-3:] == ["comp_opacity1", "tap", "crossfader_crossfade"]       # the crossfader's blend:
+    assert strip(blob)[-6:] == ["comp_opacity1", "tap", "crossfader_crossfade", *TEMPO]   # the crossfader's blend:
     comp_page = next(page for text, page, _, _ in tab_row(blob) if text == "Composition")
     comp = next(p for p in pages(blob) if prop(p, "name") == comp_page)                 # on Composition's page
     assert "crossfader_mode" not in nodes and any(prop(n, "name") == "crossfader_mode" for n in comp.iter("node"))
     assert frame(nodes["side_a_blend_opacity2"])[3] > touchosc_export.LEVEL_H          # the levels take its line
     reserved = [n for n in nodes if n.startswith("reserved")]
-    assert len(reserved) == 5                                           # ×2, ÷2, Resync (#532); looks A, B (#528)
+    assert len(reserved) == 2                                           # looks A, B (#528)
     for n in root.findall("children/node"):
         if n.get("type") == "GROUP":
             assert frame(n) == (0, 0, touchosc_export.SIZE[0], touchosc_export.PAGE_H), prop(n, "name")

@@ -261,7 +261,10 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
-                              "blackout_default", "blackout_range"; "touchosc": {"palette", "serve":
+                              "blackout_default", "blackout_range"; "pulse": {"on", "host",
+                              "port", "addresses"} (settings.read_pulse: tap, ÷2, ×2 and Resync
+                              to Pulse, #532), "pulse_default", "pulse_status": {"sent",
+                              "error", "looking_up"} or null before frames run; "touchosc": {"palette", "serve":
                               {"on", "port"}} (settings.read_touchosc: the colours not the rig's,
                               and the layout served to TouchOSC), "touchosc_serve_default",
                               "touchosc_serving": {"running", "port", "error", "clients"}
@@ -280,7 +283,8 @@ HTTP API (JSON in and out):
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
-                              "blackout": {"beats"}, "interface": {"size"},
+                              "blackout": {"beats"}, "pulse": {"on", "host", "port", "addresses"},
+                              "interface": {"size"},
                               "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?},
                               "input_switches": {"midi"?, "osc"?}} (any of them):
                               keep the ports for
@@ -288,7 +292,8 @@ HTTP API (JSON in and out):
                               next frame (settings.write_frame_rate), hold the modules' histories
                               to the budget (settings.write_history) and draw at the Quality
                               (Host.set_quality) and fade the Blackout over those beats
-                              (Host.set_blackout) and show the page at the Interface size (View >
+                              (Host.set_blackout) and send tap, ÷2, ×2 and Resync to Pulse so,
+                              at once (Host.set_pulse) and show the page at the Interface size (View >
                               Interface size, #406: settings.write_interface; every window's page
                               follows state's "interface") and drag the node graph's background
                               as kept (View > Background drag, #260: settings.write_mouse; state's
@@ -297,7 +302,7 @@ HTTP API (JSON in and out):
                               mapped MIDI and OSC input on or off, at once (View > MIDI input and
                               OSC input, #580: settings.write_inputs; a switch left out stays as it
                               is); {"ok", "ports", "frame_rate", "history", "quality",
-                              "blackout", "interface", "mouse", "touchosc", "input_switches"} or {"ok": false, "error",
+                              "blackout", "pulse", "interface", "mouse", "touchosc", "input_switches"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
@@ -1094,6 +1099,12 @@ class App:
                 "blackout": (dict(self.host.blackout_setting) if self.host is not None
                              else settings.read_blackout(self.folder)),
                 "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS),
+                "pulse": (dict(self.host.pulse_out.setting) if self.host is not None
+                          else settings.read_pulse(self.folder)),
+                "pulse_default": settings.check_pulse({}),
+                "pulse_status": ({k: v for k, v in self.host.pulse_out.status().items()
+                                  if k in ("sent", "error", "looking_up")}
+                                 if self.host is not None else None),
                 "touchosc": settings.read_touchosc(self.folder), "touchosc_rig": touchosc_palette.rig(),
                 "touchosc_serving": self.touchosc_server.status() if self.touchosc_server else None,
                 "touchosc_serve_default": dict(settings.DEFAULT_TOUCHOSC["serve"]),
@@ -1111,10 +1122,16 @@ class App:
             checked = {}
             for field, check in (("ports", settings.check_ports), ("frame_rate", settings.check_frame_rate),
                                  ("history", settings.check_history), ("quality", settings.check_quality),
-                                 ("blackout", settings.check_blackout), ("interface", settings.check_interface),
+                                 ("blackout", settings.check_blackout), ("pulse", settings.check_pulse),
+                                 ("interface", settings.check_interface),
                                  ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc),
                                  ("input_switches", settings.check_inputs)):
                 doc = body.get(field)
+                if field == "pulse" and isinstance(doc, dict):      # what it leaves out: as kept
+                    kept = settings.read_pulse(self.folder)
+                    doc = {**kept, **doc}
+                    if isinstance(doc["addresses"], dict):
+                        doc["addresses"] = {**kept["addresses"], **doc["addresses"]}
                 if field == "input_switches" and isinstance(doc, dict):     # a switch it leaves out: as it is
                     doc = {**self.input_switches, **doc}
                 if field == "touchosc" and isinstance(doc, dict):   # what it leaves out: as kept
@@ -1124,7 +1141,7 @@ class App:
                         doc["serve"] = {**kept["serve"], **doc["serve"]}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, size, mouse, tosc, inputs = checked.values()
+            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1144,6 +1161,10 @@ class App:
                 host = self.host
                 out["blackout"] = (host.set_blackout(fade) if host is not None
                                    else settings.write_blackout(self.folder, fade))
+            if pulse is not None:
+                host = self.host
+                out["pulse"] = (host.set_pulse(pulse) if host is not None
+                                else settings.write_pulse(self.folder, pulse))
             if size is not None:
                 self.interface = out["interface"] = settings.write_interface(self.folder, size)
             if mouse is not None:
