@@ -3136,11 +3136,15 @@ class Host:
 
     def _check_controls(self, edited):
         """Raises ManifestError for a Group's Control, or a Perform view entry, on a parameter its
-        instance's module hasn't."""
+        instance's module hasn't, as edited: its rows grown (a Compositor's opacity2, #560)."""
         raw = {i["id"]: i for i in edited["instances"]}
+        wired_in, wired_out = _wired(edited.get("wires", []))
         picked = [c["param"] for g in groups_module.of(edited) for c in g.get("controls", [])]
+        grown = {}
         for iid, pid in picked + [e["param"] for e in perform_module.of(edited)]:
-            m = self.module_of(raw[iid])
+            if iid not in grown:
+                grown[iid] = self._grown(raw[iid], wired_in, wired_out)
+            m = grown[iid]
             if not m.missing and m.parameter(pid) is None:      # a stand-in keeps the instance's (#430)
                 raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
 
