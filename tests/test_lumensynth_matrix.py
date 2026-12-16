@@ -190,9 +190,9 @@ def test_the_host_reports_the_grid(host):
                                   {"id": "input2", "number": 2, "source": "Flat 2", "wired": True, "hidden": False}]
     assert grid["inputs"][3] == {"id": "input4", "number": 4, "source": None, "wired": False, "hidden": False}
     assert grid["outputs"][1] == {"id": "output2", "number": 2, "feeds": ["View 2"], "wired": True,
-                                  "hidden": False, "live": 2, "pending": 3, "held": None}
+                                  "hidden": False, "live": 2, "pending": 3, "held": None, "feedback": []}
     assert grid["outputs"][3] == {"id": "output4", "number": 4, "feeds": [], "wired": False,
-                                  "hidden": False, "live": 0, "pending": None, "held": None}
+                                  "hidden": False, "live": 0, "pending": None, "held": None, "feedback": []}
     shown(host, 2.05)
     assert host.matrix("matrix1")["outputs"][1]["pending"] is None
 

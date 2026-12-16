@@ -486,6 +486,10 @@ _Avoid_: XY router, patchbay, crossbar
 One input-to-output connection inside a Matrix router.
 _Avoid_: route, patch (the whole graph), connection (a wire)
 
+**Feedback crosspoint**:
+A Crosspoint that routes an input into an output that can lead back, along the patch's wires and through any Router's choice, to that input's source: a loop one frame behind. It is allowed but always confirmed: the app asks, a TouchOSC button takes a hold, and the host refuses an unconfirmed set; a Salvo holding one loads without asking.
+_Avoid_: loop crosspoint, video feedback (the picture it makes)
+
 **Salvo**:
 A named set of 1 to n Crosspoints of one Matrix router, saved with the patch and recalled together: held for Take while the Matrix uses Take, otherwise applied at once.
 _Avoid_: preset (one module's settings), look, scene
