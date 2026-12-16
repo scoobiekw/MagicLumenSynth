@@ -62,10 +62,12 @@ try {
     Set-OwnCopyOwner $config $p.Id
 
     # Hold the lock until its page answers (it binds OSC and RTP-MIDI before that), so the next run
-    # sees these ports taken: up to a minute, for a slow start.
+    # sees these ports taken: up to $OwnCopyStartSeconds, for a slow start on a busy PC. Timed, not
+    # counted: a try that fails can itself take seconds (a refused connect on Windows retries).
     $url = "http://127.0.0.1:$($ports.Port)"
     $up = $false
-    for ($i = 0; $i -lt 120 -and -not $p.HasExited; $i++) {
+    $deadline = (Get-Date).AddSeconds($OwnCopyStartSeconds)
+    while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
         try { Invoke-RestMethod "$url/api/config" -TimeoutSec 2 | Out-Null; $up = $true; break } catch { Start-Sleep -Milliseconds 500 }
     }
     # The process that serves it: the venv's python.exe and a one-file exe each run the app in a

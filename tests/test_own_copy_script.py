@@ -298,11 +298,33 @@ def _listening(ports, owners):
                "Where-Object { @(" + ", ".join(map(str, owners)) + ") -contains $_.OwningProcess }).Count")
 
 
+STOP_TIMEOUT = 120     # s for -Stop: its own 15 s wait for the processes to go, and PowerShell and CIM on a busy PC
+SCRIPT_SLACK = 60      # s beyond the script's own waits: PowerShell's start, the port pick, the sweep, on a busy PC
+
+
+def _start_copy(run):
+    """Runs own_copy.ps1 to start a copy, allowed as long as the script itself may wait: for another
+    run to finish starting its copy (the lock), then for its own copy's page. On this PC, the Windows
+    runner, other sessions' copies start and run beside the tests (#585). If even that runs out, it
+    stops what the script had started before failing, so no copy is left running to load the next run."""
+    waits = sum(int(s) for s in _ps("\"$OwnCopyLockSeconds $OwnCopyStartSeconds\"").split())
+    script = subprocess.Popen(run + ["-Python", sys.executable, "-Extra", "--size 320x180"], cwd=ROOT,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
+    try:
+        out, err = script.communicate(timeout=waits + SCRIPT_SLACK)
+    except subprocess.TimeoutExpired:
+        _ps(f"$t = @(Get-OwnCopyTree {script.pid}); [array]::Reverse($t); "      # children first, as -Stop does
+            "$t | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }")
+        script.kill()
+        script.communicate()
+        raise
+    return subprocess.CompletedProcess(script.args, script.returncode, out, err)
+
+
 def test_the_script_stops_a_real_copy_the_way_it_says():
     script = os.path.join(ROOT, "tools", "own_copy.ps1")
     run = [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script]
-    started = subprocess.run(run + ["-Python", sys.executable, "-Extra", "--size 320x180"],
-                             cwd=ROOT, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    started = _start_copy(run)
     lines = started.stdout.splitlines()
     pid = int(lines[0].split()[1]) if lines and lines[0].startswith("pid ") else 0
     try:
@@ -313,12 +335,13 @@ def test_the_script_stops_a_real_copy_the_way_it_says():
         stop = lines[2].split()
         assert stop[:4] == ["stop", "powershell", "-File", "tools\\own_copy.ps1"] and stop[4:6] == ["-Stop", str(pid)]
 
-        stopped = subprocess.run(run + ["-Stop", str(pid)], cwd=ROOT, capture_output=True, text=True, timeout=60,
-                                 stdin=subprocess.DEVNULL)
+        stopped = subprocess.run(run + ["-Stop", str(pid)], cwd=ROOT, capture_output=True, text=True,
+                                 timeout=STOP_TIMEOUT, stdin=subprocess.DEVNULL)
 
         assert stopped.returncode == 0, stopped.stdout + stopped.stderr
         assert not [i for i in tree if _running(i)]
-        assert _wait_until(lambda: _listening(ports, tree) == "0", 10)
+        assert _wait_until(lambda: _listening(ports, tree) == "0", 30)     # each look starts a PowerShell
     finally:
         if pid:
-            subprocess.run(run + ["-Stop", str(pid)], cwd=ROOT, capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+            subprocess.run(run + ["-Stop", str(pid)], cwd=ROOT, capture_output=True, timeout=STOP_TIMEOUT,
+                           stdin=subprocess.DEVNULL)
