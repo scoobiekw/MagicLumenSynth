@@ -873,6 +873,18 @@ def test_a_page_spreads_over_its_width_and_height(instrument):
     assert sat[3] > touchosc_export.SETUP_PAGE_H * 2 // 3
 
 
+def test_no_control_name_is_wider_than_its_label(instrument):
+    """#590: a control's name, under it or before its row, is drawn at a size it fits at
+    (TEXT_PX) in every page; one named after its group drops the group's word, even shortened
+    ("Kaleido source zoom" under Kaleidoscope: "Source zoom")."""
+    blob, _ = instrument_layout(instrument)
+    clipped = [(prop(n, "name"), text_of(n)) for n in tree(blob).iter("node")
+               if n.get("type") == "LABEL" and (prop(n, "name") or "").endswith("_name")
+               and len(text_of(n)) * touchosc_export.TEXT_PX.get(int(prop(n, "textSize")), 0) > frame(n)[2]]
+    assert clipped == []
+    assert "Source zoom" in [text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"]
+
+
 def test_the_tap_shows_the_tempo_the_host_sends(instrument):
     """Tap's label is the master tempo, the host's feedback on /lumensynth/bpm."""
     blob, _ = instrument_layout(instrument)

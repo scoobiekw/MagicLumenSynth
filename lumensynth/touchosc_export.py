@@ -1925,7 +1925,15 @@ def _follow(slots, shown):
 
 def _under(name, text, frame, follow=None):
     """A control's name under it, smaller when long for its column, to stay within it."""
-    return label(name + "_name", text, frame, 11 if len(text) <= max(12, frame[2] // 6) else 9, follow=follow)
+    return label(name + "_name", text, frame, _size_for(text, frame[2], (11, 9, 8)), follow=follow)
+
+
+TEXT_PX = {12: 7, 11: 6, 10: 5.5, 9: 5, 8: 4.5}    # about how wide a character draws at each text size
+
+
+def _size_for(text, width, sizes):
+    """The largest of `sizes` at which `text` fits `width` (TEXT_PX), else the smallest."""
+    return next((s for s in sizes if len(text) * TEXT_PX[s] <= width), sizes[-1])
 
 
 def _fader_nodes(name, slot, frame, colour, orientation=0):
@@ -1973,7 +1981,7 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True):
     x, y, w, h = frame
     out = []
     if named:
-        out.append(label(name + "_name", slot.text, (x, y, NAME_W - GAP, h), 12 if len(slot.text) <= 11 else 10,
+        out.append(label(name + "_name", slot.text, (x, y, NAME_W - GAP, h), _size_for(slot.text, NAME_W - GAP, (12, 10, 9, 8)),
                          follow=_follow([slot], [slot.text])))
         x, w = x + NAME_W, w - NAME_W
     steps = _steps(slot)
@@ -2033,10 +2041,13 @@ def _head_text(pp, slot):
 def _in_group(text, head, p=None):
     """A control's name under it, without its group's name in front: "Feedback decay" under
     Feedback, "Decay", or its first word ("Delay green" under Delay RGB, "Green"); one named as the
-    group, its parameter's own name ("Mix")."""
+    group, its parameter's own name ("Mix"); a first word that shortens the group's ("Kaleido zoom"
+    under Kaleidoscope, "Zoom"), as tabs shorten it (#590)."""
     if text.lower() == head.lower():
         return (p.name or _readable(p.id)) if p is not None else text
-    for front in (head, head.split()[0] if head else ""):
+    first = head.split()[0] if head else ""
+    short = text.split()[0] if " " in text else ""
+    for front in (head, first, short if len(short) >= 4 and first.lower().startswith(short.lower()) else ""):
         if front and text.lower().startswith(front.lower() + " "):
             rest = text[len(front) + 1:]
             return rest[:1].upper() + rest[1:]
