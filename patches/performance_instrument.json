@@ -4046,6 +4046,24 @@
           ]
         },
         {
+          "id": "kaleido_zoom",
+          "name": "Kaleido zoom",
+          "param": [
+            "side_a_kaleido",
+            "zoom"
+          ],
+          "touchosc": false
+        },
+        {
+          "id": "kaleido_rotate",
+          "name": "Kaleido rotate",
+          "param": [
+            "side_a_kaleido",
+            "rotate"
+          ],
+          "touchosc": false
+        },
+        {
           "id": "kaleido_spin",
           "name": "Kaleido spin",
           "param": [
@@ -4076,6 +4094,15 @@
             "side_a_kaleido",
             "source_zoom"
           ]
+        },
+        {
+          "id": "kaleido_source_spin",
+          "name": "Kaleido source spin",
+          "param": [
+            "side_a_kaleido",
+            "source_spin"
+          ],
+          "touchosc": false
         },
         {
           "id": "kaleido_spike_x",
@@ -4519,6 +4546,24 @@
           ]
         },
         {
+          "id": "kaleido_zoom",
+          "name": "Kaleido zoom",
+          "param": [
+            "side_b_kaleido",
+            "zoom"
+          ],
+          "touchosc": false
+        },
+        {
+          "id": "kaleido_rotate",
+          "name": "Kaleido rotate",
+          "param": [
+            "side_b_kaleido",
+            "rotate"
+          ],
+          "touchosc": false
+        },
+        {
           "id": "kaleido_spin",
           "name": "Kaleido spin",
           "param": [
@@ -4549,6 +4594,15 @@
             "side_b_kaleido",
             "source_zoom"
           ]
+        },
+        {
+          "id": "kaleido_source_spin",
+          "name": "Kaleido source spin",
+          "param": [
+            "side_b_kaleido",
+            "source_spin"
+          ],
+          "touchosc": false
         },
         {
           "id": "kaleido_spike_x",

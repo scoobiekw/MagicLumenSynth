@@ -154,6 +154,15 @@ def test_controls_are_shown_named_renamed_and_removed():
         show(patch, "media1", "speed")
 
 
+def test_a_control_kept_off_the_touchosc_page_keeps_its_flag_through_a_group_op():
+    """"touchosc": false (#589) rides a grouping (a library or a paste) and only when false."""
+    patch = grouped(controls=[{"param": ["key1", "tolerance"], "touchosc": False},
+                              {"param": ["color1", "hue_shift"], "touchosc": True}])
+    tolerance, hue = patch["groups"][0]["controls"]
+    assert tolerance["touchosc"] is False and not groups.on_touchosc(tolerance)
+    assert "touchosc" not in hue and groups.on_touchosc(hue)
+
+
 def test_two_controls_of_the_same_parameter_name_get_ids_told_apart():
     patch = chain()
     patch["instances"].append({"id": "key2", "module": "key"})

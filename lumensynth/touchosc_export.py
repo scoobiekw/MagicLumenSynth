@@ -51,6 +51,7 @@ from .host import SHORT_LABEL
 from .host import TAP
 from .host import armable
 from .manifest import BYPASS
+from .manifest import MIX
 from .touchosc_palette import PALETTE
 
 SIZE = (1024, 768)                      # landscape tablet
@@ -1344,7 +1345,7 @@ def _parts(pp, g, pickers):
     it doesn't show as Controls come last (inner<n>_<parameter>). A Control of one input's port
     (a Compositor's mode3, of layer3) goes with the chain feeding that input (into_<id>), as the
     rig's Layer 2 has its blend mode."""
-    controls = [(c, pp.resolve(*c["param"])) for c in g.get("controls", [])]
+    controls = [(c, pp.resolve(*c["param"])) for c in g.get("controls", []) if groups.on_touchosc(c)]
     controls = [(c, ip) for c, ip in controls if ip is not None]
     shown = {tuple(c["param"]) for c, _ in controls}
     chains = pp.chains(g, pickers)
@@ -1378,6 +1379,16 @@ def _parts(pp, g, pickers):
         if slots:
             rest.append((rid, slots))
     return chain_slots, rest
+
+
+def _level_only(run):
+    """Whether a member's run of Controls is one Effect's level alone (its Mix, or the parameter that
+    rests it: a Blur's Amount): a page of one member and such levels after it (a Kaleidoscope and
+    its Blur, as the rig's Kaleido page has Fast Blur, #589) keeps that member's tab name."""
+    if len(run) != 1:
+        return False
+    inst, p = run[0][2]
+    return inst.manifest.mix and p.id in (MIX.id, inst.manifest.rests)
 
 
 def _signature(slots):
@@ -1791,9 +1802,7 @@ def plan(patch, instances):
         for keys in cut:
             members = [m for m, run in runs if any(k in keys for k, _, _ in run)]
             followers = [run for m, run in runs if m in members[1:]]
-            text = (_tab_text(pp.short(members[0])) if all(len(run) == 1 for run in followers)
-                    else "FX")                  # one member and single Controls after it (a Kaleidoscope and
-                                                # its Blur, as the rig's Kaleido page has Blur) is that member's
+            text = _tab_text(pp.short(members[0])) if all(_level_only(run) for run in followers) else "FX"
             slots = shared([[s for _, run in parts[g["id"]][1] for s in run if s[0] in keys] for g in gs])
             if slots:
                 rest_pages.append((text, add(slots, len(gs))))

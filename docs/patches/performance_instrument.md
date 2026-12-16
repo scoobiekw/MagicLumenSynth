@@ -79,7 +79,7 @@ asks first, and over OSC it needs `confirm` after the input number.
 | **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `program` (on air), `preview` (standby), `take`; `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
 | **ndi_ptz** | the same, plus `pan`, `tilt`, `ptz_zoom`, `focus_mode`, `focus`, `preset`, `recall` |
 | **fx_loop** (FX return) | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, `send_mix` (how strongly the sent picture is drawn in), then the conditioning as above; its source is `/lumensynth/sources/output8` |
-| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_spin`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
+| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix` (0 bypassed, as it starts); `x`, `y`, `zoom`, `rotate` |
 | **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold; Mirror 3's, a Kaleidoscope, is its shape), `mirror<n>_rotate` |
@@ -144,16 +144,16 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Kaleido FX on the rig's Kaleido A and Kaleido B tabs, and moving as that did, in time with the
   tempo: its mirrors turn once every 16 bars (`kaleido_spin` 0.0625 turns a bar: the rig's 64
   beats) and its zoom swings in and out over 8 bars (the rig's 32-beat ping-pong: an LFO synced to
-  the tempo, Depth 0.05, about x0.74 to x1.35) about its Zoom (`/lumensynth/side_a_kaleido/zoom`).
+  the tempo, Depth 0.05, about x0.74 to x1.35), so `kaleido_zoom` sets the centre of the swing.
   Its opacity is `kaleidoscope` (Mix, 0 at the start: not drawn, #541); `segments` is the rig's
   Repetitions; `kaleido_x`/`kaleido_y` move its centre (the rig's Move), and the pattern turns
   and zooms about it; `kaleido_source_x`/`y` and `_zoom` move the picture under the mirrors,
   which stay put (the rig's Texture); `kaleido_spike_x`/`y` bend its rings into stars and polygons
   (the rig's Spike), and `kaleido_blur` is a Blur after it (the rig's Fast Blur: at 0 it isn't drawn)
   (scoobiekw/MagicLumenSynth#589). They are the Kaleido tab's page in the rig's order: Repetitions,
-  Texture, Spike, Move, Blur at the right. To fit that one page, the Kaleidoscope's Zoom, Rotate and
-  Source spin aren't Controls of the side (the rig has no faders for them either: its zoom and
-  rotation are automation, here the Zoom LFO and Spin); they stay on the Kaleidoscope itself.
+  Texture, Spike, Move, Blur at the right. To fit that one page, `kaleido_zoom`, `kaleido_rotate`
+  and `kaleido_source_spin` are Controls left off it (`"touchosc": false`): the rig has no faders
+  for them either (its zoom and rotation are automation, here the Zoom LFO and Spin).
 - **Mirrors in Add**, each over what came before, so the mirrors layer over the composition as
   StageFlow's did. A Mixer's crossfade follows Resolume's curve: `mirror<n>` at 0.5 is the mirror
   at full over the composition at full; past 0.5 the composition fades, and at 1 the mirror

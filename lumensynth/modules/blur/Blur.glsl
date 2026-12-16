@@ -10,6 +10,9 @@
 //                     n^2), read in pairs, one bilinear read for two taps (linear_gauss); then
 //                     along y. At quarter size they draw nothing (one write each, no reads)
 //   quarter_across, quarter_blurred   (Amount above QUARTER_ABOVE) the same at quarter size
+// A pass's "when" sees only Amount, not sigma in px, so between the two (at 1080p, Amount 0.5 to
+// about 0.53; on a canvas under about 1200 px tall, every Amount over 0.5) the quarter-size passes
+// run unread: on a 16th of the pixels, a few hundredths of a ms.
 //   blur.frag         the result read back at full size (bilinear), and, while the blur is under
 //                     SHARP_UNDER px, crossfaded with the picture itself, since halving and
 //                     growing back already softens by about a pixel

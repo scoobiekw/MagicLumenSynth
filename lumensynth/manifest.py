@@ -781,7 +781,7 @@ def _rests(raw, mix, params, where):
     if rests is None:
         return None
     p = next((p for p in params if p.id == rests), None)
-    if not mix or p is None or p.type != "float" or p.per_port is not None or p.per_item is not None:
+    if not mix or p is None or p.type != "float" or p.rate or p.per_port is not None or p.per_item is not None:
         raise ManifestError(f"{where}: rests names a float parameter of a mixed module, not {rests!r}")
     return rests
 

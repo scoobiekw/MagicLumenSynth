@@ -291,12 +291,14 @@ def test_an_effect_whose_rests_parameter_is_at_its_low_end_isnt_drawn(ctx):
     ("nothing", True, "rests"),
     ("pick", True, "rests"),             # not a float
     ("amount", False, "rests"),          # not a mixed module
+    ("spin", True, "rests"),             # a rate: its low end is a speed, not stillness
 ])
 def test_a_malformed_rests_is_refused_at_load(tmp_path, rests, mix, says):
     raw = {"id": "m", "version": "1.0.0", "inputs": [{"id": "picture", "kind": "picture"}],
            "outputs": [{"id": "picture", "kind": "picture"}],
            "parameters": [{"id": "amount", "type": "float", "range": [0, 1], "default": 0.5},
-                          {"id": "pick", "type": "choice", "choices": ["a", "b"], "default": "a"}],
+                          {"id": "pick", "type": "choice", "choices": ["a", "b"], "default": "a"},
+                          {"id": "spin", "type": "float", "range": [0, 1], "default": 0, "rate": True}],
            "mix": mix, "rests": rests, "passes": [{"fragment": "m.frag"}]}
     (tmp_path / "manifest.json").write_text(json.dumps(raw))
     (tmp_path / "m.frag").write_text("void main() {}")
