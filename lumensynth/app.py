@@ -887,6 +887,7 @@ class App:
         """OSC, its feedback and the MIDI clock sources, on the Host's master clock."""
         self.feedback = OscFeedback(host, port=self.ports["feedback"])
         self.osc = OscServer(host, self.feedback)
+        self._switch_inputs(host)       # before any input opens: off from the start
         self.oscquery = OscQueryServer(host, service_name(self.ports["osc"]), self.ports["osc"])
         if not self.oscquery.start(self.ports["oscquery"]):
             print(self.oscquery.error, flush=True)
@@ -912,7 +913,6 @@ class App:
                 self.usb_midi.open(ports[0])
         self.gamepad = GamepadInput(host.midi_map)      # game controllers, polled on a thread of their own
         self.gamepad.start()
-        self._switch_inputs(host)
         host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
         self.dmx = DmxIn(host.measurements, ports=self.dmx_ports)       # listens once a universe is watched
         self.dmx.configure(settings.read_dmx(self.folder))

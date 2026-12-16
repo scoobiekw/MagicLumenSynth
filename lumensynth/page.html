@@ -1051,8 +1051,8 @@ function modulator(p, addr, row) {
       if (idle(dmxChannel)) dmxChannel.value = dmx.ch;
       if (idle(dmxFine)) dmxFine.checked = dmx.fine;
     }
-    for (const e of lfoOnly) e.hidden = !m || follower;
-    for (const e of followerOnly) e.hidden = !follower;
+    for (const e of lfoOnly) (e.built || e).hidden = !m || follower;        // built: a learn slot's button (#580)
+    for (const e of followerOnly) (e.built || e).hidden = !follower;
     depth.parentNode.hidden = !m;
     track.hidden = readout.hidden = !m;
     if (!m) { now.textContent = ""; return; }
@@ -1160,6 +1160,7 @@ function showMidiLearn(on) {
   document.body.classList.toggle("no-midi-learn", !midiLearnShown());
   if (midiLearnShown()) buildLearnSlots();
 }
+addEventListener("storage", e => { if (e.key === MIDI_LEARN_KEY) showMidiLearn(); });    // another window's View
 // While MIDI learn is hidden the page builds no learn buttons (#580: the Performance instrument has
 // about 13 000): midiLearn leaves a comment in each one's place, which costs no style or layout,
 // and showing learn builds them there.
@@ -1172,7 +1173,7 @@ function buildLearnSlots() {
   const walk = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT), slots = [];
   while (walk.nextNode()) if (walk.currentNode.learn) slots.push(walk.currentNode);
   for (const slot of slots) {
-    const wrap = midiLearn(...slot.learn);
+    const wrap = slot.built = midiLearn(...slot.learn);    // built: for whoever holds the slot
     if (slot.hidden) wrap.hidden = true;               // a modulator's setting it doesn't have
     slot.replaceWith(wrap);
   }
@@ -2447,9 +2448,9 @@ function render(s) {
   if (performance.now() > uiHeld) interfaceSize(s.interface);
   if (performance.now() > bgDragHeld) backgroundDrag(s.mouse);
   $("hostError").textContent = s.host_error || "";
+  inputBadges(s.input_switches);
   if (s.host_error) return tiles.update(s);
   blackoutBadge(s.blackout);
-  inputBadges(s.input_switches);
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
   $("sessionError").textContent = s.session_error || "";
   const sig = s.instances.map(i => i.id + ":" + i.module + ":" + (i.inputs || []).length       // a Router's inputs grow

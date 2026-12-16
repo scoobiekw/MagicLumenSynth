@@ -4,6 +4,7 @@ incoming messages move nothing; feedback still goes out, MIDI learn still binds,
 still answers and the clock sources still take Pulse's beats. The switches are kept in the settings
 folder (inputs.json), served in the state so every window's page shows a badge while one is off,
 and put on the host at once and at the next start."""
+import inspect
 import json
 import os
 import re
@@ -32,6 +33,7 @@ from test_lumensynth_osc import Listener  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import app as app_module  # noqa: E402
 from lumensynth import menu  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth.feedback import OscFeedback  # noqa: E402
@@ -123,6 +125,14 @@ def level(host):
     return next(i for i in host.patch()["instances"] if i["id"] == "dial1")["params"]["level"]
 
 
+def test_the_app_sets_the_switches_before_any_input_opens():
+    # kept off, input mustn't apply in the moment between the OSC server starting and the switches
+    start = inspect.getsource(app_module.App._start_inputs)
+    switched = start.index("self._switch_inputs(host)")
+    assert start.index("self.osc = OscServer(") < switched < start.index("self.osc.start(")
+    assert switched < start.index("RtpMidiServer(") and switched < start.index("GamepadInput(")
+
+
 def test_midi_off_a_mapped_cc_moves_nothing_and_the_monitor_says_why(host):
     knob = Controller(host)
     host.midi_map.learn("/lumensynth/dial1/level")      # 0 .. 10, linear
@@ -131,8 +141,10 @@ def test_midi_off_a_mapped_cc_moves_nothing_and_the_monitor_says_why(host):
     assert level(host) == pytest.approx(10)
     host.monitor.read()                                 # watched: it records
     host.midi_map.enabled = False
+    knob.sent()
     knob.send(CC, 7, 0)
     assert level(host) == pytest.approx(10)
+    assert knob.sent() == [(CC, 7, 127)]                # a motorised fader goes back where the host is
     line = host.monitor.read()["entries"][0]
     assert (line["source"], line["address"], line["ok"], line["why"]) == (
         "MIDI", "/lumensynth/dial1/level", False, "MIDI input is off")
@@ -194,6 +206,8 @@ def test_osc_off_control_messages_move_nothing_but_sync_and_the_clock_still_work
                                   ("/beat", [1], "127.0.0.1")])
         assert got[:3] == [False, False, False]
         assert level(host) == pytest.approx(2)
+        # the fader the hand moved is sent the host's value back, so it doesn't show 7
+        assert ("/lumensynth/dial1/level", [pytest.approx(2.0)]) in ctl.received()
         lines = {e["address"]: (e["ok"], e["why"]) for e in host.monitor.read()["entries"]}
         assert lines["/lumensynth/dial1/level"] == lines["/lumensynth/tap"] == (False, "OSC input is off")
         assert lines["/beat"] == (True, "")

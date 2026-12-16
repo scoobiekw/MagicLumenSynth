@@ -42,7 +42,7 @@ binds, a button pressed what a note binds. Their mappings sit in the same file, 
 
 The global switch (#580, View > MIDI input, as Resolume has): with `enabled` False, mapped MIDI
 controls and game controllers move nothing (the OSC monitor shows each as not applied, "MIDI input
-is off"), for safety and while editing. Learn still binds, since choosing a control is what
+is off"), for safety and while editing; a control moved is sent its target's state back. Learn still binds, since choosing a control is what
 editing is, and feedback still goes out, so LEDs and motorised faders show what the host is
 doing; the switch only stops input. A pad's position-mode axis starts again from where it is
 when the switch comes back on, so nothing jumps.
@@ -252,6 +252,9 @@ class MidiMap:
                 via = ("MIDI", port)                # for the OSC monitor (#145)
                 if not self.enabled:
                     self.host.monitor.record("MIDI", target, [d2], False, OFF, port)
+                    self._moving = None
+                    self._shown.pop((port, *control), None)
+                    self.show()             # its LED or motorised fader back where the host is
                     return
                 if "value" not in m and kind == "toggle" and control[0] == "cc":
                     self.host.apply_control_message(target, [1 if pressed else 0], *via)

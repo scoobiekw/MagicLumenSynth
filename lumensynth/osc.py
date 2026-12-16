@@ -86,7 +86,7 @@ Out-of-range values clamp; unknown addresses change nothing and show as not ok i
 The global switch (#580, View > OSC input, as Resolume has): with OscServer.enabled False, every
 /lumensynth/ message above changes nothing and shows as not ok ("OSC input is off"), for safety
 and while editing. /lumensynth/sync still answers, feedback still goes out (so TouchOSC keeps
-showing the host's values), the clock sources still take Pulse's and Resolume's beat and tempo,
+showing the host's values: a fader moved while off is sent the host's value back), the clock sources still take Pulse's and Resolume's beat and tempo,
 and the TouchOSC layout server (touchosc_serve.py, its own TCP port) and OSCQuery's reads go on.
 
 OSCQuery clients (Chataigne, ossia score) read these addresses with their types, ranges and choices
@@ -341,13 +341,12 @@ class OscServer:
         messages from one sender goes to the host as one batch (Host.apply_control_messages);
         /lumensynth/sync answers on its own; while the switch is off a control message is
         refused (see the module docstring)."""
-        oks, i = [], 0
+        oks, i, refused = [], 0, {}
         while i < len(messages):
             addr, args, sender = messages[i]
             if self._refused(addr):
                 self.host.monitor.record(MONITOR_SOURCE, addr, args, False, OFF, sender)
-                if self.feedback and sender:
-                    self.feedback.seen(sender)      # still a controller to send feedback to
+                refused.setdefault(sender, []).append(addr)
                 oks.append(False)
                 i += 1
                 continue
@@ -373,4 +372,9 @@ class OscServer:
             else:
                 oks += self.host.apply_control_messages(run, MONITOR_SOURCE, sender)
             i = j
+        if self.feedback:
+            for sender, addrs in refused.items():
+                if sender:
+                    self.feedback.seen(sender)          # still a controller to send feedback to
+                    self.feedback.restore(sender, addrs)    # its faders back where the host is
         return oks
