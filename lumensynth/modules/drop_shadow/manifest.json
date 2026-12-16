@@ -1,0 +1,37 @@
+{
+  "id": "drop_shadow",
+  "version": "0.1.0",
+  "name": "Drop shadow",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "color", "type": "color", "default": "#000000", "group": "Shadow",
+     "tip": "The shadow's colour"},
+    {"id": "opacity", "perform": true, "type": "float", "range": [0, 1], "default": 0.75, "group": "Shadow",
+     "tip": "How strong the shadow is: 0 none, 1 as solid as the picture"},
+    {"id": "distance", "perform": true, "type": "float", "range": [0, 0.25], "default": 0.015, "group": "Place",
+     "tip": "How far the shadow falls from the picture, in frame heights"},
+    {"id": "angle", "perform": true, "type": "float", "unit": "°", "range": [-180, 180], "default": 45, "group": "Place",
+     "tip": "Which way the shadow falls: 0 right, 90 down (clockwise); a Modulator swings it round in time with the tempo"},
+    {"id": "blur", "perform": true, "type": "float", "range": [0, 0.05], "default": 0.01, "group": "Edge",
+     "tip": "How soft the shadow's edge is: how far it fades out, in frame heights (a Gaussian blur); 0 is a hard edge"},
+    {"id": "spread", "type": "float", "range": [0, 0.05], "default": 0, "group": "Edge",
+     "tip": "Grows the shadow's shape before it is blurred, in frame heights, for a bolder outline round thin lines and text"},
+    {"id": "shadow_only", "type": "toggle", "default": false, "group": "Shadow",
+     "tip": "Shows the shadow alone, without the picture, to composite elsewhere"}
+  ],
+  "mix": true,
+  "passes": [
+    {"fragment": "spread_x.frag", "include": ["DropShadow.glsl"], "target": "spread_x",
+     "when": {"parameter": "spread", "above": 0}},
+    {"fragment": "spread_y.frag", "include": ["DropShadow.glsl"], "target": "spread_y",
+     "when": {"parameter": "spread", "above": 0}},
+    {"fragment": "blur_x.frag", "include": ["DropShadow.glsl"], "target": "blur_x",
+     "when": {"parameter": "blur", "above": 0}},
+    {"fragment": "drop_shadow.frag", "include": ["DropShadow.glsl"]}
+  ]
+}

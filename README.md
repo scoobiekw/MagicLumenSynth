@@ -1,7 +1,7 @@
 # MagicLumenSynth
 
 MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
-modules (Pattern, Interference, Polarizer, Solid, Mixer, Compositor, Router, Matrix, Color, Geometry, Key, Twirl, RGB shift, sources and outputs) patched
+modules (Pattern, Interference, Polarizer, Solid, Mixer, Compositor, Router, Matrix, Color, Geometry, Key, Twirl, RGB shift, Drop shadow, sources and outputs) patched
 together and played live, sending pictures to other visual software over Spout, Syphon and NDI, and receiving NDI, Spout,
 Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
