@@ -507,7 +507,7 @@ What a Router's input shows as: the Output label of the Matrix output wired into
 _Avoid_: source name, input name
 
 **Nest page**:
-The page of an exported TouchOSC layout that plays a Matrix router feeding the sides' source pickers, as the maintainer's rig's NestDrop pages did (scoobiekw/MagicLumenSynth#548): one tab on the top row per output it feeds (its Output label), all sharing the page; the output's Crosspoint as a 5x5 grid of the Matrix's first 25 inputs, a row of the inputs after them, and faders for the Performance marks of whatever the output routes, which follow the routing.
+The page of an exported TouchOSC layout that plays a Matrix router feeding the sides' source pickers, as the maintainer's rig's NestDrop pages did (scoobiekw/MagicLumenSynth#548): one tab on the master row per output it feeds (its Output label), all sharing the page; the output's Crosspoint as a 5x5 grid of the Matrix's first 25 inputs, a row of the inputs after them, and faders for the Performance marks of whatever the output routes, which follow the routing.
 _Avoid_: deck page, queue
 
 **Bus**:

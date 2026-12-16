@@ -17,11 +17,12 @@ output, Take, Use take and Quantize) with their Group or on a Routing page. A fl
 its /norm address, a choice a row of its choices, a toggle an on/off button, a trigger a button, a
 Bus router's Program and Preview a row of its inputs, named after what feeds them (a Matrix
 output: its label, #551). Colours and text have no control, so they are left out (and counted);
-nothing is left out for want of room.
+nothing is left out for want of room. docs/touchosc-style.md has the rules the layout keeps
+(the rig's): tab rows under what they pick, a colour per tab, X/Y pairs as XY pads (#568).
 
 A Matrix feeding the sides' source pickers gets a Nest page instead (#548, see "The Nest page"):
-a tab per output it feeds on the top row, the output's crosspoint as the rig's 5x5 grid, and faders
-that follow what it routes. The inputs' Groups and Routing go under Setup, a top tab with a tab
+a tab per output it feeds on the master row, the output's crosspoint as the rig's 5x5 grid, and faders
+that follow what it routes. The inputs' Groups and Routing go under Setup, a master tab with a tab
 row of its own.
 
 A Matrix's crosspoint with any Feedback crosspoint (matrix.py; with every_route, as its routes
@@ -64,8 +65,8 @@ CHOICE_SCRIPT = """\
 -- shared row names the steps after the Group picked, or numbers them until its labels come.
 -- On a page shared by several Groups (MagicLumenSynth#534) an address is one per Group,
 -- "a1|a2|...", "-" for a Group without it, and its OSC messages come in one block per Group:
--- the tab row notifies "target" {t, n}, and the row follows Group t's address alone, hidden
--- for a Group without it.
+-- the tab row notifies "target" {t, n, r, g, b}, and the row follows Group t's address alone, in
+-- tab t's colour, hidden for a Group without it.
 local MAX = %(max)d
 local kind, address, count, choices = nil, nil, nil, {}
 local addresses, counts, active = {}, {}, 1
@@ -161,6 +162,7 @@ function onReceiveNotify(key, value)
   local msgs = self.messages.OSC
   local per = #msgs / n
   active = t
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
   parse()
   for i = 1, #msgs do
     local labels = kind == "inputs" and per == 3 and (i - 1) %% per == 2      -- every Group's labels: kept
@@ -206,8 +208,8 @@ end
 TARGET_SCRIPT = """\
 -- A control on a page shared by several Groups (MagicLumenSynth#534): its OSC messages come in
 -- one block per Group, and the tab row notifies "target" {t, n}: block t is enabled,
--- the rest not, so it sends to and follows Group t alone. The tag marks the Groups that have
--- this control, a "1" each: for one that hasn't, it is hidden, with its name.
+-- the rest not, so it sends to and follows Group t alone, in tab t's colour {r, g, b} (#568). The
+-- tag marks the Groups that have this control, a "1" each: for one that hasn't, it is hidden, with its name.
 -- A script after this one may define retargeted(), called after each change (a Take's blink).
 function onReceiveNotify(key, value)
   if key ~= "target" then return end
@@ -216,6 +218,7 @@ function onReceiveNotify(key, value)
   local per = #msgs / n
   local has = string.sub(self.tag, t, t) == "1"
   for i = 1, #msgs do msgs[i].enabled = has and math.floor((i - 1) / per) + 1 == t end
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
   self.visible = has
   for _, suffix in ipairs({"_name", "_label"}) do
     local l = self.parent:findByName(self.name .. suffix)
@@ -226,17 +229,22 @@ end
 """
 
 TAB_SCRIPT = """\
--- The tab row over the strip (MagicLumenSynth#534), as on a rig's pager: the tag is "tabs
--- <page>:<t>:<n> ...", one per step. Picking a step shows that page, hides the others, and, on a
--- page shared by n tabs, points its controls at tab t's Group (notify "target" {t, n}), so one
--- set of controls follows the tab row, then asks the host for every value again.
+-- A tab row (MagicLumenSynth#534), as on a rig's pager: the tag is "tabs <page>:<t>:<n>:<rrggbb>
+-- ...", one per step, the last its colour (#568). Picking a step shows that page, hides the others,
+-- takes the step's colour (each step's own shows dimmer behind it), and, on a page shared by n
+-- tabs, points its controls at tab t's Group in tab t's colour (notify "target" {t, n, r, g, b}),
+-- so one set of controls follows the tab row, then asks the host for every value again.
 local tabs = {}
 
 local function parse()
   tabs = {}
   for word in string.gmatch(self.tag, "%S+") do
-    local page, t, n = string.match(word, "^([^:]+):(%d+):(%d+)$")
-    if page ~= nil then tabs[#tabs + 1] = {page, tonumber(t), tonumber(n)} end
+    local page, t, n, hex = string.match(word, "^([^:]+):(%d+):(%d+):(%x%x%x%x%x%x)$")
+    if page ~= nil then
+      local c = {}
+      for i = 1, 3 do c[i] = tonumber(string.sub(hex, 2 * i - 1, 2 * i), 16) / 255 end
+      tabs[#tabs + 1] = {page, tonumber(t), tonumber(n), c}
+    end
   end
 end
 
@@ -249,6 +257,8 @@ function onValueChanged(key)
   if #tabs == 0 then parse() end
   local tab = tabs[math.floor(self.values.x) + 1]
   if tab == nil then return end
+  local c = tab[4]
+  self.color = Color(c[1], c[2], c[3])
   local shown = {}
   for i = 1, #tabs do shown[tabs[i][1]] = false end
   shown[tab[1]] = true
@@ -259,7 +269,7 @@ function onValueChanged(key)
   if tab[3] > 1 then
     local page = root:findByName(tab[1], true)
     local children = page.children
-    for i = 1, #children do children[i]:notify("target", {tab[2], tab[3]}) end
+    for i = 1, #children do children[i]:notify("target", {tab[2], tab[3], c[1], c[2], c[3]}) end
   end
   sendOSC("/lumensynth/sync")
 end
@@ -312,6 +322,7 @@ end
 
 function retargeted()
   armed = false
+  base = self.color
 end
 
 """
@@ -694,7 +705,7 @@ def crosspoint_buttons(name, address, inputs, loops, frame, colour, texts=None):
 # --- The Nest page (MagicLumenSynth#548)
 #
 # As the rig's Nest One and Nest Two pages (NestDrop's 5x5 queue over its deck's faders), for each
-# output of a Matrix that feeds the sides' source pickers: one page the top row's slot tabs share
+# output of a Matrix that feeds the sides' source pickers: one page the master row's slot tabs share
 # (Cam 1, Cam 2, ..., Deck 1, ...; as the sides' shared pages, its controls follow the tab picked,
 # notify "target" {t, n}). On it the output's crosspoint as a 5x5 grid of the Matrix's inputs 1-25
 # (its Sources), named by their labels, then a row of the inputs after them (its Re-entries), and
@@ -709,12 +720,16 @@ NEST_FADERS = 14                        # the rig's faders under them
 NEST_BUTTON = (20, 25, 120, 34, 160, 50)            # the rig's: x, y, w, h, column and row pitch
 NEST_FADER = (20, 335, 18, 200, 57)                 # the rig's: x, y, w, h, pitch
 NEST_NAME_Y, NEST_NAME_H = 540, 25                  # a fader's name under it, the rig's
+NEST_PAGE_W = 800                                   # the rig's page width, which NEST_SCALE fits to the iPad
+NEST_PITCH_MIN = 43                                 # the rig's layer pages' fader pitch: the closest the faders go
+NEST_PAD_GAP = 5                                    # between XY pads (rig units)
 NEST_EMPTY = (0.22, 0.22, 0.24)
 NEST_BUTTON_SCRIPT = """\
 -- A Nest page's button for MagicLumenSynth (#548): CROSSPOINT_SCRIPT's, on the page the top
 -- row's slot tabs share. The tag is "<address>|<address>... <input> <hold>|<hold>...", one
--- crosspoint address and hold per tab: the top row notifies "target" {t, n} and the button routes
--- input <input> through tab t's crosspoint, lit while that output shows it. Where routing it feeds
+-- crosspoint address and hold per tab: the master row notifies "target" {t, n, r, g, b} and the
+-- button routes input <input> through tab t's crosspoint, lit while that output shows it, else in
+-- tab t's colour. Where routing it feeds
 -- back (hold above 0, seconds) it must be held that long, its ring (<button>_ring) filling, and then
 -- sends the confirmed form; a tap does nothing; its ring and its mark (<button>_loop) show there only.
 -- Its messages: one receive-only per tab's address, tab t's enabled.
@@ -766,6 +781,7 @@ function onReceiveNotify(key, value)
   for i = 1, #msgs do msgs[i].enabled = i == active end
   pressed = nil
   fill(0)
+  if value[3] ~= nil then base = Color(value[3], value[4], value[5]) end
   self.color = base
   marked()
 end
@@ -814,10 +830,11 @@ NEST_FADER_SCRIPT = """\
 -- A Nest page's fader for MagicLumenSynth (#548): it plays what the output of the tab picked
 -- routes. The tag's first line is the crosspoint address of each tab, "<address>|<address>...",
 -- then a line "<input>=<name>" for each Matrix input with a parameter in this fader's place. Its
--- messages: one block per such input, in that order (the parameter, sent and followed), then one
--- receive-only per tab's crosspoint. The crosspoint's feedback (which input the output shows)
+-- messages: one block per such input, in that order (the parameter, sent and followed; an XY pad's
+-- block its X and its Y), then one receive-only per tab's crosspoint. The crosspoint's feedback (which input the output shows)
 -- enables that input's block, names the fader (<fader>_name) after its parameter, and hides it
--- for an input with none here; the top row's "target" {t, n} switches to tab t's output. A tag
+-- for an input with none here; the master row's "target" {t, n, r, g, b} switches to tab t's
+-- output, in its colour. A tag
 -- whose first word is "sync" asks the host for every value after a switch, so the faders show
 -- where the newly routed parameters are (one fader per page asks).
 local crosspoints, inputs, names, routed = {}, {}, {}, {}
@@ -850,9 +867,10 @@ end
 
 local function show(n)
   local msgs = self.messages.OSC
+  local per = math.floor((#msgs - #crosspoints) / math.max(1, #inputs))
   local at = nil
   for i = 1, #inputs do
-    msgs[i].enabled = inputs[i] == n
+    for j = 1, per do msgs[(i - 1) * per + j].enabled = inputs[i] == n end
     if inputs[i] == n then at = i end
   end
   self.visible = at ~= nil
@@ -875,6 +893,7 @@ function onReceiveNotify(key, value)
   if key ~= "target" then return end
   if #crosspoints == 0 then parse() end
   active = value[1]
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
   show(routed[active])
 end
 
@@ -912,10 +931,12 @@ def nest_name_size(text):
     return 15 if n <= 6 else 12 if n <= 9 else 10 if n <= 12 else 9
 
 
-def nest_frames(re_entries=NEST_GRID):
+def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0):
     """The Nest page's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
-    row], [`re_entries` buttons on the row under them, across the grid's width], [14 faders],
-    [their names])."""
+    row], [`re_entries` buttons on the row under them, across the grid's width], [`faders` faders],
+    [their names], [`pads` XY pads], [their names]). The faders stand at the rig's pitch from its
+    left; XY pads at the row's right end, square, as tall as the faders where they fit: with pads
+    the faders close up to the rig's layer pages' pitch first (NEST_PITCH_MIN), then the pads shrink."""
     x0, y0, w, h, dx, dy = NEST_BUTTON
     grid = [(_nest(x0 + c * dx), _nest(y0 + r * dy), _nest(w), _nest(h)) for r in range(NEST_GRID) for c in range(NEST_GRID)]
     if re_entries <= NEST_GRID:                         # in the grid's columns
@@ -925,10 +946,35 @@ def nest_frames(re_entries=NEST_GRID):
         step = ((NEST_GRID - 1) * dx + w) / re_entries
         row = [(_nest(x0 + k * step), _nest(y0 + NEST_GRID * dy), _nest(step - 4), _nest(h)) for k in range(re_entries)]
     fx, fy, fw, fh, pitch = NEST_FADER
-    faders = [(_nest(fx + k * pitch), _nest(fy), _nest(fw), _nest(fh)) for k in range(NEST_FADERS)]
+    room = NEST_PAGE_W - 2 * fx                         # the row's width, the rig's margins either side
+    side = fh
+    if pads and faders * pitch + pads * (side + NEST_PAD_GAP) > room:
+        pitch = max(NEST_PITCH_MIN, (room - pads * (side + NEST_PAD_GAP)) / max(1, faders))
+        side = min(fh, (room - faders * pitch) / pads - NEST_PAD_GAP)
+    fader_frames = [(_nest(fx + k * pitch), _nest(fy), _nest(fw), _nest(fh)) for k in range(faders)]
     names = [(_nest(fx + fw / 2 + k * pitch - pitch / 2), _nest(NEST_NAME_Y), _nest(pitch), _nest(NEST_NAME_H))
-             for k in range(NEST_FADERS)]
-    return grid, row, faders, names
+             for k in range(faders)]
+    right = NEST_PAGE_W - fx
+    xs = [right - (pads - j) * side - (pads - 1 - j) * NEST_PAD_GAP for j in range(pads)]
+    pad_frames = [(_nest(x), _nest(fy + fh - side), _nest(side), _nest(side)) for x in xs]
+    pad_names = [(_nest(x), _nest(NEST_NAME_Y), _nest(side), _nest(NEST_NAME_H)) for x in xs]
+    return grid, row, fader_frames, names, pad_frames, pad_names
+
+
+def nest_items(played):
+    """What an input plays on the Nest page as (faders, XY pads): `played` [(name, (instance,
+    parameter))] with each X and its Y (xy_pair) made one pad, ((name, ip), (name, ip)), in order."""
+    used, faders, pads = set(), [], []
+    for i, (text, ip) in enumerate(played):
+        if i in used:
+            continue
+        j = next((j for j in range(i + 1, len(played)) if j not in used and xy_pair(ip, played[j][1])), None)
+        if j is None:
+            faders.append((text, ip))
+        else:
+            used.add(j)
+            pads.append(((text, ip), played[j]))
+    return faders, pads
 
 
 def _played(pp, inst, port):
@@ -964,7 +1010,10 @@ def _nest_nodes(pp, name, inst, ports, colour):
     routed = [int(round(inst.values.targets[port])) for port in ports]
     inputs = {p.number: p for p in inst.manifest.inputs}
     re_entries = sorted(n for n, p in inputs.items() if n > NEST_GRID * NEST_GRID and p.id in inst.wires)
-    grid, row, faders, under = nest_frames(len(re_entries) or NEST_GRID)
+    played = {n: nest_items(_played(pp, inst, p.id)) for n, p in sorted(inputs.items()) if p.id in inst.wires}
+    n_faders = max((len(f) for f, _ in played.values()), default=0)
+    n_pads = max((len(x) for _, x in played.values()), default=0)
+    grid, row, faders, under, pads, pad_names = nest_frames(len(re_entries) or NEST_GRID, n_faders, n_pads)
     out = []
     for n, frame in list(zip(range(1, NEST_GRID * NEST_GRID + 1), grid)) + list(zip(re_entries, row)):
         p = inputs.get(n)
@@ -990,23 +1039,34 @@ def _nest_nodes(pp, name, inst, ports, colour):
         out.append(label(bname + "_label", matrix.label(inst, p.id, pp.instances, pp.groups), frame, 16))
         if any(holds):
             out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
-    played = {n: _played(pp, inst, p.id) for n, p in sorted(inputs.items()) if p.id in inst.wires}
-    for k, (frame, below) in enumerate(zip(faders, under)):
-        here = [(n, params[k]) for n, params in played.items() if k < len(params)]
-        fname = f"{name}_fader{k + 1}"
-        first = dict(here).get(routed[0]) if routed else None
-        words = (["sync"] if k == 0 else []) + [f"{a}={r}" for a, r in zip(crosspoints, routed)]
-        tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, (text, _) in here])
-        msgs = "".join(osc(PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) + "/norm", "ANY",
-                           partial("VALUE", "FLOAT", "x", 0, 1), receive=True, enabled=n == routed[0])
-                       for n, (_, ip) in here)
+    def norm(ip, var, enabled):
+        return osc(PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) + "/norm", "ANY",
+                   partial("VALUE", "FLOAT", var, 0, 1), receive=True, enabled=enabled, var=var)
+
+    controls = [("fader", k, f, u) for k, (f, u) in enumerate(zip(faders, under))]
+    controls += [("xy", k, f, u) for k, (f, u) in enumerate(zip(pads, pad_names))]
+    for c, (kind, k, frame, below) in enumerate(controls):
+        if kind == "fader":                         # each input's k-th fader, [(n, text, [ip])]
+            here = [(n, f[k][0], [f[k][1]]) for n, (f, _) in played.items() if k < len(f)]
+            fname = f"{name}_fader{k + 1}"
+        else:                                       # its k-th XY pad: its X and its Y
+            here = [(n, f"{x[k][0][0]} / {x[k][1][0]}", [x[k][0][1], x[k][1][1]]) for n, (_, x) in played.items() if k < len(x)]
+            fname = f"{name}_xy{k + 1}"
+        first = next((text for n, text, _ in here if routed and n == routed[0]), None)
+        words = (["sync"] if c == 0 else []) + [f"{a}={r}" for a, r in zip(crosspoints, routed)]
+        tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, text, _ in here])
+        msgs = "".join(norm(ips[0], "x", n == routed[0]) + (norm(ips[1], "y", n == routed[0]) if kind == "xy" else "")
+                       for n, _, ips in here)
         msgs += "".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)
-        out.append(node("FADER", fname, frame, [prop("color", "c", colour), prop("orientation", "i", 0),
-                                                prop("tag", "s", tag), prop("script", "s", NEST_FADER_SCRIPT),
-                                                prop("visible", "b", first is not None)],
-                        values=value("x", 0) + value("touch", "false"), messages=msgs))
-        out.append(label(fname + "_name", first[0] if first else "", below, nest_name_size(first[0] if first else ""),
-                         visible=first is not None))
+        props = [prop("color", "c", colour), prop("tag", "s", tag), prop("script", "s", NEST_FADER_SCRIPT),
+                 prop("visible", "b", first is not None)]
+        if kind == "fader":
+            out.append(node("FADER", fname, frame, props + [prop("orientation", "i", 0)],
+                            values=value("x", 0) + value("touch", "false"), messages=msgs))
+        else:
+            out.append(node("XY", fname, frame, props, values=value("x", 0.5) + value("y", 0.5) + value("touch", "false"),
+                            messages=msgs))
+        out.append(label(fname + "_name", first or "", below, nest_name_size(first or ""), visible=first is not None))
     return out
 
 
@@ -1022,11 +1082,13 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   layers 1, 2, 5 and 6 are one set of controls (what Resolume's /selected does, here in the
 #   layout). Every other Group gets a tab each, the one holding the level named Master last. A Bus router outside the Groups that feeds one Group's members (a
 #   side's source picker) goes with that Group.
-# - Over it all, a top row (as the rig's outer pager): the Nest page's slot tabs (#548), Perform
-#   (the pages and the strip), then Setup: a page of its own for each Group feeding the source
+# - Under it all, the master row along the screen's bottom (as the rig's outer pager, #568): the
+#   Nest page's slot tabs (#548), Perform (the pages and the strip), then Setup: a page of its own for each Group feeding the source
 #   pickers, directly or through the Matrix (the inputs: UVC Camera 1, ..., the FX return), then
 #   Routing (the Bus routers and Matrices outside the Groups): set up apart from the performance,
-#   no map to keep in mind, under a tab row of their own.
+#   no map to keep in mind, over a tab row of their own.
+# - A colour per tab (#568, docs/touchosc-style.md): a tab, the level under it and its page's
+#   controls share it; a shared page takes the colour of the tab picked.
 # - Under the tab row, the Perform view: its floats as tall level faders, its choices and buttons
 #   beside them with room kept for two rows of looks (#528); along the bottom its first float as
 #   the crossfader, Tap on its left and room on its right for ÷2, ×2 and Resync (#532).
@@ -1045,13 +1107,30 @@ SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_ri
 BUS_BASICS = ("program", "preview", "take", "quantize")
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
 CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter types with a control
-PAGE_COLOURS = [(0.85, 0.12, 0.12), (0.10, 0.55, 0.60), (0.85, 0.50, 0.15), (0.20, 0.55, 0.25),
-                (0.50, 0.30, 0.70), (0.65, 0.60, 0.10), (0.15, 0.35, 0.80), (0.80, 0.20, 0.65)]
+# A colour per tab (#568, docs/touchosc-style.md), the rig's: a tab, the level under it and its
+# page's controls share it. Perform's tab row takes the rig's Resolume tabs' in order (1, 2, FX A,
+# Kaleido A, 5, 6, FX B, Kaleido B, Logo), the Master's Group its Composition's magenta; the master
+# row's slots and Setup's tabs the rig's outer pager's (Blow, Squish, PTZ, Nest One, Nest Two,
+# SpoutJam), Perform its Resolume teal. A tab continuing another's page ("Logo 2") keeps its colour.
+LAYER_COLOURS = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.66, 0.68), (1.0, 0.5, 0.0), (0.0, 0.0, 1.0),
+                 (1.0, 1.0, 0.0), (0.0, 0.6, 0.29), (0.0, 1.0, 1.0), (0.0, 0.27, 0.44), (0.47, 0.0, 0.91),
+                 (0.11, 0.79, 1.0), (0.68, 1.0, 0.56), (0.84, 0.6, 0.0)]
+MASTER_COLOUR = (0.9, 0.13, 1.0)
+SLOT_COLOURS = [(0.11, 0.79, 1.0), (0.68, 1.0, 0.56), (0.84, 0.6, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                (0.47, 0.0, 0.91), (1.0, 0.5, 0.0), (0.0, 1.0, 1.0), (1.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+PERFORM_COLOUR = (0.0, 0.66, 0.68)
+SETUP_COLOUR = (0.45, 0.45, 0.5)
+PALETTE = {"layers": LAYER_COLOURS, "master": MASTER_COLOUR, "slots": SLOT_COLOURS, "perform": PERFORM_COLOUR,
+           "setup": SETUP_COLOUR}               # for_patch's default palette: any of these replaced by its `palette`
+STRIP_COLOUR = (0.85, 0.50, 0.15)      # the strip's own controls (the crossfader, its rows): no tab's
+TAB_OFF = 0.45                          # a tab not picked: its colour, this opaque (the rig's tabColorOff, about half)
 
 MARGIN, GAP = 8, 6
-TOP = 40                                # the top row (the slots, Perform, Setup); under it, in Perform:
-PAGE_H = 340                            # the pages, over the tab row
-SETUP_PAGE_H = SIZE[1] - 2 * TOP        # a Setup page: under the top row and Setup's own tab row
+ROW_H = 40                              # a tab row under what it picks: the master row (the slots, Perform,
+BODY_H = SIZE[1] - ROW_H                # Setup) along the screen's bottom, as the rig's master pager; over it:
+MASTER_Y = BODY_H + 4                   # (the master row's frame: 4 over it, 2 under)
+PAGE_H = 340                            # in Perform, the pages, over the tab row
+SETUP_PAGE_H = BODY_H - ROW_H           # a Setup page: over Setup's own tab row
 TAB_Y, TAB_H = 344, 36                  # the tab row
 LEVEL_Y, LEVEL_H = 388, 172             # the levels, each under its tab
 LINES_Y = 566                           # two lines under the levels: the Perform view's rows, then the looks
@@ -1077,6 +1156,17 @@ RESERVED_W = 70
 LOOKS = ("Looks A", "Looks B")          # #528: a row of 8 looks per side
 DIM = (0.16, 0.16, 0.18)
 XY = re.compile(r"^(.*)([xy])$")
+XY_PAIRS = {"pan": "tilt"}              # pairs named otherwise: a PTZ head's pan (X) and tilt (Y)
+
+
+def xy_pair(a, b):
+    """Whether parameters `a` and `b` (each (instance, parameter)) are an X and its Y, one XY pad
+    (docs/touchosc-style.md): floats of one instance whose ids differ only in a last x and y
+    (position_x and position_y, dx and dy, iMouse.x and iMouse.y), or a pan and its tilt."""
+    if a is None or b is None or a[0].id != b[0].id or a[1].type != "float" or b[1].type != "float":
+        return False
+    m = XY.match(a[1].id)
+    return bool(m and m.group(2) == "x" and b[1].id == m.group(1) + "y") or XY_PAIRS.get(a[1].id) == b[1].id
 
 
 def basics(inst):
@@ -1313,7 +1403,7 @@ def _row_width(slot, full):
 
 def _items(slots):
     """The page's items in order: ("row", slot), ("fader", slot), ("xy", x slot, y slot),
-    ("button", slot); an X and a Y of one instance (position_x, position_y) make one XY pad."""
+    ("button", slot); an X and its Y (xy_pair, for every target alike) make one XY pad."""
     used, out = set(), []
     for i, s in enumerate(slots):
         if i in used:
@@ -1323,16 +1413,8 @@ def _items(slots):
         elif s.kind in ("toggle", "trigger"):
             out.append(("button", s))
         else:
-            m = XY.match(s.present[0][1].id)
-            pair = None
-            if m and m.group(2) == "x":
-                for j in range(i + 1, len(slots)):
-                    t = slots[j]
-                    if j not in used and t.kind == "float" and all(
-                            (a is None) == (b is None) and (a is None or (a[0].id == b[0].id and b[1].id == m.group(1) + "y"))
-                            for a, b in zip(s.params, t.params)):
-                        pair = j
-                        break
+            pair = next((j for j in range(i + 1, len(slots)) if j not in used and slots[j].kind == "float" and all(
+                (a is None) == (b is None) and (a is None or xy_pair(a, b)) for a, b in zip(s.params, slots[j].params))), None)
             if pair is None:
                 out.append(("fader", s))
             else:
@@ -1530,10 +1612,10 @@ def _nests(pp, pickers):
 
 
 def plan(patch, instances):
-    """(strip slots, pages, tabs, top tabs, left out). A page is {"targets": n, "top": whether it
-    is a top tab's (full height), "items": [(item, frame)]}, a Nest page's with "nest": (Matrix id,
-    [its outputs, one per slot tab]); a tab is (text, page index, target 1..n), a top tab (text, page
-    index, "slot" | "input" | "routing", target 1..n): a slot tab is on the top row, an input's or
+    """(strip slots, pages, tabs, master tabs, left out). A page is {"targets": n, "top": whether it
+    is a master tab's (full height), "items": [(item, frame)]}, a Nest page's with "nest": (Matrix id,
+    [its outputs, one per slot tab]); a tab is (text, page index, target 1..n), a master tab (text, page
+    index, "slot" | "input" | "routing", target 1..n): a slot tab is on the master row, an input's or
     Routing's on Setup's tab row. Each parameter is laid out once: the strip first."""
     pp = _Patch(patch, instances)
     seen, left_out = set(), []
@@ -1662,7 +1744,7 @@ def plan(patch, instances):
             slots = own(g)
             if slots:
                 tabs += [(g["name"] + (f" {k + 1}" if k else ""), i, 1) for k, i in enumerate(add(slots, 1))]
-    for g in inputs:                                # a top tab each: an input is set up apart
+    for g in inputs:                                # a Setup tab each: an input is set up apart
         slots = own(g)
         if slots:
             top += [(g["name"] + (f" {k + 1}" if k else ""), i, "input", 1) for k, i in enumerate(add(slots, 1, True))]
@@ -1891,7 +1973,7 @@ def _drawn(pp, page, item, frame, colour):
     if kind == "head":
         return [label(f"{name}_group", _head_text(pp, slot), frame, 12)]
     if kind == "bypass":
-        return _button_nodes(name, slot, frame, (0.75, 0.15, 0.15), text_inside=True)
+        return _button_nodes(name, slot, frame, colour, text_inside=True)        # its page's colour, as the rig's
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "fader":
@@ -1926,32 +2008,41 @@ def _holds(pages, tabs):
     return out
 
 
-def _strip(pp, strip, tabs, page_names, holds):
-    """The part under the pages, as the rig's: the tab row; under each tab its level (the Perform
-    view's of the tab's text, else of an instance that tab alone plays); the level named Master
-    tall at the right, under its Group's tabs; a line of the Perform view's choices and buttons
-    and one kept for the looks; Tap, the crossfader (the Perform view's first number) and room
-    for #532 along the bottom. ([nodes], the Perform view's slots it had no room for)."""
+def _master_level(pp, strip, tabs, holds):
+    """The Perform view's level named Master and the tabs it stands under (its Group's), or (None, [])."""
+    floats = [s for s in strip if s.kind == "float"]
+    master = next((s for s in floats[1:] if s.text.lower() == MASTER), None)
+    if master is None or not tabs:
+        return master, []
+    group = {pp.group_of.get(ip[0].id) for ip in master.present} - {None}
+    ids = {m for m, g in pp.group_of.items() if g in group} | {ip[0].id for ip in master.present}
+    columns = [k for k in range(len(tabs)) if ids & holds[k]] or [len(tabs) - 1]
+    return master, list(range(min(columns), max(columns) + 1))
+
+
+def perform_colours(pp, strip, tabs, holds, palette=PALETTE):
+    """Perform's tab row's colours (tab_colours): the palette's layers' in turn (the rig's), the
+    Master's tabs its master colour (the rig's magenta)."""
+    _, columns = _master_level(pp, strip, tabs, holds)
+    return tab_colours([t[0] for t in tabs], palette["layers"], {k: palette["master"] for k in columns})
+
+
+def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE):
+    """The part under the pages, as the rig's: the tab row, a colour per tab (perform_colours);
+    under each tab its level (the Perform view's of the tab's text, else of an instance that tab
+    alone plays), in its tab's colour; the level named Master tall at the right, under its Group's
+    tabs; a line of the Perform view's choices and buttons and one kept for the looks; Tap, the
+    crossfader (the Perform view's first number) and room for #532 along the bottom. ([nodes],
+    the Perform view's slots it had no room for)."""
     out = []
     w = SIZE[0] - 2 * MARGIN
     step = w / len(tabs) if tabs else 0
+    colours = perform_colours(pp, strip, tabs, holds, palette)
     if tabs:
-        tag = " ".join(["tabs"] + [f"{page_names[i]}:{t}:{n}" for _, i, t, n in tabs])
-        out.append(node("RADIO", "tabs", (MARGIN, TAB_Y, w, TAB_H),
-                        [prop("color", "c", (0.35, 0.35, 0.4)), prop("steps", "i", len(tabs)), prop("orientation", "i", 1),
-                         prop("tag", "s", tag), prop("script", "s", TAB_SCRIPT)],
-                        values=value("x", 0) + value("touch", "false")))
-        out += [label(f"tabs_{k + 1}", text, (round(MARGIN + k * step), TAB_Y, round(step), TAB_H), 13)
-                for k, (text, _, _, _) in enumerate(tabs)]
+        out += _tab_radio("tabs", [(text, page_names[i], t, n) for text, i, t, n in tabs], (MARGIN, TAB_Y, w, TAB_H), colours)
     floats = [s for s in strip if s.kind == "float"]
     crossfader = floats[0] if floats else None
-    master = next((s for s in floats[1:] if s.text.lower() == MASTER), None)
-    columns = []
-    if master is not None and tabs:
-        group = {pp.group_of.get(ip[0].id) for ip in master.present} - {None}
-        ids = {m for m, g in pp.group_of.items() if g in group} | {ip[0].id for ip in master.present}
-        columns = [k for k in range(len(tabs)) if ids & holds[k]] or [len(tabs) - 1]
-        columns = list(range(min(columns), max(columns) + 1))
+    master, columns = _master_level(pp, strip, tabs, holds)
     under, overflow = {}, []
     for s in floats[1:]:
         if s is master:
@@ -1968,20 +2059,20 @@ def _strip(pp, strip, tabs, page_names, holds):
             overflow.append(s)
         else:
             under[k] = s
-    colour = (0.85, 0.50, 0.15)
+    colour = STRIP_COLOUR
     on_line = [s for s in strip if s.kind in ("choice", "inputs", "toggle", "trigger")]
     level_h = LEVEL_H if on_line else LINES_Y + LINE_H - LEVEL_Y      # no line of rows: the levels take it
     for k, s in sorted(under.items()):
         x = MARGIN + k * step
         frame = (round(x + (step - LEVEL_W) / 2), LEVEL_Y, LEVEL_W, level_h)
-        out.append(_fader_nodes(s.key, s, frame, colour))
+        out.append(_fader_nodes(s.key, s, frame, colours[k]))
         if s.text.lower() != tabs[k][0].lower():
             out.append(label(s.key + "_name", s.text, (frame[0] - 10, LEVEL_Y + level_h - LABEL_H, LEVEL_W + 20, LABEL_H), 11))
     end = SIZE[0] - MARGIN
     if columns:
         x0, x1 = MARGIN + columns[0] * step, MARGIN + (columns[-1] + 1) * step
         frame = (round(x0 + GAP / 2), LEVEL_Y, round(x1 - x0 - GAP), LINES_Y + 2 * LINE_H + GAP - LEVEL_Y)
-        out += [_fader_nodes(master.key, master, frame, colour),
+        out += [_fader_nodes(master.key, master, frame, colours[columns[0]]),
                 label(master.key + "_name", master.text, (frame[0], frame[1] + frame[3] - LINE_H, frame[2], LINE_H), 16)]
         end = round(x0 - GAP / 2)
     width = max(0, end - MARGIN)
@@ -2024,34 +2115,66 @@ def _tab_targets(pages, tabs):
     return [(t, i, k, pages[i]["targets"]) for t, i, k in tabs]
 
 
-def _tab_radio(name, steps, frame, colour, shown=0):
-    """A tab row (TAB_SCRIPT) of `steps` [(text, page name, t, n)], its step `shown` picked."""
+def _hex(colour):
+    return "".join(f"{round(c * 255):02x}" for c in colour[:3])
+
+
+def tab_colours(texts, palette, fixed=None):
+    """A colour per tab (docs/touchosc-style.md): the next of `palette` each, those `fixed`
+    ({index: colour}) theirs, and a tab continuing the one before's page ("Logo 2" after "Logo")
+    the same as it."""
+    out, base, k = [], None, 0
+    for i, text in enumerate(texts):
+        if fixed and i in fixed:
+            out.append(fixed[i])
+            base = None
+        elif base is not None and re.fullmatch(re.escape(base) + r" \d+", text):
+            out.append(out[-1])
+        else:
+            out.append(palette[k % len(palette)])
+            k += 1
+            base = text
+    return out
+
+
+def _tab_radio(name, steps, frame, colours, shown=0):
+    """A tab row (TAB_SCRIPT) of `steps` [(text, page name, t, n)], its step `shown` picked, as the
+    rig's pagers: each step in its colour of `colours`, dim (TAB_OFF) behind it (a BOX each,
+    <name>_<k>_tab), the picked one full (the RADIO takes its colour)."""
     x, y, w, h = frame
     step = w / len(steps)
-    tag = " ".join(["tabs"] + [f"{page}:{t}:{n}" for _, page, t, n in steps])
-    return [node("RADIO", name, frame, [prop("color", "c", colour), prop("steps", "i", len(steps)), prop("orientation", "i", 1),
-                                        prop("tag", "s", tag), prop("script", "s", TAB_SCRIPT)],
-                 values=value("x", shown) + value("touch", "false"))] + [
+    tag = " ".join(["tabs"] + [f"{page}:{t}:{n}:{_hex(c)}" for (_, page, t, n), c in zip(steps, colours)])
+    boxes = [node("BOX", f"{name}_{k + 1}_tab", (round(x + k * step) + 1, y, round(step) - 2, h),
+                  [prop("color", "c", (*c[:3], TAB_OFF)), prop("interactive", "b", False), prop("background", "b", True)])
+             for k, c in enumerate(colours)]
+    return boxes + [node("RADIO", name, frame, [prop("color", "c", colours[shown]), prop("background", "b", False),
+                                                prop("steps", "i", len(steps)), prop("orientation", "i", 1),
+                                                prop("tag", "s", tag), prop("script", "s", TAB_SCRIPT)],
+                         values=value("x", shown) + value("touch", "false"))] + [
         label(f"{name}_{k + 1}", text, (round(x + k * step), y, round(step), h), 13) for k, (text, _, _, _) in enumerate(steps)]
 
 
-def _top_row(top, names, pages):
-    """The top row (TAB_SCRIPT, as the tab row), as the rig's outer pager: the Nest page's slot
-    tabs (as its Nest One, Nest Two), Perform (shown at the start), then Setup when there is any
-    (the inputs' pages and Routing, set up apart, under a tab row of their own)."""
+def _master_steps(top, names, pages, palette=PALETTE):
+    """The master row's steps (text, page name, t, n), as the rig's outer pager: the Nest page's
+    slot tabs (as its Nest One, Nest Two), Perform (shown at the start), then Setup when there is
+    any (the inputs' pages and Routing, set up apart, under a tab row of their own); and their colours."""
     steps = [(text, names[i], t, pages[i]["targets"]) for text, i, kind, t in top if kind == "slot"]
-    shown = len(steps)
+    colours = tab_colours([s[0] for s in steps], palette["slots"]) + [palette["perform"]]
     steps.append(("Perform", "perform", 1, 1))
     if any(kind != "slot" for _, _, kind, _ in top):
         steps.append(("Setup", "setup", 1, 1))
-    return _tab_radio("top", steps, (MARGIN, 2, SIZE[0] - 2 * MARGIN, TOP - 6), (0.30, 0.30, 0.34), shown)
+        colours.append(palette["setup"])
+    return steps, colours
 
 
-def for_patch(patch, instances, title="MagicLumenSynth"):
+def for_patch(patch, instances, title="MagicLumenSynth", palette=None):
     """A .tosc layout (bytes) of `patch` for one iPad (landscape), drawn as the maintainer's rig
     is (see plan), and what it holds: (bytes, {"laid_out": n, "left_out": [(instance, parameter),
-    ...], "pages": [tab texts], "controls": n}). Nothing is dropped for want of room; left out are
-    only parameters with no control (colours, text). `instances`: {id: the Host's instance}."""
+    ...], "pages": [tab texts], "master": [the master row's tabs], "setup": [Setup's tabs],
+    "controls": n}). Nothing is dropped for want of room; left out are only parameters with no
+    control (colours, text). `instances`: {id: the Host's instance}. `palette`: colours replacing
+    PALETTE's ({"layers": [(r, g, b), ...], "master": (r, g, b), ...})."""
+    palette = {**PALETTE, **(palette or {})}
     pp = _Patch(patch, instances)
     strip, pages, tabs, top, left_out = plan(patch, instances)
     names = [f"page{n + 1}" for n in range(len(pages))]
@@ -2060,7 +2183,7 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
     on_strip = frozenset((ip[0].id, ip[1].id) for s in strip for ip in s.present)
     while True:                                     # the Perform view's beyond the strip's room: pages of their own,
         drawn = [s for s in strip if s not in extra]            # whose tabs narrow the strip: again till it holds
-        strip_nodes, overflow = _strip(pp, drawn, targets, names, _holds(pages, targets))
+        strip_nodes, overflow = _strip(pp, drawn, targets, names, _holds(pages, targets), palette)
         if not overflow:
             break
         extra += overflow
@@ -2072,9 +2195,19 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
     left_out += [(ip[0].id, ip[1].id) for s in (dropped if extra else []) for ip in s.present]
     first = tabs[0][1] if tabs else 0
     setup_tabs = [(text, names[i], 1, 1) for text, i, kind, _ in top if kind != "slot"]
+    setup_colours = tab_colours([t[0] for t in setup_tabs], palette["slots"])
+    master_steps, master_colours = _master_steps(top, names, pages, palette)
+    slot_tabs = [(i, t) for _, i, kind, t in top if kind == "slot"]
+    shows = [(i, t) for _, i, t, _ in targets] + slot_tabs + [(i, 1) for _, i, kind, _ in top if kind != "slot"]
+    colours = (perform_colours(pp, drawn, targets, _holds(pages, targets), palette) + master_colours[:len(slot_tabs)]
+               + setup_colours)                     # each tab's (its page, its target) and colour
+    page_colour = {}                                # a page's controls: its first tab's colour (the tab row
+    for (i, t), c in zip(shows, colours):           # recolours a shared page's as it points it at another)
+        if t == 1:
+            page_colour.setdefault(i, c)
     page_nodes, top_nodes, setup_nodes, laid = [], [], [], set()
     for n, page in enumerate(pages):
-        colour = PAGE_COLOURS[n % len(PAGE_COLOURS)]
+        colour = page_colour.get(n, palette["setup"])
         children = []
         if "nest" in page:                          # the Nest page: its outputs' crosspoints laid out
             mid, ports = page["nest"]
@@ -2089,26 +2222,27 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
         if not page["top"]:
             frame, shown = (0, 0, SIZE[0], PAGE_H), n == first
         elif setup:
-            frame, shown = (0, TOP, SIZE[0], SETUP_PAGE_H), names[n] == setup_tabs[0][1]
+            frame, shown = (0, 0, SIZE[0], SETUP_PAGE_H), names[n] == setup_tabs[0][1]
         else:
-            frame, shown = (0, TOP, SIZE[0], SIZE[1] - TOP), False
+            frame, shown = (0, 0, SIZE[0], BODY_H), False
         group = node("GROUP", names[n], frame, [prop("background", "b", False), prop("interactive", "b", True),
                                                 prop("visible", "b", shown)], children=children)
         (setup_nodes if setup else top_nodes if page["top"] else page_nodes).append(group)
     laid |= {(ip[0].id, ip[1].id) for s in drawn for ip in s.present}
-    perform_node = node("GROUP", "perform", (0, TOP, SIZE[0], SIZE[1] - TOP),
+    perform_node = node("GROUP", "perform", (0, 0, SIZE[0], BODY_H),
                         [prop("background", "b", False), prop("interactive", "b", True)], children=page_nodes + strip_nodes)
     if setup_tabs:                                  # the inputs' pages and Routing, under a tab row of their own
-        top_nodes.append(node("GROUP", "setup", (0, TOP, SIZE[0], SIZE[1] - TOP),
+        top_nodes.append(node("GROUP", "setup", (0, 0, SIZE[0], BODY_H),
                               [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", False)],
-                              children=_tab_radio("setup_tabs", setup_tabs, (MARGIN, 2, SIZE[0] - 2 * MARGIN, TOP - 6),
-                                                  (0.30, 0.30, 0.34)) + setup_nodes))
+                              children=setup_nodes + _tab_radio("setup_tabs", setup_tabs, (MARGIN, SETUP_PAGE_H + 4, SIZE[0] - 2 * MARGIN,
+                                                                                          ROW_H - 6), setup_colours)))
+    master_row = _tab_radio("master", master_steps, (MARGIN, MASTER_Y, SIZE[0] - 2 * MARGIN, ROW_H - 6), master_colours,
+                            [s[1] for s in master_steps].index("perform"))
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
-                children=[perform_node] + top_nodes + _top_row(top, names, pages))
+                children=[perform_node] + top_nodes + master_row)
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
-    top_row = [t for t, _, kind, _ in top if kind == "slot"] + ["Perform"] + (["Setup"] if setup_tabs else [])
     return zlib.compress(xml.encode("utf-8"), 9), {"laid_out": len(laid), "left_out": left_out,
-                                                    "pages": [t for t, _, _ in tabs], "top": top_row,
+                                                    "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],
                                                     "setup": [t for t, _, _, _ in setup_tabs],
                                                     "controls": xml.count("<node ")}

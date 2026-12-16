@@ -164,7 +164,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   its `rgb_rotate`.
 - Raise `mirrors/mirror1` to 0.5, then change its fold.
 - Open `patches/performance_instrument.tosc` (File > Export TouchOSC layout for this patch makes
-  it again) in TouchOSC: the top row's Cam 1 ... FX send tabs share the Nest page, the output's
+  it again) in TouchOSC: the master row's Cam 1 ... FX send tabs, along the bottom, share the Nest page, the output's
   25 Sources as the rig's grid with the Re-entries under them and the routed generator's faders
   under those; Perform is the strip and the sides' pages; Setup holds the inputs and Routing.
 

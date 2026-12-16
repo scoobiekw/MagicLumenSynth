@@ -1,0 +1,59 @@
+# TouchOSC layout style
+
+The rules an exported layout (`lumensynth/touchosc_export.py`, `for_patch`) follows, read from
+the maintainer's hand-made rig, `magictronic2026_thankful.tosc` (800 x 600, one iPad, landscape;
+see `docs/performance-instrument.md` 4.10). The export draws at 1024 x 768, the rig's 4:3 scaled
+by 1.28. A departure from the rig is a regression unless it is clearly better; the tests in
+`tests/test_lumensynth_touchosc.py` (marked "style") check each rule below.
+
+## The rig, measured
+
+| What | Rig (800 x 600) | Export (1024 x 768) |
+|---|---|---|
+| Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | master row 34 high at y 732; everything else above y 728 |
+| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 340 high, its tab row (36) under them |
+| Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
+| Master | the composition's level, magenta, at the right | the level named Master, tall, under its Group's tab |
+| Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, over the master row |
+| Faders | 18-40 wide; 43-80 pitch | 23-52 wide; 48 pitch on a page, 55-73 on the Nest page |
+| XY pads | square, 113-240 (Cam pages: 240, bottom right) | square, as tall as the faders they stand with |
+| Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way |
+
+## Rules
+
+1. **Tab rows sit under what they pick.** The master row (the Nest page's slot tabs, Perform,
+   Setup) runs along the screen's bottom, as the rig's master pager. Perform's tab row sits under
+   its pages, the levels under it. Setup's tab row sits at the bottom of Setup, right over the
+   master row. Each tab row spans the width between the margins (8 px), its steps equal.
+2. **A colour per tab.** A tab, the level under it and every control on its page share one colour
+   (the rig colours a layer's tab, fader and panel alike, its Bypass too). An unpicked tab shows its
+   colour at about half strength (`TAB_OFF`, the rig's `tabColorOff`), the picked one at full. A
+   page several tabs share (A1, A2, B1, B2) takes the colour of the tab picked: the tab row tells
+   its controls (notify `"target" {t, n, r, g, b}`).
+   - Perform's tabs take the rig's Resolume tab colours in order: red, green, teal, orange, blue,
+     yellow, dark green, cyan, dark blue (1, 2, FX A, Kaleido A, 5, 6, FX B, Kaleido B, Logo), then
+     purple and on; the Master's Group's tab(s) take the rig's Composition magenta.
+   - The master row's slot tabs and Setup's tabs take the rig's outer pager's in order: light
+     blue, light green, gold (Blow, Squish, PTZ: its cameras), red, green, purple (Nest One, Nest
+     Two, SpoutJam), then on; Perform the rig's Resolume teal, Setup grey.
+   - A tab that continues another's page ("Logo 2" after "Logo") keeps its colour.
+   - Labels stay white; the strip's own controls (crossfader, its rows) keep their orange.
+3. **An X and its Y are one XY pad**, on the addresses the two faders had (feedback drives both
+   axes): floats of one instance whose ids differ only in a last `x` and `y` (`position_x` and
+   `position_y`, `dx` and `dy`, `iMouse.x` and `iMouse.y`, `offset_x` and `offset_y`), and a PTZ
+   head's `pan` (X) and `tilt` (Y). On every page: the Perform pages, Setup's, and the Nest page,
+   where the pads stand at the right end of the fader row (as the rig's camera pages have theirs),
+   one per pair the routed input plays. Its name under it: "X / Y".
+4. **Nothing overlaps**, and nothing leaves its page or the screen.
+5. **Touch targets** are at least 20 px either way (a row's steps each, a Preview row's half
+   height included).
+6. **Edges line up.** Faders that start together end together; the levels share one top and one
+   bottom (the master level alone runs on down past their names, taller, as the rig's Composition
+   fader stands apart); a tab row's steps abut.
+7. **Count.** The instrument stays under the rig's 884 nodes.
+
+## Not yet
+
+The upper pane's tab layout (what goes where on a Perform page) waits for the maintainer's rough
+layouts; a later ticket makes the export follow them. Where `_arrange` puts things today is not a
+rule here.
