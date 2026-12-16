@@ -62,6 +62,9 @@ HTTP API (JSON in and out):
                               headroom, "setting" (a rate or "auto"),
                               render_ms and the status line's colour, level),
                               the patch's Outputs ("outputs": [{"id", "name"}], what Full preview offers),
+                              a Countdown's target and status ("countdown": CountdownService.report)
+                              and the parameters naming its font and target ("names_font",
+                              "names_time"), the installed fonts ("fonts": fonts.SYSTEM.names),
                               the Patches library's names ("patches") and the running patch's
                               name there ("patch_name": None until it is saved or opened),
                               whether it has changed since it was opened or saved ("unsaved":
@@ -313,6 +316,7 @@ from . import audio_host
 from . import bundled
 from . import combine as combine_module
 from . import first_run
+from . import fonts as fonts_module
 from . import groups
 from . import history as history_module
 from . import keys
@@ -347,6 +351,7 @@ from .bus_router import is_bus_router
 from .clock import MAX_BEATS_PER_BAR
 from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .compositor import is_compositor
+from .countdown import CountdownService
 from .dmx import DmxIn
 from .dmx import group_name as dmx_group
 from .feedback import FEEDBACK_PORT
@@ -1167,6 +1172,7 @@ class App:
             full_screen = is_output and isinstance(inst.send, FullScreenService)
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
             player = next((s for s in inst.services if isinstance(s, MediaService)), None) if inst else None
+            counts = next((s for s in inst.services if isinstance(s, CountdownService)), None) if inst else None
             ptz = next((s for s in inst.services if isinstance(s, PtzService)), None) if inst else None
             listens = next((s for s in inst.services if isinstance(s, AudioInService)), None) if inst else None
             system = (source.system or host.receives.texture_system) if source else None
@@ -1196,6 +1202,8 @@ class App:
                                   "sources": audio_host.device_labels(), "any_source": audio_host.SETTINGS}
                                  if listens else {}),
                               **({"media": player.report(), "names_file": "file"} if player else {}),
+                              **({"countdown": counts.report(), "names_font": "font", "names_time": "target"}
+                                 if counts else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": self._params(host, inst, m, raw, kept),
                               "performance": performance_marks.marked(m, raw),     # its Performance marks (#552)
@@ -1221,6 +1229,7 @@ class App:
                 "group_library": kept.listed("group_library", host.group_library.listing),
                 "mappings": kept.listed("mappings", host.mapping_names),
                 "patches": kept.listed("patches", self.patches.names), "patch_name": self.patch_name,
+                "fonts": kept.listed("fonts", fonts_module.SYSTEM.names),
                 "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),

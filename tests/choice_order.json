@@ -15,6 +15,9 @@
   "compositor": {
     "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted"]
   },
+  "countdown": {
+    "align": ["left", "center", "right"]
+  },
   "delay": {
     "mode": ["all", "rgb", "spectrum"],
     "unit": ["beats", "seconds", "frames"]

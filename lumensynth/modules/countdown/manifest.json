@@ -1,0 +1,43 @@
+{
+  "id": "countdown",
+  "version": "0.1.0",
+  "name": "Countdown",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "target", "type": "text", "default": "new_year", "group": "Countdown",
+     "tip": "The local time it counts down to: new_year (the coming 1 January, 00:00), a date and time (2026-12-31 23:59:30) or a time of day (23:59:30). The message holds 12 hours before new_year or a time of day moves on"},
+    {"id": "message", "type": "text", "default": "Happy New Year", "group": "Countdown",
+     "tip": "Shown from zero on, in place of the numbers (empty: nothing)"},
+    {"id": "font", "type": "text", "default": "Arial Bold", "group": "Look",
+     "tip": "An installed font by name, such as Arial Bold; Default is the app's own. One that isn't installed draws in Default"},
+    {"id": "size", "perform": true, "type": "float", "unit": "canvas", "range": [0.02, 1], "curve": "log", "default": 0.25, "glide": 0, "group": "Look",
+     "tip": "The text's line height, as a share of the canvas's height (smaller when it would be wider than the canvas)"},
+    {"id": "align", "type": "choice", "choices": ["left", "center", "right"], "default": "center", "group": "Look",
+     "tip": "Which side of the text sits at its position"},
+    {"id": "color", "type": "color", "default": "#ffffff", "group": "Look"},
+    {"id": "opacity", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Look"},
+    {"id": "offset_x", "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position",
+     "tip": "Left edge (-1) to right edge (1)"},
+    {"id": "offset_y", "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position",
+     "tip": "Bottom edge (-1) to top edge (1): the middle of the text's line"},
+    {"id": "pulse_scale", "type": "toggle", "default": true, "group": "Last ten seconds",
+     "tip": "On each of the last ten seconds the numbers grow and ease back"},
+    {"id": "bump", "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 0.3, "group": "Last ten seconds",
+     "shown_by": "pulse_scale", "tip": "How much they grow: 0.3 is 30% larger at the peak"},
+    {"id": "pulse_flash", "type": "toggle", "default": true, "group": "Last ten seconds",
+     "tip": "On each of the last ten seconds the numbers flash brighter and fade back"},
+    {"id": "flash", "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 0.6, "group": "Last ten seconds",
+     "shown_by": "pulse_flash"},
+    {"id": "pulse_trigger", "type": "toggle", "default": true, "group": "Last ten seconds",
+     "tip": "Its Measurement <name>/pulse is 1 for half a second as each of the last ten numbers appears (0 otherwise): a Trigger from it fires ten times. <name>/ended rises at zero"},
+    {"id": "pulse_length", "type": "float", "unit": "s", "range": [0.1, 0.9], "curve": "linear", "default": 0.5, "glide": 0, "group": "Last ten seconds",
+     "tip": "How long each pulse lasts"}
+  ],
+  "passes": [
+    {"fragment": "countdown.frag"}
+  ],
+  "services": ["countdown"]
+}

@@ -201,6 +201,12 @@ audio_in
         idle), offers its Measurements under the instance's name, and uploads its Spectrum and
         Wave rows for the pass. Sets audio_spectrum, audio_wave (R32F rows) and audio_bands.
 
+countdown
+        A Countdown's text (countdown.py; scoobiekw/MagicLumenSynth#571): counts down to its
+        target, drawing what it shows (Pillow, in an installed font: fonts.py) into an R8 texture
+        only when that changes, and publishes "<name>/remaining", "pulse" and "ended" as
+        Measurements, run or idle. Sets text_frame and the text's layout and pulse (its docstring).
+
 ptz     A PTZ's camera (ptz.py, visca.py; #274): moves a PTZ camera over VISCA over IP from its
         parameters and takes its readback into them, on the client's thread. A module with no
         pass: graph.py calls its idle() every frame. Sets nothing.
@@ -225,6 +231,7 @@ from . import spectral
 from . import testcard
 from . import tracking
 from .audio_host import AudioInService
+from .countdown import CountdownService
 from .ffgl_host import FfglService
 from .key_host import KeyService
 from .measurements import BIPOLAR
@@ -1825,4 +1832,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
             "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService,
-            "ptz": PtzService, "audio_in": AudioInService}
+            "ptz": PtzService, "audio_in": AudioInService, "countdown": CountdownService}
