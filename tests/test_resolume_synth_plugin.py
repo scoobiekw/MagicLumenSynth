@@ -129,6 +129,7 @@ def test_drift_per_beat_moves_the_lines_on(host):
     assert np.abs(coverage(frame) - (1 - upright)).mean() < 0.02   # lines where the gaps were
 
 
+@pytest.mark.timing      # the glide runs in real time: a loaded machine's frames are further apart
 def test_glide_eases_into_a_new_speed_instead_of_snapping(host):
     lines_on_black(host, motion_sync=PER_BEAT, motion_slew=5)
     start_beat_clock(host)
@@ -162,6 +163,7 @@ def test_a_change_during_a_morph_waits_then_goes_to_the_newest(host):
     assert off(last, "concentric_hexagons") < 0.01                   # straight on to the newest
 
 
+@pytest.mark.timing      # the smoothing runs in real time: a loaded machine's frames are further apart
 def test_an_offset_jump_is_smoothed(host):
     lines_on_black(host, motion_smooth=0.5)
     host.draw()

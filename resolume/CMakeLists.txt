@@ -2,8 +2,8 @@
 #   Windows: MoirePattern.dll, MoireSynth.dll
 #   macOS:   MoirePattern.bundle, MoireSynth.bundle (universal: Apple Silicon + Intel)
 #
-#   cmake -S resolume -B build/resolume
-#   cmake --build build/resolume --config Release
+#   python tools/build_ffgl.py      (Windows: into build/ffgl/moire, where the tests look)
+#   or: cmake -S resolume -B build/ffgl/moire && cmake --build build/ffgl/moire --config Release
 cmake_minimum_required(VERSION 3.20)
 
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")

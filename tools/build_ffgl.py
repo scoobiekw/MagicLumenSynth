@@ -53,6 +53,18 @@ def _digest(project, source):
     return h.hexdigest()
 
 
+def _built_from_elsewhere(source, build):
+    """Whether build's CMake cache was made for another source folder (as one made before the
+    plugins moved from vendor/MagicMoireStudio/resolume to resolume/, #561): CMake refuses it."""
+    cache = build / "CMakeCache.txt"
+    if not cache.is_file():
+        return False
+    for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("CMAKE_HOME_DIRECTORY:"):
+            return Path(line.split("=", 1)[1]).resolve() != source.resolve()
+    return False
+
+
 def _stale(project, source, dlls, build):
     stamp = build / STAMP
     return (any(not (build / "Release" / d).is_file() for d in dlls)
@@ -69,6 +81,9 @@ def build(force=False, log=sys.stdout):
         build_dir = OUT / project
         if not force and not _stale(project, source, dlls, build_dir):
             continue
+        if _built_from_elsewhere(source, build_dir):     # configure afresh; the downloaded SDK (_deps) stays
+            (build_dir / "CMakeCache.txt").unlink()
+            shutil.rmtree(build_dir / "CMakeFiles", ignore_errors=True)
         for args in ([exe, "-S", str(source), "-B", str(build_dir), "-A", "x64"],
                      [exe, "--build", str(build_dir), "--config", "Release"]):
             r = subprocess.run(args, capture_output=True, text=True, env=dict(os.environ))

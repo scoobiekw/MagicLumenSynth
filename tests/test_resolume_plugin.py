@@ -17,7 +17,7 @@ import pytest
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "reference"))     # Magic Moire Studio, the reference (conftest.py adds it too)
 os.environ.setdefault("MOIRE_CONFIG_DIR", tempfile.mkdtemp())
 
 moderngl = pytest.importorskip("moderngl")

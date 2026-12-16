@@ -2,7 +2,7 @@
 drawn on the GPU. Each carrier on its own must match the app's renderer; the mixes must
 follow their definitions and the physics of moire.
 
-Needs an OpenGL 4.1 context (moderngl), so it skips on machines without a GPU (CI)."""
+Needs an OpenGL 4.1 context (moderngl): it skips without one, except on CI, where REQUIRE_GL makes that a failure."""
 import math
 import os
 import sys
@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "reference"))     # Magic Moire Studio, the reference (conftest.py adds it too)
 os.environ.setdefault("MOIRE_CONFIG_DIR", tempfile.mkdtemp())   # importing the app reads settings
 
 pytest.importorskip("moderngl")

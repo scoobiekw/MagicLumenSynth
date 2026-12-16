@@ -10,7 +10,8 @@ markers = ["timing: measures speed, or waits on wall-clock time; CI runs these a
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = ["build", "dist"]
+# vendor/: an older clone's leftover Magic Moire Studio submodule (folded in, #561), which git leaves in place.
+extend-exclude = ["build", "dist", "vendor"]
 # Where first-party modules live, for import sorting: the app, the tests' helpers (gl_context,
 # scan_world, ...), tools/, and reference/, Magic Moire Studio's modules that conftest.py puts on sys.path.
 # Directories rather than a list of names, so a new helper module needs no edit here.

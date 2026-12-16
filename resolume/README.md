@@ -103,14 +103,14 @@ The default clip is two ring sets, B a little to the right and flowing outward, 
 
 ## Build it yourself
 
-Needs CMake 3.20+ and Visual Studio 2019+ (Windows) or Xcode command line tools (macOS). The FFGL SDK is downloaded at a pinned commit.
+Needs CMake 3.20+ and Visual Studio 2019+ (Windows) or Xcode command line tools (macOS). The FFGL SDK is downloaded at a pinned commit. On Windows, `python tools/build_ffgl.py` builds both, with the host's test plugin, into `build/ffgl/moire/Release/`, where the tests (`tests/test_resolume_*.py`) look for them. By hand, on either system:
 
 ```
-cmake -S resolume -B build/resolume
-cmake --build build/resolume --config Release
+cmake -S resolume -B build/ffgl/moire
+cmake --build build/ffgl/moire --config Release
 ```
 
-Windows output: `build/resolume/Release/MoirePattern.dll` and `MoireSynth.dll`. macOS: `build/resolume/MoirePattern.bundle` and `MoireSynth.bundle`.
+Windows output: `build/ffgl/moire/Release/MoirePattern.dll` and `MoireSynth.dll`. macOS: `build/ffgl/moire/MoirePattern.bundle` and `MoireSynth.bundle`. Nothing publishes new builds of the plugins yet: the release zips named under Install are Magic Moire Studio's last ones.
 
 ## Files
 

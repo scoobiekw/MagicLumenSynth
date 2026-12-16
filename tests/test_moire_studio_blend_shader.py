@@ -2,7 +2,7 @@
 output draw with (blend.fragment_shader, patterns from shaders/MoireField.glsl) must
 match the frames the app renders to MOV / PNG (moire_studio.render_frame).
 
-Needs an OpenGL 3.3 context (moderngl), so it skips on machines without a GPU (CI)."""
+Needs an OpenGL 3.3 context (moderngl): it skips without one, except on CI, where REQUIRE_GL makes that a failure."""
 import math
 import os
 import sys
@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "reference"))     # Magic Moire Studio, the reference (conftest.py adds it too)
 os.environ.setdefault("MOIRE_CONFIG_DIR", tempfile.mkdtemp())   # importing the app reads settings
 
 pytest.importorskip("moderngl")
