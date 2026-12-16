@@ -24,8 +24,11 @@
     {"id": "weight", "type": "float", "unit": "s", "range": [0, 5], "default": 0, "glide": 0, "group": "Move",
      "weighs": ["position_x", "position_y", "rotate", "scale", "scale_x", "scale_y"],
      "tip": "Inertia: a change to position, rotate or scale starts slowly and eases in, most of the way there after this many seconds (0: off)"},
-    {"id": "mirror", "type": "choice", "choices": ["off", "left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top", "quad", "quad_flipped", "kaleidoscope"], "default": "off", "group": "Mirror"},
-    {"id": "segments", "perform": true, "type": "float", "whole": true, "range": [2, 16], "default": 6, "group": "Mirror"},
+    {"id": "mirror", "type": "choice", "choices": ["off", "left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top", "quad", "quad_flipped", "kaleidoscope"], "default": "off", "group": "Mirror",
+     "retired_choices": ["kaleidoscope"]},
+    {"id": "segments", "type": "float", "whole": true, "range": [2, 16], "default": 6, "group": "Mirror",
+     "shown_by": {"parameter": "mirror", "in": ["kaleidoscope"]},
+     "tip": "The old kaleidoscope's wedges, for patches made with it: the Kaleidoscope module has taken it over"},
     {"id": "tiles", "perform": true, "type": "float", "whole": true, "range": [1, 8], "default": 1, "group": "Tile"},
     {"id": "edge", "type": "choice", "choices": ["black", "clamp", "repeat", "mirror"], "default": "black", "group": "Tile"}
   ],

@@ -62,7 +62,7 @@ There is no Video Out: see below.
   In**, graded and mirrored.
 - Set Source's **Program** to 2 to use NDI instead.
 - Turn Grade's **Mix** down to 0.3: a little of the grade over the original.
-- Set Mirror's **Mirror** to kaleidoscope: any video becomes a kaleidoscope.
+- Wire a **Kaleidoscope** after Mirror: any video becomes a kaleidoscope.
 
 ## With what's new
 

@@ -39,8 +39,9 @@ through the patch.
 ## `kaleidoscope.json`: Kaleidoscope
 
 An effect chain, with an LFO on each stage. Two Patterns' phases make white-light fringes (**Fringes**),
-**Color** saturates them and turns their hue round once every 8 bars, and **Geometry** mirrors them
-into a turning kaleidoscope whose segment count drifts over 16 bars. One Viewer per stage shows what
+**Color** saturates them and turns their hue round once every 8 bars, and a **Kaleidoscope** folds
+them into a star whose segment count drifts over 16 bars, its picture turning one way under mirrors
+that turn the other. One Viewer per stage shows what
 each effect adds. The LFOs are synced to the master clock, so the patch follows the tempo you tap.
 
 ## `fields.json`: Fields: wires into parameters
@@ -140,7 +141,7 @@ Matrix's grid in the Parameters pane, or over OSC: `/lumensynth/matrix/output3 2
 
 The same four sources into a **Bus Router** (**Looks**): **Program** is on air, **Preview** is lined
 up next. **Take** swaps them at the next bar (its quantize), so the cut lands on the downbeat.
-Program also feeds a kaleidoscope (**Geometry**) and a second Bus Router (**Effect in or out**) that
+Program also feeds a **Kaleidoscope** and a second Bus Router (**Effect in or out**) that
 has the clean Program on input 1 and the kaleidoscoped one on input 2: its Take switches the effect
 in or out on the next beat, whichever Look is on air. The Viewers show both Previews, so you can see
 what each Take will bring. Over OSC: `/lumensynth/router/take`, `/lumensynth/fx/take`, and
@@ -252,9 +253,9 @@ are every source picker's inputs 1-7; FX send feeds the FX chain's preset `sourc
 Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
 routers (`side_a_src1`, `side_a_src2`: Program, Preview on a Viewer, Take) just outside it, since a
 Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer, Edges, Delay RGB,
-Feedback, Twirl, RGB shift and a kaleidoscope (Geometry). Then `composition`
+Feedback, Twirl, RGB shift and a Kaleidoscope. Then `composition`
 (the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, Edges'
-Kuwahara Paint, pan and zoom) and `mirrors` (three Geometry mirrors, each over a Mixer in Add).
+Kuwahara Paint, pan and zoom) and `mirrors` (two Geometry mirrors and a Kaleidoscope, each over a Mixer in Add).
 `tests/test_lumensynth_performance_instrument.py` checks the sides and the input Groups are one
 design each, the Matrix's wiring and that its Re-entries close their loops on it, that a generator
 runs only while routed, every Group Control answers at `/lumensynth/<group>/<control>`, and that
@@ -323,7 +324,7 @@ and a Mixer Preset saved and recalled over OSC.
 Every plain division of the master clock drives one synced LFO, so the whole show repeats every 16
 bars: 1/16 (Rings' weight), 1/8 (Rings' zoom), 1/4 (Spiral's angle, a saw), 1/2 (Spiral's
 weight), 1 beat (Grid's angle), 2 beats (Grid's zoom), 1 bar (Colour's hue, a saw), 2 bars
-(Colour's saturation), 4 bars (the Kaleidoscope's rotation, a saw), 8 bars (its scale) and 16
+(Colour's saturation), 4 bars (the Kaleidoscope's rotation, a saw), 8 bars (its zoom) and 16
 bars (the laser Fringes' path offset). **Deck A** (Rings, Spiral) and **Deck B** (Grid, Fringes)
 are Bus Routers whose Takes land on the next bar; the **Mixer** (add) has Auto's Quantize next bar
 (scoobiekw/MagicLumenSynth#167 added it to the Mixer, immediate by default) and a 4-beat length: a

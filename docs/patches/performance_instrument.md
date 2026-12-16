@@ -58,12 +58,12 @@ Side A (Group)                                            Side B (Group) and its
     source 1's Program -> Color -> Geometry ─┤ layer 2: its opacity
     source 2's Program -> Color -> Geometry ─┴► layer 3: its opacity and blend (Compositor, Difference)
   -> Edges -> Delay RGB -> Feedback -> Twirl -> RGB shift
-  -> FX mix (Mixer: before the effects, after them) -> Kaleidoscope (Geometry)
+  -> FX mix (Mixer: before the effects, after them) -> Kaleidoscope (Kaleidoscope)
 
 Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compositor: + Logo)
   -> Feedback -> Kuwahara (Edges' Paint) -> pan and zoom (Geometry)
 Logo (Group): Logo 1-3 (Media) -> Logo picker (Bus Router) -> Color -> Geometry
-Mirrors (Group): three times: Geometry mirror over a Mixer (Add)
+Mirrors (Group): three times: a mirror over a Mixer (Add): Geometry, Geometry, Kaleidoscope
   -> Projector (Full Screen) and the Program Viewer
 ```
 
@@ -79,10 +79,10 @@ asks first, and over OSC it needs `confirm` after the input number.
 | **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `program` (on air), `preview` (standby), `take`; `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
 | **ndi_ptz** | the same, plus `pan`, `tilt`, `ptz_zoom`, `focus_mode`, `focus`, `preset`, `recall` |
 | **fx_loop** (FX return) | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, `send_mix` (how strongly the sent picture is drawn in), then the conditioning as above; its source is `/lumensynth/sources/output8` |
-| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
+| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y` (its centre), `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix` (0 bypassed, as it starts); `x`, `y`, `zoom`, `rotate` |
-| **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold), `mirror<n>_rotate` |
+| **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold; Mirror 3's, a Kaleidoscope, is its shape), `mirror<n>_rotate` |
 
 Each side's source pickers are Bus Routers of their own, beside the side's Group:
 `/lumensynth/side_a_src1/program` (1-7) cuts, `.../preview` lines one up, `.../take` swaps them.
@@ -140,6 +140,15 @@ the composition's level of the crossfader's picture (the logo stays over it).
   on it, a saw over a bar, to spin them with the beat). Both cost little at 1080p on the dev PC: about
   0.07 ms for the Twirl and 0.1 ms for the RGB shift when up, whatever their settings, and
   nothing at Mix 0.
+- **A Kaleidoscope at the end of each side** (scoobiekw/MagicLumenSynth#586), in place of Resolume's
+  Kaleido FX on the rig's Kaleido A and Kaleido B tabs, and moving as that did, in time with the
+  tempo: its mirrors turn once every 16 bars (`kaleido_spin` 0.0625 turns a bar: the rig's 64
+  beats) and its zoom swings in and out over 8 bars (the rig's 32-beat ping-pong: an LFO synced to
+  the tempo, Depth 0.05, about x0.74 to x1.35), so `kaleido_zoom` sets the centre of the swing.
+  Its opacity is `kaleidoscope` (Mix, 0 at the start: not drawn, #541); `segments` is the rig's
+  Repetitions; `kaleido_x`/`kaleido_y` move its centre (the rig's Move), and the pattern turns
+  and zooms about it; `kaleido_source_x`/`y`, `_zoom` and `_spin` move the picture under the
+  mirrors, which stay put (the rig's Texture). Kaleido FX's Spike and Fast Blur have no stand-in yet.
 - **Mirrors in Add**, each over what came before, so the mirrors layer over the composition as
   StageFlow's did. A Mixer's crossfade follows Resolume's curve: `mirror<n>` at 0.5 is the mirror
   at full over the composition at full; past 0.5 the composition fades, and at 1 the mirror

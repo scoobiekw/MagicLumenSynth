@@ -140,12 +140,11 @@
     {
       "id": "kaleido",
       "name": "Kaleidoscope",
-      "module": "geometry",
+      "module": "kaleidoscope",
       "seed": 6,
       "params": {
-        "mirror": "kaleidoscope",
         "segments": 3,
-        "edge": "mirror"
+        "edge": "reflect"
       },
       "mods": {
         "segments": {
@@ -153,7 +152,7 @@
           "gain": 1,
           "attack": 0.2,
           "release": 1.0,
-          "depth": 0.75
+          "depth": 0.35
         },
         "rotate": {
           "source": "Dye/x",

@@ -112,6 +112,12 @@ the host reads the manifest and runs the passes. A manifest says:
                     choice that was renamed in place (same index) still answers to its old name,
                     in patches, Presets, Looks and OSC (the Viewer's last_preview became
                     selected, MagicLumenSynth#405). Parameter.renamed_choices is ((old, now), ...).
+                    "retired_choices": ["<choice>", ...] on a choice: choices kept working for
+                    the patches, Presets and Looks that have them (same index, saved, set by OSC
+                    and modulators), but no longer offered: the page lists one only while it is
+                    selected, and the TouchOSC export leaves them out (Geometry's kaleidoscope,
+                    which the Kaleidoscope module took over, scoobiekw/MagicLumenSynth#586). Not
+                    the default.
   mix               true on an Effect (its main input and main output both pictures): the host
                     adds the Mix parameter (MIX, "mix", 0..1, default 1) and blends the pass's
                     main output over its main input by it, in linear light (graph.py). 0 passes
@@ -301,6 +307,7 @@ class Parameter:
     shown_by: object = None     # a toggle's id, or (a choice's id, (its choices)): the page shows it only then
     hidden: bool = False        # the page doesn't show it (an FFGL plugin hid it); still saved and controlled
     renamed_choices: tuple = () # a choice's ((old choice, its choice now), ...) ("renamed_choices")
+    retired_choices: tuple = () # a choice's choices kept working but no longer offered ("retired_choices")
     perform: bool = False       # marked for performance by default ("perform", performance_marks.py)
 
 
@@ -555,6 +562,10 @@ def _parameter(raw, where):
             not isinstance(old, str) or old.lower() in {c.lower() for c in choices} or new not in choices
             for old, new in renamed_choices.items())):
         raise ManifestError(f"{where}: renamed_choices maps old names to choices {pid} has, not {renamed_choices!r}")
+    retired_choices = raw.get("retired_choices", [])        # some of its choices, never the default
+    if "retired_choices" in raw and (ptype != "choice" or not isinstance(retired_choices, list) or any(
+            c not in choices or c == default for c in retired_choices)):
+        raise ManifestError(f"{where}: retired_choices lists choices of {pid} other than its default, not {retired_choices!r}")
     quantize = raw.get("quantize")
     if quantize is not None and ptype == "text":
         raise ManifestError(f"{where}: a text parameter isn't quantized ({pid})")
@@ -615,7 +626,8 @@ def _parameter(raw, where):
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
                      absorbs=absorbs, weighs=tuple(weighs), bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
-                     renamed_choices=tuple(sorted(renamed_choices.items())), perform=perform)
+                     renamed_choices=tuple(sorted(renamed_choices.items())),
+                     retired_choices=tuple(retired_choices), perform=perform)
 
 
 def _beats(choice):

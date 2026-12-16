@@ -196,6 +196,15 @@ delay
                                    frame doesn't move what it shows
           int delay_frozen         1 while frozen: its `freeze` Trigger turns that on and off
 
+kaleidoscope
+        A Kaleidoscope's per-frame constants (kaleidoscope.py; scoobiekw/MagicLumenSynth#586): what
+        is the same for every pixel (the centre in px, the cos and sin of both turns over their
+        zooms, the wedges, the cell, the seam) worked out once a frame, and its input read
+        through a linear sampler with its edge mode's wrap, bound to the input's unit for the
+        pass and unbound after it. Sets kaleido_centre, kaleido_pattern, kaleido_look,
+        kaleido_source_centre, kaleido_shape, kaleido_wedges, kaleido_blend, kaleido_cell,
+        kaleido_seam and kaleido_reflect (kaleidoscope.frag says what each is).
+
 audio_in
         An Audio In's device (audio_host.py; scoobiekw/MagicLumenSynth#384): captures it (run or
         idle), offers its Measurements under the instance's name, and uploads its Spectrum and
@@ -220,6 +229,7 @@ import numpy as np
 
 from . import combine as combine_module
 from . import compositor
+from . import kaleidoscope
 from . import mapping as mapping_module
 from . import mesh as meshes
 from . import ndi_ptz
@@ -1790,6 +1800,42 @@ class DelayService(Service):
         return self.frozen
 
 
+class KaleidoscopeService(Service):
+    """Before the pass: the constants, and the edge mode's sampler (linear) bound to the input's
+    unit, over the wire's own (nearest) filtering; after it, unbound again, so nothing else that
+    reads that unit reads through it."""
+
+    def __init__(self, graph):
+        self.graph = graph
+        self.samplers = {}          # wrap -> its sampler, made when first used
+        self.bound = None
+
+    def _sampler(self, wrap):
+        if wrap not in self.samplers:
+            linear = (moderngl.LINEAR, moderngl.LINEAR)
+            if wrap == "border":            # outside the picture: transparent black
+                self.samplers[wrap] = self.graph.ctx.sampler(filter=linear, border_color=(0.0, 0.0, 0.0, 0.0))
+            else:
+                r = wrap == "repeat"
+                self.samplers[wrap] = self.graph.ctx.sampler(filter=linear, repeat_x=r, repeat_y=r)
+        return self.samplers[wrap]
+
+    def uniforms(self, params, unit):
+        self.bound = self._sampler(kaleidoscope.WRAPS[params["edge"]])
+        self.bound.use(kaleidoscope.PICTURE_UNIT)
+        return kaleidoscope.constants(params, self.graph.size)
+
+    def after(self, inst, params, on_air):
+        if self.bound is not None:
+            self.bound.clear(kaleidoscope.PICTURE_UNIT)
+            self.bound = None
+
+    def release(self):
+        for s in self.samplers.values():
+            s.release()
+        self.samplers = {}
+
+
 class DmxInService(Service):
     """A DMX In's universes (#122): the host's DMX source (Graph.dmx: dmx.DmxIn) as one R8
     texture, 512 wide and a row per watched universe, uploaded only when its channels changed."""
@@ -1831,5 +1877,5 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
-            "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService,
+            "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService, "kaleidoscope": KaleidoscopeService,
             "ptz": PtzService, "audio_in": AudioInService, "countdown": CountdownService}

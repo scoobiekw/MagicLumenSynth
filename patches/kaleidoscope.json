@@ -1,7 +1,7 @@
 {
   "format": 4,
   "name": "Kaleidoscope",
-  "description": "An effect chain, one stage at a time: two Patterns' phases make white-light fringes, Color turns their hue, Geometry mirrors them into a kaleidoscope. One Viewer per stage; every LFO follows the tempo you tap.",
+  "description": "An effect chain, one stage at a time: two Patterns' phases make white-light fringes, Color turns their hue, a Kaleidoscope folds them, its picture turning one way under mirrors that turn the other. One Viewer per stage; every LFO follows the tempo you tap.",
   "category": "Pictures and effects",
   "stage_white": 5200.0,
   "layout": {
@@ -142,14 +142,16 @@
     {
       "id": "mirror",
       "name": "Kaleidoscope",
-      "module": "geometry",
+      "module": "kaleidoscope",
       "seed": 5,
       "params": {
-        "mirror": "kaleidoscope",
         "segments": 8,
+        "whole": false,
         "spin": 0.05,
-        "scale": 0.9,
-        "edge": "mirror"
+        "zoom": 0.9,
+        "source_spin": -0.125,
+        "edge": "reflect",
+        "seam": 0.2
       },
       "mods": {
         "segments": {
@@ -157,7 +159,14 @@
           "sync": true,
           "rate": "16 bars",
           "phase": 0.0,
-          "depth": 0.4
+          "depth": 0.1867
+        },
+        "source_zoom": {
+          "shape": "triangle",
+          "sync": true,
+          "rate": "4 bars",
+          "phase": 0.0,
+          "depth": 0.06
         }
       }
     },
