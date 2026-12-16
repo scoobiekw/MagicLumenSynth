@@ -1458,14 +1458,22 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
     "button", slot), ("xy", x slot, y slot), ("head", first slot) or ("bypass", slot).
     The page is filled as the rig's are: of the layouts leaving out no more than the narrowest
     does, the one in the fewest bands (the tallest faders), then the widest columns (#590)."""
-    placed, left, bands = _place(slots, height, width, taken, rank, PITCH, None)
-    lost = {id(s) for s in left}
-    for n in range(1, bands + 1):
+    return _fit(slots, height, width, taken, rank)[:2]
+
+
+def _fit(slots, height, width, taken, rank, bands=None):
+    """_arrange's layout and the bands it takes: (placed, left out, bands); `bands`: in just so
+    many (a page continuing another, so its faders stand as tall). A page too full for all its
+    slots keeps the narrowest columns: it is full already."""
+    placed, left, used = _place(slots, height, width, taken, rank, PITCH, bands)
+    if left:
+        return placed, left, used
+    for n in [bands] if bands else range(1, used + 1):
         for pitch in range(PITCH_MAX, PITCH - 1, -PITCH_STEP):
-            p, rest, used = _place(slots, height, width, taken, rank, pitch, n)
-            if used <= n and {id(s) for s in rest} == lost:
-                return p, rest
-    return placed, left
+            p, rest, b = _place(slots, height, width, taken, rank, pitch, n)
+            if not rest and b <= n:
+                return p, rest, n
+    return placed, left, used
 
 
 def _place(slots, height, width, taken, rank, pitch, bands_wanted):
@@ -1518,8 +1526,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         line["x"] += w + GAP
     for ln in lines:                                # a line's spare width: its rows' steps wider, up to STEP_MAX,
         spare = width - ln["x"] + GAP               # and a Take as wide as its name needs, up to TAKE_MAX
-        grow = [len(_steps(it[1])) * (STEP_MAX - STEP_MIN) if it[0] == "row" and w < width
-                else max(0, min(TAKE_MAX, 7 * len(it[1].text) + 16) - w) if it[0] == "button" else 0
+        grow = [max(0, NAME_W + len(_steps(it[1])) * STEP_MAX - w) if it[0] == "row" and w < width
+                else max(0, min(TAKE_MAX, _fits(it[1].text) + GAP) - w) if it[0] == "button" else 0
                 for it, _, w, _ in ln["items"]]
         if spare > 0 and sum(grow):
             share = min(1, spare / sum(grow))
@@ -1547,7 +1555,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             groups[-1][1].append(it)
         else:
             groups.append((_member(it[1]), [it]))
-    groups.sort(key=lambda g: (rank or {}).get(g[0], 0))     # left to right as the signal runs (#590)
+    rank = rank or {}
+    groups.sort(key=lambda g: rank.get(g[0], len(rank)))     # left to right as the signal runs (#590)
     bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
     below = (BYPASS_H + GAP) if any(bypasses) else 0
     room = height + MARGIN - top
@@ -1600,7 +1609,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         mine += [(r, (x0, head_y + HEAD_H + i * (LINE_H + GAP), x - x0, LINE_H)) for i, r in enumerate(inner)]
         placed += mine + [(("head", (inner + group)[0][1]), (x0, head_y, x - x0, HEAD_H))]
         if bypass is not None:
-            placed.append((("bypass", bypass), (x0, body_top + gb + GAP, min(x - x0 - GAP, BYPASS_W), BYPASS_H)))
+            placed.append((("bypass", bypass), (x0, body_top + gb + GAP, max(BUTTON, min(x - x0 - GAP, BYPASS_W)), BYPASS_H)))
         x += GROUP_GAP
         if k < len(group):                          # wider than a band: the rest of it goes on, its Bypass placed
             groups[n] = (groups[n][0], group[k:])
@@ -1618,9 +1627,10 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
 
 def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset(), rank=None):
     """`slots` cut into pages: ([[(item, frame)], ...], the slots too big for even a page of their own)."""
-    out, dropped = [], []
+    out, dropped, bands = [], [], None
     while slots:
-        placed, rest = _arrange(slots, height, taken=taken, rank=rank)
+        placed, rest, n = _fit(slots, height, SIZE[0] - 2 * MARGIN, taken, rank, bands)
+        bands = bands or n                              # its continuations in as many bands: faders alike
         if len(rest) == len(slots):                     # nothing fits: one too big, on a page of its own
             placed, alone = _arrange(slots[:1], height, taken=taken)
             dropped += alone
@@ -1637,9 +1647,9 @@ def chain_rank(patch):
     """{instance id: its place in signal order}: each instance after those feeding it, ties (and
     a loop, broken at its first instance) in the patch's order. A page's groups run left to right
     in this order (#590)."""
-    ids = [i["id"] for i in patch["instances"]]
+    ids = [i["id"] for i in patch.get("instances", [])]
     feeds = {i: set() for i in ids}
-    for w in patch["wires"]:
+    for w in patch.get("wires", []):
         if w["from"][0] in feeds and w["to"][0] in feeds and w["from"][0] != w["to"][0]:
             feeds[w["to"][0]].add(w["from"][0])
     order = {}
@@ -1933,6 +1943,11 @@ def _xy_nodes(name, xs, ys, frame, colour):
                 values=value("x", 0.5) + value("y", 0.5) + value("touch", "false"), messages=msgs)
 
 
+def _fits(text):
+    """The width a button's name needs at its full size (14)."""
+    return 8 * len(text) + 8
+
+
 def _button_nodes(name, slot, frame, colour, text_inside=False):
     inst, p = slot.present[0]
     toggle_ = slot.kind == "toggle"
@@ -1947,7 +1962,7 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
                 + _script(slot, ARMED_SCRIPT if pending else ""),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)]
     if text_inside:                                 # smaller where it would be cut off ("Bypas")
-        size = 14 if frame[2] >= 8 * len(slot.text) + 8 else 11
+        size = 14 if frame[2] >= _fits(slot.text) else 11
         out.append(label(name + "_label", slot.text, frame, size, follow=_follow([slot], [slot.text])))
     return out
 
