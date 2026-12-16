@@ -19,9 +19,10 @@ loaded again rests until started.
 Restart on the bar (`restart`, #529): "bar" brings a repeating shape back to phase 0 at each bar
 line (one longer than a bar, at every n-th bar line, n its length in whole bars rounded up),
 "free" runs on at its speed with no regard to the bar, and "clock", the default, does what the
-master clock's setting says (ClockReading.restart, /lumensynth/restart_on_bar, saved in the
-patch's "clock"; off by default, so a synced LFO runs as it always has: in step with the beat
-count, at phase 0 on each bar line it divides).
+master clock's setting says for a synced LFO (ClockReading.restart, /lumensynth/restart_on_bar,
+saved in the patch's "clock"; off by default, so a synced LFO runs as it always has: in step with
+the beat count, at phase 0 on each bar line it divides); a free LFO left to the clock runs free.
+A free LFO restarting on the bar works its place out from the beat, so a change of Hz there jumps.
 
 The applied value is curve(min + (max - min) x clamp01(norm(base) + depth x lfo)), depth -1 .. +1
 (params.Values does it): the performer's value sets the centre and the LFO swings around it along
@@ -37,12 +38,13 @@ modulator's settings, as control messages and in a patch:
     rate    synced: a division's name (or its index in DIVISIONS); free: Hz, FREE_HZ
     scale   the period x scale, SCALE (0.25 .. 4), default 1 (a patch keeps it only when it isn't)
     restart one of RESTARTS: clock (default; a patch keeps it only when it isn't), bar or free
-    start   a trigger, not a setting: starts a once's pass (any argument or none)
+    start   a trigger, not a setting: starts a once's pass (any argument or none; refused by
+            any other shape)
     phase   0..1 cycles
     depth   -1 .. +1
     min     0..1 along the parameter's curve, default 0 (a patch keeps it only when it isn't)
     max     0..1, default 1 (likewise)
-rate, phase, scale and depth also take 0..1 through /norm (MIDI controllers): rate across
+rate, phase, scale and depth also take 0..1 through /norm (MIDI controllers learn all but scale): rate across
 DIVISIONS or FREE_HZ (log), scale across SCALE (log, 0.5 is x1), depth from -1 to +1; min and max
 are 0..1 either way.
 
@@ -216,7 +218,9 @@ class Lfo(_Windowed):
         """Apply a control value to a setting; True if it was one. ("off" for shape is the
         caller's: it takes the modulator away.)"""
         arg = args[0] if args else None
-        if setting == START:
+        if setting == START:                # a once's alone: others have no pass to start
+            if self.shape != ONCE:
+                return False
             self.starting, self.waits = True, None
             return True
         if setting == "shape":
@@ -228,6 +232,8 @@ class Lfo(_Windowed):
                 shape = SHAPES[int(v)] if v is not None and 0 <= int(v) < len(SHAPES) else None
             if shape is None:
                 return False
+            if shape != self.shape:             # a once comes in at rest
+                self.passed, self.starting, self.waits = None, False, None
             self.shape = shape
             return True
         if setting == "sync":
@@ -301,8 +307,10 @@ class Lfo(_Windowed):
         return math.log(self.hz / lo) / math.log(hi / lo)
 
     def restarts(self, clock):
-        """Whether it restarts on the bar under the master clock reading `clock`."""
-        return self.restart == "bar" or (self.restart == "clock" and clock.restart)
+        """Whether it restarts on the bar under the master clock reading `clock`: always for
+        "bar", never for "free", and for "clock" when the clock says so and it is synced (a free
+        LFO left to the clock runs free, so a change of its Hz never jumps)."""
+        return self.restart == "bar" or (self.restart == "clock" and clock.restart and self.sync)
 
     def period(self, clock):
         """Its period in beats, scale and all (free: its Hz at the clock's tempo)."""
@@ -316,7 +324,7 @@ class Lfo(_Windowed):
         self.cycles += dt * self.hz / self.scale
         beats = 0.0
         if clock is not None:
-            beats = clock.beat - self.beat if self.beat is not None else 0.0
+            beats = max(clock.beat - self.beat, 0.0) if self.beat is not None else 0.0   # a clock that steps back holds it
             self.beat = clock.beat
         if self.starting:
             self.starting = False

@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from lumensynth.clock import ClockReading  # noqa: E402
+from lumensynth.clock import MasterClock  # noqa: E402
 from lumensynth.modulators import Lfo  # noqa: E402
 from lumensynth.modulators import bars_between  # noqa: E402
 
@@ -76,11 +77,29 @@ def test_the_clocks_restart_on_the_bar_quantises_a_once_that_leaves_it_to_the_cl
     assert run(lfo, 4.5, restart=True) == pytest.approx(0.0)
 
 
-def test_start_on_a_shape_that_repeats_changes_nothing():
+def test_start_is_a_onces_alone_and_a_once_comes_in_at_rest():
     lfo = Lfo({"shape": "saw_up", "sync": True, "rate": "1"})
     before = run(lfo, 2.25)
-    assert lfo.set("start", [])
+    assert not lfo.set("start", [])
     assert run(lfo, 2.25) == pytest.approx(before)
+    lfo.set("shape", ["once"])
+    assert run(lfo, 3.0) == pytest.approx(-1.0)                     # the start before it counts for nothing
+    lfo.set("start", [])
+    run(lfo, 3.0)
+    assert run(lfo, 5.0) == pytest.approx(1.0)
+    lfo.set("shape", ["loop"])
+    lfo.set("shape", ["once"])
+    assert run(lfo, 6.0) == pytest.approx(-1.0)                     # back to rest, not held
+
+
+def test_a_clock_that_steps_back_holds_a_pass_where_it_is():
+    lfo = Lfo({"shape": "once", "sync": True, "rate": "1"})
+    run(lfo, 8.0)
+    lfo.set("start", [])
+    run(lfo, 8.0)
+    assert run(lfo, 8.5) == pytest.approx(0.0)
+    assert run(lfo, 7.0) == pytest.approx(0.0)                      # a handover moved the beat back
+    assert run(lfo, 7.25) == pytest.approx(0.5)
 
 
 # ------------------------------------------------------------------ restart on the bar
@@ -114,11 +133,13 @@ def test_a_movement_longer_than_a_bar_restarts_on_every_bar_line_its_length_reac
     assert lfo.value(at(18.0)) == pytest.approx(0.0)
 
 
-def test_a_free_lfo_restarts_on_the_bar_at_its_speed_in_hz():
+def test_a_free_lfo_restarts_on_the_bar_at_its_speed_in_hz_only_when_it_says_so():
     lfo = Lfo({"shape": "loop", "sync": False, "rate": 1.0, "restart": "bar"})   # 2 beats at 120 bpm
     lfo.advance(0.37)                                               # its own count doesn't matter now
     assert lfo.value(at(4.0)) == pytest.approx(-1.0)
     assert lfo.value(at(5.0)) == pytest.approx(0.0)
+    lfo.set("restart", ["clock"])                                   # left to the clock: free runs free
+    assert lfo.value(at(4.0, restart=True)) == pytest.approx(2 * 0.37 - 1)
 
 
 def test_synced_shapes_on_a_division_of_the_bar_are_the_same_either_way():
@@ -127,6 +148,15 @@ def test_synced_shapes_on_a_division_of_the_bar_are_the_same_either_way():
         b = Lfo({"shape": "sine", "sync": True, "rate": rate, "restart": "free"})
         for beat in (0.3, 3.7, 9.1, 30.6):
             assert a.value(at(beat)) == pytest.approx(b.value(at(beat)), abs=1e-9)
+
+
+def test_a_patch_says_restart_on_the_bar_with_true_or_1_and_anything_else_is_off():
+    assert [MasterClock.read({"restart_on_bar": v})[2] for v in (True, 1, False, 0, "yes", 2)] == \
+        [True, True, False, False, False, False]
+    clock = MasterClock()
+    assert "restart_on_bar" not in clock.settings() and not clock.reading().restart
+    clock.load({"restart_on_bar": True})
+    assert clock.settings()["restart_on_bar"] is True and clock.reading().restart
 
 
 # ------------------------------------------------------------------ scale

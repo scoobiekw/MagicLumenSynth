@@ -300,8 +300,7 @@ class MasterClock:
         priority = list(settings.get("priority", DEFAULT_PRIORITY))
         beats = int(settings.get("beats_per_bar", DEFAULT_BEATS_PER_BAR))
         restart = settings.get("restart_on_bar", False)
-        if not isinstance(restart, bool):
-            raise ValueError(f"restart_on_bar is true or false, not {restart!r}")
+        restart = restart if isinstance(restart, bool) else restart in (0, 1) and bool(restart)   # true/false or 1/0; else off
         return priority, beats if 1 <= beats <= MAX_BEATS_PER_BAR else DEFAULT_BEATS_PER_BAR, restart
 
     def settings(self):

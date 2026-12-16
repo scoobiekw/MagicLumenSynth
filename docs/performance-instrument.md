@@ -178,7 +178,7 @@ unchanged. A modulator's settings, beside shape, sync, rate and the rest:
 0.5 is ×1), `.../mod/restart <clock|bar|free>` and `.../mod/start`, a Trigger that starts a
 once's pass (listed among the Triggers, so MIDI learns it). The patch-wide switch is
 `/lumensynth/restart_on_bar <1|0>`, saved as the patch's `"clock": {"restart_on_bar": true}`;
-modulators whose restart is `clock` (the default) follow it. It is off by default, so a synced
+synced modulators whose restart is `clock` (the default) follow it. It is off by default, so a synced
 LFO runs as before: in step with the beat count, at phase 0 on the bar lines its division divides.
 Under restart on the bar a once's start waits for the next bar line.
 
