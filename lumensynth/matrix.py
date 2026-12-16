@@ -137,14 +137,15 @@ def routes(inst, pending=None, held=None):
     return out
 
 
-def feedback(inst, instances, pending=None, held=None):
+def feedback(inst, instances, pending=None, held=None, every_route=False):
     """A Matrix instance's (graph.Instance) Feedback crosspoints: {output port: the numbers of the
     inputs that, routed into it, would feed back into themselves}, for the outputs that have any.
     An input feeds back through an output when the output port its wire comes from can be reached
     from that output along the patch's wires: through any other instance from any of its inputs to
     all of its outputs (every choice of a Router), and through this Matrix only along its other
-    outputs' routes (routes). `instances`: the patch's, {id: graph.Instance}. `pending`, `held`: as
-    grid's."""
+    outputs' routes (routes), or with `every_route`, from any input to all its other outputs too,
+    as for a layout made now and used after its routes change (touchosc_export.for_patch).
+    `instances`: the patch's, {id: graph.Instance}. `pending`, `held`: as grid's."""
     consumers = {}                                  # (instance id, output port) -> [(instance, its input)]
     for other in instances.values():
         for port, source in other.wires.items():
@@ -158,7 +159,7 @@ def feedback(inst, instances, pending=None, held=None):
             for other, port in consumers.get(todo.pop(), ()):
                 if other is inst:
                     n = numbers.get(port)
-                    nxt = [(inst.id, o) for o, ns in routed.items() if o != out.id and n in ns]
+                    nxt = [(inst.id, o) for o, ns in routed.items() if o != out.id and (every_route or n in ns)]
                 else:
                     nxt = [(other.id, q.id) for q in other.manifest.outputs]
                 for at in nxt:

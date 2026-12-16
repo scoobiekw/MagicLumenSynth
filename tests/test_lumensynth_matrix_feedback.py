@@ -176,9 +176,9 @@ def test_the_button_sends_nothing_itself_and_its_script_sends_the_confirmed_form
     assert [o.findtext("send") for o in b.findall("messages/osc")] == ["0"]     # a tap sends nothing
     assert [o.findtext("receive") for o in b.findall("messages/osc")] == ["1"]  # it follows the output
     p = props(b)
-    assert p["tag"] == OUT.format(1) + " 2"
-    assert "local HOLD = 0.6" in p["script"]
+    assert p["tag"] == OUT.format(1) + " 2 0.6"                              # held 0.6 s
     assert 'sendOSC(address, input, "confirm")' in p["script"]
+    assert "if hold <= 0 then\n      sendOSC(address, input)\n" in p["script"]   # only a plain one sends on a press
     address, args = touchosc_export.confirmed(OUT.format(1), 2)
     assert host.apply_control_message(address, args)                         # the form it sends lands
     host.run_frame()
@@ -212,3 +212,35 @@ def test_confirm_is_read_in_any_case(host):
     assert host.apply_control_message(OUT.format(1), [2, "Confirm"])
     host.run_frame()
     assert live(host)[0] == 2
+
+
+def layout(host):
+    blob, _ = touchosc_export.for_patch(host.patch(), dict(host.graph.instances), "Rig")
+    root = ET.fromstring(zlib.decompress(blob))
+    return {n.findtext("properties/property[key='name']/value"): n for n in root.iter("node")}
+
+
+def test_the_patch_layout_makes_a_crosspoint_with_feedback_a_row_of_buttons_holding_on_those(host):
+    nodes = layout(host)
+    # every_route: Side B into Deck A may loop once Side A goes to Deck B, so it is held too
+    m = host.graph.instances["matrix1"]
+    assert matrix.feedback(m, host.graph.instances, every_route=True)["output1"] == [2, 3, 4]
+    for k in (1, 2, 3):
+        tags = {n: props(nodes[f"matrix1_output{k}_{n}"])["tag"] for n in (1, 2, 3, 4)}
+        assert tags == {1: f"{OUT.format(k)} 1 0", 2: f"{OUT.format(k)} 2 0.6", 3: f"{OUT.format(k)} 3 0.6",
+                        4: f"{OUT.format(k)} 4 0.6"}
+        assert "matrix1_output%d_1_ring" % k not in nodes and "matrix1_output%d_2_ring" % k in nodes
+        assert "matrix1_output%d_2_loop" % k in nodes
+        assert "matrix1_output%d" % k not in nodes                   # no row of choices
+    assert nodes["matrix1_output4"].get("type") == "RADIO"            # the spare, nothing loops: a row
+
+
+def test_what_the_layouts_crosspoint_buttons_send_lands(host):
+    for name, node in layout(host).items():
+        tag = props(node).get("tag") or ""
+        if node.get("type") != "BUTTON" or not tag.startswith("/lumensynth/matrix1/output"):
+            continue
+        address, n, hold = tag.split()
+        message = touchosc_export.confirmed(address, int(n)) if float(hold) else (address, [int(n)])
+        assert host.apply_control_message(*message), name
+        assert host.apply_control_message(address, [0])

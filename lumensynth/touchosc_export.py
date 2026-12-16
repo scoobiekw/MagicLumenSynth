@@ -15,9 +15,10 @@ Auto and Bypass, and each Group's Controls: a float is a fader on its /norm addr
 its choices, a toggle an on/off button, a trigger a button, a Bus router's Program and Preview a
 row of its inputs. Colours and text have no control, so they are left out (and counted).
 
-feedback_button is a Matrix crosspoint's button for a Feedback crosspoint (matrix.py): it takes
-a 0.6 s hold, a ring filling while it is held, and sends the confirmed form (confirmed); a tap
-does nothing.
+A Matrix's crosspoint with any Feedback crosspoint (matrix.py; with every_route, as its routes
+may change after the export) is a row of buttons instead, one per wired input (crosspoint_buttons):
+a Feedback crosspoint's takes a 0.6 s hold, a ring filling while it is held, and sends the
+confirmed form (confirmed); a tap does nothing.
 """
 import uuid
 import zlib
@@ -299,22 +300,21 @@ def toggle(name, text, address, frame, colour):
 
 HOLD_SECONDS = 0.6                      # how long a Feedback crosspoint's button must be held
 LOOP_MARK = "\u21bb"                    # ↻, on a Feedback crosspoint's button
-FEEDBACK_SCRIPT = """\
--- A Feedback crosspoint for MagicLumenSynth: routing this input into this output feeds back
--- into itself (one frame behind), so it takes a hold. Held for HOLD seconds, its ring (the
--- RADIAL named <button>_ring) fills, and when it is full the button sends the confirmed form,
--- "<address> <input> confirm"; let go sooner and it sends nothing, so a tap does nothing.
--- The tag is "<address> <input>". The host's feedback on the address lights the button while
--- the output shows this input.
-local HOLD = %(hold)s
-local address, input = nil, nil
+CROSSPOINT_SCRIPT = """\
+-- A Matrix crosspoint's button for MagicLumenSynth. The tag is "<address> <input> <hold>".
+-- With hold 0 a press routes the input: it sends "<address> <input>". A Feedback crosspoint's
+-- (routing it feeds back into itself, one frame behind) has a hold in seconds: held that long,
+-- its ring (the RADIAL named <button>_ring) fills, and when it is full the button sends the
+-- confirmed form, "<address> <input> confirm"; let go sooner and it sends nothing, so a tap
+-- does nothing. The host's feedback on the address lights it while the output shows its input.
+local address, input, hold = nil, nil, 0
 local base, ring = nil, nil
 local pressed, sent = nil, false
 
 local function parse()
   local words = {}
-  for w in string.gmatch(self.tag, "%%S+") do words[#words + 1] = w end
-  address, input = words[1], tonumber(words[2])
+  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  address, input, hold = words[1], tonumber(words[2]), tonumber(words[3]) or 0
 end
 
 local function fill(v)
@@ -330,8 +330,13 @@ end
 
 function onValueChanged(key)
   if key ~= "x" then return end
+  if address == nil then parse() end
   if self.values.x > 0 then
-    pressed, sent = getMillis(), false
+    if hold <= 0 then
+      sendOSC(address, input)
+    else
+      pressed, sent = getMillis(), false
+    end
   else
     pressed = nil
     fill(0)
@@ -340,12 +345,11 @@ end
 
 function update()
   if pressed == nil or sent then return end
-  local t = (getMillis() - pressed) / (HOLD * 1000)
+  local t = (getMillis() - pressed) / (hold * 1000)
   if t >= 1 then
     sent = true
     fill(1)
-    if address == nil then parse() end
-    sendOSC(address, input, "%(confirm)s")
+    sendOSC(address, input, "CONFIRM")
   else
     fill(t)
   end
@@ -362,7 +366,7 @@ function onReceiveOSC(message)
   end
   return true
 end
-"""
+""".replace("CONFIRM", matrix.CONFIRM)
 
 
 def confirmed(address, n):
@@ -372,26 +376,46 @@ def confirmed(address, n):
     return address, [n, matrix.CONFIRM]
 
 
-def feedback_button(name, text, address, n, frame, colour):
-    """A button that routes input number n through a Matrix's crosspoint `address` only when held
-    for HOLD_SECONDS, sending the confirmed form (confirmed): a Feedback crosspoint's (matrix.py).
-    A ring over it fills while it is held, a small ↻ marks it, and a tap sends nothing; it lights
-    while the host's feedback says the output shows n. Its nodes: the button (FEEDBACK_SCRIPT),
-    the ring (a RADIAL that takes no touch, `name`_ring), its label and the mark."""
+def crosspoint_button(name, text, address, n, frame, colour, hold=False):
+    """A button that routes input number n through a Matrix's crosspoint `address` (CROSSPOINT_SCRIPT),
+    lit while the host's feedback says the output shows n. With `hold` (a Feedback crosspoint's,
+    matrix.py) it routes only when held for HOLD_SECONDS, sending the confirmed form (confirmed):
+    a ring over it fills while it is held, a small ↻ marks it, and a tap sends nothing. Its
+    nodes: the button, with `hold` its ring (a RADIAL that takes no touch, `name`_ring) and
+    mark (`name`_loop), and its label."""
     x, y, w, h = frame
-    side = min(w, h) - 8
-    ring = (x + (w - side) // 2, y + (h - side) // 2, side, side)
-    mark = (x + w - 22, y + 2, 20, 20)
-    script = FEEDBACK_SCRIPT % {"hold": HOLD_SECONDS, "confirm": matrix.CONFIRM}
-    return [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
-                                         prop("tag", "s", f"{address} {int(n)}"), prop("script", "s", script)],
-                 values=value("x", 0) + value("touch", "false"),
-                 messages=osc(address, "ANY", receive=True, send=False)),    # receive only: the script sends
-            node("RADIAL", name + "_ring", ring, [prop("color", "c", (1.0, 0.62, 0.1)), prop("interactive", "b", False),
-                                                  prop("background", "b", False), prop("grid", "b", False)],
-                 values=value("x", 0)),
-            label(name + "_label", text, frame, 18),
-            label(name + "_loop", LOOP_MARK, mark, 16)]
+    tag = f"{address} {int(n)} {HOLD_SECONDS if hold else 0}"
+    out = [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
+                                        prop("tag", "s", tag), prop("script", "s", CROSSPOINT_SCRIPT)],
+                values=value("x", 0) + value("touch", "false"),
+                messages=osc(address, "ANY", receive=True, send=False))]     # receive only: the script sends
+    if hold:
+        side = max(8, min(w, h) - 8)
+        out.append(node("RADIAL", name + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
+                        [prop("color", "c", (1.0, 0.62, 0.1)), prop("interactive", "b", False),
+                         prop("background", "b", False), prop("grid", "b", False)], values=value("x", 0)))
+    out.append(label(name + "_label", text, frame, 18))
+    if hold:
+        out.append(label(name + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14))
+    return out
+
+
+def feedback_button(name, text, address, n, frame, colour):
+    """A Feedback crosspoint's button: crosspoint_button with its hold."""
+    return crosspoint_button(name, text, address, n, frame, colour, hold=True)
+
+
+def crosspoint_buttons(name, address, inputs, loops, frame, colour):
+    """A Matrix crosspoint's row of buttons, one per input number in `inputs`, left to right: those
+    in `loops` (its Feedback crosspoints) take a hold (crosspoint_button)."""
+    x, y, w, h = frame
+    step = w / max(1, len(inputs))
+    out = []
+    for i, n in enumerate(inputs):
+        out += crosspoint_button(f"{name}_{n}", str(n), address, n,
+                                 (round(x + i * step), y, round(step) - 2, h), colour, hold=n in loops)
+    return out
+
 
 # --- A layout for the open patch (MagicLumenSynth#398)
 
@@ -439,9 +463,15 @@ def _readable(pid):
     return words[:1].upper() + words[1:]
 
 
-def _control(key, inst, p, frame, colour):
-    """The control for parameter p of `inst` in `frame`, or None for a type that has none."""
+def _control(key, inst, p, frame, colour, instances):
+    """The control for parameter p of `inst` in `frame`, or None for a type that has none.
+    `instances`: the patch's, {id: the Host's instance}."""
     address = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
+    if _crosspoint(inst, p):
+        loops = matrix.feedback(inst, instances, every_route=True).get(p.id, [])
+        if loops:
+            wired = [q.number for q in inst.manifest.inputs if q.id in inst.wires]
+            return crosspoint_buttons(key, address, wired, loops, frame, colour)
     if (is_bus_router(inst) and p.id in BUS_INPUTS) or _crosspoint(inst, p):     # a row of its inputs
         return row(key, "numbers", address, [("1", "1"), ("2", "2")], frame, colour,
                    count=ROUTER_INPUTS.format(instance=inst.id))
@@ -481,7 +511,7 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
         y = TOP + (n % per_column) * (ROW_H + GAP)
         key = f"{inst.id}_{p.id}"
         children.append(label(key + "_name", text, (x, y, col_w * 2 // 5 - 6, ROW_H), 16))
-        children += _control(key, inst, p, (x + col_w * 2 // 5, y, col_w - col_w * 2 // 5, ROW_H), colour)
+        children += _control(key, inst, p, (x + col_w * 2 // 5, y, col_w - col_w * 2 // 5, ROW_H), colour, instances)
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)], children=children)
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
