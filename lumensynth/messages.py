@@ -101,7 +101,7 @@ class ControlMonitor:
         return at is not None and self.now() - at < self.WATCH_SECONDS
 
     def record(self, source, address, args, ok, why, sender=None):
-        """Note one message: source "OSC", "MIDI" or "Controller", sender who sent it (an IP, a
+        """Note one message: source "OSC", "MIDI", "Controller" or "DMX", sender who sent it (an IP, a
         MIDI port, a pad), ok whether the host applied it, why the host's reason if not."""
         if not self.watched():
             return

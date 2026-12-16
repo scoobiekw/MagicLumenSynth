@@ -22,7 +22,8 @@ write_folders), and "shaders", the Shaders folder when one is set in File > Sett
 size (read_interface, write_interface: #406); mouse.json, View > Background drag (read_mouse,
 write_mouse: #260); keys.json, the performer's changes to the Profile's Key bindings, only the
 changes (read_keys, write_keys: File > Settings > Keys, #454, docs/adr/0010); inputs.json, View >
-MIDI input and OSC input, the global switches for mapped input (read_inputs, write_inputs: #580).
+MIDI input, OSC input and DMX input, the global switches for mapped input (read_inputs,
+write_inputs: #580, #596).
 store.py reads and writes what else is kept here.
 """
 import copy
@@ -37,6 +38,7 @@ from . import live
 from . import patch as patch_file
 from . import quality
 from . import touchosc_palette
+from .dmx import UNIVERSES
 from .store import read_json
 from .store import write_json
 
@@ -61,7 +63,7 @@ DEFAULT_FRAME_RATE = {"rate": live.FPS, "headroom": live.HEADROOM, "viewers": li
 VIEWER_RATE_RANGE = (1, 60)                 # fps: the most often any Viewer pane is sent a frame
 DEFAULT_DMX = {"protocol": "both", "interface": "", "universes": [], "answer_artpoll": False}
 DMX_PROTOCOLS = ("artnet", "sacn", "both")
-DMX_UNIVERSES = {"artnet": (0, 0x7FFF), "sacn": (1, 63999)}     # Art-Net's Port-Address; E1.31's
+DMX_UNIVERSES = UNIVERSES                                       # Art-Net's Port-Address; E1.31's
 HEADROOM_RANGE = (0.5, 1.0)
 HISTORY = "history.json"
 # The GPU memory, in GB, the modules' histories (history.py) may take between them.
@@ -93,8 +95,9 @@ DEFAULT_MOUSE = {"background_drag": "select"}
 INPUTS = "inputs.json"
 # View > MIDI input and OSC input (#580, as Resolume has): off, mapped MIDI (and game controller)
 # controls and OSC control messages move nothing, for safety and while editing. Feedback still
-# goes out and MIDI learn still binds while off (midimap.py, osc.py).
-DEFAULT_INPUTS = {"midi": True, "osc": True}
+# goes out and MIDI learn still binds while off (midimap.py, osc.py). DMX input (#596): off, DMX
+# mappings and DMX learn do nothing; Followers and DMX In boxes still read DMX.
+DEFAULT_INPUTS = {"midi": True, "osc": True, "dmx": True}
 KEYS = "keys.json"
 # File > Settings > Keys (#454): the Profile the keys start from and the performer's changes to it,
 # {action: [binding, ...]}, only those (docs/adr/0010); never in the patch
@@ -516,7 +519,7 @@ def write_mouse(folder, doc):
 
 
 def check_inputs(doc):
-    """The input switches as they will be kept: {"midi": bool, "osc": bool}; one left out, on.
+    """The input switches as they will be kept: {"midi": bool, "osc": bool, "dmx": bool}; one left out, on.
     Raises ValueError saying what's wrong."""
     if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_INPUTS):
         raise ValueError(f"the input switches must be {sorted(DEFAULT_INPUTS)}")

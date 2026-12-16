@@ -78,8 +78,8 @@ HTTP API (JSON in and out):
                               Host.layout), the Interface size ("interface": {"size"}, View >
                               Interface size; also while there is no Host), the mouse setting
                               ("mouse": {"background_drag"}, View > Background drag), the input
-                              switches ("input_switches": {"midi", "osc"}, View > MIDI input and
-                              OSC input, #580; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
+                              switches ("input_switches": {"midi", "osc", "dmx"}, View > MIDI input,
+                              OSC input and DMX input, #580, #596; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
                               what its Undo and Redo would take ("history": Host.history), the
                               modules' histories' GPU memory ("history_memory": {"used", "budget"
@@ -192,7 +192,7 @@ HTTP API (JSON in and out):
   GET  /api/monitor[?rev=]    the OSC monitor pane (#145, messages.ControlMonitor): {"ok", "rev",
                               "entries": the latest OSC messages and mapped MIDI and controller
                               controls, newest first, each {"t" (epoch seconds), "source" ("OSC",
-                              "MIDI", "Controller"), "from", "address", "args", "ok", "why",
+                              "MIDI", "Controller", "DMX"), "from", "address", "args", "ok", "why",
                               "count"}}, or {"ok", "rev", "same": true} if rev is still the latest;
                               asking keeps it recording for messages.ControlMonitor.WATCH_SECONDS
   POST /api/monitor           {"clear": true}: empty its list; {"ok"}
@@ -230,10 +230,15 @@ HTTP API (JSON in and out):
                               input buttons); {"address": null} stops learning, as do Esc on the
                               page and midimap.LEARN_TIMEOUT seconds unbound; {"ok"} or
                               {"ok": false, "error"}
-  POST /api/midi/clear        {"address", "args"?, "value"?}: remove the mapping to it; {"ok"}
+  POST /api/midi/clear        {"address", "args"?, "value"?, "kind"?}: remove the mappings to it, or
+                              with kind "midi" or "dmx" only that one (MidiMap.clear); {"ok"}
   POST /api/midi/pad          {"address", "args"?, "value"?, "deadzone"?, "invert"?, "mode"?}: change
                               the game controller axis mapped to it (MidiMap.set_pad, #275); {"ok"}
                               or {"ok": false, "error"}
+  POST /api/midi/dmx          {"address", "args"?, "value"?, "protocol"?, "universe"?, "channel"?,
+                              "fine"?}: change the DMX channel mapped to it, or map one, typed (the
+                              DMX pane's mappings list: MidiMap.set_dmx, #596); {"ok"} or {"ok":
+                              false, "error"}
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance", "show"?}: a box selected in a node graph (App.select): the last
@@ -269,7 +274,7 @@ HTTP API (JSON in and out):
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes"; "mouse":
                               {"background_drag"} (settings.read_mouse), "background_drags";
-                              "input_switches": {"midi", "osc"} (settings.read_inputs);
+                              "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
                               or null without one}
   POST /api/shaders_folder    {"path", "move"}: keep shaders and plugins in that folder ("": the
@@ -282,7 +287,7 @@ HTTP API (JSON in and out):
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "interface": {"size"},
                               "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?},
-                              "input_switches": {"midi"?, "osc"?}} (any of them):
+                              "input_switches": {"midi"?, "osc"?, "dmx"?}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -294,9 +299,9 @@ HTTP API (JSON in and out):
                               as kept (View > Background drag, #260: settings.write_mouse; state's
                               "mouse") and colour the exported TouchOSC layout so, and serve it to
                               TouchOSC or stop, at once (settings.write_touchosc, #583), and turn
-                              mapped MIDI and OSC input on or off, at once (View > MIDI input and
-                              OSC input, #580: settings.write_inputs; a switch left out stays as it
-                              is); {"ok", "ports", "frame_rate", "history", "quality",
+                              mapped MIDI, OSC and DMX input on or off, at once (View > MIDI input,
+                              OSC input and DMX input, #580, #596: settings.write_inputs; a switch
+                              left out stays as it is); {"ok", "ports", "frame_rate", "history", "quality",
                               "blackout", "interface", "mouse", "touchosc", "input_switches"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
@@ -915,7 +920,9 @@ class App:
         self.gamepad.start()
         host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
         self.dmx = DmxIn(host.measurements, ports=self.dmx_ports)       # listens once a universe is watched
-        self.dmx.configure(settings.read_dmx(self.folder))
+        self.dmx.listeners.append(host.midi_map.dmx)                    # DMX learn's mappings (#596)
+        self.dmx.configure(settings.read_dmx(self.folder), also=host.midi_map.dmx_universes())
+        host.midi_map.on_dmx_universes = self.dmx.watch_also            # and the universes they use
         host.dmx = self.dmx                                             # what DMX In boxes read
         if self.dmx.error:
             print(self.dmx.error, flush=True)
@@ -939,6 +946,7 @@ class App:
         if self.dmx is not None:
             if self.host is not None:
                 self.host.dmx = None
+                self.host.midi_map.on_dmx_universes = None
             self.dmx.close()
         if self.audio is not None:
             self.audio.close()
@@ -1161,10 +1169,12 @@ class App:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
 
     def _switch_inputs(self, host=None):
-        """Put the input switches (self.input_switches) on MIDI learn's mappings and the OSC server."""
+        """Put the input switches (self.input_switches) on MIDI learn's mappings (MIDI and pads, and
+        DMX) and the OSC server."""
         host = host or self.host
         if host is not None:
             host.midi_map.enabled = self.input_switches["midi"]
+            host.midi_map.dmx_enabled = self.input_switches["dmx"]
         if self.osc is not None:
             self.osc.enabled = self.input_switches["osc"]
 
@@ -2280,8 +2290,19 @@ class App:
         return {"ok": True}
 
     @needs_host
-    def midi_clear(self, host, address, args=None, value=None):
-        return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value)}
+    def midi_clear(self, host, address, args=None, value=None, kind=None):
+        return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value,
+                                          kind if kind in ("midi", "dmx") else None)}
+
+    @needs_host
+    def midi_dmx(self, host, body):
+        try:
+            host.midi_map.set_dmx(str(body.get("address", "")), body.get("args") if isinstance(body.get("args"), list) else None,
+                                  body.get("value"), body.get("protocol"), body.get("universe"), body.get("channel"),
+                                  body.get("fine"))
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
 
     @needs_host
     def midi_pad(self, host, body):
@@ -2523,9 +2544,12 @@ def _handler(app):
             if path == "/api/midi/learn":
                 return self._json(app.midi_learn(body.get("address"), body.get("args"), body.get("value")))
             if path == "/api/midi/clear":
-                return self._json(app.midi_clear(body.get("address", ""), body.get("args"), body.get("value")))
+                return self._json(app.midi_clear(body.get("address", ""), body.get("args"), body.get("value"),
+                                                 body.get("kind")))
             if path == "/api/midi/pad":
                 return self._json(app.midi_pad(body))
+            if path == "/api/midi/dmx":
+                return self._json(app.midi_dmx(body))
             if path == "/api/update/check":
                 app.updater.check_async()
                 return self._json({"ok": True})
