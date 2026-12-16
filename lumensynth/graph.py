@@ -27,6 +27,14 @@ reads its main output reads the wire into its main input instead, as it is and w
 outputs read as nothing. It costs the GPU nothing; its histories and services' memories hold
 still, as an idle instance's do, and what feeds only its other inputs goes idle (on_air.py).
 
+An Effect at rest (scoobiekw/MagicLumenSynth#541) is passed through the same way: a mixed module
+whose Mix is 0 this frame shows its input unchanged, so it has no pass while its main input
+carries a picture and none of its other outputs is read (a wire, or the page; the ports its own
+histories record don't count), and never in the warm-up, which draws it once. Its services idle
+as a bypassed instance's do. When its Mix comes up again its histories start empty (Ring.clear):
+a Feedback's trails and a Delay's frames build up from then, with nothing of the picture from
+before it rested.
+
 A Router's output (routers.py: a Bus router's bus, a Matrix's output) is a hard cut to the input it
 selects, so it is read the same way where that input carries a picture: what reads the output
 reads the wire into the selected input, and a Router all of whose outputs are read so has no
@@ -231,6 +239,7 @@ class Instance:
                                                     # parameter for, saved back as they were (host._kept)
     histories: dict = field(default_factory=dict)   # history id -> its frames (history.Ring)
     refused: str = None                             # why it holds no history: over the budget
+    rested: bool = False                            # it was an Effect at rest (Graph.resting) when it last ran
     prepasses: list = field(default_factory=list)   # (program, vao) of each pass before its own (manifest "passes")
     targets: dict = field(default_factory=dict)     # target -> Target: what those passes draw into
     samplers: dict = field(default_factory=dict)    # its pass's sampler uniforms in texture-unit order -> the port
@@ -599,10 +608,16 @@ class Graph:
                 self._run(inst, time)
 
     def _run(self, inst, time):
-        if not inst.manifest.outputs or self.bypassed(inst) or self._cuts(inst):    # no pass (a Viewer, a
-            for service in inst.services:               # PTZ, a bypassed instance, a Router that only cuts):
-                service.idle(inst)                      # its services' idle(), as off air
+        resting = self.resting(inst)
+        if not inst.manifest.outputs or self.bypassed(inst) or resting or self._cuts(inst):    # no pass (a
+            for service in inst.services:               # Viewer, a PTZ, a bypassed instance, an Effect at
+                service.idle(inst)                      # rest, a Router that only cuts): its services'
+            inst.rested = inst.rested or resting        # idle(), as off air
             return
+        if inst.rested:                                 # back from rest: its memory starts empty
+            inst.rested = False
+            for ring in inst.histories.values():
+                ring.clear()
         if inst.manifest.history:
             self._keep_history(inst)
         try:
@@ -820,17 +835,34 @@ class Graph:
         the host can't supply always is (missing.py)."""
         return inst.manifest.missing is not None or (inst.manifest.bypass and bool(inst.values.current(BYPASS)))
 
+    def resting(self, inst):
+        """Whether inst is an Effect at rest this frame (#541; the module docstring): mixed, its Mix
+        0, its main input wired to a picture, and no other output of it read."""
+        m = inst.manifest
+        if not m.mix or self._warming or inst.error is not None or inst.values.current(MIX) > 0:
+            return False
+        wired = inst.wires.get(m.inputs[0].id) if m.inputs else None
+        if wired is None or self._describe(wired)[0] != "picture":
+            return False
+        own = {h.port for h in m.history if h.port}
+        return not any((inst.id, p.id) in self.watched for p in m.outputs[1:] if p.id not in own)
+
+    def passes_through(self, inst):
+        """Whether inst's main output shows what is wired into its main input this frame, with no
+        pass of its own: bypassed, or an Effect at rest."""
+        return self.bypassed(inst) or self.resting(inst)
+
     def through(self, source):
         """The output (instance id, port) whose wire the output `source` shows this frame: itself,
         or, behind bypassed instances and Routers' cuts (_cut), what is wired into the last one's
         main or selected input; None where that is nothing (a bypassed instance's unwired main
         input or other outputs, a bypassed source, a Router's output on no input, a loop of
-        nothing but those)."""
+        nothing but those). An Effect at rest (resting) passes through as a bypassed one does."""
         seen = set()
         while source is not None and source not in seen:
             inst = self.instances[source[0]]
             seen.add(source)
-            if self.bypassed(inst):
+            if self.passes_through(inst):
                 m = inst.manifest
                 source = inst.wires.get(m.inputs[0].id) if m.inputs and source[1] == m.outputs[0].id else None
             elif routers.of(inst) is not None and inst.error is None:
@@ -953,6 +985,7 @@ class Graph:
                     and old.size == self.size:
                 self._drop_history(inst)
                 inst.histories, was.histories = was.histories, {}
+                inst.rested = was.rested
         for iid, n in old.runs.items():
             if iid in self.instances:
                 self.runs[iid] = self.runs.get(iid, 0) + n

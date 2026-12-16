@@ -6,7 +6,7 @@ An instance is on air, and runs every frame, only if its picture reaches
 following wires upstream, feedback wires included (a loop's memory is part of the picture). A
 Router passes on only its selected inputs, so the chains on its other inputs stay idle even
 when the Router itself runs; a Matrix router, too, reads only the inputs its outputs show; a
-bypassed instance passes on only its main input, and a module reads only the inputs its
+bypassed instance or an Effect at rest (Mix 0) passes on only its main input, and a module reads only the inputs its
 parameters leave in the picture (manifest "unread": a Mixer fully on A doesn't read B).
 
 An instance that isn't on air is previewed, and runs every Graph.preview_every-th frame (the
@@ -42,11 +42,11 @@ def _reads(graph, inst):
     """The instance ids inst reads this frame: every wire in, except a Router's unselected inputs and
     the inputs its parameters leave out of the picture (manifest "unread": a Mixer's other side);
     a Viewer reads what it shows (viewers.py: its wire, the last Preview or what feeds an Output), and a bypassed
-    instance (Graph.bypassed) only the wire into its main input, which it passes on."""
+    instance or an Effect at rest (Graph.passes_through) only the wire into its main input, which it passes on."""
     if viewers.is_viewer(inst):
         shown = viewers.shows(inst, graph.chosen, graph.instances)
         return {shown[0]} if shown else set()
-    if graph.bypassed(inst):
+    if graph.passes_through(inst):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
         return {inst.wires[main][0]} if main in inst.wires else set()
     if routers.of(inst) is not None:
@@ -105,7 +105,7 @@ def _feeds(graph, inst, port):
     picture from this frame: _reads, by port."""
     if viewers.is_viewer(inst):
         return []
-    if graph.bypassed(inst):
+    if graph.passes_through(inst):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
         return [tuple(inst.wires[main])] if main in inst.wires else []
     if routers.of(inst) is not None:
