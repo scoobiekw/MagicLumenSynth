@@ -156,11 +156,16 @@ def test_a_retired_choice_is_one_of_its_choices_and_not_its_default(tmp_path, re
 
 # ---------------------------------------------------------------- the pattern
 
+# A point and its mirror image come from the same texel by different floats (an angle and its
+# reflection, a rotation): one 8-bit step apart at most where a fold lands on a texel's edge, as
+# Mesa's llvmpipe shows (about 1e-4 there).
+SYMMETRY = 1e-3
+
 @pytest.mark.parametrize("segments", [2, 4])
 def test_segments_n_gives_n_fold_symmetry_about_the_centre(ctx, segments):
     out = render(ctx, size=(64, 64), segments=segments)
-    np.testing.assert_allclose(out, np.rot90(out, 4 // segments), atol=1e-4)
-    np.testing.assert_allclose(out, np.fliplr(out), atol=1e-4)     # each wedge mirrors the next (the first from straight up)
+    np.testing.assert_allclose(out, np.rot90(out, 4 // segments), atol=SYMMETRY)
+    np.testing.assert_allclose(out, np.fliplr(out), atol=SYMMETRY)     # each wedge mirrors the next (the first from straight up)
 
 
 def test_the_pattern_moves_with_its_centre_and_the_picture_with_it(ctx):
@@ -205,7 +210,7 @@ def test_the_source_moves_under_mirrors_that_stay(ctx):
     still = render(ctx, size=(64, 64), segments=4)
     for params in ({"source_x": 0.1, "source_y": -0.05}, {"source_rotate": 30}, {"source_zoom": 2.0}):
         moved = render(ctx, size=(64, 64), segments=4, **params)
-        np.testing.assert_allclose(moved, np.rot90(moved), atol=1e-4)
+        np.testing.assert_allclose(moved, np.rot90(moved), atol=SYMMETRY)
         assert not np.allclose(moved, still, atol=0.05), params
 
 
@@ -221,7 +226,7 @@ def test_triangles_have_three_mirrors_through_the_centre(ctx):
     """Turned a third about the centre the drawing is the same, and the mirror through the centre
     at 0° folds it top to bottom; it fills the frame (no wedge from the centre runs out)."""
     out = render(ctx, size=(128, 128), shape="triangles", source="quadratic", source_params=SMOOTH)
-    np.testing.assert_allclose(out, np.flipud(out), atol=1e-4)
+    np.testing.assert_allclose(out, np.flipud(out), atol=SYMMETRY)
     here, there = turned_about(out, (64, 64), 120, 60)
     assert np.abs(here - there).mean() < 0.01 and np.abs(here - there).max() < 0.1
     assert out[..., 3].min() == pytest.approx(1.0)
@@ -231,9 +236,9 @@ def test_square_mirrors_repeat_every_two_cells(ctx):
     """The cell is half the frame's height (32 px here), so the drawing repeats every 64 px across
     and folds left to right and top to bottom about the centre."""
     out = render(ctx, size=(128, 64), shape="square", source="quadratic", source_params=SMOOTH)
-    np.testing.assert_allclose(out[:, :64], out[:, 64:], atol=1e-4)
-    np.testing.assert_allclose(out, np.flipud(out), atol=1e-4)
-    np.testing.assert_allclose(out, np.fliplr(out), atol=1e-4)
+    np.testing.assert_allclose(out[:, :64], out[:, 64:], atol=SYMMETRY)
+    np.testing.assert_allclose(out, np.flipud(out), atol=SYMMETRY)
+    np.testing.assert_allclose(out, np.fliplr(out), atol=SYMMETRY)
 
 
 def test_segments_are_whole_unless_whole_is_off_then_counts_crossfade(ctx):
@@ -246,11 +251,11 @@ def test_segments_are_whole_unless_whole_is_off_then_counts_crossfade(ctx):
 def test_a_seam_rounds_the_folds_and_keeps_the_symmetry(ctx):
     sharp = render(ctx, size=(64, 64), segments=4)
     soft = render(ctx, size=(64, 64), segments=4, seam=0.5)
-    np.testing.assert_allclose(soft, np.rot90(soft), atol=1e-4)
+    np.testing.assert_allclose(soft, np.rot90(soft), atol=SYMMETRY)
     assert not np.allclose(soft, sharp, atol=0.05)
     for shape in ("triangles", "square"):
         out = render(ctx, size=(64, 64), shape=shape, seam=0.5, source="quadratic", source_params=SMOOTH)
-        np.testing.assert_allclose(out, np.flipud(out), atol=1e-4)
+        np.testing.assert_allclose(out, np.flipud(out), atol=SYMMETRY)
 
 
 # ---------------------------------------------------------------- edges and mix
