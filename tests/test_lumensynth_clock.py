@@ -120,6 +120,20 @@ def test_with_tap_tempo_only_the_beat_advances_at_the_tapped_tempo(host, bpm, pe
     assert clock["leader"] == "tap"
 
 
+def test_a_held_clock_keeps_its_beat_tempo_and_leader_as_time_and_taps_go_on_and_carries_on_when_let_go(host):
+    # --hold-clock (scoobiekw/MagicLumenSynth#421): a test's quantized Take waits for ever
+    play(host, 1.0)
+    before = host.status()["clock"]
+    host.clock.held = True
+    tap_at(host, 2.0, 2.25, 2.5)
+    play(host, 30.0)
+    held = host.status()["clock"]
+    assert (held["beat"], held["bpm"], held["leader"]) == (before["beat"], before["bpm"], before["leader"])
+    host.clock.held = False                 # let go: it carries on from the held beat, at the tapped tempo
+    play(host, 31.0)
+    assert host.status()["clock"]["beat"] == pytest.approx(before["beat"] + 4.0, abs=4 * FRAME + 1e-6)   # its first frame re-bases
+
+
 def test_a_higher_source_takes_over_and_its_silence_fails_over_with_continuous_beats_and_a_gliding_tempo(host):
     host.clock.add_source(FakeSender("fake"))
     fake = sender(host, "fake", 100, start=1.0, stop=8.0)
