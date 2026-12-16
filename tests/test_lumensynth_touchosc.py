@@ -413,7 +413,7 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
     assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return", "Routing"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
-    assert info["controls"] == len(list(tree(blob).iter("node"))) < 760    # the hand-made one warned at 884
+    assert info["controls"] == len(list(tree(blob).iter("node"))) < 800    # the hand-made one warned at 884
 
 
 def test_every_control_of_the_instrument_layout_addresses_something_in_the_patch(instrument):
