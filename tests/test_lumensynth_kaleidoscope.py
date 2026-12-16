@@ -208,7 +208,8 @@ def test_the_source_moves_under_mirrors_that_stay(ctx):
     """Source X/Y, turn and zoom change what the wedges show, not where they are: the drawing
     keeps its fourfold symmetry about the same centre."""
     still = render(ctx, size=(64, 64), segments=4)
-    for params in ({"source_x": 0.1, "source_y": -0.05}, {"source_rotate": 30}, {"source_zoom": 2.0}):
+    for params in ({"source_x": 0.1, "source_y": -0.05}, {"source_rotate": 30}, {"source_zoom": 2.0},
+                   {"source_zoom_x": 2.0, "source_zoom_y": 0.5}):
         moved = render(ctx, size=(64, 64), segments=4, **params)
         np.testing.assert_allclose(moved, np.rot90(moved), atol=SYMMETRY)
         assert not np.allclose(moved, still, atol=0.05), params
@@ -218,6 +219,21 @@ def test_the_source_centre_moves_with_source_x_and_y():
     c = kaleidoscope.constants(defaults(source_x=0.25, source_y=0.1, source_rotate=-90, source_zoom=0.5), (200, 100))
     assert c["kaleido_source_centre"] == pytest.approx((50.0, 60.0))     # moved right and down: read left and up
     assert c["kaleido_look"] == pytest.approx((0.0, -2.0))
+
+
+def test_source_zoom_x_and_y_stretch_the_picture_along_its_own_axes():
+    """Kaleido FX's Tex Width and Height (#589): each axis zoomed on its own, 1 the identity."""
+    assert kaleidoscope.constants(defaults(), (200, 100))["kaleido_source_stretch"] == (1.0, 1.0)
+    c = kaleidoscope.constants(defaults(source_zoom_x=2.0, source_zoom_y=0.5), (200, 100))
+    assert c["kaleido_source_stretch"] == pytest.approx((0.5, 2.0))
+
+
+def test_the_same_stretch_on_both_axes_is_source_zoom(ctx):
+    both = render(ctx, size=(64, 64), segments=5, source="quadratic", source_params=SMOOTH,
+                  source_rotate=30, source_zoom_x=2.0, source_zoom_y=2.0)
+    zoomed = render(ctx, size=(64, 64), segments=5, source="quadratic", source_params=SMOOTH,
+                    source_rotate=30, source_zoom=2.0)
+    np.testing.assert_allclose(both, zoomed, atol=BILINEAR)
 
 
 # ---------------------------------------------------------------- shapes
@@ -256,6 +272,44 @@ def test_a_seam_rounds_the_folds_and_keeps_the_symmetry(ctx):
     for shape in ("triangles", "square"):
         out = render(ctx, size=(64, 64), shape=shape, seam=0.5, source="quadratic", source_params=SMOOTH)
         np.testing.assert_allclose(out, np.flipud(out), atol=SYMMETRY)
+
+
+def test_spike_is_off_at_0_and_only_bends_a_radial_pattern():
+    assert kaleidoscope.constants(defaults(), (96, 64))["kaleido_spike"] == (0.0, 0.0)
+    assert kaleidoscope.constants(defaults(spike_x=0.5, spike_y=1.0), (96, 64))["kaleido_spike"] == (0.5, 1.0)
+    for shape in ("triangles", "square"):
+        assert kaleidoscope.constants(defaults(shape=shape, spike_x=1.0, spike_y=1.0), (96, 64))["kaleido_spike"] == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("spike", [{"spike_x": 1.0}, {"spike_y": 1.0}, {"spike_x": 0.5, "spike_y": 0.5}])
+def test_spike_keeps_the_symmetry_and_the_first_mirror_line(ctx, spike):
+    """Spike bends each wedge alike, so the pattern keeps its symmetry; along the first mirror
+    (straight up from the centre) a ring is not moved at all."""
+    round_ = render(ctx, size=(64, 64), segments=4, source="quadratic", source_params=SMOOTH)
+    out = render(ctx, size=(64, 64), segments=4, source="quadratic", source_params=SMOOTH, **spike)
+    np.testing.assert_allclose(out, np.rot90(out), atol=SYMMETRY)
+    np.testing.assert_allclose(out[:31, 31:33], round_[:31, 31:33], atol=BILINEAR)
+    assert not np.allclose(out, round_, atol=0.05)
+
+
+@pytest.mark.parametrize("spike_x, spike_y", [(0.0, 1.0), (1.0, 0.0), (0.5, 0.5)])
+@pytest.mark.parametrize("degrees", [15.0, 30.0])
+def test_spike_reads_a_point_nearer_the_centre_the_further_it_is_from_the_first_mirror(ctx, spike_x, spike_y, degrees):
+    """A point a from the first mirror reads the round pattern at its distance times
+    mix(1, cos(a + k) / cos k, X) * mix(1, cos a, Y), k = 0.85 of what a wedge (60 degrees for 6
+    segments) leaves of a quarter turn past its far mirror: Y bends the rings into polygons with
+    their corners on the far mirror (a = 30 degrees), X into stars."""
+    size, segments, r = (96, 96), 6, 30.0
+    kw = {"size": size, "segments": segments, "source": "quadratic", "source_params": SMOOTH}
+    round_ = render(ctx, **kw)
+    out = render(ctx, spike_x=spike_x, spike_y=spike_y, **kw)
+    a = math.radians(degrees)
+    k = 0.85 * (math.pi / 2 - math.pi / segments)
+    share = (1 - spike_x + spike_x * math.cos(a + k) / math.cos(k)) * (1 - spike_y + spike_y * math.cos(a))
+    direction = np.array([-math.sin(a), -math.cos(a)])      # straight up turned anticlockwise by a (+y down)
+    centre = np.array(size) / 2
+    at, reads = centre + r * direction, centre + share * r * direction
+    assert sample(out, at[0], at[1]) == pytest.approx(sample(round_, reads[0], reads[1]), abs=0.02)
 
 
 # ---------------------------------------------------------------- edges and mix

@@ -1,8 +1,11 @@
 """An Effect at rest (scoobiekw/MagicLumenSynth#541, graph.py): a mixed module whose Mix is 0 shows
 its input unchanged, so it isn't drawn; what reads it reads its input, as for Bypass. It still
 draws while another of its outputs is read, or its input carries another kind than a picture.
-Coming back from Mix 0, an Effect with a memory (Feedback, Delay) starts it empty. Through the
-headless Host; the GL tests skip without an OpenGL 3.3 context."""
+Coming back from Mix 0, an Effect with a memory (Feedback, Delay) starts it empty. A manifest's
+"rests" rests it the same way while that parameter is at its low end (a Blur's Amount at 0,
+scoobiekw/MagicLumenSynth#589). Through the headless Host; the GL tests skip without an OpenGL 3.3
+context."""
+import json
 import os
 import sys
 
@@ -17,6 +20,8 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
+from lumensynth.manifest import load_manifest  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -265,3 +270,37 @@ def test_a_mix_through_0_on_frames_it_isnt_run_still_empties_the_memory(ctx):
         host.apply_control_message("/lumensynth/fx/mix", [1.0])
         frame(host, 10.0)
         assert host.read_output("fx")[..., 0].max() < 0.01                  # no red trail
+
+
+def test_an_effect_whose_rests_parameter_is_at_its_low_end_isnt_drawn(ctx):
+    """A Blur at Amount 0 rests as at Mix 0: no pass, its input on its output; above 0 it draws."""
+    with make_host(ctx) as host:
+        host.load_patch(chain("blur", {"amount": 0.0}))
+        frame(host, 0.1)
+        before = runs(host, "fx")
+        frame(host, 0.2)
+        frame(host, 0.3)
+        assert runs(host, "fx") == before                                   # no pass
+        assert np.array_equal(host.read_output("out1"), host.read_output("red"))
+        assert host.apply_control_message("/lumensynth/fx/amount", [0.5])
+        frame(host, 5.0)
+        assert runs(host, "fx") > before
+
+
+@pytest.mark.parametrize("rests, mix, says", [
+    ("nothing", True, "rests"),
+    ("pick", True, "rests"),             # not a float
+    ("amount", False, "rests"),          # not a mixed module
+    ("spin", True, "rests"),             # a rate: its low end is a speed, not stillness
+])
+def test_a_malformed_rests_is_refused_at_load(tmp_path, rests, mix, says):
+    raw = {"id": "m", "version": "1.0.0", "inputs": [{"id": "picture", "kind": "picture"}],
+           "outputs": [{"id": "picture", "kind": "picture"}],
+           "parameters": [{"id": "amount", "type": "float", "range": [0, 1], "default": 0.5},
+                          {"id": "pick", "type": "choice", "choices": ["a", "b"], "default": "a"},
+                          {"id": "spin", "type": "float", "range": [0, 1], "default": 0, "rate": True}],
+           "mix": mix, "rests": rests, "passes": [{"fragment": "m.frag"}]}
+    (tmp_path / "manifest.json").write_text(json.dumps(raw))
+    (tmp_path / "m.frag").write_text("void main() {}")
+    with pytest.raises(ManifestError, match=says):
+        load_manifest(tmp_path)
