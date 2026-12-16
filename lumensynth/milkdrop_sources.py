@@ -24,6 +24,9 @@ A preset's module:
              declared_inputs.py; its time's speed (`speed`, a rate, as ISF's TIME); how strongly
              it answers the audio (`audio`); and how strongly the picture wired to its `source`
              input is drawn into its feedback (`source_mix`, as NestDrop's sprites)
+             Marked for performance by default (PERFORM, performance_marks.py): Zoom, Rotation,
+             Warp, Move x/y, Stretch x/y, Decay, Time speed and Audio response, the base values
+             a NestDrop rig plays live.
 Code that can't be read is left out (MilkDrop shows an error and runs the rest), and the
 module's about says which.
 """
@@ -113,12 +116,15 @@ PARAMETERS = (
     ("echo_alpha", "Echo", "Feedback", (0.0, 1.0), "How strongly a zoomed copy of the picture is shown over it"),
     ("echo_zoom", "Echo zoom", "Feedback", (0.25, 4.0), "How much the echo is zoomed"),
 )
+# the base values marked for performance by default (Manifest "perform"; the rest stay off)
+PERFORM = ("zoom", "rot", "warp", "dx", "dy", "sx", "sy", "decay")
 SPEED = Parameter("speed", "float", 1.0, unit="x", range=(-4.0, 4.0), rate=True, group="Time", glide=DEFAULT_GLIDE,
                   name="Time speed", tip=("The preset's time runs at this speed on the master clock: 1 is real "
-                                          "time, 0 stops it; set it per beat to keep it in step with the bar"))
+                                          "time, 0 stops it; set it per beat to keep it in step with the bar"),
+                  perform=True)
 AUDIO = Parameter("audio", "float", 1.0, range=(0.0, 2.0), group="Audio", glide=DEFAULT_GLIDE, name="Audio response",
                   tip=("How strongly the preset answers the audio it listens to (Audio In): 1 as MilkDrop does, "
-                       "0 not at all, as if the music were steady"))
+                       "0 not at all, as if the music were steady"), perform=True)
 AUDIO_IN = Parameter("audio_in", "text", "", group="Audio", name="Audio In",
                      tip=("The Audio In it listens to, by name (scoobiekw/MagicLumenSynth#384). Empty: the patch's "
                           "first Audio In, or the Audio settings' device where there is none"))
@@ -291,7 +297,7 @@ def load(text, name, folder=None, dirs=(), key=None):
         v = preset.values[var]
         declared.append(DeclaredInput(var, "float", label, v, min(lo, v), max(hi, v), tip=tip, group=group))
     _, params, _ = to_graph(declared, taken=(SPEED.id, AUDIO.id, AUDIO_IN.id, SOURCE_MIX.id, SOURCE.id))
-    params = [*params, SPEED, AUDIO, AUDIO_IN, SOURCE_MIX]
+    params = [replace(p, perform=p.id in PERFORM) for p in params] + [SPEED, AUDIO, AUDIO_IN, SOURCE_MIX]
     about = []
     if " - " in name:
         about.append(("credit", name.split(" - ", 1)[0].strip()))

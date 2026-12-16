@@ -323,6 +323,7 @@ from . import menu
 from . import mesh as mesh_module
 from . import node_graph
 from . import page_state
+from . import performance_marks
 from . import quality
 from . import scan as scan_module
 from . import settings
@@ -1181,6 +1182,7 @@ class App:
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": self._params(host, inst, m, raw, kept),
+                              "performance": performance_marks.marked(m, raw),     # its Performance marks (#552)
                               "presets": kept.listed(("presets", m.id), functools.partial(host.presets.names, m.id)),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),
@@ -1804,8 +1806,9 @@ class App:
         return {"ok": True}                 # copy of the name it had doesn't hold these changes
 
     def touchosc_layout(self):
-        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Routers' and
-        Matrices' basics, its Perform view's controls and its Groups' Controls): (bytes, {"laid_out", "left_out"}, file name),
+        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view on a
+        strip, its Groups' Controls and its Routers' and Matrices' basics on pages): (bytes,
+        {"laid_out", "left_out", "pages", "controls"}, file name),
         or None without a Host."""
         host = self.host
         if host is None:
@@ -1818,7 +1821,7 @@ class App:
 
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
-        {"ok", "path", "laid_out", "left_out"} or {"ok": False, "error"}."""
+        {"ok", "path", "laid_out", "left_out", "pages", "controls"} or {"ok": False, "error"}."""
         made = self.touchosc_layout()
         if made is None:
             return {"ok": False, "error": self.host_error}
