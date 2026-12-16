@@ -887,6 +887,7 @@ class App:
     def _stop_inputs(self):
         if self.touchosc_server is not None:
             self.touchosc_server.close()
+            self.touchosc_server = None     # no frames, no layout: a save serves nothing till they run
         for part in (self.advertiser, self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
             if part is not None:
                 part.stop()
@@ -1072,7 +1073,10 @@ class App:
                                  ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc)):
                 doc = body.get(field)
                 if field == "touchosc" and isinstance(doc, dict):   # what it leaves out: as kept
-                    doc = {**settings.read_touchosc(self.folder), **doc}
+                    kept = settings.read_touchosc(self.folder)
+                    doc = {**kept, **doc}
+                    if isinstance(doc["serve"], dict):
+                        doc["serve"] = {**kept["serve"], **doc["serve"]}
                 checked[field] = check(doc) if field in body else None
             field = None
             ports, rate, kept, level, fade, size, mouse, tosc = checked.values()
@@ -1101,7 +1105,7 @@ class App:
                 self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
             if tosc is not None:
                 out["touchosc"] = settings.write_touchosc(self.folder, tosc)
-                self.serve_touchosc(out["touchosc"]["serve"])      # at once, as the colours
+                out["touchosc_serving"] = self.serve_touchosc(out["touchosc"]["serve"])    # at once
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e), **({"field": field} if field else {})}
@@ -1888,6 +1892,8 @@ class App:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         with host.lock:
+            if host.graph is None:          # closed since
+                return None
             patch, instances = host.patch(), dict(host.graph.instances)
             title = self.patch_name or "MagicLumenSynth"
             xml, _ = touchosc_export.xml_for_patch(patch, instances, title, palette)
@@ -1916,8 +1922,8 @@ class App:
         if setting["on"] and not (running["running"] and running["port"] == setting["port"]):
             if not server.start(setting["port"]):
                 print(server.error, flush=True)
-        elif not setting["on"] and running["running"]:
-            server.stop()
+        elif not setting["on"]:
+            server.stop()                   # also clears an error a failed start left
         if self.advertiser is not None:
             serving = server.status()
             self.advertiser.also(TOUCHOSC_SERVICE, serving["port"] if serving["running"] else None, touchosc_txt())

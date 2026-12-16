@@ -111,13 +111,17 @@ class Connection:
         self.sock.sendall(ready(self.socket_type))
         flags, body = self.read_frame()
         if not flags & COMMAND or body[1:1 + body[0]] != b"READY":
-            name = body[1:1 + body[0]] if flags & COMMAND and body else b"a message"
+            name = body[1:1 + body[0]] if flags & COMMAND else b"a message"
             raise ValueError(f"{name.decode('ascii', 'replace')} instead of READY")
 
     def read_frame(self):
+        """(flags, body); raises ValueError for a command frame with no name."""
         flags = self._recv(1)[0]
         size = struct.unpack(">Q", self._recv(8))[0] if flags & LONG else self._recv(1)[0]
-        return flags, self._recv(size)
+        body = self._recv(size)
+        if flags & COMMAND and (not body or len(body) < 1 + body[0]):
+            raise ValueError("a command frame without its name")
+        return flags, body
 
     def read_message(self):
         """The next message's frames; a PING is answered with its PONG on the way."""
@@ -201,6 +205,7 @@ class TouchOscServer:
         """Serve on TCP `port` (0: any free one). False, with `error` saying why, if it can't."""
         self.stop()
         self.error = ""
+        s = None
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):       # Windows: no other server on our port
@@ -211,6 +216,8 @@ class TouchOscServer:
             s.listen(4)
             s.settimeout(0.5)
         except OSError as e:
+            if s is not None:
+                s.close()
             self.error = f"Can't serve the TouchOSC layout on TCP {port}: {e}"
             return False
         self.sock, self.port = s, s.getsockname()[1]
@@ -235,6 +242,7 @@ class TouchOscServer:
                 t.join(timeout=2)
         self.threads = []
         self.port = None
+        self.error = ""                     # not serving: nothing to say went wrong
 
     close = stop
 
@@ -287,10 +295,10 @@ class TouchOscServer:
                 continue
             except OSError:
                 return
-            threading.Thread(target=self._serve, args=(sock, f"{address[0]}:{address[1]}"),
+            threading.Thread(target=self._serve, args=(sock, f"{address[0]}:{address[1]}", stopping),
                              name="touchosc-peer", daemon=True).start()
 
-    def _serve(self, sock, address):
+    def _serve(self, sock, address, stopping):
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.settimeout(self.idle)
         conn = Connection(sock)
@@ -298,7 +306,7 @@ class TouchOscServer:
         try:
             conn.handshake()
             with self.lock:
-                if self.stopping.is_set():
+                if stopping.is_set():           # this listener was stopped (a restart's new one isn't ours)
                     return
                 self.peers.append(peer)
             log.info("TouchOSC connected from %s", address)
@@ -317,8 +325,8 @@ class TouchOscServer:
     def answer(self, peer):
         """Answer a request: the whole layout if the peer hasn't this one, else the updates it
         hasn't had; then "h"."""
-        if self.root is None:
-            self.refresh(force=True)
+        if self.root is None or peer.generation is None:
+            self.refresh(force=self.root is None)      # new to it: the layout as it is now, not as last made
         with self.lock:
             if self.whole is None:
                 bodies = []

@@ -69,7 +69,8 @@ def test_file_settings_keeps_the_palette_and_the_export_takes_it(tmp_path, monke
     st = app.settings_state()
     assert st["touchosc"] == {"palette": {}, "serve": {"on": False, "port": 6667}} and st["touchosc_rig"] == touchosc_palette.rig()
     assert app.save_settings({"touchosc": {"palette": {"setup": "#ff00ff"}}}) == {
-        "ok": True, "touchosc": {"palette": {"setup": "#ff00ff"}, "serve": {"on": False, "port": 6667}}}
+        "ok": True, "touchosc": {"palette": {"setup": "#ff00ff"}, "serve": {"on": False, "port": 6667}},
+        "touchosc_serving": None}                   # no frames running: no server
     refused = app.save_settings({"touchosc": {"palette": {"setup": "pink"}}})
     assert refused["ok"] is False and refused["field"] == "touchosc"
     assert app.settings_state()["touchosc"]["palette"] == {"setup": "#ff00ff"}     # kept as it was

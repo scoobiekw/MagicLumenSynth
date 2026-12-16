@@ -3519,7 +3519,8 @@ const menubar = (() => {
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value},    // "" is refused, not 0
                                             touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}}});
-      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade, history budget and TouchOSC serving are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts.";
+      const serveError = r.touchosc_serving && r.touchosc_serving.error ? ` But: ${r.touchosc_serving.error}.` : "";
+      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade, history budget and TouchOSC serving are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError;
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);

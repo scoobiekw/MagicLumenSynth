@@ -176,6 +176,25 @@ def closed(sock):
         return True
 
 
+def test_a_command_without_its_name_drops_the_peer(served):
+    server, _ = served
+    conn = ipad(server)
+    conn.send_raw(b"\x04\x00")
+    assert until(lambda: closed(conn.sock))
+    assert [b[:1] for b in ask(ipad(server))] == [b"s", b"h"]
+
+
+def test_one_that_connects_after_a_change_gets_the_layout_as_it_is_now(served):
+    server, lay = served
+    ask(ipad(server))                           # made once, then no one connected: not watched
+    server.close()
+    lay.set(layout(label("a", "One")))
+    assert server.start(0, "127.0.0.1")
+    got = ask(ipad(server))
+    assert [b[:1] for b in got] == [b"s", b"h"]
+    assert [c[0] for c in wire.unpack(got[0][1:])[2][5]] == ["a"]
+
+
 def test_the_greeting_is_zmtp_3_null():
     g = serve.greeting()
     assert len(g) == 64 and g[0] == 0xFF and g[9] == 0x7F and g[10] == 3 and g[12:16] == b"NULL"
@@ -270,12 +289,23 @@ def test_saving_serves_at_once_and_keeps_what_it_leaves_out(tmp_path):
         assert out["ok"] is False and out["field"] == "touchosc"            # 0 is no port to keep
         port = _free_port()
         out = app.save_settings({"touchosc": {"serve": {"on": True, "port": port}}})
-        assert out == {"ok": True, "touchosc": {"palette": {}, "serve": {"on": True, "port": port}}}
-        assert app.touchosc_server.status()["port"] == port
+        assert out == {"ok": True, "touchosc": {"palette": {}, "serve": {"on": True, "port": port}},
+                       "touchosc_serving": {"running": True, "port": port, "error": "", "clients": []}}
         out = app.save_settings({"touchosc": {"palette": {"setup": "#ff00ff"}}})      # serving: as kept
         assert out["touchosc"]["serve"] == {"on": True, "port": port} and app.touchosc_server.status()["running"]
-        app.save_settings({"touchosc": {"serve": {"on": False, "port": port}}})
+        out = app.save_settings({"touchosc": {"serve": {"on": False}}})               # its port: as kept
+        assert out["touchosc"]["serve"] == {"on": False, "port": port}
         assert not app.touchosc_server.status()["running"]
+        holder = socket.socket()                                    # a port taken: saved, and said
+        holder.bind(("0.0.0.0", port))
+        holder.listen(1)
+        try:
+            out = app.save_settings({"touchosc": {"serve": {"on": True}}})
+            assert out["ok"] and f"TCP {port}" in out["touchosc_serving"]["error"]
+        finally:
+            holder.close()
+        out = app.save_settings({"touchosc": {"serve": {"on": False}}})                # off: nothing wrong now
+        assert out["touchosc_serving"] == {"running": False, "port": None, "error": "", "clients": []}
     finally:
         app.touchosc_server.close()
 
