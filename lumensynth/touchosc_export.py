@@ -15,8 +15,9 @@ Groups' Controls on pages of a pager, Groups of one design sharing one page (see
 router's and Matrix's basics (Program, Preview, Take and Quantize; a Matrix's input for each
 output, Take, Use take and Quantize) with their Group or on a Routing page. A float is a fader on
 its /norm address, a choice a row of its choices, a toggle an on/off button, a trigger a button, a
-Bus router's Program and Preview a row of its inputs, named after what feeds them. Colours and text
-have no control, so they are left out (and counted); nothing is left out for want of room.
+Bus router's Program and Preview a row of its inputs, named after what feeds them (a Matrix
+output: its label, #551). Colours and text have no control, so they are left out (and counted);
+nothing is left out for want of room.
 
 A Matrix's crosspoint with any Feedback crosspoint (matrix.py; with every_route, as its routes
 may change after the export) is a row of buttons instead, one per wired input (crosspoint_buttons):
@@ -696,11 +697,15 @@ class _Patch:
         return inst.name if inst is not None and inst.name else iid
 
     def source_name(self, iid, port):
-        """What feeds `port` of `iid`: the Group its source is in, or, inside the same Group (or
-        none), the source's name (without the Group's name in front)."""
+        """What feeds `port` of `iid`: a Matrix output's label (routers.source_name, #551), else
+        the Group its source is in, or, inside the same Group (or none), the source's name
+        (without the Group's name in front)."""
         for w in self.wires:
             if list(w["to"]) == [iid, port]:
                 src, own = w["from"][0], self.group_of.get(iid)
+                fed = self.instances.get(src)
+                if fed is not None and matrix.is_matrix(fed) and matrix.is_output(w["from"][1]):
+                    return routers.source_name(src, w["from"][1], self.instances, self.groups, into=iid)
                 if src in self.group_of and self.group_of[src] != own:
                     return self.by_id[self.group_of[src]]["name"]
                 return _short(self.name(src), self.by_id[own]["name"] if own else None)
@@ -1157,7 +1162,8 @@ def plan(patch, instances):
         for pid in basics(inst):
             p = inst.manifest.parameter(pid)
             if p is not None:
-                slot = Slot(f"{inst.id}_{pid}", f"{pp.name(inst.id)} · {p.name or _readable(pid)}", [(inst, p)])
+                what = matrix.output_label(inst, pid) if _crosspoint(inst, p) else p.name or _readable(pid)
+                slot = Slot(f"{inst.id}_{pid}", f"{pp.name(inst.id)} · {what}", [(inst, p)])
                 if usable(slot):
                     routing.append(slot)
     if routing:

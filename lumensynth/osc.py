@@ -62,6 +62,7 @@ the same path the rest of the host uses:
     /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
     /lumensynth/<matrix>/salvo/remove <name> remove it
+    /lumensynth/<matrix>/label/<output> <text>   name a Matrix's output ("Deck 1"; 1 to 32 characters)
     /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a Mapping surface's corner pin (0..1, +y down)
     /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     ... a corner of its input region
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        move its whole pin, in output px
