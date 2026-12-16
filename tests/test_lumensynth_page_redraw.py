@@ -9,6 +9,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -86,6 +87,47 @@ def test_an_unchanged_redraw_of_the_performance_instrument_writes_almost_nothing
     # A layout read inside render, after its writes, restyled the whole page there and then, ~12 ms
     # a poll (#580): a panel asks whether it's on screen in afterLayout, after render.
     assert reads["reads"] == 0, f"render read layout {reads['reads']} times: {reads['where'][:5]}"
+
+
+COMMENTS = ("(() => { const w = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT); let n = 0;"
+            " while (w.nextNode()) if (w.currentNode.data === 'MIDI learn') n++; return n; })()")
+
+
+def reload_hidden(page, instances):
+    """Hide MIDI learn (View > MIDI Learn buttons, kept in the page's localStorage) and load the
+    page again, as it starts after a performer hid it."""
+    page.evaluate("localStorage.setItem(MIDI_LEARN_KEY, 'off'); setTimeout(() => location.reload(), 50); 1")
+    time.sleep(1.0)
+    end = time.monotonic() + 60
+    while True:                          # the page reloading: no context to evaluate in for a moment
+        try:
+            if page.evaluate("typeof midiLearnShown === 'function' && !midiLearnShown()"):
+                break
+        except page_probe.ProbeError:
+            pass
+        assert time.monotonic() < end, "the page didn't load again"
+        time.sleep(0.25)
+    return page_probe.settle(page, instances)
+
+
+@needs_browser
+@on_windows
+def test_with_midi_learn_hidden_the_page_builds_no_learn_buttons_until_it_shows(app):
+    # #580: the Performance instrument's page had about 13,000 learn buttons (3 elements each)
+    # built and hidden by CSS; hidden, it builds none, and showing learn builds them in place.
+    instances = len(app.state()["instances"])
+    with page_probe.Browser(app.url, gpu=False) as page:
+        shown_elements = page_probe.settle(page, instances)
+        shown = page.evaluate("document.querySelectorAll('span.midi').length")
+        hidden_elements = reload_hidden(page, instances)
+        assert page.evaluate("document.querySelectorAll('span.midi, span.midi button').length") == 0
+        slots = page.evaluate(COMMENTS)
+        page.evaluate("showMidiLearn(true); 1")
+        built = page.evaluate("document.querySelectorAll('span.midi').length")
+        left = page.evaluate(COMMENTS)
+    assert shown > 10_000, f"the patch had {shown} learn buttons: is it still the big one?"
+    assert slots >= shown and built >= shown and left == 0, (shown, slots, built, left)
+    assert shown_elements - hidden_elements > 2 * shown, (shown_elements, hidden_elements)
 
 
 def test_page_profile_help_runs():

@@ -40,6 +40,13 @@ binds, a button pressed what a note binds. Their mappings sit in the same file, 
      "deadzone": 0.15, "invert": false, "mode": "position"}     (set_pad changes the last three)
     {"target", "port": "xinput", "message": "button", "pad": 1, "control": "a"}
 
+The global switch (#580, View > MIDI input, as Resolume has): with `enabled` False, mapped MIDI
+controls and game controllers move nothing (the OSC monitor shows each as not applied, "MIDI input
+is off"), for safety and while editing; a control moved is sent its target's state back. Learn still binds, since choosing a control is what
+editing is, and feedback still goes out, so LEDs and motorised faders show what the host is
+doing; the switch only stops input. A pad's position-mode axis starts again from where it is
+when the switch comes back on, so nothing jumps.
+
 Feedback (#73): the host sends MIDI back to the mapped controls over the port they came from
 (the MIDI inputs connect() their port's way back), so LEDs and rings follow the host whoever
 changed it (OSC, the page, a Preset, a Take landing). After every control change
@@ -77,6 +84,7 @@ MAPPINGS_FILE = "midi_mappings.json"
 MAPPINGS_FORMAT = 1
 LEARN_TIMEOUT = 10.0                  # seconds learn() waits for a control before it gives up
 CC, NOTE_ON, NOTE_OFF = 0xB0, 0x90, 0x80
+OFF = "MIDI input is off"            # the OSC monitor's why, while the switch is off (#580)
 NORM_TYPES = ("float", "choice")      # parameter types a CC maps to (through /norm)
 LEARNABLE_TYPES = (*NORM_TYPES, "toggle", "trigger")
 LEARNABLE_MOD = tuple(k for k in ("depth", "rate", "gain", "attack", "release", "min", "max") if k in NORM_SETTINGS)   # learned at <param>/mod/<k>
@@ -115,6 +123,7 @@ class MidiMap:
         self._pad_speed = {}            # a pad axis's control -> (where speed mode has moved its target to,
                                         #   where the target landed: a choice's step)
         self._pad_axes = {}             # slot -> its axes at the last read
+        self.enabled = True             # the global MIDI input switch (#580): False, mapped controls move nothing
         host.listeners.append(self.show)
 
     # ------------------------------------------------------------ learning
@@ -241,6 +250,12 @@ class MidiMap:
                     return
                 target, kind = m["target"], self._kind(m["target"])
                 via = ("MIDI", port)                # for the OSC monitor (#145)
+                if not self.enabled:
+                    self.host.monitor.record("MIDI", target, [d2], False, OFF, port)
+                    self._moving = None
+                    self._shown.pop((port, *control), None)
+                    self.show()             # its LED or motorised fader back where the host is
+                    return
                 if "value" not in m and kind == "toggle" and control[0] == "cc":
                     self.host.apply_control_message(target, [1 if pressed else 0], *via)
                 elif "value" not in m and kind == "norm":
@@ -303,6 +318,13 @@ class MidiMap:
             if learning is not None and self._learn_pad(learning, slot, axes, pressed):
                 self.show()
                 return
+            if not self.enabled:
+                self._forget_pad(slot)  # back on, its axes start again from where they are
+                for m in self._mappings:
+                    if (m["port"] == gamepad.PORT and m["pad"] == slot and m["message"] == "button"
+                            and m["control"] in pressed):
+                        self.host.monitor.record("Controller", m["target"], [], False, OFF, gamepad.pad_name(slot))
+                return
             sends, speeds = [], []
             for m in self._mappings:
                 if m["port"] != gamepad.PORT or m["pad"] != slot:
@@ -327,9 +349,14 @@ class MidiMap:
         where it is when it comes back."""
         with self.host.lock:
             self._pad_axes.pop(slot, None)
-            for d in (self._pad_at, self._pad_speed):
-                for control in [c for c in d if c[2] == slot]:
-                    del d[control]
+            self._forget_pad(slot)
+
+    def _forget_pad(self, slot):
+        """Where the pad in `slot`'s axes last put their targets: gone, so a first read only says
+        where it is."""
+        for d in (self._pad_at, self._pad_speed):
+            for control in [c for c in d if c[2] == slot]:
+                del d[control]
 
     def _pad_axis(self, m, raw, dt):
         """The /norm a pad axis mapped by `m` sets its target to, or None to leave it."""

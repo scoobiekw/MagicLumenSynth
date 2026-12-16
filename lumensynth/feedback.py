@@ -199,6 +199,20 @@ class OscFeedback:
         if not idle:
             self.on_change()
 
+    def restore(self, ip, addrs):
+        """Send `ip` the host's values at what `addrs` (control addresses) set: its messages there
+        were refused (OSC input off, #580), so its faders go back to show the host's, not where
+        the hand left them. Throttled as any change."""
+        own = {a for a in map(self._own_address, set(addrs)) if a}
+        if not ip or not own:
+            return
+        controls = self.host.controls()     # before our lock, as on_change
+        with self.lock:
+            if not self.enabled:
+                return
+            self.throttle.queue(ip, [(a, v) for a, v in controls
+                                     if any(a == o or a.startswith(o + "/") for o in own)])
+
     def seen(self, ip, sync=False):
         """A packet arrived from `ip`. A new controller gets every value; so does /lumensynth/sync."""
         with self.lock:

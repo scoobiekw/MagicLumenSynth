@@ -77,7 +77,9 @@ HTTP API (JSON in and out):
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
                               Host.layout), the Interface size ("interface": {"size"}, View >
                               Interface size; also while there is no Host), the mouse setting
-                              ("mouse": {"background_drag"}, View > Background drag), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
+                              ("mouse": {"background_drag"}, View > Background drag), the input
+                              switches ("input_switches": {"midi", "osc"}, View > MIDI input and
+                              OSC input, #580; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
                               what its Undo and Redo would take ("history": Host.history), the
                               modules' histories' GPU memory ("history_memory": {"used", "budget"
@@ -267,6 +269,7 @@ HTTP API (JSON in and out):
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes"; "mouse":
                               {"background_drag"} (settings.read_mouse), "background_drags";
+                              "input_switches": {"midi", "osc"} (settings.read_inputs);
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
                               or null without one}
   POST /api/shaders_folder    {"path", "move"}: keep shaders and plugins in that folder ("": the
@@ -278,7 +281,8 @@ HTTP API (JSON in and out):
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "interface": {"size"},
-                              "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?}} (any of them):
+                              "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?},
+                              "input_switches": {"midi"?, "osc"?}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -289,8 +293,11 @@ HTTP API (JSON in and out):
                               follows state's "interface") and drag the node graph's background
                               as kept (View > Background drag, #260: settings.write_mouse; state's
                               "mouse") and colour the exported TouchOSC layout so, and serve it to
-                              TouchOSC or stop, at once (settings.write_touchosc, #583); {"ok", "ports", "frame_rate", "history", "quality",
-                              "blackout", "interface", "mouse", "touchosc"} or {"ok": false, "error",
+                              TouchOSC or stop, at once (settings.write_touchosc, #583), and turn
+                              mapped MIDI and OSC input on or off, at once (View > MIDI input and
+                              OSC input, #580: settings.write_inputs; a switch left out stays as it
+                              is); {"ok", "ports", "frame_rate", "history", "quality",
+                              "blackout", "interface", "mouse", "touchosc", "input_switches"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
@@ -679,6 +686,7 @@ class App:
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.interface = settings.read_interface(folder)    # View > Interface size (#406)
         self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
+        self.input_switches = settings.read_inputs(folder)  # View > MIDI input, OSC input (#580)
         keys.current.set(settings.read_keys(folder)["changes"])     # File > Settings > Keys (#454)
         self._keys_lock = threading.Lock()
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
@@ -879,6 +887,7 @@ class App:
         """OSC, its feedback and the MIDI clock sources, on the Host's master clock."""
         self.feedback = OscFeedback(host, port=self.ports["feedback"])
         self.osc = OscServer(host, self.feedback)
+        self._switch_inputs(host)       # before any input opens: off from the start
         self.oscquery = OscQueryServer(host, service_name(self.ports["osc"]), self.ports["osc"])
         if not self.oscquery.start(self.ports["oscquery"]):
             print(self.oscquery.error, flush=True)
@@ -1090,6 +1099,7 @@ class App:
                 "touchosc_serve_default": dict(settings.DEFAULT_TOUCHOSC["serve"]),
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS),
+                "input_switches": dict(self.input_switches),
                 "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
 
     def save_settings(self, body):
@@ -1102,8 +1112,11 @@ class App:
             for field, check in (("ports", settings.check_ports), ("frame_rate", settings.check_frame_rate),
                                  ("history", settings.check_history), ("quality", settings.check_quality),
                                  ("blackout", settings.check_blackout), ("interface", settings.check_interface),
-                                 ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc)):
+                                 ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc),
+                                 ("input_switches", settings.check_inputs)):
                 doc = body.get(field)
+                if field == "input_switches" and isinstance(doc, dict):     # a switch it leaves out: as it is
+                    doc = {**self.input_switches, **doc}
                 if field == "touchosc" and isinstance(doc, dict):   # what it leaves out: as kept
                     kept = settings.read_touchosc(self.folder)
                     doc = {**kept, **doc}
@@ -1111,7 +1124,7 @@ class App:
                         doc["serve"] = {**kept["serve"], **doc["serve"]}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, size, mouse, tosc = checked.values()
+            ports, rate, kept, level, fade, size, mouse, tosc, inputs = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1135,6 +1148,9 @@ class App:
                 self.interface = out["interface"] = settings.write_interface(self.folder, size)
             if mouse is not None:
                 self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
+            if inputs is not None:
+                self.input_switches = out["input_switches"] = settings.write_inputs(self.folder, inputs)
+                self._switch_inputs()           # at once
             if tosc is not None:
                 out["touchosc"] = settings.write_touchosc(self.folder, tosc)
                 out["touchosc_serving"] = self.serve_touchosc(out["touchosc"]["serve"])    # at once
@@ -1143,6 +1159,14 @@ class App:
             return {"ok": False, "error": str(e), **({"field": field} if field else {})}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
+
+    def _switch_inputs(self, host=None):
+        """Put the input switches (self.input_switches) on MIDI learn's mappings and the OSC server."""
+        host = host or self.host
+        if host is not None:
+            host.midi_map.enabled = self.input_switches["midi"]
+        if self.osc is not None:
+            self.osc.enabled = self.input_switches["osc"]
 
     def keys_page(self):
         """File > Settings > Keys (GET /api/keys: keys.page)."""
@@ -1186,6 +1210,7 @@ class App:
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
                "interface_size": self.interface["size"], "background_drag": self.mouse["background_drag"],
+               "input_switches": dict(self.input_switches),
                "group_library": host.group_library.names() if host is not None else [],
                "unsaved": host is not None and host.unsaved()}
         if host is not None and host.graph is not None:
@@ -1208,7 +1233,7 @@ class App:
         graph = host.graph if host is not None else None
         if graph is None:                               # no GL, or the app is stopping
             return {"host_error": self.host_error, "instances": [], "frame": self.frame,
-                    "interface": dict(self.interface), "mouse": dict(self.mouse)}
+                    "interface": dict(self.interface), "mouse": dict(self.mouse), "input_switches": dict(self.input_switches)}
         kept.begin((weakref.ref(host), host.revision, weakref.ref(graph)), (self.posts, store.writes()))
         try:
             return self._state(host, kept)
@@ -1301,7 +1326,7 @@ class App:
                 "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
-                "mouse": dict(self.mouse), "selection": dict(self.selection),
+                "mouse": dict(self.mouse), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
