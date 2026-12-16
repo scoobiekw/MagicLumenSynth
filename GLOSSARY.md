@@ -435,7 +435,7 @@ View > Interface size, 100, 125 or 150 %: the page's text and controls in every 
 _Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Edges, Feedback, Geometry, Key, RGB shift, Twirl). At 0 the Effect is at rest: it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Color, Delay, Drop shadow, Edges, Feedback, Geometry, Key, RGB shift, Twirl). At 0 the Effect is at rest: it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:
@@ -469,6 +469,10 @@ _Avoid_: pause, hold, stop
 **Regeneration**:
 A Delay's echo: the delayed picture, faded by this much, goes back into its Record, so each echo comes round again a delay later, beyond Max length. 0 is off.
 _Avoid_: feedback (the Effect), decay (a Feedback's)
+
+**Drop shadow**:
+An Effect that casts a shadow from its picture's alpha and draws the picture over it, so text or a logo reads over a busy picture behind. The shadow takes a colour and an **opacity**, falls a **distance** (frame heights) towards an **angle** (0 right, 90 down; a Modulator swings it round in time with the tempo), is grown by **Spread** (round, as a disc grows a shape: a bolder outline round thin lines) and then softened by **Blur** (a Gaussian). **Shadow only** sends the shadow alone, to composite elsewhere. It needs a picture with transparent parts (text, a logo, a Key's output): an opaque one hides its shadow.
+_Avoid_: glow (a shadow is under the picture, not lit), outline (Edges', or a Mapping's), offset (a Feedback's)
 
 **Clean plate**:
 A frame kept as the background, with the scene empty, so that what differs from it can be found: what a Key's difference key keeps and a Tracker's brightness key measures.

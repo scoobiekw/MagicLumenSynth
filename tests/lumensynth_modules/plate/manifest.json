@@ -1,0 +1,15 @@
+{
+  "id": "plate",
+  "version": "1.0.0",
+  "name": "Plate (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "a", "type": "float", "range": [0, 1], "default": 1}
+  ],
+  "passes": [
+    {"fragment": "plate.frag"}
+  ]
+}
