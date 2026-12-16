@@ -1,0 +1,1478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magic Moire Studio</title>
+<style>
+  :root { --bg:#16171a; --panel:#1f2024; --line:#2e3036; --text:#e6e6e6; --dim:#9a9ca3; --accent:#4f8cff; --ok:#4fd18b; --warn:#ffb35c; }
+  * { box-sizing: border-box; }
+  body { margin:0 auto; padding:16px; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, Segoe UI, sans-serif; }
+  [hidden] { display:none !important; }
+  /* Panes: foldable and draggable, as LiquidTurntable's live page and LEDitor (web_box.h). */
+  #boxes { display:flex; align-items:flex-start; }
+  #boxes > .bcol { flex:1 1 0; min-width:0; min-height:4rem; }
+  /* the gap between two columns: drag it to share their width */
+  .gutter { flex:0 0 16px; align-self:stretch; position:relative; cursor:col-resize; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .gutter::after { content:""; position:absolute; left:7px; top:0; bottom:16px; width:2px; border-radius:1px; }
+  .gutter:hover::after, .gutter.drag::after { background:var(--accent); }
+  @media (pointer:coarse) { .gutter { flex-basis:24px; } .gutter::after { left:11px; } }
+  /* Menu bar: File | Edit | View | Playback | Output | Help, built from MENUS (see menus()). */
+  .menubar { position:sticky; top:0; z-index:20; display:flex; gap:2px; align-items:center; margin:-16px -16px 16px;
+             padding:3px 10px; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; }
+  .menuBtn { background:none; border:1px solid transparent; padding:4px 10px; flex:none; }
+  .menuBtn:hover, .menuBtn[aria-expanded=true] { background:#121316; border-color:var(--line); }
+  .menuBtn .badge { color:var(--accent); margin-left:6px; font-size:12px; }
+  .menuDrop { position:fixed; z-index:40; min-width:250px; max-width:calc(100vw - 16px); max-height:calc(100vh - 50px); overflow:auto;
+              background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px; box-shadow:0 8px 28px rgba(0,0,0,.6); }
+  .mi { display:flex; align-items:center; gap:8px; padding:5px 10px 5px 6px; border-radius:4px; cursor:default; white-space:nowrap; }
+  .mi.active { background:var(--accent); color:#fff; }
+  .mi.off { color:var(--dim); opacity:.55; }
+  .mi.off.active { background:#2a2c31; color:var(--dim); }
+  .mi .ck { width:14px; text-align:center; flex:none; }
+  .mi .k { margin-left:auto; padding-left:24px; color:var(--dim); font-size:12px; }
+  .mi.active .k { color:#e8eeff; }
+  .msep { height:1px; background:var(--line); margin:4px 6px; }
+  @media (pointer:coarse) { .mi { padding:10px 12px 10px 8px; } }
+  /* Dialogs: what isn't played live (preferences, output, OSC, updates, about), over the page. */
+  .dlg { position:fixed; z-index:30; top:52px; left:50%; transform:translateX(-50%); width:min(500px, calc(100vw - 24px));
+         max-height:calc(100vh - 64px); overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:8px;
+         padding:0 14px 14px; box-shadow:0 8px 28px rgba(0,0,0,.6); }
+  .dlgHead { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:8px; margin:0 -14px; padding:10px 14px;
+             background:var(--panel); border-bottom:1px solid var(--line); font-weight:600; }
+  .dlgHead button { margin-left:auto; padding:2px 9px; }
+  .dlg section + section { border-top:1px solid var(--line); margin-top:14px; }
+  .help { padding-left:18px; color:var(--dim); }
+  body.viewer { padding:0; overflow:hidden; background:#000; }
+  body.viewer > :not(#wrap) { display:none !important; }
+  body.viewer #wrap { position:fixed; inset:0; width:100vw; height:100vh; aspect-ratio:auto; border:0; border-radius:0; background:#000; }
+  body.viewer.idle, body.viewer.idle * { cursor:none; }
+  .help li { margin:4px 0; }
+  #boxes fieldset { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:4px 12px 12px; margin:0 0 16px; min-width:0; }
+  #boxes legend { padding:0 4px; }
+  #boxes legend .dim { font-size:12px; margin-left:4px; }
+  .grip { cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+          color:var(--dim); font-size:1.05rem; padding:0 .4rem 0 .1rem; }
+  @media (pointer:coarse) { .grip { display:inline-block; font-size:2rem; width:3.6rem; height:3.6rem; line-height:3.6rem;
+          padding:0; text-align:center; margin:-1.1rem .1rem -1.1rem -.7rem; vertical-align:middle; } }
+  #boxes fieldset.drag { border-color:var(--accent); box-shadow:0 4px 14px rgba(0,0,0,.5); }
+  #boxes fieldset.drag .grip { cursor:grabbing; }
+  body.bxdrag, body.bxdrag * { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  button.fold { font:inherit; font-size:12px; line-height:1.3; font-weight:600; color:#fff; background:rgba(79,140,255,.8);
+                border:1px solid rgba(79,140,255,.8); border-radius:1rem; padding:1px 9px; margin:0 1px; cursor:pointer; }
+  button.fold:hover { background:var(--accent); border-color:#a9c4ff; }
+  button.fold::after { content:' ▾'; display:inline-block; }
+  button.fold[aria-expanded=false]::after { content:' ▸'; }
+  h2 { margin:14px 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+  label { display:block; margin:10px 0 3px; color:var(--dim); }
+  label.check { display:flex; gap:8px; align-items:center; color:var(--text); }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row input[type=range] { flex:1; min-width:0; }
+  input[type=number] { width:64px; }
+  input, select, button { background:#121316; color:var(--text); border:1px solid var(--line); border-radius:5px; padding:5px 6px; font:inherit; }
+  input[type=text] { width:100%; }
+  select { width:100%; }
+  button { cursor:pointer; padding:7px 10px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.reset { padding:2px 7px; line-height:1.2; color:var(--dim); }
+  button.reset:hover { color:var(--text); border-color:var(--accent); }
+  button.reset.changed { color:var(--accent); }
+  .stage { display:flex; flex-direction:column; align-items:center; gap:10px; min-width:0; padding-top:6px; }
+  /* the preview: the output's shape (canvasChanged sets --ar), as wide as the column, no taller than the window allows */
+  .canvas-wrap { --ar:1; position:relative; width:min(100%, calc((100vh - 240px) * var(--ar))); aspect-ratio:var(--ar); border-radius:6px; overflow:hidden; border:1px solid var(--line);
+                 display:flex; align-items:center; justify-content:center; background:#0b0c0e; }
+  /* behind the picture: a checkerboard, seen wherever the output is see-through */
+  #view { background: repeating-conic-gradient(#cfcfcf 0 25%, #f4f4f4 0 50%) 0 0/24px 24px; }
+  .sizeRow { display:flex; gap:6px; align-items:center; margin-top:6px; }
+  .sizeRow select { flex:1; }
+  input[type=color] { width:44px; height:30px; padding:2px; cursor:pointer; flex:none; }
+  /* an RGBA colour: picker, opacity, hex code, and a swatch of the result over a checkerboard */
+  .rgba { display:flex; gap:6px; align-items:center; flex:1; min-width:0; }
+  .rgba .alpha { flex:1; min-width:40px; }
+  .rgba .hex { width:92px; flex:none; font-family:ui-monospace, Consolas, monospace; }
+  .rgba .chip { flex:none; width:22px; height:22px; border-radius:4px; border:1px solid var(--line);
+                background:repeating-conic-gradient(#cfcfcf 0 25%, #f4f4f4 0 50%) 0 0/10px 10px; overflow:hidden; }
+  .rgba .chip > i { display:block; width:100%; height:100%; }
+  .bgQuick { display:flex; gap:6px; margin-top:6px; }
+  .bgQuick button { flex:1; padding:4px 6px; }
+  canvas { width:100%; height:100%; display:block; }
+  .note { color:var(--warn); font-size:12px; margin-top:4px; }
+  .transport { display:flex; gap:8px; align-items:center; width:min(100%, calc(100vh - 240px)); }
+  .transport input { flex:1; min-width:0; }
+  .transport .mono { white-space:nowrap; }
+  .mono { font-variant-numeric: tabular-nums; }
+  .info { background:#121316; border:1px solid var(--line); border-radius:6px; padding:8px; margin-top:10px; color:var(--dim); word-break:break-word; }
+  .info b { color:var(--text); }
+  .bar { height:8px; background:#121316; border-radius:4px; overflow:hidden; margin-top:10px; border:1px solid var(--line); }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .status { margin-top:6px; color:var(--dim); min-height:2.8em; word-break:break-word; white-space:pre-line; }
+  .status.error { color:#ff7a7a; }
+  .btns { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  hr { border:0; border-top:1px solid var(--line); margin:14px 0; }
+  details { margin-top:8px; }
+  .presetList { width:100%; }
+  .dim { color:var(--dim); white-space:nowrap; }
+  summary { cursor:pointer; color:var(--dim); }
+  .oscLog { font:11px/1.45 ui-monospace, Consolas, monospace; max-height:110px; overflow:auto; }
+  .oscLog .bad { color:#ff7a7a; }
+  .addr { font:11px/1.5 ui-monospace, Consolas, monospace; white-space:pre; overflow-x:auto; color:var(--dim); }
+  .update { border-color:var(--ok); color:var(--text); }
+  a { color:var(--accent); }
+  .version { color:var(--dim); font-size:12px; margin-top:10px; }
+  .layerOn { display:flex; gap:8px; align-items:center; margin:6px 0; color:var(--text); }
+  .offNote { display:none; color:var(--dim); margin-top:10px; }
+  .layerOff .layerBody { display:none; }
+  .layerOff .offNote { display:block; }
+</style>
+</head>
+<body>
+<nav class="menubar" id="menubar" role="menubar"></nav>
+<div class="menuDrop" id="menuDrop" role="menu" hidden></div>
+<div class="info update" id="updateBanner" style="display:none;margin:0 0 16px"></div>
+<div id="boxes">
+  <fieldset data-box="layerA">
+    <legend><span class="grip" title="Drag to move this pane">&#8942;&#8942;</span><button type="button" class="fold" aria-expanded="true">Layer A</button><span class="dim">OSC /moire/a/…</span></legend>
+    <div class="boxBody" id="layerA"></div>
+  </fieldset>
+
+  <fieldset data-box="preview">
+    <legend><span class="grip" title="Drag to move this pane">&#8942;&#8942;</span><button type="button" class="fold" aria-expanded="true">Preview</button></legend>
+    <div class="boxBody stage">
+      <div class="canvas-wrap" id="wrap"><canvas id="view" width="720" height="720"></canvas></div>
+      <div class="transport">
+        <button id="play">Pause</button>
+        <input type="range" id="scrub" min="0" max="1" step="0.0001" value="0">
+        <span class="mono" id="clock">0.00 s</span>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset data-box="blend">
+    <legend><span class="grip" title="Drag to move this pane">&#8942;&#8942;</span><button type="button" class="fold" aria-expanded="true">Blend</button></legend>
+    <div class="boxBody">
+      <label>Blend (B over A)</label>
+      <select id="mode"></select>
+      <label>Background</label>
+      <div class="row" id="background"></div>
+      <div class="bgQuick">
+        <button type="button" data-bg="#00000000">Transparent</button><button type="button" data-bg="#ffffff">White</button><button type="button" data-bg="#000000">Black</button>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset data-box="presets">
+    <legend><span class="grip" title="Drag to move this pane">&#8942;&#8942;</span><button type="button" class="fold" aria-expanded="true">Presets</button></legend>
+    <div class="boxBody">
+      <label>Look (layers, colours, blend, background)</label>
+      <select id="lookList" size="5" class="presetList"></select>
+      <div class="row" style="margin-top:6px">
+        <span class="dim">Recall into</span>
+        <button data-recall="a">A</button><button data-recall="b">B</button><button data-recall="both" class="primary">Both</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span class="dim">using the preset's</span>
+        <select id="recallSource" title="Which layer of the preset to use when recalling into A or B">
+          <option value="">same layer</option><option value="a">Layer A</option><option value="b">Layer B</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <input type="text" id="lookName" placeholder="Name" style="flex:1;min-width:0">
+        <button id="lookSave">Save look</button><button id="lookDelete" title="Delete the selected look">Delete</button>
+      </div>
+      <label>Output (width, height, FPS, codec, duration)</label>
+      <select id="outputList" size="3" class="presetList"></select>
+      <div class="row" style="margin-top:6px"><button id="outputRecall" class="primary">Recall output settings</button></div>
+      <div class="row" style="margin-top:6px">
+        <input type="text" id="outputName" placeholder="Name" style="flex:1;min-width:0">
+        <button id="outputSave">Save output</button><button id="outputDelete">Delete</button>
+      </div>
+      <div class="btns">
+        <a href="/api/presets/export" download><button type="button">Export presets…</button></a>
+        <button id="importBtn">Import presets…</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+      </div>
+      <div class="status" id="presetStatus"></div>
+    </div>
+  </fieldset>
+
+  <fieldset data-box="layerB">
+    <legend><span class="grip" title="Drag to move this pane">&#8942;&#8942;</span><button type="button" class="fold" aria-expanded="true">Layer B</button><span class="dim">OSC /moire/b/…</span></legend>
+    <div class="boxBody" id="layerB"></div>
+  </fieldset>
+</div>
+
+<!-- Dialogs: what isn't played live. The menus open them (dialog()); ✕ or Escape closes. -->
+<div class="dlg" data-dialog="prefs" role="dialog" aria-label="Preferences" hidden>
+  <div class="dlgHead">Preferences<button type="button" class="dlgClose" title="Close (Esc)">✕</button></div>
+    <section>
+      <h2>OSC control</h2>
+        <label class="check"><input type="checkbox" id="oscOn"> Listen for OSC</label>
+        <div class="row"><label style="margin:6px 0">UDP port</label><input type="number" id="oscPort" value="9000" min="1024" max="65535" style="width:80px"></div>
+        <div class="info" id="oscInfo">…</div>
+        <label class="check"><input type="checkbox" id="fbOn"> Send feedback to controllers</label>
+        <div class="row"><label style="margin:6px 0">Send to host</label><input type="text" id="fbHost" placeholder="optional, e.g. 192.168.1.20" style="flex:1;min-width:0"></div>
+        <div class="row"><label style="margin:6px 0">Send to port</label><input type="number" id="fbPort" value="9001" min="1024" max="65535" style="width:80px"></div>
+        <label class="check"><input type="checkbox" id="fbReply"> Reply to whichever device last sent OSC</label>
+        <label class="check"><input type="checkbox" id="fbEcho"> Echo a change back to the controller that made it</label>
+        <div class="info" id="fbInfo">Off.</div>
+    </section>
+    <section>
+      <h2>Renders folder</h2>
+        <label>Where MOVs and PNG frames are saved</label>
+        <div class="row">
+          <input type="text" id="renderDir" spellcheck="false" title="Where MOVs and PNG frames are saved. Clear it for the default folder.">
+          <button id="chooseDir">Choose…</button>
+        </div>
+    </section>
+    <section>
+      <h2>App window</h2>
+        <label class="check"><input type="checkbox" id="browserOn"> Open in the web browser instead of the app's own window</label>
+        <div class="info">From the next start. <a href="/" target="_blank" rel="noopener">Open this page in your browser</a> to have it in a tab as well.</div>
+    </section>
+    <section>
+      <h2>Network control</h2>
+        <label class="check"><input type="checkbox" id="remoteOn"> Allow control from other devices on this network</label>
+        <div class="info" id="remoteInfo">…</div>
+    </section>
+    <section>
+      <h2>Updates</h2>
+        <label>GitHub repo (github:owner/repo) or manifest URL</label>
+          <input type="text" id="updSource" placeholder="blank = official GitHub releases">
+          <label class="check"><input type="checkbox" id="updAuto"> Check when the app starts</label>
+          <div class="btns"><button id="updSave">Save</button></div>
+    </section>
+</div>
+<div class="dlg" data-dialog="output" role="dialog" aria-label="Output and render" hidden>
+  <div class="dlgHead">Output and render<button type="button" class="dlgClose" title="Close (Esc)">✕</button></div>
+    <section>
+      <h2>Output</h2>
+        <label>Codec</label>
+        <select id="codec">
+          <option value="hap">HAP / HAP Alpha (Resolume)</option>
+          <option value="prores">ProRes 4444</option>
+          <option value="png">PNG sequence (numbered frames in a folder)</option>
+        </select>
+        <div class="row">
+          <div><label>Width (px)</label><input type="number" id="width" value="2160" min="64" max="8192" step="4"></div>
+          <div><label>Height (px)</label><input type="number" id="height" value="2160" min="64" max="8192" step="4"></div>
+          <div><label>FPS</label><select id="fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></div>
+        </div>
+        <div class="sizeRow">
+          <select id="sizePick" title="Quick sizes">
+            <option value="">Quick size…</option>
+            <option value="1080x1080">1080 × 1080</option>
+            <option value="1920x1080">1920 × 1080 (HD)</option>
+            <option value="3840x2160">3840 × 2160 (4K UHD)</option>
+            <option value="2160x2160">2160 × 2160</option>
+          </select>
+          <button id="sizeSwap" title="Swap width and height (portrait / landscape)">⇄ Swap</button>
+        </div>
+        <div class="note" id="sizeNote"></div>
+        <label>Duration</label>
+        <select id="duration_mode">
+          <option value="loop">Seamless loop (from spin rates)</option>
+          <option value="fixed">Fixed length</option>
+        </select>
+        <div class="row">
+          <div><label>Fixed (s)</label><input type="number" id="duration" value="10" min="0.1" step="0.1"></div>
+          <div><label>Max loop (s)</label><input type="number" id="max_loop" value="120" min="1" step="1"></div>
+        </div>
+        <div class="info" id="loopInfo">…</div>
+    </section>
+    <section id="renderSection">
+      <h2>Render</h2>
+        <div class="btns">
+          <button class="primary" id="render">Render MOV</button>
+          <button id="cancel" disabled>Cancel</button>
+          <button id="savePng" title="Save the frame shown in the preview as a PNG at the output size">Save PNG frame</button>
+          <button id="openFolder">Open renders folder</button>
+        </div>
+        <div class="bar"><div id="progress"></div></div>
+        <div class="status" id="status"></div>
+    </section>
+    <section>
+      <h2><span class="backendName">Spout</span> output (live)</h2>
+        <label class="check"><input type="checkbox" id="spoutOn"> Send to <span class="backendName">Spout</span></label>
+        <label>Sender name</label>
+        <input type="text" id="spoutName" value="Magic Moire Studio">
+        <label class="check"><input type="checkbox" id="spoutFlip"> Flip vertically (if it arrives upside down)</label>
+        <div class="info" id="spoutInfo">Off. Uses the output width and height, FPS, blend and background; follows play, pause and scrub.</div>
+    </section>
+</div>
+<div class="dlg" data-dialog="osc" role="dialog" aria-label="OSC monitor" hidden>
+  <div class="dlgHead">OSC monitor<button type="button" class="dlgClose" title="Close (Esc)">✕</button></div>
+    <section>
+      <h2>Recent messages</h2>
+        <div class="info oscLog" id="oscLog">None yet.</div>
+    </section>
+    <section id="oscAddrSection">
+      <h2>OSC addresses</h2>
+        <div class="info addr" id="oscAddr"></div>
+    </section>
+</div>
+<div class="dlg" data-dialog="updates" role="dialog" aria-label="Updates" hidden>
+  <div class="dlgHead">Updates<button type="button" class="dlgClose" title="Close (Esc)">✕</button></div>
+    <section>
+        <div class="info" id="updateInfo">…</div>
+        <div class="btns">
+          <button id="updCheck">Check now</button>
+          <button class="primary" id="updInstall" style="display:none">Install &amp; restart</button>
+          <a id="updLink" href="#" target="_blank" rel="noopener" style="display:none;align-self:center">Release page</a>
+        </div>
+    </section>
+</div>
+<div class="dlg" data-dialog="about" role="dialog" aria-label="About Magic Moire Studio" hidden>
+  <div class="dlgHead">About Magic Moire Studio<button type="button" class="dlgClose" title="Close (Esc)">✕</button></div>
+    <section>
+      <div class="version" id="version"></div>
+      <ul class="help">
+        <li>Click a pane's title to fold it away. Drag a pane by its grip (&#8942;&#8942;) to move it, with a mouse or a finger. <b>View</b> opens a folded pane again.</li>
+        <li>Double-click a slider, or click its &#8634;, to reset it.</li>
+        <li><b>Space</b> plays and pauses. Each menu shows its other shortcuts.</li>
+      </ul>
+      <a href="https://github.com/scoobiekw/MagicMoireStudio#readme" target="_blank" rel="noopener">User guide (README)</a>
+    </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const CLIENT = "web-" + Math.random().toString(36).slice(2, 10);
+// /view: the same page showing only the picture, filling the screen (letterboxed to the output's
+// shape), for a projector, a second screen or a tablet. It draws at the screen's resolution: the
+// geometry scales with PREVIEW (previewScale), so the picture is the preview's, only sharper.
+const VIEWER = location.pathname === "/view";
+const PREVIEW = VIEWER ? Math.min(3840, Math.round(Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1))) : 720;
+const LAYER_KEYS = ["kind", "color", "period", "duty", "count", "spin", "angle", "x", "y", "zoom", "curl"];
+let CFG, PATTERNS = {}, layers = [];
+let loopT = null, playing = true, t = 0, last = performance.now();
+// The running clock, read when used (not only when a frame is drawn: frames stop while the
+// page is hidden), so a spin change folds with the true time.
+function clock() { const n = performance.now(); if (playing) t += (n - last) / 1000; last = n; return t; }
+let applying = false;   // true while applying a change from the server (don't echo it back)
+
+function el(html) { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstChild; }
+function slider(id, label, step, value) {
+  const [min, max] = CFG.ranges[id];
+  return `<label>${label}</label><div class="row">
+    <input type="range" data-k="${id}" min="${min}" max="${max}" step="${step}" value="${value}">
+    <input type="number" data-k="${id}" min="${min}" max="${max}" step="${step}" value="${value}">
+    <button class="reset" data-reset="${id}" title="Reset to default (or double-click the slider)">↺</button></div>`;
+}
+
+// ---------------------------------------------------------------- colours
+// Colours are RGBA: '#rrggbb', or '#rrggbbaa' below full opacity (blend.parse_color). A layer
+// colour's alpha draws the layer that much fainter; the background's is how much it covers.
+function normColor(v, fallback) {
+  const m = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(v).trim());
+  if (!m) return fallback;
+  const a = (m[2] || "ff").toLowerCase();
+  return "#" + m[1].toLowerCase() + (a === "ff" ? "" : a);
+}
+const hexRgba = h => { h = normColor(h, "#000000") + "ff"; return [1, 3, 5, 7].map(i => parseInt(h.slice(i, i + 2), 16) / 255); };
+// The system's colour picker has no alpha: it sits beside an opacity slider and the hex code
+// (which takes '#rrggbbaa' too), all kept in step. onChange(colour) on every change by hand.
+function rgbaInput(host, value, onChange) {
+  host.classList.add("rgba");
+  host.innerHTML = `<input type="color" title="Colour"><input type="range" class="alpha" min="0" max="255" step="1" title="Opacity">
+    <input type="text" class="hex" spellcheck="false" title="Hex: #rrggbb, or #rrggbbaa with opacity"><span class="chip"><i></i></span>`;
+  const [pick, alpha, hex] = host.querySelectorAll("input"), chip = host.querySelector(".chip > i");
+  let cur;
+  const show = c => {
+    cur = c;
+    const [r, g, b, a] = hexRgba(c);
+    pick.value = c.slice(0, 7); alpha.value = Math.round(a * 255);
+    if (document.activeElement !== hex) hex.value = c;
+    chip.style.background = `rgba(${r * 255},${g * 255},${b * 255},${a})`;
+  };
+  const changed = c => { if (c && c !== cur) { show(c); onChange(c); } };
+  const fromParts = () => normColor(pick.value + Number(alpha.value).toString(16).padStart(2, "0"), cur);
+  pick.addEventListener("input", () => changed(fromParts()));
+  alpha.addEventListener("input", () => changed(fromParts()));
+  hex.addEventListener("change", () => { changed(normColor(hex.value, null)); hex.value = cur; });
+  show(normColor(value, "#000000"));
+  return { set: c => show(normColor(c, cur)), get value() { return cur; } };
+}
+
+// ---------------------------------------------------------------- layers
+function buildLayer(L, idx, host) {
+  const opts = Object.entries(PATTERNS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+  const box = el(`<div>
+    ${idx > 0 ? `<label class="layerOn"><input type="checkbox" data-on checked> Show layer ${"AB"[idx]}</label>
+      <div class="offNote">Layer ${"AB"[idx]} is hidden. Only layer A is shown, rendered and sent live, and the loop length comes from layer A alone.</div>` : ""}
+    <div class="layerBody">
+    <label>Pattern</label><select data-k="kind">${opts}</select>
+    <label>Colour</label><div class="row"><div class="rgba" data-color></div>
+      <button class="reset" data-reset="color" title="Reset to default">↺</button></div>
+    ${slider("zoom", "Zoom (× the whole pattern)", 0.01, L.zoom)}
+    ${slider("period", "Spacing (px at output size)", 1, L.period)}
+    ${slider("duty", "Line weight", 0.01, L.duty)}
+    <div data-count>${slider("count", "Count (rays / arms / spokes)", 1, L.count)}</div>
+    ${slider("spin", "Spin (°/s, + = clockwise)", 0.1, L.spin)}
+    <div data-curl><label>Spiral curl</label><div class="row">
+      <select data-k="curl">${Object.entries(CFG.curls).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+      <button class="reset" data-reset="curl" title="Reset to default">↺</button></div></div>
+    ${slider("angle", "Start angle (°)", 0.5, L.angle)}
+    ${slider("x", "Offset X (px)", 1, L.x)}
+    ${slider("y", "Offset Y (px)", 1, L.y)}
+    </div>
+  </div>`);
+  host.appendChild(box);
+  box.querySelector('[data-k="kind"]').value = L.kind;
+  box.querySelector('[data-k="curl"]').value = L.curl;
+  const defaults = CFG.defaults[idx];
+  const countRow = box.querySelector("[data-count]");
+  const defaultOf = k => k === "count" && "count" in PATTERNS[L.kind] ? PATTERNS[L.kind].count : defaults[k];
+  const markChanged = k => {
+    const b = box.querySelector(`[data-reset="${k}"]`);
+    const v = L[k], d = defaultOf(k);
+    if (b) b.classList.toggle("changed", typeof v === "string" ? v !== d : Math.abs(v - d) > 1e-9);
+  };
+  const curlRow = box.querySelector("[data-curl]");
+  const showCount = () => {
+    countRow.style.display = "count" in PATTERNS[L.kind] ? "" : "none";
+    curlRow.style.display = CFG.curled.includes(L.kind) ? "" : "none";
+  };
+
+  const set = (k, v) => {
+    // a spin, curl or pattern change carries the turn on from where it is (StateStore._fold)
+    const folds = !applying && (k === "spin" || k === "curl" || k === "kind");
+    const now = folds ? clock() : 0, before = folds ? layerTurn(L, now) - L.angle : 0;
+    if (folds && k !== "kind") bendCurl(L, k, v);
+    if (k === "kind") {
+      if (!PATTERNS[v]) return;
+      L.kind = v;
+      box.querySelector('[data-k="kind"]').value = v;
+      showCount();
+      if (!applying && "count" in PATTERNS[v]) { L.count = PATTERNS[v].count; syncInputs("count"); }
+      LAYER_KEYS.forEach(markChanged);
+    } else {
+      L[k] = v;
+      syncInputs(k);
+      markChanged(k);
+    }
+    if (folds) foldTurn(L, now, before);
+    scheduleLoop();
+    pushState();
+  };
+  const syncInputs = k => {
+    box.querySelectorAll(`[data-k="${k}"]`).forEach(i => { i.value = L[k]; });
+    if (k === "color") colour.set(L.color);
+  };
+  const colour = rgbaInput(box.querySelector("[data-color]"), L.color, v => set("color", v));
+
+  const onBox = box.querySelector("[data-on]");
+  const setOn = on => {
+    L.on = on;
+    if (onBox) onBox.checked = on;
+    box.classList.toggle("layerOff", !on);
+    scheduleLoop();
+    pushState();
+  };
+  if (onBox) onBox.addEventListener("change", () => setOn(onBox.checked));
+  box.addEventListener("input", e => {
+    const k = e.target.dataset.k; if (!k) return;
+    if (k === "kind" || k === "curl") return set(k, e.target.value);
+    const v = parseFloat(e.target.value);
+    if (!Number.isNaN(v)) set(k, v);
+  });
+  box.addEventListener("click", e => { const k = e.target.dataset.reset; if (k) set(k, defaultOf(k)); });
+  box.addEventListener("dblclick", e => {
+    if (e.target.type === "range" && e.target.dataset.k) set(e.target.dataset.k, defaultOf(e.target.dataset.k));
+  });
+  showCount();
+  L.ui = { set, setOn };
+}
+
+function outW() { return Math.max(64, parseInt($("width").value) || 2160); }
+function outH() { return Math.max(64, parseInt($("height").value) || 2160); }
+// Preview pixels per output pixel: the long side fills the PREVIEW square.
+function previewScale() { return PREVIEW / Math.max(outW(), outH()); }
+function previewDims() { const s = previewScale(); return [Math.max(1, Math.round(outW() * s)), Math.max(1, Math.round(outH() * s))]; }
+
+// Width or height changed: reshape the preview, re-range the offset sliders.
+let canvasKey = "";
+function canvasChanged() {
+  const key = `${outW()}x${outH()}`;
+  if (key === canvasKey) return;
+  canvasKey = key;
+  const [pw, ph] = previewDims(), v = $("view");
+  v.width = pw; v.height = ph;
+  if (VIEWER) { v.style.width = `min(100vw, ${pw / ph * 100}vh)`; v.style.height = "auto"; v.style.aspectRatio = `${pw} / ${ph}`; }
+  else { v.style.width = v.style.height = "100%"; $("wrap").style.setProperty("--ar", outW() / outH()); }
+  const half = { x: outW() / 2, y: outH() / 2 };
+  document.querySelectorAll('input[data-k="x"], input[data-k="y"]').forEach(i => { i.min = -half[i.dataset.k]; i.max = half[i.dataset.k]; });
+  sizeNote();
+}
+// Say when a render or the live output will be rounded down (HAP 4, ProRes 2, live 4).
+function sizeNote() {
+  const w = outW(), h = outH(), codec = $("codec").value;
+  const rounded = m => (w % m || h % m) ? `${w - w % m} × ${h - h % m}` : null;
+  const notes = [];
+  const r = rounded(CFG.round_to[codec]);
+  if (r) notes.push(`${CFG.codec_names[codec]} needs multiples of ${CFG.round_to[codec]}: renders will be ${r}.`);
+  const live = rounded(CFG.round_to.live);
+  if (live && $("spoutOn").checked) notes.push(`Live output sends ${live}.`);
+  $("sizeNote").textContent = notes.join(" ");
+}
+
+
+let loopTimer;
+function scheduleLoop() { clearTimeout(loopTimer); loopTimer = setTimeout(updateLoop, 150); }
+async function updateLoop() {
+  const r = await fetch("/api/loop", { method: "POST", body: JSON.stringify({ layers: payloadLayers() }) }).then(r => r.json());
+  loopT = r.seconds;
+  const fps = parseFloat($("fps").value);
+  const fmt = v => v == null ? "static (no repeat)" : `${v.toFixed(3)} s`;
+  const bOff = layers[1] && layers[1].on === false;
+  let html = `A repeats every <b>${fmt(r.layers[0])}</b><br>B ${bOff ? "<b>hidden</b>" : `repeats every <b>${fmt(r.layers[1])}</b>`}<br>`;
+  if (loopT == null) html += `Nothing spins, so there is no loop: use a fixed length.`;
+  else {
+    html += `Seamless loop: <b>${loopT.toFixed(3)} s</b> = <b>${Math.round(loopT * fps)}</b> frames @ ${fps} fps`;
+    if (loopT > parseFloat($("max_loop").value)) html += `<br><span style="color:var(--warn)">Longer than the max loop setting.</span>`;
+  }
+  $("loopInfo").innerHTML = html;
+}
+function payloadLayers() {
+  return layers.map((L, i) => ({ ...Object.fromEntries(LAYER_KEYS.map(k => [k, L[k]])), on: i === 0 || L.on !== false }));
+}
+
+// ------------------------------------------------- state sync with the server
+const GLOBALS = ["mode", "codec", "duration_mode", "width", "height", "fps", "duration", "max_loop"];   // and background
+function collectState(sync) {
+  const s = { layers: payloadLayers(), enabled: $("spoutOn").checked, name: $("spoutName").value, flip: $("spoutFlip").checked };
+  for (const id of GLOBALS) s[id] = ["mode", "codec", "duration_mode"].includes(id) ? $(id).value : parseFloat($(id).value);
+  s.background = background.value;
+  if (sync) { s.t = clock(); s.playing = playing; }
+  return s;
+}
+// A change goes at once, so the server folds a spin change at (nearly) the instant the page did,
+// step by step as a slider is dragged, and the preview doesn't snap when it takes the server's
+// phase. One push at a time keeps them in order; changes made meanwhile go together after it.
+let pushing = false, pushNext = null;   // pushNext: null, or whether the next push syncs the clock
+function pushState(sync = false) {
+  if (applying) return;
+  if (pushing) { pushNext = pushNext || sync; return; }
+  pushing = true;
+  fetch("/api/state", { method: "POST", body: JSON.stringify({ client: CLIENT, sync, state: collectState(sync) }) })
+    .then(r => r.json()).then(j => {
+      if (j.error) { $("spoutInfo").textContent = j.error; $("spoutOn").checked = false; }
+    }).catch(() => {}).finally(() => {
+      pushing = false;
+      if (pushNext !== null) { const next = pushNext; pushNext = null; pushState(next); }
+    });
+}
+
+function applyRemote(s, adoptTime) {
+  applying = true;
+  try {
+    s.layers.forEach((rl, i) => {
+      const L = layers[i];
+      if (rl.kind !== L.kind) L.ui.set("kind", rl.kind);
+      if (i > 0 && (rl.on !== false) !== (L.on !== false)) L.ui.setOn(rl.on !== false);
+      for (const k of LAYER_KEYS) if (k !== "kind" && rl[k] !== L[k]) L.ui.set(k, rl[k]);
+    });
+    adoptPhases(s);
+    for (const id of GLOBALS) {
+      const v = String(s[id]);
+      if (id === "fps" && ![...$("fps").options].some(o => o.value === v)) $("fps").add(new Option(v, v));
+      if ($(id).value !== v) $(id).value = v;
+    }
+    background.set(s.background);
+    renderLabel();
+    canvasChanged();
+    $("spoutOn").checked = s.enabled; $("spoutName").value = s.name; $("spoutFlip").checked = s.flip;
+    sizeNote();
+    if (s.enabled) pollLive();
+    clock(); playing = s.playing; $("play").textContent = playing ? "Pause" : "Play";
+    if (adoptTime) t = s.t;
+    scheduleLoop();
+  } finally { applying = false; }
+}
+
+// Spin changes never jump: a layer turns by layerTurn (t the running clock, unwrapped), so a
+// change takes back its jump in phase (as StateStore._fold does).
+function adoptPhases(s) {
+  s.layers.forEach((rl, i) => {
+    const L = layers[i];
+    if (!L) return;
+    L.phase = rl.phase || 0;
+    for (const k of ["bend", "bend_t", "bend_to"]) { if (k in rl) L[k] = rl[k]; else delete L[k]; }
+  });
+}
+// Spiral curl (blend.bend_at, curl_at): following the spin, the arms trail CFG.trail_turns at
+// the frame's edge, and a reversal winds them round through straight over CFG.curl_seconds
+// on an S-curve. The page starts the change at once, as StateStore._curl does.
+function curlTarget(L, last = 1) {
+  const c = L.curl || "spin";
+  if (c === "cw" || (c === "spin" && L.spin > 0)) return -1;
+  if (c === "ccw" || (c === "spin" && L.spin < 0)) return 1;
+  return last;
+}
+const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+function bendAt(L, t) {
+  const to = L.bend_to ?? curlTarget(L);
+  if (L.bend == null || L.bend === to) return to;
+  const end = Math.abs(to - L.bend) * CFG.curl_seconds / 2;
+  return L.bend + (to - L.bend) * ease((t - (L.bend_t || 0)) / end);
+}
+function curlReach(L, ref) {
+  if ((L.curl || "spin") !== "spin" || !CFG.curled.includes(L.kind)) return 1;
+  const n = Math.max(1, Math.round(L.count || 1)), edge = ref / 2;
+  const winding = (L.kind === "spiral" ? edge / L.period : Math.log(edge + 1) * ref / (8 * L.period)) / n;
+  return winding > 0 ? Math.min(1, CFG.trail_turns / winding) : 1;
+}
+function bendCurl(L, k, v) {
+  const now = clock(), bend = bendAt(L, now), was = L.bend_to ?? curlTarget(L);
+  const to = curlTarget({ ...L, [k]: v }, was);
+  if (to !== was) Object.assign(L, { bend, bend_t: now, bend_to: to });
+}
+// The spin eases with the curl (blend.spin_lag): a following spiral slows, stops as its arms
+// straighten and comes back the other way.
+function spinLag(L, t) {
+  if (L.bend == null || (L.curl || "spin") !== "spin" || !CFG.curled.includes(L.kind)) return 0;
+  const d = L.bend - (L.bend_to ?? curlTarget(L));
+  if (d === 0) return 0;
+  const end = Math.abs(d) * CFG.curl_seconds / 2;
+  const x = Math.min(1, Math.max(0, (t - (L.bend_t || 0)) / end));
+  return Math.abs(L.spin) * d * end * (0.5 - (x - x ** 3 + x ** 4 / 2));
+}
+function layerTurn(L, t) { return L.angle + (L.phase || 0) + L.spin * t + spinLag(L, t); }
+function foldTurn(L, now, before) {
+  const jump = layerTurn(L, now) - L.angle - before;
+  if (Math.abs(jump) > 1e-9) L.phase = ((((L.phase || 0) - jump + 180) % 360) + 360) % 360 - 180;
+}
+
+async function listen() {
+  let v = -1, timeV = -1;
+  for (;;) {
+    try {
+      const j = await fetch(`/api/state?v=${v}`).then(r => r.json());
+      if (j.v !== v || v === -1) {
+        const fromOther = j.source !== CLIENT;
+        if (fromOther || v === -1) applyRemote(j.state, (fromOther && j.time_v > timeV) || v === -1);
+        // Our own change: the server folded the spin a moment after we did (as the push travelled);
+        // take its phase, as the live output does, unless a newer spin is still on its way.
+        else if (j.state.layers.every((rl, i) => !layers[i] || (rl.spin === layers[i].spin && rl.curl === layers[i].curl && rl.kind === layers[i].kind))) adoptPhases(j.state);
+        v = j.v; timeV = j.time_v;
+      }
+    } catch (e) { await sleep(1500); }
+  }
+}
+
+// ---------------------------------------------------------------- preview
+// WebGL 2 runs the same blend shader as the live output (served by the app),
+// so colours and blend modes look identical in the preview, live and renders.
+const gl = $("view").getContext("webgl2", { premultipliedAlpha: false, antialias: false });
+let prog = null;
+const U = {};
+async function initGL() {
+  if (!gl) { setStatus("This browser has no WebGL 2, so the preview can't be shown. Renders and live output still work.", true); return; }
+  const frag = await fetch("/api/shader").then(r => r.text());
+  const vert = `#version 300 es
+void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+  const compile = (type, src) => {
+    const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    return sh;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vert));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, frag));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  gl.useProgram(p);
+  for (const sfx of "AB")
+    for (const n of ["kind", "period", "duty", "count", "zoom", "bend", "off", "ang", "col"]) U[n + sfx] = gl.getUniformLocation(p, n + sfx);
+  for (const n of ["ref", "R", "mode", "hasB", "bg"]) U[n] = gl.getUniformLocation(p, n);
+  gl.bindVertexArray(gl.createVertexArray());
+  prog = p;
+}
+function draw() {
+  requestAnimationFrame(draw);   // first, so one bad frame can't freeze the preview (#5)
+  clock();                       // runs on, unwrapped; wrapped only for the scrub bar
+  const span = loopT || parseFloat($("duration").value) || 10;
+  if (playing) $("scrub").value = (t % span) / span;
+  $("clock").textContent = `${(t % span).toFixed(2)} / ${span.toFixed(2)} s`;
+  if (prog) {
+    const [pw, ph] = previewDims();
+    gl.viewport(0, 0, pw, ph);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    const [A, B] = layers;
+    if (A) {
+      // The patterns are drawn on the GPU (shaders/MoireField.glsl, as the live output and the
+      // Resolume plugins do), so every change shows on the next frame.
+      const s = previewScale(), kinds = Object.keys(PATTERNS);
+      const hasB = B && B.on !== false;
+      const setLayer = (L, sfx) => {
+        gl.uniform1i(U["kind" + sfx], Math.max(0, kinds.indexOf(L.kind)));
+        gl.uniform1f(U["period" + sfx], L.period * s);
+        gl.uniform1f(U["duty" + sfx], L.duty);
+        gl.uniform1f(U["count" + sfx], L.count);
+        gl.uniform1f(U["zoom" + sfx], L.zoom ?? 1);
+        gl.uniform1f(U["bend" + sfx], bendAt(L, t) * curlReach(L, PREVIEW / s));
+        gl.uniform2f(U["off" + sfx], L.x * s, L.y * s);
+        gl.uniform1f(U["ang" + sfx], (layerTurn(L, t) % 360) * Math.PI / 180);
+        gl.uniform4fv(U["col" + sfx], hexRgba(L.color || "#000000"));
+      };
+      setLayer(A, "A");
+      setLayer(B || A, "B");
+      gl.uniform1f(U.ref, PREVIEW);
+      gl.uniform2f(U.R, pw, ph);
+      gl.uniform1i(U.mode, Math.max(0, CFG.choices.mode.indexOf($("mode").value)));
+      gl.uniform1i(U.hasB, hasB ? 1 : 0);
+      gl.uniform4fv(U.bg, hexRgba(background.value));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- controls
+$("play").onclick = () => { clock(); playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; pushState(true); };
+$("scrub").oninput = e => { playing = false; $("play").textContent = "Play"; t = e.target.value * (loopT || parseFloat($("duration").value) || 10); pushState(true); };
+const background = rgbaInput($("background"), "#00000000", () => pushState());
+document.querySelectorAll("[data-bg]").forEach(b => b.addEventListener("click", () => { background.set(b.dataset.bg); pushState(); }));
+$("width").addEventListener("change", canvasChanged);
+$("height").addEventListener("change", canvasChanged);
+$("codec").addEventListener("change", sizeNote);
+$("sizePick").onchange = e => {
+  if (!e.target.value) return;
+  const [w, h] = e.target.value.split("x");
+  $("width").value = w; $("height").value = h; e.target.value = "";
+  canvasChanged(); pushState();
+};
+$("sizeSwap").onclick = () => {
+  [$("width").value, $("height").value] = [$("height").value, $("width").value];
+  canvasChanged(); pushState();
+};
+for (const id of GLOBALS) $(id).addEventListener("change", () => { scheduleLoop(); pushState(); });
+$("spoutOn").onchange = () => { sizeNote(); pushState(); setTimeout(pollLive, 300); };
+$("spoutName").onchange = () => pushState();
+$("spoutFlip").onchange = () => pushState();
+// ---------------------------------------------------------------- presets
+function presetMsg(m, err) { $("presetStatus").textContent = m || ""; $("presetStatus").className = "status" + (err ? " error" : ""); }
+function showPresets(p) {
+  for (const [kind, id] of [["look", "lookList"], ["output", "outputList"]]) {
+    const sel = $(id), keep = sel.value;
+    sel.innerHTML = p[kind].map(n => `<option>${esc(n)}</option>`).join("");
+    if (p[kind].includes(keep)) sel.value = keep;
+  }
+}
+async function presetCall(path, body) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const loadPresets = () => presetCall("/api/presets").then(showPresets).catch(() => {});
+for (const kind of ["look", "output"]) {
+  const list = $(kind + "List"), name = $(kind + "Name");
+  list.addEventListener("change", () => { name.value = list.value; });
+  $(kind + "Save").onclick = async () => {
+    const n = name.value.trim();
+    if (!n) return presetMsg("Type a name first.", true);
+    if ([...list.options].some(o => o.value === n) && !confirm(`Replace the preset "${n}"?`)) return;
+    showPresets(await presetCall("/api/presets/save", { kind, name: n }));
+    list.value = n; presetMsg(`Saved ${kind} preset "${n}".`);
+  };
+  $(kind + "Delete").onclick = async () => {
+    if (!list.value || !confirm(`Delete the preset "${list.value}"?`)) return;
+    showPresets(await presetCall("/api/presets/delete", { kind, name: list.value })); presetMsg("Deleted.");
+  };
+}
+const recall = async (kind, name, target, source) => {
+  if (!name) return presetMsg("Pick a preset first.", true);
+  try {
+    await presetCall("/api/presets/recall", { client: CLIENT + "-preset", kind, name, target, source: source || undefined });
+    presetMsg(`Recalled "${name}"` + (kind === "look" ? ` into ${target === "both" ? "both layers" : "layer " + target.toUpperCase()}.` : "."));
+  } catch (e) { presetMsg(e.message, true); }
+};
+document.querySelectorAll("[data-recall]").forEach(b => b.onclick = () => recall("look", $("lookList").value, b.dataset.recall, $("recallSource").value));
+$("lookList").addEventListener("dblclick", () => recall("look", $("lookList").value, "both"));
+$("outputRecall").onclick = () => recall("output", $("outputList").value);
+$("outputList").addEventListener("dblclick", () => recall("output", $("outputList").value));
+$("importBtn").onclick = () => $("importFile").click();
+$("importFile").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  try {
+    const r = await presetCall("/api/presets/import", JSON.parse(await file.text()));
+    const added = Object.values(r.added).flat();
+    presetMsg(added.length ? `Imported ${added.length}: ${added.join(", ")}` : "Nothing to import in that file.");
+    loadPresets();
+  } catch (err) { presetMsg("Couldn't import: " + err.message, true); }
+};
+
+$("openFolder").onclick = () => fetch("/api/open_folder", { method: "POST" });
+// Renders folder (#6): typed, or picked with the system's folder dialog; blank = the default.
+async function setRenderDir(path) {
+  const j = await fetch("/api/settings", { method: "POST", body: JSON.stringify({ render_dir: path }) }).then(r => r.json());
+  CFG.settings = j.settings;
+  $("renderDir").value = j.render_dir;
+}
+$("renderDir").onchange = e => setRenderDir(e.target.value.trim());
+$("chooseDir").onclick = async () => {
+  $("chooseDir").disabled = true;
+  try {
+    const j = await fetch("/api/choose_folder", { method: "POST" }).then(r => r.json());
+    if (j.error) setStatus(j.error, true);
+    else if (j.path) await setRenderDir(j.path);
+  } finally { $("chooseDir").disabled = false; }
+};
+$("cancel").onclick = () => fetch("/api/cancel", { method: "POST" });
+async function quitApp() {
+  if (!confirm("Quit Magic Moire Studio? Any render in progress and the live output will stop.")) return;
+  await fetch("/api/quit", { method: "POST" }).catch(() => {});
+  document.body.innerHTML = '<p style="padding:40px;font-size:16px">Magic Moire Studio has quit. You can close this page.</p>';
+}
+
+const renderLabel = () => { $("render").textContent = $("codec").value === "png" ? "Render PNG frames" : "Render MOV"; };
+$("codec").addEventListener("change", renderLabel);
+$("savePng").onclick = async () => {
+  $("savePng").disabled = true;
+  setStatus("Saving PNG…");
+  const span = loopT || parseFloat($("duration").value) || 10;
+  const r = await fetch("/api/png", { method: "POST", body: JSON.stringify({ state: collectState(false), t: t % span }) })
+    .then(r => r.json()).catch(e => ({ error: String(e) }));
+  $("savePng").disabled = false;
+  if (r.error) setStatus(r.error, true); else setStatus(`Saved ${r.name}
+${r.path}`);
+};
+$("render").onclick = async () => {
+  const r = await fetch("/api/render", { method: "POST", body: JSON.stringify(collectState(false)) });
+  if (!r.ok) { setStatus((await r.json()).error, true); return; }
+  poll();
+};
+function setStatus(msg, err) { $("status").textContent = msg || ""; $("status").className = "status" + (err ? " error" : ""); }
+let busyWas = false, lastJobMsg = null;
+async function poll() {
+  const j = await fetch("/api/status").then(r => r.json()).catch(() => null);
+  if (!j) return setTimeout(poll, 2000);
+  $("progress").style.width = (j.progress * 100).toFixed(1) + "%";
+  const msg = j.message + (j.output ? `\n${j.output}` : "");
+  if (msg !== lastJobMsg) { setStatus(msg, j.state === "error"); lastJobMsg = msg; }  // don't wipe other messages
+  const busy = j.state === "preparing" || j.state === "rendering";
+  $("render").disabled = busy; $("cancel").disabled = !busy;
+  $("renderBadge").textContent = busy ? `${Math.round(j.progress * 100)}%` : "";   // shows with the menus closed
+  busyWas = busy;
+  setTimeout(poll, busy ? 400 : 2000);   // keep watching: OSC can start renders too
+}
+
+// ---------------------------------------------------------------- live output status
+let livePoll;
+async function pollLive() {
+  clearTimeout(livePoll);
+  const j = await fetch("/api/live").then(r => r.json()).catch(() => ({}));
+  if (j.error) $("spoutInfo").textContent = j.error;
+  else if (j.running) $("spoutInfo").innerHTML = `Sending <b>${j.name}</b> · ${j.width}×${j.height} · <b>${j.fps.toFixed(1)}</b> fps`;
+  else $("spoutInfo").textContent = $("spoutOn").checked ? "Starting…" : "Off.";
+  if ($("spoutOn").checked || j.running) livePoll = setTimeout(pollLive, 1000);
+}
+
+// ---------------------------------------------------------------- OSC
+async function saveSettings(patch) {
+  const j = await fetch("/api/settings", { method: "POST", body: JSON.stringify(patch) }).then(r => r.json());
+  CFG.settings = j.settings;
+  showOsc(j.osc);
+}
+function showOsc(o) {
+  if (o.error) $("oscInfo").innerHTML = `<span style="color:#ff7a7a">${o.error}</span>`;
+  else if (o.running) $("oscInfo").innerHTML = `Listening on UDP port <b>${o.port}</b> (all network interfaces)`;
+  else $("oscInfo").textContent = "Off.";
+  $("oscLog").innerHTML = o.log.length
+    ? o.log.map(m => `<div class="${m.ok ? "" : "bad"}">${m.t} ${m.from}  ${m.msg.replace(/</g, "&lt;")}${m.ok ? "" : "  (ignored)"}</div>`).join("")
+    : "None yet.";
+  if (!$("oscAddr").textContent) $("oscAddr").textContent = o.addresses.join("\n");
+  const f = o.feedback;
+  if (!f || !f.enabled) $("fbInfo").textContent = "Off.";
+  else if (f.error) $("fbInfo").innerHTML = `<span style="color:#ff7a7a">${esc(f.error)}</span>`;
+  else if (!f.resolved) $("fbInfo").innerHTML = `<span style="color:#ff7a7a">Can't find host ${esc(f.host)}</span>`;
+  else $("fbInfo").innerHTML = (f.targets.length ? `Sending to <b>${f.targets.map(esc).join(", ")}</b>`
+    : "Waiting for a controller to send OSC") + ` · ${f.sent} messages sent`;
+}
+const saveFeedback = () => saveSettings({ osc_feedback: $("fbOn").checked, osc_feedback_host: $("fbHost").value,
+  osc_feedback_port: parseInt($("fbPort").value) || 9001, osc_feedback_reply: $("fbReply").checked,
+  osc_feedback_echo: $("fbEcho").checked });
+for (const id of ["fbOn", "fbHost", "fbPort", "fbReply", "fbEcho"]) $(id).onchange = saveFeedback;
+async function pollOsc() {
+  const o = await fetch("/api/osc").then(r => r.json()).catch(() => null);
+  if (o) showOsc(o);
+  setTimeout(pollOsc, 1500);
+}
+$("oscOn").onchange = () => saveSettings({ osc_enabled: $("oscOn").checked, osc_port: parseInt($("oscPort").value) });
+$("oscPort").onchange = () => saveSettings({ osc_enabled: $("oscOn").checked, osc_port: parseInt($("oscPort").value) });
+
+// ---------------------------------------------------------------- network control
+// Once it's on, a phone or iPad on the same network opens this page at one of CFG.remote_urls.
+// There the computer's own settings, folders, updates and Quit are greyed out: the server refuses
+// them from another device (LOCAL_ONLY in moire_studio.py).
+const LOCAL_ONLY_IDS = ["browserOn", "remoteOn", "oscOn", "oscPort", "fbOn", "fbHost", "fbPort", "fbReply", "fbEcho",
+  "renderDir", "chooseDir", "openFolder", "updCheck", "updInstall", "updSource", "updAuto", "updSave"];
+function showRemote() {
+  const on = CFG.settings.remote_control, urls = CFG.remote_urls;
+  $("remoteOn").checked = on;
+  if (!CFG.local) $("remoteInfo").textContent = "You're on another device. Settings, folders, updates and Quit are only on the computer running Magic Moire Studio.";
+  else if (!on) $("remoteInfo").textContent = "Off. Turn it on to control the app from a phone or iPad on the same network.";
+  else if (!urls.length) $("remoteInfo").textContent = "On, but this computer isn't on a network.";
+  else $("remoteInfo").innerHTML = `On. On a phone or iPad on the same network, open <b>${urls.map(esc).join("</b> or <b>")}</b>.`
+    + "<br>Anyone on this network can then control the app. If the device can't connect, let Magic Moire Studio through the firewall on private networks.";
+}
+$("remoteOn").onchange = async () => { await saveSettings({ remote_control: $("remoteOn").checked }); showRemote(); };
+$("browserOn").onchange = () => saveSettings({ open_in_browser: $("browserOn").checked });
+
+// ---------------------------------------------------------------- updates
+function esc(s) { return String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+async function pollUpdate() {
+  const u = await fetch("/api/update").then(r => r.json()).catch(() => null);
+  if (!u) return setTimeout(pollUpdate, 5000);
+  const p = u.progress;
+  let msg;
+  if (p.state !== "idle") msg = esc(p.message) + (p.state === "restarting" ? "<br>A new window and tab will open in a moment." : "");
+  else if (!CFG.settings.update_source) msg = "No update source set yet (see Update source below).";
+  else if (u.error) msg = `<span style="color:#ff7a7a">${esc(u.error)}</span>`;
+  else if (!u.checked) msg = "Checking…";
+  else if (u.available) msg = `<b>Version ${esc(u.version)} is available</b> (you have ${esc(u.current)}).`
+    + (u.notes ? `<br><span title="${esc(u.notes)}">${esc(u.notes.split("\n")[0]).slice(0, 140)}</span>` : "")
+    + (!u.can_install && u.available ? "<br>Download it from the release page." : "");
+  else msg = `You have the latest version (${esc(u.current)}).`;
+  $("updateInfo").innerHTML = msg;
+  const showInstall = u.can_install && p.state === "idle";
+  $("updInstall").style.display = showInstall ? "" : "none";
+  const link = u.available ? (u.page || u.url) : null;
+  $("updLink").style.display = link ? "" : "none";
+  if (link) $("updLink").href = link;
+  $("updateBanner").style.display = u.available && p.state === "idle" ? "" : "none";
+  if (u.available) $("updateBanner").innerHTML = `Update available: <b>v${esc(u.version)}</b> · <a href="${esc(link)}" target="_blank" rel="noopener">details</a>`
+    + (u.can_install ? ` · <a href="#" id="bannerInstall">install</a>` : "");
+  const bi = document.getElementById("bannerInstall"); if (bi) bi.onclick = e => { e.preventDefault(); installUpdate(); };
+  setTimeout(pollUpdate, p.state === "idle" ? 5000 : 500);
+}
+async function installUpdate() {
+  if (!confirm("Download and install the update now? Magic Moire Studio will restart (renders and live output stop).")) return;
+  const r = await fetch("/api/update/install", { method: "POST" }).then(r => r.json());
+  if (r.error) alert(r.error);
+}
+$("updCheck").onclick = () => fetch("/api/update/check", { method: "POST" }).then(() => setTimeout(pollUpdate, 1500));
+$("updInstall").onclick = installUpdate;
+$("updSave").onclick = () => saveSettings({ update_source: $("updSource").value, check_updates: $("updAuto").checked })
+  .then(() => setTimeout(pollUpdate, 1500));
+
+// ---------------------------------------------------------------- panes
+// Foldable, draggable panes, ported from LiquidTurntable's web_box.h (its live page and LEDitor).
+// Each pane is a <fieldset data-box=NAME> in #boxes; its legend has a grip and a fold pill that
+// shows and hides the pane's .boxBody.
+//   fold(pill, body, key, open)  the pill shows and hides body; open is the default, and
+//                                localStorage[key] keeps the choice.
+//   boxes(key, start, wide)      lays the panes out in as many columns as the window has room for
+//                                (1 to 3, at least W px each, filling the width), and lets them be
+//                                dragged by their grips to any place
+//                                in any column. Pointer events, so a finger works as well as a
+//                                mouse: the dragged pane stays where it is while its neighbours
+//                                move past it, and the page scrolls near the top and bottom edges.
+//   Each column count keeps its own arrangement: localStorage[key] for one column, key+N for N, as
+//   box,box|box|box,box (columns left to right, panes top to bottom). A column count with nothing
+//   kept yet starts from start[N], the same form. A pane the arrangement doesn't name (added since)
+//   goes after the pane it follows in the one-column order (first if it is first).
+//   The gutter between two columns drags to share their width (a double-click evens them out
+//   again). Each column count keeps its widths too, under key+"w"+N as 1,1.5,1 (their shares of
+//   the width), starting from wide[N] (else even).
+//   iPadOS Safari starts its own text selection (or a scroll) on a touch before the page sees it,
+//   and a pointer event's preventDefault doesn't stop that: the grip's touchstart is cancelled too
+//   (a listener that isn't passive), the grip has no press-and-hold menu, and while a pane is
+//   dragged the page can't be selected (body.bxdrag). On a touch screen the grip is finger-sized.
+function fold(pill, body, key, open) {
+  const set = o => {
+    open = o; body.hidden = !o; pill.setAttribute("aria-expanded", o);
+    try { localStorage.setItem(key, o ? "1" : "0"); } catch (e) { /* private mode */ }
+  };
+  try { const v = localStorage.getItem(key); if (v) open = v === "1"; } catch (e) { /* private mode */ }
+  set(open);
+  pill.addEventListener("click", () => set(!open));
+}
+function boxes(key, start, wide) {
+  const BX = $("boxes"), all = [...BX.children], W = 360, G = 16, MIN = 240;
+  let N = 0, drag = null, size = null;
+  const nm = f => f.dataset.box;
+  const get = k => all.find(f => nm(f) === k) || null;
+  const kept = n => {
+    try {
+      const s = localStorage.getItem(n > 1 ? key + n : key) || start[n];
+      return s ? s.split("|").map(c => c ? c.split(",") : []) : null;
+    } catch (e) { return null; }
+  };
+  // The one-column order: as kept, with any pane added since after the one it follows.
+  function order() {
+    const o = [], L = kept(1);
+    if (L) L[0].forEach(k => { const f = get(k); if (f && !o.includes(f)) o.push(f); });
+    all.forEach((f, i) => { if (!o.includes(f)) o.splice(i ? o.indexOf(all[i - 1]) + 1 : 0, 0, f); });
+    return o;
+  }
+  function layout(n) {
+    const c = [], h = [], L = kept(n), o = order();
+    for (let i = 0; i < n; i++) { c.push([]); h.push(0); }
+    const has = f => c.some(x => x.includes(f));
+    if (L) L.forEach((col, i) => col.forEach(k => { const f = get(k); if (f && !has(f)) c[Math.min(i, n - 1)].push(f); }));
+    o.forEach((f, i) => {
+      if (has(f)) return;
+      if (L) {
+        for (const col of c) { const at = i ? col.indexOf(o[i - 1]) : -1; if (at >= 0) { col.splice(at + 1, 0, f); return; } }
+        c[0].unshift(f);
+        return;
+      }
+      let s = 0;
+      for (let j = 1; j < n; j++) if (h[j] < h[s]) s = j;
+      c[s].push(f); h[s] += f.offsetHeight + G;
+    });
+    return c;
+  }
+  const cols = () => [...BX.querySelectorAll(":scope > .bcol")];
+  const widthKey = n => key + "w" + n;
+  function widths(n) {
+    const ok = w => w && w.length === n && w.every(x => x > 0);
+    let w = null;
+    try { w = (localStorage.getItem(widthKey(n)) || "").split(",").map(Number); } catch (e) { /* private mode */ }
+    if (!ok(w)) w = (wide[n] || "").split(",").map(Number);
+    return ok(w) ? w : Array(n).fill(1);
+  }
+  function apply(c) {
+    BX.textContent = "";
+    const w = widths(c.length);
+    c.forEach((col, i) => {
+      if (i) { const g = document.createElement("div"); g.className = "gutter"; g.title = "Drag to change the columns' widths (double-click to even them out)"; BX.appendChild(g); }
+      const d = document.createElement("div");
+      d.className = "bcol";
+      d.style.flexGrow = w[i];
+      col.forEach(f => d.appendChild(f));
+      BX.appendChild(d);
+    });
+  }
+  const keepWidths = () => {
+    try { localStorage.setItem(widthKey(N), cols().map(c => +parseFloat(c.style.flexGrow).toFixed(3)).join()); }
+    catch (e) { /* private mode */ }
+  };
+  function fit() {
+    const pad = 32, n = Math.max(1, Math.min(3, Math.floor((window.innerWidth - pad + G) / (W + G))));
+    if (n === N) return;
+    N = n;
+    apply(layout(n));
+  }
+  fit();
+  window.addEventListener("resize", () => { if (!drag && !size) requestAnimationFrame(fit); });
+
+  // Gutters: the columns either side share their width as it's dragged, each at least MIN px.
+  BX.addEventListener("pointerdown", e => {
+    if (!e.target.classList.contains("gutter")) return;
+    e.preventDefault();
+    const a = e.target.previousElementSibling, b = e.target.nextElementSibling;
+    size = { g: e.target, a, b, id: e.pointerId, x: e.clientX, wa: a.offsetWidth, wb: b.offsetWidth,
+             grow: parseFloat(a.style.flexGrow) + parseFloat(b.style.flexGrow) };
+    e.target.classList.add("drag");
+    document.body.classList.add("bxdrag");
+    try { e.target.setPointerCapture(e.pointerId); } catch (x) { /* pointer already gone */ }
+  });
+  BX.addEventListener("pointermove", e => {
+    if (!size || e.pointerId !== size.id) return;
+    const { a, b, wa, wb, grow } = size, both = wa + wb;
+    const na = Math.min(both - MIN, Math.max(MIN, wa + e.clientX - size.x));
+    a.style.flexGrow = grow * na / both;
+    b.style.flexGrow = grow * (both - na) / both;
+  });
+  function sized() {
+    if (!size) return;
+    size.g.classList.remove("drag");
+    document.body.classList.remove("bxdrag");
+    size = null;
+    keepWidths();
+  }
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) BX.addEventListener(t, sized);
+  BX.addEventListener("dblclick", e => {
+    if (!e.target.classList.contains("gutter")) return;
+    try { localStorage.removeItem(widthKey(N)); } catch (x) { /* private mode */ }
+    cols().forEach((c, i) => { c.style.flexGrow = widths(N)[i]; });
+  });
+
+  const mid = e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+  // Put the dragged pane where the pointer is: in the nearest column, before the first pane whose
+  // middle is below the pointer.
+  function place() {
+    const { x, y } = drag;
+    let t = null, best = 1e9;
+    for (const c of cols()) {
+      const r = c.getBoundingClientRect(), d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      if (d < best) { best = d; t = c; }
+    }
+    if (!t) return;
+    const b = [...t.children].find(f => f !== drag.el && y < mid(f));
+    if (b) { if (drag.el.nextElementSibling !== b) t.insertBefore(drag.el, b); }
+    else if (t.lastElementChild !== drag.el) t.appendChild(drag.el);
+  }
+  function roll() {   // scroll the page while the pointer is near its top or bottom
+    if (!drag) return;
+    const y = drag.y, H = window.innerHeight, E = Math.min(80, H / 5);
+    const s = y < E ? -(E - y) / 3 : y > H - E ? (y - H + E) / 3 : 0;
+    if (s) { window.scrollBy(0, s); place(); }
+    requestAnimationFrame(roll);
+  }
+  BX.addEventListener("pointerdown", e => {
+    const grip = e.target.closest(".grip");
+    if (!grip) return;
+    e.preventDefault();
+    drag = { el: grip.closest("fieldset"), id: e.pointerId, x: e.clientX, y: e.clientY };
+    drag.el.classList.add("drag");
+    document.body.classList.add("bxdrag");
+    try { window.getSelection()?.removeAllRanges(); } catch (x) { /* nothing selected */ }
+    try { grip.setPointerCapture(e.pointerId); } catch (x) { /* pointer already gone */ }
+    requestAnimationFrame(roll);
+  });
+  BX.addEventListener("pointermove", e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.x = e.clientX; drag.y = e.clientY;
+    place();
+  });
+  function drop() {
+    if (!drag) return;
+    drag.el.classList.remove("drag");
+    document.body.classList.remove("bxdrag");
+    drag = null;
+    try { localStorage.setItem(N > 1 ? key + N : key, cols().map(c => [...c.children].map(nm).join()).join("|")); }
+    catch (e) { /* private mode */ }
+    fit();   // the window may have been resized mid-drag
+  }
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) BX.addEventListener(t, drop);
+  BX.addEventListener("touchstart", e => { if (e.target.closest?.(".grip, .gutter")) e.preventDefault(); }, { passive: false });
+}
+function panes() {
+  document.querySelectorAll("#boxes fieldset[data-box]").forEach(f =>
+    fold(f.querySelector("legend .fold"), f.querySelector(".boxBody"), "mmsFold-" + f.dataset.box, true));
+  // The performance view: the layers either side of the preview, its blend and the presets.
+  boxes("mmsLayout", { 1: "preview,layerA,layerB,blend,presets", 2: "layerA,layerB|preview,blend,presets",
+                       3: "layerA|preview,blend,presets|layerB" },
+        { 3: "1,1.5,1" });   // the preview's column is wider
+}
+
+// ---------------------------------------------------------------- menus
+// File | Edit | View | Playback | Output | Help. MENUS lists every command once: its label, its
+// shortcut, what it does, and when it's ticked (on) or greyed out (ok). The menus, the keyboard
+// shortcuts and the greying all come from it. Commands that change the computer itself (Quit,
+// folders, updates) are greyed on another device, where the server refuses them (LOCAL_ONLY).
+// Menus are drawn in the page, so they're the same in the app window, a browser and on a phone.
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+const keyLabel = k => MAC ? k.replace("Mod+", "⌘").replace("Shift+", "⇧") : k.replace("Mod+", "Ctrl+");
+const GUIDE = "https://github.com/scoobiekw/MagicMoireStudio#readme";
+const RELEASES = "https://github.com/scoobiekw/MagicMoireStudio/releases";
+
+// A new tab in the browser; from the app window, the system browser (app_window.py).
+function openTab(url) { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.click(); }
+function toggle(id) { $(id).checked = !$(id).checked; $(id).dispatchEvent(new Event("change")); }
+function choose(id, v) { $(id).value = v; $(id).dispatchEvent(new Event("change")); }
+const optionsOf = id => [...$(id).options].filter(o => o.value);
+
+function dialog(name, at) {
+  closeMenu();
+  document.querySelectorAll("[data-dialog]").forEach(d => { d.hidden = d.dataset.dialog !== name; });
+  const d = document.querySelector(`[data-dialog="${name}"]`);
+  d.scrollTop = 0;
+  if (at) $(at).scrollIntoView({ block: "start" });
+  d.querySelector(".dlgClose").focus();
+}
+const openDialog = () => document.querySelector("[data-dialog]:not([hidden])");
+document.querySelectorAll(".dlgClose").forEach(b => b.onclick = () => { b.closest("[data-dialog]").hidden = true; });
+
+// Layers: a whole layer at once, through each control (so the page, server and OSC agree).
+const LOOK_KEYS = ["kind", ...LAYER_KEYS.filter(k => k !== "kind")];   // the pattern first: it sets the count
+function setLayer(i, from) { for (const k of LOOK_KEYS) if (layers[i][k] !== from[k]) layers[i].ui.set(k, from[k]); }
+function copyLayer(a, b) { setLayer(b, { ...layers[a] }); }
+function swapLayers() { const a = { ...layers[0] }, b = { ...layers[1] }; setLayer(0, b); setLayer(1, a); }
+function resetLayer(i) { setLayer(i, CFG.defaults[i]); }
+function newLook() {
+  if (!confirm("Start a new look from the default layers? Save this one first (File → Save look…) to keep it.")) return;
+  resetLayer(0); resetLayer(1); layers[1].ui.setOn(true);
+  choose("mode", CFG.look_defaults.mode);
+  background.set(CFG.look_defaults.background); pushState();
+}
+async function savePreset(kind) {
+  const list = $(kind + "List"), n = (prompt(`Name for this ${kind}:`, list.value || "") || "").trim();
+  if (!n) return;
+  if ([...list.options].some(o => o.value === n) && !confirm(`Replace the preset "${n}"?`)) return;
+  showPresets(await presetCall("/api/presets/save", { kind, name: n }));
+  list.value = n; $(kind + "Name").value = n; presetMsg(`Saved ${kind} preset "${n}".`);
+}
+async function deletePreset(kind, n) {
+  if (!confirm(`Delete the preset "${n}"?`)) return;
+  showPresets(await presetCall("/api/presets/delete", { kind, name: n })); presetMsg("Deleted.");
+}
+const presetItems = (kind, run) => () => {
+  const names = optionsOf(kind + "List").map(o => o.value);
+  return names.length ? names.map(n => ({ label: n, run: () => run(n) })) : [{ label: `No ${kind}s saved yet`, ok: () => false }];
+};
+
+// Panes: View ticks the open ones; choosing one opens or folds it.
+const pill = name => document.querySelector(`fieldset[data-box="${name}"] legend .fold`);
+function showPane(name) {
+  const p = pill(name);
+  p.click();
+  if (p.getAttribute("aria-expanded") === "true") p.scrollIntoView({ block: "nearest" });
+}
+function resetLayout() {
+  try { Object.keys(localStorage).filter(k => k.startsWith("mmsLayout") || k.startsWith("mmsFold-")).forEach(k => localStorage.removeItem(k)); }
+  catch (e) { /* private mode */ }
+  location.reload();
+}
+function fullScreen() {
+  if (window.pywebview?.api?.fullscreen) return window.pywebview.api.fullscreen();   // the app window itself
+  const d = document;
+  if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else { const e = d.documentElement; (e.requestFullscreen || e.webkitRequestFullscreen).call(e); }
+}
+function goToStart() { clock(); t = 0; pushState(true); }
+
+const PANES = [["layerA", "Layer A"], ["preview", "Preview"], ["blend", "Blend"], ["presets", "Presets"], ["layerB", "Layer B"]];
+const MENUS = [
+  ["File", [
+    { label: "New look", run: newLook },
+    { label: "Recall look", sub: presetItems("look", n => recall("look", n, "both")) },
+    { label: "Save look…", key: "Mod+S", run: () => savePreset("look") },
+    { label: "Delete look", sub: presetItems("look", n => deletePreset("look", n)) },
+    "-",
+    { label: "Import presets…", run: () => $("importFile").click() },
+    { label: "Export presets…", run: () => { const a = document.createElement("a"); a.href = "/api/presets/export"; a.download = ""; a.click(); } },
+    "-",
+    { label: () => $("codec").value === "png" ? "Render PNG frames…" : "Render MOV…", key: "Mod+R", run: () => dialog("output", "renderSection") },
+    { label: "Save PNG frame", key: "Mod+Shift+S", run: () => $("savePng").click(), ok: () => !$("savePng").disabled },
+    { label: "Cancel render", run: () => $("cancel").click(), ok: () => !$("cancel").disabled },
+    { label: "Open renders folder", run: () => $("openFolder").click(), local: true },
+    "-",
+    { label: "Quit", key: "Mod+Q", run: quitApp, local: true },
+  ]],
+  ["Edit", [
+    { label: "Copy layer A to B", run: () => copyLayer(0, 1) },
+    { label: "Copy layer B to A", run: () => copyLayer(1, 0) },
+    { label: "Swap layers", run: swapLayers },
+    "-",
+    { label: "Reset layer A", run: () => resetLayer(0) },
+    { label: "Reset layer B", run: () => resetLayer(1) },
+    "-",
+    { label: "Preferences…", key: "Mod+,", run: () => dialog("prefs") },
+  ]],
+  ["View", [
+    ...PANES.map(([name, label]) => ({ label, on: () => pill(name).getAttribute("aria-expanded") === "true", run: () => showPane(name) })),
+    { label: "Reset layout", run: resetLayout },
+    "-",
+    { label: "Open viewer", run: () => openTab("/view") },
+    { label: "Open in browser", run: () => openTab("/") },
+    { label: "OSC monitor", run: () => dialog("osc") },
+    "-",
+    { label: "Full screen", key: "F11", run: fullScreen },
+  ]],
+  ["Playback", [
+    { label: () => playing ? "Pause" : "Play", key: "Space", run: () => $("play").click() },
+    { label: "Go to start", key: "Home", run: goToStart },
+    "-",
+    { label: "Seamless loop", on: () => $("duration_mode").value === "loop", run: () => choose("duration_mode", "loop") },
+    { label: "Fixed length…", on: () => $("duration_mode").value === "fixed", run: () => { choose("duration_mode", "fixed"); dialog("output", "duration"); } },
+  ]],
+  ["Output", [
+    { label: "Size", sub: () => optionsOf("sizePick").map(o => ({ label: o.text, on: () => `${outW()}x${outH()}` === o.value, run: () => choose("sizePick", o.value) })) },
+    { label: "Swap width and height", run: () => $("sizeSwap").click() },
+    { label: "Frame rate", sub: () => optionsOf("fps").map(o => ({ label: `${o.value} fps`, on: () => $("fps").value === o.value, run: () => choose("fps", o.value) })) },
+    { label: "Codec", sub: () => optionsOf("codec").map(o => ({ label: o.text, on: () => $("codec").value === o.value, run: () => choose("codec", o.value) })) },
+    "-",
+    { label: () => `Send to ${CFG.backend}`, key: "Mod+L", on: () => $("spoutOn").checked, run: () => toggle("spoutOn") },
+    { label: "Flip vertically", on: () => $("spoutFlip").checked, run: () => toggle("spoutFlip") },
+    "-",
+    { label: "Recall output", sub: presetItems("output", n => recall("output", n)) },
+    { label: "Save output…", run: () => savePreset("output") },
+    "-",
+    { label: "Output settings…", run: () => dialog("output") },
+  ]],
+  ["Help", [
+    { label: "User guide", key: "F1", run: () => openTab(GUIDE) },
+    { label: "OSC addresses", run: () => dialog("osc", "oscAddrSection") },
+    "-",
+    { label: "Check for updates…", run: () => { dialog("updates"); $("updCheck").click(); }, local: true },
+    { label: "Release notes", run: () => openTab(RELEASES) },
+    { label: "About Magic Moire Studio", run: () => dialog("about") },
+  ]],
+];
+const text = v => typeof v === "function" ? v() : v;
+const usable = c => !(c.local && CFG && !CFG.local) && (!c.ok || c.ok());
+
+// The open menu: which one (index into MENUS), its items, the highlighted one, and a submenu.
+let menu = null;
+function closeMenu() {
+  if (!menu) return;
+  $("menuDrop").hidden = true; menu.sub?.el.remove();
+  document.querySelectorAll(".menuBtn").forEach(b => b.setAttribute("aria-expanded", "false"));
+  menu = null;
+}
+function drawItems(box, items, level) {
+  box.textContent = "";
+  items.forEach((c, i) => {
+    if (c === "-") return box.appendChild(Object.assign(document.createElement("div"), { className: "msep" }));
+    const d = document.createElement("div");
+    d.className = "mi" + (usable(c) ? "" : " off");
+    d.setAttribute("role", "menuitem");
+    d.innerHTML = `<span class="ck">${c.on?.() ? "✓" : ""}</span><span>${esc(text(c.label))}</span>`
+      + (c.sub ? '<span class="k">▸</span>' : c.key ? `<span class="k">${keyLabel(c.key)}</span>` : "");
+    d.addEventListener("pointerenter", e => { if (e.pointerType !== "touch") highlight(level, i, true); });
+    d.addEventListener("click", () => pick(level, i));
+    box.appendChild(d);
+  });
+}
+function openMenu(m, keyboard) {
+  closeMenu();
+  const btn = document.querySelectorAll(".menuBtn")[m], box = $("menuDrop");
+  menu = { m, items: MENUS[m][1], at: -1, sub: null };
+  btn.setAttribute("aria-expanded", "true");
+  drawItems(box, menu.items, 0);
+  box.hidden = false;
+  const r = btn.getBoundingClientRect();
+  box.style.top = `${$("menubar").getBoundingClientRect().bottom + 2}px`;
+  box.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - box.offsetWidth - 8))}px`;
+  if (keyboard) step(0, 1);
+}
+function openSub(i, keyboard) {
+  const c = menu.items[i];
+  menu.sub?.el.remove(); menu.sub = null;
+  if (!c?.sub || !usable(c)) return;
+  const el = Object.assign(document.createElement("div"), { className: "menuDrop" });
+  document.body.appendChild(el);
+  menu.sub = { el, items: c.sub(), at: -1, of: i };
+  drawItems(el, menu.sub.items, 1);
+  const r = $("menuDrop").children[i].getBoundingClientRect();
+  const left = r.right + el.offsetWidth + 4 < window.innerWidth ? r.right + 2 : Math.max(8, r.left - el.offsetWidth - 2);
+  el.style.left = `${left}px`;
+  el.style.top = `${Math.max(8, Math.min(r.top - 5, window.innerHeight - el.offsetHeight - 8))}px`;
+  if (keyboard) step(1, 1);
+}
+function highlight(level, i, hover) {
+  const list = level ? menu.sub : menu;
+  list.at = i;
+  [...(level ? menu.sub.el : $("menuDrop")).children].forEach((d, j) => d.classList.toggle("active", j === i));
+  if (!level && hover && menu.sub?.of !== i) openSub(i);
+}
+function leaveSub() {   // back from the submenu to its item, leaving it open
+  menu.sub.at = -1;
+  [...menu.sub.el.children].forEach(d => d.classList.remove("active"));
+}
+function step(level, dir) {   // the next item up or down that isn't a separator
+  const list = level ? menu.sub : menu, n = list.items.length;
+  let i = list.at;
+  for (let k = 0; k < n; k++) { i = (i + dir + n) % n; if (list.items[i] !== "-") break; }
+  highlight(level, i);
+}
+function pick(level, i) {
+  const c = (level ? menu.sub : menu).items[i];
+  if (!c || c === "-" || !usable(c)) return;
+  if (c.sub) return openSub(i, false);
+  closeMenu();
+  c.run();
+}
+
+function menus() {
+  const bar = $("menubar");
+  MENUS.forEach(([name], m) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "menuBtn"; b.textContent = name;
+    b.setAttribute("aria-haspopup", "true"); b.setAttribute("aria-expanded", "false");
+    if (name === "File") b.insertAdjacentHTML("beforeend", '<span class="badge" id="renderBadge"></span>');
+    b.addEventListener("click", () => (menu?.m === m ? closeMenu() : openMenu(m)));
+    b.addEventListener("pointerenter", () => { if (menu && menu.m !== m) openMenu(m); });   // slide along the bar
+    bar.appendChild(b);
+  });
+  document.addEventListener("pointerdown", e => { if (menu && !e.target.closest(".menuDrop, .menuBtn")) closeMenu(); });
+  window.addEventListener("resize", closeMenu);
+  window.addEventListener("blur", closeMenu);
+
+  document.addEventListener("keydown", e => {
+    if (VIEWER || e.isComposing) return;
+    if (menu) {   // the open menu takes the arrows, Enter and Escape
+      const level = menu.sub && menu.sub.at >= 0 ? 1 : 0, list = level ? menu.sub : menu;
+      const go = {
+        ArrowDown: () => step(level, 1), ArrowUp: () => step(level, -1),
+        ArrowRight: () => (!level && menu.items[menu.at]?.sub ? openSub(menu.at, true) : openMenu((menu.m + 1) % MENUS.length, true)),
+        ArrowLeft: () => (level ? leaveSub() : openMenu((menu.m + MENUS.length - 1) % MENUS.length, true)),
+        Enter: () => list.at >= 0 && pick(level, list.at), " ": () => list.at >= 0 && pick(level, list.at),
+        Escape: closeMenu, Tab: closeMenu,
+      }[e.key];
+      if (go) { e.preventDefault(); go(); }
+      return;
+    }
+    const mod = MAC ? e.metaKey : e.ctrlKey;
+    if (e.altKey && !mod && !e.shiftKey && /^[a-z]$/i.test(e.key)) {   // Alt+F opens File, and so on
+      const m = MENUS.findIndex(([name]) => name[0].toLowerCase() === e.key.toLowerCase());
+      if (m >= 0) { e.preventDefault(); openMenu(m, true); }
+      return;
+    }
+    if (e.key === "F10" && !mod) { e.preventDefault(); openMenu(0, true); return; }
+    if (e.key === "Escape" && openDialog()) { openDialog().hidden = true; return; }
+    const name = e.key === " " ? "Space" : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    const combo = (mod ? "Mod+" : "") + (e.shiftKey ? "Shift+" : "") + name;
+    // Without Ctrl/⌘, keys belong to whatever is being typed in or adjusted (Home on a slider),
+    // and Space to a dialog's buttons. Space on a slider still plays: a slider keeps the focus.
+    const tag = e.target.closest?.("input, select, textarea, .dlg button");
+    if (!mod && tag && !(e.key === " " && tag.type === "range")) return;
+    for (const [, items] of MENUS) for (const c of items) {
+      if (c === "-" || c.key !== combo || e.altKey) continue;
+      e.preventDefault();
+      if (usable(c)) c.run();
+      return;
+    }
+  });
+}
+menus();
+
+// The viewer: only the picture. Double-click (or double-tap) for fullscreen; the pointer hides
+// when it stops moving. It changes nothing, so it never pushes state.
+function viewer() {
+  document.title = "Magic Moire Studio · viewer";
+  document.body.classList.add("viewer");
+  const wrap = $("wrap");
+  document.body.appendChild(wrap);
+  wrap.addEventListener("dblclick", () => {
+    const d = document, full = d.fullscreenElement || d.webkitFullscreenElement;
+    if (full) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    else (wrap.requestFullscreen || wrap.webkitRequestFullscreen).call(wrap);
+  });
+  let idle;
+  const woke = () => { document.body.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add("idle"), 2000); };
+  document.addEventListener("pointermove", woke);
+  woke();
+}
+
+// ---------------------------------------------------------------- start
+(async () => {
+  CFG = await fetch("/api/config").then(r => r.json());
+  PATTERNS = await fetch("/api/patterns").then(r => r.json());
+  document.querySelectorAll(".backendName").forEach(e => e.textContent = CFG.backend);
+  $("version").textContent = `Magic Moire Studio v${CFG.version}`;
+  $("oscOn").checked = CFG.settings.osc_enabled; $("oscPort").value = CFG.settings.osc_port;
+  $("fbOn").checked = CFG.settings.osc_feedback; $("fbHost").value = CFG.settings.osc_feedback_host;
+  $("fbPort").value = CFG.settings.osc_feedback_port; $("fbReply").checked = CFG.settings.osc_feedback_reply;
+  $("fbEcho").checked = CFG.settings.osc_feedback_echo;
+  $("updSource").value = CFG.settings.update_source; $("updAuto").checked = CFG.settings.check_updates;
+  $("renderDir").value = CFG.render_dir; $("browserOn").checked = CFG.settings.open_in_browser;
+  showRemote();
+  if (!CFG.local) for (const id of LOCAL_ONLY_IDS) { $(id).disabled = true; $(id).title = "Only on the computer running Magic Moire Studio"; }
+  for (const m of CFG.choices.mode) $("mode").add(new Option(CFG.mode_labels[m] || m, m));
+  layers = CFG.defaults.map(d => ({ ...d }));
+  buildLayer(layers[0], 0, $("layerA"));
+  buildLayer(layers[1], 1, $("layerB"));
+  if (VIEWER) {
+    viewer();
+    listen();
+    try { await initGL(); } catch (e) { /* nothing to show it in */ }
+    requestAnimationFrame(draw);
+    return;
+  }
+  panes();               // after the layers are built, so their heights count in the first layout
+  listen();              // first answer applies the app's current state
+  await sleep(150);
+  updateLoop(); poll(); pollOsc(); pollUpdate(); pollLive(); loadPresets();
+  try { await initGL(); } catch (e) { setStatus("Preview shader error: " + e.message, true); }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
