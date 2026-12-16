@@ -677,119 +677,6 @@ def test_no_control_overlaps_another_or_leaves_its_page(instrument):
                 assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
 
 
-def test_the_app_serves_the_patch_layout(tmp_path):
-    needs_gl()
-    app = App(tmp_path)
-    try:
-        body, headers = app.get("/touchosc/patch.tosc")
-    finally:
-        app.close()
-    assert tree(body).iter("node")                          # a layout, empty until the show picks controls
-    assert "attachment" in headers["Content-Disposition"] and headers["X-Left-Out"] == "0"
-
-
-def test_both_builds_carry_the_layout():
-    for script, sep in (("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")):
-        with open(os.path.join(ROOT, script)) as f:
-            assert f'--add-data "lumensynth/touchosc{sep}lumensynth/touchosc"' in f.read(), script
-
-
-def test_the_app_serves_the_layout_to_download(tmp_path):
-    needs_gl()
-    app = App(tmp_path)
-    try:
-        body, headers = app.get("/touchosc/MagicLumenSynth.tosc")
-    finally:
-        app.close()
-    assert body == open(LAYOUT, "rb").read()
-    assert "attachment" in headers["Content-Disposition"]
-
-
-class FileDialogWindow:
-    """A pywebview window whose save dialog answers `chosen` (None: cancelled)."""
-
-    def __init__(self, chosen):
-        self.chosen, self.asked = chosen, []
-
-    def create_file_dialog(self, kind, **options):
-        self.asked.append((kind, options))
-        return self.chosen
-
-
-def test_the_app_window_asks_where_to_save_the_layout(tmp_path):
-    """The app window has no downloads folder: following the download link saved it nowhere."""
-    webview = pytest.importorskip("webview")
-    api = WindowApi("http://127.0.0.1:1")
-    path = str(tmp_path / "mine.tosc")
-    api._window = FileDialogWindow((path,))
-    assert api.save_touchosc_layout() == {"ok": True, "path": path}
-    assert open(path, "rb").read() == open(LAYOUT, "rb").read()
-    kind, options = api._window.asked[0]
-    assert kind == webview.FileDialog.SAVE and options["save_filename"] == "MagicLumenSynth.tosc"
-
-
-def test_cancelling_the_save_dialog_saves_nothing(tmp_path):
-    pytest.importorskip("webview")
-    api = WindowApi("http://127.0.0.1:1")
-    api._window = FileDialogWindow(None)
-    assert api.save_touchosc_layout() is None
-    assert os.listdir(tmp_path) == []
-
-
-def test_a_layout_that_cant_be_saved_says_why(tmp_path):
-    r = copy_file(LAYOUT, str(tmp_path / "no-such-folder" / "x.tosc"), shutil.copyfile)
-    assert r["ok"] is False and "can't save the TouchOSC layout" in r["error"]
-
-
-def test_the_page_saves_the_layout_through_the_window_when_it_has_one():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
-    assert "winApi().save_touchosc_layout()" in page
-
-def test_every_label_shows_its_text_not_touchoscs_default():
-    """TouchOSC shows a label's "text" value; with only the property set every label reads "Label"."""
-    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
-    labels = {n.findtext("properties/property[key='name']/value"):
-              {v.findtext("key"): v.findtext("default") for v in n.findall("values/value")}
-              for n in root.iter("node") if n.get("type") == "LABEL"}
-    assert labels and all(v.get("text") for v in labels.values()), labels
-    assert labels["routera_program_label"]["text"] == "Program"
-    assert labels["mixer_mode_intersect"]["text"] != "Label"
-
-
-def test_every_row_of_choices_runs_left_to_right_under_its_labels():
-    """A RADIO's orientation 0 (north) stacks its steps top to bottom; 1 (east) runs them left to
-    right, the way the labels over them are laid out."""
-    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
-    radios = {n.findtext("properties/property[key='name']/value"): prop(n, "orientation")
-              for n in root.iter("node") if n.get("type") == "RADIO"}
-    assert radios and set(radios.values()) == {"1"}, radios
-
-
-def test_every_row_of_choices_receives_its_address_so_feedback_reaches_its_script():
-    """TouchOSC only hands a control the messages one of its OSC messages receives: without a
-    receive-only message for its address, a row's onReceiveOSC never hears the host (a Take's
-    swapped Program and Preview didn't show). A row of a Router's inputs also hears their count
-    and their labels (#526)."""
-    for node_type, name, msgs, tag, _ in controls():
-        if node_type != "RADIO":
-            continue
-        kind, address, *rest = tag.split()
-        heard = [address] + ([rest[0], rest[0] + "/labels"] if kind == "inputs" else [])     # and a Router's inputs
-        assert [(m["path"], m["send"], m["receive"]) for m in msgs] == [(a, False, True) for a in heard], name
-
-
-def test_the_layout_asks_for_every_value_as_it_opens():
-    """Opened, the layout sends /lumensynth/sync (and again a second later), so the host's feedback
-    sets every row and fader before anything is touched; the host answers it even when it has
-    already synced that controller (test_lumensynth_osc.py)."""
-    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read())).find("node")
-    script = prop(root, "script")
-    init = script[script.index("function init()"):]
-    assert 'sendOSC("/lumensynth/sync")' in init[:init.index("\nend")]
-    assert "function update()" in script and script.count('sendOSC("/lumensynth/sync")') == 2
-
-
 # --- Labels follow the patch over feedback (scoobiekw/MagicLumenSynth#526)
 
 def label_shown(tag, active, names):
@@ -923,3 +810,118 @@ def test_a_shared_rows_labels_messages_are_heard_for_every_group(instrument_expo
             assert all(m.findtext("enabled") == "1" for m in labels)
             assert sum(m.findtext("enabled") == "1" for m in msgs if m not in labels) == 2      # one Group's
     assert shared
+
+# (Before the App tests below: an App makes and closes a GL context of its own, and on Linux the
+# module's context is no longer current after it, so a GL test placed after them can't make textures.)
+
+def test_the_app_serves_the_patch_layout(tmp_path):
+    needs_gl()
+    app = App(tmp_path)
+    try:
+        body, headers = app.get("/touchosc/patch.tosc")
+    finally:
+        app.close()
+    assert tree(body).iter("node")                          # a layout, empty until the show picks controls
+    assert "attachment" in headers["Content-Disposition"] and headers["X-Left-Out"] == "0"
+
+
+def test_both_builds_carry_the_layout():
+    for script, sep in (("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")):
+        with open(os.path.join(ROOT, script)) as f:
+            assert f'--add-data "lumensynth/touchosc{sep}lumensynth/touchosc"' in f.read(), script
+
+
+def test_the_app_serves_the_layout_to_download(tmp_path):
+    needs_gl()
+    app = App(tmp_path)
+    try:
+        body, headers = app.get("/touchosc/MagicLumenSynth.tosc")
+    finally:
+        app.close()
+    assert body == open(LAYOUT, "rb").read()
+    assert "attachment" in headers["Content-Disposition"]
+
+
+class FileDialogWindow:
+    """A pywebview window whose save dialog answers `chosen` (None: cancelled)."""
+
+    def __init__(self, chosen):
+        self.chosen, self.asked = chosen, []
+
+    def create_file_dialog(self, kind, **options):
+        self.asked.append((kind, options))
+        return self.chosen
+
+
+def test_the_app_window_asks_where_to_save_the_layout(tmp_path):
+    """The app window has no downloads folder: following the download link saved it nowhere."""
+    webview = pytest.importorskip("webview")
+    api = WindowApi("http://127.0.0.1:1")
+    path = str(tmp_path / "mine.tosc")
+    api._window = FileDialogWindow((path,))
+    assert api.save_touchosc_layout() == {"ok": True, "path": path}
+    assert open(path, "rb").read() == open(LAYOUT, "rb").read()
+    kind, options = api._window.asked[0]
+    assert kind == webview.FileDialog.SAVE and options["save_filename"] == "MagicLumenSynth.tosc"
+
+
+def test_cancelling_the_save_dialog_saves_nothing(tmp_path):
+    pytest.importorskip("webview")
+    api = WindowApi("http://127.0.0.1:1")
+    api._window = FileDialogWindow(None)
+    assert api.save_touchosc_layout() is None
+    assert os.listdir(tmp_path) == []
+
+
+def test_a_layout_that_cant_be_saved_says_why(tmp_path):
+    r = copy_file(LAYOUT, str(tmp_path / "no-such-folder" / "x.tosc"), shutil.copyfile)
+    assert r["ok"] is False and "can't save the TouchOSC layout" in r["error"]
+
+
+def test_the_page_saves_the_layout_through_the_window_when_it_has_one():
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert "winApi().save_touchosc_layout()" in page
+
+def test_every_label_shows_its_text_not_touchoscs_default():
+    """TouchOSC shows a label's "text" value; with only the property set every label reads "Label"."""
+    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
+    labels = {n.findtext("properties/property[key='name']/value"):
+              {v.findtext("key"): v.findtext("default") for v in n.findall("values/value")}
+              for n in root.iter("node") if n.get("type") == "LABEL"}
+    assert labels and all(v.get("text") for v in labels.values()), labels
+    assert labels["routera_program_label"]["text"] == "Program"
+    assert labels["mixer_mode_intersect"]["text"] != "Label"
+
+
+def test_every_row_of_choices_runs_left_to_right_under_its_labels():
+    """A RADIO's orientation 0 (north) stacks its steps top to bottom; 1 (east) runs them left to
+    right, the way the labels over them are laid out."""
+    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read()))
+    radios = {n.findtext("properties/property[key='name']/value"): prop(n, "orientation")
+              for n in root.iter("node") if n.get("type") == "RADIO"}
+    assert radios and set(radios.values()) == {"1"}, radios
+
+
+def test_every_row_of_choices_receives_its_address_so_feedback_reaches_its_script():
+    """TouchOSC only hands a control the messages one of its OSC messages receives: without a
+    receive-only message for its address, a row's onReceiveOSC never hears the host (a Take's
+    swapped Program and Preview didn't show). A row of a Router's inputs also hears their count
+    and their labels (#526)."""
+    for node_type, name, msgs, tag, _ in controls():
+        if node_type != "RADIO":
+            continue
+        kind, address, *rest = tag.split()
+        heard = [address] + ([rest[0], rest[0] + "/labels"] if kind == "inputs" else [])     # and a Router's inputs
+        assert [(m["path"], m["send"], m["receive"]) for m in msgs] == [(a, False, True) for a in heard], name
+
+
+def test_the_layout_asks_for_every_value_as_it_opens():
+    """Opened, the layout sends /lumensynth/sync (and again a second later), so the host's feedback
+    sets every row and fader before anything is touched; the host answers it even when it has
+    already synced that controller (test_lumensynth_osc.py)."""
+    root = ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read())).find("node")
+    script = prop(root, "script")
+    init = script[script.index("function init()"):]
+    assert 'sendOSC("/lumensynth/sync")' in init[:init.index("\nend")]
+    assert "function update()" in script and script.count('sendOSC("/lumensynth/sync")') == 2
