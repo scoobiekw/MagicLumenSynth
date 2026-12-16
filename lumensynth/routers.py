@@ -8,6 +8,10 @@ that rule, each a module here that says what is its own:
                  stay on air even when nothing watches the Bus router
   matrix.py      the Matrix router: a growing row of outputs, and its grid's Visible points
 
+A Router's input has a label (#551, input_label): the name of what is wired into it (source_name),
+or its number when nothing is; the page's Router rows and Matrix grid and the TouchOSC export's
+buttons show it.
+
 Everything here works on plain graph.Instances, without GL; the host services (services.py) bind
 the wires this selects.
 """
@@ -27,6 +31,39 @@ def of(inst):
 def input_port(n):
     """The id of a Router's input n (counting from 1)."""
     return f"{INPUT}{n}"
+
+
+def source_name(src, port, instances, groups=(), into=None):
+    """The name an output shows as where it is wired (#551): a Matrix output's label
+    (matrix.output_label), with the Matrix's name before an unnamed one's ("Matrix 1 · Output 2",
+    so two Matrices' outputs read apart); else, for an instance in a Group that the instance `into` (its id)
+    isn't in, the Group's name; else the instance's display name. `src`: the instance's id;
+    `instances`: the patch's, {id: graph.Instance}; `groups`: the patch's Groups (groups.of)."""
+    inst = instances.get(src)
+    if inst is None:
+        return str(src)
+    if matrix.is_matrix(inst) and matrix.is_output(port):
+        text = matrix.output_label(inst, port)
+        return text if port in matrix.labels(inst) else f"{inst.name} · {text}"
+    for g in groups:
+        members = g.get("members", []) if isinstance(g, dict) else []
+        if src in members and into not in members:
+            return str(g.get("name") or g.get("id"))
+    return inst.name
+
+
+def input_label(inst, port, instances, groups=()):
+    """A Router instance's input `port` label (#551): the source_name of what is wired into it,
+    else its number ("4" for input4). The TouchOSC export's buttons show it."""
+    src = inst.wires.get(port)
+    if src is None:
+        return port[len(INPUT):] if port.startswith(INPUT) else port
+    return source_name(src[0], src[1], instances, groups, into=inst.id)
+
+
+def input_labels(inst, instances, groups=()):
+    """A Router instance's inputs' labels, in order (input_label)."""
+    return [input_label(inst, p.id, instances, groups) for p in inst.manifest.inputs if p.row == INPUT]
 
 
 def inputs_in_use(inst):

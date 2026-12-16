@@ -1,8 +1,8 @@
 """The node graph's Undo and Redo (scoobiekw/MagicLumenSynth#247): a history of live-edit batches.
 
 Each batch Host.apply_edits applies that changes the graph's structure or layout (see structure:
-which instances there are, their wires, each box's name, position, a Mapping's colour and lock, a Matrix's hidden points,
-a Compositor's order and the instance's Performance marks (performance_marks.py), and the patch's Groups, groups.py) is one step, kept as the patch just before it and just after it. A
+which instances there are, their wires, each box's name, position, a Mapping's colour and lock, a Matrix's hidden points
+and outputs' labels, a Compositor's order and the instance's Performance marks (performance_marks.py), and the patch's Groups, groups.py) is one step, kept as the patch just before it and just after it. A
 batch that changes none of that (a Mapping's surfaces, an empty batch, a Tidy of a tidy graph) is
 no step.
 
@@ -28,7 +28,7 @@ from .manifest import ManifestError
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
-LAYOUT = ("name", "position", "hidden", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD)   # a box's fields that are the graph's
+LAYOUT = ("name", "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
 
 
@@ -48,7 +48,7 @@ def _graph(patch):
 
 
 def _frozen(v):
-    if isinstance(v, dict):                 # a field of its own, such as performance marks
+    if isinstance(v, dict):                 # a field of its own: a Matrix's labels, performance marks
         return tuple(sorted(v.items()))
     return tuple(v) if isinstance(v, list) else v
 
@@ -125,6 +125,7 @@ def label(before, edits, after=None):
             return f"Rewire {_name(before, edits[0]['to'][0])}"
         return "Rewire"
     per_box = {"remove_instance": "Remove", "place": "Move", "rename": "Rename", "view": "Change the points of",
+               "label": "Rename an output of",
                "order": "Reorder"}
     if one and ops[0] in per_box:
         ids = list(dict.fromkeys(str(e.get("id", "")).lower() for e in edits))

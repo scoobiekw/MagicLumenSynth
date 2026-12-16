@@ -1204,12 +1204,13 @@ function routerBuses(inst) {
   };
   return {el: group, update};
 }
+// Each input's label (#551: a Matrix output's label, a Group's or an instance's name), "" for nothing wired
 function routerSources(inst, state) {
   const named = Object.fromEntries(state.instances.map(i => [i.id, i.name]));
   const wires = (state.graph && state.graph.wires) || [];
-  return inst.inputs.map(port => {
+  return inst.inputs.map((port, k) => {
     const w = wires.find(w => w.to[0] === inst.id && w.to[1] === port);
-    return w ? named[w.from[0]] || w.from[0] : "";
+    return w ? (inst.input_labels || [])[k] || named[w.from[0]] || w.from[0] : "";
   });
 }
 // An armed learn (#408) says in the status line what it waits for, "Learning: Mixer · crossfade
@@ -1470,6 +1471,7 @@ const matrixPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   let box, nameEl, pick, summary, warn, showAll, dock, salvoSlot, scroll, midi, none;
   let mid = null, seen = null, salvos = null, sig = "", midiSig = "", pickSig = "", state = null;
+  let naming = false, latest = null;        // an output's name being typed: no redraw till it closes, then the latest
   function build() {
     box = el("div", {className: "box", id: "matrix"});
     box.append(el("h2", {textContent: "Matrix"}));
@@ -1545,6 +1547,8 @@ const matrixPane = (() => {
     draw(inst, m);
   }
   function draw(inst, m) {
+    latest = [inst, m];
+    if (naming) return;
     const now = JSON.stringify([inst.id, m, showAll.checked]);
     if (now === sig) return;
     sig = now;
@@ -1560,9 +1564,29 @@ const matrixPane = (() => {
       b.onclick = e => { e.stopPropagation(); view(p.id, !p.hidden); };
       th.append(b);
     }
-    const short = names => names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
-    const inName = i => i.source || `input ${i.number}`;
-    const outName = o => o.feeds.length ? o.feeds.join(", ") : `output ${o.number}`;
+    const inName = i => i.wired ? i.label : `input ${i.number}`;
+    const outName = o => o.feeds.length ? `${o.label} → ${o.feeds.join(", ")}` : o.label;
+    // Double-click an output's header to name it (#551): Enter keeps it, empty takes the name off,
+    // Esc or clicking away keeps it as it was. A step of Undo; Bus router inputs it feeds follow.
+    function rename(th, o) {
+      const input = el("input", {type: "text", className: "rename", value: o.named ? o.label : "",
+                                 placeholder: `Output ${o.number}`, maxLength: CFG.matrix.max_label});
+      let closed = false;
+      const close = () => { if (closed) return; closed = true; naming = false; sig = ""; draw(...latest); };
+      input.onkeydown = e => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          const text = input.value.trim(); close();
+          if (text !== (o.named ? o.label : ""))
+            api("/api/edit", {edits: [{op: "label", id: inst.id, port: o.id, label: text || null}]});
+        } else if (e.key === "Escape") close();
+      };
+      input.onblur = close;
+      input.onclick = e => e.stopPropagation();
+      naming = true;
+      th.replaceChildren(input);
+      input.focus(); input.select();
+    }
     const lastIn = m.inputs.length - 1, lastOut = m.outputs.length - 1;
     const shownIn = m.inputs.map((i, k) => [i, k]).filter(([i]) => showAll.checked || !i.hidden);
     const shownOut = m.outputs.map((o, j) => [o, j]).filter(([o]) => showAll.checked || !o.hidden);
@@ -1571,7 +1595,8 @@ const matrixPane = (() => {
     head.append(el("th", {className: "corner", textContent: "in ↓ out →"}));
     shownOut.forEach(([o, j]) => {
       const th = document.createElement("th");
-      label(th, o.feeds.length ? short(o.feeds) : `out ${o.number}`, `${outName(o)} (output ${o.number})`, o);
+      label(th, o.label, `${outName(o)} (output ${o.number}): double-click to name it`, o);
+      th.ondblclick = e => { if (!["BUTTON", "INPUT"].includes(e.target.tagName)) rename(th, o); };
       th.classList.toggle("unwired", !o.wired);
       th.classList.toggle("spare", j === lastOut && !o.wired);
       head.append(th);
@@ -1580,7 +1605,7 @@ const matrixPane = (() => {
     shownIn.forEach(([i, k]) => {
       const tr = body.insertRow();
       const th = document.createElement("th");
-      label(th, i.source || `in ${i.number}`, `${inName(i)} (input ${i.number})`, i);
+      label(th, i.label, `${inName(i)} (input ${i.number})`, i);
       th.classList.toggle("unwired", !i.wired);
       th.classList.toggle("spare", k === lastIn && !i.wired);
       tr.append(th);
@@ -1606,10 +1631,10 @@ const matrixPane = (() => {
     });
     scroll.replaceChildren(table);
     fit();
-    const ids = inst.id + ":" + m.outputs.map(o => o.id).join(",");
+    const ids = inst.id + ":" + m.outputs.map(o => o.id + "=" + o.label).join(",");
     if (ids !== midiSig) {                  // MIDI learn per output: a CC or pads switch it
       midiSig = ids;
-      midi.replaceChildren("MIDI", ...m.outputs.map(o => midiLearn(addr(o.id), null, `out ${o.number}`)));
+      midi.replaceChildren("MIDI", ...m.outputs.map(o => midiLearn(addr(o.id), null, o.label)));
     }
   }
   function fit() {                          // cells as big as the pane allows (20 px to CFG.matrix.max_cell)

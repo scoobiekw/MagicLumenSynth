@@ -203,6 +203,8 @@ confirmed, "confirm" after its value: /lumensynth/<matrix>/output4 26 confirm. A
                                                else every output's routing; kept in the patch
     /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
     /lumensynth/<matrix>/salvo/remove <name>
+    /lumensynth/<matrix>/label/<output> <text> name an output (matrix.py's labels): the label edit,
+                                               a step of Undo; 1 to matrix.MAX_LABEL characters
 A PTZ's (ptz.py) profile and Learn:
     /lumensynth/<ptz>/ptz/learn sweep|cancel   the automatic sweep (ptz_learn.py)
     /lumensynth/<ptz>/ptz/mark left|right|down|up|wide|tele    jog and mark: the camera is at that end
@@ -415,6 +417,7 @@ PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or rec
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
 SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
 SALVO_ACTIONS = ("save", "load", "remove")
+LABEL_ADDRESS = PREFIX + "/{instance}/label/{output}"     # a Matrix output's label (matrix.py)
 PTZ_ADDRESS = PREFIX + "/{instance}/ptz/{action}"           # a PTZ's profile and Learn (ptz.py)
 PTZ_ACTIONS = ("learn", "mark", "edit", "save", "use", "degrees")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name>: the deprecated alias (swap.py)
@@ -1584,6 +1587,9 @@ class Host:
         salvo = self._salvo_message(name, args)
         if salvo is not None:
             return salvo
+        labelled = self._label_message(name, args)
+        if labelled is not None:
+            return labelled
         ptz = self._ptz_message(name, args)
         if ptz is not None:
             return ptz
@@ -1991,6 +1997,30 @@ class Host:
         try:
             {"save": self.save_salvo, "load": self.load_salvo, "remove": self.remove_salvo}[parts[3]](
                 parts[1], args[0], notify=False)            # apply_control_message notifies
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
+
+    def _label_message(self, name, args):
+        """/lumensynth/<matrix>/label/<output> <text>: the label edit, else None (another
+        instance's parameter called label keeps its /label/norm and the rest)."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] != "label" or not matrix_module.is_output(parts[3]):
+            return None
+        with self.lock:
+            inst = self._instance(parts[1])
+            if inst is None or not matrix_module.is_matrix(inst):
+                return None
+        if len(args) != 1 or not isinstance(args[0], str):
+            return False, "not a label"
+        try:
+            with self.lock:
+                inst = self._matrix(parts[1])
+                if not any(p.id == parts[3] for p in inst.manifest.outputs):
+                    raise ValueError(f"{inst.name} has no output {parts[3]!r}")
+                text = matrix_module.label_text(args[0])
+                iid = inst.id
+            self.apply_edits([{"op": edits_module.LABEL, "id": iid, "port": parts[3], "label": text}])
         except ValueError as e:
             return False, str(e)
         return True, ""
@@ -3193,6 +3223,11 @@ class Host:
                         inst.extra[key] = list(raw[key])
                     else:
                         inst.extra.pop(key, None)
+                if matrix_module.is_matrix(inst):       # a Matrix's outputs' labels (#551)
+                    if matrix_module.labels(raw):         # those well formed (a hand-edited patch's)
+                        inst.extra[matrix_module.LABELS] = matrix_module.labels(raw)
+                    else:
+                        inst.extra.pop(matrix_module.LABELS, None)
                 if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)
                     inst.extra[mapping_module.COLOUR] = raw[mapping_module.COLOUR]
                 if raw.get(mapping_module.LOCKED) is True:      # a Mapping's lock (#465)
@@ -3751,6 +3786,16 @@ class Host:
                 raise KeyError(f"no instance {instance_id!r} in the patch")
             return [p.id for p in inst.manifest.inputs]
 
+    def input_labels(self, instance_id):
+        """A Router's inputs' labels, in order (routers.input_labels, #551): what is wired into each
+        (a Matrix output's label, a Group's or an instance's name), else its number. Raises
+        KeyError for an unknown instance."""
+        with self.lock:
+            inst = self._instance(instance_id)
+            if inst is None:
+                raise KeyError(f"no instance {instance_id!r} in the patch")
+            return routers.input_labels(inst, self.graph.instances, groups_module.of(self.fields))
+
     def matrix(self, instance_id):
         """A Matrix router's grid, as the Parameters pane draws it (matrix.grid), with the
         crosspoints waiting for its quantize point and those held for its Take. Raises KeyError
@@ -3761,7 +3806,7 @@ class Host:
                 raise KeyError(f"no Matrix router {instance_id!r} in the patch")
             pending = {pid: value for _, q, pid, value in self._queued if q is inst}     # the last one wins
             held = self._held.get(id(inst), (inst, {}))[1]
-            return matrix_module.grid(inst, self.graph.instances, pending, held)
+            return matrix_module.grid(inst, self.graph.instances, pending, held, groups_module.of(self.fields))
 
     def watch(self, instance_ids):
         """Set the instances the window shows (Viewers; an Output's full preview): from the next frame they

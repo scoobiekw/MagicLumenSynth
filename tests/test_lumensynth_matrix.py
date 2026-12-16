@@ -10,6 +10,8 @@ import json
 import os
 import sys
 import time
+import xml.etree.ElementTree as ET
+import zlib
 
 import pytest
 
@@ -21,6 +23,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.manifest import load_manifest  # noqa: E402
@@ -186,13 +189,17 @@ def test_the_host_reports_the_grid(host):
     shown(host, 1.25)
     cut(host, 2, 3)
     grid = host.matrix("matrix1")
-    assert grid["inputs"][:2] == [{"id": "input1", "number": 1, "source": "Flat 1", "wired": True, "hidden": False},
-                                  {"id": "input2", "number": 2, "source": "Flat 2", "wired": True, "hidden": False}]
-    assert grid["inputs"][3] == {"id": "input4", "number": 4, "source": None, "wired": False, "hidden": False}
-    assert grid["outputs"][1] == {"id": "output2", "number": 2, "feeds": ["View 2"], "wired": True,
-                                  "hidden": False, "live": 2, "pending": 3, "held": None, "feedback": []}
-    assert grid["outputs"][3] == {"id": "output4", "number": 4, "feeds": [], "wired": False,
-                                  "hidden": False, "live": 0, "pending": None, "held": None, "feedback": []}
+    assert grid["inputs"][:2] == [
+        {"id": "input1", "number": 1, "source": "Flat 1", "label": "Flat 1", "wired": True, "hidden": False},
+        {"id": "input2", "number": 2, "source": "Flat 2", "label": "Flat 2", "wired": True, "hidden": False}]
+    assert grid["inputs"][3] == {"id": "input4", "number": 4, "source": None, "label": "4", "wired": False,
+                                 "hidden": False}
+    assert grid["outputs"][1] == {"id": "output2", "number": 2, "label": "Output 2", "named": False,
+                                  "feeds": ["View 2"], "wired": True, "hidden": False, "live": 2, "pending": 3,
+                                  "held": None, "feedback": []}
+    assert grid["outputs"][3] == {"id": "output4", "number": 4, "label": "Output 4", "named": False, "feeds": [],
+                                  "wired": False, "hidden": False, "live": 0, "pending": None, "held": None,
+                                  "feedback": []}
     shown(host, 2.05)
     assert host.matrix("matrix1")["outputs"][1]["pending"] is None
 
@@ -384,6 +391,118 @@ def test_hidden_points_are_saved_per_matrix_and_reopen(host, ctx):
         again.load_patch(saved)
         assert hidden(again) == ["output1"]
         assert hidden(again, "matrix2") == ["input1"]
+
+# --- Labels (#551): an output's name, set in the Matrix and kept with it; a Bus router input
+# wired from an output takes it, in the page and in a TouchOSC export.
+
+def label(host, port, text, matrix="matrix1"):
+    host.apply_edits([{"op": "label", "id": matrix, "port": port, "label": text}])
+
+
+def labels(host):
+    return [o["label"] for o in host.matrix("matrix1")["outputs"]]
+
+
+def with_bus_router(host):
+    """routera, a Bus router, fed by matrix1's output1 and output2 and by flat3 straight in."""
+    host.add_instance({"id": "routera", "module": "router", "name": "Side A"})
+    host.add_wire(("matrix1", "output1"), ("routera", "input1"))
+    host.add_wire(("matrix1", "output2"), ("routera", "input2"))
+    host.add_wire(("flat3", "picture"), ("routera", "input3"))
+
+
+def test_an_output_named_in_the_matrix_is_kept_in_the_patch_and_survives_save_and_load(host, ctx):
+    assert labels(host) == ["Output 1", "Output 2", "Output 3", "Output 4"]
+    label(host, "output2", "  Deck 1 ")
+    assert labels(host)[1] == "Deck 1" and host.matrix("matrix1")["outputs"][1]["named"]
+    assert host.patch()["instances"][0]["labels"] == {"output2": "Deck 1"}
+    assert shown(host) == [1, 2, 3]                                  # routing as it was
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as again:
+        again.load_patch(host.patch())
+        assert labels(again)[1] == "Deck 1"
+    label(host, "output2", None)                                     # null: the name taken off
+    assert labels(host)[1] == "Output 2" and "labels" not in host.patch()["instances"][0]
+
+
+def test_naming_an_output_is_a_step_of_undo(host):
+    label(host, "output1", "Cam 1")
+    assert host.history()["undo"] == "Rename an output of Matrix 1"
+    host.undo()
+    assert labels(host)[0] == "Output 1"
+    host.redo()
+    assert labels(host)[0] == "Cam 1"
+
+
+def test_an_empty_over_long_or_misplaced_label_edit_is_refused(host):
+    for port, text in (("output1", ""), ("output1", "x" * 33), ("input1", "Cam"), ("output1", 5)):
+        with pytest.raises(ManifestError):
+            label(host, port, text)
+    with pytest.raises(ManifestError):
+        label(host, "output1", "Cam", matrix="flat1")                # only a Matrix has labels
+    assert labels(host)[0] == "Output 1"
+
+
+def test_an_output_is_named_over_osc_and_an_empty_or_over_long_name_refused(host):
+    assert host.apply_control_message("/lumensynth/matrix1/label/output3", ["PTZ"])
+    assert labels(host)[2] == "PTZ"
+    assert host.history()["undo"] == "Rename an output of Matrix 1"
+    for args in ([""], ["   "], ["x" * 33], [], [3]):
+        assert not host.apply_control_message("/lumensynth/matrix1/label/output3", args)
+    assert not host.apply_control_message("/lumensynth/matrix1/label/output9", ["Nine"])     # no such output
+    assert not host.apply_control_message("/lumensynth/flat1/label/output1", ["Cam"])        # not a Matrix
+    assert labels(host)[2] == "PTZ"
+
+
+def test_a_malformed_labels_field_in_a_patch_neither_shows_nor_stops_an_edit(host, ctx):
+    patch = host.patch()
+    patch["instances"][0]["labels"] = "Deck"
+    host.load_patch(patch)
+    assert labels(host)[0] == "Output 1"
+    host.apply_edits([{"op": "place", "id": "flat1", "position": [10, 10]}])     # in place: still applies
+    label(host, "output1", "Cam 1")
+    assert host.patch()["instances"][0]["labels"] == {"output1": "Cam 1"}
+
+
+def test_another_instances_parameter_called_label_keeps_its_addresses(host):
+    """Only /lumensynth/<matrix>/label/output<n> is a label: anything else under /label/ goes on
+    to the parameters (here none is called label, so it is refused as unknown, not as a label)."""
+    assert host._label_message("/lumensynth/flat1/label/norm", [0.5]) is None
+    assert host._label_message("/lumensynth/matrix1/label/norm", [0.5]) is None
+
+
+def test_renaming_an_output_relabels_the_bus_router_inputs_it_feeds(host):
+    with_bus_router(host)
+    assert host.input_labels("routera") == ["Matrix 1 · Output 1", "Matrix 1 · Output 2", "Flat 3", "4"]
+    label(host, "output2", "Deck 1")
+    assert host.input_labels("routera") == ["Matrix 1 · Output 1", "Deck 1", "Flat 3", "4"]
+    host.undo()
+    assert host.input_labels("routera")[1] == "Matrix 1 · Output 2"
+
+
+def test_a_matrix_input_wired_from_a_group_shows_the_groups_name(host):
+    host.apply_edits([{"op": "group", "ids": ["flat1"], "name": "Cam A"}])
+    assert [i["label"] for i in host.matrix("matrix1")["inputs"]] == ["Cam A", "Flat 2", "Flat 3", "4"]
+
+
+def test_a_touchosc_export_names_the_buttons_after_the_labels(host):
+    with_bus_router(host)
+    label(host, "output1", "Cam 1")
+    blob, _ = touchosc_export.for_patch(host.patch(), dict(host.graph.instances), "Rig")
+    texts = {n.findtext("properties/property[key='name']/value"): n.findtext("values/value[key='text']/default")
+             for n in ET.fromstring(zlib.decompress(blob)).iter("node") if n.get("type") == "LABEL"}
+    assert [texts[f"routera_program_{n}"] for n in (1, 2, 3, 4)] == ["Cam 1", "Matrix 1 · Output 2", "Flat 3", "4"]
+    assert [texts[f"matrix1_output1_{n}"] for n in (1, 2, 3, 4)] == ["Flat 1", "Flat 2", "Flat 3", "4"]
+    assert texts["matrix1_output1_name"] == "Matrix 1 · Cam 1"
+    assert texts["matrix1_output2_name"] == "Matrix 1 · Output 2"
+
+
+def test_the_matrix_pane_names_an_output_on_a_double_click_and_router_rows_show_labels():
+    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    assert 'th.ondblclick = e => { if (!["BUTTON", "INPUT"].includes(e.target.tagName)) rename(th, o); };' in page
+    assert 'api("/api/edit", {edits: [{op: "label", id: inst.id, port: o.id, label: text || null}]});' in page
+    assert "(inst.input_labels || [])[k]" in page                     # a Bus router's rows
+
 
 # --- The grid in the Parameters pane (#87): what the page reads and what its clicks send.
 # Last in the file: starting the app leaves this module's GL context not current.
@@ -589,4 +708,3 @@ def test_selecting_a_matrix_shows_its_pane_tab_and_the_config_names_the_pane(tmp
         assert group()["active"] == "parameters"
     finally:
         a.close()
-
