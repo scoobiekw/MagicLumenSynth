@@ -1678,6 +1678,58 @@ def test_the_blend_helper_plans_over_http_and_fit_canvas_keeps_the_picture_squar
         a.close()
 
 
+def test_the_canvas_wizard_measures_and_scales_to_each_projector(tmp_path):
+    # the Canvas wizard (#591), in File and in Edit > Canvas size, asks /api/canvas/wizard, which
+    # measures what a frame costs, weighs the largest canvas of the surface's shape against the
+    # surface's own px in the feed, and says how much each Mapping scales the canvas
+    needs_gl()
+    doc = json.loads(json.dumps(MAPPING_PATCH))
+    doc["canvas"] = [96, 32]
+    doc["instances"] = [doc["instances"][0]] + [
+        {"id": f"map{n}", "module": "mapping", "params": {"sender": f"M{n}", "width": 64, "height": 36},
+         "mapping": {"surfaces": [{"id": "surface1", "from": [[x0, 0], [x0 + 0.5, 0], [x0 + 0.5, 1], [x0, 1]]}]}}
+        for n, x0 in ((1, 0.0), (2, 0.5))]
+    doc["wires"] = [{"from": ["pattern1", "picture"], "to": [f"map{n}", "picture1"]} for n in (1, 2)]
+    patch = tmp_path / "wall.json"
+    patch.write_text(json.dumps(doc), encoding="utf-8")
+    a = App(tmp_path, None, "--patch", str(patch))
+    try:
+        menus = {m["label"]: m["items"] for m in a.json("/api/menu?window=main")["menus"]}
+        sizes = next(i for i in menus["Edit"] if i.get("label") == "Canvas size")["items"]
+        assert any(i.get("action") == "canvas_wizard" for i in sizes)
+        assert any(i.get("action") == "canvas_wizard" for i in menus["File"])
+        ask = "/api/canvas/wizard?aspect=3:1&feed=projectors&across=2&down=1&projector=64x36&overlap=8"
+        deadline = time.monotonic() + STARTUP
+        while True:
+            got = a.json(ask)
+            assert got["ok"], got
+            if got["plan"]["measured"] or time.monotonic() > deadline:
+                break
+            time.sleep(0.5)
+        plan = got["plan"]
+        assert plan["measured"] and plan["canvas"] == [96, 32] and plan["aspect_label"] == "3:1"
+        assert plan["gpu_ms"] is not None or plan["gpu_error"]
+        # two 64 x 36 projectors sharing 8 px light 120 x 36; a 3:1 surface is 108 x 36 of it,
+        # which any GPU draws at the frame rate: set it, and each Mapping shows 54 x 36 of it
+        assert got["feed"] == {"kind": "projectors", "size": [120, 36], "native": [108, 36], "bars": None}
+        assert got["recommend"]["size"] == [108, 36] and got["recommend"]["why"] in ("native", "cpu"), (got["recommend"], {k: plan[k] for k in ("gpu_ms", "cpu_ms", "fixed_ms", "per_mpx_ms", "largest", "limit")})
+        maps = {o["id"]: o for o in got["outputs"] if o["kind"] == "mapping"}
+        assert maps["map1"]["size"] == [64, 36] and maps["map1"]["region"] == [0, 0, 0.5, 1]
+        assert maps["map2"]["region"] == [0.5, 0, 1, 1]
+        # half of 96 x 32 is 48 x 32, onto 64 x 36: x1.33 across, x1.125 down
+        assert maps["map1"]["scale"] == pytest.approx([64 / 48, 36 / 32])
+        assert maps["map1"]["scale_set"] == pytest.approx([64 / 54, 1.0])
+        # a UHD wall controller input: the 3:1 surface is as wide, black above and below
+        got = a.json("/api/canvas/wizard?aspect=3:1&feed=controller&input=3840x2160")
+        assert got["feed"] == {"kind": "controller", "size": [3840, 2160], "native": [3840, 1280], "bars": "top and bottom"}
+        assert a.json("/api/canvas/wizard?aspect=wide")["field"] == "aspect"     # the page goes back to step 1
+        for bad in ("aspect=wide", "feed=controller&input=3840", "feed=projectors&across=two&projector=64x36",
+                    "feed=projectors&across=2&projector=64x36&overlap=40", "feed=cables"):
+            assert a.json("/api/canvas/wizard?" + bad)["ok"] is False, bad
+    finally:
+        a.close()
+
+
 def test_the_mapping_pane_follows_the_selected_mapping_and_its_drags_undo_in_one_step(tmp_path):
     # the editor pane (#66): its pane and nudge steps come from the host, a selected Mapping's tab
     # shows, a drag (a gesture around throttled point moves) undoes in one step, a nudge moves by

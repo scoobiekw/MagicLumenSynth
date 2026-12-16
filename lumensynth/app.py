@@ -101,6 +101,9 @@ HTTP API (JSON in and out):
                               feedback follows); answers {"ok", "frame"}: the change is in every
                               frame after `frame`
   POST /api/canvas            {"width", "height"}: run the patch at that canvas; {"ok", "frame"}
+  GET  /api/canvas/wizard     ?aspect=3:1&feed=projectors&across=3&down=1&projector=1920x1080&overlap=240
+                              (or feed=controller&input=3840x2160): the Canvas wizard
+                              (App.canvas_wizard): the canvas to draw for that surface and feed
   POST /api/patch/save        {"name", "overwrite"?}: keep the running patch in the Patches library
                               (the settings folder's patches/<name>.json, store.Library) and make
                               it the patch's name; {"ok", "name"}, {"ok": false, "exists": <the
@@ -322,6 +325,7 @@ from PIL import Image
 
 from . import audio_host
 from . import bundled
+from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
 from . import first_run
 from . import fonts as fonts_module
@@ -398,6 +402,7 @@ from .live import AUTO
 from .live import FPS
 from .live import RATES
 from .live import AutoRate
+from .live import FrameCost
 from .live import FrameMeter
 from .live import fps_readout
 from .live import run_live
@@ -466,6 +471,7 @@ HTTP_PORT = 8775
 NO_GL_ERROR = "MagicLumenSynth isn't drawing: it was started with --no-gl"   # App(draw=False)
 PORT_TRIES = 20
 PREVIEW_FPS = 15
+COST_KEPT = 600         # seconds the Canvas wizard trusts what a frame cost at another canvas
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
 OVERLAP_STEP = 64               # an Overlap picture PNG's grey a Mapping (App.overlap_png; the page divides by it)
 PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
@@ -491,6 +497,12 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>
     "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
 log = logging.getLogger("lumensynth.app")
+
+
+def _instance_ids(graph):
+    """A patch's instance ids, which tell the Canvas wizard's measurements of one patch from
+    another's (App.cost_at)."""
+    return frozenset(graph.instances) if graph is not None else frozenset()
 
 
 def needs_host(method):
@@ -697,6 +709,8 @@ class App:
         self.frame = 0                          # frames run
         self.watchdog = stall.Watchdog("frames")     # logs every thread's stack when frames stall (#429)
         self.meter = FrameMeter(self.fps, headroom=kept["headroom"])   # the fps it runs at (live.py)
+        self.cost = None                        # live.FrameCost, once the frames run (the Canvas wizard)
+        self.cost_at = {}                       # (w, h): (GPU ms there, the patch's instance ids, when) (_remember_cost)
         self._epoch = time.perf_counter()
         self._jobs = queue.Queue()              # work for the frame thread: [(fn, answer queue)]
         self._images = {}                       # preview key -> (uint8 array, frame)
@@ -807,7 +821,13 @@ class App:
             readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
             self._ready.set()
 
+            self.cost = FrameCost(host.ctx)     # what a frame costs the CPU and the GPU (the Canvas wizard)
+            cost_seen = [host.graph, tuple(host.size), _instance_ids(host.graph)]
+
             def before_frame(n):                # nothing of frame n is drawn yet (#505)
+                self.cost.begin()
+                if host.graph is not None:
+                    host.graph.timer = self.cost    # a patch loaded since has a Graph of its own
                 self.viewer_feed.collect(readback, n)
 
             def each_frame(n):
@@ -823,6 +843,16 @@ class App:
                 if n % max(1, round(self.fps / PREVIEW_FPS)) == 0:
                     self._images.update(previews.collect())
                     previews.request(host.graph, self._preview_sizes(host), n)
+                self.cost.end()
+                if host.graph is not cost_seen[0]:      # a patch loaded, or this one at a new canvas
+                    graph, size, ids = cost_seen
+                    now_ids = _instance_ids(host.graph)
+                    if now_ids == ids and tuple(host.size) != size:
+                        self._remember_cost(size, ids)  # the same patch: keep what it cost there
+                    elif now_ids != ids:
+                        self.cost_at = {}               # another patch: what the last one cost is no guide
+                    cost_seen[:] = [host.graph, tuple(host.size), now_ids]
+                    self.cost.reset()
 
             run_live(host, fps=self._rate, stop=self.stopped, clock=self.now, each_frame=each_frame,
                      meter=self.meter, before_frame=before_frame)
@@ -1689,6 +1719,89 @@ class App:
         ok, result = self.on_frame_thread(resize)
         return {"ok": True, "frame": result} if ok else {"ok": False, "error": result}
 
+    def _remember_cost(self, size, ids):
+        """Keep the GPU's time measured at canvas `size` with the patch whose instances are
+        `ids` (cost_at), for the Canvas wizard's prediction. Frame thread, as the canvas changes."""
+        gpu = self.cost.status()["gpu_ms"] if self.cost is not None else None
+        if gpu is not None:
+            self.cost_at = {**self.cost_at, tuple(size): (gpu, ids, time.monotonic())}
+
+    @needs_host
+    def canvas_wizard(self, host, asked):
+        """The Canvas wizard (GET /api/canvas/wizard, canvas_wizard.py, #591): for a surface of
+        shape asked["aspect"] ("3:1", "16:9", "5760x1920"; "": the canvas's) fed by asked["feed"]:
+        "projectors" (asked["across"] × asked["down"] of asked["projector"] "WxH", sharing
+        asked["overlap"] px), "controller" (one input, asked["input"] "WxH") or "" (none named),
+        what a frame costs now, the largest canvas of that shape the frame rate holds, the
+        surface's own size in the feed's px, the canvas to set, and how each Output scales it.
+
+        {"ok", "plan" (canvas_wizard.plan, with "canvas", "gpu_error"), "feed": {"kind", "size",
+        "native", "bars" (a controller's, canvas_wizard.input_fit)} or None, "recommend"
+        (canvas_wizard.recommend), "outputs": [{"id", "name", "kind", "size", "region", "scale" now
+        and "scale_set" at the canvas recommended: [across, down], or None but for a Mapping}],
+        "rate_setting"} or {"ok": false, "error"}. The frame rate is File > Settings' (Automatic:
+        the fastest it offers), its headroom Settings' too."""
+        wiz = canvas_wizard_module
+
+        def px(text, what):
+            parts = str(text or "").lower().replace("×", "x").split("x")
+            if len(parts) != 2:
+                raise ValueError(f"{what} is W x H in px, such as 1920x1080, not {text!r}")
+            return canvas_size(*parts)
+        if host.graph is None:
+            return {"ok": False, "error": "no patch is open"}
+        try:
+            shape = wiz.aspect_of(asked.get("aspect")) if asked.get("aspect") else None
+        except (TypeError, ValueError) as e:
+            return {"ok": False, "error": str(e), "field": "aspect"}
+        try:
+            kind, feed = asked.get("feed") or "", None
+            if kind == "projectors":
+                count = []
+                for key in ("across", "down"):
+                    try:
+                        count.append(int(asked.get(key) or 1))
+                    except ValueError:
+                        raise ValueError(f"projectors {key} are a whole number, not {asked.get(key)!r}") from None
+                try:
+                    overlap = float(asked.get("overlap") or 0)
+                except ValueError:
+                    raise ValueError(f"an overlap is px, not {asked.get('overlap')!r}") from None
+                feed = wiz.projector_wall(*count, px(asked.get("projector"), "a projector"), overlap)
+            elif kind == "controller":
+                feed = px(asked.get("input"), "a wall controller's input")
+            elif kind:
+                raise ValueError(f"a feed is projectors or controller, not {kind!r}")
+        except (TypeError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        cost = self.cost.status() if self.cost is not None else {"gpu_ms": None, "cpu_ms": None, "gpu_error": None}
+        canvas = tuple(host.size)
+        doc, rate = self.frame_rate, self.setting()
+        target = max(RATES) if rate == AUTO else rate       # Automatic aims at the fastest
+        with host.lock:
+            ids = _instance_ids(host.graph)
+        now = time.monotonic()
+        earlier = [(size, ms) for size, (ms, at_ids, when) in self.cost_at.items()
+                   if at_ids == ids and size != canvas and now - when < COST_KEPT]
+        plan = wiz.plan(cost["gpu_ms"], cost["cpu_ms"], canvas, target, doc["headroom"], RATES, shape, MAX_CANVAS,
+                        earlier)
+        plan.update(canvas=list(canvas), gpu_error=cost["gpu_error"])
+        surface = None
+        if feed is not None:
+            surface = wiz.native(plan["aspect"], feed, MAX_CANVAS)
+            feed = {"kind": kind, "size": list(feed), "native": surface,
+                    "bars": wiz.input_fit(surface, feed)["bars"] if kind == "controller" else None}
+        rec = wiz.recommend(plan, surface)
+        outputs = []
+        for o in host.output_sizes():
+            o = dict(o, scale=None, scale_set=None)     # a Combine's Mappings scale; a canvas Output sends as it is
+            if o["kind"] == "mapping" and o["region"] is not None:
+                o["scale"] = list(wiz.mapping_scale(o["size"], o["region"], canvas))
+                if rec["size"]:
+                    o["scale_set"] = list(wiz.mapping_scale(o["size"], o["region"], rec["size"]))
+            outputs.append(o)
+        return {"ok": True, "plan": plan, "feed": feed, "recommend": rec, "outputs": outputs, "rate_setting": self.setting()}
+
     @needs_host
     def mapping(self, host, body):
         """A Mapping's mapping files (POST /api/mapping): {"action": "list"} -> {"ok", "names"};
@@ -2268,6 +2381,9 @@ def _handler(app):
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
                                               q.get("last", [""])[0] == "1"))
+            if path == "/api/canvas/wizard":
+                q = urllib.parse.parse_qs(query)
+                return self._json(app.canvas_wizard({k: v[0] for k, v in q.items()}))
             if path == "/api/used_by":
                 return self._json(app.used_by(urllib.parse.parse_qs(query).get("id", [""])[0]))
             if path == "/api/audio":
