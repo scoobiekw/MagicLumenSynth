@@ -22,9 +22,10 @@ It teaches four ideas:
   Picture in and offers the result back to the sides, as the SpoutJam deck did.
 
 What to look for: **Side A** shows Deck 1 (Spiral Bloom), **Side B** shows Deck 2 (Shader Tide),
-and **Program** shows the two differenced: black where they agree, colour where they don't. With
-no camera the camera inputs are black, so each side's Source 1 adds nothing until one is plugged
-in.
+and **Program** shows the two differenced: black where they agree, colour where they don't. Under
+each side, its two **next (Preview)** Viewers show what each source picker has lined up, before a
+Take puts it on air. With no camera the camera inputs are black, so each side's Source 1 adds
+nothing until one is plugged in.
 
 ## How it's built
 
@@ -38,10 +39,10 @@ inputs, each a Group:
   Clip    Media -> Color -> Geometry
   FX loop FX loop send (Bus Router of the six above) -> MilkDrop preset's Picture in -> Color -> Geometry
 
-Side A (Group)                                            Side B (Group): the same
-  Sources (Matrix: inputs 1-7 above, output 1 and output 2)
-    output 1 -> Color -> Geometry ─┐
-    output 2 -> Color -> Geometry ─┴► Blend (Mixer, Difference)
+Side A source 1, Side A source 2 (Bus Routers: inputs 1-7 above; Preview -> a "next" Viewer)
+Side A (Group)                                            Side B (Group) and its pickers: the same
+    source 1's Program -> Color -> Geometry ─┐
+    source 2's Program -> Color -> Geometry ─┴► Blend (Mixer, Difference)
   -> Edges -> Delay RGB -> Feedback -> [Twirl, RGB shift: #531] -> Kaleidoscope (Geometry)
 
 Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compositor: + Logo)
@@ -61,10 +62,13 @@ The sides' sources are numbered the same everywhere: 1 Blow, 2 Squish, 3 PTZ, 4 
 | **deck1**, **deck2** | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, then the conditioning as above |
 | **fx_loop** | the same, plus `send_mix` (how strongly the sent picture is drawn in); its source is `/lumensynth/loop_send/program` |
 | **clip** | `playing`, `speed`, then the conditioning |
-| **side_a**, **side_b** | `source_1`, `source_2` (1-7); `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `blend_mode`, `blend`; `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
+| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `blend_mode`, `blend`; `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix`; `x`, `y`, `zoom`, `rotate` |
 | **mirrors** | for n 1 to 3: `mirror<n>` (how much), `mirror<n>_blend`, `mirror<n>_mode` (the fold), `mirror<n>_rotate` |
+
+Each side's source pickers are Bus Routers of their own, beside the side's Group:
+`/lumensynth/side_a_src1/program` (1-7) cuts, `.../preview` lines one up, `.../take` swaps them.
 
 Each effect's on/off is its **Mix** (`edges`, `delay`, `feedback`, `kaleidoscope`): 0 is
 bypassed. They all start at 0, so the sides show their blend clean. The **Perform view** holds
@@ -77,10 +81,11 @@ the first mirror.
   plate, not twice, once per side. The sides pick from the conditioned pictures.
 - **A Bus Router with standby clips on each camera.** To change a plate, Take a clip on air (on
   the next bar), change the plate by hand, and Take the camera back.
-- **A Matrix as each side's source picker, not two Bus Routers.** A Group refuses a Bus Router fed
-  from outside it, and the side's inputs come from outside. A Matrix with two outputs inside the
-  side can be fed from outside, and its two crosspoints are the side's `source_1` and
-  `source_2`. It cuts at once (Quantize immediate), as the rig's source pickers do.
+- **Each side's source pickers are Bus Routers, for their Preview bus**: line the next source up,
+  look at it on its Viewer, and Take it when it's right. They sit just outside the side's Group,
+  because a Group refuses a Bus Router fed from outside it and the inputs come from outside (an
+  architecture question for later); so their addresses are their own (`side_a_src1`), not the
+  side's. They cut at once (Quantize immediate), as the rig's source pickers do.
 - **The FX loop send outside any Group**, for the same reason: it is a Bus Router fed by the
   inputs. Its preset is in the **fx_loop** Group.
 - **Groups don't nest yet**, so the FX chain is part of the side's Group, not a Group of its own
@@ -104,8 +109,9 @@ the first mirror.
   then Take a clip on air with `/lumensynth/blow/take`.
 - Move the crossfader (`/lumensynth/composition/crossfade`) from 0 to 1, then try its other
   blends (`mode`): Difference Inverted, Add, Alpha.
-- Send Deck 1 into the FX loop (`/lumensynth/loop_send/program 4`), then pick the FX loop on side
-  A (`/lumensynth/side_a/source_2 7`).
+- Line up the FX loop on side A's source 2 (`/lumensynth/side_a_src2/preview 7`), watch it on
+  **A2 next (Preview)**, send Deck 1 into the loop (`/lumensynth/loop_send/program 4`), then Take
+  it (`/lumensynth/side_a_src2/take`).
 - Turn up side A's `kaleidoscope` and its `segments`, and side B's `delay`.
 - Raise `mirrors/mirror1` to 0.5, then change its fold.
 - Export a TouchOSC layout (File > Export TouchOSC layout for this patch). The export is one page

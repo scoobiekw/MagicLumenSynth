@@ -245,8 +245,9 @@ Step 1 of the performance instrument (scoobiekw/MagicLumenSynth#533, docs/perfor
 4.1): the A/B rig from what exists. Seven inputs, each a Group conditioned once (Blow, Squish and PTZ
 cameras behind Bus routers with two standby clips each, two MilkDrop decks carried in the patch's
 `shaders`, a Clip, and the FX loop: `loop_send`, a Bus router of the other six, into a preset's
-`source`). Two sides, `side_a` and `side_b`, copies of one Group: a Matrix (`source_1`, `source_2`;
-a Group refuses a Bus router fed from outside it) into Color/Geometry, a Mixer, Edges, Delay RGB,
+`source`). Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
+routers (`side_a_src1`, `side_a_src2`: Program, Preview on a Viewer, Take) just outside it, since a
+Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer, Edges, Delay RGB,
 Feedback (Twirl and RGB shift go after it, #531) and a kaleidoscope (Geometry). Then `composition`
 (the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, Edges'
 Kuwahara Paint, pan and zoom) and `mirrors` (three Geometry mirrors, each over a Mixer in Add).

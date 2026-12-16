@@ -24,13 +24,61 @@
               ],
               "children": [
                 {
-                  "pane": "viewer:view_a"
+                  "split": "column",
+                  "sizes": [
+                    0.6,
+                    0.4
+                  ],
+                  "children": [
+                    {
+                      "pane": "viewer:view_a"
+                    },
+                    {
+                      "split": "row",
+                      "sizes": [
+                        0.5,
+                        0.5
+                      ],
+                      "children": [
+                        {
+                          "pane": "viewer:view_side_a_src1"
+                        },
+                        {
+                          "pane": "viewer:view_side_a_src2"
+                        }
+                      ]
+                    }
+                  ]
                 },
                 {
                   "pane": "viewer:view_out"
                 },
                 {
-                  "pane": "viewer:view_b"
+                  "split": "column",
+                  "sizes": [
+                    0.6,
+                    0.4
+                  ],
+                  "children": [
+                    {
+                      "pane": "viewer:view_b"
+                    },
+                    {
+                      "split": "row",
+                      "sizes": [
+                        0.5,
+                        0.5
+                      ],
+                      "children": [
+                        {
+                          "pane": "viewer:view_side_b_src1"
+                        },
+                        {
+                          "pane": "viewer:view_side_b_src2"
+                        }
+                      ]
+                    }
+                  ]
                 }
               ]
             },
@@ -331,12 +379,22 @@
       }
     },
     {
-      "id": "side_a_pick",
-      "module": "matrix",
-      "name": "Side A sources",
+      "id": "side_a_src1",
+      "module": "router",
+      "name": "Side A source 1",
       "params": {
-        "output1": 1,
-        "output2": 4,
+        "program": 1,
+        "preview": 2,
+        "quantize": "immediate"
+      }
+    },
+    {
+      "id": "side_a_src2",
+      "module": "router",
+      "name": "Side A source 2",
+      "params": {
+        "program": 4,
+        "preview": 7,
         "quantize": "immediate"
       }
     },
@@ -420,12 +478,22 @@
       }
     },
     {
-      "id": "side_b_pick",
-      "module": "matrix",
-      "name": "Side B sources",
+      "id": "side_b_src1",
+      "module": "router",
+      "name": "Side B source 1",
       "params": {
-        "output1": 1,
-        "output2": 5,
+        "program": 1,
+        "preview": 2,
+        "quantize": "immediate"
+      }
+    },
+    {
+      "id": "side_b_src2",
+      "module": "router",
+      "name": "Side B source 2",
+      "params": {
+        "program": 5,
+        "preview": 7,
         "quantize": "immediate"
       }
     },
@@ -690,6 +758,38 @@
       "id": "view_out",
       "module": "viewer",
       "name": "Program",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_side_a_src1",
+      "module": "viewer",
+      "name": "A1 next (Preview)",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_side_a_src2",
+      "module": "viewer",
+      "name": "A2 next (Preview)",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_side_b_src1",
+      "module": "viewer",
+      "name": "B1 next (Preview)",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_side_b_src2",
+      "module": "viewer",
+      "name": "B2 next (Preview)",
       "params": {
         "follows": "its_wire"
       }
@@ -1002,7 +1102,7 @@
         "picture"
       ],
       "to": [
-        "side_a_pick",
+        "side_a_src1",
         "input1"
       ]
     },
@@ -1012,7 +1112,7 @@
         "picture"
       ],
       "to": [
-        "side_a_pick",
+        "side_a_src1",
         "input2"
       ]
     },
@@ -1022,7 +1122,7 @@
         "picture"
       ],
       "to": [
-        "side_a_pick",
+        "side_a_src1",
         "input3"
       ]
     },
@@ -1032,7 +1132,7 @@
         "picture"
       ],
       "to": [
-        "side_a_pick",
+        "side_a_src1",
         "input4"
       ]
     },
@@ -1042,7 +1142,7 @@
         "picture"
       ],
       "to": [
-        "side_a_pick",
+        "side_a_src1",
         "input5"
       ]
     },
@@ -1052,7 +1152,7 @@
         "picture"
       ],
       "to": [
-        "side_a_pick",
+        "side_a_src1",
         "input6"
       ]
     },
@@ -1062,14 +1162,84 @@
         "picture"
       ],
       "to": [
-        "side_a_pick",
+        "side_a_src1",
         "input7"
       ]
     },
     {
       "from": [
-        "side_a_pick",
-        "output1"
+        "blow_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "squish_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ptz_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "deck1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "deck2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "clip_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_geo",
+        "picture"
+      ],
+      "to": [
+        "side_a_src2",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "side_a_src1",
+        "program"
       ],
       "to": [
         "side_a_s1_color",
@@ -1088,8 +1258,8 @@
     },
     {
       "from": [
-        "side_a_pick",
-        "output2"
+        "side_a_src2",
+        "program"
       ],
       "to": [
         "side_a_s2_color",
@@ -1172,7 +1342,7 @@
         "picture"
       ],
       "to": [
-        "side_b_pick",
+        "side_b_src1",
         "input1"
       ]
     },
@@ -1182,7 +1352,7 @@
         "picture"
       ],
       "to": [
-        "side_b_pick",
+        "side_b_src1",
         "input2"
       ]
     },
@@ -1192,7 +1362,7 @@
         "picture"
       ],
       "to": [
-        "side_b_pick",
+        "side_b_src1",
         "input3"
       ]
     },
@@ -1202,7 +1372,7 @@
         "picture"
       ],
       "to": [
-        "side_b_pick",
+        "side_b_src1",
         "input4"
       ]
     },
@@ -1212,7 +1382,7 @@
         "picture"
       ],
       "to": [
-        "side_b_pick",
+        "side_b_src1",
         "input5"
       ]
     },
@@ -1222,7 +1392,7 @@
         "picture"
       ],
       "to": [
-        "side_b_pick",
+        "side_b_src1",
         "input6"
       ]
     },
@@ -1232,14 +1402,84 @@
         "picture"
       ],
       "to": [
-        "side_b_pick",
+        "side_b_src1",
         "input7"
       ]
     },
     {
       "from": [
-        "side_b_pick",
-        "output1"
+        "blow_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "squish_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "ptz_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "deck1_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "deck2_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "clip_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_geo",
+        "picture"
+      ],
+      "to": [
+        "side_b_src2",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "side_b_src1",
+        "program"
       ],
       "to": [
         "side_b_s1_color",
@@ -1258,8 +1498,8 @@
     },
     {
       "from": [
-        "side_b_pick",
-        "output2"
+        "side_b_src2",
+        "program"
       ],
       "to": [
         "side_b_s2_color",
@@ -1583,6 +1823,46 @@
       ],
       "to": [
         "view_out",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_src1",
+        "preview"
+      ],
+      "to": [
+        "view_side_a_src1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_src2",
+        "preview"
+      ],
+      "to": [
+        "view_side_a_src2",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_src1",
+        "preview"
+      ],
+      "to": [
+        "view_side_b_src1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_src2",
+        "preview"
+      ],
+      "to": [
+        "view_side_b_src2",
         "picture"
       ]
     }
@@ -2820,7 +3100,6 @@
       "id": "side_a",
       "name": "Side A",
       "members": [
-        "side_a_pick",
         "side_a_s1_color",
         "side_a_s1_geo",
         "side_a_s2_color",
@@ -2833,59 +3112,19 @@
       ],
       "ports": [
         {
-          "id": "input1",
+          "id": "source_1",
           "dir": "in",
           "port": [
-            "side_a_pick",
-            "input1"
+            "side_a_s1_color",
+            "picture"
           ]
         },
         {
-          "id": "input2",
+          "id": "source_2",
           "dir": "in",
           "port": [
-            "side_a_pick",
-            "input2"
-          ]
-        },
-        {
-          "id": "input3",
-          "dir": "in",
-          "port": [
-            "side_a_pick",
-            "input3"
-          ]
-        },
-        {
-          "id": "input4",
-          "dir": "in",
-          "port": [
-            "side_a_pick",
-            "input4"
-          ]
-        },
-        {
-          "id": "input5",
-          "dir": "in",
-          "port": [
-            "side_a_pick",
-            "input5"
-          ]
-        },
-        {
-          "id": "input6",
-          "dir": "in",
-          "port": [
-            "side_a_pick",
-            "input6"
-          ]
-        },
-        {
-          "id": "input7",
-          "dir": "in",
-          "port": [
-            "side_a_pick",
-            "input7"
+            "side_a_s2_color",
+            "picture"
           ]
         },
         {
@@ -2898,22 +3137,6 @@
         }
       ],
       "controls": [
-        {
-          "id": "source_1",
-          "name": "Source 1",
-          "param": [
-            "side_a_pick",
-            "output1"
-          ]
-        },
-        {
-          "id": "source_2",
-          "name": "Source 2",
-          "param": [
-            "side_a_pick",
-            "output2"
-          ]
-        },
         {
           "id": "s1_saturation",
           "name": "1 Saturation",
@@ -3225,7 +3448,6 @@
       "id": "side_b",
       "name": "Side B",
       "members": [
-        "side_b_pick",
         "side_b_s1_color",
         "side_b_s1_geo",
         "side_b_s2_color",
@@ -3238,59 +3460,19 @@
       ],
       "ports": [
         {
-          "id": "input1",
+          "id": "source_1",
           "dir": "in",
           "port": [
-            "side_b_pick",
-            "input1"
+            "side_b_s1_color",
+            "picture"
           ]
         },
         {
-          "id": "input2",
+          "id": "source_2",
           "dir": "in",
           "port": [
-            "side_b_pick",
-            "input2"
-          ]
-        },
-        {
-          "id": "input3",
-          "dir": "in",
-          "port": [
-            "side_b_pick",
-            "input3"
-          ]
-        },
-        {
-          "id": "input4",
-          "dir": "in",
-          "port": [
-            "side_b_pick",
-            "input4"
-          ]
-        },
-        {
-          "id": "input5",
-          "dir": "in",
-          "port": [
-            "side_b_pick",
-            "input5"
-          ]
-        },
-        {
-          "id": "input6",
-          "dir": "in",
-          "port": [
-            "side_b_pick",
-            "input6"
-          ]
-        },
-        {
-          "id": "input7",
-          "dir": "in",
-          "port": [
-            "side_b_pick",
-            "input7"
+            "side_b_s2_color",
+            "picture"
           ]
         },
         {
@@ -3303,22 +3485,6 @@
         }
       ],
       "controls": [
-        {
-          "id": "source_1",
-          "name": "Source 1",
-          "param": [
-            "side_b_pick",
-            "output1"
-          ]
-        },
-        {
-          "id": "source_2",
-          "name": "Source 2",
-          "param": [
-            "side_b_pick",
-            "output2"
-          ]
-        },
         {
           "id": "s1_saturation",
           "name": "1 Saturation",

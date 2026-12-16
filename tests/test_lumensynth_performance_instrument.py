@@ -65,11 +65,11 @@ def test_the_two_sides_are_copies_of_one_group_design():
     for side in SIDES:
         g = groups(patch)[side]
         members = []
-        for iid in g["members"]:
+        for iid in g["members"] + [f"{side}_src1", f"{side}_src2"]:      # and its source pickers, outside it
             inst = dict(by_id[iid], name=None)
-            inst["params"] = {k: v for k, v in inst.get("params", {}).items() if k != "output2"}  # its own sources
+            inst["params"] = {k: v for k, v in inst.get("params", {}).items() if k != "program"}  # its own sources
             members.append(unprefixed(inst, side))
-        inside = set(g["members"])
+        inside = set(g["members"]) | {f"{side}_src1", f"{side}_src2"}
         wires = sorted((unprefixed(w["from"], side), unprefixed(w["to"], side)) for w in patch["wires"]
                        if w["to"][0] in inside)       # into the side: what leaves it goes to different places
         shapes.append((members, wires, unprefixed(g["ports"], side), unprefixed(g["controls"], side)))
@@ -79,8 +79,8 @@ def test_the_two_sides_are_copies_of_one_group_design():
 def test_every_input_is_conditioned_once_and_offered_to_both_sides_in_the_same_order():
     patch = bundled.read(NAME)
     outputs = {gid: tuple(p["port"]) for gid, g in groups(patch).items() for p in g["ports"] if p["dir"] == "out"}
-    for side in SIDES:
-        fed = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == f"{side}_pick"}
+    for picker in (f"{side}_src{n}" for side in SIDES for n in (1, 2)):
+        fed = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == picker}
         assert fed == {f"input{n}": outputs[gid] for n, gid in enumerate(INPUTS, 1)}
     # The FX loop: a Bus router of the other inputs into a preset's Picture in, back as input 7.
     send = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == "loop_send"}
@@ -102,12 +102,10 @@ def test_every_group_control_answers_at_its_groups_address(ctx):
                 found = h.resolve(f"/lumensynth/{g['id']}/{c['id']}")
                 assert found is not None, f"{g['id']}/{c['id']}"
                 assert (found[0].id, found[1].id) == tuple(c["param"])
-        h.apply_control_message("/lumensynth/side_b/source_2", [7])
         h.apply_control_message("/lumensynth/side_a/kaleidoscope", [0.75])
         h.set_time(0.2)
         h.run_frame()
         params = {i["id"]: i.get("params", {}) for i in h.patch()["instances"]}
-        assert params["side_b_pick"]["output2"] == 7
         assert params["side_a_kaleido"]["mix"] == 0.75
 
 
@@ -121,9 +119,29 @@ def test_the_crossfader_held_in_difference_is_black_where_the_sides_agree_and_a_
             h.run_frame()
         own = h.read_output("crossfader")
         assert own[..., :3].max() > 0.1
-        h.apply_control_message("/lumensynth/side_b/source_2", [4])        # Deck 1, as side A
+        h.apply_control_message("/lumensynth/side_b_src2/program", [4])    # Deck 1, as side A
         for k in range(11, 21):
             h.set_time(k / 30)
             h.run_frame()
         np.testing.assert_allclose(h.read_output("side_a_kaleido"), h.read_output("side_b_kaleido"), atol=1e-5)
         assert h.read_output("crossfader")[..., :3].max() < 1e-4
+
+
+def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
+    """A side's source pickers are Bus routers: Preview shows what is lined up next (on its
+    Viewer) before anyone sees it, and Take swaps it on air, at once (quantize immediate)."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.apply_control_message("/lumensynth/side_a_src1/preview", [5])     # Deck 2, lined up
+        for k in range(1, 6):
+            h.set_time(k / 30)
+            h.run_frame()
+        deck2 = h.read_output("deck2_geo")
+        assert deck2[..., :3].max() > 0.1
+        np.testing.assert_allclose(h.read_output("side_a_src1", "preview"), deck2, atol=1e-6)
+        assert np.abs(h.read_output("side_a_src1", "program") - deck2).max() > 0.1     # not on air yet
+        h.apply_control_message("/lumensynth/side_a_src1/take", [])
+        h.set_time(6 / 30)
+        h.run_frame()
+        np.testing.assert_allclose(h.read_output("side_a_src1", "program"), h.read_output("deck2_geo"), atol=1e-6)
+        assert "view_side_a_src1" in {i["id"] for i in h.patch()["instances"]}
