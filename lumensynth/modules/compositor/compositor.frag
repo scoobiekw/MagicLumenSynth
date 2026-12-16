@@ -1,10 +1,12 @@
 // The Compositor (compositor.py): its wired layers composited bottom to top, each blended onto
-// what is beneath it by its own mode (layer_mode: an index into blend.MODES, which the manifest's
-// choices follow) with MoireField.glsl's blendLayers(), included unchanged in front of this file,
-// so each mode agrees with the Mixer's and Magic Moire Studio's. A Picture is linear and
-// premultiplied: its straight colour is the layer colour and its alpha the coverage, which the
-// layer's opacity scales (as a layer colour's alpha does in blend.py). The bottom layer blends
-// onto transparent black.
+// what is beneath it by its own mode (layer_mode: an index into blend.MODES, then masks.MODES,
+// which the manifest's choices follow) with MoireField.glsl's blendLayers(), included unchanged
+// in front of this file, so each mode agrees with the Mixer's and Magic Moire Studio's. A Picture
+// is linear and premultiplied: its straight colour is the layer colour and its alpha the
+// coverage, which the layer's opacity scales (as a layer colour's alpha does in blend.py). The bottom layer blends
+// onto transparent black. After blend.MODES come LumenSynth's own mask modes (LumenMask.glsl): the
+// layer's alpha or brightness keeps everything beneath it, its opacity the mask's strength (0 the
+// layers beneath as they are), its colour not drawn.
 //
 // The host's compositor service (services.py) binds the wired layers in z order, bottom first, to
 // layer_1 .. layer_<layer_count>, with each one's wire kind, opacity and mode at the same index
@@ -70,7 +72,10 @@ void main()
     for (int i = 0; i < MOST; i++) {
         if (i >= layer_count) break;
         vec4 v = lumen_picture(layer(i), layer_kind[i]);
-        below = blendLayers(straight(below), below.a, straight(v), v.a * layer_opacity[i], layer_mode[i]);
+        if (lumen_is_mask(layer_mode[i]))
+            below = lumen_mask(below, v, layer_opacity[i], layer_mode[i]);
+        else
+            below = blendLayers(straight(below), below.a, straight(v), v.a * layer_opacity[i], layer_mode[i]);
     }
     picture = below;
 }
