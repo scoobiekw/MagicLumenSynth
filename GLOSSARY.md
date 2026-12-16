@@ -264,6 +264,10 @@ _Avoid_: camera feed, source (ambiguous with Resolume's sources)
 A source module that plays a video, audio or still file, or a folder of numbered images (#218). The host owns its play head, which runs free until a Show's Transport exists for it to follow, at a speed (negative plays backwards) between in and out points, looping, ping-ponging or once. Intra-frame video (Motion JPEG, DXV, HAP, ProRes) plays backwards and scrubs instantly; long-GOP video (H.264) does both slowly. It publishes its total run time and time remaining, in seconds, as Measurements, and plays an audio file to the host's audio device.
 _Avoid_: clip (a span on a Show), player, movie
 
+**Countdown**:
+A source module that counts down to a local time as text over a transparent canvas, showing no unit it doesn't need (`5:06`, then `6`), then an end message (Happy New Year by default) from zero on (scoobiekw/MagicLumenSynth#571). Its text is drawn in an installed font only when it changes; on each of the last ten seconds a pulse grows it, flashes it, and moves its `pulse` Measurement, so a Trigger from that fires ten times.
+_Avoid_: timer, clock (the master clock), text module
+
 **Audio In**:
 A source module that listens to one audio device of its own, an input or what an output device plays (scoobiekw/MagicLumenSynth#384). It publishes `<name>/level`, `low`, `mid` and `high` as Measurements, its three bands set by four edges, and draws them as pictures: Bands (red low, green mid, blue high, alpha level), Spectrum and Wave, in the layouts ISF and Shadertoy shaders read their audio in; an FFGL plugin's FFT buffer wired from it gets its whole spectrum. "settings" listens to the device chosen in the Audio settings, the host-wide audio input whose `audio/*` Measurements MilkDrop presets read when no Audio In is chosen.
 _Avoid_: microphone, audio module, audio source

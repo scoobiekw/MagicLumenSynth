@@ -738,8 +738,9 @@ function control(inst, p) {
     // follow (#401): a datalist suggests them while typing (it shows only those matching what the
     // field holds), and the pick beside it always lists them all; picking one sets the field as
     // typing it would.
+    // A Countdown's font: the installed fonts (STATE.fonts, fonts.py), the same way.
     const offer = p.id === inst.names_source ? "sources" : p.id === inst.names_display ? "displays"
-                : p.id === inst.names_output ? "outputs" : null;
+                : p.id === inst.names_output ? "outputs" : p.id === inst.names_font ? "fonts" : null;
     let pick = null;
     if (offer) {
       const list = Object.assign(document.createElement("datalist"), {id: `${offer}-${inst.id}`});
@@ -747,10 +748,12 @@ function control(inst, p) {
       t.title = offer === "sources" ? (inst.any_source === "settings" ? `"settings" takes the device chosen in the Audio settings`
                                        : `"any" takes the first ${inst.receives_over} source found; part of a name finds it too`)
               : offer === "outputs" ? "The Output to follow (its id), when Follows is an Output: the Viewer shows what is wired into it"
+              : offer === "fonts" ? "An installed font by name; Default is the app's own"
               : "The display to fill: its name, or its number in the list";
       pick = Object.assign(document.createElement("select"),
                                  {id: `pick-${offer}-${inst.id}`, className: "pick",
-                                  title: `Every ${offer === "sources" ? "source found" : offer === "outputs" ? "Output in the patch" : "display connected"}`});
+                                  title: `Every ${offer === "sources" ? "source found" : offer === "outputs" ? "Output in the patch"
+                                                  : offer === "fonts" ? "font installed" : "display connected"}`});
       pick.onchange = () => {
         if (!pick.value) return;
         t.value = pick.value;
@@ -779,9 +782,19 @@ function control(inst, p) {
       };
       return b;
     }) : [];
-    row.append(t, ...(pick ? [pick] : []), ...browse, document.createElement("span"));
+    // A Countdown's target: a date and time picker beside it sets it to the moment picked; it
+    // shows the moment the target names now (new_year's, a time of day's), from the instance's report.
+    const when = p.id === inst.names_time ? Object.assign(document.createElement("input"),
+      {type: "datetime-local", step: 1, className: "pick", title: "Pick the date and time to count down to"}) : null;
+    if (when) when.onchange = () => { if (when.value) { t.value = when.value.replace("T", " "); t.onchange(); } };
+    row.append(t, ...(pick ? [pick] : []), ...(when ? [when] : []), ...browse, document.createElement("span"));
     update = q => {
       if (document.activeElement !== t) t.value = q.value;
+      if (when && document.activeElement !== when) {
+        const now = STATE && STATE.instances.find(i => i.id === inst.id);
+        const at = now && now.countdown && now.countdown.target;
+        if (at && when.value !== at) when.value = at;
+      }
       for (const b of browse) b.hidden = !(window.pywebview && window.pywebview.api);
     };
   }
@@ -1859,7 +1872,7 @@ function buildInstances(state) {
       names.append(edit);
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
-    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz) names.append(sends);
+    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz || inst.countdown) names.append(sends);
     let fitBtn = null;                  // a projector window scaling the Mapping to its screen (#346)
     if (inst.module === "mapping" && ["width", "height"].every(id => inst.params.some(p => p.id === id))) {
       fitBtn = Object.assign(document.createElement("button"), {className: "small", textContent: "Use the screen's size",
@@ -2361,6 +2374,17 @@ function render(s) {
     }
     if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
       u.sends.textContent = inst.media.error || inst.media.status || "";
+    if (inst.countdown)                 // a Countdown (countdown.py): what it counts to, or why it shows nothing
+      u.sends.textContent = [inst.countdown.status, inst.countdown.error].filter(Boolean).join(" · ");
+    if (inst.names_font) {              // a Countdown's fonts: the installed ones (fonts.py)
+      const list = document.getElementById(`fonts-${inst.id}`);
+      const names = STATE.fonts || [];
+      if (list && list.dataset.count !== String(names.length)) {
+        list.dataset.count = String(names.length);
+        list.replaceChildren(...names.map(n => new Option(n)));
+        fillPick(`pick-fonts-${inst.id}`, names.map(n => new Option(n)));
+      }
+    }
     if (inst.full_screen) {
       u.sends.textContent = (screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing")
         + frameText(inst.output);
