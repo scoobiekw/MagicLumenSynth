@@ -41,9 +41,11 @@ inputs, each a Group:
 
 Side A source 1, Side A source 2 (Bus Routers: inputs 1-7 above; Preview -> a "next" Viewer)
 Side A (Group)                                            Side B (Group) and its pickers: the same
-    source 1's Program -> Color -> Geometry ─┐
-    source 2's Program -> Color -> Geometry ─┴► Blend (Mixer, Difference)
-  -> Edges -> Delay RGB -> Feedback -> [Twirl, RGB shift: #531] -> Kaleidoscope (Geometry)
+    black (Solid) ───────────────────────────┐ layer 1
+    source 1's Program -> Color -> Geometry ─┤ layer 2: its opacity
+    source 2's Program -> Color -> Geometry ─┴► layer 3: its opacity and blend (Compositor, Difference)
+  -> Edges -> Delay RGB -> Feedback -> [Twirl, RGB shift: #531]
+  -> FX mix (Mixer: before the effects, after them) -> Kaleidoscope (Geometry)
 
 Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compositor: + Logo)
   -> Feedback -> Kuwahara (Edges' Paint) -> pan and zoom (Geometry)
@@ -62,18 +64,23 @@ The sides' sources are numbered the same everywhere: 1 Blow, 2 Squish, 3 PTZ, 4 
 | **deck1**, **deck2** | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, then the conditioning as above |
 | **fx_loop** | the same, plus `send_mix` (how strongly the sent picture is drawn in); its source is `/lumensynth/loop_send/program` |
 | **clip** | `playing`, `speed`, then the conditioning |
-| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `blend_mode`, `blend`; `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
+| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_x`, `kaleido_y`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_centre` |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
-| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix` (0 bypassed, as it starts); `x`, `y`, `zoom`, `rotate` |
+| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `paint` (Kuwahara size, 0 off), `paint_mix` (0 bypassed, as it starts); `x`, `y`, `zoom`, `rotate` |
 | **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold), `mirror<n>_rotate` |
 
 Each side's source pickers are Bus Routers of their own, beside the side's Group:
 `/lumensynth/side_a_src1/program` (1-7) cuts, `.../preview` lines one up, `.../take` swaps them.
 
 Each effect's on/off is its **Mix** (`edges`, `delay`, `feedback`, `kaleidoscope`): 0 is
-bypassed. They all start at 0, so the sides show their blend clean. The **Perform view** holds
-the strip the rig keeps on screen: the crossfader and its blend, each side's blend, the logo and
-the first mirror.
+bypassed. They all start at 0, so the sides show their blend clean. A side plays as a stack of
+four layers, each with a level, as a Resolume composition: its two sources (layers 1 and 2 of its
+Compositor, over black, source 2 with a blend mode), then the effects (`fx`: the FX mix lays the
+effects' picture over what is beneath it) and the kaleidoscope (its mix). The **Perform view**
+holds the strip the TouchOSC layout keeps on screen, each level named after the tab it sits
+under: the crossfader and its blend; A1, A2, A FX, A Kaleido and the same for B; Logo; Mirrors (the
+first mirror); and Master, the composition's level of the crossfader's picture (the logo stays
+over it).
 
 ## Why it's built that way
 

@@ -213,12 +213,19 @@ One standard iPad, landscape. Built from the patch, never edited by hand:
 - controls of one design (side A and side B) share one page design, so the count stays down;
 - labels from feedback (4.3), so a swapped chain relabels itself.
 
-Built (#534): the strip is the Perform view, Tap, and room kept for ×2, ÷2 and resync (#532) and
-the looks (#528). The sides share one page whose selector picks side A or B (each control carries
-one block of OSC messages per side and plays the picked side's); the inputs share one the same
-way; logo, composition and mirrors fill the last. The instrument patch lays out all 269 of its
-controls in 412 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named
-after its control, for #526 to drive.
+Built (#534), drawn as the maintainer's rig is: a tab row over the strip, each tab's level right
+under it (the Perform view's entry named as the tab), the Master tall at the right under the
+Composition tab, the crossfader along the bottom beside Tap, and room kept
+for ×2, ÷2 and resync (#532) and the looks (#528). The tabs are A1, A2, A FX, A Kaleido, B1, B2,
+B FX, B Kaleido, Logo, Mirrors, Inputs (two), Composition. A page groups each module's controls
+under its name, an effect's with a Bypass under them, as the rig's layer panels; tabs of one kind share one set of
+controls, which carry one block of OSC messages per tab and play the picked tab's (Resolume's
+`/selected`, done in the layout: A1, A2, B1 and B2 are one page). For the levels, each side became
+a stack as in Resolume: a Compositor of its two sources over black (layer 1 and 2 opacities, 2's
+blend mode), then an FX mix over the effects, then the kaleidoscope's mix; and the composition's
+layer 1 opacity is the Master. The instrument patch lays out all 274 of its controls (and the
+effects' Bypasses) in 417 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
+for #526 to drive.
 
 ## 5. Build order
 

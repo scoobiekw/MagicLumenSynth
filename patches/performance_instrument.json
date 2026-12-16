@@ -425,12 +425,24 @@
       }
     },
     {
-      "id": "side_a_blend",
-      "module": "mixer",
-      "name": "Side A blend",
+      "id": "side_a_black",
+      "module": "solid",
+      "name": "Side A black",
       "params": {
-        "mode": "difference",
-        "crossfade": 0.5
+        "color": "#000000"
+      }
+    },
+    {
+      "id": "side_a_blend",
+      "module": "compositor",
+      "name": "Side A layers",
+      "params": {
+        "opacity1": 1.0,
+        "mode1": "alpha",
+        "opacity2": 1.0,
+        "mode2": "alpha",
+        "opacity3": 0.5,
+        "mode3": "difference"
       }
     },
     {
@@ -464,6 +476,15 @@
         "decay": 0.7,
         "zoom": 1.02,
         "mix": 0.0
+      }
+    },
+    {
+      "id": "side_a_fx",
+      "module": "mixer",
+      "name": "Side A FX mix",
+      "params": {
+        "mode": "alpha",
+        "crossfade": 1.0
       }
     },
     {
@@ -524,12 +545,24 @@
       }
     },
     {
-      "id": "side_b_blend",
-      "module": "mixer",
-      "name": "Side B blend",
+      "id": "side_b_black",
+      "module": "solid",
+      "name": "Side B black",
       "params": {
-        "mode": "difference",
-        "crossfade": 0.5
+        "color": "#000000"
+      }
+    },
+    {
+      "id": "side_b_blend",
+      "module": "compositor",
+      "name": "Side B layers",
+      "params": {
+        "opacity1": 1.0,
+        "mode1": "alpha",
+        "opacity2": 1.0,
+        "mode2": "alpha",
+        "opacity3": 0.5,
+        "mode3": "difference"
       }
     },
     {
@@ -563,6 +596,15 @@
         "decay": 0.7,
         "zoom": 1.02,
         "mix": 0.0
+      }
+    },
+    {
+      "id": "side_b_fx",
+      "module": "mixer",
+      "name": "Side B FX mix",
+      "params": {
+        "mode": "alpha",
+        "crossfade": 1.0
       }
     },
     {
@@ -1283,12 +1325,22 @@
     },
     {
       "from": [
+        "side_a_black",
+        "picture"
+      ],
+      "to": [
+        "side_a_blend",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
         "side_a_s1_geo",
         "picture"
       ],
       "to": [
         "side_a_blend",
-        "a"
+        "layer2"
       ]
     },
     {
@@ -1298,7 +1350,7 @@
       ],
       "to": [
         "side_a_blend",
-        "b"
+        "layer3"
       ]
     },
     {
@@ -1333,7 +1385,27 @@
     },
     {
       "from": [
+        "side_a_blend",
+        "picture"
+      ],
+      "to": [
+        "side_a_fx",
+        "a"
+      ]
+    },
+    {
+      "from": [
         "side_a_feedback",
+        "picture"
+      ],
+      "to": [
+        "side_a_fx",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "side_a_fx",
         "picture"
       ],
       "to": [
@@ -1523,12 +1595,22 @@
     },
     {
       "from": [
+        "side_b_black",
+        "picture"
+      ],
+      "to": [
+        "side_b_blend",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
         "side_b_s1_geo",
         "picture"
       ],
       "to": [
         "side_b_blend",
-        "a"
+        "layer2"
       ]
     },
     {
@@ -1538,7 +1620,7 @@
       ],
       "to": [
         "side_b_blend",
-        "b"
+        "layer3"
       ]
     },
     {
@@ -1573,7 +1655,27 @@
     },
     {
       "from": [
+        "side_b_blend",
+        "picture"
+      ],
+      "to": [
+        "side_b_fx",
+        "a"
+      ]
+    },
+    {
+      "from": [
         "side_b_feedback",
+        "picture"
+      ],
+      "to": [
+        "side_b_fx",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "side_b_fx",
         "picture"
       ],
       "to": [
@@ -3109,10 +3211,12 @@
         "side_a_s1_geo",
         "side_a_s2_color",
         "side_a_s2_geo",
+        "side_a_black",
         "side_a_blend",
         "side_a_edges",
         "side_a_delay",
         "side_a_feedback",
+        "side_a_fx",
         "side_a_kaleido"
       ],
       "ports": [
@@ -3287,11 +3391,19 @@
           ]
         },
         {
+          "id": "s1_opacity",
+          "name": "1 Opacity",
+          "param": [
+            "side_a_blend",
+            "opacity2"
+          ]
+        },
+        {
           "id": "blend_mode",
           "name": "Blend",
           "param": [
             "side_a_blend",
-            "mode"
+            "mode3"
           ]
         },
         {
@@ -3299,7 +3411,7 @@
           "name": "Blend amount",
           "param": [
             "side_a_blend",
-            "crossfade"
+            "opacity3"
           ]
         },
         {
@@ -3383,6 +3495,14 @@
           ]
         },
         {
+          "id": "fx",
+          "name": "FX",
+          "param": [
+            "side_a_fx",
+            "crossfade"
+          ]
+        },
+        {
           "id": "kaleidoscope",
           "name": "Kaleidoscope",
           "param": [
@@ -3457,10 +3577,12 @@
         "side_b_s1_geo",
         "side_b_s2_color",
         "side_b_s2_geo",
+        "side_b_black",
         "side_b_blend",
         "side_b_edges",
         "side_b_delay",
         "side_b_feedback",
+        "side_b_fx",
         "side_b_kaleido"
       ],
       "ports": [
@@ -3635,11 +3757,19 @@
           ]
         },
         {
+          "id": "s1_opacity",
+          "name": "1 Opacity",
+          "param": [
+            "side_b_blend",
+            "opacity2"
+          ]
+        },
+        {
           "id": "blend_mode",
           "name": "Blend",
           "param": [
             "side_b_blend",
-            "mode"
+            "mode3"
           ]
         },
         {
@@ -3647,7 +3777,7 @@
           "name": "Blend amount",
           "param": [
             "side_b_blend",
-            "crossfade"
+            "opacity3"
           ]
         },
         {
@@ -3728,6 +3858,14 @@
           "param": [
             "side_b_feedback",
             "rotate"
+          ]
+        },
+        {
+          "id": "fx",
+          "name": "FX",
+          "param": [
+            "side_b_fx",
+            "crossfade"
           ]
         },
         {
@@ -3953,6 +4091,14 @@
           "param": [
             "crossfader",
             "auto"
+          ]
+        },
+        {
+          "id": "master",
+          "name": "Master",
+          "param": [
+            "comp",
+            "opacity1"
           ]
         },
         {
@@ -4210,16 +4356,58 @@
     {
       "param": [
         "side_a_blend",
+        "opacity2"
+      ],
+      "name": "A1"
+    },
+    {
+      "param": [
+        "side_a_blend",
+        "opacity3"
+      ],
+      "name": "A2"
+    },
+    {
+      "param": [
+        "side_a_fx",
         "crossfade"
       ],
-      "name": "A blend"
+      "name": "A FX"
+    },
+    {
+      "param": [
+        "side_a_kaleido",
+        "mix"
+      ],
+      "name": "A Kaleido"
     },
     {
       "param": [
         "side_b_blend",
+        "opacity2"
+      ],
+      "name": "B1"
+    },
+    {
+      "param": [
+        "side_b_blend",
+        "opacity3"
+      ],
+      "name": "B2"
+    },
+    {
+      "param": [
+        "side_b_fx",
         "crossfade"
       ],
-      "name": "B blend"
+      "name": "B FX"
+    },
+    {
+      "param": [
+        "side_b_kaleido",
+        "mix"
+      ],
+      "name": "B Kaleido"
     },
     {
       "param": [
@@ -4233,7 +4421,14 @@
         "mirror1_mix",
         "crossfade"
       ],
-      "name": "Mirror 1"
+      "name": "Mirrors"
+    },
+    {
+      "param": [
+        "comp",
+        "opacity1"
+      ],
+      "name": "Master"
     }
   ],
   "shaders": {

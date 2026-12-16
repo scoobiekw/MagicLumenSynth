@@ -90,11 +90,12 @@ def rows(blob=None):
     """The rows of choices: (address, kind, choices), one per address. A row of a Router's inputs
     ("inputs") also names the address that gives their count, and grows and shrinks to it. A row on
     a page shared by several Groups (#534) has one address per Group, "a1|a2|..." ("-" for a Group
-    without it); a shared page's selector ("targets") picks the Group and sends nothing."""
+    without it); a shared page's selector ("targets") picks the Group and the tab row ("tabs") the
+    page: they send nothing to the patch."""
     out = []
     for type_, name, _, tag, script in controls(blob):
         if type_ == "RADIO":
-            if tag == "targets":
+            if tag.split()[0] in ("targets", "tabs"):
                 continue
             kind, address, *choices = tag.split()
             assert kind in ("names", "numbers", "inputs") and "onReceiveOSC" in script, name
@@ -226,9 +227,10 @@ def patch_layout(host):
 
 
 def strip(blob):
-    """The controls on the strip (scoobiekw/MagicLumenSynth#534), in order: the root's own, not a page's."""
+    """The controls on the strip (scoobiekw/MagicLumenSynth#534), in order: the root's own, not a
+    page's, nor the tab row."""
     return [prop(n, "name") for n in tree(blob).find("node").findall("children/node")
-            if n.get("type") in ("FADER", "BUTTON", "RADIO")]
+            if n.get("type") in ("FADER", "BUTTON", "RADIO") and prop(n, "name") != "tabs"]
 
 
 SHOW = [("routera", "program"), ("routera", "take"), ("routera", "quantize"), ("routerb", "take"),
@@ -306,7 +308,8 @@ def test_with_a_perform_view_the_patch_layout_is_its_entries_in_order_and_leaves
     blob, info = patch_layout(host)
     assert (info["laid_out"], info["left_out"]) == (2 * len(touchosc_export.BUS_BASICS) + 2, [])  # routera's Take: a basic
     named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
-    assert strip(blob) == ["mixer_crossfade", "routera_take", "mixer_bypass", "tap"]   # the Perform view's, in order
+    # the Perform view's in order, but its first float is the crossfader, along the bottom by Tap
+    assert strip(blob) == ["routera_take", "mixer_bypass", "tap", "mixer_crossfade"]
     assert named.count("routera_take") == 1                                          # on the strip, not its page too
     assert prop_of("mixer_bypass", "buttonType", blob) == "2"          # on/off, following the host
     labels = [n for n in tree(blob).iter("node") if prop(n, "name") == "mixer_crossfade_name"]
@@ -361,15 +364,41 @@ def everything_picked(h):
 
 
 def pages(blob):
-    return tree(blob).find("node").find("children/node[@type='PAGER']").findall("children/node")
+    """The pages: the root's Groups, page1, page2, ... (the tab row shows one at a time)."""
+    return [n for n in tree(blob).find("node").findall("children/node") if n.get("type") == "GROUP"]
+
+
+def text_of(n):
+    return next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == "text")
+
+
+def tab_row(blob):
+    """The tab row's steps: (text, page name, t, n), as TAB_SCRIPT reads them from its tag."""
+    root = tree(blob).find("node")
+    tabs = next(n for n in root.findall("children/node") if prop(n, "name") == "tabs")
+    texts = {prop(n, "name"): text_of(n) for n in root.findall("children/node") if n.get("type") == "LABEL"}
+    steps = [w.split(":") for w in prop(tabs, "tag").split()[1:]]
+    assert len(steps) == int(prop(tabs, "steps"))
+    return [(texts[f"tabs_{k + 1}"], page, int(t), int(n)) for k, (page, t, n) in enumerate(steps)]
+
+
+def played(page):
+    return [n for n in page.findall("children/node")
+            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] != ["targets"]]
+
+
+def paths(n):
+    return ["".join(p.findtext("value") for p in m.findall("path/partial")) for m in n.findall("messages/osc")]
 
 
 def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_old_layouts_count(instrument):
     blob, info = instrument_layout(instrument)
     assert info["laid_out"] == len(everything_picked(instrument)) and info["left_out"] == []
-    assert info["pages"] == ["Side A / Side B", "Inputs", "Logo · Composition · Mirrors"]
-    assert [prop(p, "tabLabel") for p in pages(blob)] == info["pages"]
-    assert info["controls"] == len(list(tree(blob).iter("node"))) < 500    # the hand-made one warned at 884
+    assert info["pages"] == ["A1", "A2", "A FX", "A Kaleido", "B1", "B2", "B FX", "B Kaleido", "Logo", "Mirrors",
+                             "Inputs", "Inputs 2", "Composition"]   # as the rig's tabs; the master's last
+    assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
+    assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
+    assert info["controls"] == len(list(tree(blob).iter("node"))) < 450    # the hand-made one warned at 884
 
 
 def test_every_control_of_the_instrument_layout_addresses_something_in_the_patch(instrument):
@@ -390,64 +419,110 @@ def test_every_control_of_the_instrument_layout_addresses_something_in_the_patch
             assert instrument.apply_control_message(address, [sent(kind, choice)]), (address, choice)
 
 
-def test_the_two_sides_share_one_page_design_its_selector_picking_the_side(instrument):
-    """One page plays side A or side B: each control has one block of messages per side, the
-    side B block side A's with side_b for side_a, and only side A's enabled until the selector
-    (SELECT_SCRIPT) picks; its source pickers (outside the Groups) come with it."""
+def test_one_set_of_controls_follows_the_tab_row_across_the_sides_chains(instrument):
+    """A1, A2, B1 and B2 are one page (the chain each side's source pickers feed): each control has
+    a block of messages per tab, side A's first chain's enabled until a tab (TAB_SCRIPT) points it
+    elsewhere; A FX and B FX share another page the same way. Resolume's /selected, in the layout."""
     blob, _ = instrument_layout(instrument)
+    tabs = tab_row(blob)
+    chain = {(text, t, n) for text, page, t, n in tabs if page == tabs[0][1]}
+    assert chain == {("A1", 1, 4), ("A2", 2, 4), ("B1", 3, 4), ("B2", 4, 4)}
+    fx = {(text, t, n) for text, page, t, n in tabs if page == tabs[2][1]}
+    assert fx == {("A FX", 1, 2), ("B FX", 2, 2)}
     page = pages(blob)[0]
-    selector = next(n for n in page.findall("children/node") if prop(n, "tag") == "targets")
-    assert prop(selector, "steps") == "2" and "notify" in prop(selector, "script")
-    played = [n for n in page.findall("children/node") if n.get("type") in ("FADER", "BUTTON", "RADIO") and n is not selector]
-    assert len(played) > 40
-    addresses = set()
-    for n in played:
+    addresses = []
+    for n in played(page):
         msgs = n.findall("messages/osc")
-        assert len(msgs) % 2 == 0 and "onReceiveNotify" in prop(n, "script"), prop(n, "name")
-        half = len(msgs) // 2
-        paths = ["".join(p.findtext("value") for p in m.findall("path/partial")) for m in msgs]
-        assert [p.replace("/side_a", "/side_b") for p in paths[:half]] == paths[half:], prop(n, "name")
-        assert [m.findtext("enabled") for m in msgs] == ["1"] * half + ["0"] * half, prop(n, "name")
-        addresses |= set(paths)
-    assert {"/lumensynth/side_a_src1/program", "/lumensynth/side_b_src2/take"} <= addresses
-    assert not any(a.startswith("/lumensynth/side_a_blend/crossfade") for a in addresses)   # on the strip instead
+        assert len(msgs) % 4 == 0 and "onReceiveNotify" in prop(n, "script"), prop(n, "name")
+        quarter = len(msgs) // 4
+        assert [m.findtext("enabled") for m in msgs] == ["1"] * quarter + ["0"] * 3 * quarter, prop(n, "name")
+        addresses.append(paths(n))
+    assert len(addresses) > 10
+    flat = {a for ps in addresses for a in ps}
+    assert {"/lumensynth/side_a_src1/program", "/lumensynth/side_a_src2/take",
+            "/lumensynth/side_b_src1/preview", "/lumensynth/side_b_src2/take"} <= flat
+    for ps in addresses:                                # block 3 is block 1 with side_b for side_a
+        quarter = len(ps) // 4
+        assert [p.replace("/side_a", "/side_b") for p in ps[:quarter]] == ps[2 * quarter:3 * quarter]
+    assert not any(a.startswith("/lumensynth/side_a_blend/crossfade") for a in flat)   # on the strip instead
 
 
 def test_the_inputs_share_a_page_and_a_control_one_lacks_is_greyed_out_for_it(instrument):
+    """The input Groups share two pages, a Group row on each picking the Group (SELECT_SCRIPT, which
+    also moves the other page's); a tab doesn't repick it. Controls meet by name (one Group's On
+    air is another's Program)."""
     blob, _ = instrument_layout(instrument)
-    page = pages(blob)[1]
-    selector = next(n for n in page.findall("children/node") if prop(n, "tag") == "targets")
-    names = [prop(n, "name") for n in page.findall("children/node")]
-    steps = [next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == "text")
-             for n in page.findall("children/node")
+    tabs = tab_row(blob)
+    inputs = [(page, t, n) for text, page, t, n in tabs if text.startswith("Inputs")]
+    assert inputs == [("page6", 1, 1), ("page7", 1, 1)]
+    page = next(p for p in pages(blob) if prop(p, "name") == "page6")
+    selector = next(n for n in page.findall("children/node") if (prop(n, "tag") or "").startswith("targets"))
+    assert prop(selector, "tag") == "targets page6 page7"
+    steps = [text_of(n) for n in page.findall("children/node")
              if (prop(n, "name") or "").removeprefix(prop(selector, "name") + "_").isdigit()]
     assert steps == ["Blow", "Squish", "PTZ", "Deck 1", "Deck 2", "Clip", "FX loop"]
-    pan = next(n for n in page.findall("children/node") if prop(n, "name") == "page2_pan")
+    every = {prop(n, "name"): n for p in pages(blob) if prop(p, "name") in ("page6", "page7") for n in played(p)}
+    pan = next(n for name, n in every.items() if name.endswith("_pan"))
     assert prop(pan, "tag") == "0010000" and prop(pan, "interactive") == "0"     # PTZ's alone; Blow first
-    assert "page2_red" in names
+    program = next(n for name, n in every.items() if name.endswith("_program"))
+    sources = [a.rsplit("/", 1)[0] for a in prop(program, "tag").split()[1].split("|")]
+    assert sources == ["/lumensynth/blow_router", "/lumensynth/squish_router", "/lumensynth/ptz_router",
+                       "-", "-", "-", "/lumensynth/loop_send"]     # one Group's On air, another's Program
 
 
 def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
     blob, _ = instrument_layout(instrument)
-    texts = {prop(n, "name"): next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == "text")
-             for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
-    assert [texts[f"page1_router1_program_{i}"] for i in range(1, 8)] == \
+    texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
+    assert [texts[f"page1_m0_program_{i}"] for i in range(1, 8)] == \
         ["Blow", "Squish", "PTZ", "Deck 1", "Deck 2", "Clip", "FX loop"]
 
 
 def test_the_strip_holds_the_perform_view_tap_and_room_for_later_tickets(instrument):
+    """As on the rig's Resolume page: under each tab its level (a side's layer 1 and 2 opacities,
+    its FX and kaleidoscope mixes, the logo, the mirrors), the Master tall at the right under the
+    composition's tab, the crossfader along the bottom by Tap."""
     blob, _ = instrument_layout(instrument)
-    assert strip(blob) == ["crossfader_crossfade", "crossfader_mode", "side_a_blend_crossfade", "side_b_blend_crossfade",
-                           "comp_opacity2", "mirror1_mix_crossfade", "tap"]
     root = tree(blob).find("node")
-    reserved = [prop(n, "name") for n in root.findall("children/node") if (prop(n, "name") or "").startswith("reserved")]
+    nodes = {prop(n, "name"): n for n in root.findall("children/node")}
+    texts = {k: text for k, (text, _, _, _) in enumerate(tab_row(blob))}
+    tab_x = {text: frame(nodes[f"tabs_{k + 1}"]) for k, text in texts.items()}
+    levels = {"A1": "side_a_blend_opacity2", "A2": "side_a_blend_opacity3", "A FX": "side_a_fx_crossfade",
+              "A Kaleido": "side_a_kaleido_mix", "B1": "side_b_blend_opacity2", "B2": "side_b_blend_opacity3",
+              "B FX": "side_b_fx_crossfade", "B Kaleido": "side_b_kaleido_mix", "Logo": "comp_opacity2",
+              "Mirrors": "mirror1_mix_crossfade"}
+    for text, name in levels.items():
+        x, _, w, _ = tab_x[text]
+        fx, fy, fw, _ = frame(nodes[name])
+        assert x <= fx and fx + fw <= x + w and fy > tab_x[text][1], (text, name)
+    mx, _, mw, mh = frame(nodes["comp_opacity1"])                      # the Master: under Composition, the last
+    x, _, w, _ = tab_x["Composition"]
+    assert x <= mx and mx + mw <= x + w and mh > 200 and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    assert strip(blob)[-4:] == ["comp_opacity1", "crossfader_mode", "tap", "crossfader_crossfade"]
+    reserved = [n for n in nodes if n.startswith("reserved")]
     assert len(reserved) == 5                                           # ×2, ÷2, Resync (#532); looks A, B (#528)
-    pager = root.find("children/node[@type='PAGER']")
-    bottom = float(pager.find("properties/property[key='frame']/value/y").text) + float(
-        pager.find("properties/property[key='frame']/value/h").text)
     for n in root.findall("children/node"):
-        if n is not pager:
-            assert float(n.find("properties/property[key='frame']/value/y").text) >= bottom, prop(n, "name")
+        if n.get("type") == "GROUP":
+            assert frame(n) == (0, 0, touchosc_export.SIZE[0], touchosc_export.PAGE_H), prop(n, "name")
+        else:
+            assert frame(n)[1] >= touchosc_export.PAGE_H, prop(n, "name")
+
+
+def test_each_effect_on_a_page_is_a_group_with_its_name_over_it_and_a_bypass_under_it(instrument):
+    """As the rig's layer panels: an instance's controls stand together under its name, and an
+    effect's (Edges, Delay RGB, Feedback) have a Bypass under them, which skips its GPU work as
+    Mix at 0 doesn't; on a shared page it follows the tab, as the rest do."""
+    blob, _ = instrument_layout(instrument)
+    fx = next(p for p in pages(blob) if prop(p, "name") == "page2")         # A FX and B FX
+    texts = [text_of(n) for n in fx.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
+    assert texts == ["Edges", "Delay RGB", "Feedback"]
+    bypasses = [n for n in played(fx) if (prop(n, "name") or "").endswith("_bypass")]
+    assert [sorted(paths(n)) for n in bypasses] == [
+        sorted(f"/lumensynth/side_{x}_{e}/bypass" for x in "ab") for e in ("edges", "delay", "feedback")]
+    assert all(prop(n, "buttonType") == "2" for n in bypasses)          # on/off, following the host
+    mixes = [n for n in fx.findall("children/node") if (prop(n, "name") or "").endswith("_name") and text_of(n) == "Mix"]
+    assert len(mixes) == 3                                              # "Edges" under Edges: its Mix
+    instrument.apply_control_message("/lumensynth/side_a_edges/bypass", [1.0])
+    assert instrument.graph.bypassed(instrument.graph.instances["side_a_edges"])
 
 
 def frame(n):
@@ -459,9 +534,8 @@ def test_no_control_overlaps_another_or_leaves_its_page(instrument):
     blob, _ = instrument_layout(instrument)
     root = tree(blob).find("node")
     w, h = touchosc_export.SIZE
-    page_h = touchosc_export.PAGER_H - touchosc_export.TABBAR
-    for parent, (pw, ph) in [(root, (w, h))] + [(p, (w, page_h)) for p in pages(blob)]:
-        boxes = [frame(n) for n in parent.findall("children/node") if n.get("type") in ("FADER", "BUTTON", "RADIO")]
+    for parent, (pw, ph) in [(root, (w, h))] + [(p, (w, touchosc_export.PAGE_H)) for p in pages(blob)]:
+        boxes = [frame(n) for n in parent.findall("children/node") if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY")]
         for x, y, bw, bh in boxes:
             assert 0 <= x and x + bw <= pw and 0 <= y and y + bh <= ph
         for i, a in enumerate(boxes):
@@ -579,5 +653,3 @@ def test_the_layout_asks_for_every_value_as_it_opens():
     init = script[script.index("function init()"):]
     assert 'sendOSC("/lumensynth/sync")' in init[:init.index("\nend")]
     assert "function update()" in script and script.count('sendOSC("/lumensynth/sync")') == 2
-
-

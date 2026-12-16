@@ -187,19 +187,26 @@ a checkout it is `lumensynth/touchosc/MagicLumenSynth.tosc`. Open it in TouchOSC
 and send it to the tablet with TouchOSC's editor sync, or copy the file to the tablet.
 
 **A layout for your own patch.** File > Export TouchOSC layout for this patch writes one for the
-patch that is running, sized for one iPad in landscape. Along the bottom, a strip that stays on
-screen: the parameters in its Perform view (right-click a parameter > Show in Perform view), in their
-order, the first number full width (a crossfader), and Tap. Above it, pages: the Controls each
-Group shows (right-click > Show on Group), and each Bus router's Program and Preview inputs, Take
-and Quantize and each Matrix's input for each output, Take, Use take and Quantize. Groups of one
-design (the same Controls) that the Perform view plays share one page, with a row to pick which
-Group it plays (side A, side B); the Groups feeding their source pickers share an Inputs page the
-same way; every other Group, then the Routing, fill pages in patch order. A Bus router outside the
-Groups that feeds one Group's members comes with that Group. A number is a fader (on its `/norm`
-address), a choice a row of buttons, a toggle an on/off button, a trigger a button, and a Router's
-inputs are named after what feeds them; all follow MagicLumenSynth through feedback as the rig's
-layout does. Nothing is dropped for want of room; colours and text have no control on it, and it
-says what it left out. Right-click any parameter > Copy OSC address for one to add by hand.
+patch that is running, sized for one iPad in landscape and drawn as a hand-made rig is: tall faders
+named underneath, an X and Y pair as one XY pad, rows of choices along the top. The lower part stays
+on screen: a row of tabs, and under each tab its level, the number in the Perform view (right-click
+a parameter > Show in Perform view) named as the tab, or else one of that tab's alone; a level named
+Master tall at the right, under its Group's tab, the last; the Perform view's choices and buttons;
+and along the bottom Tap and its first number (a crossfader). Each tab shows a page above: the Controls each Group shows (right-click > Show on
+Group), and each Bus router's Program and Preview inputs, Take and Quantize and each Matrix's input
+for each output, Take, Use take and Quantize. On a page, each module's controls stand together
+under its name, in narrow columns, and an effect's have a Bypass under them (it saves the effect's
+GPU work, which a Mix at 0 doesn't). Groups of one design (the same Controls) that the
+Perform view plays get a tab per chain and per effect for each copy (A1, A2, A FX, B1, B2, B FX), but
+tabs of the same kind share one set of controls, which the tab points at its Group, as Resolume's
+`/selected` does; a control a Group lacks is greyed out. The Groups feeding their source pickers
+share Inputs pages, with a row to pick the Group; every other Group, then the Routing, get tabs in
+patch order. A Bus router outside the Groups that feeds one Group's members comes with that Group.
+A number is a fader (on its `/norm` address), a choice a row of buttons, a toggle an on/off button, a
+trigger a button, and a Router's inputs are named after what feeds them; all follow MagicLumenSynth
+through feedback as the rig's layout does. Nothing is dropped for want of room; colours and text
+have no control on it, and it says what it left out. Right-click any parameter > Copy OSC address
+for one to add by hand.
 
 **Ports.** In TouchOSC, under **Connections → OSC**, set connection 1 to **UDP**, Host = the IP
 address of the computer running MagicLumenSynth, Send Port = **9010**, Receive Port = **9011**.
