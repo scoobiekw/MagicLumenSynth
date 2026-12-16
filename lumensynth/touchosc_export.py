@@ -42,9 +42,12 @@ from . import routers
 from . import short_labels
 from .bus_router import is_bus_router
 from .host import BPM_ADDRESS
+from .host import DOUBLE_TEMPO
+from .host import HALVE_TEMPO
 from .host import LABEL
 from .host import PARAM_ADDRESS
 from .host import PENDING
+from .host import RESYNC
 from .host import ROUTER_INPUTS
 from .host import ROUTER_LABELS
 from .host import SHORT_LABEL
@@ -1100,7 +1103,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   controls share it; a shared page takes the colour of the tab picked.
 # - Under the tab row, the Perform view: its floats as tall level faders, its choices and buttons
 #   beside them with room kept for two rows of looks (#528); along the bottom its first float as
-#   the crossfader, Tap on its left and room on its right for ÷2, ×2 and Resync (#532).
+#   the crossfader, Tap on its left and tap tempo's ÷2, ×2 and Pulse's Resync on its right, as the
+#   rig's ÷2 and ×2 (#532).
 # - On a page: rows of choices along the top, then left to right a group per instance, its name
 #   over it: tall narrow faders named under them, X and Y pairs as one XY pad, buttons, and for an
 #   effect a Bypass under the group.
@@ -1152,8 +1156,10 @@ LEVEL_W = 52
 BYPASS_H = 32                           # an effect group's Bypass button, under it
 MASTER = "master"                       # the Perform view's level of this name: tall, at the right, under its Group's tab
 CROSSFADER_X = 196
-RESERVED = ("÷2", "×2", "Resync")       # #532 brings these (tap tempo ÷2, ×2 and Pulse's resync)
-RESERVED_W = 70
+TEMPO_BUTTONS = (("half_tempo", "÷2", HALVE_TEMPO), ("double_tempo", "×2", DOUBLE_TEMPO),
+                 ("resync", "Resync", RESYNC))  # tap tempo's ÷2, ×2 and Pulse's Resync (#532)
+TEMPO_W = 70
+TAP_COLOUR = (0.45, 0.45, 0.5)
 LOOKS = ("Looks A", "Looks B")          # #528: a row of 8 looks per side
 DIM = (0.16, 0.16, 0.18)
 XY = re.compile(r"^(.*)([xy])$")
@@ -2153,7 +2159,7 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
     under each tab its level (the Perform view's of the tab's text, else of an instance that tab
     alone plays), in its tab's colour; the level named Master tall at the right, under its Group's
     tabs; a line of the Perform view's choices and buttons and one kept for the looks; Tap, the
-    crossfader (the Perform view's first number) and room for #532 along the bottom. ([nodes],
+    crossfader (the Perform view's first number), ÷2, ×2 and Resync along the bottom. ([nodes],
     the Perform view's slots it had no room for)."""
     out = []
     w = SIZE[0] - 2 * MARGIN
@@ -2217,16 +2223,17 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
     for n, text in enumerate(LOOKS if half else ()):
         out.append(_reserved(f"reserved_looks_{n + 1}", text, (MARGIN + n * (half + GAP), LINES_Y + LINE_H + GAP, half, LINE_H)))
     tap = (MARGIN, BOTTOM_Y, CROSSFADER_X - MARGIN - GAP * 2, BOTTOM_H)      # its label, the tempo
-    out += button("tap", "Tap", TAP, tap, (0.45, 0.45, 0.5))[:1] + [
+    out += button("tap", "Tap", TAP, tap, TAP_COLOUR)[:1] + [
         label("tap_label", "Tap", (tap[0] + GAP, tap[1] + 2, 60, 18), 11),
         readout("tap_bpm", BPM_ADDRESS, (tap[0], tap[1] + 10, tap[2], tap[3] - 10), "", 24)]
-    end = SIZE[0] - MARGIN - len(RESERVED) * (RESERVED_W + GAP)
+    end = SIZE[0] - MARGIN - len(TEMPO_BUTTONS) * (TEMPO_W + GAP)
     if crossfader is not None:
         frame = (CROSSFADER_X, BOTTOM_Y, end - CROSSFADER_X - GAP, BOTTOM_H)
         out += [_fader_nodes(crossfader.key, crossfader, frame, colour, orientation=1),
                 label(crossfader.key + "_name", crossfader.text, frame, 14)]
-    for n, text in enumerate(RESERVED):
-        out.append(_reserved(f"reserved_{n + 1}", text, (end + GAP + n * (RESERVED_W + GAP), BOTTOM_Y, RESERVED_W, BOTTOM_H)))
+    for n, (name, text, address) in enumerate(TEMPO_BUTTONS):
+        frame = (end + GAP + n * (TEMPO_W + GAP), BOTTOM_Y, TEMPO_W, BOTTOM_H)
+        out += button(name, text, address, frame, TAP_COLOUR)[:1] + [label(name + "_label", text, frame, 16)]
     return out, overflow
 
 

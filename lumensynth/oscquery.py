@@ -158,6 +158,10 @@ def namespace(host, libs):
         clock = host.clock
         flat[top + "/tap"] = {"FULL_PATH": top + "/tap", "TYPE": "I", "ACCESS": WRITE_ONLY,
                               "DESCRIPTION": "Tap tempo on the master clock"}
+        for leaf, says in (("halve_tempo", "Tap tempo's ÷2: the master tempo halved"),
+                           ("double_tempo", "Tap tempo's ×2: the master tempo doubled"),
+                           ("resync", "Resync: the beat nearest now starts a bar")):
+            flat[f"{top}/{leaf}"] = {"FULL_PATH": f"{top}/{leaf}", "TYPE": "I", "ACCESS": WRITE_ONLY, "DESCRIPTION": says}
         flat[top + "/beats_per_bar"] = {"FULL_PATH": top + "/beats_per_bar", "TYPE": "i", "ACCESS": READ_WRITE,
                                         "VALUE": [int(clock.beats_per_bar)], "RANGE": [{"MIN": 1, "MAX": 16}],
                                         "CLIPMODE": ["both"], "DESCRIPTION": "Beats in the master clock's bar"}

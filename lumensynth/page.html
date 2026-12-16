@@ -2348,7 +2348,7 @@ const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !==
 
 // File > Settings' tabs (scoobiekw/MagicLumenSynth#494): each section of the dialog is in one of them.
 function settingsTabs() {
-  return [{name: "Connections", sections: ["Ports", "OSC feedback goes to", "Clock sources"]},
+  return [{name: "Connections", sections: ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"]},
           {name: "Rendering", sections: ["Frame rate", "Quality"]},
           {name: "Performing", sections: ["Blackout", "Keys"]},
           {name: "Files and memory", sections: ["Shaders folder", "History memory"]},
@@ -3605,6 +3605,44 @@ const menubar = (() => {
     section("Clock sources", clockSources(),
                Object.assign(document.createElement("p"), {textContent:
                  "The first one there leads the master clock; Tap tempo always comes last. A change applies at once and is kept in the patch."}));
+    // Tap, ÷2, ×2 and Resync to Pulse's OSC input (#532, pulse_out.py): they guide its beat
+    // detection; on or off, where Pulse listens and the address of each (Pulse's own, as they come).
+    const pk = st.pulse, pd = st.pulse_default;
+    let tr;
+    const pulseOn = Object.assign(document.createElement("input"), {type: "checkbox", id: "pulseOn", checked: pk.on});
+    const pulseHost = Object.assign(document.createElement("input"), {type: "text", value: pk.host, id: "pulseHost"});
+    const pulsePort = Object.assign(document.createElement("input"), {type: "number", min: 1, max: 65535,
+      value: pk.port, id: "pulsePort"});
+    const pulseAddresses = {};
+    const pulseTable = Object.assign(document.createElement("table"), {id: "pulseOut"});
+    tr = pulseTable.insertRow();
+    tr.insertCell().textContent = "Send";
+    tr.insertCell().append(pulseOn);
+    tr.insertCell().textContent = "Tap, ÷2, ×2 and Resync to Pulse too (Pulse: Preferences > OSC, OSC Input on), and not to Link's other apps: Pulse moves Link's tempo";
+    tr = pulseTable.insertRow();
+    tr.insertCell().textContent = "Host";
+    tr.insertCell().append(pulseHost);
+    tr.insertCell().textContent = "the computer Pulse runs on";
+    tr = pulseTable.insertRow();
+    tr.insertCell().textContent = "Port";
+    tr.insertCell().append(pulsePort);
+    tr.insertCell().textContent = "Pulse's Input Port";
+    for (const [key, name] of [["tap", "Tap"], ["half", "÷2"], ["double", "×2"], ["resync", "Resync"]]) {
+      pulseAddresses[key] = Object.assign(document.createElement("input"), {type: "text", value: pk.addresses[key],
+        id: `pulse_${key}`});
+      tr = pulseTable.insertRow();
+      tr.insertCell().textContent = name;
+      tr.insertCell().append(pulseAddresses[key]);
+      tr.insertCell().textContent = "Pulse's OSC Input Mapping";
+    }
+    const ps = st.pulse_status;
+    section("Pulse", pulseTable, Object.assign(document.createElement("p"), {id: "pulseNow",
+      textContent: ps && ps.error ? ps.error : ps && ps.looking_up ? `Looking for ${pk.host}…`
+        : ps && ps.sent ? `${ps.sent} sent since it started.` : ""}),
+      Object.assign(document.createElement("p"), {textContent:
+        "Pulse leads the clock from the music; these guide its beat detection rather than replace it. "
+        + "While on, tap, ÷2 and ×2 reach Link only through Pulse: turn it off when Pulse isn't running. "
+        + `Default: off, ${pd.host}:${pd.port}, ${Object.values(pd.addresses).join(" ")}.`}));
     const ft = document.createElement("table");
     const rate = Object.assign(document.createElement("select"), {id: "frameRate"});
     for (const r of st.rates.concat([st.auto]))
@@ -3615,7 +3653,7 @@ const menubar = (() => {
       value: Math.round(st.frame_rate.headroom * 100), id: "headroom"});
     const viewerFps = Object.assign(document.createElement("input"), {type: "number", min: st.viewer_rate_range[0],
       max: st.viewer_rate_range[1], step: 1, value: st.frame_rate.viewers, id: "viewerFps"});
-    let tr = ft.insertRow();
+    tr = ft.insertRow();
     tr.insertCell().textContent = "Frame rate";
     tr.insertCell().append(rate);
     const rateSays = tr.insertCell();             // what the chosen rate does, as it's chosen
@@ -3746,15 +3784,17 @@ const menubar = (() => {
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value},    // "" is refused, not 0
+                                            pulse: {on: pulseOn.checked, host: pulseHost.value, port: pulsePort.value,
+                                                    addresses: Object.fromEntries(Object.entries(pulseAddresses).map(([k, el]) => [k, el.value]))},
                                             touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}}});
       const serveError = r.touchosc_serving && r.touchosc_serving.error ? ` But: ${r.touchosc_serving.error}.` : "";
-      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade, history budget and TouchOSC serving are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError;
+      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade, Pulse, history budget and TouchOSC serving are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError;
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality",
-                  blackout: "Blackout", touchosc: "Colour palette"}[r.field];
+                  blackout: "Blackout", pulse: "Pulse", touchosc: "Colour palette"}[r.field];
       if (at) openTab(settingsTabAt(at));           // at the tab of the setting at fault
       show();
     };
@@ -3766,6 +3806,10 @@ const menubar = (() => {
       viewerFps.value = st.frame_rate_defaults.viewers;
       budget.value = st.history_defaults.budget_gb;
       blackoutBeats.value = st.blackout_default.beats;
+      pulseOn.checked = pd.on;
+      pulseHost.value = pd.host;
+      pulsePort.value = pd.port;
+      for (const k in pulseAddresses) pulseAddresses[k].value = pd.addresses[k];
       quality.value = st.quality_default.level;
       sayQuality();
       rigColours();

@@ -39,6 +39,9 @@ the same path the rest of the host uses:
     /lumensynth/sync                       send every value back (feedback, on 9011)
     /lumensynth/<router>/inputs <n>        feedback only: how many inputs the Router offers
     /lumensynth/tap                        a tap on tap tempo (the master clock; a Trigger)
+    /lumensynth/halve_tempo, /double_tempo   tap tempo's ÷2 and ×2 (Triggers)
+    /lumensynth/resync                     the beat nearest now starts a bar (a Trigger); these
+                                           and tap also go to Pulse when set to (pulse_out.py)
     /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
     /lumensynth/restart_on_bar <1|0>       modulators restart on the bar (those left to the clock)
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
