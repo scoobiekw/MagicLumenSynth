@@ -71,7 +71,7 @@ keep the camera block and shorten 7.
   keeps its log in the settings folder's `logs\` (`%APPDATA%\MagicLumenSynth\logs\lumensynth.log`;
   **Help > Show the log folder** opens it).
   ```powershell
-  git pull; git submodule update --init
+  git pull
   ```
 - [ ] **Pre-flight on the show PC**, with the splitter (or a spare monitor) connected:
   ```powershell

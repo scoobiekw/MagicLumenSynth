@@ -1,8 +1,5 @@
 # Lint and tests on pushes to main and on pull requests.
 #
-# Every checkout fetches the vendor/MagicMoireStudio submodule: the Pattern and Mixer include its
-# shaders/MoireField.glsl, and the tests compare them with its moire_studio.py and blend.py.
-#
 # Windows runs on a self-hosted runner (the maintainer's PC, label "lumensynth"), in a venv kept
 # beside the runner's work folder, for this repo's own pushes and branches only: a pull request
 # from a fork runs on GitHub's Windows runner (test-fork, where the GL tests skip: no GL 3.3), so
@@ -42,8 +39,6 @@ jobs:
         shell: powershell
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
 
       - name: Install
         run: |
@@ -62,7 +57,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/ffgl
-          key: ffgl-${{ hashFiles('tests/ffgl/**', 'vendor/MagicMoireStudio/resolume/**', 'vendor/MagicMoireStudio/shaders/MoireField.glsl', 'tools/build_ffgl.py') }}
+          key: ffgl-${{ hashFiles('tests/ffgl/**', 'resolume/**', 'shaders/MoireField.glsl', 'tools/build_ffgl.py') }}
 
       - name: Build the FFGL test plugins
         run: |
@@ -86,8 +81,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
 
       - uses: actions/setup-python@v5
         with:
@@ -111,8 +104,6 @@ jobs:
       GALLIUM_DRIVER: llvmpipe
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
 
       - uses: actions/setup-python@v5
         with:

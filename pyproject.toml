@@ -10,12 +10,12 @@ markers = ["timing: measures speed, or waits on wall-clock time; CI runs these a
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-# vendor/MagicMoireStudio is the submodule: Magic Moire Studio lints its own code.
+# vendor/: an older clone's leftover Magic Moire Studio submodule (folded in, #561), which git leaves in place.
 extend-exclude = ["build", "dist", "vendor"]
 # Where first-party modules live, for import sorting: the app, the tests' helpers (gl_context,
-# scan_world, ...), tools/, and the Magic Moire Studio modules conftest.py puts on sys.path.
+# scan_world, ...), tools/, and reference/, Magic Moire Studio's modules that conftest.py puts on sys.path.
 # Directories rather than a list of names, so a new helper module needs no edit here.
-src = [".", "tests", "tools", "vendor/MagicMoireStudio"]
+src = [".", "tests", "tools", "reference"]
 
 [tool.ruff.lint]
 # pyflakes + pycodestyle errors, imports at the top of the file, and sorted imports
@@ -34,6 +34,9 @@ force-single-line = true
 [tool.ruff.lint.per-file-ignores]
 # Optional or heavy dependencies are imported where they're used, so the app
 # still starts when they're missing (Spout/Syphon/NDI/cameras, pywebview, USB MIDI).
+# Magic Moire Studio as the tests' reference (folded in, #561): its optional dependencies (Spout,
+# Syphon, GLFW, pywebview) and Windows-only modules are imported where they're used, as it shipped.
+"reference/*.py" = ["PLC0415"]
 "lumensynth/sends.py" = ["PLC0415"]
 "lumensynth/receives.py" = ["PLC0415"]   # SpoutGL, syphon-python, cyndilib, OpenCV are optional
 "lumensynth/scan.py" = ["PLC0415"]       # OpenCV, imported when a scan needs it (the host runs without it)

@@ -1,3 +1,6 @@
+# an older clone's leftover Magic Moire Studio submodule (folded in, #561)
+/vendor/
+
 # build output
 build/
 dist/

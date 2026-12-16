@@ -1,6 +1,6 @@
 # MagicLumenSynth
 
-MagicLumenSynth, the host for LumenSynth modules, and the vocabulary it shares with Magic Moire Studio (scoobiekw/MagicMoireStudio: the app and its Resolume plugins), whose patterns it draws.
+MagicLumenSynth, the host for LumenSynth modules, and the vocabulary it shares with Magic Moire Studio (scoobiekw/MagicMoireStudio: the app and its Resolume plugins), whose patterns it draws. Magic Moire Studio was folded into this repo on 2026-12-15 and is no longer maintained: its shader, its Resolume plugins and its Python (as the tests' reference) live here now.
 
 ## Products
 

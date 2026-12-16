@@ -13,24 +13,15 @@ until the split.
 
 ## Getting the code
 
-Magic Moire Studio comes in as a git submodule, `vendor/MagicMoireStudio`: the Pattern and Mixer
-modules include its `shaders/MoireField.glsl` unchanged, and the tests compare them with its
-`moire_studio.py` and `blend.py`. Clone with it:
-
 ```bash
-git clone --recurse-submodules https://github.com/scoobiekw/MagicLumenSynth.git
-# or, in a clone made without it:
-git submodule update --init
+git clone https://github.com/scoobiekw/MagicLumenSynth.git
 ```
 
-**Taking a newer Magic Moire Studio** (a pattern or blending change there) is a deliberate step:
-
-```bash
-git -C vendor/MagicMoireStudio fetch
-git -C vendor/MagicMoireStudio checkout <commit or tag>
-python -m pytest            # the Pattern and Mixer agreement tests run against it
-git add vendor/MagicMoireStudio && git commit -m "Magic Moire Studio <version>"
-```
+Magic Moire Studio's code that LumenSynth uses was folded in on 2026-12-15 (#561), from
+scoobiekw/MagicMoireStudio at 0469b47, and Magic Moire Studio is no longer maintained:
+`shaders/MoireField.glsl` (which the Pattern and Mixer modules include), the Resolume plugins'
+source (`resolume/`) and its Python app in `reference/`, which the tests compare the modules with.
+Older clones made with `--recurse-submodules` can delete their `vendor/` folder.
 
 ## Running from source
 
@@ -268,7 +259,7 @@ Message (Chataigne's generic OSC module).
 
 **Windows exe:** `build_lumensynth.bat` (results in `dist\`). **macOS app:** `./build_lumensynth_mac.sh`
 on the Mac (Apple Silicon or Intel, macOS 14 or later, which the app needs too). Both bundle the
-page, the modules, the TouchOSC layout, both shaders (`MoireField.glsl` from the submodule) and
+page, the modules, the TouchOSC layout, the shared shaders (`shaders/*.glsl`) and
 `THIRD_PARTY_NOTICES.md`.
 
 **Releasing:** write the release notes (`powershell -File release.ps1 -DraftNotes -Notes notes.md`
@@ -312,7 +303,9 @@ frames resume (`lumensynth/stall.py`).
 | `lumensynth/` | The host: graph, modules (`lumensynth/modules/`), page, window, OSC, MIDI, clock, outputs |
 | `lumensynth_app.py` | Entry point for the PyInstaller builds (the same as `python -m lumensynth`) |
 | `shaders/LumenSource.glsl` | The source modules' (Texture In, NDI In, Camera In) shared GLSL |
-| `vendor/MagicMoireStudio/` | Submodule: Magic Moire Studio, for `shaders/MoireField.glsl` and the tests' reference renderers |
+| `shaders/MoireField.glsl` | The patterns and blending that Pattern, Mixer and the Resolume plugins share (from Magic Moire Studio) |
+| `resolume/` | The Resolume (FFGL) plugins Moire Pattern and Moire Synth; `tools/build_ffgl.py` builds them |
+| `reference/` | Magic Moire Studio's Python app, the tests' reference renderer (never imported by the app) |
 | `tests/` | pytest tests; `tests/lumensynth_modules/` holds test-only modules |
 | `build_lumensynth.bat` / `build_lumensynth_mac.sh` | Build scripts |
 | `release.ps1` | Releases a version: CI, build, self-test, publish (see Releasing) |

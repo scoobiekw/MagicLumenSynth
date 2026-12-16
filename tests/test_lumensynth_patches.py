@@ -17,7 +17,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
-import blend  # noqa: E402  (Magic Moire Studio, the submodule: conftest.py)
+import blend  # noqa: E402  (Magic Moire Studio, reference/: conftest.py)
 import moire_studio  # noqa: E402
 from app_state import DEFAULT_LAYERS  # noqa: E402
 from lumensynth import Host  # noqa: E402

@@ -6,9 +6,8 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 # Where shared shader includes are found (after a module's own folder, manifest.py): this repo's
-# shaders (LumenSource.glsl, LumenKey.glsl), then Magic Moire Studio's (MoireField.glsl, shared
-# with it, from the vendor/MagicMoireStudio submodule). A built app carries both in its own shaders/.
-SHADERS_DIRS = (_ROOT / "shaders", _ROOT / "vendor" / "MagicMoireStudio" / "shaders")
+# shaders (LumenSource.glsl, LumenKey.glsl, MoireField.glsl). A built app carries them in its own shaders/.
+SHADERS_DIRS = (_ROOT / "shaders",)
 
 KINDS = ("picture", "phase", "coordinates", "polarization")      # what a wire carries (manifest.py: a port's kind)
 

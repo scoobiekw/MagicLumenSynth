@@ -1,16 +1,16 @@
 # Lumen Test (LumenTest.dll), the FFGL host's own test plugin, built with the FFGL SDK commit
-# Magic Moire Studio's resolume/CMakeLists.txt pins (read from there, so the two never differ).
+# resolume/CMakeLists.txt pins (read from there, so the two never differ).
 #   cmake -S tests/ffgl -B build/ffgl/test
 #   cmake --build build/ffgl/test --config Release
-# tools/build_ffgl.py builds it and Magic Moire Studio's plugins.
+# tools/build_ffgl.py builds it and the Moire Pattern and Moire Synth plugins (resolume/).
 cmake_minimum_required(VERSION 3.20)
 project(LumenTestPlugin LANGUAGES C CXX)
 
-file(READ ${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/MagicMoireStudio/resolume/CMakeLists.txt MOIRE_CMAKE)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/../../resolume/CMakeLists.txt MOIRE_CMAKE)
 string(REGEX MATCH "GIT_TAG +([0-9a-f]+)" _ ${MOIRE_CMAKE})
 set(FFGL_COMMIT ${CMAKE_MATCH_1})
 if(NOT FFGL_COMMIT)
-    message(FATAL_ERROR "no FFGL SDK commit found in vendor/MagicMoireStudio/resolume/CMakeLists.txt")
+    message(FATAL_ERROR "no FFGL SDK commit found in resolume/CMakeLists.txt")
 endif()
 
 include(FetchContent)

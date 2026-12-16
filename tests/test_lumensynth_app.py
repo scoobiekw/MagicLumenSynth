@@ -23,7 +23,7 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-MMS_ROOT = os.path.join(ROOT, "vendor", "MagicMoireStudio")    # the submodule (conftest.py)
+MMS_ROOT = os.path.join(ROOT, "reference")    # Magic Moire Studio, as the tests' reference (conftest.py)
 
 import app_state  # noqa: E402
 import app_window  # noqa: E402
