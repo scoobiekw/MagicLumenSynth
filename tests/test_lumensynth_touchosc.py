@@ -616,7 +616,7 @@ def test_the_faders_follow_what_the_output_routes(instrument):
     assert [(a[1][1].id, b[1][1].id) for a, b in bloom_pads] == [("dx", "dy"), ("sx", "sy")]
     n_faders = len([k for k in kids if k.startswith(f"{page}_fader") and not k.endswith("_name")])
     n_pads = len([k for k in kids if k.startswith(f"{page}_xy") and not k.endswith("_name")])
-    assert (n_faders, n_pads) == (10, 2)                # Side A's 10 faders and 2 pads, the most any input plays
+    assert (n_faders, n_pads) == (12, 2)                # Side A's 12 faders and 2 pads (the rig's 14, a pad one), the most any input plays
     faders = [kids[f"{page}_fader{k}"] for k in range(1, n_faders + 1)]
     pads = [kids[f"{page}_xy{k}"] for k in range(1, n_pads + 1)]
     _, _, fader_frames, _, pad_frames, _ = touchosc_export.nest_frames(5, n_faders, n_pads)
@@ -976,10 +976,37 @@ def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(ins
 
 
 def test_a_tab_continuing_a_page_keeps_its_colour():
-    texts = ["A1", "A1 2", "Logo", "Logo 2", "Logo 3", "UVC Camera 1", "UVC Camera 2", "Composition"]
+    """A1, A1 2, Logo, Logo 2, Logo 3, UVC Camera 1, UVC Camera 2, Composition: a page's more
+    pages its colour; two Groups whose names only look like a continuation ("UVC Camera 1",
+    "UVC Camera 2") each their own."""
+    more = [False, True, False, True, True, False, False, False]
     palette = [(k / 10, 0, 0) for k in range(10)]
-    got = touchosc_export.tab_colours(texts, palette, {7: (1, 1, 1)})
+    got = touchosc_export.tab_colours(more, palette, {7: (1, 1, 1)})
     assert got == [palette[0], palette[0], palette[1], palette[1], palette[1], palette[2], palette[3], (1, 1, 1)]
+
+
+def test_an_empty_palette_entry_keeps_the_rigs(instrument):
+    blob, _ = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig", {"layers": []})
+    assert near(tab_colours_of(blob, "tabs")[0][0], touchosc_export.LAYER_COLOURS[0])
+
+
+class _P:
+    def __init__(self, pid):
+        self.id, self.type = pid, "float"
+
+
+class _I:
+    id = "cam"
+
+
+def test_an_x_and_its_y_pair_whichever_comes_first_and_the_cap_keeps_them_whole():
+    ip = {k: (_I, _P(k)) for k in ("tilt", "pan", "zoom", "offset_y", "offset_x")}
+    played = [(k, ip[k]) for k in ("tilt", "zoom", "pan", "offset_y", "offset_x")]
+    faders, pads = touchosc_export.nest_items(played)
+    assert [f[0] for f in faders] == ["zoom"]
+    assert [(x[0], y[0]) for x, y in pads] == [("pan", "tilt"), ("offset_x", "offset_y")]
+    faders, pads = touchosc_export.nest_items(played, most=2)       # the pad counts as one: offset stays out whole
+    assert [f[0] for f in faders] == ["zoom"] and [(x[0], y[0]) for x, y in pads] == [("pan", "tilt")]
 
 
 def test_a_palette_replaces_the_rigs_colours(instrument):

@@ -282,7 +282,7 @@ blend mode), then an FX mix over the effects, then the kaleidoscope's mix; and t
 layer 1 opacity is the Master. Each colour section has an Invert. As in the rig, every tab has a colour of its own (#568),
 which its level, its page's controls and the strip's take share, and an X with its Y is one XY pad on every page
 (`docs/touchosc-style.md` gives the rules the tests check). The instrument patch lays out all 290 of its controls (and the
-effects' Bypasses, and the Nest page's faders and pads) in 799 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
+effects' Bypasses, and the Nest page's faders and pads) in 803 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
 for #526 to drive.
 
 ## 5. Build order

@@ -38,12 +38,14 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
      Two, SpoutJam), then on; Perform the rig's Resolume teal, Setup grey.
    - A tab that continues another's page ("Logo 2" after "Logo") keeps its colour.
    - Labels stay white; the strip's own controls (crossfader, its rows) keep their orange.
+   - What lights over a tab's colour (the input an output shows, a waiting Take's blink, a hold's
+     ring) is white, so it stands apart from every colour a palette has.
 3. **An X and its Y are one XY pad**, on the addresses the two faders had (feedback drives both
    axes): floats of one instance whose ids differ only in a last `x` and `y` (`position_x` and
    `position_y`, `dx` and `dy`, `iMouse.x` and `iMouse.y`, `offset_x` and `offset_y`), and a PTZ
-   head's `pan` (X) and `tilt` (Y). On every page: the Perform pages, Setup's, and the Nest page,
+   head's `pan` (X) and `tilt` (Y), whichever comes first. On every page: the Perform pages, Setup's, and the Nest page,
    where the pads stand at the right end of the fader row (as the rig's camera pages have theirs),
-   one per pair the routed input plays. Its name under it: "X / Y".
+   one per pair the routed input plays (of the rig's 14 places, a pad takes one). Its name under it: "X / Y".
 4. **Nothing overlaps**, and nothing leaves its page or the screen.
 5. **Touch targets** are at least 20 px either way (a row's steps each, a Preview row's half
    height included).
