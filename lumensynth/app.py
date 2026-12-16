@@ -624,7 +624,8 @@ def _follows_label(viewer):
 class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
                  rtpmidi_port=RTPMIDI_PORT, fps=None, patch=None, draw=True, advertise=True,
-                 port_flags=(), window=False, dmx_ports=None, projector_windows=False, oscquery_port=OSCQUERY_PORT):
+                 port_flags=(), window=False, dmx_ports=None, projector_windows=False, oscquery_port=OSCQUERY_PORT,
+                 hold_clock=False):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be;
@@ -635,7 +636,10 @@ class App:
         fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate);
         dmx_ports: {"artnet", "sacn"} ports to listen for DMX on, for this run (dmx.DmxIn);
         projector_windows: the Mappings may open projector windows (projectors.py): the app has
-        screens (its window, or the page in a browser), not --no-window's tests and dev."""
+        screens (its window, or the page in a browser), not --no-window's tests and dev;
+        hold_clock (--hold-clock): the master clock stays on its first beat (MasterClock.held),
+        so a test can press a quantized Take and see it wait, however slow the computer
+        (scoobiekw/MagicLumenSynth#421)."""
         self.folder, self.size, self.patch_path = folder, size, patch
         first_run.settle(folder)                # before the last patch is kept: a folder from before the note
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
@@ -648,6 +652,7 @@ class App:
         self._auto = False                      # whether Automatic chose the last frame's rate
         self.fps = fps or (FPS if kept["rate"] == AUTO else kept["rate"])     # the rate now
         self.draw = draw
+        self.hold_clock = hold_clock
         self.window = window
         self.projector_windows = projector_windows
         self.advertiser = Advertiser() if advertise else None
@@ -756,6 +761,7 @@ class App:
             return
         previews = readback = None
         try:
+            host.clock.held = self.hold_clock
             self.host = host
             self.watchdog.start()               # opening the last patch counts too
             host.sends.projectors.enabled = self.projector_windows
