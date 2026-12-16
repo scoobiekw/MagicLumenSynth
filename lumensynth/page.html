@@ -1580,9 +1580,10 @@ const matrixPane = (() => {
         td.title = `${inName(i)} → ${outName(o)} (${state})` + (loop ? ": feeds back into itself, so it asks first" : "");
         td.onclick = () => {
           if (to === i.number) return send(addr(o.id), 0);
-          if (!loop) return send(addr(o.id), i.number);
-          menubar.dialog("Feedback", el("p", {textContent: `Route ${inName(i)} into ${outName(o)}? It feeds back into itself (one frame behind).`}),
-                         [["Route", () => send(addr(o.id), i.number, CFG.matrix.confirm)], ["Cancel", null]]);
+          const ask = () => menubar.dialog("Feedback", el("p", {textContent: `Route ${inName(i)} into ${outName(o)}? It feeds back into itself (one frame behind).`}),
+                                           [["Route", () => send(addr(o.id), i.number, CFG.matrix.confirm)], ["Cancel", null]]);
+          if (loop) return ask();
+          send(addr(o.id), i.number).then(r => { if (r && r.ok === false) ask(); });    // it became one since this grid was drawn
         };
       });
     });

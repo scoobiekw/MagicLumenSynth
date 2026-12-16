@@ -198,3 +198,17 @@ def test_the_button_makes_a_valid_layout():
     root = touchosc_export.node("GROUP", "t", (0, 0, 200, 200), children=kids)
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
     ET.fromstring(zlib.decompress(zlib.compress(xml.encode("utf-8"))))
+
+
+@pytest.mark.parametrize("suffix, args", [("/glide", [2]), ("/range", [2, 3]), ("/depth", [0.5]),
+                                          ("/mod/rate", [2])])
+def test_a_crosspoints_settings_are_never_asked(host, caplog, suffix, args):
+    with caplog.at_level("WARNING", logger="lumensynth.control"):
+        host.apply_control_message(OUT.format(1) + suffix, args)
+    assert "feeds back" not in caplog.text                  # (some it may refuse for reasons of its own)
+
+
+def test_confirm_is_read_in_any_case(host):
+    assert host.apply_control_message(OUT.format(1), [2, "Confirm"])
+    host.run_frame()
+    assert live(host)[0] == 2

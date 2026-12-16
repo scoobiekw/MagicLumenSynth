@@ -360,11 +360,17 @@ def _crosspoint(inst, p):
     """Whether p is one of a Matrix instance's crosspoints (its output<n>)."""
     return p.port is not None and p.port[0] == matrix_module.CROSSPOINT and matrix_module.is_matrix(inst)
 
+
+def _confirm(arg):
+    """Whether a control message's argument is a crosspoint set's "confirm" (any case)."""
+    return isinstance(arg, str) and arg.lower() == matrix_module.CONFIRM
+
 NOT_A_VALUE = "not a value it takes"
 UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
                "\"" + matrix_module.CONFIRM + "\" after the value")
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
 NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
+VALUE_SUFFIXES = ("",) + NOW_SUFFIXES + NORM_SUFFIXES   # those that set a parameter's value
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
@@ -1500,7 +1506,7 @@ class Host:
         else:
             inst, p, suffix = found
             if _crosspoint(inst, p):
-                args = [a for a in args if a != matrix_module.CONFIRM]
+                args = [a for a in args if not _confirm(a)]
             if p.type == "trigger":
                 if suffix == "" and p.takes and args:       # its argument sets that float first
                     inst.values.set(p.takes, args[:1])
@@ -1539,10 +1545,11 @@ class Host:
 
     def _unconfirmed(self, inst, p, suffix, args):
         """Whether a control message sets a Matrix's crosspoint to a Feedback crosspoint
-        (matrix.feedback) without "confirm" after its value: one the host refuses."""
-        if not _crosspoint(inst, p) or matrix_module.CONFIRM in args or suffix == "depth":
+        (matrix.feedback) without "confirm" after its value: one the host refuses. Its Range,
+        glide, depth and modulation settings route nothing, so they are never asked."""
+        if not _crosspoint(inst, p) or suffix not in VALUE_SUFFIXES or any(map(_confirm, args)):
             return False
-        v = inst.values.coerce(p, [a for a in args if a != matrix_module.CONFIRM], suffix in NORM_SUFFIXES)
+        v = inst.values.coerce(p, args, suffix in NORM_SUFFIXES)
         if not v:
             return False
         pending = {pid: value for _, q, pid, value in self._queued if q is inst}

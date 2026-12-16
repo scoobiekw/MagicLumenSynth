@@ -32,8 +32,8 @@ routing Side A into Deck 1 is one even while no side picks Deck 1), and this Mat
 crosspoints as they stand, are waiting or are held. The Host refuses a plain set of one and takes
 a confirmed one, its value followed by "confirm" (/lumensynth/<matrix>/output4 26 confirm): the
 page asks first (Route / Cancel), and an exported TouchOSC button needs a hold
-(touchosc_export.feedback_button). A Salvo's load applies without asking: it was confirmed when
-it was made.
+(touchosc_export.feedback_button). Recalls apply without asking, a Salvo's load or a Preset's
+recall: one was confirmed when it was made. Modulating a crosspoint (its depth) is not asked either.
 """
 import math
 
