@@ -167,6 +167,7 @@
   .matrix td.live { background: var(--accent); }
   .matrix td.pending { background: repeating-linear-gradient(45deg, var(--warn) 0 3px, transparent 3px 6px); }
   .matrix td.held { outline: 2px dashed var(--warn); outline-offset: -3px; }
+  .matrix td.loop { color: var(--warn); font-size: 10px; line-height: 1; text-align: center; } .matrix td.loop::before { content: "↻"; }
   .matrix .unwired { opacity: .45; }
   .matrix th.spare { outline: 1px dashed var(--dim); outline-offset: -1px; } .matrix td.spare { border-style: dashed; }
   .matrix th button.small { margin-left: 3px; padding: 0 3px; font-size: 10px; color: var(--dim); }
@@ -1226,7 +1227,9 @@ addEventListener("keydown", e => {        // Esc cancels an armed learn, and sti
 // wired to them. A lit cell is live, a striped one waits for the quantize point, an outlined one is
 // held for Take (use take on); unwired ports are greyed, each row's spare dashed. Clicking a cell
 // routes that input to that output (a parameter change, so it waits for the quantize point, or is
-// held for Take); clicking a column's lit (or held) cell sets it to nothing.
+// held for Take); clicking a column's lit (or held) cell sets it to nothing. A cell marked ↻ is a
+// Feedback crosspoint (matrix.py: the input would feed back into itself): clicking it asks first,
+// Route / Cancel, and Route sends the set confirmed (CFG.matrix.confirm after the value).
 // Visible points (#88): each label's × hides its row or column (it still routes); "show all" shows
 // every point, hidden ones marked, with a button to show them again. A hidden output that is live
 // is counted, so nothing on air is out of sight unnoticed.
@@ -1572,8 +1575,15 @@ const matrixPane = (() => {
         td.className = [live ? "live" : "", pending ? "pending" : "", held ? "held" : "", (!i.wired || !o.wired) ? "unwired" : "",
                         (k === lastIn && !i.wired) || (j === lastOut && !o.wired) ? "spare" : "",
                         i.hidden || o.hidden ? "hidden" : ""].filter(Boolean).join(" ");
-        td.title = `${inName(i)} → ${outName(o)} (${state})`;
-        td.onclick = () => send(addr(o.id), to === i.number ? 0 : i.number);
+        const loop = o.feedback.includes(i.number);
+        if (loop) td.classList.add("loop");
+        td.title = `${inName(i)} → ${outName(o)} (${state})` + (loop ? ": feeds back into itself, so it asks first" : "");
+        td.onclick = () => {
+          if (to === i.number) return send(addr(o.id), 0);
+          if (!loop) return send(addr(o.id), i.number);
+          menubar.dialog("Feedback", el("p", {textContent: `Route ${inName(i)} into ${outName(o)}? It feeds back into itself (one frame behind).`}),
+                         [["Route", () => send(addr(o.id), i.number, CFG.matrix.confirm)], ["Cancel", null]]);
+        };
       });
     });
     scroll.replaceChildren(table);

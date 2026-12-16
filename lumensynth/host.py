@@ -190,6 +190,8 @@ patch needs no more than its wires to reopen with the same inputs.
 A Matrix router's (matrix.py) inputs and outputs grow the same way; each output is a quantized
 parameter, /lumensynth/<matrix>/output<n> <input n> (0: nothing), and matrix() is its grid.
 With its use_take on, those changes are held until its take Trigger lands, and land with it.
+A Feedback crosspoint (matrix.feedback: the input would feed back into itself) is refused unless
+confirmed, "confirm" after its value: /lumensynth/<matrix>/output4 26 confirm. A Salvo's load isn't asked.
     /lumensynth/<matrix>/salvo/save <name>     save a Salvo (matrix.py): what is held for Take,
                                                else every output's routing; kept in the patch
     /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
@@ -352,7 +354,15 @@ class _Job:
 
 
 log = logging.getLogger("lumensynth.control")
+
+
+def _crosspoint(inst, p):
+    """Whether p is one of a Matrix instance's crosspoints (its output<n>)."""
+    return p.port is not None and p.port[0] == matrix_module.CROSSPOINT and matrix_module.is_matrix(inst)
+
 NOT_A_VALUE = "not a value it takes"
+UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
+               "\"" + matrix_module.CONFIRM + "\" after the value")
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
 NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
@@ -1478,14 +1488,19 @@ class Host:
 
     def _control_message(self, address, args, source=None, sender=None):
         """apply_control_message's work, under the lock, without telling the listeners."""
+        given = args
         done = self._host_message(address, args)
         found = self.resolve(address) if done is None else None
         if done is not None:
             ok, why = done
         elif found is None:
             ok, why = False, "unknown address"
+        elif self._unconfirmed(*found, args):
+            ok, why = False, UNCONFIRMED
         else:
             inst, p, suffix = found
+            if _crosspoint(inst, p):
+                args = [a for a in args if a != matrix_module.CONFIRM]
             if p.type == "trigger":
                 if suffix == "" and p.takes and args:       # its argument sets that float first
                     inst.values.set(p.takes, args[:1])
@@ -1517,10 +1532,22 @@ class Host:
                     self._release_held(set(map(id, self.graph.instances.values())))
             why = NOT_A_VALUE
         if not ok:
-            self._ignored.warn(address, args, why)
+            self._ignored.warn(address, given, why)
         if source is not None:
-            self.monitor.record(source, address, args, ok, why, sender)
+            self.monitor.record(source, address, given, ok, why, sender)
         return bool(ok)
+
+    def _unconfirmed(self, inst, p, suffix, args):
+        """Whether a control message sets a Matrix's crosspoint to a Feedback crosspoint
+        (matrix.feedback) without "confirm" after its value: one the host refuses."""
+        if not _crosspoint(inst, p) or matrix_module.CONFIRM in args or suffix == "depth":
+            return False
+        v = inst.values.coerce(p, [a for a in args if a != matrix_module.CONFIRM], suffix in NORM_SUFFIXES)
+        if not v:
+            return False
+        pending = {pid: value for _, q, pid, value in self._queued if q is inst}
+        held = self._held.get(id(inst), (inst, {}))[1]
+        return matrix_module.needs_confirming(inst, self.graph.instances, p.id, v, pending, held)
 
     def _host_message(self, address, args):
         """The host-level messages (patch load, the Stage white, the master clock's and the

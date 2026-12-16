@@ -53,6 +53,8 @@ the same path the rest of the host uses:
     /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its module
     /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it (values glide)
+    /lumensynth/<matrix>/output<n> <input> [confirm]   route an input into a Matrix's output (0:
+                                           nothing); a Feedback crosspoint needs "confirm" after it
     /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
     /lumensynth/<matrix>/salvo/remove <name> remove it

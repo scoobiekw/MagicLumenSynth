@@ -14,6 +14,10 @@ with none picked, each Bus router's Program, Preview, Take and Quantize, each Mi
 Auto and Bypass, and each Group's Controls: a float is a fader on its /norm address, a choice a row of
 its choices, a toggle an on/off button, a trigger a button, a Bus router's Program and Preview a
 row of its inputs. Colours and text have no control, so they are left out (and counted).
+
+feedback_button is a Matrix crosspoint's button for a Feedback crosspoint (matrix.py): it takes
+a 0.6 s hold, a ring filling while it is held, and sends the confirmed form (confirmed); a tap
+does nothing.
 """
 import uuid
 import zlib
@@ -290,6 +294,104 @@ def toggle(name, text, address, frame, colour):
                  messages=osc(address, "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True)),
             label(name + "_label", text, frame, 20)]
 
+
+# --- A Feedback crosspoint's button (MagicLumenSynth#553)
+
+HOLD_SECONDS = 0.6                      # how long a Feedback crosspoint's button must be held
+LOOP_MARK = "\u21bb"                    # ↻, on a Feedback crosspoint's button
+FEEDBACK_SCRIPT = """\
+-- A Feedback crosspoint for MagicLumenSynth: routing this input into this output feeds back
+-- into itself (one frame behind), so it takes a hold. Held for HOLD seconds, its ring (the
+-- RADIAL named <button>_ring) fills, and when it is full the button sends the confirmed form,
+-- "<address> <input> confirm"; let go sooner and it sends nothing, so a tap does nothing.
+-- The tag is "<address> <input>". The host's feedback on the address lights the button while
+-- the output shows this input.
+local HOLD = %(hold)s
+local address, input = nil, nil
+local base, ring = nil, nil
+local pressed, sent = nil, false
+
+local function parse()
+  local words = {}
+  for w in string.gmatch(self.tag, "%%S+") do words[#words + 1] = w end
+  address, input = words[1], tonumber(words[2])
+end
+
+local function fill(v)
+  if ring ~= nil then ring.values.x = v end
+end
+
+function init()
+  parse()
+  base = self.color
+  ring = self.parent:findByName(self.name .. "_ring")
+  fill(0)
+end
+
+function onValueChanged(key)
+  if key ~= "x" then return end
+  if self.values.x > 0 then
+    pressed, sent = getMillis(), false
+  else
+    pressed = nil
+    fill(0)
+  end
+end
+
+function update()
+  if pressed == nil or sent then return end
+  local t = (getMillis() - pressed) / (HOLD * 1000)
+  if t >= 1 then
+    sent = true
+    fill(1)
+    if address == nil then parse() end
+    sendOSC(address, input, "%(confirm)s")
+  else
+    fill(t)
+  end
+end
+
+function onReceiveOSC(message)
+  if address == nil then parse() end
+  if string.lower(message[1]) ~= string.lower(address) then return false end
+  local arg = message[2][1]
+  if arg ~= nil and tonumber(arg.value) == input then
+    self.color = Color(1, 0.62, 0.1)
+  else
+    self.color = base
+  end
+  return true
+end
+"""
+
+
+def confirmed(address, n):
+    """The OSC message that routes input number n through a Matrix's crosspoint `address`
+    (/lumensynth/<matrix>/output<k>) confirmed, as a Feedback crosspoint needs: (address, [n,
+    "confirm"])."""
+    return address, [n, matrix.CONFIRM]
+
+
+def feedback_button(name, text, address, n, frame, colour):
+    """A button that routes input number n through a Matrix's crosspoint `address` only when held
+    for HOLD_SECONDS, sending the confirmed form (confirmed): a Feedback crosspoint's (matrix.py).
+    A ring over it fills while it is held, a small ↻ marks it, and a tap sends nothing; it lights
+    while the host's feedback says the output shows n. Its nodes: the button (FEEDBACK_SCRIPT),
+    the ring (a RADIAL that takes no touch, `name`_ring), its label and the mark."""
+    x, y, w, h = frame
+    side = min(w, h) - 8
+    ring = (x + (w - side) // 2, y + (h - side) // 2, side, side)
+    mark = (x + w - 22, y + 2, 20, 20)
+    script = FEEDBACK_SCRIPT % {"hold": HOLD_SECONDS, "confirm": matrix.CONFIRM}
+    return [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
+                                         prop("tag", "s", f"{address} {int(n)}"), prop("script", "s", script)],
+                 values=value("x", 0) + value("touch", "false"),
+                 messages=osc(address, "ANY", receive=True, send=False)),    # receive only: the script sends
+            node("RADIAL", name + "_ring", ring, [prop("color", "c", (1.0, 0.62, 0.1)), prop("interactive", "b", False),
+                                                  prop("background", "b", False), prop("grid", "b", False)],
+                 values=value("x", 0)),
+            label(name + "_label", text, frame, 18),
+            label(name + "_loop", LOOP_MARK, mark, 16)]
 
 # --- A layout for the open patch (MagicLumenSynth#398)
 

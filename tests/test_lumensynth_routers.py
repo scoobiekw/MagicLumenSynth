@@ -169,11 +169,11 @@ def test_the_grid_lists_outputs_with_what_they_feed_and_show():
     mx, instances = grid_rig()
     assert matrix.grid(mx, instances, {})["outputs"] == [
         {"id": "output1", "number": 1, "feeds": ["Viewer 1", "Viewer 2"], "wired": True, "hidden": False,
-         "live": 2, "pending": None, "held": None},
+         "live": 2, "pending": None, "held": None, "feedback": []},
         {"id": "output2", "number": 2, "feeds": ["Viewer 3"], "wired": True, "hidden": True,
-         "live": 1, "pending": None, "held": None},
+         "live": 1, "pending": None, "held": None, "feedback": []},
         {"id": "output3", "number": 3, "feeds": [], "wired": False, "hidden": False, "live": 0, "pending": None,
-         "held": None}]
+         "held": None, "feedback": []}]
 
 
 def test_the_grid_shows_the_crosspoints_waiting_for_the_quantize_point():
