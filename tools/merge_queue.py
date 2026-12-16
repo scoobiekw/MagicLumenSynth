@@ -18,7 +18,8 @@ seconds) and:
     --update-branch, the first time they fail it merges main into the branch instead
     (`gh pr update-branch`, a merge, never a rebase), for a branch too old to have a test fix;
   - once they pass, hands the PR to merge_when_green (with --skip, --session and what is left of
-    --timeout), which merges it when every check is green.
+    --timeout), which merges it when every check is green and no release's Tests run is going on
+    main (a merge would cancel it).
 It stops the queue at the first PR that won't merge, saying why.
 
 It prints progress to stderr and one line per PR to stdout, then a last line:

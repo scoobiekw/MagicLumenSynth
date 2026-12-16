@@ -137,3 +137,81 @@ def test_a_main_level_with_origin_passes_the_checks(repos, tmp_path):
 
     assert "origin/main" not in done.stdout, done.stdout + done.stderr
     assert "==> Version" in done.stdout, done.stdout + done.stderr
+
+
+# A Tests run that ends without passing (the 0.2.34 release's retro): a stand-in for gh on PATH answers the calls
+# the dry run makes, so release.ps1 reaches its CI wait without GitHub. Its `run watch` fails, as a
+# cancelled or failed run does; with FAKE_GH_PUSH it first pushes a commit another clone made, as a
+# PR merged on top of the version commit does.
+FAKE_GH = r'''
+import json, os, subprocess, sys
+args = sys.argv[1:]
+if args[:2] == ["release", "view"]:
+    sys.exit(1)
+if args[:2] == ["run", "list"]:
+    print(json.dumps([{"databaseId": 42}]))
+elif args[:2] == ["run", "watch"]:
+    if os.environ.get("FAKE_GH_PUSH"):
+        subprocess.run(["git", "push", "-q", "origin", "main"], cwd=os.environ["FAKE_GH_PUSH"], check=True)
+    sys.exit(1)
+elif args[:2] == ["run", "view"]:
+    print(json.dumps({"conclusion": os.environ["FAKE_GH_CONCLUSION"]}))
+else:
+    sys.exit(f"unexpected gh {args}")
+'''
+
+
+def _release_to_ci(work, tmp_path, conclusion, push_from=None):
+    (work / "lumensynth").mkdir()
+    (work / "lumensynth" / "version.py").write_text('APP_VERSION = "0.0.9"\n', encoding="utf-8")
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "fake_gh.py").write_text(FAKE_GH, encoding="utf-8")
+    (fake / "gh.cmd").write_text(f'@"{sys.executable}" "{fake / "fake_gh.py"}" %*\r\n', encoding="utf-8")
+    env = dict(os.environ, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", FAKE_GH_CONCLUSION=conclusion)
+    if push_from:
+        env["FAKE_GH_PUSH"] = str(push_from)
+    notes = tmp_path / "notes.md"
+    notes.write_text("Notes.\n", encoding="utf-8")
+    return subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                           "-File", str(work / "release.ps1"), "-Version", "0.1.0", "-Notes", str(notes),
+                           "-MacOS", "unchecked", "-DryRun"],
+                          cwd=work, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, env=env)
+
+
+def test_a_run_cancelled_by_a_newer_commit_on_main_says_so_and_names_it(repos, tmp_path):
+    origin, work = repos
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", str(origin), str(other))
+    _commit(other, "merged-on-top.txt")
+
+    done = _release_to_ci(work, tmp_path, "cancelled", push_from=other)
+
+    out = done.stdout
+    assert done.returncode == 1, out + done.stderr
+    newer = subprocess.run(["git", "rev-parse", "--short=7", "HEAD"], cwd=other, capture_output=True,
+                           text=True, check=True).stdout.strip()
+    assert "was cancelled, not failed: a newer commit landed on main" in out
+    assert f"{newer} (merged-on-top.txt)" in out
+    assert "Run the release again" in out and "git pull --ff-only" in out
+    assert "Tests failed" not in out
+
+
+def test_a_run_cancelled_with_main_unmoved_says_cancelled_not_failed(repos, tmp_path):
+    _, work = repos
+
+    done = _release_to_ci(work, tmp_path, "cancelled")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "(run 42) was cancelled, not failed, and main hasn't moved" in done.stdout
+    assert "Tests failed" not in done.stdout
+
+
+def test_a_run_whose_tests_failed_still_says_tests_failed(repos, tmp_path):
+    _, work = repos
+
+    done = _release_to_ci(work, tmp_path, "failure")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "Tests failed on" in done.stdout and "Nothing was released." in done.stdout
+    assert "cancelled" not in done.stdout

@@ -120,7 +120,9 @@ class FakeGh:
     """Answers `gh pr view` per PR from a list of views (the last one repeats), `gh run list` from
     a list of run lists, `gh pr list --head` from `stacks`, and records every call."""
 
-    def __init__(self, views, runs=((),), stacks=None):
+    def __init__(self, views, runs=((),), stacks=None, main="Merge pull request #6 from scoobiekw/x",
+                 main_runs=()):
+        self.main, self.main_runs = main, list(main_runs)   # main's head commit and its runs
         self.views = {n: list(v) for n, v in views.items()}
         self.runs = [list(r) for r in runs]
         self.stacks = stacks or {}
@@ -137,6 +139,11 @@ class FakeGh:
             return json.dumps(self.runs.pop(0) if len(self.runs) > 1 else self.runs[0])
         if args[:2] in (["pr", "edit"], ["run", "rerun"], ["pr", "update-branch"]):
             return ""
+        if args[0] == "api" and args[1].endswith("/commits/main"):
+            return json.dumps({"sha": "c" * 40, "commit": {"message": self.main}})
+        if args[0] == "api" and "/actions/runs?head_sha=" in args[1]:
+            return json.dumps({"workflow_runs": self.main_runs.pop(0) if len(self.main_runs) > 1
+                               else self.main_runs[0]})
         raise AssertionError(f"unexpected gh {args}")
 
     def made(self, *verb):
@@ -231,8 +238,12 @@ def test_a_merge_when_green_failure_goes_back_to_the_queue_then_stops_on_anythin
     assert status == 1 and out == ["queue stopped at #7: claimed by x"]
 
 
-def test_hands_merge_when_green_the_skip_session_and_timeout():
-    fake = FakeGh({7: [pr()]}, [PASSED])
+@pytest.mark.parametrize("release", [False, True])
+def test_hands_merge_when_green_the_skip_session_and_timeout(release):
+    # With a release's Tests run going on main, merge_when_green holds the merge until it finishes.
+    fake = FakeGh({7: [pr()]}, [PASSED], **({"main": "MagicLumenSynth 0.2.34", "main_runs": [
+        [{"name": "Tests", "status": "in_progress"}],
+        [{"name": "Tests", "status": "completed", "conclusion": "success"}]]} if release else {}))
     clock = Clock()
     out = []
     opts = mq.parse_args(["--session", "me", "7"])
@@ -252,7 +263,9 @@ def test_hands_merge_when_green_the_skip_session_and_timeout():
                                "comments": [], "mergeCommit": {"oid": "z"} if merged else None})
         return real_gh(args)
 
-    assert mq.run_queue(opts, gh=gh, sleep=clock.sleep, clock=clock, log=lambda m: None, out=out.append) == 0
+    logged = []
+    assert mq.run_queue(opts, gh=gh, sleep=clock.sleep, clock=clock, log=logged.append, out=out.append) == 0
+    assert any("release's Tests run on main" in m for m in logged) == release
     assert fake.made("pr", "comment") == [["pr", "comment", "7", "--body", "merging: me"]]
     assert fake.made("pr", "merge") == [["pr", "merge", "7", "--merge", "--match-head-commit", HEAD]]
     assert out[-1] == "queue done: 7"

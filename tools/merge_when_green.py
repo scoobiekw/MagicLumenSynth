@@ -17,8 +17,11 @@ It polls `gh` (every --interval seconds) and, in this order:
     check counts as passed); --skip leaves out checks whose name or workflow matches a pattern (a
     regex, any case);
   - with --after-run, waits for that workflow run too and stops unless it succeeded;
-  - waits while GitHub's mergeable state is UNKNOWN, stops if CONFLICTING, and merges when MERGEABLE,
-    with `gh pr merge --merge --match-head-commit <the head it checked>`, never --auto (main's ruleset
+  - waits while GitHub's mergeable state is UNKNOWN, stops if CONFLICTING;
+  - waits while a release is in progress: main's head is a version commit (`MagicLumenSynth 0.2.34`,
+    as release.ps1 makes) whose Tests run hasn't finished. A merge then would cancel that run, and
+    with it the release;
+  - and merges when MERGEABLE, with `gh pr merge --merge --match-head-commit <the head it checked>`, never --auto (main's ruleset
     requires no checks, so --auto would merge at once).
 
 It prints progress to stderr and one result line to stdout, so it suits a background task:
@@ -50,6 +53,8 @@ PENDING_STATES = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "RE
 PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 PR_FIELDS = "state,headRefOid,mergeable,statusCheckRollup,comments,mergeCommit"
 CLAIM = "merging: "
+VERSION_COMMIT = re.compile(r"MagicLumenSynth \d+\.\d+\.\d+(-rc\.\d+)?")
+TESTS = "Tests"
 
 
 @dataclass
@@ -167,6 +172,33 @@ def decide(pr, number, *, start_head, new_head=False, skip=(), run=None, claim=N
     return Decision("merge", head)
 
 
+def release_hold(commit, runs):
+    """What a merge must wait for while a release is in progress, or None. `commit` is main's head
+    (`gh api repos/OWNER/REPO/commits/main`); `runs` the workflow runs on it
+    (`.../actions/runs?head_sha=SHA`), or None when it isn't a version commit and they weren't
+    fetched. A version commit with no Tests run yet counts as in progress: GitHub takes a moment to
+    start it. Pure."""
+    if not is_version_commit(commit):
+        return None
+    title = _title(commit)
+    sha = ((commit or {}).get("sha") or "?")[:7]
+    tests = [r for r in runs or [] if r.get("name") == TESTS]
+    if tests and all((r.get("status") or "").lower() == "completed" for r in tests):
+        return None
+    state = "to start" if not tests else "to finish"
+    return f"the release's Tests run on main ({title}, {sha}) {state}: merging now would cancel it"
+
+
+def _title(commit):
+    message = ((commit or {}).get("commit") or {}).get("message") or ""
+    return message.splitlines()[0].strip() if message.strip() else ""
+
+
+def is_version_commit(commit):
+    """Whether a commit (`gh api .../commits/SHA`) is release.ps1's version commit."""
+    return bool(VERSION_COMMIT.fullmatch(_title(commit)))
+
+
 class GhError(Exception):
     pass
 
@@ -194,6 +226,14 @@ def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
     def gh_error(e):
         return f"error #{n}: {e}"
 
+    def release():
+        api = f"repos/{opts.repo or '{owner}/{repo}'}"
+        commit = json.loads(gh(["api", f"{api}/commits/main"]))
+        runs = None
+        if is_version_commit(commit):
+            runs = json.loads(gh(["api", f"{api}/actions/runs?head_sha={commit.get('sha')}"])).get("workflow_runs")
+        return release_hold(commit, runs)
+
     try:
         pr = view()
     except GhError as e:
@@ -220,6 +260,10 @@ def watch(opts, gh=run_gh, sleep=time.sleep, clock=time.monotonic, log=None):
                                      "--json", "databaseId,status,conclusion", *repo]))
             d = decide(pr, n, start_head=start_head, new_head=opts.new_head, skip=opts.skip,
                        run=run, claim=opts.session)
+            if d.action == "merge":
+                hold = release()
+                if hold:
+                    d = Decision("wait", hold)
             errors = 0
         except GhError as e:
             errors += 1

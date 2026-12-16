@@ -150,14 +150,41 @@ def test_a_claim_is_a_comment_whose_trimmed_body_starts_with_merging():
     assert mwg.latest_claim([]) is None
 
 
+# ---- release_hold(): a merge waits while a release's Tests run is going ---------------------------
+
+def commit(message, sha="c" * 40):
+    return {"sha": sha, "commit": {"message": message}}
+
+
+def wf(status, name="Tests", conclusion=None):
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
+def test_a_version_commit_whose_tests_are_running_holds_the_merge_and_says_why():
+    hold = mwg.release_hold(commit("MagicLumenSynth 0.2.34"), [wf("in_progress")])
+    assert hold == "the release's Tests run on main (MagicLumenSynth 0.2.34, ccccccc) to finish: " \
+                   "merging now would cancel it"
+    assert "to start" in mwg.release_hold(commit("MagicLumenSynth 0.2.0-rc.2"), [])
+    assert "to start" in mwg.release_hold(commit("MagicLumenSynth 0.2.34"), [wf("completed", name="Host macOS")])
+
+
+def test_no_hold_once_the_release_s_tests_finished_or_main_is_not_a_version_commit():
+    assert mwg.release_hold(commit("MagicLumenSynth 0.2.34"), [wf("completed", conclusion="success")]) is None
+    assert mwg.release_hold(commit("MagicLumenSynth 0.2.34"), [wf("completed", conclusion="failure")]) is None
+    assert mwg.release_hold(commit("Merge pull request #584 from scoobiekw/x"), [wf("in_progress")]) is None
+    assert mwg.release_hold(commit("MagicLumenSynth 0.2.34 and a fix\n\nbody"), [wf("queued")]) is None
+    assert mwg.release_hold(commit("Bump MagicLumenSynth 0.2.34"), [wf("queued")]) is None
+
+
 # ---- watch(): the loop, against a stand-in for gh ----------------------------------------------
 
 class FakeGh:
     """Answers `gh pr view` from a list of views (the last one repeats), `gh run view` from a list
     of runs, and records every call."""
 
-    def __init__(self, views, runs=(), merge_fails=0):
+    def __init__(self, views, runs=(), merge_fails=0, mains=(None,)):
         self.views, self.runs, self.merge_fails = list(views), list(runs), merge_fails
+        self.mains = list(mains)     # (main's head commit, its workflow runs) per poll; None: no release
         self.calls = []
         self.merged = False
 
@@ -176,6 +203,12 @@ class FakeGh:
                 raise mwg.GhError("Pull request is not mergeable")
             self.merged = True
             return ""
+        if args[0] == "api" and args[1].endswith("/commits/main"):
+            main = self.mains.pop(0) if len(self.mains) > 1 else self.mains[0]
+            self.main = main or (commit("Merge pull request #6 from scoobiekw/x"), [])
+            return json.dumps(self.main[0])
+        if args[0] == "api" and "/actions/runs?head_sha=" in args[1]:
+            return json.dumps({"workflow_runs": self.main[1]})
         if args[:2] == ["pr", "comment"]:
             for view in self.views:          # later views show it, as GitHub's do
                 view["comments"] = view["comments"] + [{"body": args[args.index("--body") + 1]}]
@@ -284,6 +317,33 @@ def test_a_merge_that_keeps_failing_stops_with_gh_s_message():
     line, status, _ = watch(fake)
     assert (line, status) == ("error #7: Pull request is not mergeable", 1)
     assert len(fake.made("merge")) == 3
+
+
+def test_a_release_in_progress_holds_the_merge_until_its_tests_finish():
+    release = commit("MagicLumenSynth 0.2.34")
+    fake = FakeGh([pr()], mains=[(release, []), (release, [wf("in_progress")]),
+                                 (release, [wf("completed", conclusion="success")])])
+    line, status, logged = watch(fake)
+    assert (line, status) == ("merged #7: " + "m" * 40, 0)
+    assert len(fake.made("merge")) == 1
+    assert any("release's Tests run on main (MagicLumenSynth 0.2.34" in m and "to start" in m for m in logged)
+    assert any("to finish: merging now would cancel it" in m for m in logged)
+    # the hold is checked just before the merge, and the merge comes after it cleared
+    kinds = [c[0] if c[0] == "api" else " ".join(c[:2]) for c in fake.calls]
+    assert kinds.index("pr merge") > max(i for i, k in enumerate(kinds) if k == "api")
+
+
+def test_a_release_in_progress_holds_a_dry_run_too_and_times_out_naming_it():
+    fake = FakeGh([pr()], mains=[(commit("MagicLumenSynth 0.2.34"), [wf("in_progress")])])
+    line, status, _ = watch(fake, "--dry-run", "--timeout", "1")
+    assert status == 3 and "release's Tests run on main" in line
+    assert fake.made("merge") == []
+
+
+def test_repo_option_reaches_the_release_check():
+    fake = FakeGh([pr()])
+    watch(fake, "--repo", "o/r")
+    assert ["api", "repos/o/r/commits/main"] in fake.calls
 
 
 def test_help_runs():
