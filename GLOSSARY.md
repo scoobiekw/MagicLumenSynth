@@ -482,6 +482,14 @@ _Avoid_: preset (one module's settings), look, scene
 An input or output a Matrix router shows in its grid. Hidden points still route.
 _Avoid_: enabled, active (a hidden point is still live)
 
+**Output label**:
+The name given to one of a Matrix router's outputs ("Deck 1"), kept in the patch with the Matrix; an output without one shows as "Output 4". Set by double-clicking its header in the Matrix grid, or over OSC, and taken back with Undo.
+_Avoid_: output name (an Output is a module), alias, tag
+
+**Input label**:
+What a Router's input shows as: the Output label of the Matrix output wired into it; else the name of the Group the source is in (when the Router isn't in it too); else the source's own name; with nothing wired, its number. The page's Router rows and Matrix grid and a TouchOSC export's buttons show it.
+_Avoid_: source name, input name
+
 **Bus**:
 One of a Bus router's two outputs: Program, the input on air, or Preview, the input lined up next.
 _Avoid_: deck, side, channel

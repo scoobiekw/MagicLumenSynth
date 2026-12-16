@@ -160,20 +160,20 @@ def grid_rig():
 def test_the_grid_lists_inputs_with_what_is_wired_in():
     mx, instances = grid_rig()
     assert matrix.grid(mx, instances, {})["inputs"] == [
-        {"id": "input1", "number": 1, "source": "Source 1", "wired": True, "hidden": True},
-        {"id": "input2", "number": 2, "source": "Source 2", "wired": True, "hidden": False},
-        {"id": "input3", "number": 3, "source": None, "wired": False, "hidden": False}]
+        {"id": "input1", "number": 1, "source": "Source 1", "label": "Source 1", "wired": True, "hidden": True},
+        {"id": "input2", "number": 2, "source": "Source 2", "label": "Source 2", "wired": True, "hidden": False},
+        {"id": "input3", "number": 3, "source": None, "label": "3", "wired": False, "hidden": False}]
 
 
 def test_the_grid_lists_outputs_with_what_they_feed_and_show():
     mx, instances = grid_rig()
     assert matrix.grid(mx, instances, {})["outputs"] == [
-        {"id": "output1", "number": 1, "feeds": ["Viewer 1", "Viewer 2"], "wired": True, "hidden": False,
-         "live": 2, "pending": None, "held": None},
-        {"id": "output2", "number": 2, "feeds": ["Viewer 3"], "wired": True, "hidden": True,
-         "live": 1, "pending": None, "held": None},
-        {"id": "output3", "number": 3, "feeds": [], "wired": False, "hidden": False, "live": 0, "pending": None,
-         "held": None}]
+        {"id": "output1", "number": 1, "label": "Output 1", "named": False, "feeds": ["Viewer 1", "Viewer 2"],
+         "wired": True, "hidden": False, "live": 2, "pending": None, "held": None},
+        {"id": "output2", "number": 2, "label": "Output 2", "named": False, "feeds": ["Viewer 3"], "wired": True,
+         "hidden": True, "live": 1, "pending": None, "held": None},
+        {"id": "output3", "number": 3, "label": "Output 3", "named": False, "feeds": [], "wired": False,
+         "hidden": False, "live": 0, "pending": None, "held": None}]
 
 
 def test_the_grid_shows_the_crosspoints_waiting_for_the_quantize_point():
@@ -201,3 +201,68 @@ def test_hidden_points_come_from_the_patch():
     mx, _ = grid_rig()
     assert matrix.hidden(mx) == {"input1", "output2"}
     assert matrix.hidden(instance("mx2", "matrix")) == set()
+
+
+# ------------------------------------------------------------------ labels (#551)
+def labelled_rig(labels=None, groups=()):
+    """cam (in Group "Cam A" with its colour) and src2 into mx's input1, input2; mx's output1 and
+    output2 into the Bus router bus's input1, input2, and src2 straight into its input3."""
+    mx = instance("mx", "matrix", {"input1": ("cam", "picture"), "input2": ("src2", "picture")},
+                  name="Matrix", wired_outputs={"output1", "output2"},
+                  extra={matrix.LABELS: labels} if labels is not None else None)
+    bus = instance("bus", "router", {"input1": ("mx", "output1"), "input2": ("mx", "output2"),
+                                     "input3": ("src2", "picture")}, name="Side A")
+    srcs = [instance("cam", "color", name="Cam colour"), instance("src2", "color", name="Source 2")]
+    return mx, bus, {i.id: i for i in [*srcs, mx, bus]}
+
+
+def test_an_outputs_label_is_the_name_set_for_it_else_its_number():
+    mx, _, instances = labelled_rig({"output2": "Deck 1"})
+    assert matrix.label(mx, "output1", instances) == "Output 1"
+    assert matrix.label(mx, "output2", instances) == "Deck 1"
+    assert matrix.labels(mx) == {"output2": "Deck 1"}
+
+
+def test_an_inputs_label_is_what_is_wired_in_else_its_number():
+    mx, _, instances = labelled_rig()
+    assert matrix.label(mx, "input2", instances) == "Source 2"
+    assert matrix.label(mx, "input3", instances) == "3"           # the spare: nothing wired
+
+
+def test_an_input_wired_from_a_group_takes_the_groups_name_unless_the_router_is_in_it_too():
+    mx, _, instances = labelled_rig()
+    cam = [{"id": "group1", "name": "Cam A", "members": ["cam"]}]
+    assert matrix.label(mx, "input1", instances, cam) == "Cam A"
+    assert matrix.label(mx, "input1", instances) == "Cam colour"
+    both = [{"id": "group1", "name": "Cam A", "members": ["cam", "mx"]}]
+    assert matrix.label(mx, "input1", instances, both) == "Cam colour"
+
+
+def test_a_bus_router_input_wired_from_a_matrix_output_takes_its_label():
+    mx, bus, instances = labelled_rig({"output1": "Cam 1"})
+    assert routers.input_labels(bus, instances) == ["Cam 1", "Output 2", "Source 2", "4"]
+    mx.extra[matrix.LABELS] = {"output1": "Cam 1", "output2": "Deck 1"}
+    assert routers.input_label(bus, "input2", instances) == "Deck 1"
+
+
+def test_the_grid_gives_each_ports_label():
+    mx, _, instances = labelled_rig({"output2": "Deck 1"})
+    g = matrix.grid(mx, instances, {}, groups=[{"id": "group1", "name": "Cam A", "members": ["cam"]}])
+    assert [i["label"] for i in g["inputs"]] == ["Cam A", "Source 2", "3"]
+    assert [(o["label"], o["named"]) for o in g["outputs"]] == [("Output 1", False), ("Deck 1", True),
+                                                               ("Output 3", False)]
+
+
+def test_a_label_is_1_to_max_label_characters_trimmed():
+    assert matrix.label_text("  Deck 1 ") == "Deck 1"
+    for bad in ("", "   ", "x" * (matrix.MAX_LABEL + 1), None, 4):
+        with pytest.raises(ValueError):
+            matrix.label_text(bad)
+    assert matrix.label_text("x" * matrix.MAX_LABEL)
+
+
+def test_ill_formed_labels_in_a_patch_are_passed_over():
+    mx, _, instances = labelled_rig({"output1": "  ", "output2": 7, "output3": " Clip "})
+    assert matrix.labels(mx) == {"output3": "Clip"}
+    mx.extra[matrix.LABELS] = ["not", "a", "dict"]
+    assert matrix.label(mx, "output1", instances) == "Output 1"

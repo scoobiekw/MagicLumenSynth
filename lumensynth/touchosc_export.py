@@ -13,7 +13,8 @@ for_patch lays out, one row each, the parameters in the patch's Perform view (pe
 with none picked, each Bus router's Program, Preview, Take and Quantize, each Mixer's crossfade,
 Auto and Bypass, and each Group's Controls: a float is a fader on its /norm address, a choice a row of
 its choices, a toggle an on/off button, a trigger a button, a Bus router's Program and Preview a
-row of its inputs. Colours and text have no control, so they are left out (and counted).
+row of its inputs, each named by its input's label (routers.input_labels, #551). Colours and
+text have no control, so they are left out (and counted).
 """
 import uuid
 import zlib
@@ -21,6 +22,7 @@ import zlib
 from . import groups
 from . import matrix
 from . import perform
+from . import routers
 from .bus_router import is_bus_router
 from .host import PARAM_ADDRESS
 from .host import PENDING
@@ -258,10 +260,11 @@ def fader(name, address, frame, colour):
                 messages=osc(address, "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True))
 
 
-def row(name, kind, address, steps, frame, colour, count=None):
+def row(name, kind, address, steps, frame, colour, count=None, texts=()):
     """A RADIO of choices, `steps` [(choice, text)], left to right, with their names over it.
     `count`: for a Router's inputs ("numbers" 1..n), the address whose feedback gives how many it
-    offers; the row then grows and shrinks to it, with MAX_INPUTS labels made, the rest hidden."""
+    offers; the row then grows and shrinks to it, with MAX_INPUTS labels made, the rest hidden,
+    each showing its input's label from `texts` (routers.input_labels), else its number."""
     x, y, w, h = frame
     tag = " ".join(([kind, address] if count is None else ["inputs", address, count]) + [c for c, _ in steps])
     # receive only: TouchOSC hands the script (onReceiveOSC) only what a message receives
@@ -276,7 +279,8 @@ def row(name, kind, address, steps, frame, colour, count=None):
     out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), 16)
             for i, (c, text) in enumerate(steps)]
     if count is not None:
-        out += [label(f"{name}_{i}", str(i), (round(x + w - step), y, round(step), h), 16, visible=False)
+        out += [label(f"{name}_{i}", texts[i - 1] if i <= len(texts) else str(i),
+                      (round(x + w - step), y, round(step), h), 16, visible=False)
                 for i in range(len(steps) + 1, MAX_INPUTS + 1)]
     return out
 
@@ -337,12 +341,14 @@ def _readable(pid):
     return words[:1].upper() + words[1:]
 
 
-def _control(key, inst, p, frame, colour):
-    """The control for parameter p of `inst` in `frame`, or None for a type that has none."""
+def _control(key, inst, p, frame, colour, texts=()):
+    """The control for parameter p of `inst` in `frame`, or None for a type that has none.
+    `texts`: a Router's inputs' labels (routers.input_labels), for its row of inputs."""
     address = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
     if (is_bus_router(inst) and p.id in BUS_INPUTS) or _crosspoint(inst, p):     # a row of its inputs
-        return row(key, "numbers", address, [("1", "1"), ("2", "2")], frame, colour,
-                   count=ROUTER_INPUTS.format(instance=inst.id))
+        steps = [(str(n), texts[n - 1] if n <= len(texts) else str(n)) for n in (1, 2)]
+        return row(key, "numbers", address, steps, frame, colour,
+                   count=ROUTER_INPUTS.format(instance=inst.id), texts=texts)
     if p.type == "float":
         return [fader(key, address + "/norm", frame, colour)]
     if p.type == "choice":
@@ -366,7 +372,8 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
         if p is None or p.type not in ("float", "choice", "toggle", "trigger"):
             left_out.append((iid, pid))
             continue
-        entries.append((inst, p, name or f"{inst.name} · {p.name or _readable(p.id)}"))
+        what = matrix.output_label(inst, p.id) if _crosspoint(inst, p) else p.name or _readable(p.id)
+        entries.append((inst, p, name or f"{inst.name} · {what}"))
     per_column = max(1, (SIZE[1] - TOP) // (ROW_H + GAP))
     left_out += [(inst.id, p.id) for inst, p, _ in entries[2 * per_column:]]   # past two columns: no room
     entries = entries[:2 * per_column]
@@ -379,7 +386,8 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
         y = TOP + (n % per_column) * (ROW_H + GAP)
         key = f"{inst.id}_{p.id}"
         children.append(label(key + "_name", text, (x, y, col_w * 2 // 5 - 6, ROW_H), 16))
-        children += _control(key, inst, p, (x + col_w * 2 // 5, y, col_w - col_w * 2 // 5, ROW_H), colour)
+        texts = routers.input_labels(inst, instances, groups.of(patch)) if routers.of(inst) else ()
+        children += _control(key, inst, p, (x + col_w * 2 // 5, y, col_w - col_w * 2 // 5, ROW_H), colour, texts)
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)], children=children)
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"

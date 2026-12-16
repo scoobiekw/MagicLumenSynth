@@ -388,6 +388,7 @@ from .manifest import BYPASS
 from .manifest import HISTORY_PRECISION
 from .manifest import QUANTIZE_LABELS
 from .matrix import MAX_CELL
+from .matrix import MAX_LABEL
 from .matrix import MAX_SALVO_NAME
 from .matrix import is_matrix
 from .media_host import MediaService
@@ -933,7 +934,7 @@ class App:
                 "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)
-                "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL},
+                "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL, "max_label": MAX_LABEL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
                                "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS),
@@ -1182,7 +1183,8 @@ class App:
                               "params": self._params(host, inst, m, raw, kept),
                               "presets": kept.listed(("presets", m.id), functools.partial(host.presets.names, m.id)),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
-                              **({"inputs": host.inputs(raw["id"])} if inst and is_bus_router(inst) else {}),
+                              **({"inputs": host.inputs(raw["id"]), "input_labels": host.input_labels(raw["id"])}
+                                 if inst and is_bus_router(inst) else {}),
                               **({"matrix": host.matrix(raw["id"])} if inst and is_matrix(inst) else {}),
                               **({"mapping": _page_mapping(host.mapping(raw["id"]))}
                                  if inst and mapping_module.is_mapping(inst) else {}),

@@ -21,13 +21,23 @@ held, every output's routing as it stands. Loading one holds its crosspoints for
 take is on, and otherwise applies them at once, without waiting for the quantize point. The Host
 saves, loads and removes them (/lumensynth/<matrix>/salvo/save|load|remove <name>).
 
+Its ports have labels (#551, label): an input's is the name of what is wired into it (routers.
+source_name: an instance's display name, or its Group's when it is in a Group the Matrix isn't, or
+another Matrix's output label), an unwired one's its number; an output's is a name given it in the
+Matrix, kept in the patch with it ("labels": {output port: text}), else "Output <n>". The label
+edit (edits.py) names one, a step of Undo: the grid's output header (double-click) and
+/lumensynth/<matrix>/label/<output> <text> send it. A Bus router input wired from an output
+takes its label too (routers.input_label), as do the TouchOSC export's buttons.
+
 Its grid in the Parameters pane shows its Visible points: a point hidden there (edits.py's view
 edit, kept in the patch's "hidden") still routes; wiring a port shows it again, and a row's new
 spare starts shown.
 """
 import math
+import re
 
 from . import edits  # read at call time: edits imports this module, through groups, manifest and routers
+from . import routers  # read at call time: routers imports this module
 
 SERVICE = "matrix"      # its host service's name, and its LumenSynth module's id
 KEPT_PREVIEWED = ()
@@ -36,6 +46,8 @@ USE_TAKE = "use_take"   # the toggle that holds crosspoint changes for Take
 TAKE = "take"           # the Trigger that lands them
 SALVOS = "salvos"       # the patch's field of an instance (graph.Instance.extra) keeping its Salvos
 MAX_SALVO_NAME = 64
+LABELS = "labels"       # the patch's field of an instance keeping its outputs' labels
+MAX_LABEL = 32          # characters: a label fits a button
 MAX_CELL = 96           # px: the Matrix pane's cells grow with it up to this (the page's matrixPane)
 
 
@@ -75,35 +87,73 @@ def salvo_name(name):
     return name
 
 
+def labels(inst):
+    """A Matrix instance's outputs' labels as set, {output port: text}: those well formed (an
+    instance's "labels", graph.Instance.extra, or a patch's instance dict)."""
+    raw = inst.get(LABELS) if isinstance(inst, dict) else inst.extra.get(LABELS)
+    if not isinstance(raw, dict):
+        return {}
+    return {str(port): text.strip() for port, text in raw.items() if isinstance(text, str) and text.strip()}
+
+
+def label_text(text):
+    """An output's label as kept (trimmed). Raises ValueError for an empty or over-long one."""
+    text = text.strip() if isinstance(text, str) else ""
+    if not 0 < len(text) <= MAX_LABEL:
+        raise ValueError(f"an output's label is 1 to {MAX_LABEL} characters")
+    return text
+
+
+def is_output(port):
+    """Whether `port` is a Matrix output's id: output<n>, n from 1."""
+    return isinstance(port, str) and re.fullmatch(r"output[1-9]\d*", port) is not None
+
+
+def output_label(inst, port):
+    """A Matrix instance's output `port` label: the name set for it, else "Output <n>"."""
+    return labels(inst).get(port) or f"Output {port[len(CROSSPOINT):]}"
+
+
+def label(inst, port, instances, groups=()):
+    """A Matrix instance's port label (#551): an output's (output_label), or an input's
+    (routers.input_label: the name of what is wired into it, else its number). `instances`: the
+    patch's, {id: graph.Instance}; `groups`: the patch's Groups (groups.of)."""
+    if is_output(port):
+        return output_label(inst, port)
+    return routers.input_label(inst, port, instances, groups)
+
+
 def hidden(inst):
     """The ids of a Matrix instance's (graph.Instance) hidden points: those not Visible points."""
     return set(inst.extra.get(edits.HIDDEN, []))
 
 
-def grid(inst, instances, pending, held=None):
+def grid(inst, instances, pending, held=None, groups=()):
     """A Matrix instance's (graph.Instance) grid, as the Parameters pane draws it:
-    {"inputs":  [{"id", "number", "source": the name of the instance wired in or None, "wired",
-                  "hidden"}],
-     "outputs": [{"id", "number", "feeds": the names of the instances it is wired into, in
-                  patch order, "wired", "hidden", "live": the input number it shows now (0:
-                  none), "pending": the input number waiting for the quantize point, or None,
-                  "held": the input number held for Take, or None}],
+    {"inputs":  [{"id", "number", "source": the name of the instance wired in or None, "label":
+                  its label, "wired", "hidden"}],
+     "outputs": [{"id", "number", "label": its label, "named": whether its label was set,
+                  "feeds": the names of the instances it is wired into, in patch order, "wired",
+                  "hidden", "live": the input number it shows now (0: none), "pending": the input
+                  number waiting for the quantize point, or None, "held": the input number held for Take, or None}],
      "hidden_live": how many hidden outputs show an input, "use_take": whether it holds changes
      for Take, "salvos": its Salvos' names}
     `instances`: the patch's, {id: graph.Instance}, in patch order. `pending`: {output port: the
     input number waiting for the quantize point}, for those that have one. `held`: the same, held
-    for Take."""
-    hide, held = hidden(inst), held or {}
+    for Take. `groups`: the patch's Groups (groups.of), for the inputs' labels."""
+    hide, held, named = hidden(inst), held or {}, labels(inst)
     inputs = []
     for p in inst.manifest.inputs:
         src = inst.wires.get(p.id)
         inputs.append({"id": p.id, "number": p.number, "source": instances[src[0]].name if src else None,
+                       "label": routers.input_label(inst, p.id, instances, groups),
                        "wired": src is not None, "hidden": p.id in hide})
     outputs = []
     for p in inst.manifest.outputs:
         feeds = [o.name for o in instances.values() for source in o.wires.values() if source == (inst.id, p.id)]
         waiting, kept = pending.get(p.id), held.get(p.id)
-        outputs.append({"id": p.id, "number": p.number, "feeds": feeds, "wired": bool(feeds),
+        outputs.append({"id": p.id, "number": p.number, "label": output_label(inst, p.id),
+                        "named": p.id in named, "feeds": feeds, "wired": bool(feeds),
                         "hidden": p.id in hide, "live": int(round(inst.values.targets[p.id])),
                         "pending": None if waiting is None else int(round(waiting)),
                         "held": None if kept is None else int(round(kept))})
