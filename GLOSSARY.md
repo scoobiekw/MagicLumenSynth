@@ -434,9 +434,9 @@ _Avoid_: active, live, enabled
 File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
 _Avoid_: performance mode, LOD, resolution, Draft/Show, preset (one module's settings); a module has no quality of its own
 
-**Render fit**:
-Edit > Canvas size > Fit to the frame rate… (scoobiekw/MagicLumenSynth#591, `fit.py`): what a frame costs this computer now, the GPU's and the frame thread's CPU time, and from it the largest canvas of a shape (3:1 for a wide wall) whose GPU time fits File > Settings' frame rate and headroom, and how much each Mapping scales the canvas to its projector, or a wall controller's input to its own. The canvas sets only the GPU's share: when the CPU's alone is over, no canvas keeps the rate, and it says which rate the patch keeps. `docs/render-fit.md` has the measurements.
-_Avoid_: resolution calculator, auto-resolution, dynamic resolution (nothing changes by itself)
+**Canvas wizard**:
+File > Canvas wizard… and Edit > Canvas size > Canvas wizard… (scoobiekw/MagicLumenSynth#591, `canvas_wizard.py`): three steps for setting up a projection surface. It asks the surface's shape (any ratio) and what feeds it (blended projectors: how many across and down, each one's px and the overlap; or one wall controller or processor input), measures what a frame costs this computer now (the GPU's time in the modules' passes and the frame thread's CPU time), and gives the canvas to set: the surface's own px in the feed when the frame rate and headroom in File > Settings allow it, else the largest canvas of its shape that they do, which the outputs scale up. The canvas sets only the GPU's share: when the CPU's alone is over, no canvas keeps the rate, and it says which rate the patch keeps. `docs/canvas-wizard.md` has the measurements.
+_Avoid_: render fit, resolution calculator, auto-resolution, dynamic resolution (nothing changes by itself)
 
 **Interface size**:
 View > Interface size, 100, 125 or 150 %: the page's text and controls in every window, bigger for a dark stage at arm's length. Kept in the settings folder, never in the patch. It doesn't change the pictures the Outputs send.

@@ -1,6 +1,6 @@
-"""Render fit (scoobiekw/MagicLumenSynth#591): the largest canvas of a shape the frame rate holds,
-from what a frame costs, and how each Output scales it to the projectors or a wall controller.
-Expected values are worked by hand from the rule in fit.py's docstring."""
+"""The Canvas wizard (scoobiekw/MagicLumenSynth#591): for a surface of any shape and what feeds it,
+the largest canvas the frame rate holds, the surface's own px, the canvas to set, and how each
+Output scales it. Expected values are worked by hand from canvas_wizard.py's docstring."""
 import os
 import sys
 
@@ -10,7 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
-from lumensynth import fit  # noqa: E402
+from lumensynth import canvas_wizard as fit  # noqa: E402
 from lumensynth import live  # noqa: E402
 from lumensynth.host import MAX_CANVAS  # noqa: E402
 
@@ -38,19 +38,33 @@ def test_sizes_are_whole_steps_in_the_shape():
     assert fit.shaped(1083, 3.0) == (3240, 1080)        # 1083 rounds to 1080, a multiple of 8
 
 
-def test_the_gpus_time_is_predicted_in_proportion_to_the_pixels():
-    assert fit.predict_gpu_ms(10.0, (1920, 1080), (3840, 2160)) == pytest.approx(40.0)
+def test_the_gpus_time_is_a_part_per_frame_and_a_part_per_pixel():
+    # measured at one canvas: all of it per pixel
+    model = fit.gpu_model([((1920, 1080), 10.0)])
+    assert model[0] == 0 and fit.predict_gpu_ms(model, (3840, 2160)) == pytest.approx(40.0)
+    # measured at three: the line through the two farthest apart, 5.3 ms at 1 228 800 px and
+    # 17.5 at 7 680 000 (the instrument patch's 1920 x 640 and 4800 x 1600): 12.2 ms over
+    # 6 451 200 px is 1.891 ms per million, and 5.3 - 1.2288 x 1.891 = 2.976 ms a frame
+    model = fit.gpu_model([((1920, 640), 5.3), ((2880, 960), 7.0), ((4800, 1600), 17.5)])
+    assert model[0] == pytest.approx(2.976, abs=1e-3) and model[1] * 1e6 == pytest.approx(1.891, abs=1e-3)
+    assert fit.predict_gpu_ms(model, (4800, 1600)) == pytest.approx(17.5)
+    # a line that would start below 0 ms, or fall as pixels grow: per pixel, from the largest
+    assert fit.gpu_model([((1000, 1000), 1.0), ((2000, 1000), 10.0)]) == (0.0, pytest.approx(5e-6))
+    assert fit.gpu_model([((1000, 1000), 9.0), ((2000, 1000), 8.0)]) == (0.0, pytest.approx(4e-6))
 
 
 def test_the_largest_size_is_the_last_step_whose_gpu_time_fits():
     # 10 ms at 1920 x 1080 (2 073 600 px), 15 ms to spend: 3 110 400 px; at 3:1 that is
     # sqrt(3 110 400 / 3) = 1018.2 px tall, so 1016 (a multiple of 8): 3048 x 1016 = 3 096 768 px
-    assert fit.largest(10.0, (1920, 1080), 3.0, 15.0) == (3048, 1016)
+    assert fit.largest(fit.gpu_model([((1920, 1080), 10.0)]), 3.0, 15.0) == (3048, 1016)
+    # 3 ms a frame and 7 per 2 073 600 px: the 12 ms left pay for 3 554 743 px, 1088.5 tall: 1088
+    assert fit.largest((3.0, 7.0 / 2073600), 3.0, 15.0) == (3264, 1088)
     # a GPU with time to spare stops at the longest side a canvas may have: 8192 / 3 = 2730.7
     # tall at most, so 2728, and 3 x 2728 = 8184 across
-    assert fit.largest(0.01, (1920, 1080), 3.0, 15.0, max_side=8192) == (8184, 2728)
-    # nothing fits: even 64 px tall is over
-    assert fit.largest(1e9, (1920, 1080), 3.0, 15.0) is None
+    assert fit.largest((0.0, 1e-12), 3.0, 15.0, max_side=8192) == (8184, 2728)
+    # nothing fits: the part per frame alone is over, or even 64 px tall is
+    assert fit.largest((16.0, 1e-9), 3.0, 15.0) is None
+    assert fit.largest((0.0, 1.0), 3.0, 15.0) is None
 
 
 def test_the_plan_names_the_largest_size_and_marks_what_fits():
@@ -65,6 +79,15 @@ def test_the_plan_names_the_largest_size_and_marks_what_fits():
     assert rows[(3840, 1280)]["fits"] and not rows[(4800, 1600)]["fits"]
     assert [r["size"][1] for r in plan["rows"]] == sorted(r["size"][1] for r in plan["rows"])
     assert plan["cpu_rate"] == 60 and plan["gpu_rate_now"] == 60
+    assert plan["measured_at"] == [[2880, 960]] and plan["fixed_ms"] == 0
+
+
+def test_the_plan_draws_on_the_canvases_measured_before():
+    # 6 ms now at 2880 x 960 and 3 ms earlier at 1440 x 480 (a quarter of the pixels): 2 ms a
+    # frame and 3 per 2 073 600 px. The 13 ms left pay for 8 985 600 px: 1730.6 tall, so 1728
+    plan = fit.plan(6.0, 8.0, (2880, 960), 60, 0.9, RATES, earlier=[((1440, 480), 3.0)])
+    assert sorted(plan["measured_at"]) == [[1440, 480], [2880, 960]] and plan["fixed_ms"] == pytest.approx(2.0)
+    assert plan["largest"] == [5184, 1728]
 
 
 def test_a_cpu_over_the_budget_fits_no_canvas_and_names_the_rate_it_keeps():
@@ -112,13 +135,24 @@ def test_frame_cost_times_the_gpu_without_waiting_for_it():
         fbo.use()
         for _ in range(12):
             cost.begin()
-            fbo.clear(0.5, 0.2, 0.1, 1.0)
+            for _ in range(2):                  # two modules' passes, the second with one inside it
+                cost.pass_begin()
+                fbo.clear(0.5, 0.2, 0.1, 1.0)
+                cost.pass_begin()               # not timed again: GL can't nest the queries
+                cost.pass_end()
+                cost.pass_end()
             cost.end()
         got = cost.status()
         assert got["cpu_ms"] is not None and got["cpu_ms"] >= 0
         if got["gpu_error"] is None:            # a renderer without timer queries says so instead
             assert got["gpu_ms"] is not None and got["gpu_ms"] >= 0
             assert got["frames"] == 8           # the window's worth, each read `lag` frames late
+            assert len(cost._pool) + sum(map(len, cost._pending)) == 4    # 2 a frame for `lag` frames, reused
+        cost.begin()                            # a frame that raised inside a pass
+        cost.pass_begin()
+        cost.begin()
+        cost.end()
+        assert cost.status()["gpu_error"] == got["gpu_error"]
         cost.reset()
         assert cost.status()["gpu_ms"] is None and cost.status()["cpu_ms"] is None
         cost.release()
@@ -130,6 +164,8 @@ def test_frame_cost_without_gl_measures_the_cpu_alone():
     cost = live.FrameCost(None, frames=4)
     for _ in range(4):
         cost.begin()
+        cost.pass_begin()
+        cost.pass_end()
         cost.end()
     got = cost.status()
     assert got["cpu_ms"] is not None and got["gpu_ms"] is None and got["gpu_error"] is None

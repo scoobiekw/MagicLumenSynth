@@ -262,13 +262,13 @@ import moderngl
 import numpy as np
 
 from . import blackout as blackout_module
+from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
 from . import compositor as compositor_module
 from . import edits as edits_module
 from . import ffgl
 from . import ffgl_host
 from . import ffgl_sources
-from . import fit as fit_module
 from . import graph_history
 from . import group_library as group_library_module
 from . import groups as groups_module
@@ -2408,7 +2408,7 @@ class Host:
                     "tiles": [dict(t) for t in service.status["tiles"]], "warning": service.status["warning"]}
 
     def output_sizes(self):
-        """What each Output sends, for Render fit (fit.py, #591), in the patch's order:
+        """What each Output sends, for the Canvas wizard (canvas_wizard.py, #591), in the patch's order:
         [{"id", "name", "kind", "size": [w, h] px, "region": [x0, y0, x1, y1] or None}]. kind
         "mapping": a projector's output, drawn from `region` of its input pictures (frame-relative,
         the bounding box of its surfaces' input regions; None: no surfaces); "combine": several
@@ -2424,7 +2424,7 @@ class Host:
                 if mapping_module.is_mapping(inst):
                     raw = inst.extra.get(mapping_module.FIELD) or mapping_module.default()
                     entry.update(kind="mapping", size=[max(1, round(values["width"])), max(1, round(values["height"]))],
-                                 region=fit_module.mapping_region(raw))
+                                 region=canvas_wizard_module.mapping_region(raw))
                 elif combine_module.is_combine(inst):
                     entry.update(kind="combine", size=[max(1, round(values["width"])), max(1, round(values["height"]))])
                 out.append(entry)

@@ -113,42 +113,72 @@ class FrameMeter:
 
 
 class FrameCost:
-    """What a frame costs on each side, for Render fit (fit.py, #591): the frame thread's CPU
-    time in its work and the GPU's time for it, each a mean over the last `frames` frames.
+    """What a frame costs on each side, for the Canvas wizard (canvas_wizard.py, #591): the frame
+    thread's CPU time in its work and the GPU's time for its passes, each a mean over the last
+    `frames` frames.
 
-    begin() and end() go round the frame's work on the frame thread, with the host's GL context
-    current (App's before_frame and each_frame). The GPU's time is a GL_TIME_ELAPSED query
-    round the work; it is read `lag` frames later, from a ring of queries, when the GPU is long
-    done with it, so reading it never makes the frame thread wait. The CPU's is the thread's own
-    time (time.thread_time: on Windows it moves in 15.6 ms steps, which the mean over many frames
+    begin() and end() go round the frame's work on the frame thread (App's before_frame and
+    each_frame); pass_begin() and pass_end() round each module's passes (Graph._run, with the
+    host's GL context current). Each pass is a GL_TIME_ELAPSED query, and a frame's GPU time is
+    the sum of its passes': one query round the whole frame would count the time the GPU waits
+    for the frame thread to send it work, which on a patch the CPU holds back is most of it. The
+    queries are read `lag` frames later, when the GPU is long done with them, so reading never
+    makes the frame thread wait, and go back to a pool. The CPU's time is the thread's own
+    (time.thread_time: on Windows it moves in 15.6 ms steps, which the mean over many frames
     evens out). A GL error turns the GPU's side off for the run (`gpu_error` says why): the
-    frames go on. Read from any thread."""
+    frames go on. status() and reset() from any thread."""
 
     def __init__(self, ctx, frames=CPU_FRAMES, lag=GPU_LAG):
         self.ctx, self.lag = ctx, lag
-        self._queries = []                  # (query, frame n), the ring
-        self._n = 0
-        self._began = self._open = None
+        self._pool = []                     # queries free to use
+        self._frame = []                    # this frame's passes' queries
+        self._pending = collections.deque()     # earlier frames' lists, oldest first
+        self._open, self._depth = None, 0   # the pass being timed (a pass inside it isn't timed again)
+        self._began = None
         self._gpu = collections.deque(maxlen=frames)    # seconds
         self._cpu = collections.deque(maxlen=frames)
         self._lock = threading.Lock()
         self.gpu_error = None
 
     def begin(self):
+        if self._open is not None:          # the last frame raised inside a pass: close its query
+            self._depth = 1
+            self.pass_end()
+        self._depth = 0
         self._began = time.thread_time()
-        if self.ctx is None or self.gpu_error is not None:
+        self._frame = []
+        if len(self._pending) >= self.lag and self.gpu_error is None:
+            done = self._pending.popleft()
+            try:
+                total = sum(q.elapsed for q in done)
+            except Exception as e:                  # moderngl.Error: a driver that won't say
+                self._fail(e)
+                return
+            with self._lock:
+                self._gpu.append(total / 1e9)
+            self._pool.extend(done)
+
+    def pass_begin(self):
+        self._depth += 1
+        if self._depth > 1 or self.ctx is None or self.gpu_error is not None:
             return
         try:
-            if len(self._queries) <= self.lag:
-                self._queries.append(self.ctx.query(time=True))
-            q = self._queries[self._n % len(self._queries)]
-            if self._n >= len(self._queries):       # its last use was `lag` frames ago: done
-                elapsed = q.elapsed
-                with self._lock:
-                    self._gpu.append(elapsed / 1e9)
+            q = self._pool.pop() if self._pool else self.ctx.query(time=True)
             q.__enter__()
             self._open = q
-        except Exception as e:                      # moderngl.Error, or a driver without timer queries
+        except Exception as e:                      # moderngl.Error, or no timer queries here
+            self._fail(e)
+
+    def pass_end(self):
+        self._depth = max(0, self._depth - 1)
+        q = self._open
+        if self._depth or q is None:
+            return
+        self._open = None
+        try:
+            q.__exit__(None, None, None)
+            self._frame.append(q)
+        except Exception as e:
             self._fail(e)
 
     def end(self):
@@ -157,17 +187,13 @@ class FrameCost:
             with self._lock:
                 self._cpu.append(spent)
             self._began = None
-        q, self._open = self._open, None
-        if q is not None:
-            try:
-                q.__exit__(None, None, None)
-                self._n += 1
-            except Exception as e:
-                self._fail(e)
+        if self.gpu_error is None:
+            self._pending.append(self._frame)
+        self._frame = []
 
     def _fail(self, e):
         self.gpu_error = f"the GPU's time can't be measured here: {e}"
-        self._open = None
+        self._open, self._frame, self._pending, self._pool = None, [], collections.deque(), []
         with self._lock:
             self._gpu.clear()
 
@@ -189,7 +215,7 @@ class FrameCost:
 
     def release(self):
         """Drop the queries (moderngl frees them with the context)."""
-        self._queries, self._open = [], None
+        self._pool, self._frame, self._pending, self._open = [], [], collections.deque(), None
 
 
 def to_srgb8(picture):

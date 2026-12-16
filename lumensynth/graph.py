@@ -120,6 +120,7 @@ from .manifest import BYPASS
 from .manifest import HISTORY_PRECISION
 from .manifest import KINDS
 from .manifest import MIX
+from .manifest import OUTPUT_SERVICES
 from .measurements import Measurements
 from .params import Values
 from .prelude import PRELUDE
@@ -373,6 +374,7 @@ class Graph:
         self.runs = {}          # instance id -> passes run, warm-up included
         self.pre_runs = {}      # instance id -> runs of the passes before its own (manifest "passes")
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
+        self.timer = None       # times each instance's passes (live.FrameCost: the Canvas wizard), or None
         self.preview_every = 1  # previews (on_air.py) run every n-th frame (the Host's: its Quality)
         self.ran = set()        # the instance ids not idle on the last frame: on air or previewed
         self.aired = set()      # those an Output sends (on_air.seen), for the tally (#396)
@@ -618,6 +620,20 @@ class Graph:
                 self._run(inst, time)
 
     def _run(self, inst, time):
+        """Run one instance's passes for the frame, timed by `timer` (live.FrameCost) when set.
+        An Output's aren't timed: they draw at their own size, not the canvas's, and a projector
+        window still showing an Output's last frame holds up its pass until the screen's refresh,
+        which is waiting, not work."""
+        timer = self.timer
+        if timer is None or OUTPUT_SERVICES & set(inst.manifest.services):
+            return self._run_passes(inst, time)
+        timer.pass_begin()
+        try:
+            return self._run_passes(inst, time)
+        finally:
+            timer.pass_end()
+
+    def _run_passes(self, inst, time):
         if not inst.manifest.outputs or self.bypassed(inst) or self.resting(inst) or self._cuts(inst):   # no pass
             for service in inst.services:               # (a Viewer, a PTZ, a bypassed instance, an Effect at
                 service.idle(inst)                      # rest, a Router that only cuts): its services'

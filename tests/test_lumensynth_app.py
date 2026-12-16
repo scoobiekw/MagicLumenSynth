@@ -1678,10 +1678,10 @@ def test_the_blend_helper_plans_over_http_and_fit_canvas_keeps_the_picture_squar
         a.close()
 
 
-def test_fit_to_the_frame_rate_measures_and_scales_to_each_projector(tmp_path):
-    # Render fit (#591): Edit > Canvas size > Fit to the frame rate… asks /api/fit, which measures
-    # what a frame costs, offers the largest canvas of the shape asked for, and says how much each
-    # Mapping scales the half of the canvas it shows to its projector
+def test_the_canvas_wizard_measures_and_scales_to_each_projector(tmp_path):
+    # the Canvas wizard (#591), in File and in Edit > Canvas size, asks /api/canvas/wizard, which
+    # measures what a frame costs, weighs the largest canvas of the surface's shape against the
+    # surface's own px in the feed, and says how much each Mapping scales the canvas
     needs_gl()
     doc = json.loads(json.dumps(MAPPING_PATCH))
     doc["canvas"] = [96, 32]
@@ -1694,12 +1694,14 @@ def test_fit_to_the_frame_rate_measures_and_scales_to_each_projector(tmp_path):
     patch.write_text(json.dumps(doc), encoding="utf-8")
     a = App(tmp_path, None, "--patch", str(patch))
     try:
-        edit = next(m["items"] for m in a.json("/api/menu?window=main")["menus"] if m["label"] == "Edit")
-        sizes = next(i for i in edit if i.get("label") == "Canvas size")["items"]
-        assert any(i.get("action") == "canvas_fit" for i in sizes)
+        menus = {m["label"]: m["items"] for m in a.json("/api/menu?window=main")["menus"]}
+        sizes = next(i for i in menus["Edit"] if i.get("label") == "Canvas size")["items"]
+        assert any(i.get("action") == "canvas_wizard" for i in sizes)
+        assert any(i.get("action") == "canvas_wizard" for i in menus["File"])
+        ask = "/api/canvas/wizard?aspect=3:1&feed=projectors&across=2&down=1&projector=64x36&overlap=8"
         deadline = time.monotonic() + STARTUP
         while True:
-            got = a.json("/api/fit?aspect=3:1&input=288x64")
+            got = a.json(ask)
             assert got["ok"], got
             if got["plan"]["measured"] or time.monotonic() > deadline:
                 break
@@ -1707,15 +1709,22 @@ def test_fit_to_the_frame_rate_measures_and_scales_to_each_projector(tmp_path):
         plan = got["plan"]
         assert plan["measured"] and plan["canvas"] == [96, 32] and plan["aspect_label"] == "3:1"
         assert plan["gpu_ms"] is not None or plan["gpu_error"]
-        # half of 96 x 32 is 48 x 32, onto 64 x 36: x1.33 across, x1.125 down
+        # two 64 x 36 projectors sharing 8 px light 120 x 36; a 3:1 surface is 108 x 36 of it,
+        # which any GPU draws at the frame rate: set it, and each Mapping shows 54 x 36 of it
+        assert got["feed"] == {"kind": "projectors", "size": [120, 36], "native": [108, 36], "bars": None}
+        assert got["recommend"]["size"] == [108, 36] and got["recommend"]["why"] in ("native", "cpu"), (got["recommend"], {k: plan[k] for k in ("gpu_ms", "cpu_ms", "fixed_ms", "per_mpx_ms", "largest", "limit")})
         maps = {o["id"]: o for o in got["outputs"] if o["kind"] == "mapping"}
         assert maps["map1"]["size"] == [64, 36] and maps["map1"]["region"] == [0, 0, 0.5, 1]
         assert maps["map2"]["region"] == [0.5, 0, 1, 1]
+        # half of 96 x 32 is 48 x 32, onto 64 x 36: x1.33 across, x1.125 down
         assert maps["map1"]["scale"] == pytest.approx([64 / 48, 36 / 32])
-        # the 96 x 32 canvas into a 288 x 64 input: x2 to 192 x 64, bars at the sides
-        assert got["input"]["now"] == {"scale": 2.0, "placed": [192, 64], "bars": "sides"}
-        assert a.json("/api/fit?aspect=wide")["ok"] is False
-        assert a.json("/api/fit?input=3840")["ok"] is False
+        assert maps["map1"]["scale_set"] == pytest.approx([64 / 54, 1.0])
+        # a UHD wall controller input: the 3:1 surface is as wide, black above and below
+        got = a.json("/api/canvas/wizard?aspect=3:1&feed=controller&input=3840x2160")
+        assert got["feed"] == {"kind": "controller", "size": [3840, 2160], "native": [3840, 1280], "bars": "top and bottom"}
+        for bad in ("aspect=wide", "feed=controller&input=3840", "feed=projectors&across=two&projector=64x36",
+                    "feed=projectors&across=2&projector=64x36&overlap=40", "feed=cables"):
+            assert a.json("/api/canvas/wizard?" + bad)["ok"] is False, bad
     finally:
         a.close()
 

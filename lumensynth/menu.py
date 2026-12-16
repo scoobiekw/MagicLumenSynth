@@ -42,9 +42,12 @@ from .settings import BACKGROUND_DRAGS
 from .settings import INTERFACE_SIZES
 
 TOP = (("file", "File"), ("edit", "Edit"), ("view", "View"), ("window", "Window"), ("help", "Help"))
+CANVAS_WIZARD_LABEL = "Canvas wizard…"     # in File and in Edit > Canvas size (#591)
+CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds it, then the largest canvas "
+                     "this computer draws at the frame rate, and how much it is scaled to the projectors")
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
-           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_fit", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
+           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
@@ -159,6 +162,7 @@ def _file(ctx):
                   title="Browse what the Shaders folder holds, search it, and add one to the node graph"),
             SEPARATOR,
             _item("Settings…", "settings"),
+            _item(CANVAS_WIZARD_LABEL, "canvas_wizard", title=CANVAS_WIZARD_TIP),
             SEPARATOR,
             _item("Quit", "quit", app_window=True)]
 
@@ -170,9 +174,7 @@ def _edit(ctx):
     sizes = [_item(f"{w} × {h}", "canvas", {"width": w, "height": h}, checked=[w, h] == canvas)
              for w, h in presets + current]
     sizes.append(SEPARATOR)
-    sizes.append(_item("Fit to the frame rate…", "canvas_fit",
-                       title="The largest canvas of a shape this computer draws at the frame rate, "
-                             "and how each Output scales it to the projectors (#591)"))
+    sizes.append(_item(CANVAS_WIZARD_LABEL, "canvas_wizard", title=CANVAS_WIZARD_TIP))
     sizes.append(_item("Custom…", "canvas_custom", dict(zip(("width", "height"), canvas)),
                        title="Type a width and height: a projection rig's canvas, the shape of its screen"))
     history = ctx.get("history") or {}
