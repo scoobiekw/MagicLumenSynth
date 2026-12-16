@@ -118,9 +118,12 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 ### 4.1 Signal flow
 
 ```
-inputs (each: source -> Bus router with standby clips -> Color -> Geometry)
-  Blow, Squish, PTZ, NestDrop-style decks (Preset modules), Media
-  FX loop: Bus router -> MilkDrop Preset (source input) -> back as an input
+inputs (each a Group: source -> Bus router with standby clips -> Color -> Geometry)
+  UVC Camera 1, UVC Camera 2, NDI PTZ, NDI Phone, NDI Guest
+Source matrix (#548): inputs 1-25 the Sources (the inputs, 5 clips, generators: MilkDrop presets,
+  ISF, Shadertoy, Pattern), 26 on the Re-entries (Side A, Side B, Composition, Mirrors, FX return)
+  outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX -> every source picker's inputs 1-7
+  output FX send -> MilkDrop Preset (source input) -> Color -> Geometry -> back as FX return
 
 side A (Group)                         side B (Group, a copy)
   Bus router (source 1) -> Color/Geometry      the same
@@ -134,6 +137,11 @@ Mixer (crossfader A/B, blend mode) -> Logo (Bus router of images; alpha or mask)
 ```
 
 The inputs are offered to every source picker, so a camera is conditioned once and used anywhere.
+The Source matrix gives each picker's slots a fixed meaning (slot 4 is always Deck 1) while what
+plays there is routed: a single-destination router per slot, as NestDrop's queue was per deck. A
+generator runs only while a slot routes it (the Matrix reads only the inputs its outputs show), so
+25 of them cost what the routed ones cost. Routing a Re-entry back into what feeds it is video
+feedback, one frame behind, and asks to be confirmed (#553).
 
 ### 4.2 Swapping a chain on air
 
@@ -209,7 +217,9 @@ Resync forward to Pulse over OSC (host and port in Settings).
 ADR 0006 keeps queues and blending out of the Preset module ("that is the patch's job"). A deck of
 25 presets as 25 instances behind a Bus router is heavy. A **MilkDrop deck** needs a design: one
 instance that holds a queue of presets and switches between them, or a lighter way to keep 25
-presets ready. That revisits ADR 0006, so it starts as a design question. The NestDrop-style
+presets ready. That revisits ADR 0006, so it starts as a design question. Meanwhile the Source
+matrix (#548) is the deck: presets as Matrix inputs, Deck 1 and Deck 2 as its outputs, and only the
+routed presets run; what it lacks is NestDrop's blend from one preset to the next. The NestDrop-style
 controls (speeds for zoom, rotation and warp, strobe on, speed and pulse width, per-band gains)
 belong on the Preset module either way. The user will point to the SpoutJam presets they play, as
 the test set for the FX loop.
@@ -233,9 +243,17 @@ Built (#534), drawn as the maintainer's rig is: a tab row over the strip, each t
 under it (the Perform view's entry named as the tab), the Master tall at the right under the
 Composition tab, the crossfader along the bottom beside Tap, and room kept
 for ×2, ÷2 and resync (#532) and the looks (#528). The tabs are A1, A2, A FX, A Kaleido, B1, B2,
-B FX, B Kaleido, Logo, Mirrors, Composition; over them a top row, as the rig's outer pager: a page
-of its own for each input (Blow, Squish, PTZ, Deck 1, Deck 2, Clip, FX loop), then Perform. Blow
-and Squish, one design, are laid out alike; PTZ adds its head under them. A page groups each module's controls
+B FX, B Kaleido, Logo, Mirrors, Composition; over them a top row, as the rig's outer pager: a
+slot tab for each output of the Source matrix (Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX, FX
+send; #548), then Perform, then Setup. The slot tabs share one **Nest page**, the rig's Nest One:
+the output's crosspoint as a 5x5 grid of the Sources, named by their labels (#551), where the rig
+has its 25 queue buttons (rows 34 high on a 50 pitch, the rig's 40 on 60, so a row of the
+Re-entries fits under them), and under them the rig's 14 faders, playing what the output routes:
+its parameters marked for performance (#552; a Group's, its marked Controls), one block of OSC
+messages per Matrix input, the routed one's enabled by the crosspoint's feedback. A Re-entry's
+button takes a hold where it would feed back (#553). Setup, a tab row of its own, holds a page for
+each input Group (UVC Camera 1, UVC Camera 2, NDI PTZ, NDI Phone, NDI Guest, FX return), laid out
+alike as one design, NDI PTZ with its head, and Routing. A page groups each module's controls
 under its name, an effect's with a Bypass under them, as the rig's layer panels; A2's page holds
 its blend mode (hidden on A1); a source's Preview row sits under its Program at half height, as
 the rig's, and each geometry cluster on the left with its Mirror row inside it; the crossfader's
@@ -244,8 +262,8 @@ controls, which carry one block of OSC messages per tab and play the picked tab'
 `/selected`, done in the layout: A1, A2, B1 and B2 are one page). For the levels, each side became
 a stack as in Resolume: a Compositor of its two sources over black (layer 1 and 2 opacities, 2's
 blend mode), then an FX mix over the effects, then the kaleidoscope's mix; and the composition's
-layer 1 opacity is the Master. The instrument patch lays out all 274 of its controls (and the
-effects' Bypasses) in 672 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
+layer 1 opacity is the Master. The instrument patch lays out all 280 of its controls (and the
+effects' Bypasses, and the Nest page's faders) in 737 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
 for #526 to drive.
 
 ## 5. Build order
@@ -269,6 +287,10 @@ Sub-issues of #523, the tracking issue:
 | 1 | #533 The instrument patch from what exists | (#531 for its FX chain) |
 | 2 | #534 Paged TouchOSC export with the strip | #533, #526 |
 | 2 | #526 Feedback sends labels | |
+| 2 | #548 The Source matrix and the Nest page | #534, #551, #552, #553 |
+| 2 | #551 Matrix input and output labels | |
+| 2 | #552 Parameters marked for performance | |
+| 2 | #553 Confirm a crosspoint that feeds back | |
 | 3 | #524 Compile a Group library at patch load | |
 | 3 | #525 Swap on air: quantised, crossfading (the gate) | #524 |
 | 3 | #527 Fixed Control slots | #526 |
