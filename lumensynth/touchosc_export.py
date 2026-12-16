@@ -614,7 +614,9 @@ def _parts(pp, g, pickers):
     """A Group's slots in parts: ([chain slots per source chain], [(member, its slots)] for the
     rest, in the order of its Controls). Keys match between copies of one design: a chain's by
     place in the chain (m<n>_<parameter>), the rest by Control id; its own Bus routers' basics
-    it doesn't show as Controls come last (inner<n>_<parameter>)."""
+    it doesn't show as Controls come last (inner<n>_<parameter>). A Control of one input's port
+    (a Compositor's mode3, of layer3) goes with the chain feeding that input (into_<id>), as the
+    rig's Layer 2 has its blend mode."""
     controls = [(c, pp.resolve(*c["param"])) for c in g.get("controls", [])]
     controls = [(c, ip) for c, ip in controls if ip is not None]
     shown = {tuple(c["param"]) for c, _ in controls}
@@ -627,9 +629,18 @@ def _parts(pp, g, pickers):
         slots += [(f"m{ch.index(c['param'][0])}_{c['param'][1]}", c.get("name") or _readable(c["id"]), ip)
                   for c, ip in controls if c["param"][0] in ch[1:]]
         chain_slots.append(slots)
+    feeds = {tuple(w["to"]): w["from"][0] for w in pp.wires}
+    of_port = set()
+    for c, ip in controls:
+        port = ip[1].port
+        src = feeds.get((ip[0].id, f"{port[2]}{port[1]}")) if port is not None and port[2] else None
+        k = next((k for k, ch in enumerate(chains) if src in ch), None)
+        if k is not None and c["param"][0] not in in_chain:
+            chain_slots[k].append((f"into_{port[0]}", c.get("name") or _readable(c["id"]), ip))
+            of_port.add(c["id"])
     rest = []
     for c, ip in controls:
-        if c["param"][0] not in in_chain:
+        if c["param"][0] not in in_chain and c["id"] not in of_port:
             if rest and rest[-1][0] == c["param"][0]:
                 rest[-1][1].append((c["id"], c.get("name") or _readable(c["id"]), ip))
             else:
@@ -644,6 +655,12 @@ def _parts(pp, g, pickers):
 
 def _signature(slots):
     return tuple((key, _kind(*ip)) for key, _, ip in slots)
+
+
+def _chain_design(slots):
+    """A chain's design, without the Controls of the input it feeds (into_<id>): chains alike but
+    for those share a page, the Controls greyed for a chain without them."""
+    return _signature([s for s in slots if not s[0].startswith("into_")])
 
 
 # --- Fitting a page
@@ -889,7 +906,7 @@ def plan(patch, instances):
         chains = [(gi, n, ch) for gi, g in enumerate(gs) for n, ch in enumerate(parts[g["id"]][0], 1)]
         by_design = {}
         for c in chains:
-            by_design.setdefault(_signature(c[2]), []).append(c)
+            by_design.setdefault(_chain_design(c[2]), []).append(c)
         chain_page = {}
         for group in by_design.values():
             slots = shared([ch for _, _, ch in group])

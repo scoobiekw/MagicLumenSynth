@@ -220,7 +220,8 @@ for ×2, ÷2 and resync (#532) and the looks (#528). The tabs are A1, A2, A FX, 
 B FX, B Kaleido, Logo, Mirrors, Composition; over them a top row, as the rig's outer pager: a page
 of its own for each input (Blow, Squish, PTZ, Deck 1, Deck 2, Clip, FX loop), then Perform. Blow
 and Squish, one design, are laid out alike; PTZ adds its head under them. A page groups each module's controls
-under its name, an effect's with a Bypass under them, as the rig's layer panels; tabs of one kind share one set of
+under its name, an effect's with a Bypass under them, as the rig's layer panels; A2's page holds
+its blend mode (greyed on A1); tabs of one kind share one set of
 controls, which carry one block of OSC messages per tab and play the picked tab's (Resolume's
 `/selected`, done in the layout: A1, A2, B1 and B2 are one page). For the levels, each side became
 a stack as in Resolume: a Compositor of its two sources over black (layer 1 and 2 opacities, 2's

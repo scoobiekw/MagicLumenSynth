@@ -447,8 +447,11 @@ def test_one_set_of_controls_follows_the_tab_row_across_the_sides_chains(instrum
         msgs = n.findall("messages/osc")
         assert len(msgs) % 4 == 0 and "onReceiveNotify" in prop(n, "script"), prop(n, "name")
         quarter = len(msgs) // 4
-        assert [m.findtext("enabled") for m in msgs] == ["1"] * quarter + ["0"] * 3 * quarter, prop(n, "name")
-        addresses.append(paths(n))
+        tag = prop(n, "tag") or ""                      # one the first tab lacks: all off (layer 2's blend mode)
+        first = (tag.split()[1].split("|")[0] != "-") if n.get("type") == "RADIO" else tag[:1] != "0"
+        assert [m.findtext("enabled") for m in msgs] == ["1" if first else "0"] * quarter + ["0"] * 3 * quarter, prop(n, "name")
+        if first:                                       # a missing target's block repeats another's address
+            addresses.append(paths(n))
     assert len(addresses) > 10
     flat = {a for ps in addresses for a in ps}
     assert {"/lumensynth/side_a_src1/program", "/lumensynth/side_a_src2/take",
@@ -535,6 +538,18 @@ def test_each_effect_on_a_page_is_a_group_with_its_name_over_it_and_a_bypass_und
     assert len(mixes) == 5                                              # "Edges" under Edges: its Mix
     instrument.apply_control_message("/lumensynth/side_a_edges/bypass", [1.0])
     assert instrument.graph.bypassed(instrument.graph.instances["side_a_edges"])
+
+
+def test_layer_2s_blend_mode_sits_with_layer_2_as_the_rigs(instrument):
+    """A Control of one input's port (the side's Compositor mode3, of layer3) goes with the chain
+    feeding that input: the blend mode on the page A1, A2, B1 and B2 share, working on A2 and B2
+    and greyed on A1 and B1, not on the FX page."""
+    blob, _ = instrument_layout(instrument)
+    chains, fx = (next(p for p in pages(blob) if prop(p, "name") == n) for n in ("page1", "page2"))
+    row = next(n for n in chains.findall("children/node") if prop(n, "name") == "page1_into_mode")
+    assert prop(row, "tag").split()[1] == "-|/lumensynth/side_a_blend/mode3|-|/lumensynth/side_b_blend/mode3"
+    assert not [n for n in fx.iter("node") if "/lumensynth/side_a_blend/mode3" in paths(n)]
+    assert [t for t, *_ in tab_row(blob)][:4] == ["A1", "A2", "A FX", "A Kaleido"]
 
 
 def test_an_effects_bypass_a_group_already_shows_is_not_made_again(instrument):
