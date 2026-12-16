@@ -262,7 +262,7 @@ controls, which carry one block of OSC messages per tab and play the picked tab'
 `/selected`, done in the layout: A1, A2, B1 and B2 are one page). For the levels, each side became
 a stack as in Resolume: a Compositor of its two sources over black (layer 1 and 2 opacities, 2's
 blend mode), then an FX mix over the effects, then the kaleidoscope's mix; and the composition's
-layer 1 opacity is the Master. The instrument patch lays out all 280 of its controls (and the
+layer 1 opacity is the Master. The instrument patch lays out all 279 of its controls (and the
 effects' Bypasses, and the Nest page's faders) in 737 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
 for #526 to drive.
 

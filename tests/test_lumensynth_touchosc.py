@@ -405,7 +405,8 @@ def paths(n):
 
 def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_old_layouts_count(instrument):
     blob, info = instrument_layout(instrument)
-    assert info["laid_out"] == len(everything_picked(instrument)) and info["left_out"] == []
+    spare = ("sources", "output9")                      # the Source matrix's spare output: nothing to route
+    assert info["laid_out"] == len(everything_picked(instrument) - {spare}) and info["left_out"] == []
     assert info["pages"] == ["A1", "A2", "A FX", "A Kaleido", "B1", "B2", "B FX", "B Kaleido", "Logo", "Mirrors",
                              "Composition"]                  # as the rig's Resolume tabs; the master's last
     assert info["top"] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Perform", "Setup"]
@@ -717,6 +718,45 @@ def test_every_perform_view_entry_has_a_control_however_many_spill_off_the_strip
         assert any(a.startswith(f"/lumensynth/{inst}/{p}") for a in sent_to), e
     assert info["left_out"] == []
     assert any(t.startswith("Perform") for t in info["pages"])
+
+
+def test_two_matrices_feeding_the_pickers_have_their_slot_tabs_in_patch_order(instrument):
+    """A second Matrix feeding a picker gets a Nest page of its own; its slot tabs follow the
+    first's on the top row, as they come in the patch."""
+    patch = instrument.patch()
+    patch["instances"].append({"id": "more", "module": "matrix"})
+    patch["wires"] += [{"from": ["gen_plasma", "picture"], "to": ["more", "input1"]},
+                       {"from": ["more", "output1"], "to": ["side_a_src1", "input8"]}]
+    instrument.load_patch(patch)
+    blob, _ = instrument_layout(instrument)
+    texts = [t for t, _, _, _ in tab_row(blob, "top")]
+    assert texts[:8] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
+    assert texts[8].endswith("Output 1") and texts[9:] == ["Perform", "Setup"]
+    assert len({p for _, p, _, _ in tab_row(blob, "top")[:9]}) == 2
+
+
+def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instrument):
+    """A Matrix's spare output (the next to wire, nothing downstream) has no slot tab and no
+    crosspoint row: the count leaves it out."""
+    m = instrument.graph.instances["sources"]
+    wired = [p.id for p in m.manifest.parameters if p.port is not None and p.port[0] == "output"]
+    assert wired[-1] == "output9"                       # the spare
+    blob, info = instrument_layout(instrument)
+    addressed = {"".join(p.findtext("value") for p in m_.findall("path/partial"))
+                 for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
+    assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
+    assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
+    assert info["laid_out"] == 279                      # 280 before #548's review: output9 counted
+
+
+def test_a_re_entry_played_on_the_perform_view_keeps_its_page_there_and_an_input_keeps_setup(instrument):
+    """The Matrix's Re-entries (the composition, the mirrors) are played from Perform, so they stay
+    there; a camera Group, even with a Control on the Perform view, stays an input under Setup."""
+    patch = instrument.patch()
+    patch.setdefault("perform", []).append({"param": ["uvc1_geo", "zoom"]})
+    blob, _ = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
+    setup = [t for t, _, _, _ in tab_row(blob, "setup_tabs")]
+    assert "UVC Camera 1" in setup and "Composition" not in setup and "Mirrors" not in setup
 
 
 def test_an_input_named_like_the_routing_stays_with_the_inputs(instrument):

@@ -711,7 +711,8 @@ local function show(n)
     l.visible = at ~= nil
     if at ~= nil then
       l.values.text = names[n]
-      l.textSize = name_size(#names[n])
+      local _, letters = string.gsub(names[n], "[^\\128-\\191]", "")    -- characters, not UTF-8 bytes
+      l.textSize = name_size(letters)
     end
   end
 end
@@ -1424,12 +1425,20 @@ def plan(patch, instances):
     placed = {g["id"] for gs in copies for g in gs}
     pickers = {rid for gs in copies for g in gs for rid in gathered.get(g["id"], [])}
     nests = _nests(pp, pickers)                     # the Matrices feeding the pickers: {id: [their outputs fed]}
-    for mid in nests:                               # their crosspoints are on the Nest page (a spare output's: none)
-        seen.update((mid, p.id) for p in instances[mid].manifest.parameters if _crosspoint(instances[mid], p))
-    into = pickers | set(nests)
-    feeding = {pp.group_of[w["from"][0]] for w in pp.wires if w["to"][0] in into and w["from"][0] in pp.group_of}
-    inputs = [g for g in pp.groups if g["id"] in feeding and g["id"] not in placed and g["id"] not in performed
-              and flat[g["id"]]]
+    for mid in nests:                               # their crosspoints are on the Nest page; a variadic Matrix's
+        seen.update((mid, p.id) for p in instances[mid].manifest.parameters    # spare output (nothing wired
+                    if _crosspoint(instances[mid], p))                          # from it): none to route
+    def feeding(into):
+        return {pp.group_of[w["from"][0]] for w in pp.wires if w["to"][0] in into and w["from"][0] in pp.group_of}
+    after, step = set(nests), set(nests)            # what the Matrices feed, on and on
+    while step:
+        step = {w["to"][0] for w in pp.wires if w["from"][0] in step} - after
+        after |= step
+    reentries = {pp.group_of[i] for i in after if i in pp.group_of}
+    # an input: a Group feeding the pickers or the Matrix, but not a Re-entry played on the Perform
+    # view (the composition, the mirrors: downstream of the Matrix), whose page is there
+    inputs = [g for g in pp.groups if g["id"] in feeding(pickers | set(nests)) and g["id"] not in placed
+              and not (g["id"] in reentries and g["id"] in performed) and flat[g["id"]]]
     placed |= {g["id"] for g in inputs}
 
     pages, tabs, top = [], [], []
@@ -1517,10 +1526,12 @@ def plan(patch, instances):
                     routing.append(slot)
     if routing:
         top += [("Routing" + (f" {k + 1}" if k else ""), i, "routing", 1) for k, i in enumerate(add(routing, 1, True))]
+    slots = []
     for mid, ports in nests.items():                # a Nest page each (last, so the others keep their names),
         pages.append({"targets": len(ports), "top": True, "nest": (mid, ports), "items": []})
-        top = [(matrix.output_label(instances[mid], port), len(pages) - 1, "slot", t)   # its slot tabs first
-               for t, port in enumerate(ports, 1)] + top
+        slots += [(matrix.output_label(instances[mid], port), len(pages) - 1, "slot", t)   # its slot tabs first,
+                  for t, port in enumerate(ports, 1)]                                  # in patch order
+    top = slots + top
     return strip, pages, tabs + master_tabs, top, left_out
 
 
@@ -1897,8 +1908,8 @@ def for_patch(patch, instances, title="MagicLumenSynth"):
         if "nest" in page:                          # the Nest page: its outputs' crosspoints laid out
             mid, ports = page["nest"]
             children = _nest_nodes(pp, names[n], instances[mid], ports, colour)
-            laid |= {(mid, p.id) for p in instances[mid].manifest.parameters    # (a spare output's: nothing
-                     if _crosspoint(instances[mid], p)}                          # to route, so no tab)
+            laid |= {(mid, p.id) for p in instances[mid].manifest.parameters    # its slot tabs' (a spare
+                     if _crosspoint(instances[mid], p) and p.id in ports}   # output's: nothing to route)
         for item, frame in page["items"]:
             children += _item_nodes(pp, names[n], item, frame, colour)
             if item[0] != "bypass":                 # an effect's Bypass made for its group: not a Control laid out
