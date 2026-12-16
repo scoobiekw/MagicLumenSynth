@@ -19,12 +19,15 @@ the same path the rest of the host uses:
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<rate>/halve    a rate's ÷2 button: half as fast (stops at its range's end)
     /lumensynth/<instance>/<rate>/double   its ×2 button: twice as fast (stops at its range's end)
-    /lumensynth/<instance>/<param>/mod/<setting>   its LFO: shape (sine, triangle, saw_up, saw_down,
-                                           square, random_step, smooth_random; off removes it),
-                                           sync 1/0, rate (a division such as "1/4" or "2 bars",
-                                           or Hz when free), phase 0..1, depth -1..1, min and
-                                           max 0..1 (the window it swings in)
-    /lumensynth/<instance>/<param>/mod/<setting>/norm   rate, phase, depth, min or max as 0..1
+    /lumensynth/<instance>/<param>/mod/<setting>   its LFO: shape (sine, bounce, loop, saw_down,
+                                           square, random_step, smooth_random, once; triangle and
+                                           saw_up are bounce and loop; off removes it), sync 1/0,
+                                           rate (a division such as "1/4" or "2 bars", or Hz when
+                                           free), scale 0.25..4 (the period x it), restart (clock,
+                                           bar or free), phase 0..1, depth -1..1, min and max 0..1
+                                           (the window it swings in)
+    /lumensynth/<instance>/<param>/mod/start   start a once modulator's pass (a Trigger)
+    /lumensynth/<instance>/<param>/mod/<setting>/norm   rate, scale, phase, depth, min or max as 0..1
     /lumensynth/<group>/<control>          a Group's Control: its inner parameter (and /norm, /mod/...)
     /lumensynth/<router>/program <n>       cut input n straight to a Router's Program (at its quantize)
     /lumensynth/<router>/preview <n>       line input n up on its Preview (at once)
@@ -37,6 +40,7 @@ the same path the rest of the host uses:
     /lumensynth/<router>/inputs <n>        feedback only: how many inputs the Router offers
     /lumensynth/tap                        a tap on tap tempo (the master clock; a Trigger)
     /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
+    /lumensynth/restart_on_bar <1|0>       modulators restart on the bar (those left to the clock)
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py; Triggers)
     /lumensynth/transport/locate <s>       jump the show position there (playing <1|0>, rate <x>,
@@ -53,6 +57,8 @@ the same path the rest of the host uses:
     /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its module
     /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it (values glide)
+    /lumensynth/<matrix>/output<n> <input> [confirm]   route an input into a Matrix's output (0:
+                                           nothing); a Feedback crosspoint needs "confirm" after it
     /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
     /lumensynth/<matrix>/salvo/remove <name> remove it

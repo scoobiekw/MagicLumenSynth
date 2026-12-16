@@ -62,10 +62,12 @@ def fresh(since, bpm):
 @dataclass(frozen=True)
 class ClockReading:
     """What the master clock gives modules: a continuous beat count (42.5: half way from beat
-    42 to 43), the tempo and the bar's length in beats."""
+    42 to 43), the tempo, the bar's length in beats, and whether modulators restart on the bar
+    (modulators.py: those that leave it to the clock; #529)."""
     beat: float = 0.0
     bpm: float = DEFAULT_BPM
     beats_per_bar: int = DEFAULT_BEATS_PER_BAR
+    restart: bool = False
 
 
 class BeatClock:
@@ -233,6 +235,7 @@ class MasterClock:
         self.priority = []              # the user's order (ids, kept even for absent sources)
         self.set_priority(DEFAULT_PRIORITY)
         self.beats_per_bar = DEFAULT_BEATS_PER_BAR
+        self.restart = False            # modulators restart on the bar (those that ask the clock)
         self.leader = None
         self.now = None
         self.beat = 0.0
@@ -280,21 +283,31 @@ class MasterClock:
         return True
 
     def load(self, settings):
-        """A patch's "clock": {"priority": [ids], "beats_per_bar": n}; missing ones default
-        (DEFAULT_PRIORITY, DEFAULT_BEATS_PER_BAR)."""
-        priority, beats = self.read(settings)
+        """A patch's "clock": {"priority": [ids], "beats_per_bar": n, "restart_on_bar": bool};
+        missing ones default (DEFAULT_PRIORITY, DEFAULT_BEATS_PER_BAR, off)."""
+        priority, beats, restart = self.read(settings)
         self.set_priority(priority)
         self.set_beats_per_bar(beats)
+        self.restart = restart
 
     @staticmethod
     def read(settings):
-        """What load would set from `settings`, changing nothing: (priority, beats_per_bar).
+        """What load would set from `settings`, changing nothing: (priority, beats_per_bar,
+        restart on the bar).
         Raises (ValueError, TypeError, AttributeError) where load would, so a patch load can find
         out before it changes anything (scoobiekw/MagicLumenSynth#208)."""
         settings = settings or {}
         priority = list(settings.get("priority", DEFAULT_PRIORITY))
         beats = int(settings.get("beats_per_bar", DEFAULT_BEATS_PER_BAR))
-        return priority, beats if 1 <= beats <= MAX_BEATS_PER_BAR else DEFAULT_BEATS_PER_BAR
+        restart = settings.get("restart_on_bar", False)
+        restart = restart if isinstance(restart, bool) else restart in (0, 1) and bool(restart)   # true/false or 1/0; else off
+        return priority, beats if 1 <= beats <= MAX_BEATS_PER_BAR else DEFAULT_BEATS_PER_BAR, restart
+
+    def settings(self):
+        """The patch's "clock", as load takes it (restart_on_bar only when on, so a patch saved
+        without it is saved the same)."""
+        return {"priority": list(self.priority), "beats_per_bar": self.beats_per_bar,
+                **({"restart_on_bar": True} if self.restart else {})}
 
     # ------------------------------------------------------------ running
     def tap_tempo(self, now):
@@ -380,10 +393,10 @@ class MasterClock:
 
     def reading(self):
         """The clock as modules see it now (ClockReading)."""
-        return ClockReading(self.beat, self.bpm, self.beats_per_bar)
+        return ClockReading(self.beat, self.bpm, self.beats_per_bar, self.restart)
 
     def status(self, now):
         return {"leader": self.leader, "bpm": self.bpm, "beat": self.beat,
-                "beats_per_bar": self.beats_per_bar,
+                "beats_per_bar": self.beats_per_bar, "restart_on_bar": self.restart,
                 "sources": [{"id": s.id, "reach": s.reach, "alive": bool(s.alive(now)), "bpm": s.bpm(now)}
                             for s in self.order()]}

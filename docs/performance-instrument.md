@@ -81,10 +81,10 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | Logo: images with alpha, masks over cameras | **Media** plays PNGs with straight alpha; Mixer alpha/intersect; Key | Partial: no mask mode |
 | PTZ through Companion | **PTZ** module, VISCA over IP (#274) | Built, no Companion needed |
 | StageFlow mirrors over the composition | Geometry's mirror modes on the Composition | Partial: one mirror, not a layered stack |
-| Movement in time with the tempo | **Modulators**: LFOs synced from 1/16 beat to 16 bars, ×2/÷2 on rates (#279) | Partial: no "once" shape, no restart on the bar |
+| Movement in time with the tempo | **Modulators**: LFOs synced from 1/16 beat to 16 bars, ×2/÷2 on rates (#279) | Built (#529): once, loop and bounce, restart on the bar, a scale on each rate |
 | Recalling a look | Per-instance Presets | Missing at the Group level |
 | Tap to Pulse | Tap moves Link peers; Pulse is a clock source | Partial: see 4.7 |
-| The TouchOSC layout | **Export TouchOSC layout for this patch** (#79, #398): one 1024×768 page | Partial: no pages, labels fixed at export |
+| The TouchOSC layout | **Export TouchOSC layout for this patch** (#79, #398, #534): a strip and pages for one iPad, shared pages for copies of a design | Partial: labels fixed at export (#526) |
 
 ## 3. Decisions
 
@@ -171,6 +171,22 @@ Modulators already sync to the master clock and stay in step with the bar. Addit
 - a **restart on the bar** setting, global or per modulator, to try against free-running;
 - a **scale** on each rate, alongside ×2 and ÷2, so a movement can be tuned between the halvings.
 
+Built in #529 (`lumensynth/modulators.py` has the detail). Shapes are listed as loop (the rising
+saw) and bounce (the triangle); patches keep `saw_up` and `triangle`, so they load and save
+unchanged. A modulator's settings, beside shape, sync, rate and the rest:
+`/lumensynth/<instance>/<param>/mod/scale <0.25..4>` (the period × it; `/norm` on a log curve,
+0.5 is ×1), `.../mod/restart <clock|bar|free>` and `.../mod/start`, a Trigger that starts a
+once's pass (listed among the Triggers, so MIDI learns it). The patch-wide switch is
+`/lumensynth/restart_on_bar <1|0>`, saved as the patch's `"clock": {"restart_on_bar": true}`;
+synced modulators whose restart is `clock` (the default) follow it. It is off by default, so a synced
+LFO runs as before: in step with the beat count, at phase 0 on the bar lines its division divides.
+Under restart on the bar a once's start waits for the next bar line.
+
+A look (#528) starts a once by firing its start as part of its recall: the look keeps modulator
+settings, so a recall that lands on the bar sets them and then sends `mod/start` to each modulator
+whose shape is once (all of them, or those the look names), in that one step. A pass that was
+running when a patch was saved isn't saved; it rests until started.
+
 ### 4.6 Logo and masks
 
 The logo is a Bus router choosing images (PNG with alpha) or masks. A **mask** blend mode on the
@@ -213,7 +229,24 @@ One standard iPad, landscape. Built from the patch, never edited by hand:
 - controls of one design (side A and side B) share one page design, so the count stays down;
 - labels from feedback (4.3), so a swapped chain relabels itself.
 
-The export gains pages and the strip; today it writes one page and drops what doesn't fit.
+Built (#534), drawn as the maintainer's rig is: a tab row over the strip, each tab's level right
+under it (the Perform view's entry named as the tab), the Master tall at the right under the
+Composition tab, the crossfader along the bottom beside Tap, and room kept
+for ×2, ÷2 and resync (#532) and the looks (#528). The tabs are A1, A2, A FX, A Kaleido, B1, B2,
+B FX, B Kaleido, Logo, Mirrors, Composition; over them a top row, as the rig's outer pager: a page
+of its own for each input (Blow, Squish, PTZ, Deck 1, Deck 2, Clip, FX loop), then Perform. Blow
+and Squish, one design, are laid out alike; PTZ adds its head under them. A page groups each module's controls
+under its name, an effect's with a Bypass under them, as the rig's layer panels; A2's page holds
+its blend mode (hidden on A1); a source's Preview row sits under its Program at half height, as
+the rig's, and each geometry cluster on the left with its Mirror row inside it; the crossfader's
+blend is on the Composition page, the strip keeping the levels alone; Tap shows the tempo; tabs of one kind share one set of
+controls, which carry one block of OSC messages per tab and play the picked tab's (Resolume's
+`/selected`, done in the layout: A1, A2, B1 and B2 are one page). For the levels, each side became
+a stack as in Resolume: a Compositor of its two sources over black (layer 1 and 2 opacities, 2's
+blend mode), then an FX mix over the effects, then the kaleidoscope's mix; and the composition's
+layer 1 opacity is the Master. The instrument patch lays out all 274 of its controls (and the
+effects' Bypasses) in 672 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
+for #526 to drive.
 
 ## 5. Build order
 

@@ -323,6 +323,7 @@ from . import menu
 from . import mesh as mesh_module
 from . import node_graph
 from . import page_state
+from . import performance_marks
 from . import quality
 from . import scan as scan_module
 from . import settings
@@ -368,6 +369,7 @@ from .host import PARAM_ADDRESS
 from .host import PICK_ADDRESS
 from .host import PRESET_ADDRESS
 from .host import PTZ_ADDRESS
+from .host import RESTART_ON_BAR
 from .host import SALVO_ADDRESS
 from .host import STAGE_WHITE_ADDRESS
 from .host import STAGE_WHITE_RANGE
@@ -387,6 +389,7 @@ from .live import run_live
 from .manifest import BYPASS
 from .manifest import HISTORY_PRECISION
 from .manifest import QUANTIZE_LABELS
+from .matrix import CONFIRM
 from .matrix import MAX_CELL
 from .matrix import MAX_LABEL
 from .matrix import MAX_SALVO_NAME
@@ -405,7 +408,11 @@ from .modulators import FREE_HZ
 from .modulators import GAIN
 from .modulators import LFO
 from .modulators import LFO_SETTINGS
+from .modulators import RESTARTS
+from .modulators import SCALE
+from .modulators import SHAPE_NAMES
 from .modulators import SHAPES
+from .modulators import START
 from .modulators import WINDOW
 from .modulators import WINDOW_DEFAULT
 from .osc import ADDRESS_HELP
@@ -449,6 +456,7 @@ CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 19
                                 # other, 1 to MAX_CANVAS a side, under Custom… (host.canvas_size)
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
+    "restart_on_bar": RESTART_ON_BAR,                                 # <1|0> (#529)
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
     "measure_trigger": MEASURE_TRIGGER,         # + add/set/remove (Host._measure_trigger)
     "fullscreen_toggle": FULL_SCREEN_TOGGLE,                          # Ctrl+Shift+D
@@ -934,11 +942,14 @@ class App:
                 "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)
-                "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL, "max_label": MAX_LABEL},
+                "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL, "confirm": CONFIRM,
+                           "max_label": MAX_LABEL},
                 "modulators": {"shapes": list(SHAPES), "divisions": list(DIVISIONS), "free_hz": list(FREE_HZ),
                                "lfo": LFO, "gain": list(GAIN), "follow_range": list(FOLLOW_RANGE),
                                "lfo_settings": list(LFO_SETTINGS), "follower_settings": list(FOLLOWER_SETTINGS),
-                               "window": list(WINDOW), "window_default": dict(WINDOW_DEFAULT)},
+                               "window": list(WINDOW), "window_default": dict(WINDOW_DEFAULT),
+                               "shape_names": dict(SHAPE_NAMES), "restarts": list(RESTARTS),
+                               "scale": list(SCALE), "start": START},
                 "midi_learn": learnable(),
                 "layout": {"fixed": list(layout.FIXED), "optional": list(layout.OPTIONAL),
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,
@@ -1181,6 +1192,7 @@ class App:
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": self._params(host, inst, m, raw, kept),
+                              "performance": performance_marks.marked(m, raw),     # its Performance marks (#552)
                               "presets": kept.listed(("presets", m.id), functools.partial(host.presets.names, m.id)),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"]), "input_labels": host.input_labels(raw["id"])}
@@ -1805,8 +1817,9 @@ class App:
         return {"ok": True}                 # copy of the name it had doesn't hold these changes
 
     def touchosc_layout(self):
-        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Routers' and
-        Matrices' basics, its Perform view's controls and its Groups' Controls): (bytes, {"laid_out", "left_out"}, file name),
+        """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view on a
+        strip, its Groups' Controls and its Routers' and Matrices' basics on pages): (bytes,
+        {"laid_out", "left_out", "pages", "controls"}, file name),
         or None without a Host."""
         host = self.host
         if host is None:
@@ -1819,7 +1832,7 @@ class App:
 
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
-        {"ok", "path", "laid_out", "left_out"} or {"ok": False, "error"}."""
+        {"ok", "path", "laid_out", "left_out", "pages", "controls"} or {"ok": False, "error"}."""
         made = self.touchosc_layout()
         if made is None:
             return {"ok": False, "error": self.host_error}

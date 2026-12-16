@@ -18,7 +18,7 @@ or text, and "I" for a Trigger (write only). Verbs with names are choice nodes, 
 <instance>/preset/recall (the module's Preset names) and <group>/swap (the Group library's
 names). A Router's outputs (a Bus router's program and preview) are choices of its input numbers,
 "1" up to the highest wired one. A Group's Controls are nodes at the Group's address, as their
-inner parameters. The host's tap, link, beats_per_bar, stage_white and blackout (a toggle: every
+inner parameters. The host's tap, link, beats_per_bar, restart_on_bar, stage_white and blackout (a toggle: every
 Output to black and back, blackout.py) are nodes too.
 An instance's floats' glide times are nodes under <instance>/glide/<param> (seconds, 0 to
 params.GLIDE_MAX; #328): an OSCQuery client can set them, as /lumensynth/<instance>/<param>/glide,
@@ -161,6 +161,9 @@ def namespace(host, libs):
         flat[top + "/beats_per_bar"] = {"FULL_PATH": top + "/beats_per_bar", "TYPE": "i", "ACCESS": READ_WRITE,
                                         "VALUE": [int(clock.beats_per_bar)], "RANGE": [{"MIN": 1, "MAX": 16}],
                                         "CLIPMODE": ["both"], "DESCRIPTION": "Beats in the master clock's bar"}
+        flat[top + "/restart_on_bar"] = {"FULL_PATH": top + "/restart_on_bar", "TYPE": "T", "ACCESS": READ_WRITE,
+                                         "VALUE": [bool(clock.restart)],
+                                         "DESCRIPTION": "Modulators restart on the bar (those left to the clock)"}
         flat[top + "/link"] = {"FULL_PATH": top + "/link", "TYPE": "T", "ACCESS": READ_WRITE,
                                "VALUE": [bool(host.link.enabled)], "DESCRIPTION": "Ableton Link"}
         flat[top + "/blackout"] = {"FULL_PATH": top + "/blackout", "TYPE": "T", "ACCESS": READ_WRITE,

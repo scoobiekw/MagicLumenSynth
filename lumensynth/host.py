@@ -81,10 +81,12 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<rate>/double   double it as set, clamped to its range (any argument or
                                            none; triggers() lists them, so MIDI learns them)
     /lumensynth/<instance>/<param>/mod/<setting>[/norm]
-                                           its modulator's shape, sync, rate, phase, depth, min
-                                           or max, or a Follower's source, gain, attack, release,
-                                           depth, min or max (modulators.py), attaching one; shape "off"
-                                           removes it, source "lfo" makes it an LFO
+                                           its modulator's shape, sync, rate, scale, restart,
+                                           phase, depth, min or max, or a Follower's source, gain,
+                                           attack, release, depth, min or max (modulators.py),
+                                           attaching one; shape "off" removes it, source "lfo"
+                                           makes it an LFO; mod/start starts a once's pass
+                                           (triggers() lists it while the shape is once)
     /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
@@ -126,8 +128,13 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            colour there, and its screen to picked
     /lumensynth/tap                        a tap on tap tempo (the host's own Trigger; it
                                            counts when it arrives, not at the next frame); while
-                                           Ableton Link leads, the tapped tempo goes to its peers
+                                           Ableton Link leads, the tapped tempo goes to its peers;
+                                           feedback sends /lumensynth/bpm, the master tempo as
+                                           text ("120.0"), for a Tap button's label
     /lumensynth/beats_per_bar <n>          1-16
+    /lumensynth/restart_on_bar <1|0>       modulators restart on the bar (those whose restart is
+                                           "clock", the default; modulators.py), saved in the
+                                           patch's "clock" as "restart_on_bar"
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/link <1|0>                 Ableton Link on or off (link_clock.py), kept in the
                                            settings folder
@@ -190,6 +197,8 @@ patch needs no more than its wires to reopen with the same inputs.
 A Matrix router's (matrix.py) inputs and outputs grow the same way; each output is a quantized
 parameter, /lumensynth/<matrix>/output<n> <input n> (0: nothing), and matrix() is its grid.
 With its use_take on, those changes are held until its take Trigger lands, and land with it.
+A Feedback crosspoint (matrix.feedback: the input would feed back into itself) is refused unless
+confirmed, "confirm" after its value: /lumensynth/<matrix>/output4 26 confirm. A Salvo's load isn't asked.
     /lumensynth/<matrix>/salvo/save <name>     save a Salvo (matrix.py): what is held for Take,
                                                else every output's routing; kept in the patch
     /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
@@ -261,6 +270,7 @@ from . import missing as missing_module
 from . import node_graph
 from . import patch as patch_file
 from . import perform as perform_module
+from . import performance_marks
 from . import quality as quality_module
 from . import rig
 from . import routers
@@ -297,8 +307,10 @@ from .messages import address_key
 from .messages import first_number
 from .messages import whole
 from .midimap import MidiMap
+from .modulators import CONTROLS as MOD_SETTINGS
 from .modulators import NORM_SETTINGS
-from .modulators import SETTINGS as MOD_SETTINGS
+from .modulators import ONCE
+from .modulators import START as MOD_START
 from .osc_clock import PulseSource
 from .osc_clock import ResolumePoll
 from .osc_clock import ResolumeSource
@@ -354,13 +366,28 @@ class _Job:
 
 
 log = logging.getLogger("lumensynth.control")
+
+
+def _crosspoint(inst, p):
+    """Whether p is one of a Matrix instance's crosspoints (its output<n>)."""
+    return p.port is not None and p.port[0] == matrix_module.CROSSPOINT and matrix_module.is_matrix(inst)
+
+
+def _confirm(arg):
+    """Whether a control message's argument is a crosspoint set's "confirm" (any case)."""
+    return isinstance(arg, str) and arg.lower() == matrix_module.CONFIRM
+
 NOT_A_VALUE = "not a value it takes"
+UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
+               "\"" + matrix_module.CONFIRM + "\" after the value")
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
 NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
+VALUE_SUFFIXES = ("",) + NOW_SUFFIXES + NORM_SUFFIXES   # those that set a parameter's value
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
 BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instance>/<param>
+RESTART_ON_BAR = PREFIX + "/restart_on_bar"     # modulators restart on the bar (#529)
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
 PENDING = "/pending"                            # feedback only, after a Take's address: 1 while it waits
@@ -370,6 +397,7 @@ LINK_ADDRESS = PREFIX + "/link"                 # Ableton Link on (1) or off (0)
 LINK_FILE = "link.json"                         # the settings folder's: {"enabled": bool}
 FRAME_RATE_ADDRESS = PREFIX + "/frame_rate"     # 60, 50, 30, 25 or auto (settings.check_frame_rate)
 FPS_ADDRESS = PREFIX + "/fps"                   # feedback only: the frame rate readout (fps_readout)
+BPM_ADDRESS = PREFIX + "/bpm"                   # feedback only: the master tempo, as text ("120.0")
 RESOLUME_ADDRESS = PREFIX + "/resolume_address"
 RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
@@ -746,7 +774,7 @@ class Host:
                      and when each live edit since did
         ran          the instance ids the last frame ran, sorted: what is on air or watched
                      (on_air.py); the others were idle
-        clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar",
+        clock        the master clock: {"leader", "bpm", "beat", "beats_per_bar", "restart_on_bar",
                      "sources": [{"id", "reach", "alive", "bpm"}] in priority order}
         link         Ableton Link: {"enabled", "peers", and "error" if it couldn't be switched on}
         blackout     the master Blackout (blackout.py): {"on" (where it is going), "level" (the
@@ -942,9 +970,10 @@ class Host:
             self._map_marks.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
-            priority, beats = settings["clock"]
+            priority, beats, restart = settings["clock"]
             self.clock.set_priority(priority)
             self.clock.set_beats_per_bar(beats)
+            self.clock.restart = restart
             self.transport.load(settings["transport"])
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
@@ -1015,7 +1044,7 @@ class Host:
                     plugins[m.id] = copy.deepcopy(m.plugin.hint)
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
-                    "clock": {"priority": list(self.clock.priority), "beats_per_bar": self.clock.beats_per_bar},
+                    "clock": self.clock.settings(),
                     **({"transport": show} if (show := self.transport.settings()) else {}),
                     "instances": instances, "wires": wires,
                     **({"measures_out": list(self.measures_out)} if self.measures_out else {}),
@@ -1481,14 +1510,19 @@ class Host:
 
     def _control_message(self, address, args, source=None, sender=None):
         """apply_control_message's work, under the lock, without telling the listeners."""
+        given = args
         done = self._host_message(address, args)
         found = self.resolve(address) if done is None else None
         if done is not None:
             ok, why = done
         elif found is None:
             ok, why = False, "unknown address"
+        elif self._unconfirmed(*found, args):
+            ok, why = False, UNCONFIRMED
         else:
             inst, p, suffix = found
+            if _crosspoint(inst, p):
+                args = [a for a in args if not _confirm(a)]
             if p.type == "trigger":
                 if suffix == "" and p.takes and args:       # its argument sets that float first
                     inst.values.set(p.takes, args[:1])
@@ -1520,10 +1554,23 @@ class Host:
                     self._release_held(set(map(id, self.graph.instances.values())))
             why = NOT_A_VALUE
         if not ok:
-            self._ignored.warn(address, args, why)
+            self._ignored.warn(address, given, why)
         if source is not None:
-            self.monitor.record(source, address, args, ok, why, sender)
+            self.monitor.record(source, address, given, ok, why, sender)
         return bool(ok)
+
+    def _unconfirmed(self, inst, p, suffix, args):
+        """Whether a control message sets a Matrix's crosspoint to a Feedback crosspoint
+        (matrix.feedback) without "confirm" after its value: one the host refuses. Its Range,
+        glide, depth and modulation settings route nothing, so they are never asked."""
+        if not _crosspoint(inst, p) or suffix not in VALUE_SUFFIXES or any(map(_confirm, args)):
+            return False
+        v = inst.values.coerce(p, args, suffix in NORM_SUFFIXES)
+        if not v:
+            return False
+        pending = {pid: value for _, q, pid, value in self._queued if q is inst}
+        held = self._held.get(id(inst), (inst, {}))[1]
+        return matrix_module.needs_confirming(inst, self.graph.instances, p.id, v, pending, held)
 
     def _host_message(self, address, args):
         """The host-level messages (patch load, the Stage white, the master clock's and the
@@ -1604,6 +1651,11 @@ class Host:
         if name == BEATS_PER_BAR:
             n = whole(args[0]) if args else None
             return n is not None and self.clock.set_beats_per_bar(n), NOT_A_VALUE
+        if name == RESTART_ON_BAR:
+            n = whole(args[0]) if args else None
+            if n in (0, 1):
+                self.clock.restart = bool(n)
+            return n in (0, 1), NOT_A_VALUE
         if name == LINK_ADDRESS:
             n = whole(args[0]) if args else None
             return n in (0, 1) and self.set_link(bool(n)), NOT_A_VALUE
@@ -1725,7 +1777,7 @@ class Host:
         [{"address", "instance" (None for the host's own), "trigger", "quantize"}]. quantize is
         "immediate", "next_beat" or "next_bar" (an instance's choice, where its module lets it
         choose). Tap tempo is the host's. A rate's ÷2 and ×2 buttons are listed as
-        "<rate>/halve" and "<rate>/double". A Trigger fired with arguments lists them as "args"
+        "<rate>/halve" and "<rate>/double", and a once modulator's start as "<param>/mod/start". A Trigger fired with arguments lists them as "args"
         (a Router's look: its input and the library Group's name; a Group's swap: the name)."""
         with self.lock:
             out = [{"address": TAP, "instance": None, "trigger": "tap", "quantize": "immediate"},
@@ -1740,6 +1792,10 @@ class Host:
                         out += [{"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id) + "/" + s,
                                  "instance": inst.id, "trigger": f"{p.id}/{s}", "quantize": "immediate"}
                                 for s in SCALES]
+                for pid, mod in inst.values.mods.items():   # a once's start
+                    if getattr(mod, "shape", None) == ONCE:
+                        out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=pid) + "/mod/" + MOD_START,
+                                    "instance": inst.id, "trigger": f"{pid}/mod/{MOD_START}", "quantize": "immediate"})
                 if is_bus_router(inst):                 # the Look alias: fired with its input and name
                     out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
                                 "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
@@ -3051,6 +3107,7 @@ class Host:
                 return False
             edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
             self._check_controls(edited)
+            self._check_marks(edited, edits)
             self._record_mappings(before, edited, edits, undoing)
         except Exception:                   # nothing applied: the undo history as it was
             for iid, state in saved.items():
@@ -3078,6 +3135,32 @@ class Host:
             m = self.module_of(raw[iid])
             if not m.missing and m.parameter(pid) is None:      # a stand-in keeps the instance's (#430)
                 raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
+
+    def _check_marks(self, edited, edits):
+        """Each instance a batch marks for performance (performance_marks.py) keeps only the marks
+        that differ from its module's; raises ManifestError for a parameter it hasn't."""
+        marking = {str(e["param"][0]).lower() for e in edits
+                   if isinstance(e, dict) and e.get("op") in performance_marks.OPS}
+        wired_in, wired_out = _wired(edited.get("wires", []))
+        for raw in edited["instances"]:
+            if raw["id"].lower() not in marking:
+                continue
+            m = self._grown(raw, wired_in, wired_out)       # as edited: its rows grown, its items held
+            for e in edits:
+                if isinstance(e, dict) and e.get("op") in performance_marks.OPS \
+                        and str(e["param"][0]).lower() == raw["id"].lower() and m.parameter(e["param"][1]) is None:
+                    raise ManifestError(f"{raw.get('name') or raw['id']} has no parameter {e['param'][1]!r}")
+            performance_marks.normalize(raw, m)
+
+    def performance_marked(self, iid):
+        """The ids of instance `iid`'s parameters marked for performance (performance_marks.py,
+        MagicLumenSynth#552), in its module's order: what the TouchOSC export draws faders for
+        under a Matrix output that routes it. Raises KeyError for an instance the patch hasn't."""
+        with self.lock:
+            inst = self._instance(str(iid))
+            if inst is None:
+                raise KeyError(f"no instance {iid!r} in the patch")
+            return performance_marks.marked(inst.manifest, inst.extra)
 
     def undo(self):
         """Take back the node graph's last step (graph_history.py), as a live edit. Raises
@@ -3155,6 +3238,10 @@ class Host:
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
                     inst.extra[combine_module.FIELD] = raw[combine_module.FIELD]
+                if performance_marks.overrides(raw):    # its Performance marks (#552)
+                    inst.extra[performance_marks.FIELD] = dict(performance_marks.overrides(raw))
+                else:
+                    inst.extra.pop(performance_marks.FIELD, None)
             self._regrow_mappings(edited)
         elif not self._swap_in(before, edited, edits, label):
             return False
@@ -3542,7 +3629,8 @@ class Host:
         the master clock's priority order (/lumensynth/clock_priority), whose first source is the
         one a controller's clock source shows; Link; the Blackout (/lumensynth/blackout, where it is
         going: 1 on); the frame rate setting and its readout
-        (/lumensynth/frame_rate, /lumensynth/fps, feedback only). Each Router also reports how many inputs it offers
+        (/lumensynth/frame_rate, /lumensynth/fps, feedback only); the master tempo
+        (/lumensynth/bpm, text to one decimal, feedback only). Each Router also reports how many inputs it offers
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use), feedback only. Then each
         Measurement switched on to go out over OSC that something offers, as of the last frame
         (/lumensynth/measure/<name> <value>, measure_address), feedback only. Each instance's
@@ -3597,9 +3685,11 @@ class Host:
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
+            out.append((RESTART_ON_BAR, [int(self.clock.restart)]))
             out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
-            out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout])]
+            out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout]),
+                    (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]
             out += [(measure_address(n), [float(self.measured.value(n))])
                     for n in self.measures_out if n in self.measured]
             out += self._control_feedback(out)

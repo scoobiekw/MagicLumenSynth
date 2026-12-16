@@ -99,6 +99,10 @@ the host reads the manifest and runs the passes. A manifest says:
                     come and go with their items (grown()); an item's id is stable, so renaming
                     it changes nothing. Not in the shader: the host's service reads them.
                     "tip": a sentence the page shows on the parameter's label (optional).
+                    "perform": true marks the parameter for performance by default: the few an
+                    instance offers to play live (the TouchOSC export's faders under a Matrix
+                    output, scoobiekw/MagicLumenSynth#548). An instance can change it
+                    (performance_marks.py, GLOSSARY.md "Performance mark").
                     "shown_by": "<toggle id>": the page shows the parameter only while that
                     toggle of the module is on (the Matrix's Take, shown by use take); or
                     {"parameter": "<choice id>", "in": [choices]}: only while that choice is
@@ -297,6 +301,7 @@ class Parameter:
     shown_by: object = None     # a toggle's id, or (a choice's id, (its choices)): the page shows it only then
     hidden: bool = False        # the page doesn't show it (an FFGL plugin hid it); still saved and controlled
     renamed_choices: tuple = () # a choice's ((old choice, its choice now), ...) ("renamed_choices")
+    perform: bool = False       # marked for performance by default ("perform", performance_marks.py)
 
 
 MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
@@ -602,12 +607,15 @@ def _parameter(raw, where):
                                  or follows or per_port is not None):
         raise ManifestError(f"{where}: per_item names a list an instance holds ({', '.join(ITEM_LISTS)}), "
                             f"on a plain value parameter ({pid})")
+    perform = raw.get("perform", False)
+    if not isinstance(perform, bool):
+        raise ManifestError(f"{where}: a parameter's perform is true or false, not {perform!r} ({pid})")
     return Parameter(pid, ptype, default, raw.get("unit", ""), tuple(rng) if rng else None, curve,
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
                      absorbs=absorbs, weighs=tuple(weighs), bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
-                     renamed_choices=tuple(sorted(renamed_choices.items())))
+                     renamed_choices=tuple(sorted(renamed_choices.items())), perform=perform)
 
 
 def _beats(choice):

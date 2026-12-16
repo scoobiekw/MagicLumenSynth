@@ -182,6 +182,14 @@ _Avoid_: smooth transform, damping, easing
 A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
+**Once** (an LFO shape):
+One pass of a Modulator, from the bottom of its swing to the top over one period, started by its Start trigger (`<param>/mod/start`), then held at the top until the next Start. Loop (the rising saw) and Bounce (the triangle) are the shapes that repeat.
+_Avoid_: one-shot, envelope
+
+**Restart on the bar**:
+A Modulator's cycle starting again at phase 0 on each bar line of the Master clock (one longer than a bar, on every bar line its length reaches), against running free at its speed. Set for the whole patch on the Master clock, and per Modulator (clock, bar or free); a Once's Start waits for the next bar line under it.
+_Avoid_: retrigger, reset, quantise (a Trigger's quantise waits for a point; this moves the phase)
+
 **Range** (a parameter's Min and Max in a patch):
 The part of a float parameter's own range, Min to Max, that a patch narrows it to for one instance, set in the Parameters pane's Min/Max view: its slider, MIDI CCs and OSC `/norm` cover Min..Max along its curve, a value outside it is clamped, and its Modulator's Depth and Window are shares of it. A Group's Control shares its parameter's Range. The module's whole range by default, and then nothing is written to the patch.
 _Avoid_: limits, window (a Modulator's Window is inside the Range), bounds
@@ -406,6 +414,10 @@ _Avoid_: mute, disable, solo; Mix at 0 (an Effect at rest: not drawn either, but
 The Perform pane: the parameters picked for the show, from any instance, set large in the order they were picked (right-click a parameter > Show in Perform view; right-click it there to move it or take it out). Like a Control it is the parameter itself, at its own OSC address, so its MIDI map and tally are its instance's. It is kept in the patch; the pane joins the layout with the first pick. File > Export TouchOSC layout lays out the same parameters.
 _Avoid_: favourites, dashboard, macro panel
 
+**Performance mark**:
+An instance's own choice of the few parameters it offers to play live, kept per parameter: the TouchOSC export draws faders for the marked parameters of whatever generator a Matrix output routes, under that output's grid (scoobiekw/MagicLumenSynth#548). A fresh instance has its module's marks (a manifest's `"perform": true`; for a shader, its dialect's rule: MilkDrop's Zoom, Rotation, Warp, Move, Stretch, Decay, Time speed and Audio response, every ISF input, Shadertoy's time speed and mouse position); right-click a parameter > Mark for performance changes one, with Undo, and the patch keeps only the changes. Unlike the Perform view it is per instance, in the module's order, and shows nothing by itself.
+_Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favourite
+
 **On air**, **previewed**, **idle**:
 What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle.
 _Avoid_: active, live, enabled
@@ -473,6 +485,10 @@ _Avoid_: XY router, patchbay, crossbar
 **Crosspoint**:
 One input-to-output connection inside a Matrix router.
 _Avoid_: route, patch (the whole graph), connection (a wire)
+
+**Feedback crosspoint**:
+A Crosspoint that routes an input into an output that can lead back, along the patch's wires and through any Router's choice, to that input's source: a loop one frame behind. It is allowed but always confirmed: the app asks, a TouchOSC button takes a hold, and the host refuses an unconfirmed set; a Salvo holding one loads without asking.
+_Avoid_: loop crosspoint, video feedback (the picture it makes)
 
 **Salvo**:
 A named set of 1 to n Crosspoints of one Matrix router, saved with the patch and recalled together: held for Take while the Matrix uses Take, otherwise applied at once.

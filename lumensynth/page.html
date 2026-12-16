@@ -167,6 +167,7 @@
   .matrix td.live { background: var(--accent); }
   .matrix td.pending { background: repeating-linear-gradient(45deg, var(--warn) 0 3px, transparent 3px 6px); }
   .matrix td.held { outline: 2px dashed var(--warn); outline-offset: -3px; }
+  .matrix td.loop { color: var(--warn); font-size: 10px; line-height: 1; text-align: center; } .matrix td.loop::before { content: "↻"; }
   .matrix .unwired { opacity: .45; }
   .matrix th.spare { outline: 1px dashed var(--dim); outline-offset: -1px; } .matrix td.spare { border-style: dashed; }
   .matrix th button.small { margin-left: 3px; padding: 0 3px; font-size: 10px; color: var(--dim); }
@@ -523,6 +524,7 @@
         <button class="small" id="clockOrder" title="Which source leads when several are there: File > Settings > Clock sources">Order…</button></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <button id="tap" title="Tap tempo">Tap</button>
+      <label title="Synced modulators left to the clock (Restart: clock) start their cycle again on each bar line; off, they run free at their speed"><input type="checkbox" id="restartOnBar"> Restart on the bar</label>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
         <input type="checkbox" id="link"> Ableton Link</label> <span id="linkPeers"></span></div>
     </div>
@@ -862,8 +864,13 @@ function modulator(p, addr, row) {
   const lfoOnly = [], followerOnly = [];
   const shape = field("Shape", document.createElement("select"));
   lfoOnly.push(shape.parentNode);
-  for (const s of M.shapes) shape.append(new Option(s.replace(/_/g, " "), s));
+  // Shapes named for playing (#529): loop is the rising saw, bounce the triangle.
+  for (const s of M.shapes) shape.append(new Option(M.shape_names[s] || s.replace(/_/g, " "), s));
   shape.onchange = () => send(mod + "shape", shape.value);
+  const start = Object.assign(document.createElement("button"), {className: "small", textContent: "Start",
+    title: "Start the once: one pass, then it holds (waits for the bar line under restart on the bar)"});
+  start.onclick = () => send(mod + M.start);
+  shape.parentNode.append(start);
   const sync = field("Sync", Object.assign(document.createElement("input"), {type: "checkbox"}));
   lfoOnly.push(sync.parentNode);
   sync.onchange = () => send(mod + "sync", sync.checked ? 1 : 0);
@@ -873,6 +880,14 @@ function modulator(p, addr, row) {
   const hz = Object.assign(document.createElement("input"), {type: "number", step: "any", min: M.free_hz[0], max: M.free_hz[1]});
   hz.onchange = () => send(mod + "rate", parseFloat(hz.value));
   const rate = document.createElement("label"); rate.append("Rate", division, hz); panel.append(rate);
+  const scale = field("Scale", Object.assign(document.createElement("input"), {type: "number", step: 0.05, min: M.scale[0], max: M.scale[1],
+    title: "The period × this: tunes the rate between ÷2 and ×2"}));
+  scale.onchange = () => send(mod + "scale", parseFloat(scale.value));
+  const restart = field("Restart", document.createElement("select"));
+  restart.title = "Restart on the bar: clock does as the Master clock's switch says; bar starts the cycle again on each bar line; free runs on at its speed";
+  for (const r of M.restarts) restart.append(new Option(r, r));
+  restart.onchange = () => send(mod + "restart", restart.value);
+  lfoOnly.push(scale.parentNode, restart.parentNode);
   const phase = field("Phase", Object.assign(document.createElement("input"), {type: "number", step: 0.05, min: 0, max: 1}));
   lfoOnly.push(rate, phase.parentNode);
   phase.onchange = () => send(mod + "phase", parseFloat(phase.value));
@@ -965,6 +980,9 @@ function modulator(p, addr, row) {
       if (idle(release)) release.value = fmt(m.release);
     } else {
       if (idle(shape)) shape.value = m.shape;
+      start.hidden = m.shape !== "once";
+      if (idle(scale)) scale.value = fmt(m.scale);
+      if (idle(restart)) restart.value = m.restart;
       if (idle(sync)) sync.checked = m.sync;
       division.hidden = !m.sync; hz.hidden = m.sync;
       if (m.sync && idle(division)) division.value = m.rate;
@@ -1227,7 +1245,9 @@ addEventListener("keydown", e => {        // Esc cancels an armed learn, and sti
 // wired to them. A lit cell is live, a striped one waits for the quantize point, an outlined one is
 // held for Take (use take on); unwired ports are greyed, each row's spare dashed. Clicking a cell
 // routes that input to that output (a parameter change, so it waits for the quantize point, or is
-// held for Take); clicking a column's lit (or held) cell sets it to nothing.
+// held for Take); clicking a column's lit (or held) cell sets it to nothing. A cell marked ↻ is a
+// Feedback crosspoint (matrix.py: the input would feed back into itself): clicking it asks first,
+// Route / Cancel, and Route sends the set confirmed (CFG.matrix.confirm after the value).
 // Visible points (#88): each label's × hides its row or column (it still routes); "show all" shows
 // every point, hidden ones marked, with a button to show them again. A hidden output that is live
 // is counted, so nothing on air is out of sight unnoticed.
@@ -1597,8 +1617,16 @@ const matrixPane = (() => {
         td.className = [live ? "live" : "", pending ? "pending" : "", held ? "held" : "", (!i.wired || !o.wired) ? "unwired" : "",
                         (k === lastIn && !i.wired) || (j === lastOut && !o.wired) ? "spare" : "",
                         i.hidden || o.hidden ? "hidden" : ""].filter(Boolean).join(" ");
-        td.title = `${inName(i)} → ${outName(o)} (${state})`;
-        td.onclick = () => send(addr(o.id), to === i.number ? 0 : i.number);
+        const loop = o.feedback.includes(i.number);
+        if (loop) td.classList.add("loop");
+        td.title = `${inName(i)} → ${outName(o)} (${state})` + (loop ? ": feeds back into itself, so it asks first" : "");
+        td.onclick = () => {
+          if (to === i.number) return send(addr(o.id), 0);
+          const ask = () => menubar.dialog("Feedback", el("p", {textContent: `Route ${inName(i)} into ${outName(o)}? It feeds back into itself (one frame behind).`}),
+                                           [["Route", () => send(addr(o.id), i.number, CFG.matrix.confirm)], ["Cancel", null]]);
+          if (loop) return ask();
+          send(addr(o.id), i.number).then(r => { if (r && r.ok === false) ask(); });    // it became one since this grid was drawn
+        };
       });
     });
     scroll.replaceChildren(table);
@@ -1917,10 +1945,10 @@ let groupUpdaters = {};
 function groupEdit(edits) {
   api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Group", r.error || "That edit can't apply"); });
 }
-function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its OSC address, its Group
+function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its mark, its OSC address, its Group
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
   e.preventDefault();
-  const items = [performItem(inst.id, p.id), ...pairItem(inst), copyAddressItem(inst.id, p.id)];
+  const items = [performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), copyAddressItem(inst.id, p.id)];
   if (g) {
     const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
     items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
@@ -1936,6 +1964,13 @@ function performItem(iid, pid) {            // Show in / Remove from the Perform
   const picked = ((STATE && STATE.perform) || []).some(x => x.param[0] === iid && x.param[1] === pid);
   return picked ? {label: "Remove from Perform view", fn: () => performEdit([{op: "remove_from_perform", param: [iid, pid]}])}
                 : {label: "Show in Perform view", fn: () => performEdit([{op: "show_in_perform", param: [iid, pid]}])};
+}
+function markItem(inst, pid) {             // its Performance mark (#552): not the Perform view; undoable
+  const marked = (inst.performance || []).includes(pid);
+  return {label: "Mark for performance", checked: marked,
+          title: "The instance's few parameters to play live: the TouchOSC export's faders under a Matrix output that routes it",
+          fn: () => api("/api/edit", {edits: [{op: "mark_for_performance", param: [inst.id, pid], marked: !marked}]})
+            .then(r => { if (!r.ok) menubar.dialog("Mark for performance", r.error || "That edit can't apply"); })};
 }
 function pairItem(inst) {                  // its Take and Bypass at once, for the show (#403)
   const picked = new Set(((STATE && STATE.perform) || []).filter(x => x.param[0] === inst.id).map(x => x.param[1]));
@@ -2156,6 +2191,7 @@ function renderClock(c) {
   $("leaderDot").classList.toggle("alive", !!(lead && lead.alive));
   $("leaderBpm").textContent = lead && lead.bpm && lead.id !== "tap" ? `${lead.bpm.toFixed(1)}` : "";
   if (document.activeElement !== $("beatsPerBar")) $("beatsPerBar").value = c.beats_per_bar;
+  if (document.activeElement !== $("restartOnBar")) $("restartOnBar").checked = !!c.restart_on_bar;
 }
 const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
 
@@ -2650,6 +2686,7 @@ async function boot() {
   $("tap").onclick = () => send(CFG.control.tap);
   $("clockOrder").onclick = () => menubar.settings("Clock sources");
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
+  $("restartOnBar").onchange = e => send(CFG.control.restart_on_bar, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));
   keyBindings.set(CFG.keys);                          // until the menu brings it, kept fresh
   keyBindings.on("outputs_toggle", () => send(CFG.control.fullscreen_toggle));     // Resolume's key
@@ -3493,7 +3530,7 @@ const menubar = (() => {
       const r = await done(await winApi().save_touchosc_layout());
       if (r && r.ok) dialog("TouchOSC layout saved", r.path);
     },
-    touchosc_patch: async a => {    // #398: its Routers' and Matrices' basics, its Perform view and its Groups' Controls
+    touchosc_patch: async a => {    // #398, #534: its Perform view on the strip; its Groups' Controls, Routers' and Matrices' basics on pages
       const routing = ((STATE && STATE.instances) || []).filter(i => i.matrix || isBusRouter(i)).length;
       const shown = routing + ((STATE && STATE.perform) || []).length
         + ((STATE && STATE.graph && STATE.graph.groups) || []).reduce((n, g) => n + (g.controls || []).length, 0);
@@ -3504,8 +3541,11 @@ const menubar = (() => {
       }
       if (!winApi()) { location.href = a.url; return; }
       const r = await done(await winApi().save_touchosc_patch_layout(STATE && STATE.patch_name));
+      // #534: pages over a strip that stays on screen; nothing is dropped for want of room
+      const pages = r && r.pages ? r.pages : [];
       if (r && r.ok) dialog("TouchOSC layout saved", `${r.path}\n${r.laid_out} control${r.laid_out === 1 ? "" : "s"}`
-        + (r.left_out.length ? `; left out (colours, text, or no room): ${r.left_out.map(x => x.join("/")).join(", ")}` : ""));
+        + (pages.length ? ` on ${pages.length} page${pages.length === 1 ? "" : "s"} (${pages.join(", ")}) and the strip` : " on the strip")
+        + (r.left_out.length ? `; left out (colours or text): ${r.left_out.map(x => x.join("/")).join(", ")}` : ""));
     },
     quit: () => api("/api/quit", {}),
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
