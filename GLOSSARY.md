@@ -182,6 +182,14 @@ _Avoid_: smooth transform, damping, easing
 A moving source the host attaches to a parameter, such as an LFO, an audio band or a MIDI control, that varies it over time for the whole picture.
 _Avoid_: automation, CV, modulation input (a field-driven parameter varies it per pixel)
 
+**Once** (an LFO shape):
+One pass of a Modulator, from the bottom of its swing to the top over one period, started by its Start trigger (`<param>/mod/start`), then held at the top until the next Start. Loop (the rising saw) and Bounce (the triangle) are the shapes that repeat.
+_Avoid_: one-shot, envelope
+
+**Restart on the bar**:
+A Modulator's cycle starting again at phase 0 on each bar line of the Master clock (one longer than a bar, on every bar line its length reaches), against running free at its speed. Set for the whole patch on the Master clock, and per Modulator (clock, bar or free); a Once's Start waits for the next bar line under it.
+_Avoid_: retrigger, reset, quantise (a Trigger's quantise waits for a point; this moves the phase)
+
 **Range** (a parameter's Min and Max in a patch):
 The part of a float parameter's own range, Min to Max, that a patch narrows it to for one instance, set in the Parameters pane's Min/Max view: its slider, MIDI CCs and OSC `/norm` cover Min..Max along its curve, a value outside it is clamped, and its Modulator's Depth and Window are shares of it. A Group's Control shares its parameter's Range. The module's whole range by default, and then nothing is written to the patch.
 _Avoid_: limits, window (a Modulator's Window is inside the Range), bounds
