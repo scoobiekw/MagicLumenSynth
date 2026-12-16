@@ -28,12 +28,14 @@ outputs read as nothing. It costs the GPU nothing; its histories and services' m
 still, as an idle instance's do, and what feeds only its other inputs goes idle (on_air.py).
 
 An Effect at rest (scoobiekw/MagicLumenSynth#541) is passed through the same way: a mixed module
-whose Mix is 0 this frame shows its input unchanged, so it has no pass while its main input
-carries a picture and none of its other outputs is read (a wire, or the page; the ports its own
-histories record don't count), and never in the warm-up, which draws it once. Its services idle
-as a bypassed instance's do. When its Mix comes up again its histories start empty (Ring.clear):
-a Feedback's trails and a Delay's frames build up from then, with nothing of the picture from
-before it rested.
+whose Mix is 0 this frame shows its input unchanged, so it has no pass while its main input is
+wired straight from an output that draws a picture (not a bypassed instance's), none of its other
+outputs is read (by a wire or Graph.read), and no feedback wire comes into or leaves it (so what
+reads through it never reads its own frame being drawn); never in the warm-up, which draws it
+once. Its services idle as a bypassed instance's do. An Effect with a memory (histories: a
+Feedback's trails, a Delay's frames) that was at Mix 0 on any frame, run or not (advance), starts
+it empty when it next draws: its histories are cleared (Ring.clear) and its services reset, so
+nothing of the picture from before comes back.
 
 A Router's output (routers.py: a Bus router's bus, a Matrix's output) is a hard cut to the input it
 selects, so it is read the same way where that input carries a picture: what reads the output
@@ -349,6 +351,12 @@ class Graph:
         self.empty = ctx.texture((1, 1), 4, dtype="f4")       # what an unplugged input reads
         self.instances = {i.id: i for i in instances}
         self.order, self.feedback = _ordered(self.instances)
+        # the outputs read by a wire or read(), (instance id, output port): an Effect with any but its
+        # main one read isn't at rest (resting)
+        self.read_out = {source for inst in self.instances.values() for source in inst.wires.values()}
+        # the instances a feedback wire comes into or leaves (resting)
+        self.looped = {iid for iid, _ in self.feedback} | {self.instances[iid].wires[port][0] for iid, port in self.feedback}
+        self._resting = None    # while values are held: instance id -> resting(), worked out once
         # the outputs something reads, (instance id, output port): wires, the previews, read()
         self.watched = {source for inst in self.instances.values() for source in inst.wires.values()}
         self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()
@@ -529,6 +537,8 @@ class Graph:
         `measures` (a measurements.Snapshot)."""
         for inst in self.instances.values():
             inst.values.advance(dt, beats, clock, measures)
+            if inst.manifest.mix and inst.manifest.history and inst.values.current(MIX) <= 0:
+                inst.rested = True              # at Mix 0: its memory starts empty when it next draws
 
     def warm_up(self, time):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
@@ -608,16 +618,16 @@ class Graph:
                 self._run(inst, time)
 
     def _run(self, inst, time):
-        resting = self.resting(inst)
-        if not inst.manifest.outputs or self.bypassed(inst) or resting or self._cuts(inst):    # no pass (a
-            for service in inst.services:               # Viewer, a PTZ, a bypassed instance, an Effect at
+        if not inst.manifest.outputs or self.bypassed(inst) or self.resting(inst) or self._cuts(inst):   # no pass
+            for service in inst.services:               # (a Viewer, a PTZ, a bypassed instance, an Effect at
                 service.idle(inst)                      # rest, a Router that only cuts): its services'
-            inst.rested = inst.rested or resting        # idle(), as off air
-            return
-        if inst.rested:                                 # back from rest: its memory starts empty
-            inst.rested = False
+            return                                      # idle(), as off air
+        if inst.rested and not self._warming and inst.values.current(MIX) > 0:     # back from Mix 0: its
+            inst.rested = False                                                     # memory starts empty
             for ring in inst.histories.values():
                 ring.clear()
+            for service in inst.services:
+                service.reset()
         if inst.manifest.history:
             self._keep_history(inst)
         try:
@@ -837,15 +847,22 @@ class Graph:
 
     def resting(self, inst):
         """Whether inst is an Effect at rest this frame (#541; the module docstring): mixed, its Mix
-        0, its main input wired to a picture, and no other output of it read."""
+        0, its main input wired straight from a picture that is drawn, no other output of it read,
+        on no feedback wire."""
+        held = self._resting
+        if held is not None and inst.id in held:
+            return held[inst.id]
         m = inst.manifest
-        if not m.mix or self._warming or inst.error is not None or inst.values.current(MIX) > 0:
-            return False
-        wired = inst.wires.get(m.inputs[0].id) if m.inputs else None
-        if wired is None or self._describe(wired)[0] != "picture":
-            return False
-        own = {h.port for h in m.history if h.port}
-        return not any((inst.id, p.id) in self.watched for p in m.outputs[1:] if p.id not in own)
+        found = False
+        if m.mix and not self._warming and inst.error is None and inst.id not in self.looped \
+                and inst.values.current(MIX) <= 0:
+            wired = inst.wires.get(m.inputs[0].id) if m.inputs else None
+            found = (wired is not None and not self.bypassed(self.instances[wired[0]])
+                     and self._describe(wired)[0] == "picture"
+                     and not any((inst.id, p.id) in self.read_out for p in m.outputs[1:]))
+        if held is not None:
+            held[inst.id] = found
+        return found
 
     def passes_through(self, inst):
         """Whether inst's main output shows what is wired into its main input this frame, with no
@@ -922,13 +939,13 @@ class Graph:
         instance downstream). Nothing may set a parameter meanwhile, or change what it gives."""
         outer = self._frame_values
         if outer is None:
-            self._frame_values, self.frame_reads = {}, {}
+            self._frame_values, self.frame_reads, self._resting = {}, {}, {}
         try:
             yield
         finally:
             self._frame_values = outer
             if outer is None:
-                self.frame_reads = None
+                self.frame_reads = self._resting = None
 
     def values(self, inst):
         """The instance's parameters now (Values.now), with those that follow the host and
@@ -970,6 +987,8 @@ class Graph:
         self.runs = {(new if k == old else k): v for k, v in self.runs.items()}
         self.ran, self._fresh = ({new if k == old else k for k in ids} for ids in (self.ran, self._fresh))
         self.watched = {moved(k) for k in self.watched}
+        self.read_out = {moved(k) for k in self.read_out}
+        self.looped = {new if k == old else k for k in self.looped}
         self.feedback = {moved(k) for k in self.feedback}
         self.previous = {moved(k): v for k, v in self.previous.items()}
 
@@ -1041,6 +1060,10 @@ class Graph:
             raise KeyError(f"{instance_id} has no output {port!r}")
         if instance_id not in self._fresh and self.time is not None:
             self.inspect([instance_id])
+        if port != inst.manifest.outputs[0].id and (instance_id, port) not in self.read_out:
+            self.read_out.add((instance_id, port))      # read: an Effect at rest draws again
+            if self._resting is not None:
+                self._resting.pop(instance_id, None)
         if port not in inst.outputs:        # nothing read it: render it from now on, and this frame
             self.watched.add((instance_id, port))
             self._build(inst)
