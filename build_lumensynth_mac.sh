@@ -39,10 +39,34 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
 # and the app signed again (ad hoc, as PyInstaller signed it): the signature covers Info.plist.
 # --deep signs every binary inside again too, PyAV's FFmpeg dylibs (av/.dylibs) among them.
 # LSMinimumSystemVersion makes an older macOS refuse to open the app, saying which version it needs.
-# Sealing the whole bundle fails, for PyInstaller too (it only warns): the Syphon.framework it
-# collects has unsealed files at its root. 0.2.1 shipped that way and runs, so a failed seal warns
-# here as well and the build carries on; each binary inside keeps its own signature.
 APP="dist/Magic LumenSynth.app"
+
+# Syphon.framework comes in syphon-python's wheel, and a wheel can't hold symlinks: its
+# Versions/Current and the framework's root are full copies of Versions/A. codesign won't seal a
+# framework with files at its root, so up to 0.3.01 the app's signature was broken, and macOS
+# called a downloaded copy "damaged" with no way to open it. So the copy in the app is laid out
+# as a framework should be: Versions/A, Versions/Current a link to it, and the root's entries
+# links into Current. syphon loads it from beside its own code: sys._MEIPASS, Contents/Frameworks.
+echo "==> Laying out Syphon.framework with its symlinks, so the app can be sealed"
+SYPHON_SRC="$(python -c 'import pathlib, syphon; print(pathlib.Path(syphon.__file__).parent / "libs" / "Syphon.framework")')"
+LIBS="$APP/Contents/Frameworks/syphon/libs"
+# PyInstaller splits a collected folder between Frameworks (code) and Resources (data), linking
+# one to the other: clear out both, and any linked folder on the way, before putting it back.
+[ -L "$APP/Contents/Frameworks/syphon" ] && rm "$APP/Contents/Frameworks/syphon"
+[ -L "$LIBS" ] && rm "$LIBS"
+rm -rf "$LIBS/Syphon.framework" "$APP/Contents/Resources/syphon/libs/Syphon.framework"
+[ -d "$APP/Contents/Resources/syphon" ] && find "$APP/Contents/Resources/syphon" -type d -empty -delete
+FW="$LIBS/Syphon.framework"
+mkdir -p "$FW/Versions"
+cp -R "$SYPHON_SRC/Versions/A" "$FW/Versions/A"
+for f in "$SYPHON_SRC/Resources/"*; do          # License.txt is only in the root's Resources
+  [ -e "$FW/Versions/A/Resources/$(basename "$f")" ] || cp -R "$f" "$FW/Versions/A/Resources/"
+done
+ln -s A "$FW/Versions/Current"
+for entry in "$FW/Versions/A/"*; do
+  ln -s "Versions/Current/$(basename "$entry")" "$FW/$(basename "$entry")"
+done
+
 CAMERA_USAGE="Magic LumenSynth uses the camera for Camera In, to bring live video into your patch."
 MICROPHONE_USAGE="Magic LumenSynth listens to the audio input you choose in its Audio settings, so the picture can follow the sound."
 MIN_MACOS="14.0"
@@ -50,7 +74,8 @@ echo "==> Adding the camera and microphone usage descriptions and the minimum ma
 plutil -replace NSCameraUsageDescription -string "$CAMERA_USAGE" "$APP/Contents/Info.plist"
 plutil -replace NSMicrophoneUsageDescription -string "$MICROPHONE_USAGE" "$APP/Contents/Info.plist"
 plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$APP/Contents/Info.plist"
-codesign --force --deep --sign - "$APP" || echo "warning: the bundle couldn't be sealed (Syphon.framework), as before 0.2.2"
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"        # a broken seal: macOS calls the downloaded app "damaged"
 
 echo
 echo "Done: $(pwd)/$APP"
