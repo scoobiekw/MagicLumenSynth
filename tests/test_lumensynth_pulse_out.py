@@ -274,6 +274,7 @@ def test_a_host_that_doesnt_resolve_says_so_and_sends_nothing(host):
     host.set_pulse({"on": True, "host": "no-such-host.invalid"})
     assert host.pulse_out.wait(30)
     assert host.apply_control_message("/lumensynth/tap", [])
+    assert host.pulse_out.wait(30)      # the press tried again: let that lookup end here, not in the next test
     status = host.status()["pulse_out"]
     assert status["sent"] == 0 and "no-such-host.invalid" in status["error"]
 
@@ -284,6 +285,8 @@ def test_a_host_name_that_takes_its_time_holds_up_neither_the_start_nor_a_press(
     let_go, asked = threading.Event(), []
 
     def slow(name):
+        if name != "pulse-mac.invalid":     # an earlier test's lookup thread, still running
+            raise socket.gaierror(11001, "getaddrinfo failed")
         asked.append(name)
         let_go.wait(30)
         raise socket.gaierror(11001, "getaddrinfo failed")
