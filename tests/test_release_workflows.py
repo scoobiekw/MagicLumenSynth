@@ -100,6 +100,24 @@ def test_mac_build_seals_the_app():
     assert any("objc.loadBundle" in run and "Syphon.framework" in run for run in steps)
 
 
+def test_mac_build_links_the_installed_ndi_runtime_and_carries_none():
+    """NDI's SDK licence can't be combined with the GPL in one build: the Mac app collects cyndilib,
+    points its modules at the NDI runtime installed on the Mac and leaves its copy out
+    (tools/link_ndi_runtime_mac.sh, MagicLumenSynth#619), before the app is signed again; the release
+    workflow checks no libndi is left and that cyndilib loads once a runtime is installed."""
+    with open(os.path.join(ROOT, "build_lumensynth_mac.sh"), encoding="utf-8") as f:
+        build = f.read()
+    assert "--collect-all cyndilib" in build
+    build = build[build.index("pyinstaller "):]
+    assert build.index('tools/link_ndi_runtime_mac.sh "$APP"') < build.index('codesign --force --deep --sign - "$APP"')
+    with open(os.path.join(ROOT, "tools", "link_ndi_runtime_mac.sh"), encoding="utf-8") as f:
+        tool = f.read()
+    assert 'NDI_LIB="/usr/local/lib/libndi.dylib"' in tool and "find \"$ROOT\" -name 'libndi*' -exec rm" in tool
+    steps = [s.get("run", "") for job in _load("host-release.yml")["jobs"].values() for s in job["steps"]]
+    assert any("find \"$APP\" -name 'libndi*'" in run and "link_ndi_runtime_mac.sh" in run for run in steps)
+    assert "tools/link_ndi_runtime_mac.sh" in _load("host-release.yml")["on"]["pull_request"]["paths"]
+
+
 def test_mac_build_says_why_it_listens_to_audio_inputs():
     """Audio in (MagicLumenSynth#123) opens an input device, which macOS treats as the microphone:
     without NSMicrophoneUsageDescription it stops a bundled app that does. Added beside the camera's,

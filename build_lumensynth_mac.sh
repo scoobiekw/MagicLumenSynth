@@ -1,7 +1,7 @@
 #!/bin/bash
-# Build "Magic LumenSynth.app" for macOS (Video Out over Syphon, the window, USB MIDI).
-# No NDI In yet: cyndilib's macOS modules link to the NDI runtime in its wheel, which the app may
-# not ship (lumensynth/ndi_runtime.py), so cyndilib is left out.
+# Build "Magic LumenSynth.app" for macOS (Video Out over Syphon, NDI In and Out, the window, USB MIDI).
+# NDI In and Out use the NDI runtime installed on the Mac: the build leaves cyndilib's copy out and
+# points its modules at the installed one (lumensynth/ndi_runtime.py).
 # Magic Moire Studio's app is build_mac.sh's; the two products share nothing here.
 #
 #   ./build_lumensynth_mac.sh
@@ -30,7 +30,7 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --add-data "lumensynth/page.html:lumensynth" --add-data "lumensynth/modules:lumensynth/modules" --add-data "lumensynth/touchosc:lumensynth/touchosc" \
   --add-data "shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "shaders/LumenLight.glsl:shaders" --add-data "shaders/LumenKey.glsl:shaders" --add-data "shaders/LumenMask.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." --add-data "patches/*.json:patches" --add-data "patches/media/*.mp4:patches/media" \
   --collect-submodules lumensynth \
-  --collect-all syphon --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all av --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all sounddevice --collect-all link --hidden-import _link \
+  --collect-all syphon --collect-all cyndilib --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all av --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all sounddevice --collect-all link --hidden-import _link \
   --exclude-module cyndilib --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
   lumensynth_app.py
 
@@ -75,6 +75,13 @@ echo "==> Adding the camera and microphone usage descriptions and the minimum ma
 plutil -replace NSCameraUsageDescription -string "$CAMERA_USAGE" "$APP/Contents/Info.plist"
 plutil -replace NSMicrophoneUsageDescription -string "$MICROPHONE_USAGE" "$APP/Contents/Info.plist"
 plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$APP/Contents/Info.plist"
+
+# NDI In and Out: cyndilib's modules are pointed at the NDI runtime installed on the Mac
+# (/usr/local/lib/libndi.dylib) and its own copy is left out, which NDI's SDK licence requires
+# (tools/link_ndi_runtime_mac.sh says how; lumensynth/ndi_runtime.py why).
+echo "==> Pointing cyndilib at the NDI runtime installed on the Mac, and leaving its own copy out"
+bash tools/link_ndi_runtime_mac.sh "$APP"
+
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"        # a broken seal: macOS calls the downloaded app "damaged"
 

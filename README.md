@@ -41,16 +41,18 @@ You need Python 3.12 or newer.
 
 ```bash
 pip install -r requirements/app-windows.txt            # Windows
-pip install -r requirements/app-macos.txt cyndilib    # macOS
+pip install -r requirements/app-macos.txt             # macOS
 python -m lumensynth                 # the window
 python -m lumensynth --browser       # the page in the browser instead
 python -m lumensynth --help          # headless runs, one-frame renders, ports
 ```
 
 **NDI In** and **NDI Out** need the NDI 6 Runtime installed on the computer
-([download](https://ndi.link/NDIRedistV6); NDI Tools installs it too). The app doesn't include it,
-because NDI's SDK licence can't be combined with the GPL. Windows builds use the installed runtime.
-Running from source falls back to the copy inside cyndilib. The macOS app has no NDI yet.
+([Windows](https://ndi.link/NDIRedistV6), [macOS](https://ndi.link/NDIRedistV6Apple); NDI Tools
+installs it too). The app doesn't include it, because NDI's SDK licence can't be combined with the
+GPL. The Windows app finds the installed runtime through `NDI_RUNTIME_DIR_V6`; the macOS app's
+build points cyndilib at `/usr/local/lib/libndi.dylib`, where NDI's installer puts it
+(`tools/link_ndi_runtime_mac.sh`). Running from source falls back to the copy inside cyndilib.
 
 **Video Out** sends over Spout on Windows and Syphon on macOS; **NDI Out** sends the same picture
 as an NDI source, listed on the network as "COMPUTER (sender name)". Both send at the canvas size;
@@ -320,7 +322,7 @@ Publishing starts the **MagicLumenSynth release builds** workflow
 `MagicLumenSynth-mac-x86_64.zip`; the script waits for it and checks all three files are there.
 So that a broken Mac build shows up before a release stalls on it, a pull request that changes the
 Mac build (`build_lumensynth_mac.sh`, `requirements/app-macos.txt`, `host-release.yml`,
-`lumensynth_app.py` or `icon.icns`) runs the same workflow's Mac jobs as its **Mac app build**
+`lumensynth_app.py`, `tools/link_ndi_runtime_mac.sh` or `icon.icns`) runs the same workflow's Mac jobs as its **Mac app build**
 checks: they build and self-test the pull request's code and attach nothing.
 The update check (`lumensynth/updater.py`) looks only at `magiclumensynth-v*` releases and
 finds them by these file names. It runs when the app starts (in the background; not with

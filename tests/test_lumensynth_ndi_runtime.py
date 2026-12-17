@@ -36,7 +36,49 @@ def test_a_variable_naming_a_folder_without_the_runtime_is_passed_over():
 
 
 def test_without_a_runtime_ndi_in_says_where_to_get_one():
-    assert ndi_runtime.RUNTIME_URL in ndi_runtime.missing() or "macOS" in ndi_runtime.missing()
+    assert ndi_runtime.runtime_url() in ndi_runtime.missing()
+
+
+def test_on_a_mac_the_runtime_is_the_one_ndis_installer_puts_in_usr_local_lib():
+    """NDI's SDK docs: the macOS redistributable installs in /usr/local/lib (no variable names it)."""
+    assert ndi_runtime.MAC_LIBRARY == "/usr/local/lib/libndi.dylib"
+    assert ndi_runtime.mac_runtime(present(ndi_runtime.MAC_LIBRARY)) == "/usr/local/lib"
+    assert ndi_runtime.mac_runtime(present()) is None
+
+
+@pytest.fixture
+def mac(monkeypatch):
+    """This process as the Mac app: no runtime looked for yet."""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(ndi_runtime, "_prepared", ndi_runtime._UNSET)
+
+
+def test_the_mac_app_without_a_runtime_points_at_the_macos_download(mac, monkeypatch):
+    monkeypatch.setattr(ndi_runtime, "mac_runtime", lambda: None)
+    assert ndi_runtime.prepare() is None
+    why = ndi_runtime.missing(ImportError("Library not loaded: /usr/local/lib/libndi.dylib"), "NDI Out")
+    assert why.startswith("NDI Out") and ndi_runtime.MAC_RUNTIME_URL in why and "macOS app yet" not in why
+
+
+def test_the_mac_app_finds_the_runtime_without_touching_the_dll_search_path(mac, monkeypatch):
+    def no_dll_directories(folder):
+        raise AttributeError("macOS has no os.add_dll_directory")
+    monkeypatch.setattr(os, "add_dll_directory", no_dll_directories, raising=False)
+    monkeypatch.setattr(ndi_runtime, "mac_runtime", lambda: "/usr/local/lib")
+    assert ndi_runtime.prepare() == "/usr/local/lib"
+
+
+def test_a_mac_runtime_that_is_there_but_wont_load_says_what_to_check(mac, monkeypatch):
+    monkeypatch.setattr(ndi_runtime, "_prepared", "/usr/local/lib")
+    why = ndi_runtime.missing(ImportError("dlopen(...): no suitable image found"))
+    assert "/usr/local/lib" in why and "readable" in why and ndi_runtime.MAC_RUNTIME_URL in why
+
+
+def test_a_mac_runtime_too_old_for_cyndilib_is_named_as_such(mac, monkeypatch):
+    monkeypatch.setattr(ndi_runtime, "_prepared", "/usr/local/lib")
+    why = ndi_runtime.missing(ImportError("Symbol not found: _NDIlib_recv_get_source_name"))
+    assert "newer NDI runtime" in why and ndi_runtime.MIN_VERSION in why and ndi_runtime.MAC_RUNTIME_URL in why
 
 
 SPEC = """a = Analysis(['lumensynth_app.py'])

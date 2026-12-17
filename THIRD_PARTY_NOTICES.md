@@ -5507,7 +5507,7 @@ SOFTWARE.
 
 ## cyndilib 0.1.4 (MIT)
 
-Used by NDI In and NDI Out, in the Windows build, without the NDI runtime its wheel carries.
+Used by NDI In and NDI Out, in the Windows and macOS builds, without the NDI runtime its wheel carries.
 
 ```
 Copyright (c) 2022 Matthew Reid
@@ -5534,9 +5534,9 @@ DEALINGS IN THE SOFTWARE.
 ## NDI runtime (not included)
 
 NDI In receives and NDI Out sends through the NDI runtime installed on the computer (the NDI 6 Runtime,
-https://ndi.link/NDIRedistV6, which NDI Tools also installs). The builds don't include one: the
-copy inside cyndilib's wheel is left out of the Windows build, and the macOS builds leave out
-cyndilib, so they have no NDI yet. NDI(R) is a registered trademark of Vizrt NDI AB
+https://ndi.link/NDIRedistV6, for macOS https://ndi.link/NDIRedistV6Apple, which NDI Tools also
+installs). The builds don't include one: the copy inside cyndilib's wheel is left out of the
+Windows and macOS builds. NDI(R) is a registered trademark of Vizrt NDI AB
 (https://ndi.video).
 
 ## libomt (not included)

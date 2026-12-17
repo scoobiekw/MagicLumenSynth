@@ -28,7 +28,7 @@ on:
         required: false
         default: ""
   # The files the Mac build reads besides the app's own code: its script, the requirements it
-  # installs, this workflow, PyInstaller's entry point and the app icon. lumensynth/ and the data the
+  # installs, this workflow, PyInstaller's entry point, the NDI tool and the app icon. lumensynth/ and the data the
   # build bundles (shaders, patches, notices) are left out: the tests and the
   # Windows build read them too, and nearly every pull request changes them.
   # pull_request, never pull_request_target: a fork's pull request gets a read-only token and no
@@ -39,6 +39,7 @@ on:
       - requirements/app-macos.txt
       - .github/workflows/host-release.yml
       - lumensynth_app.py
+      - tools/link_ndi_runtime_mac.sh
       - icon.icns
 
 # A pull request's newer push cancels its older check; each release run has a group of its own.
@@ -103,6 +104,26 @@ jobs:
           fw="$APP/Contents/Frameworks/syphon/libs/Syphon.framework"
           test -L "$fw/Versions/Current" && test -L "$fw/Syphon" && test -L "$fw/Resources"
           .venv-lumensynth-mac/bin/python -c 'import sys, objc; objc.loadBundle("Syphon", {}, bundle_path=sys.argv[1]); print("Syphon.framework loads")' "$fw"
+
+      - name: Check cyndilib links the Mac's own NDI runtime, the app carries none, and NDI loads where one is installed
+        # NDI's licence: no libndi may be in the app (tools/link_ndi_runtime_mac.sh). The app can't open
+        # NDI from the command line and the runner has no NDI runtime, so the same tool is run on a copy
+        # of cyndilib, which must fail to import with no runtime and import once one is in
+        # /usr/local/lib: the copy in cyndilib's wheel stands in for the NDI 6 Runtime, on this runner only.
+        run: |
+          if find "$APP" -name 'libndi*' | grep .; then echo "::error::The app carries the NDI runtime"; exit 1; fi
+          links=$(find "$APP" -type f -name '*.so' -path '*cyndilib*' -exec otool -L {} + | grep libndi)
+          echo "$links" | sort | uniq -c
+          if echo "$links" | grep -v /usr/local/lib/libndi.dylib; then echo "::error::A cyndilib module links another libndi"; exit 1; fi
+          py=.venv-lumensynth-mac/bin/python
+          src=$("$py" -c 'import os, cyndilib; print(os.path.dirname(cyndilib.__file__))')
+          mkdir -p "$RUNNER_TEMP/ndi" && cp -R "$src" "$RUNNER_TEMP/ndi/"
+          bash tools/link_ndi_runtime_mac.sh "$RUNNER_TEMP/ndi/cyndilib"
+          check='import cyndilib, cyndilib.finder, cyndilib.receiver, cyndilib.sender; assert cyndilib.__file__.startswith(sys.argv[1]); print("cyndilib loads the NDI runtime from /usr/local/lib")'
+          if PYTHONPATH="$RUNNER_TEMP/ndi" "$py" -c "import sys; $check" "$RUNNER_TEMP/ndi"; then echo "::error::cyndilib imported with no NDI runtime installed"; exit 1; fi
+          sudo mkdir -p /usr/local/lib && sudo cp "$src/.dylibs/libndi.dylib" /usr/local/lib/libndi.dylib
+          PYTHONPATH="$RUNNER_TEMP/ndi" "$py" -c "import sys; $check" "$RUNNER_TEMP/ndi"
+          sudo rm /usr/local/lib/libndi.dylib
 
       - name: Zip
         # ditto keeps the bundle's symlinks and permissions, which plain zip can break
