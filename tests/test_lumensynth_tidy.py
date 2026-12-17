@@ -198,3 +198,22 @@ def test_a_box_joined_only_by_a_feedback_wire_stays_in_its_chains_band():
     chain = max(rect(boxes, places, i)[3] for i in ("cam", "mix", "out"))
     assert places["echo"][1] < chain + BOX["gap_y"]                 # in the chain's band, not below it
     assert overlaps(boxes, places) == []
+
+
+def test_many_sources_fan_out_above_and_below_the_box_they_feed():
+    # #635: a Matrix fed by 20 sources sat at the top of their column, all 20 hung below it, so a
+    # big patch ran far down past what it feeds; they now fan out above and below it, which sits
+    # in their middle.
+    n = 20
+    inputs = tuple(f"in{k}" for k in range(n))
+    boxes = [source(f"s{k}") for k in range(n)] + [box("m", inputs=inputs), output("out")]
+    wires = [wire(f"s{k}", "m", inp=f"in{k}") for k in range(n)] + [wire("m", "out")]
+    places = node_graph.layout(boxes, wires)
+    assert not overlaps(boxes, places)
+    _, top, _, bottom = rect(boxes, places, "m")
+    above = sum(rect(boxes, places, f"s{k}")[3] <= top for k in range(n))
+    below = sum(rect(boxes, places, f"s{k}")[1] >= bottom for k in range(n))
+    assert above >= n // 4 and below >= n // 4, (above, below)
+    first, last = rect(boxes, places, "s0")[1], rect(boxes, places, f"s{n - 1}")[3]
+    middle = (top + bottom) / 2
+    assert abs(middle - (first + last) / 2) < (last - first) / 8, (middle, first, last)

@@ -371,6 +371,12 @@
   #graph .graph-view { flex: 1; min-height: 0; overflow: hidden; position: relative; background: #0e1013; outline: none; }
   #graph .graph-view.panning { cursor: grabbing; }
   #graph .graph-view:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+  /* its scrollbars: every box and a margin round them, and wherever the view is (#635) */
+  #graph .graph-scroll { position: absolute; z-index: 1; background: #ffffff0d; }
+  #graph .graph-scroll.h { left: 0; right: 10px; bottom: 0; height: 10px; }
+  #graph .graph-scroll.v { top: 0; bottom: 10px; right: 0; width: 10px; }
+  #graph .graph-scroll .thumb { position: absolute; inset: 2px; border-radius: 3px; background: #ffffff38; }
+  #graph .graph-scroll .thumb:hover, #graph .graph-scroll .thumb.held { background: #ffffff66; }
   #graph .rename { position: absolute; z-index: 2; font-size: 11px; padding: 0 6px; border-color: var(--accent); }
   #graph .rename.short-label { font-style: normal; color: inherit; }
   #graph svg { display: block; user-select: none; }
@@ -7730,8 +7736,13 @@ const graphPane = (() => {
     if (!r.ok) msg.textContent = r.error || "That edit can't apply";
     return r;
   }
-  // the view (this window's own, not saved): the graph's coordinates shown at zoom k, shifted by (tx, ty)
-  const ZOOM = [0.25, 3];
+  // the view (this window's own, not saved): the graph's coordinates shown at zoom k, shifted by (tx, ty).
+  // Zoomed out no further than ZOOM[0], or than Fit needs to show every box (#635), never past ZOOM_FLOOR.
+  const ZOOM = [0.25, 3], ZOOM_FLOOR = 0.02;
+  // the scrollbars (#635): every box (bounds, graph units, or null) with MARGIN screen px round it,
+  // and the view (size: its CSS px, kept by its ResizeObserver and Fit, so a zoom reads no layout)
+  const MARGIN = 40, BAR = 10, THUMB = 24;
+  let bounds = null, size = {w: 0, h: 0}, bars = null;
   // a box's name: NAME_SIZE graph units, and never under NAME_PX on screen (#406; times the
   // Interface size, as the whole page is)
   const NAME_SIZE = 11, NAME_PX = 10;
@@ -7752,18 +7763,101 @@ const graphPane = (() => {
     }
     return best;
   }
+  function boxBounds() {                    // every box drawn, in graph units: {x0, y0, x1, y1}, or null
+    if (!shown.boxes.length) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of shown.boxes) {
+      const p = places[b.id];
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + W); y1 = Math.max(y1, p.y + height(b));
+    }
+    return {x0, y0, x1, y1};
+  }
+  // the zoom that fits every box in a vw × vh view, PAD round them (ZOOM[0] in a view too small for PAD)
+  const fitZoom = (b, vw, vh) => vw <= 2 * PAD || vh <= 2 * PAD ? ZOOM[0]
+    : Math.min((vw - 2 * PAD) / Math.max(1, b.x1 - b.x0), (vh - 2 * PAD) / Math.max(1, b.y1 - b.y0));
+  function minZoom() {                      // ZOOM[0], or less when Fit needs less to show every box
+    if (!bounds || !size.w || !size.h) return ZOOM[0];
+    return Math.max(ZOOM_FLOOR, Math.min(ZOOM[0], fitZoom(bounds, size.w, size.h)));
+  }
+  // k within the zooms allowed, which always take in the current one: a pan or a scroll keeps the
+  // zoom even when fewer boxes, or a bigger view, would need less zooming out now
+  const zoomed = k => Math.min(ZOOM[1], Math.max(Math.min(minZoom(), cam.k), k));
+  // One scrollbar's reach along an axis of the view (length v): from the boxes' near edge (lo, at
+  // the current camera, screen px) to their far edge, MARGIN past each, and the view wherever it is.
+  // {a, b, span, track, thumb, at}: null when every box shows.
+  function reach(lo, hi, v) {
+    const track = v - BAR;
+    if ((lo >= 0 && hi <= v) || track < THUMB) return null;     // every box shows, or no room for a bar
+    const a = Math.min(0, lo - MARGIN), b = Math.max(v, hi + MARGIN), span = b - a;
+    if (span <= v + 0.5) return null;
+    const thumb = Math.min(track, Math.max(THUMB, track * v / span));
+    return {a, b, span, track, thumb, at: (track - thumb) * -a / (span - v)};
+  }
+  function showBars() {                     // writes only: a zoom's frame reads no layout
+    if (!bars) return;
+    const k = cam.k, b = bounds;
+    const x = b && size.w ? reach(b.x0 * k + cam.tx, b.x1 * k + cam.tx, size.w) : null;
+    const y = b && size.h ? reach(b.y0 * k + cam.ty, b.y1 * k + cam.ty, size.h) : null;
+    bars.x = x; bars.y = y;
+    bars.h.hidden = !x; bars.v.hidden = !y;
+    if (x) Object.assign(bars.h.firstChild.style, {left: x.at + 2 + "px", width: x.thumb - 4 + "px", right: "auto"});
+    if (y) Object.assign(bars.v.firstChild.style, {top: y.at + 2 + "px", height: y.thumb - 4 + "px", bottom: "auto"});
+  }
+  function boundsChanged() { bounds = boxBounds(); showBars(); }
+  // a scrollbar (axis "x" or "y"): its thumb dragged moves the view along the boxes; a press on its
+  // track pages the view that way; the wheel over it scrolls it
+  function makeBar(axis) {
+    const bar = el("div", {className: `graph-scroll ${axis === "x" ? "h" : "v"}`, hidden: true,
+                           title: "Scroll to the rest of the patch (the wheel zooms over the graph and scrolls here)"});
+    const thumb = el("div", {className: "thumb"});
+    bar.append(thumb);
+    const along = axis === "x" ? "clientX" : "clientY", t = axis === "x" ? "tx" : "ty";
+    const moveTo = v => look(cam.k, axis === "x" ? v : cam.tx, axis === "y" ? v : cam.ty);
+    // how far the camera may go: the boxes' far edge to their near one, MARGIN past each, or where it is
+    const limits = r => [cam[t] - (r.b - (axis === "x" ? size.w : size.h)), cam[t] - r.a];
+    const scrollBy = d => {                // d screen px of the view, toward the far edge
+      const r = bars[axis];
+      if (!r) return;
+      const [lo, hi] = limits(r);
+      moveTo(Math.min(hi, Math.max(lo, cam[t] - d)));
+    };
+    bar.addEventListener("mousedown", e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = bars[axis];
+      if (!r) return;
+      if (e.target !== thumb) {             // the track: a view's length that way
+        const box = thumb.getBoundingClientRect(), before = e[along] < (axis === "x" ? box.left : box.top);
+        return scrollBy((before ? -1 : 1) * (axis === "x" ? size.w : size.h) * 0.9);
+      }
+      const start = {at: e[along], cam: cam[t]}, [lo, hi] = limits(r);
+      const per = (r.span - (axis === "x" ? size.w : size.h)) / Math.max(1, r.track - r.thumb);   // camera px a thumb px
+      thumb.classList.add("held");
+      const move = m => moveTo(Math.min(hi, Math.max(lo, start.cam - unzoom(m[along] - start.at) * per)));
+      const up = () => { thumb.classList.remove("held"); removeEventListener("mousemove", move); removeEventListener("mouseup", up); };
+      addEventListener("mousemove", move); addEventListener("mouseup", up);
+    });
+    bar.addEventListener("wheel", e => {
+      if (e.ctrlKey) return;                // a trackpad's pinch: the view's zoom
+      e.preventDefault(); e.stopPropagation();
+      scrollBy(e.deltaY || e.deltaX);
+    }, {passive: false});
+    bar.addEventListener("contextmenu", e => e.stopPropagation());
+    return bar;
+  }
   function look(k, tx, ty) {
     const was = cam.k;
-    cam = {k: Math.min(ZOOM[1], Math.max(ZOOM[0], k)), tx, ty};
+    cam = {k: zoomed(k), tx, ty};
     world.setAttribute("transform", `translate(${cam.tx},${cam.ty}) scale(${cam.k})`);
     const name = Math.max(NAME_SIZE, NAME_PX / cam.k);       // graph units
     svg.style.setProperty("--name-size", name + "px");
     svg.classList.toggle("far", name > NAME_SIZE);
     if (cam.k !== was && boxesG) for (const h of boxesG.querySelectorAll(".port-hit")) h.setAttribute("r", hitRadius());
     if (renaming) renaming.place();
+    showBars();
   }
   function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
-    const at = point(e), on = point(e, svg), k = Math.min(ZOOM[1], Math.max(ZOOM[0], cam.k * factor));
+    const at = point(e), on = point(e, svg), k = zoomed(cam.k * factor);
     look(k, on.x - at.x * k, on.y - at.y * k);
   }
   // where a new box of height h goes so its centre is at p (#436): its top-left, in graph units
@@ -7776,16 +7870,12 @@ const graphPane = (() => {
     if (!graph || !shown.boxes.length || !vw || !vh) return;      // hidden, or nothing to show
     if (!anyInView(shown.boxes.map(b => ({...places[b.id], h: height(b)})), vw, vh)) fitAll();
   }
-  function fitAll() {                       // every box in view (no closer than 1:1)
+  function fitAll() {                       // every box in view (no closer than 1:1), however many (#635)
     if (!graph || !shown.boxes.length) return look(1, 0, 0);
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const b of shown.boxes) {
-      const p = places[b.id];
-      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + W); y1 = Math.max(y1, p.y + height(b));
-    }
-    const vw = view.clientWidth, vh = view.clientHeight;
-    const k = Math.min(1, (vw - 2 * PAD) / (x1 - x0), (vh - 2 * PAD) / (y1 - y0));
-    const kk = Math.min(ZOOM[1], Math.max(ZOOM[0], k));
+    bounds = boxBounds();
+    const {x0, y0, x1, y1} = bounds, vw = view.clientWidth, vh = view.clientHeight;
+    size = {w: vw, h: vh};
+    const kk = zoomed(Math.min(1, fitZoom(bounds, vw, vh)));
     look(kk, (vw - (x1 - x0) * kk) / 2 - x0 * kk, (vh - (y1 - y0) * kk) / 2 - y0 * kk);
   }
   function pan(e) {                         // a drag pans; a left click on the background selects nothing
@@ -7911,8 +8001,13 @@ const graphPane = (() => {
     wiresG = node("g", {}); boxesG = node("g", {});
     world.append(wiresG, boxesG);
     svg.append(world);
-    view.append(svg);
-    new ResizeObserver(fitIfLost).observe(view);    // moved to another tile or window, or resized
+    bars = {h: makeBar("x"), v: makeBar("y"), x: null, y: null};
+    view.append(svg, bars.h, bars.v);
+    new ResizeObserver(entries => {                 // moved to another tile or window, or resized
+      const r = entries[entries.length - 1].contentRect;
+      size = {w: r.width, h: r.height};
+      fitIfLost(); showBars();
+    }).observe(view);
     // A wheel or trackpad sends many events a frame: they gather into one zoom a frame, since each
     // zoom reads the pointer's place (layout), which on a big patch's page costs a relayout.
     let wheel = null;
@@ -7966,7 +8061,7 @@ const graphPane = (() => {
     // a drag (#260): middle or Alt pans anywhere, so it's caught before the box, port or wire under
     // it, which leave a press this took (defaultPrevented); it goes on up, so an open menu closes
     view.addEventListener("mousedown", e => {
-      if (e.target === view.querySelector(".rename")) return;
+      if (e.target === view.querySelector(".rename") || e.target.closest(".graph-scroll")) return;   // a scrollbar's own
       const how = graphDrag(e, e.target === svg, bgDrag);
       if (!how) return;
       e.preventDefault();
@@ -8318,6 +8413,7 @@ const graphPane = (() => {
     boxesG.textContent = "";
     for (const b of shown.boxes) drawBox(b);
     drawWires();
+    boundsChanged();
     if (grouping) {                         // the Group just made: selected
       const g = (graph.groups || []).find(g => grouping.every(id => g.members.includes(id)));
       if (g) { selected = new Set([g.id]); grouping = null; }
@@ -8416,7 +8512,7 @@ const graphPane = (() => {
         places[id] = {x: from[id].x + dx, y: from[id].y + dy};     // anywhere: the canvas pans every way
         if (gs[id]) gs[id].setAttribute("transform", `translate(${places[id].x},${places[id].y})`);
       }
-      drawWires();
+      drawWires(); boundsChanged();
     };
     const up = () => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
