@@ -25,6 +25,7 @@ Time is as a shader's (shader_host.py): the `speed` rate parameter's position si
 A preset whose code can't run raises once (the graph shows the error) and does nothing after; a
 warp or composite shader that doesn't compile is replaced by MilkDrop's fixed one (logged).
 """
+import functools
 import logging
 import math
 import random
@@ -55,6 +56,11 @@ READ_ONLY = ("time", "fps", "frame", "progress", "bass", "mid", "treb", "bass_at
 QS = tuple(f"q{n}" for n in range(1, 33))
 TS = tuple(f"t{n}" for n in range(1, 9))
 ROTATIONS = tuple(f"rot_{k}{n}" for k in ("s", "d", "f", "vf", "uf", "rand") for n in range(1, 5))
+POINT_FEEDS = ("sample", "value1", "value2")    # what a custom wave's per-point code is given, each point
+WAVE_OUT = ("x", "y", "r", "g", "b", "a")       # and what it gives back
+VECTOR_POINTS = 64                  # a wave of this many points or more runs its per-point code as arrays (fewer: point by point is quicker)
+MESH_UNIFORMS = tuple((f"u_{k}", k) for k in (*MOTION, *READ_ONLY, *QS))
+ROAM = ((0.3, 1.3, 5.0, 20.0), (0.005, 0.008, 0.013, 0.022))
 
 # ---------------------------------------------------------------------------- the shaders
 STORED_VERTEX = """#version 330 core
@@ -402,6 +408,14 @@ class Audio:
         return out
 
 
+@functools.lru_cache(maxsize=64)
+def _smoothing(s):
+    """y[i] = x[i] (1 - s) + y[i - 1] s, as a convolution's kernel; None for s 0."""
+    if s <= 0:
+        return None
+    return (1 - s) * s ** np.arange(int(math.log(1e-4) / math.log(s)) + 1)
+
+
 def wave_data(measures, scale=1.0, smoothing=0.0):
     """The waveform as two channels (left, right: the right read 24 samples later, as the audio
     input is mono), WAVE_POINTS + 64 samples each, scaled and smoothed; zeros with no audio."""
@@ -413,10 +427,7 @@ def wave_data(measures, scale=1.0, smoothing=0.0):
         samples = np.asarray(samples, np.float32)
         left, right = samples[-n:], samples[-n - 24:-24]
     out = []
-    s = min(max(smoothing, 0.0), 0.99)
-    kernel = None
-    if s > 0:                       # y[i] = x[i] (1 - s) + y[i - 1] s, as a convolution
-        kernel = (1 - s) * s ** np.arange(int(math.log(1e-4) / math.log(s)) + 1)
+    kernel = _smoothing(min(max(smoothing, 0.0), 0.99))
     for ch in (left, right):
         ch = ch * scale
         if kernel is not None:
@@ -513,6 +524,9 @@ class MilkService:
         self.blurs = []                 # [(texture, fbo, temp texture, temp fbo)] x3
         self.converted = self.converted_fbo = None
         self.fallbacks = []             # what fell back to MilkDrop's fixed shaders, and why
+        self.members = {}               # program -> {uniform name: its Uniform} (`name in program` walks them all)
+        self.sampler_lists = {}         # shader code -> its samplers (milkdrop_hlsl.samplers)
+        self.waves = {}                 # this frame's wave_data, by (scale, smoothing)
         self.reset()
         self.first_unit, self.bound = 0, 0
 
@@ -552,9 +566,14 @@ class MilkService:
         extra = (*MOTION, *READ_ONLY, *QS)
         self.run_init = milkdrop_eel.python(preset.init, QS)
         self.run_frame = milkdrop_eel.python(preset.per_frame, extra)
+        # a wave's per-point code and a shape's per-instance code run over a whole wave (all its
+        # instances) at once where they can (milkdrop_eel.vector), else point by point
         self.run_waves = [(w, milkdrop_eel.python(w.init, TS), milkdrop_eel.python(w.per_frame, ("r", "g", "b", "a", "samples")),
-                           milkdrop_eel.python_loop(w.per_point, ("x", "y", "r", "g", "b", "a"))) for w in preset.waves]
-        self.run_shapes = [(s, milkdrop_eel.python(s.init, TS), milkdrop_eel.python(s.per_frame, tuple(s.values)))
+                           milkdrop_eel.python_loop(w.per_point, WAVE_OUT),
+                           milkdrop_eel.vector(w.per_point, POINT_FEEDS, WAVE_OUT)) for w in preset.waves]
+        self.run_shapes = [(s, milkdrop_eel.python(s.init, TS), milkdrop_eel.python(s.per_frame, tuple(s.values)),
+                            milkdrop_eel.vector(s.per_frame, ("instance",), tuple(s.values),
+                                                resets={*s.values, *READ_ONLY, *QS, *TS, "num_inst"}))
                            for s in preset.shapes]
         size = self.graph.size
         for _ in range(2):
@@ -688,6 +707,7 @@ class MilkService:
         dt = 0.0 if self.last_time is None else now - self.last_time
         self.last_time = now
         measures = Following(inst.values.measures, self.listens_to(params))
+        self.waves = {}                 # this frame's wave_data, by (scale, smoothing)
         sound = self.audio.update(measures, abs(dt) if dt else 1 / 30, float(params.get("audio", 1.0)))
         ax, ay = aspect(size)
         ro = {"time": now, "fps": min(max(1.0 / abs(dt), 1.0), 240.0) if dt else 30.0, "frame": float(self.frame),
@@ -702,11 +722,11 @@ class MilkService:
             self.frame_vars = {**base, **ro}
             self.run_init(self.frame_vars, self.megabuf, self.gmegabuf, self.rng)
             self.q_init = {q: self.frame_vars.get(q, 0.0) for q in QS}
-            for w, init, _, _ in self.run_waves:
+            for w, init, *_ in self.run_waves:
                 v = {**w.values, **ro, **self.q_init}
                 init(v, self.megabuf, self.gmegabuf, self.rng)
                 self.wave_vars[w.index], self.wave_t[w.index] = v, {t: v.get(t, 0.0) for t in TS}
-            for s, init, _ in self.run_shapes:
+            for s, init, *_ in self.run_shapes:
                 v = {**s.values, **ro, **self.q_init, "instance": 0.0}
                 init(v, self.megabuf, self.gmegabuf, self.rng)
                 self.shape_vars[s.index], self.shape_t[s.index] = v, {t: v.get(t, 0.0) for t in TS}
@@ -732,8 +752,11 @@ class MilkService:
         f = (11.68 + 4.0 * math.cos(warp_time * 1.413 + 10), 8.77 + 3.0 * math.cos(warp_time * 1.113 + 7),
              10.54 + 3.0 * math.cos(warp_time * 1.233 + 3), 11.49 + 4.0 * math.cos(warp_time * 0.933 + 5))
         values = {"lumen_aspect": (ax, ay), "lumen_seed": self.rng.random(), "lumen_warp_f": f,
-                  "lumen_warp": (warp_time, 1.0 / scale if scale else 0.0, 0.0, 0.0),
-                  **{f"u_{k}": fv.get(k, 0.0) for k in (*MOTION, *READ_ONLY, *QS)}}
+                  "lumen_warp": (warp_time, 1.0 / scale if scale else 0.0, 0.0, 0.0)}
+        members = self._members(prog)
+        for uniform, k in MESH_UNIFORMS:
+            if uniform in members:
+                values[uniform] = fv.get(k, 0.0)
         self._shader_values(prog, values, fv, qs, now, size, ax, ay)
         self._bind(prog, self.warp_code, prev, wrap, unit)
         new_fbo.use()
@@ -773,31 +796,55 @@ class MilkService:
         self.frames.reverse()
         self.frame += 1
 
+    def _members(self, prog):
+        """{name: Uniform} of `prog`'s uniforms, read once (`name in prog` walks every one)."""
+        members = self.members.get(prog)
+        if members is None:
+            members = self.members[prog] = {name: prog[name] for name in prog}
+        return members
+
     def _shader_values(self, prog, values, fv, qs, now, size, ax, ay):
+        """Set `values` and the shared uniforms (HEADER) `prog` has. Every one it has is set each
+        frame: a program is shared with any other instance compiling the same code (graph.program)."""
+        members = self._members(prog)
         w, h = size
-        roam = [(0.3, 1.3, 5.0, 20.0), (0.005, 0.008, 0.013, 0.022)]
-        values = {
-            **values, "texsize": (float(w), float(h), 1.0 / w, 1.0 / h), "aspect": (ax, ay, 1 / ax, 1 / ay),
-            "rand_frame": tuple(self.rng.random() for _ in range(4)), "rand_preset": self.rand_preset,
-            "roam_cos": tuple(math.cos(now * k) for k in roam[0]), "roam_sin": tuple(math.sin(now * k) for k in roam[0]),
-            "slow_roam_cos": tuple(math.cos(now * k) for k in roam[1]),
-            "slow_roam_sin": tuple(math.sin(now * k) for k in roam[1]),
-            **{k: fv.get(k, 0.0) for k in READ_ONLY}, "decay": fv.get("decay", 0.98),
-            **{f"_q{'abcdefgh'[n]}": tuple(qs[f"q{4 * n + k + 1}"] for k in range(4)) for n in range(8)}}
-        for n, r in enumerate(ROTATIONS):
-            a = now * (0.1 + 0.05 * (n % 4)) + n
-            c, s = math.cos(a), math.sin(a)
-            values[r] = (c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+        rand_frame = tuple(self.rng.random() for _ in range(4))     # drawn whether read or not: rand() follows
+        shared = {"texsize": lambda: (float(w), float(h), 1.0 / w, 1.0 / h), "aspect": lambda: (ax, ay, 1 / ax, 1 / ay),
+                  "rand_frame": lambda: rand_frame, "rand_preset": lambda: self.rand_preset,
+                  "roam_cos": lambda: tuple(math.cos(now * k) for k in ROAM[0]),
+                  "roam_sin": lambda: tuple(math.sin(now * k) for k in ROAM[0]),
+                  "slow_roam_cos": lambda: tuple(math.cos(now * k) for k in ROAM[1]),
+                  "slow_roam_sin": lambda: tuple(math.sin(now * k) for k in ROAM[1]),
+                  "decay": lambda: fv.get("decay", 0.98)}
         for name, v in values.items():
-            if name in prog:
-                prog[name].value = v
+            if name in members:
+                members[name].value = v
+        for name, make in shared.items():
+            if name in members:
+                members[name].value = make()
+        for k in READ_ONLY:
+            if k in members:
+                members[k].value = fv.get(k, 0.0)
+        for n in range(8):
+            name = f"_q{'abcdefgh'[n]}"
+            if name in members:
+                members[name].value = tuple(qs[f"q{4 * n + k + 1}"] for k in range(4))
+        for n, r in enumerate(ROTATIONS):
+            if r in members:
+                a = now * (0.1 + 0.05 * (n % 4)) + n
+                c, s = math.cos(a), math.sin(a)
+                members[r].value = (c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
 
     def _bind(self, prog, code, main, wrap, unit):
         """Bind the textures `code`'s samplers read (main: `main`) from `unit` on."""
         u = unit
+        members = self._members(prog)
+        samplers = self.sampler_lists.get(code)
+        if samplers is None:
+            samplers = self.sampler_lists[code] = list(milkdrop_hlsl.samplers(code).items())
         blurs = {f"blur{n + 1}": b[0] for n, b in enumerate(self.blurs)}
-        for uniform, (name, filt, w) in milkdrop_hlsl.samplers(code).items():
-            if uniform not in prog:
+        for uniform, (name, filt, w) in samplers:
+            if uniform not in members:
                 continue
             if name == "main":
                 tex = main
@@ -811,9 +858,9 @@ class MilkService:
                 tex = self.black3d
             tex.use(u)
             self._sampler(filt, w or wrap).use(u)
-            prog[uniform].value = u
-            if f"texsize_{name}" in prog:
-                prog[f"texsize_{name}"].value = (float(tex.size[0]), float(tex.size[1]), 1 / tex.size[0], 1 / tex.size[1])
+            members[uniform].value = u
+            if f"texsize_{name}" in members:
+                members[f"texsize_{name}"].value = (float(tex.size[0]), float(tex.size[1]), 1 / tex.size[0], 1 / tex.size[1])
             u += 1
         self.bound = max(self.bound, u)
 
@@ -825,7 +872,7 @@ class MilkService:
             return
         if data.nbytes > self.draw_vbo.size:
             self.draw_vbo.orphan(data.nbytes)
-        self.draw_vbo.write(data.tobytes())
+        self.draw_vbo.write(data)
         self.ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE) if additive else (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
         prog = self.programs["draw"]
         prog["lumen_point"].value = point
@@ -847,15 +894,26 @@ class MilkService:
     def _strip(self, pts, colours):
         """A line strip as line segments' vertices; NaN points break it into strips."""
         pts = np.asarray(pts, "f4")
-        cols = np.broadcast_to(np.asarray(colours, "f4"), (len(pts), 4))
+        out = np.zeros((len(pts) - 1, 2, 8), "f4")
+        out[:, 0, :2], out[:, 1, :2] = pts[:-1], pts[1:]
+        cols = np.asarray(colours, "f4")
+        if cols.ndim == 1:
+            out[:, :, 2:6] = cols
+        else:
+            out[:, 0, 2:6], out[:, 1, 2:6] = cols[:-1], cols[1:]
         ok = ~np.isnan(pts).any(axis=1)
         keep = ok[:-1] & ok[1:]
-        a = np.concatenate([pts[:-1], cols[:-1], np.zeros((len(pts) - 1, 2), "f4")], 1)[keep]
-        b = np.concatenate([pts[1:], cols[1:], np.zeros((len(pts) - 1, 2), "f4")], 1)[keep]
-        return np.stack([a, b], 1).reshape(-1, 8)
+        return (out if keep.all() else out[keep]).reshape(-1, 8)
+
+    def _wave_data(self, measures, scale, smoothing):
+        """wave_data, worked out once a frame for each scale and smoothing (its callers don't change it)."""
+        key = (scale, smoothing)
+        if key not in self.waves:
+            self.waves[key] = wave_data(measures, scale, smoothing)
+        return self.waves[key]
 
     def _default_wave(self, fv, measures, size):
-        left, right = wave_data(measures, fv.get("wave_scale", 1.0), fv.get("wave_smoothing", 0.0))
+        left, right = self._wave_data(measures, fv.get("wave_scale", 1.0), fv.get("wave_smoothing", 0.0))
         pts, alpha, dots = default_wave(fv, left, right, size)
         if alpha <= 0.001:
             return
@@ -870,7 +928,7 @@ class MilkService:
 
     def _custom_waves(self, fv, qs, ro, measures):
         spectrum = None
-        for w, _, per_frame, per_point in self.run_waves:
+        for w, _, per_frame, per_point, vector in self.run_waves:
             v = self.wave_vars[w.index]
             v.update(w.values)
             v.update(ro)
@@ -886,13 +944,16 @@ class MilkService:
                     spectrum = spectrum_data(measures)
                 ch1 = ch2 = spectrum * scale
             else:
-                left, right = wave_data(measures, scale, smooth)
-                ch1, ch2 = left, right
+                ch1, ch2 = self._wave_data(measures, scale, smooth)
             sep = int(min(max(w.values["sep"], 0), len(ch1) - 2))
             idx = np.linspace(0, len(ch1) - 1 - sep, n).astype(int)
-            points = [(i / (n - 1), float(ch1[k]), float(ch2[min(k + sep, len(ch2) - 1)]))
-                      for i, k in enumerate(idx)]
-            got = np.array(per_point(v, points, self.megabuf, self.gmegabuf, self.rng), "f4")
+            columns = (np.arange(n) / (n - 1), ch1[idx].astype(np.float64),
+                       ch2[np.minimum(idx + sep, len(ch2) - 1)].astype(np.float64))
+            if vector is not None and n >= VECTOR_POINTS:
+                got = vector(v, columns, n).astype("f4")
+            else:
+                points = list(zip(*(c.tolist() for c in columns)))
+                got = np.array(per_point(v, points, self.megabuf, self.gmegabuf, self.rng), "f4")
             got = np.nan_to_num(got)
             pts = np.stack([got[:, 0] * 2 - 1, got[:, 1] * 2 - 1], 1)
             colours = np.clip(got[:, 2:6], 0, 1)
@@ -905,50 +966,70 @@ class MilkService:
 
     def _shapes(self, fv, qs, ro, prev, unit):
         ax, ay = aspect(self.graph.size)
-        for s, _, per_frame in self.run_shapes:
+        for s, _, per_frame, vector in self.run_shapes:
             v = self.shape_vars[s.index]
             count = int(min(max(s.values["num_inst"], 1), SHAPE_INSTANCES))
-            groups = {}                                         # (textured, additive) -> [vertices]
-            borders = {}                                        # (additive, thick) -> [vertices]
-            for n in range(count):
+            keys = tuple(s.values)
+            if vector is not None:                              # every instance at once
                 v.update(s.values)
                 v.update(ro)
                 v.update(qs)
                 v.update(self.shape_t[s.index])
-                v["instance"] = float(n)
                 v["num_inst"] = float(count)
-                per_frame(v, self.megabuf, self.gmegabuf, self.rng)
-                g = {k: (v.get(k, 0.0) if math.isfinite(v.get(k, 0.0)) else 0.0) for k in s.values}
-                g.update({k: v.get(k, 0.0) for k in ("instance",)})
-                sides = int(min(max(g["sides"], 3), 100))
-                cx, cy = g["x"] * 2 - 1, g["y"] * 2 - 1
-                a = np.arange(sides + 1) / sides * 2 * math.pi + g["ang"] + math.pi * 0.25
-                ex, ey = cx + g["rad"] * np.cos(a) * ay, cy + g["rad"] * np.sin(a) * ax
-                zoom = g["tex_zoom"] or 1.0
-                tu = 0.5 + 0.5 * np.cos(a + g["tex_ang"]) / zoom * ay
-                tv = 0.5 - 0.5 * np.sin(a + g["tex_ang"]) / zoom
-                inner = [g[k] for k in ("r", "g", "b", "a")]
-                outer = [g[k] for k in ("r2", "g2", "b2", "a2")]
-                tris = []
-                for j in range(sides):
-                    tris += [[cx, cy, *inner, 0.5, 0.5], [ex[j], ey[j], *outer, tu[j], tv[j]],
-                             [ex[j + 1], ey[j + 1], *outer, tu[j + 1], tv[j + 1]]]
-                if g["a"] > 0 or g["a2"] > 0:
-                    groups.setdefault((bool(g["textured"]), bool(g["additive"])), []).extend(tris)
-                if g["border_a"] > 0:
-                    col = [g[k] for k in ("border_r", "border_g", "border_b", "border_a")]
-                    line = []
-                    for j in range(sides):
-                        line += [[ex[j], ey[j], *col, 0, 0], [ex[j + 1], ey[j + 1], *col, 0, 0]]
-                    borders.setdefault((bool(g["additive"]), bool(g["thick"])), []).extend(line)
-            for (textured, additive), tris in groups.items():
-                data = np.clip(np.array(tris, "f4"), -1e6, 1e6)
-                data[:, 2:6] = np.clip(data[:, 2:6], 0, 1)
-                self._draw(data, moderngl.TRIANGLES, additive, texture=prev if textured else None)
-            for (additive, thick), line in borders.items():
-                data = np.array(line, "f4")
-                data[:, 2:6] = np.clip(data[:, 2:6], 0, 1)
-                self._draw(data, moderngl.LINES, additive, thick)
+                got = vector(v, (np.arange(count, dtype=np.float64),), count)
+            else:                                               # one by one
+                got = np.empty((count, len(keys)))
+                for n in range(count):
+                    v.update(s.values)
+                    v.update(ro)
+                    v.update(qs)
+                    v.update(self.shape_t[s.index])
+                    v["instance"] = float(n)
+                    v["num_inst"] = float(count)
+                    per_frame(v, self.megabuf, self.gmegabuf, self.rng)
+                    got[n] = [v.get(k, 0.0) for k in keys]
+            with np.errstate(all="ignore"):
+                self._shape_instances(dict(zip(keys, np.where(np.isfinite(got), got, 0.0).T)), count, ax, ay, prev)
+
+    def _shape_instances(self, g, count, ax, ay, prev):
+        """Draw a shape's instances: g {name: array of each instance's value}, finite."""
+        sides = np.clip(g["sides"], 3, 100).astype(int)
+        first = np.cumsum(sides) - sides                        # each instance's first edge
+        inst = np.repeat(np.arange(count), sides)               # each edge's instance
+        j = np.arange(len(inst)) - first[inst]                  # and its number in it
+        n, cx, cy = sides[inst], (g["x"] * 2 - 1)[inst], (g["y"] * 2 - 1)[inst]
+        rad, ang, tex_ang = g["rad"][inst], g["ang"][inst], g["tex_ang"][inst]
+        zoom = np.where(g["tex_zoom"] != 0, g["tex_zoom"], 1.0)[inst]
+        ends = []
+        for k in (j, j + 1):                                    # each edge's two ends
+            a = k / n * 2 * math.pi + ang + math.pi * 0.25
+            ends.append((cx + rad * np.cos(a) * ay, cy + rad * np.sin(a) * ax,
+                         0.5 + 0.5 * np.cos(a + tex_ang) / zoom * ay, 0.5 - 0.5 * np.sin(a + tex_ang) / zoom))
+        (x0, y0, u0, v0), (x1, y1, u1, v1) = ends
+        edges = len(inst)
+        tris = np.empty((edges, 3, 8))
+        tris[:, 0, 0], tris[:, 0, 1], tris[:, 0, 6:8] = cx, cy, 0.5
+        tris[:, 0, 2:6] = np.stack([g[k] for k in ("r", "g", "b", "a")], 1)[inst]
+        outer = np.stack([g[k] for k in ("r2", "g2", "b2", "a2")], 1)[inst]
+        tris[:, 1, 0], tris[:, 1, 1], tris[:, 1, 2:6], tris[:, 1, 6], tris[:, 1, 7] = x0, y0, outer, u0, v0
+        tris[:, 2, 0], tris[:, 2, 1], tris[:, 2, 2:6], tris[:, 2, 6], tris[:, 2, 7] = x1, y1, outer, u1, v1
+        lines = np.zeros((edges, 2, 8))
+        lines[:, 0, 0], lines[:, 0, 1], lines[:, 1, 0], lines[:, 1, 1] = x0, y0, x1, y1
+        lines[:, :, 2:6] = np.stack([g[k] for k in ("border_r", "border_g", "border_b", "border_a")], 1)[inst][:, None]
+        textured, additive, thick = g["textured"] != 0, g["additive"] != 0, g["thick"] != 0
+        # instances grouped by how they are drawn, the groups in the order first met, as MilkDrop draws them
+        filled = (g["a"] > 0) | (g["a2"] > 0)
+        for t, add in dict.fromkeys(zip(textured[filled].tolist(), additive[filled].tolist())):
+            mine = (filled & (textured == t) & (additive == add))[inst]
+            data = np.clip(tris[mine].reshape(-1, 8).astype("f4"), -1e6, 1e6)
+            data[:, 2:6] = np.clip(data[:, 2:6], 0, 1)
+            self._draw(data, moderngl.TRIANGLES, add, texture=prev if t else None)
+        bordered = g["border_a"] > 0
+        for add, th in dict.fromkeys(zip(additive[bordered].tolist(), thick[bordered].tolist())):
+            mine = (bordered & (additive == add) & (thick == th))[inst]
+            data = lines[mine].reshape(-1, 8).astype("f4")
+            data[:, 2:6] = np.clip(data[:, 2:6], 0, 1)
+            self._draw(data, moderngl.LINES, add, th)
 
     def _motion_vectors(self, fv, size):
         a = fv.get("mv_a", 0.0)
@@ -961,22 +1042,22 @@ class MilkService:
         zoom, rot = fv.get("zoom", 1.0) or 1.0, fv.get("rot", 0.0)
         cx, cy, dx, dy = fv.get("cx", 0.5), fv.get("cy", 0.5), fv.get("dx", 0.0), fv.get("dy", 0.0)
         colour = [min(max(fv.get(k, 0.0), 0.0), 1.0) for k in ("mv_r", "mv_g", "mv_b")] + [min(a, 1.0)]
-        lines = []
-        for j in range(ny):
-            for i in range(nx):
-                u = (i + 0.25) / nx + fv.get("mv_dx", 0.0)
-                v = (j + 0.25) / ny + fv.get("mv_dy", 0.0)
-                if not (0 <= u <= 1 and 0 <= v <= 1):
-                    continue
-                su, sv = (u - 0.5) * ax / zoom + 0.5, (v - 0.5) * ay / zoom + 0.5
-                su, sv = su - cx, sv - cy
-                su, sv = su * math.cos(rot) - sv * math.sin(rot) + cx - dx, su * math.sin(rot) + sv * math.cos(rot) + cy - dy
-                su, sv = (su - 0.5) / ax + 0.5, (sv - 0.5) / ay + 0.5
-                eu, ev = u + (su - u) * fv.get("mv_l", 0.9), v + (sv - v) * fv.get("mv_l", 0.9)
-                if abs(eu - u) < 0.5 / size[0] and abs(ev - v) < 0.5 / size[1]:
-                    eu += 1.0 / size[0]                         # still: a dot
-                lines += [[u * 2 - 1, 1 - v * 2, *colour, 0, 0], [eu * 2 - 1, 1 - ev * 2, *colour, 0, 0]]
-        self._draw(np.array(lines, "f4").reshape(-1, 8), moderngl.LINES)
+        u = ((np.arange(nx) + 0.25) / nx + fv.get("mv_dx", 0.0))[None, :].repeat(ny, 0).ravel()
+        v = ((np.arange(ny) + 0.25) / ny + fv.get("mv_dy", 0.0))[:, None].repeat(nx, 1).ravel()
+        keep = (0 <= u) & (u <= 1) & (0 <= v) & (v <= 1)
+        u, v = u[keep], v[keep]
+        su, sv = (u - 0.5) * ax / zoom + 0.5, (v - 0.5) * ay / zoom + 0.5
+        su, sv = su - cx, sv - cy
+        c, s = math.cos(rot), math.sin(rot)
+        su, sv = su * c - sv * s + cx - dx, su * s + sv * c + cy - dy
+        su, sv = (su - 0.5) / ax + 0.5, (sv - 0.5) / ay + 0.5
+        length = fv.get("mv_l", 0.9)
+        eu, ev = u + (su - u) * length, v + (sv - v) * length
+        eu = np.where((np.abs(eu - u) < 0.5 / size[0]) & (np.abs(ev - v) < 0.5 / size[1]), eu + 1.0 / size[0], eu)  # still: a dot
+        lines = np.zeros((len(u), 2, 8))
+        lines[:, 0, 0], lines[:, 0, 1], lines[:, 1, 0], lines[:, 1, 1] = u * 2 - 1, 1 - v * 2, eu * 2 - 1, 1 - ev * 2
+        lines[:, :, 2:6] = colour
+        self._draw(lines.reshape(-1, 8).astype("f4"), moderngl.LINES)
 
     def _centre_and_borders(self, fv, size):
         ax, ay = aspect(size)
@@ -1092,4 +1173,5 @@ class MilkService:
                 seen.add(id(obj))
                 obj.release()
         self.programs, self.samplers, self.textures, self.frames, self.blurs = {}, {}, {}, [], []
+        self.members, self.sampler_lists = {}, {}
         self.ready = False

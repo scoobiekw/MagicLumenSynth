@@ -22,6 +22,8 @@ import math
 import random
 import re
 
+import numpy as np
+
 FUNCTIONS = {
     # name: arguments
     "sin": 1, "cos": 1, "tan": 1, "asin": 1, "acos": 1, "atan": 1, "atan2": 2, "sqr": 1, "sqrt": 1,
@@ -308,7 +310,11 @@ def _sigmoid(x, c):
 
 
 def _fmod(a, b):
-    return math.fmod(a, b) if b else 0.0
+    try:
+        v = math.fmod(a, b) if b else 0.0
+    except ValueError:                  # fmod(inf, b)
+        return 0.0
+    return v if math.isfinite(v) else 0.0
 
 
 _HELPERS = {
@@ -546,6 +552,231 @@ def python_loop(node, extra=()):
     def call(values, points, megabuf=None, gmegabuf=None, rng=None):
         return run(values, points, {} if megabuf is None else megabuf, {} if gmegabuf is None else gmegabuf,
                    rng or default_rng)
+    return call
+
+
+# ------------------------------------------------------------------- Python, vectorized
+# Code run once per point (a custom wave's per-point code) or per instance (a shape's per-frame
+# code) run once over numpy arrays, a whole wave at once: what python_loop() does, point by point,
+# but without Python's cost per point. Only code whose every run reads nothing an earlier run set
+# can run so (vector()): no megabuf, loop, while or rand (their order between points matters), no
+# assignment inside an expression (in ?:, if(), &&, ...), and a variable carried from one run to the
+# next only as a running total (n = n + 1).
+def _vfinite(x):
+    return np.where(np.isfinite(x), x, 0.0)
+
+
+def _vint(x):
+    return np.where(np.isfinite(x), np.trunc(x), 0.0)
+
+
+def _vdiv(a, b):
+    ok = b != 0.0
+    return np.where(ok, np.divide(a, np.where(ok, b, 1.0)), 0.0)
+
+
+def _vmod(a, b):
+    a, b = _vint(a), _vint(b)
+    ok = b != 0.0
+    return np.where(ok, np.fmod(a, np.where(ok, b, 1.0)), 0.0)
+
+
+def _vbits(op):
+    def run(a, b):
+        a, b = (np.clip(_vint(x), -2.0 ** 62, 2.0 ** 62).astype(np.int64) for x in (a, b))  # (Python's ints have no end)
+        return op(a, b).astype(np.float64)
+    return run
+
+
+def _vlog(fn):
+    def run(x):
+        return _vfinite(np.where(x > 0.0, fn(np.where(x > 0.0, x, 1.0)), 0.0))
+    return run
+
+
+def _vinvsqrt(x):
+    ok = x != 0.0
+    return _vfinite(np.where(ok, 1.0 / np.sqrt(np.abs(np.where(ok, x, 1.0))), 0.0))
+
+
+_VHELPERS = {
+    "np": np, "_div": _vdiv, "_mod": _vmod, "_int": _vint,
+    "_pow": lambda a, b: _vfinite(np.power(a, b)), "_fmod": lambda a, b: _vfinite(np.where(b != 0.0, np.fmod(a, b), 0.0)),
+    "_sigmoid": lambda x, c: np.where(x * c < -700, 0.0, 1.0 / (1.0 + np.exp(-(x * c)))),
+    "_sin": lambda x: _vfinite(np.sin(x)), "_cos": lambda x: _vfinite(np.cos(x)), "_tan": lambda x: _vfinite(np.tan(x)),
+    "_asin": lambda x: _vfinite(np.arcsin(np.clip(x, -1.0, 1.0))),
+    "_acos": lambda x: _vfinite(np.arccos(np.clip(x, -1.0, 1.0))), "_atan": lambda x: _vfinite(np.arctan(x)),
+    "_atan2": np.arctan2, "_sqrt": lambda x: _vfinite(np.sqrt(np.abs(x))), "_exp": lambda x: _vfinite(np.exp(x)),
+    "_log": _vlog(np.log), "_log10": _vlog(np.log10), "_invsqrt": _vinvsqrt,
+    "_floor": lambda x: _vfinite(np.floor(x)), "_ceil": lambda x: _vfinite(np.ceil(x)),
+    "_sign": lambda x: np.where(x > 0.0, 1.0, 0.0) - np.where(x < 0.0, 1.0, 0.0), "_abs": np.abs,
+    "_min": lambda a, b: np.where(b < a, b, a), "_max": lambda a, b: np.where(b > a, b, a),     # as Python's min, max
+    "_bor": _vbits(np.bitwise_or), "_band": _vbits(np.bitwise_and),
+}
+
+
+class _NoVector(Exception):
+    """Code that must run point by point (python_loop)."""
+
+
+def _vexpr(node):
+    """A numpy expression for `node`, which sets nothing (raises _NoVector otherwise)."""
+    kind = node[0]
+    if kind == "num":
+        return _num(node[1])
+    if kind == "var":
+        return "v_" + node[1]
+    if kind in ("mem", "assign", "seq"):
+        raise _NoVector(kind)
+    if kind == "un":
+        a = _vexpr(node[2])
+        if node[1] == "!":
+            return f"np.where({a} == 0.0, 1.0, 0.0)"
+        return f"({node[1]}{a})"
+    if kind == "bin":
+        op, a, b = node[1], _vexpr(node[2]), _vexpr(node[3])
+        if op == "&&":
+            return f"np.where(np.logical_and({a} != 0.0, {b} != 0.0), 1.0, 0.0)"
+        if op == "||":
+            return f"np.where(np.logical_or({a} != 0.0, {b} != 0.0), 1.0, 0.0)"
+        return _vbinary(op, a, b)
+    if kind == "cond":
+        return f"np.where({_vexpr(node[1])} != 0.0, {_vexpr(node[2])}, {_vexpr(node[3])})"
+    if kind == "call":
+        name, args = node[1], [_vexpr(a) for a in node[2]]
+        if name in CPU_ONLY or name == "rand":
+            raise _NoVector(name)
+        if name == "if":
+            return f"np.where({args[0]} != 0.0, {args[1]}, {args[2]})"
+        if name in ("exec2", "exec3"):
+            return args[-1]
+        if name in _SIMPLE:
+            return f"_{name}({', '.join(args)})"
+        a = args[0]
+        b = args[1] if len(args) > 1 else None
+        return {
+            "sqr": f"({a} * {a})", "pow": f"_pow({a}, {b})", "int": f"_floor({a})",
+            "above": f"np.where({a} > {b}, 1.0, 0.0)", "below": f"np.where({a} < {b}, 1.0, 0.0)",
+            "equal": f"np.where(np.abs({a} - {b}) < {CLOSE}, 1.0, 0.0)", "bnot": f"np.where({a} == 0.0, 1.0, 0.0)",
+            "band": f"np.where(np.logical_and({a} != 0.0, {b} != 0.0), 1.0, 0.0)",
+            "bor": f"np.where(np.logical_or({a} != 0.0, {b} != 0.0), 1.0, 0.0)",
+        }[name]
+    raise _NoVector(kind)
+
+
+def _vbinary(op, a, b):
+    if op in ("+", "-", "*"):
+        return f"({a} {op} {b})"
+    named = {"/": "_div", "%": "_mod", "^": "_pow", "|": "_bor", "&": "_band"}
+    if op in named:
+        return f"{named[op]}({a}, {b})"
+    if op == "==":
+        return f"np.where(np.abs({a} - {b}) < {CLOSE}, 1.0, 0.0)"
+    if op == "!=":
+        return f"np.where(np.abs({a} - {b}) < {CLOSE}, 0.0, 1.0)"
+    return f"np.where({a} {op} {b}, 1.0, 0.0)"
+
+
+def _statements(node):
+    """`node`'s statements in the order they run (nested sequences flattened)."""
+    if node is None:
+        return []
+    if node[0] == "seq":
+        return [s for item in node[1] for s in _statements(item)]
+    return [node]
+
+
+def _running_total(statement, name):
+    """The step e of a statement `name = name + e` (or -, += and -=) whose e doesn't read `name`,
+    as (sign, e); else None."""
+    if statement[0] != "assign" or statement[2] != ("var", name):
+        return None
+    op, value = statement[1], statement[3]
+    if op in ("+=", "-="):
+        sign, step = op[0], value
+    elif op == "=" and value[0] == "bin" and value[1] in ("+", "-") and value[2] == ("var", name):
+        sign, step = value[1], value[3]
+    elif op == "=" and value[0] == "bin" and value[1] == "+" and value[3] == ("var", name):
+        sign, step = "+", value[2]
+    else:
+        return None
+    return None if name in names(step) else (sign, step)
+
+
+def _vtotal(start, sign, step, n):
+    """start, then step (- step) added n times, each sum kept: as a loop adding it one by one."""
+    step = np.broadcast_to(np.asarray(step, np.float64), (n,))
+    return np.cumsum(np.concatenate([[start], -step if sign == "-" else step]))[1:]
+
+
+def _vlast(x):
+    return float(x[-1]) if getattr(x, "ndim", 0) else float(x)
+
+
+def vector(node, feeds, extra, resets=()):
+    """For code run over and over (once per point, or per instance) with the variables carried
+    from one run to the next, as python_loop() runs it: a function run(values, columns, n) running
+    it n times at once, column k of `columns` (float64 arrays of n) the variable feeds[k] set before each
+    run; `resets`: variables set back to their value in `values` before each run. It changes
+    `values` in place to what the last run left, and returns an (n, len(extra)) array of `extra`'s
+    values after each run. None when the code can't run so (see above): run it point by point."""
+    try:
+        return _vector(node, tuple(feeds), tuple(extra), set(resets))
+    except _NoVector:
+        return None
+
+
+def _vector(node, feeds, extra, resets):
+    statements = _statements(node)
+    assigned = {}                                           # name -> the statements setting it
+    for k, s in enumerate(statements):
+        if s[0] == "assign":
+            if s[2][0] != "var":
+                raise _NoVector("megabuf")
+            assigned.setdefault(s[2][1], []).append(k)
+    used = list(dict.fromkeys([*(names(node) if node is not None else []), *extra, *feeds]))
+    lines = ["def _run(_v, _cols, _n):"]
+    lines += [f"    v_{n} = _v.get({n!r}, 0.0)" for n in used if n not in feeds]
+    lines += [f"    v_{n} = _cols[{k}]" for k, n in enumerate(feeds)]
+    set_now = set(feeds)                                    # set in this run, so far
+    for k, s in enumerate(statements):
+        if s[0] != "assign":
+            _vexpr(s)                                       # sets nothing: nothing to run, if it can run
+            continue
+        target = s[2][1]
+        reads = set(names(s[3]))
+        if s[1] != "=":
+            reads.add(target)
+        carried = {r for r in reads if r not in set_now and r in assigned and r not in resets}
+        if carried:                                         # a value from the run before: a running total?
+            total = _running_total(s, target) if carried == {target} and assigned[target] == [k] else None
+            if total is None:
+                raise _NoVector(f"{', '.join(sorted(carried))} carried from one run to the next")
+            sign, step = total
+            lines.append(f"    v_{target} = _total(v_{target}, {sign!r}, {_vexpr(step)}, _n)")
+        else:
+            value = _vexpr(s[3])
+            if s[1] != "=":
+                value = _vbinary(s[1][:-1], f"v_{target}", value)
+            lines.append(f"    v_{target} = {value}")
+        set_now.add(target)
+    changed = set(feeds) | set(assigned)                    # arrays (or numpy values): the last run's value
+    lines += [f"    _v[{n!r}] = _last(v_{n})" if n in changed else f"    _v[{n!r}] = v_{n}" for n in used]
+    lines += [f"    _out = np.empty((_n, {len(extra)}))"]
+    lines += [f"    _out[:, {k}] = v_{n}" for k, n in enumerate(extra)]
+    lines += ["    return _out"]
+    source = "\n".join(lines)
+    scope = {**_VHELPERS, "_total": _vtotal, "_last": _vlast}
+    try:
+        exec(compile(source, "<milkdrop>", "exec"), scope)     # noqa: S102 - code we generated from the parse tree
+    except (SyntaxError, RecursionError) as e:
+        raise _NoVector(str(e)) from None
+    run = scope["_run"]
+
+    def call(values, columns, n):
+        with np.errstate(all="ignore"):
+            return run(values, columns, n)
+    call.source = source
     return call
 
 
