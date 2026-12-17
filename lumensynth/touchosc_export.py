@@ -217,15 +217,19 @@ TARGET_SCRIPT = """\
 -- one block per Group, and the tab row notifies "target" {t, n, r, g, b}: block t is enabled,
 -- the rest not, so it sends to and follows Group t alone, in tab t's colour {r, g, b} (#568). The
 -- tag marks the Groups that have this control, a "1" each: for one that hasn't, it is hidden, with its name.
--- A script after this one may define retargeted(), called after each change (a Take's blink).
+-- A script after this one may define retargeted(), called after each change (a Take's blink),
+-- and remembered(), how many messages at the end are its own, left on (MEMORY_SCRIPT's).
 function onReceiveNotify(key, value)
   if key ~= "target" then return end
   local t, n = value[1], value[2]
   local msgs = self.messages.OSC
-  local per = #msgs / n
+  local own = #msgs
+  if remembered ~= nil then own = own - remembered() end
+  local per = own / n
   local has = string.sub(self.tag, t, t) == "1"
-  for i = 1, #msgs do msgs[i].enabled = has and math.floor((i - 1) / per) + 1 == t end
+  for i = 1, own do msgs[i].enabled = has and math.floor((i - 1) / per) + 1 == t end
   if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  target = t
   self.visible = has
   for _, suffix in ipairs({"_name", "_label"}) do
     local l = self.parent:findByName(self.name .. suffix)
@@ -235,12 +239,84 @@ function onReceiveNotify(key, value)
 end
 """
 
+MEMORY_SCRIPT = """-- Remembered values (after TARGET_SCRIPT): the tag goes on "<var>=<a1>|<a2>|... ...", each
+-- target's address for each of the control's values ("-" for a target without it), and the
+-- control's last messages are one receive-only message per address listed, always on, as
+-- TouchOSC hands a script only what its messages receive. The host's feedback for every target
+-- is kept, the picked one's shown as usual; picking a tab shows that target's kept values at
+-- once, before the host's resync answers. Messages are off while they're set, and back on the
+-- next frame, so showing one never sends it to the host. Moving the control keeps its value too.
+local memory = {}                       -- target -> var -> the value last heard or set
+local where = nil                       -- an address in lower case -> {var, target}
+local listed = 0                        -- the addresses listed: the receive-only messages at the end
+local resume = nil                      -- the messages' enabled flags, restored next frame
+
+local function learn()
+  where, listed = {}, 0
+  for word in string.gmatch(self.tag, "%S+") do
+    local var, list = string.match(word, "^(%w+)=(.+)$")
+    if var ~= nil then
+      local t = 0
+      for a in string.gmatch(list, "[^|]+") do
+        t = t + 1
+        if a ~= "-" then
+          where[string.lower(a)] = {var, t}
+          listed = listed + 1
+        end
+      end
+    end
+  end
+end
+
+function remembered()
+  if where == nil then learn() end
+  return listed
+end
+
+local function keep(t, var, v)
+  if memory[t] == nil then memory[t] = {} end
+  memory[t][var] = v
+end
+
+function onReceiveOSC(message)
+  if where == nil then learn() end
+  local w = where[string.lower(message[1])]
+  if w == nil then return false end
+  local arg = message[2][1]
+  if arg ~= nil then keep(w[2], w[1], arg.value) end
+  return w[2] ~= (target or 1)          -- another target's: kept, not shown
+end
+
+function onValueChanged(key)
+  if resume == nil and (key == "x" or key == "y") then keep(target or 1, key, self.values[key]) end
+end
+
+function retargeted()
+  local kept = memory[target or 1]
+  if kept == nil then return end
+  local msgs = self.messages.OSC
+  local own = #msgs - remembered()      -- ours, at the end, stay on: they only receive
+  resume = {}                           -- TARGET_SCRIPT has just set them for this target
+  for i = 1, own do resume[i] = msgs[i].enabled end
+  for i = 1, own do msgs[i].enabled = false end
+  for var, v in pairs(kept) do self.values[var] = v end
+end
+
+function update()
+  if resume == nil then return end
+  local msgs = self.messages.OSC
+  for i = 1, #resume do msgs[i].enabled = resume[i] end
+  resume = nil
+end
+"""
+
 TAB_SCRIPT = """\
 -- A tab row (MagicLumenSynth#534), as on a rig's pager: the tag is "tabs <page>:<t>:<n>:<rrggbb>
 -- ...", one per step, the last its colour (#568). Picking a step shows that page, hides the others,
 -- takes the step's colour (each step's own shows dimmer behind it), and, on a page shared by n
 -- tabs, points its controls at tab t's Group in tab t's colour (notify "target" {t, n, r, g, b}),
--- so one set of controls follows the tab row, then asks the host for every value again.
+-- so one set of controls follows the tab row, then asks the host for the values of the
+-- instances tab t shows again (the page's tag, "<tab 1's ids>|<tab 2's>|...": /lumensynth/sync <id> ...).
 local tabs = {}
 
 local function parse()
@@ -259,6 +335,10 @@ function init()
   parse()
 end
 
+function onReceiveNotify(key)
+  if key == "resync" then onValueChanged("x") end       -- the master row shows our page again
+end
+
 function onValueChanged(key)
   if key ~= "x" then return end
   if #tabs == 0 then parse() end
@@ -273,12 +353,27 @@ function onValueChanged(key)
     local page = root:findByName(name, true)
     if page ~= nil then page.visible = on end
   end
+  local page = root:findByName(tab[1], true)
+  if page ~= nil and (page.tag or "") == "" then        -- Perform or Setup: its own tab row asks
+    local inner = page:findByName("tabs") or page:findByName("setup_tabs")
+    if inner ~= nil then
+      inner:notify("resync")
+      return
+    end
+  end
   if tab[3] > 1 then
-    local page = root:findByName(tab[1], true)
     local children = page.children
     for i = 1, #children do children[i]:notify("target", {tab[2], tab[3], c[1], c[2], c[3]}) end
   end
-  sendOSC("/lumensynth/sync")
+  -- the values of the instances the picked tab shows alone, theirs first (the page's tag lists
+  -- them, "<tab 1's ids>|<tab 2's>|..."): every value of a big patch is too much at each tab picked
+  local ids, parts = {}, {}
+  if page ~= nil then
+    for part in string.gmatch(page.tag or "", "[^|]+") do parts[#parts + 1] = part end
+  end
+  local part = parts[math.min(tab[2], #parts)] or ""
+  for id in string.gmatch(part, "[%w_]+") do ids[#ids + 1] = id end
+  sendOSC("/lumensynth/sync", (table.unpack or unpack)(ids))
 end
 """
 
@@ -480,7 +575,7 @@ def label(name, text, frame, size=18, visible=True, follow=None):
     if follow is not None:
         props = [prop("tag", "s", follow[0]), prop("script", "s", LABEL_SCRIPT)]
         messages = "".join(osc(a, "ANY", receive=True, send=False) for a in follow[1])
-    return node("LABEL", name, frame, [prop("textSize", "i", size), prop("visible", "b", visible),
+    return node("LABEL", name, frame, [prop("outline", "b", False), prop("textSize", "i", size), prop("visible", "b", visible),
                                        prop("interactive", "b", False), prop("background", "b", False),
                                        prop("color", "c", COLOURS["text"])] + props,
                 values=value("text", text), messages=messages)
@@ -532,7 +627,7 @@ def button(name, text, address, frame, colour, pending=None, lit=False):
 
 def readout(name, address, frame, text, size=18):
     """A label whose text is the host's feedback on `address` (a string); `text` until it comes."""
-    return node("LABEL", name, frame, [prop("textSize", "i", size), prop("interactive", "b", False),
+    return node("LABEL", name, frame, [prop("outline", "b", False), prop("textSize", "i", size), prop("interactive", "b", False),
                                        prop("background", "b", False), prop("color", "c", COLOURS["text"])],
                 values=value("text", text),
                 messages=osc(address, "ANY", partial("VALUE", "STRING", "text"), receive=True, send=False))
@@ -1918,19 +2013,29 @@ def _source_texts(pp, slot, steps):
     return [(c, t) for (c, _), t in zip(steps, names)]
 
 
-def _shared_props(slot, colour, mask=True):
-    """A control's colour, and on a shared page its tag (the targets that have it) and whether it
-    shows (not when the first target lacks it)."""
+def _shared_props(slot, colour, mask=True, remember=()):
+    """A control's colour, and on a shared page its tag (the targets that have it, then for each
+    of `remember`'s (var, addresses) "<var>=<a1>|<a2>|...", which MEMORY_SCRIPT keeps the values
+    of) and whether it shows (not when the first target lacks it)."""
     props = [prop("color", "c", colour)]
     if len(slot.params) > 1 and mask:
-        props.append(prop("tag", "s", "".join("0" if ip is None else "1" for ip in slot.params)))
+        words = ["".join("0" if ip is None else "1" for ip in slot.params)]
+        words += [f"{var}=" + "|".join(a or "-" for a in addrs) for var, addrs in remember]
+        props.append(prop("tag", "s", " ".join(words)))
     if len(slot.params) > 1 and slot.params[0] is None:
         props.append(prop("visible", "b", False))
     return props
 
 
-def _script(slot, extra=""):
-    text = (TARGET_SCRIPT if len(slot.params) > 1 else "") + extra
+def _remembering(remember):
+    """MEMORY_SCRIPT's messages, after the control's own: one receive-only per address `remember`
+    lists, (var, addresses) each, always on, with no value of its own (the script keeps it)."""
+    return "".join(osc(a, "ANY", receive=True, send=False) for _, addrs in remember for a in addrs if a)
+
+
+def _script(slot, extra="", remember=False):
+    """TARGET_SCRIPT on a shared page, and MEMORY_SCRIPT when it remembers each target's values."""
+    text = (TARGET_SCRIPT + (MEMORY_SCRIPT if remember else "") if len(slot.params) > 1 else "") + extra
     return [prop("script", "s", text)] if text else []
 
 
@@ -1957,7 +2062,10 @@ def _size_for(text, width, sizes):
 def _fader_nodes(name, slot, frame, colour, orientation=0):
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
-    return node("FADER", name, frame, _shared_props(slot, colour) + [prop("orientation", "i", orientation)] + _script(slot),
+    remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
+    msgs += _remembering(remember)
+    return node("FADER", name, frame, _shared_props(slot, colour, remember=remember) + [prop("orientation", "i", orientation)]
+                + _script(slot, remember=bool(remember)),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)
 
 
@@ -1965,7 +2073,9 @@ def _xy_nodes(name, xs, ys, frame, colour):
     pairs = [None if a is None else (a, b) for a, b in zip(xs.addresses("/norm"), ys.addresses("/norm"))]
     msgs = _blocks(pairs, lambda ab, e: osc(ab[0], "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True, enabled=e)
                    + osc(ab[1], "ANY", partial("VALUE", "FLOAT", "y", 0, 1), receive=True, enabled=e, var="y"))
-    return node("XY", name, frame, _shared_props(xs, colour) + _script(xs),
+    remember = [("x", xs.addresses("/norm")), ("y", ys.addresses("/norm"))] if len(xs.params) > 1 else []
+    msgs += _remembering(remember)
+    return node("XY", name, frame, _shared_props(xs, colour, remember=remember) + _script(xs, remember=bool(remember)),
                 values=value("x", 0.5) + value("y", 0.5) + value("touch", "false"), messages=msgs)
 
 
@@ -1984,8 +2094,10 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
     else:
         msgs = _blocks(addrs, lambda a, e: osc(a, "RISE", enabled=e) + (
             osc(a + PENDING, "RISE", receive=True, send=False, enabled=e) if pending else ""))
-    out = [node("BUTTON", name, frame, _shared_props(slot, colour) + [prop("buttonType", "i", 2 if toggle_ else 0)]
-                + _script(slot, ARMED_SCRIPT if pending else ""),
+    remember = [("x", addrs)] if toggle_ and len(slot.params) > 1 else []
+    msgs += _remembering(remember)
+    out = [node("BUTTON", name, frame, _shared_props(slot, colour, remember=remember) + [prop("buttonType", "i", 2 if toggle_ else 0)]
+                + _script(slot, ARMED_SCRIPT if pending else "", remember=toggle_),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)]
     if text_inside:                                 # smaller where it would be cut off ("Bypas")
         size = 14 if frame[2] >= _fits(slot.text) else 11
@@ -2117,7 +2229,7 @@ def _drawn(pp, page, item, frame, colour):
 
 def _reserved(name, text, frame):
     """Room kept for a later ticket's control: a dim label, no control."""
-    return node("LABEL", name, frame, [prop("textSize", "i", 14), prop("interactive", "b", False),
+    return node("LABEL", name, frame, [prop("outline", "b", False), prop("textSize", "i", 14), prop("interactive", "b", False),
                                        prop("background", "b", True), prop("color", "c", DIM),
                                        prop("textColor", "c", (0.45, 0.45, 0.5))], values=value("text", text))
 
@@ -2287,16 +2399,33 @@ def _tab_radio(name, steps, frame, colours, shown=0):
         for k, (text, _, _, _) in enumerate(steps)]
 
 
+def _page_ids(page, nodes):
+    """A page's tag: for each tab it plays, "|" between them, the ids its controls' OSC addresses (in
+    `nodes`, XML) name for that tab, in order; ids no control of the page plays for one tab alone (a
+    Group's, that labels follow) in each. Its tab row asks the host to sync the picked tab's (TAB_SCRIPT)."""
+    named = list(dict.fromkeys(re.findall(r"/lumensynth/([A-Za-z0-9_]+)/", "".join(nodes))))
+    n = page["targets"]
+    owner = {}                                      # instance id -> the tabs it plays for
+    for item, _ in page["items"]:
+        for slot in item[1:]:
+            for t, ip in enumerate(getattr(slot, "params", ()) or ()):
+                if ip is not None and t < n:
+                    owner.setdefault(ip[0].id, set()).add(t)
+    parts = [" ".join(i for i in named if i not in owner or t in owner[i]) for t in range(n)]
+    return "|".join(p or " ".join(named) or "-" for p in parts)    # never empty: Lua's split skips one
+
+
 def _master_steps(top, names, pages, palette=PALETTE):
-    """The master row's steps (text, page name, t, n), as the rig's outer pager: the Nest page's
-    slot tabs (as its Nest One, Nest Two), Perform (shown at the start), then Setup when there is
-    any (the inputs' pages and Routing, set up apart, under a tab row of their own); and their colours."""
+    """The master row's steps (text, page name, t, n): Setup first, when there is any (the inputs'
+    pages and Routing, set up apart, under a tab row of their own), then the Nest page's slot tabs
+    (as the rig's Nest One, Nest Two), then Perform (shown at the start), last: Setup and Perform
+    each in a corner of the screen, the quickest places to hit (Fitts's law); and their colours."""
     steps = [(text, names[i], t, pages[i]["targets"]) for text, i, kind, t in top if kind == "slot"]
     colours = tab_colours([False] * len(steps), palette["slots"]) + [palette["perform"]]
     steps.append(("Perform", "perform", 1, 1))
     if any(kind != "slot" for _, _, kind, _ in top):
-        steps.append(("Setup", "setup", 1, 1))
-        colours.append(palette["setup"])
+        steps.insert(0, ("Setup", "setup", 1, 1))
+        colours.insert(0, palette["setup"])
     return steps, colours
 
 
@@ -2340,7 +2469,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
     slot_tabs = [(i, t) for _, i, kind, t in top if kind == "slot"]
     shows = [(i, t) for _, i, t, _ in targets] + slot_tabs + [(i, 1) for _, i, kind, _ in top if kind != "slot"]
     colours = (perform_colours(pp, drawn, targets, _holds(pages, targets), palette, _more(pages, targets))
-               + master_colours[:len(slot_tabs)]
+               + [c for s, c in zip(master_steps, master_colours) if s[1] not in ("perform", "setup")]
                + setup_colours)                     # each tab's (its page, its target) and colour
     page_colour = {}                                # a page's controls: its first tab's colour (the tab row
     for (i, t), c in zip(shows, colours):           # recolours a shared page's as it points it at another)
@@ -2367,7 +2496,8 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
         else:
             frame, shown = (0, 0, SIZE[0], BODY_H), False
         group = node("GROUP", names[n], frame, [prop("background", "b", False), prop("interactive", "b", True),
-                                                prop("visible", "b", shown)], children=children)
+                                                prop("visible", "b", shown), prop("tag", "s", _page_ids(page, children))],
+                     children=children)
         (setup_nodes if setup else top_nodes if page["top"] else page_nodes).append(group)
     laid |= {(ip[0].id, ip[1].id) for s in drawn for ip in s.present}
     perform_node = node("GROUP", "perform", (0, 0, SIZE[0], BODY_H),

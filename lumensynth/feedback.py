@@ -6,7 +6,10 @@ sent, and only what changed goes out, as one bundle: /lumensynth/<instance>/<par
 units, plus /norm for floats, and the clock's priority order (/lumensynth/clock_priority). Values are what was set, not where a glide has got to, so a glide
 doesn't stream 30 messages a second. A modulated parameter's value does move on its own: the app
 calls tick() every frame, which sends what moved. Each target gets at most one bundle per
-`min_interval` (about 30 a second); changes in between are merged and the latest wins.
+`min_interval` (about 30 a second); changes in between are merged and the latest wins. A batch
+goes as bundles of at most osc.MAX_PACKET bytes (build_bundles): a sync of a big patch's every
+value is far more than one UDP packet holds. A TouchOSC tab asks for the instances it shows alone
+(/lumensynth/sync <id> ...), so it gets a few packets, theirs first.
 
 Targets are a fixed host (if set) and the controllers that sent OSC (reply_to_sender): each of the
 MAX_SENDERS that sent most recently, so TouchOSC and Chataigne connected at once both follow the
@@ -24,7 +27,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from .osc import build_bundle
+from .osc import build_bundles
 
 FEEDBACK_PORT = 9011
 MIN_INTERVAL = 1 / 30               # seconds between batches to one target
@@ -213,8 +216,9 @@ class OscFeedback:
             self.throttle.queue(ip, [(a, v) for a, v in controls
                                      if any(a == o or a.startswith(o + "/") for o in own)])
 
-    def seen(self, ip, sync=False):
-        """A packet arrived from `ip`. A new controller gets every value; so does /lumensynth/sync."""
+    def seen(self, ip, sync=False, only=None):
+        """A packet arrived from `ip`. A new controller gets every value; so does /lumensynth/sync,
+        or with `only` (instance or Group ids) only theirs, unless it's the controller's first."""
         with self.lock:
             if ip in self.senders:
                 self.senders.remove(ip)
@@ -227,18 +231,30 @@ class OscFeedback:
             self.synced_senders.add(ip)
             due = sync or (first and ip in self.targets())
         if due:
-            self.sync(ip)
+            self.sync(ip, None if first else only)
 
-    def sync(self, ip=None):
-        """Send every value to `ip`, or to all targets."""
+    def sync(self, ip=None, only=None):
+        """Send every value to `ip`, or to all targets; with `only` (instance or Group ids), the
+        values at their addresses alone (/lumensynth/<id>/...): a TouchOSC tab asks for its page's,
+        as every value of a big patch is a lot to send each time a tab is picked."""
         msgs = self.host.controls()         # before our lock, as on_change
+        if only:                            # in the order asked: the first id's in the first packet
+            ranked = [f"/lumensynth/{i}/" for i in only]
+            picked = [(next((k for k, p in enumerate(ranked) if a.startswith(p)), None), a, v) for a, v in msgs]
+            kept = [(a, v) for k, a, v in sorted((x for x in picked if x[0] is not None), key=lambda x: x[0])]
+            msgs = kept or msgs             # ids naming nothing here: every value, as a plain sync
         with self.lock:
             if not self.enabled:
                 return
             self.last.update(msgs)
             for target in [ip] if ip else self.targets():
                 self.synced_senders.add(target)
-                self.throttle.pending.pop(target, None)     # superseded by the full set
+                pending = self.throttle.pending.get(target)
+                if only and pending:                        # what else is queued still goes, after
+                    for a, _ in msgs:
+                        pending.pop(a, None)
+                else:
+                    self.throttle.pending.pop(target, None)     # superseded by the full set
                 self.throttle.sent(target)
                 self._send(target, msgs)
 
@@ -251,7 +267,8 @@ class OscFeedback:
         if not msgs or self.closed:
             return
         try:
-            self.sock.sendto(build_bundle(msgs), (ip, self.port))
+            for bundle in build_bundles(msgs):     # several, each small enough to arrive whole
+                self.sock.sendto(bundle, (ip, self.port))
             self.sent += len(msgs)
             self.error = ""
         except OSError as e:

@@ -262,7 +262,7 @@ def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_grou
     blob, info = patch_layout(host)
     basics = 2 * len(touchosc_export.BUS_BASICS)                        # the rig's two Bus routers
     assert (info["laid_out"], info["left_out"], info["pages"], info["master"], info["setup"]) == \
-        (basics, [], [], ["Perform", "Setup"], ["Routing"])
+        (basics, [], [], ["Setup", "Perform"], ["Routing"])
     named = [n for t, n, _, _, _ in controls(blob) if t in ("BUTTON", "RADIO", "FADER")]
     assert not any(n.startswith("mixer_") for n in named)               # no Mixer unless picked
     iid, pid = picked_for_the_show(host)
@@ -414,13 +414,28 @@ def tab_row(blob, name="tabs"):
     return [(texts[f"{name}_{k + 1}"], page, int(t), int(n)) for k, (page, t, n) in enumerate(steps)]
 
 
+def address_of(message):
+    return "".join(x.findtext("value") or "" for x in message.findall("path/partial"))
+
+
+def own_messages(n):
+    """A control's messages but MEMORY_SCRIPT's, the receive-only ones at the end that its tag lists."""
+    msgs = n.findall("messages/osc")
+    if "Remembered values" not in (prop(n, "script") or ""):
+        return msgs
+    words = (prop(n, "tag") or "").split()
+    listed = sum(1 for w in words[1:] if "=" in w for a in w.split("=", 1)[1].split("|") if a != "-")
+    return msgs[:len(msgs) - listed]
+
+
 def played(page):
     return [n for n in page.findall("children/node")
             if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] != ["targets"]]
 
 
 def paths(n):
-    return ["".join(p.findtext("value") for p in m.findall("path/partial")) for m in n.findall("messages/osc")]
+    """A control's messages' addresses, but MEMORY_SCRIPT's own (own_messages)."""
+    return [address_of(m) for m in own_messages(n)]
 
 
 def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_old_layouts_count(instrument):
@@ -429,7 +444,7 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
     assert info["laid_out"] == len(everything_picked(instrument) - {spare}) and info["left_out"] == []
     assert info["pages"] == ["A1", "A2", "A FX", "A Kaleido", "B1", "B2", "B FX", "B Kaleido", "Logo", "Mirrors",
                              "Composition"]                  # as the rig's Resolume tabs; the master's last
-    assert info["master"] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Perform", "Setup"]
+    assert info["master"] == ["Setup", "Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Perform"]
     assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return", "Routing"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
@@ -486,7 +501,7 @@ def test_one_set_of_controls_follows_the_tab_row_across_the_sides_chains(instrum
     page = pages(blob)[0]
     addresses = []
     for n in played(page):
-        msgs = n.findall("messages/osc")
+        msgs = own_messages(n)
         assert len(msgs) % 4 == 0 and "onReceiveNotify" in prop(n, "script"), prop(n, "name")
         quarter = len(msgs) // 4
         tag = prop(n, "tag") or ""                      # one the first tab lacks: all off (layer 2's blend mode)
@@ -517,18 +532,19 @@ def setup_pages(blob):
 
 def nest_page(blob):
     """The Nest page (#548): the master row's Group its slot tabs share."""
-    page = tab_row(blob, "master")[0][1]
+    page = tab_row(blob, "master")[1][1]
     return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == page)
 
 
-def test_the_master_row_is_the_slots_perform_and_setup_as_the_rigs_outer_pager(instrument):
-    """As the rig's Nest One, Nest Two, ..., Resolume: a tab per output of the Source matrix (its
-    label), sharing the Nest page, then Perform, shown at the start, then Setup."""
+def test_the_master_row_is_setup_the_slots_and_perform_with_setup_and_perform_in_the_corners(instrument):
+    """Setup at the left end, then as the rig's Nest One, Nest Two, ...: a tab per output of the Source
+    matrix (its label), sharing the Nest page, then Perform, shown at the start, at the right end: the
+    row runs along the screen's bottom, so each takes a corner, the quickest places to hit (Fitts's law)."""
     blob, _ = instrument_layout(instrument)
     top = tab_row(blob, "master")
     slots = ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
-    assert [text for text, _, _, _ in top] == slots + ["Perform", "Setup"]
-    assert [(t, n) for _, _, t, n in top[:8]] == [(t, 8) for t in range(1, 9)] and len({p for _, p, _, _ in top[:8]}) == 1
+    assert [text for text, _, _, _ in top] == ["Setup"] + slots + ["Perform"]
+    assert [(t, n) for _, _, t, n in top[1:9]] == [(t, 8) for t in range(1, 9)] and len({p for _, p, _, _ in top[1:9]}) == 1
     root = tree(blob).find("node")
     radio = next(n for n in root.findall("children/node") if prop(n, "name") == "master")
     shown = int(next(v.findtext("default") for v in radio.findall("values/value") if v.findtext("key") == "x"))
@@ -582,7 +598,7 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
     listens to every slot tab's crosspoint, the first tab's on, and routes its input through the
     tab picked (NEST_BUTTON_SCRIPT), lit while that output shows it."""
     blob, _ = instrument_layout(instrument)
-    kids, page = nest_kids(blob), tab_row(blob, "master")[0][1]
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
     grid = [kids[f"{page}_in{n}"] for n in range(1, 26)]
     assert [frame(b) for b in grid] == [scaled(f) for f in RIG_GRID]
     labels = {n: text_of(kids[f"{page}_in{n}_label"]) for n in range(1, 20)}
@@ -613,7 +629,7 @@ def test_the_re_entries_sit_under_the_grid_and_take_a_hold_where_they_feed_back(
     takes a hold (#553), on every slot: each feeds the sides, and FX send may route a side to the
     FX chain later (the export counts any route, matrix.feedback's every_route), so FX return too."""
     blob, _ = instrument_layout(instrument)
-    kids, page = nest_kids(blob), tab_row(blob, "master")[0][1]
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
     row = [kids[f"{page}_in{n}"] for n in range(26, 31)]
     assert [text_of(kids[f"{page}_in{n}_label"]) for n in range(26, 31)] == ["Side A", "Side B", "Composition", "Mirrors",
                                                                              "FX return"]
@@ -634,7 +650,7 @@ def test_the_faders_follow_what_the_output_routes(instrument):
     output shows is on; the crosspoint's feedback switches it (NEST_FADER_SCRIPT), and every block's
     address is one the patch answers."""
     blob, _ = instrument_layout(instrument)
-    kids, page = nest_kids(blob), tab_row(blob, "master")[0][1]
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
     fed, h = dict(instrument.controls()), instrument
     bloom_inst = h.graph.instances["gen_spiral_bloom"]                       # on Deck 1 (input 11)
     marked = [(bloom_inst.manifest.parameter(pid).name, (bloom_inst, bloom_inst.manifest.parameter(pid)))
@@ -790,9 +806,9 @@ def test_two_matrices_feeding_the_pickers_have_their_slot_tabs_in_patch_order(in
     instrument.load_patch(patch)
     blob, _ = instrument_layout(instrument)
     texts = [t for t, _, _, _ in tab_row(blob, "master")]
-    assert texts[:8] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
-    assert texts[8].endswith("Output 1") and texts[9:] == ["Perform", "Setup"]
-    assert len({p for _, p, _, _ in tab_row(blob, "master")[:9]}) == 2
+    assert texts[0] == "Setup" and texts[1:9] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
+    assert texts[9].endswith("Output 1") and texts[10:] == ["Perform"]
+    assert len({p for _, p, _, _ in tab_row(blob, "master")[1:10]}) == 2
 
 
 def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instrument):
@@ -845,7 +861,10 @@ def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instr
     colour as its own, so no amber sticks."""
     blob, _ = instrument_layout(instrument)
     both = [prop(n, "script") for n in tree(blob).iter("node")
-            if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")]
+            if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")
+            and "Remembered values" not in prop(n, "script")]
+    assert not any("Remembered values" in s and "armed" in s for s in
+                   (prop(n, "script") or "" for n in tree(blob).iter("node")))  # both define retargeted()
     assert both
     for script in both:
         notify = script.split("function onReceiveNotify")[1].split("\nend\n")[0]
@@ -1021,15 +1040,15 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument):
 
 
 def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(instrument):
-    """Rule 2 on the master row (the slot tabs in the rig's outer pager's colours, Perform its
-    teal) and Setup's tab row: the Nest page in its first slot tab's colour, each input's page in
+    """Rule 2 on the master row (Setup grey, the slot tabs in the rig's outer pager's colours,
+    Perform its teal) and Setup's tab row: the Nest page in its first slot tab's colour, each input's page in
     its tab's."""
     blob, _ = instrument_layout(instrument)
     master = [box for box, _ in tab_colours_of(blob, "master")]
-    assert [near(c, e) for c, e in zip(master, touchosc_palette.SLOT_COLOURS[:8])] == [True] * 8
-    assert near(master[8], touchosc_palette.PERFORM_COLOUR) and near(master[9], touchosc_palette.SETUP_COLOUR)
+    assert [near(c, e) for c, e in zip(master[1:9], touchosc_palette.SLOT_COLOURS[:8])] == [True] * 8
+    assert near(master[9], touchosc_palette.PERFORM_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
     nest = [n for n in nest_page(blob).findall("children/node") if n.get("type") in TOUCHED and prop(n, "interactive") != "0"]
-    assert nest and all(near(colour_of(n), master[0]) for n in nest)
+    assert nest and all(near(colour_of(n), master[1]) for n in nest)
     setup = [box for box, _ in tab_colours_of(blob, "setup_tabs")]
     by_name = {prop(p, "name"): p for p in setup_pages(blob)}
     for (text, page, _, _), c in zip(tab_row(blob, "setup_tabs"), setup):
@@ -1077,7 +1096,7 @@ def test_a_palette_replaces_the_rigs_colours(instrument):
                                         {"layers": [red], "perform": (0.2, 0.2, 0.2)})
     perform = [box for box, _ in tab_colours_of(blob, "tabs")]
     assert all(near(c, red) for c in perform[:-1]) and near(perform[-1], touchosc_palette.MASTER_COLOUR)
-    assert near(tab_colours_of(blob, "master")[8][0], (0.2, 0.2, 0.2))
+    assert near(tab_colours_of(blob, "master")[-1][0], (0.2, 0.2, 0.2))       # Perform, last
 
 
 def norm_param(address):
@@ -1496,3 +1515,64 @@ def test_the_served_layout_and_the_tosc_describe_the_same_tree(instrument_export
             same(k, c)
     same(ET.fromstring(xml).find("node"), served[2])
     assert count[0] == xml.count(b"<node ") > 500
+
+
+def test_a_pages_tag_lists_each_tabs_instances_for_its_tab_row_to_sync(instrument):
+    """Picking a tab asks the host for the values of the instances that tab shows alone (TAB_SCRIPT:
+    /lumensynth/sync <id> ...), as every value of a big patch is more than one packet holds: a page's
+    tag lists them per tab, "|" between, each id a control plays for tab t in tab t's part."""
+    blob, _ = instrument_layout(instrument)
+    shared = [p for p in pages(blob) if "|" in (prop(p, "tag") or "")]
+    assert shared
+    for page in pages(blob):
+        parts = [part.split() for part in (prop(page, "tag") or "").split("|")]
+        assert all(parts)
+        for n in played(page):
+            msgs = own_messages(n)
+            has = prop(n, "tag") if len(parts) > 1 else "1"
+            per = len(msgs) // len(parts)
+            for t, part in enumerate(parts):
+                if has[t] != "1":
+                    continue
+                for m in msgs[t * per:(t + 1) * per]:
+                    address = "".join(x.findtext("value") or "" for x in m.findall("path/partial"))
+                    if address.count("/") > 2:
+                        assert address.split("/")[2] in part, (prop(page, "name"), t, address)
+
+
+def test_labels_have_no_outline(instrument):
+    """TouchOSC draws a label's outline as corner marks unless told not to: no label has one."""
+    blob, _ = instrument_layout(instrument)
+    labels = [n for n in tree(blob).iter("node") if n.get("type") == "LABEL"]
+    assert labels and all(prop(n, "outline") == "0" for n in labels)
+
+
+def test_shared_faders_and_toggles_remember_each_targets_values(instrument):
+    """A shared page's faders, toggles and XY pads hear every target's feedback and keep it
+    (MEMORY_SCRIPT), so picking a tab shows its values at once: their tag gives each value's
+    address for each target, the addresses the control's messages use."""
+    blob, _ = instrument_layout(instrument)
+    kinds = set()
+    for page in pages(blob):
+        for n in played(page):
+            words = (prop(n, "tag") or "").split()
+            if not words or set(words[0]) - {"0", "1"} or len(words[0]) < 2:
+                continue
+            kept = dict(w.split("=", 1) for w in words[1:])
+            toggle = n.get("type") == "BUTTON" and prop(n, "buttonType") == "2"
+            if n.get("type") in ("FADER", "XY") or toggle:
+                kinds.add(n.get("type"))
+                script = prop(n, "script")
+                assert script.index("onReceiveNotify") < script.index("Remembered values")      # after TARGET_SCRIPT
+                assert set(kept) == ({"x", "y"} if n.get("type") == "XY" else {"x"})
+                listed = [a for addrs in kept.values() for a in addrs.split("|") if a != "-"]
+                assert all(len(addrs.split("|")) == len(words[0]) for addrs in kept.values())
+                msgs = n.findall("messages/osc")
+                tail = msgs[len(msgs) - len(listed):]               # one receive-only message each, always on
+                assert [address_of(m) for m in tail] == listed
+                assert all(m.findtext("enabled") == "1" and m.findtext("send") == "0" and m.findtext("receive") == "1"
+                           and not m.findall("arguments/partial") for m in tail)
+                assert set(listed) <= {address_of(m) for m in own_messages(n)}
+            else:
+                assert not kept and "Remembered values" not in (prop(n, "script") or "")
+    assert {"FADER", "BUTTON"} <= kinds
