@@ -128,9 +128,9 @@ def _feeds(graph, inst, port):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
         return [tuple(inst.wires[main])] if main in inst.wires else []
     if routers.of(inst) is not None:
-        chosen = routers.selected(inst, graph.values(inst))
+        chosen = graph.selected(inst)
         shown = set(chosen.values()) if port is None else {chosen.get(port)}
-        inputs = {p.id for p in inst.manifest.inputs}
+        inputs = inst.manifest.input_ids
         return [tuple(w) for p, w in inst.wires.items() if p in shown or p not in inputs]
     unread = inst.manifest.unread
     out = set()
