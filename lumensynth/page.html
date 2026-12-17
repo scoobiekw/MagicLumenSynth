@@ -681,9 +681,17 @@ async function coverOk(display) {
                           + "Ctrl+Shift+D switches Full Screen off again.\n\nCover it?");
 }
 // A pick (select.pick) beside a text field: a blank first entry, then `options`.
-function fillPick(id, options) {
-  const pick = document.getElementById(id);
-  if (pick) pick.replaceChildren(new Option("", ""), ...options);
+// A text field's suggestions (its datalist) and the pick beside it, `kind` ("sources", "fonts",
+// "displays", "outputs") of instance iid, every copy: a Group panel's Control of the parameter has
+// its own with the same ids, and the card's may not be built (cards, #580). key: what options()
+// gives, so an unchanged list isn't written again.
+function fillLists(kind, iid, key, options) {
+  const lists = document.querySelectorAll(`datalist[id="${CSS.escape(`${kind}-${iid}`)}"], select[id="${CSS.escape(`pick-${kind}-${iid}`)}"]`);
+  for (const el of lists) {
+    if (el.dataset.names === key) continue;
+    el.dataset.names = key;
+    el.replaceChildren(...(el.tagName === "SELECT" ? [new Option("", "")] : []), ...options());
+  }
 }
 
 const shownBy = (inst, s) =>                       // a parameter's shown_by holds: a toggle on, or a choice one of some
@@ -1989,7 +1997,11 @@ const cards = (() => {
   const near = new Set();                     // ids of the cards on screen or within a screen of it
   // The guess, fitted to the Performance instrument's cards in a pane about 570 px wide, then scaled
   // by how the cards built so far compare with theirs (a narrow pane wraps each row onto two lines).
-  let measured = 0, guessed = 0, scaled = 1;
+  let measured = 0, guessed = 0, scaled = 1, learnQueued = false;
+  // A browser without scroll anchoring (Safari, the Mac app's WKWebView) would move what is on screen
+  // when a card above it builds and changes height: the scroll follows it here instead.
+  const ANCHORED = CSS.supports("overflow-anchor", "auto");
+  let grown = [];                             // without anchoring: the cards just built, with the height they held
   const wanted = u => u.id === selected || (near.has(u.id) && !u.box.classList.contains("folded"));
   function measure(u, h) {                    // a built card's height, to keep when it parks
     h = unzoom(h);
@@ -2004,20 +2016,32 @@ const cards = (() => {
   function show(u) {
     const inst = STATE && STATE.instances.find(i => i.id === u.id);
     if (!inst) return;
+    const was = u.height;                     // the height it held without its body
     if (!u.built) buildBody(inst, u);
     else {
       u.box.append(...u.parked.childNodes);
       u.parked = null;
       if (midiLearnShown()) buildLearnSlots(u.box);    // learn was shown while it was parked
-      midiShown = "";                         // its learn buttons: drawn again at the next poll
+      midiShown = "";                         // its learn buttons: drawn again
     }
     u.box.classList.remove("parked");
     afterLayout("cards", () => {              // the cards built now, measured in the next frame
       for (const v of Object.values(updaters)) if (v.built && !v.parked && v.box.isConnected) measure(v, v.box.getBoundingClientRect().height);
+      const moved = grown; grown = [];
+      if (!root) return;
+      const top = root.getBoundingClientRect().top;
+      for (const [v, was] of moved) {
+        const r = v.box.getBoundingClientRect();
+        if (r.bottom <= top) root.scrollTop += unzoom(r.height) - was;    // above what is on screen
+      }
     });
     u.drawn = null;
     drawInstance(inst, STATE, u, sharedParts(STATE));
-    if (STATE.midi) updateMidiLearn(STATE.midi, STATE.instances);
+    if (!learnQueued) {                       // the learn buttons, once for all the cards shown together
+      learnQueued = true;
+      queueMicrotask(() => { learnQueued = false; if (STATE && STATE.midi) updateMidiLearn(STATE.midi, STATE.instances); });
+    }
+    if (!ANCHORED) grown.push([u, was]);
   }
   function park(u) {
     // not while something in it has the focus (typing in it), or its Router's bus pop-out is open
@@ -2081,6 +2105,7 @@ const cards = (() => {
 
 function buildInstances(state) {
   const root = $("instances");
+  for (const u of Object.values(updaters)) if (u.parked) u.parked.parked = false;    // let its learn buttons go
   root.textContent = "";
   root.append(paramsBar());
   updaters = {};
@@ -2594,12 +2619,15 @@ function showTally(u, inst) {
 }
 
 // What an instance's drawing reads besides its own entry: a change to any of these draws every
-// instance again. The graph (its Group's name, a Router's wires), the Measurements, the fonts and DMX
-// universes (a Countdown's and a modulator's lists), every instance's name (a Router's inputs), and
-// whether the app window's API is there yet (a Media's Browse buttons).
+// instance again. The graph (its Group's name, a Router's wires), the fonts (a Countdown's list),
+// every instance's name (a Router's inputs), and whether the app window's API is there yet (a
+// Media's Browse buttons).
+// The Measurements and DMX universes, which a Follower's live values change at every poll, are read
+// only by a card's body (its Measurements, an open modulator's Source list): a change to them draws
+// just the cards built and in the page.
 function sharedParts(s) {
-  return {graph: s.graph, measures: s.measures, fonts: s.fonts, dmx: s.dmx,
-          names: s.instances.map(i => i.name).join("\n"), app: !!(window.pywebview && window.pywebview.api)};
+  return {graph: s.graph, fonts: s.fonts, names: s.instances.map(i => i.name).join("\n"),
+          app: !!(window.pywebview && window.pywebview.api)};
 }
 // Whether two entries hold the same values, key by key (a thumbnail's frame aside: the thumbnail
 // fetches its own). The host's unchanged parts are the very same objects from poll to poll.
@@ -2611,7 +2639,8 @@ function sameEntry(a, b) {
   for (const k of ka) if (a[k] !== b[k] && k !== "thumb_frame") return false;
   return true;
 }
-const TOUCHED_MS = 2000;                // a card clicked or typed in is drawn every poll this long after
+const TOUCHED_MS = 2000;
+let drawnWith = {};                     // the Measurements and DMX universes the built cards were last drawn with                // a card clicked or typed in is drawn every poll this long after
 // An instance's card drawn from its entry: the header always, the body while it is built and in the page.
 function drawInstance(inst, s, u, shared) {
   u.drawn = inst; u.shared = shared;
@@ -2643,14 +2672,8 @@ function drawInstance(inst, s, u, shared) {
         + (inst.ndi_ptz && inst.ndi_ptz.error ? ` · PTZ: ${inst.ndi_ptz.error}` : "")
         + (inst.ndi_ptz && inst.ndi_ptz.waiting && inst.ndi_ptz.waiting.length
            ? ` · set ${inst.ndi_ptz.waiting.join(" and ")} too: its position isn't known` : "");
-    const list = document.getElementById(`sources-${inst.id}`);
-    const want = JSON.stringify(inst.sources);
-    if (list && list.dataset.names !== want) {
-      list.dataset.names = want;
-      const any = inst.any_source || "any";       // an Audio In's: "settings"
-      list.replaceChildren(...[any, ...inst.sources].map(n => new Option(n)));
-      fillPick(`pick-sources-${inst.id}`, [any, ...inst.sources].map(n => new Option(n)));
-    }
+    const any = inst.any_source || "any";       // an Audio In's: "settings"
+    fillLists("sources", inst.id, JSON.stringify(inst.sources), () => [any, ...inst.sources].map(n => new Option(n)));
   }
   if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads
     sendsText = inst.ptz.error || inst.ptz.status || "";
@@ -2671,33 +2694,16 @@ function drawInstance(inst, s, u, shared) {
   if (inst.countdown)                 // a Countdown (countdown.py): what it counts to, or why it shows nothing
     sendsText = [inst.countdown.status, inst.countdown.error].filter(Boolean).join(" · ");
   if (inst.names_font) {              // a Countdown's fonts: the installed ones (fonts.py)
-    const list = document.getElementById(`fonts-${inst.id}`);
     const names = STATE.fonts || [];
-    if (list && list.dataset.count !== String(names.length)) {
-      list.dataset.count = String(names.length);
-      list.replaceChildren(...names.map(n => new Option(n)));
-      fillPick(`pick-fonts-${inst.id}`, names.map(n => new Option(n)));
-    }
+    fillLists("fonts", inst.id, String(names.length), () => names.map(n => new Option(n)));
   }
   if (inst.full_screen) {
     sendsText = (screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing")
       + frameText(inst.output);
-    const list = document.getElementById(`displays-${inst.id}`);
-    const want = JSON.stringify(inst.displays);
-    if (list && list.dataset.names !== want) {
-      list.dataset.names = want;
-      list.replaceChildren(...inst.displays.map(d => new Option(d.label, d.name)));
-      fillPick(`pick-displays-${inst.id}`, inst.displays.map(d => new Option(d.label, d.name)));
-    }
+    fillLists("displays", inst.id, JSON.stringify(inst.displays), () => inst.displays.map(d => new Option(d.label, d.name)));
   }
   if (inst.names_output) {          // a Viewer: the Outputs it can follow (#401)
-    const list = document.getElementById(`outputs-${inst.id}`);
-    const want = JSON.stringify(inst.outputs);
-    if (list && list.dataset.names !== want) {
-      list.dataset.names = want;
-      list.replaceChildren(...inst.outputs.map(o => new Option(o.label, o.name)));
-      fillPick(`pick-outputs-${inst.id}`, inst.outputs.map(o => new Option(o.label, o.name)));
-    }
+    fillLists("outputs", inst.id, JSON.stringify(inst.outputs), () => inst.outputs.map(o => new Option(o.label, o.name)));
   }
   if (inst.sends_over) {
     const o = inst.output;
@@ -2760,11 +2766,14 @@ function render(s) {
     + JSON.stringify(((s.graph && s.graph.groups) || []).map(g => [g.id, g.thumb, g.members, g.controls]));   // Groups' panels
   if (sig !== structure) { structure = sig; buildInstances(s); }
   const shared = sharedParts(s), now = performance.now();
+  const measured = s.measures !== drawnWith.measures || s.dmx !== drawnWith.dmx;
+  drawnWith = {measures: s.measures, dmx: s.dmx};
   for (const inst of s.instances) {
     const u = updaters[inst.id];
     // unchanged since it was last drawn (the host resends only a changed instance, #508, and the
     // page keeps the rest as they were): skipped (#580)
-    if (u.drawn && now - u.touched > TOUCHED_MS && sameEntry(u.drawn, inst) && sameEntry(u.shared, shared)) continue;
+    if (u.drawn && now - u.touched > TOUCHED_MS && sameEntry(u.drawn, inst) && sameEntry(u.shared, shared)
+        && !(measured && u.built && !u.parked)) continue;
     drawInstance(inst, s, u, shared);
   }
   updateGroupPanels(s);
@@ -7524,8 +7533,10 @@ const tiles = (() => {
     body.scrollTo({top: top(), behavior: "smooth"});
     // the cards passed on the way build their bodies and may grow (cards, #580): once there, land on it
     const land = () => { if (Math.abs(top() - body.scrollTop) > 2) body.scrollTo({top: top()}); };
-    body.addEventListener("scrollend", land, {once: true});
-    setTimeout(() => body.removeEventListener("scrollend", land), 2000);
+    if ("onscrollend" in body) {
+      body.addEventListener("scrollend", land, {once: true});
+      setTimeout(() => body.removeEventListener("scrollend", land), 2000);
+    } else setTimeout(land, 1000);             // Safari has no scrollend: a smooth scroll is over by then
     return true;
   }
   function gutter(split, path, i, node) {
