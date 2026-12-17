@@ -1189,7 +1189,7 @@ def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument)
             name = prop(n, "name") or ""
             if n.get("type") not in ("BUTTON", "RADIO") or prop(n, "interactive") == "0":
                 continue
-            if name in ("tabs", "setup_tabs") or name.endswith("_preview") or (prop(n, "tag") or "").startswith("targets"):
+            if name in ("tabs", "setup_tabs") or name.endswith("_preview"):
                 continue
             _, _, w, h = frame(n)
             if n.get("type") == "RADIO":

@@ -56,7 +56,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    height included). On Perform and Setup a button (a Bypass, a Take) and a row's each step (a
    grid's lines too) are at least 44 px either way, Apple's 44 pt on a standard iPad (1024 x 768
    pt, the export's size), as the maintainer asked; a Preview under its Program and the tab rows
-   (the rig's pagers) keep the rig's heights.
+   (the rig's pagers) keep the rig's heights, and a row longer than the screen is wide (more than
+   20 steps) narrows its steps to fit, down to the 20 px.
 6. **Edges line up.** Faders that start together end together; the levels share one top and one
    bottom, down to the crossfader's row, the master level too, as wide and as tall as the others
    (the maintainer's choice over the rig's taller Composition fader); a tab row's steps abut.

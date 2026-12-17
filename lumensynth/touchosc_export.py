@@ -1585,21 +1585,28 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
 def _fit(slots, height, width, taken, rank, bands=None):
     """_arrange's layout and the bands it takes: (placed, left out, bands); `bands`: in just so
     many (a page continuing another, so its faders stand as tall). A page too full for all its
-    slots keeps the narrowest columns: it is full already."""
-    placed, left, used = _place(slots, height, width, taken, rank, PITCH, bands)
+    slots keeps the narrowest columns: it is full already. Of the pitches that fit, the widest whose
+    clusters all have their XY pad at full height (big pads, as the maintainer asked), else the widest."""
+    placed, left, used, _ = _place(slots, height, width, taken, rank, PITCH, bands)
     if left:
         return placed, left, used
     for n in [bands] if bands else range(1, used + 1):
+        fits = []
         for pitch in range(PITCH_MAX, PITCH - 1, -PITCH_STEP):
-            p, rest, b = _place(slots, height, width, taken, rank, pitch, n)
+            p, rest, b, short = _place(slots, height, width, taken, rank, pitch, n)
             if not rest and b <= n:
-                return p, rest, n
+                if not short:
+                    return p, rest, n
+                fits.append(p)
+        if fits:
+            return fits[0], [], n
     return placed, left, used
 
 
 def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     """_arrange's layout with columns `pitch` wide, in at most `bands_wanted` bands (None: as many
-    as the page's height holds): (placed, the slots left out, the bands used)."""
+    as the page's height holds): (placed, the slots left out, the bands used, how many clusters had
+    no room for their XY pad at full height)."""
     items = _items(slots)
     room = {}                                       # a cluster's own width at the narrowest: its columns, an
     for it in items:                                # XY pad's (so a wider pitch moves no row into its cluster)
@@ -1651,7 +1658,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             return False
         n = -(-len(_steps(slot)) // GRID_COLUMNS)
         room = height - sum(o["h"] + GAP for o in lines if o is not ln) - HEAD_H + GRID_GAP
-        return 1 < n and len(_steps(slot)) <= GRID_MOST and room / n - GRID_GAP >= LINE_H // 2
+        return 1 < n and len(_steps(slot)) <= GRID_MOST and room / n - GRID_GAP >= LINE_H
     grid = next((ln for ln in lines if gridded(ln)), None)
     if grid is not None:                            # a grid at the page's right, under the other lines, the
         lines.remove(grid)                          # groups beside it taking the height its line had
@@ -1696,11 +1703,13 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page
     if bands_wanted:
         bands = min(bands, bands_wanted)
+    while bands > 1 and room // bands - HEAD_H - below - GAP < MIN_BODY:
+        bands -= 1                                  # each band's faders still long
     band = room // bands
     body_h = band - HEAD_H - below - GAP * (bands > 1)
     end = MARGIN + width - (GRID_W + GROUP_GAP if grid is not None else 0)
     b, x = 0, MARGIN
-    n = 0
+    n = short = 0
     while n < len(groups):
         group, bypass = groups[n][1], bypasses[n]
         inner = [it for it in group if it[0] == "row"]         # its own rows, stacked over it in its cluster
@@ -1711,8 +1720,12 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         rows_h = len(inner) * (LINE_H + GAP)
         gb = body_h - rows_h
         body_top += rows_h
-        tall = bool(inner) and bool(group) and group[0][0] == "xy"     # its XY pad first: the cluster's full
-        rows_x = x0                                                     # height, its rows beside it (big pads)
+        rows_x = x0                                 # its XY pad first: the cluster's full height, its rows beside
+        tall = bool(inner) and bool(group) and group[0][0] == "xy"           # it (big pads), where both fit
+        if tall and x + min(body_h - LABEL_H, XY_MAX) + GAP + max(NAME_W + len(_steps(r[1])) * INNER_STEP for r in inner) > end:
+            tall, missed = False, True
+        else:
+            missed = False
         k = 0
         for k, it in enumerate(group):
             if tall and k == 0:
@@ -1754,6 +1767,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             break
         mine += [(r, (rows_x, head_y + HEAD_H + i * (LINE_H + GAP), x - rows_x, LINE_H)) for i, r in enumerate(inner)]
         placed += mine + [(("head", (inner + group)[0][1]), (x0, head_y, x - x0, HEAD_H))]
+        short += missed
         if bypass is not None:
             placed.append((("bypass", bypass), (x0, body_top + gb + GAP, max(BUTTON, min(x - x0 - GAP, BYPASS_W)), BYPASS_H)))
         x += GROUP_GAP
@@ -1768,7 +1782,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         n += 1
     order = {id(s): i for i, s in enumerate(slots)}
     left = sorted({id(s): s for it in rest for s in it[1:]}.values(), key=lambda s: order[id(s)])
-    return placed, left, b + 1
+    return placed, left, b + 1, short
 
 
 def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset(), rank=None):
@@ -2194,9 +2208,10 @@ def _grid_nodes(pp, name, slot, frame, colour):
     lines = [steps[i:i + GRID_COLUMNS] for i in range(0, len(steps), GRID_COLUMNS)]
     out = [label(name + "_name", slot.text, (x, y, w, HEAD_H), 12, follow=_follow([slot], [slot.text]))]
     pitch = (h - HEAD_H + GRID_GAP) / len(lines)
+    tops = [round(y + HEAD_H + k * pitch) for k in range(len(lines) + 1)]       # the last: under the frame by a gap
     for k, part in enumerate(lines):
         out += _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
-                          (x, round(y + HEAD_H + k * pitch), round(w * len(part) / GRID_COLUMNS), round(pitch) - GRID_GAP),
+                          (x, tops[k], round(w * len(part) / GRID_COLUMNS), tops[k + 1] - GRID_GAP - tops[k]),
                           colour, named=False, steps=part)
     return out
 
