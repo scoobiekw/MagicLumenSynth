@@ -1,5 +1,8 @@
 # Installing Magic LumenSynth on a Mac
 
+**Download:** [the newest release](https://github.com/scoobiekw/MagicLumenSynth/releases), the one
+at the top of that page. Then follow the steps below.
+
 The Mac app needs **macOS 14 (Sonoma) or later**. It isn't notarized by Apple yet, so macOS asks
 you to confirm it the first time it opens (step 4).
 
@@ -13,8 +16,8 @@ Open the Apple menu > **About This Mac**:
 ## 2. Download it
 
 Open the [Releases page](https://github.com/scoobiekw/MagicLumenSynth/releases). The newest
-release is at the top, tagged `magiclumensynth-vX.Y.Z`. Under **Assets**, click the zip for your
-Mac.
+release is the one at the top, titled "MagicLumenSynth X.Y.Z". Under its **Assets**, click the zip
+for your Mac (click **Assets** first if the list is folded away).
 
 ## 3. Unzip it and move it to Applications
 
