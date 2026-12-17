@@ -58,6 +58,8 @@ combine A Combine's output (combine.py; #197): before the pass, draws each wired
           vec2 combine_size         width, height in px
 ndi_out NDI Out's send: as video, but as the NDI source named by its `sender` (sends.py,
         NdiSender), on any platform. Sets nothing.
+omt_out OMT Out's send: as ndi_out, over Open Media Transport (sends.py, OmtSender; #610).
+        Sets nothing.
 
 router  A Bus router's buses (bus_router.py, routers.py): binds the wires into the inputs its `program` and
         `preview` select, from unit on. Sets, for each bus <b> in program, preview:
@@ -96,11 +98,11 @@ milkdrop  A MilkDrop preset's module (milkdrop_host.py, milkdrop_sources.py): be
 
 viewer  A Viewer (viewers.py): a module with no pass. Sets nothing.
 
-texture_in, ndi, camera
+texture_in, ndi, omt, camera
         A source module's receive (receives.py): before the pass, the latest frame from the
         source its `source` (Camera In: `device`) parameter names, over the host's video system
-        (Texture In: Spout on Windows, Syphon on macOS), NDI or a camera, with NDI In's
-        `bandwidth` and Camera In's `size` and `fps`. Idle, it keeps its receiver open, so
+        (Texture In: Spout on Windows, Syphon on macOS), NDI, OMT or a camera, with NDI In's and
+        OMT In's `bandwidth` and Camera In's `size` and `fps`. Idle, it keeps its receiver open, so
         cutting to it is instant. NDI In also moves a source that takes PTZ (ndi_ptz.py; #338),
         running or idle. Sets (shaders/LumenSource.glsl reads them):
           sampler2D source_frame   the frame: sRGB 8-bit, straight alpha (1x1 black before one)
@@ -426,8 +428,9 @@ class SendService(Service):
     With nothing coming into its picture (nothing wired in, or a wire that shows nothing: from a
     bypassed source, a Router cut to no input; graph.through), a Video Out sends its clear frame
     once and then nothing, its sender kept open (Spout and Syphon receivers keep the last frame),
-    until a picture comes in (#510). An NDI Out goes on sending it: its stream sends nothing
-    while nobody receives it, and a receiver that connects later must be sent a frame (NdiSender)."""
+    until a picture comes in (#510). An NDI Out or OMT Out goes on sending it: its stream sends
+    nothing while nobody receives it, and a receiver that connects later must be sent a frame
+    (PackedSender)."""
     system = None
 
     def __init__(self, graph):
@@ -493,7 +496,7 @@ class SendService(Service):
         sends = self.graph.sends
         system = sends.system if self.system is None else self.system
         name = params["sender"]
-        empty = on_air and system != "ndi" and self._nothing_in(inst)
+        empty = on_air and system not in ("ndi", "omt") and self._nothing_in(inst)
         if empty and self._cleared == self._clear_frame(sends, system, name):
             sends.open(system, name, inst.id, waiting="a picture")     # its receivers have the clear frame
             return
@@ -542,6 +545,11 @@ class SendService(Service):
 class NdiSendService(SendService):
     """NDI Out: sends over NDI, whatever the platform."""
     system = "ndi"
+
+
+class OmtSendService(SendService):
+    """OMT Out: sends over Open Media Transport, whatever the platform."""
+    system = "omt"
 
 
 class FullScreenService(SendService):
@@ -1487,6 +1495,12 @@ class NdiService(SourceService):
             self.ptz.close()
 
 
+class OmtService(SourceService):
+    """OMT In: receives its OMT source (receives.py, OmtReceiver)."""
+    system = "omt"
+    options = ("bandwidth",)
+
+
 class CameraService(SourceService):
     system = "camera"
     options = ("size", "fps", "decoder", "format")
@@ -1871,10 +1885,10 @@ class DmxInService(Service):
             self.texture = None
 
 
-SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendService, "fullscreen": FullScreenService,
+SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendService, "omt_out": OmtSendService, "fullscreen": FullScreenService,
             "mapping": MappingService, "combine": CombineService, "router": RouterService, "matrix": MatrixService,
             "compositor": CompositorService,
-            "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "camera": CameraService,
+            "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "omt": OmtService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
             "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService, "kaleidoscope": KaleidoscopeService,

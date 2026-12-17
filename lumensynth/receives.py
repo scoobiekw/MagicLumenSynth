@@ -1,4 +1,5 @@
-"""Video receives: the host's receivers for its source modules (Texture In, NDI In, Camera In).
+"""Video receives: the host's receivers for its source modules (Texture In, NDI In, OMT In,
+Camera In).
 
 A receiver is opened by system and source name (plus the options its module picks, such as a
 camera's resolution) and asked once a frame for its picture as a moderngl texture: the latest
@@ -14,6 +15,8 @@ a texture shared on the GPU), and `swizzle` maps its channels to RGBA.
            NDI SDK decodes HX (H.264 and H.265) when it receives. The SDK converts to RGBA
            (picking the YUV matrix), and its frame sync gives the newest frame on demand, so
            receiving never waits on the network
+  omt      OMT In: libomt (omt_runtime.py; the builds carry it, #610), decoding to BGRA on a
+           thread of its own (OmtReceiver), so receiving never waits on the network
   camera   Camera In: OpenCV (DirectShow on Windows, which also lists virtual cameras such as NDI
            Webcam and OBS; AVFoundation on macOS; V4L2 on Linux), names from
            cv2_enumerate_cameras. A thread reads the camera and keeps only its newest frame:
@@ -42,6 +45,7 @@ Receivers belong to the Host, not to a patch, so loading a patch that receives t
 keeps the same receiver. Two modules receiving the same source share one receiver. A module that
 is idle keeps its receiver open (keep), so cutting to it is instant.
 """
+import ctypes
 import sys
 import threading
 import time
@@ -50,11 +54,12 @@ from collections import deque
 import numpy as np
 
 from . import ndi_runtime
+from . import omt_runtime
 from .sends import video_system
 
 GL_TEXTURE_2D = 0x0DE1
 ANY = "any"
-SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI", "camera": "Camera"}
+SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI", "omt": "OMT", "camera": "Camera"}
 LIVE_FOR = 1.0          # s: a receiver is "receiving" while frames came this recently
 RATE_OVER = 1.0         # s: a receiver's rate counts the new frames in this long
 RETRY_AFTER = 2.0       # s: a receiver that failed to open is tried again after this
@@ -316,6 +321,86 @@ class NdiReceiver(CpuReceiver):
     def close(self):
         self.release()
         self.receiver.disconnect()
+
+
+class OmtReceiver(CpuReceiver):
+    """Receives an OMT source through libomt (omt_runtime.py) as BGRA, which libomt decodes it to
+    (VMX, its codec, carries the alpha; BGRX from a source without one, whose alpha is made opaque
+    here). A thread of its own finds the source (pick, over omt_runtime.sources), connects and
+    waits for frames, copying each out of libomt (whose frame lasts only until its next receive)
+    and keeping only the newest, so the frame thread never waits on the network or the decode.
+    bandwidth lowest asks for OMT's preview: an eighth of the size. libomt reconnects by itself
+    when the source goes and comes back. A source that sends premultiplied alpha
+    (OMTVideoFlags_PreMultiplied) is shown as it comes: LumenSynth's sources are straight."""
+    swizzle = "BGRA"
+    LOOK_EVERY = 0.5        # s: how often the thread looks for its source while it hasn't found it
+    WAIT_MS = 100           # how long one omt_receive waits for a frame (and how soon close() is heard)
+
+    def __init__(self, name, bandwidth="highest"):
+        try:
+            self._lib = omt_runtime.load()
+        except OSError as e:
+            raise Unavailable(omt_runtime.missing(e)) from e
+        super().__init__()
+        self.wanted = name
+        self._flags = omt_runtime.RECEIVE_PREVIEW if bandwidth == "lowest" else omt_runtime.RECEIVE_NONE
+        self._lock = threading.Lock()
+        self._image = None          # the newest frame, not yet taken by latest()
+        self._dropped = 0           # frames a newer one replaced before latest() took them
+        self._stopped = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"OMT In {name}", daemon=True)
+        self._thread.start()
+
+    @property
+    def dropped(self):
+        return self._dropped
+
+    def _run(self):
+        lib, receiver = self._lib, None
+        try:
+            while not self._stopped.is_set():
+                if receiver is None:
+                    found = pick(omt_runtime.sources(lib), self.wanted)
+                    receiver = found and lib.omt_receive_create(found.encode("utf-8"), omt_runtime.FRAME_VIDEO,
+                                                                omt_runtime.FORMAT_BGRA, self._flags)
+                    if not receiver:
+                        receiver = None
+                        self._stopped.wait(self.LOOK_EVERY)
+                        continue
+                    self.source = found
+                frame = lib.omt_receive(receiver, omt_runtime.FRAME_VIDEO, self.WAIT_MS)
+                image = omt_image(frame.contents) if frame else None
+                if image is not None:
+                    with self._lock:
+                        self._dropped += self._image is not None
+                        self._image = image
+        finally:
+            if receiver is not None:
+                lib.omt_receive_destroy(receiver)
+
+    def latest(self):
+        with self._lock:
+            image, self._image = self._image, None
+        return image
+
+    def close(self):
+        self._stopped.set()
+        self._thread.join(timeout=2)        # a hung receive is left to its daemon thread
+        self.release()
+
+
+def omt_image(frame):
+    """An OMT video frame (omt_runtime.MediaFrame, as omt_receive gives it) as an (h, w, 4) BGRA
+    uint8 array of its own, top row first, opaque where it has no alpha; None for a frame that
+    isn't BGRA or BGRX (OmtReceiver asks for nothing else)."""
+    w, h, stride = frame.Width, frame.Height, frame.Stride
+    if frame.Codec != omt_runtime.CODEC_BGRA or not frame.Data or w <= 0 or h <= 0 or stride < w * 4:
+        return None
+    rows = np.frombuffer((ctypes.c_ubyte * (stride * h)).from_address(frame.Data), np.uint8).reshape(h, stride)
+    image = rows[:, :w * 4].reshape(h, w, 4).copy()
+    if not frame.Flags & omt_runtime.FLAG_ALPHA:
+        image[..., 3] = 255
+    return image
 
 
 def camera_api(platform=None):
@@ -791,6 +876,8 @@ def open_receiver(system, name, options, receives):
         return SyphonReceiver(name)
     if system == "ndi":
         return NdiReceiver(name, receives.ndi_finder(), **options)
+    if system == "omt":
+        return OmtReceiver(name, **options)
     if system == "camera":
         return open_camera(name, options)
     raise Unavailable(f"unknown receive system {system!r}")
@@ -814,6 +901,12 @@ def list_sources(system, receives):
         finder = receives.ndi_finder()
         finder.update_sources()
         return list(finder.get_source_names())
+    if system == "omt":
+        try:
+            lib = omt_runtime.load()
+        except OSError as e:
+            raise Unavailable(omt_runtime.missing(e)) from e
+        return omt_runtime.sources(lib)
     if system == "camera":
         return camera_names()
     raise Unavailable(f"unknown receive system {system!r}")

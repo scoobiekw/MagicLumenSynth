@@ -2,8 +2,8 @@
 
 MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
 modules (Pattern, Interference, Polarizer, Solid, Countdown, Mixer, Compositor, Router, Matrix, Color, Geometry, Kaleidoscope, Key, Twirl, RGB shift, sources and outputs) patched
-together and played live, sending pictures to other visual software over Spout, Syphon and NDI, and receiving NDI, Spout,
-Syphon and cameras.
+together and played live, sending pictures to other visual software over Spout, Syphon, NDI and OMT, and receiving NDI, OMT,
+Spout, Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
@@ -54,6 +54,13 @@ as an NDI source, listed on the network as "COMPUTER (sender name)". Both send a
 NDI Out's stream declares the frame rate the app runs at, and reopens (receivers reconnect by
 themselves) when the canvas size or the rate changes. NDI®
 is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)).
+
+**OMT In** and **OMT Out** do the same over [Open Media Transport](https://openmediatransport.org),
+the open, MIT-licensed alternative to NDI that vMix and others use: OMT In lists the OMT sources on
+the network (found with DNS-SD, named "COMPUTER (sender name)") and keeps their alpha; OMT Out
+sends with alpha. They use libomt, which the Windows and macOS builds include. Running from
+source, fetch it once with `python tools/fetch_omt.py` (the pinned release, checked, into
+`libs/omt/`); without it, OMT In and OMT Out say so and the rest runs. Linux has no libomt release.
 
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
 development). The page is on http://127.0.0.1:8775 (or the next free port); OSC comes in on 9010,

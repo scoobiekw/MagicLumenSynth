@@ -1,0 +1,19 @@
+{
+  "id": "omt_out",
+  "version": "0.1.0",
+  "name": "OMT Out",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "sender", "type": "text", "default": "Magic LumenSynth", "group": "Output"},
+    {"id": "highlights", "type": "choice", "choices": ["clip", "roll_off"], "default": "clip", "group": "Output"}
+  ],
+  "passes": [
+    {"fragment": "omt_out.frag"}
+  ],
+  "services": ["omt_out"]
+}

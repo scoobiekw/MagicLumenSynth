@@ -261,7 +261,7 @@ _Avoid_: scene (a cue recalls no saved state), trigger (what a cue fires), marke
 ## Inputs and outputs
 
 **Live input**:
-A picture arriving in real time from outside, over NDI, Spout, Syphon or a webcam, brought into a patch by one of the host's input modules.
+A picture arriving in real time from outside, over NDI, OMT, Spout, Syphon or a webcam, brought into a patch by one of the host's input modules.
 _Avoid_: camera feed, source (ambiguous with Resolume's sources)
 
 **Media**:
@@ -281,7 +281,7 @@ An Audio In's last few seconds of mono samples at its device's rate, kept in Pyt
 _Avoid_: audio buffer, recording
 
 **Output**:
-One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out sends it as an NDI source on either, and Full Screen shows it on a display. It sends the canvas size, except when wired straight from a Mapping or a Combine: then that module's own size. An Output's sender name is what receivers list it as (NDI shows it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
+One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out and OMT Out send it as an NDI or Open Media Transport source on either, and Full Screen shows it on a display. It sends the canvas size, except when wired straight from a Mapping or a Combine: then that module's own size. An Output's sender name is what receivers list it as (NDI and OMT show it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
 _Avoid_: sender, sink, destination
 
 **Blackout**:

@@ -64,6 +64,17 @@ jobs:
           & $env:PY tools/build_ffgl.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Cache libomt
+        uses: actions/cache@v4
+        with:
+          path: libs/omt
+          key: omt-${{ hashFiles('lumensynth/omt_runtime.py', 'tools/fetch_omt.py') }}
+
+      - name: Fetch libomt (OMT In and Out's tests; the pinned release, its SHA-256 checked)
+        run: |
+          if (-not (Test-Path libs/omt/windows/libomt.dll)) { & $env:PY tools/fetch_omt.py }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Test
         env:
           REQUIRE_GL: "1"

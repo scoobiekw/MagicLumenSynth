@@ -9,6 +9,7 @@ Full Screen or projector window.
     python tools/frame_profile.py --viewers 640x360 --passes paced,stages
     python tools/frame_profile.py --viewers 640x360 --viewers-early   # the same, collected before the frame's draws
     python tools/frame_profile.py --ndi --size 3840x2160              # with an NDI Out
+    python tools/frame_profile.py --omt --size 1920x1080              # with an OMT Out, and an OMT In receiving it
     python tools/frame_profile.py --patch patches/mapping_two_projector_blend.json --projector-windows
     python tools/frame_profile.py --app --seconds 20                  # the whole app: open the URL it prints
     python tools/frame_profile.py --scan --size 1920x1080             # GPU and CPU time of every bundled patch
@@ -61,8 +62,10 @@ from lumensynth.live import run_live  # noqa: E402
 from lumensynth.preview import Previews  # noqa: E402
 from lumensynth.projectors import Projectors  # noqa: E402
 from lumensynth.projectors import _GlWindow  # noqa: E402
+from lumensynth.receives import OmtReceiver  # noqa: E402
 from lumensynth.rig import starter  # noqa: E402
 from lumensynth.sends import NdiSender  # noqa: E402
+from lumensynth.sends import OmtSender  # noqa: E402
 from lumensynth.sends import Sends  # noqa: E402
 from lumensynth.sends import SpoutSender  # noqa: E402
 from lumensynth.viewer_feed import GpuReadback  # noqa: E402
@@ -196,6 +199,8 @@ def wrap_stages(t, app=None):
     t.wrap(_GlWindow, "swap", "projector window swap")
     t.wrap(SpoutSender, "send", "SpoutSender.send")
     t.wrap(NdiSender, "send", "NdiSender.send")
+    t.wrap(OmtSender, "send", "OmtSender.send")
+    t.wrap(OmtReceiver, "texture", "OmtReceiver.texture (take and upload the newest frame)")
     if app is not None:
         t.wrap(App, "_run_jobs", "app._run_jobs")
         t.wrap(App, "_viewers", "app._viewers (watch + Viewer feed)")
@@ -266,6 +271,24 @@ def add_ndi_out(patch):
     patch["instances"].append({"id": "profile_ndi", "module": "ndi_out", "name": "NDI Out",
                                "params": {"sender": "profile ndi"}})
     patch["wires"].append({"from": list(wire["from"]), "to": ["profile_ndi", "picture"]})
+    return patch
+
+
+def add_omt(patch):
+    """The patch with an OMT Out beside its first Video Out, on the same wire, and an OMT In
+    receiving it into a Video Out of its own (so it runs on air): OMT both ways, on this computer."""
+    out = next((i for i in patch["instances"] if i.get("module") == "video_out"), None)
+    wire = next((w for w in patch.get("wires", []) if out and w["to"][0] == out["id"]), None)
+    if wire is None:
+        raise ValueError("--omt needs a patch with a wired Video Out")
+    patch["instances"] += [
+        {"id": "profile_omt", "module": "omt_out", "name": "OMT Out", "params": {"sender": "profile omt"}},
+        {"id": "profile_omt_in", "module": "omt_in", "name": "OMT In",
+         "params": {"source": "(profile omt)", "fit": "stretch"}},
+        {"id": "profile_omt_in_out", "module": "video_out", "name": "OMT In's Video Out",
+         "params": {"sender": "profile omt in"}}]
+    patch["wires"] += [{"from": list(wire["from"]), "to": ["profile_omt", "picture"]},
+                       {"from": ["profile_omt_in", "picture"], "to": ["profile_omt_in_out", "picture"]}]
     return patch
 
 
@@ -504,6 +527,8 @@ def profile_host(args, patch_path, passes, quiet=False):
             host.sends.projectors.enabled = args.projector_windows
             if args.ndi:
                 patch = add_ndi_out(patch)
+            if args.omt:
+                patch = add_omt(patch)
             host.load_patch(patch)
             cpu = ThreadCpu()
             viewers = Viewers(host, args.viewers, args.viewers_early) if args.viewers else None
@@ -753,6 +778,8 @@ def main(argv=None):
     ap.add_argument("--viewers-early", action="store_true",
                     help="an experiment: map the Viewers' pixel buffers before the frame's passes are drawn, not after")
     ap.add_argument("--ndi", action="store_true", help="add an NDI Out beside the first Video Out")
+    ap.add_argument("--omt", action="store_true",
+                    help="add an OMT Out beside the first Video Out, and an OMT In receiving it into a Video Out")
     ap.add_argument("--projector-windows", action="store_true",
                     help="open each Mapping's projector window (as an ordinary window: never over a screen)")
     ap.add_argument("--quality", choices=("low", "medium", "high"), help="File > Settings' Quality (default: the app's, medium)")
@@ -765,7 +792,7 @@ def main(argv=None):
     if args.passes is None:                     # the app runs once, with everything asked for at once: keep it light
         args.passes = "stages" if args.app else ",".join(PASSES)
     args.passes = [p for p in args.passes.split(",") if p]
-    if args.app and (args.viewers or args.viewers_early or args.ndi or args.projector_windows):
+    if args.app and (args.viewers or args.viewers_early or args.ndi or args.omt or args.projector_windows):
         ap.error("--app measures the page's own Viewers: --viewers, --viewers-early, --ndi and "
                  "--projector-windows are for a run without it")
     unknown = [p for p in args.passes if p not in PASSES]
