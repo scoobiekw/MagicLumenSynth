@@ -117,6 +117,8 @@ HTTP API (JSON in and out):
                               a bundled one adds "about": {"description", "guide"} (bundled.about)
   POST /api/patch/guide       {"name"}: open a bundled patch's guide (bundled.about's URL, never one
                               sent here) in the system's browser; {"ok"}
+  POST /api/support/open      {"which"}: open one of Help > About's support links (support.url,
+                              never a URL sent here) in the system's browser; {"ok"}
   POST /api/patch/new         {}: start a new, empty patch (Host.new_patch); {"ok", "frame"}
                               The running patch is still kept as last_patch.json (settings.py)
   POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
@@ -363,6 +365,7 @@ from . import shader_thumbs as shader_thumbs_module
 from . import short_labels
 from . import stall
 from . import store
+from . import support
 from . import touchosc_export
 from . import touchosc_palette
 from . import used_by
@@ -1042,6 +1045,7 @@ class App:
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
+                "support": {"line": support.LINE, "links": support.links()},    # Help > About's (#606)
                 "first_run": first_run.note(self.folder),     # the first-run note, None once dismissed
                 "interface": dict(self.interface),      # View > Interface size, from the first paint (#406)
                 "mouse": dict(self.mouse)}              # View > Background drag (#260)
@@ -2577,6 +2581,11 @@ def _handler(app):
                 if guide:
                     webbrowser.open(guide)
                 return self._json({"ok": bool(guide)})
+            if path == "/api/support/open":
+                link = support.url(body.get("which"))     # only a link About shows, never one sent here
+                if link:
+                    webbrowser.open(link)
+                return self._json({"ok": bool(link)})
             if path == "/api/update/open":
                 page = app.updater.page()           # only the page GitHub named, never one sent here
                 if page:
