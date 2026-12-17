@@ -916,15 +916,19 @@ def test_a_routers_preview_sits_under_its_program_half_height_and_unnamed(instru
 
 
 def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrument):
-    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips, and its Mirror row
-    over them) is one cluster, so the colour faders beside it stand taller than if Mirror took a
-    line across the page; and a page's groups run left to right as the signal does (#590): a
-    source's Colour, then its Geometry; the Composition's Feedback before its Pan and zoom."""
+    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips and its Mirror row)
+    is one cluster, so the colour faders beside it stand taller than if Mirror took a line across
+    the page; its XY pad first runs the cluster's height, as tall as the colour faders, Mirror
+    beside it over the faders (big pads, as the maintainer asked); and a page's groups run left to
+    right as the signal does (#590): a source's Colour, then its Geometry; the Composition's
+    Feedback before its Pan and zoom."""
     blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
-    xy, mirror, hue = (frame(kids[n]) for n in ("page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift"))
-    assert hue[0] + hue[2] < xy[0] <= mirror[0] and mirror[1] < xy[1]
-    assert hue[1] < xy[1] and hue[3] > xy[3]
+    xy, mirror, hue, zoom = (frame(kids[n]) for n in ("page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift",
+                                                     "page1_m2_scale"))
+    row_x = mirror[0] - touchosc_export.NAME_W                          # its name at its left
+    assert hue[0] + hue[2] < xy[0] and xy[0] + xy[2] <= row_x <= zoom[0] and mirror[1] + mirror[3] < zoom[1]
+    assert (xy[1], xy[1] + xy[3]) == (hue[1], hue[1] + hue[3]) and xy[2] == xy[3]
     comp = next(p for p in pages(blob) if any(prop(n, "name") == "comp_geo_position_x" for n in p.iter("node")))
     heads = [text_of(n) for n in comp.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
     assert heads.index("Feedback") < heads.index("Pan and zoom")
@@ -1171,6 +1175,28 @@ def test_the_nest_pads_stand_square_at_the_right_of_the_faders():
         for b in boxes[i + 1:]:
             assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0], (a, b)
     assert touchosc_export.nest_frames(5, 14, 0)[2:4] == touchosc_export.nest_frames()[2:4]   # no pads: the rig's
+
+
+def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument):
+    """Rule 5, as the maintainer asked ("Buttons, scaled for standard iPad"): on Perform and Setup
+    every button, Bypass and Take, and each step of a row of choices (a grid's lines too), is at
+    least 44 px either way, Apple's 44 pt on a 1024 x 768 pt iPad; a Preview under its Program
+    (half height, as the rig's) and the tab rows (the rig's pagers) aside."""
+    blob, _ = instrument_layout(instrument)
+    seen = 0
+    for root in (perform_group(blob), setup_group(blob)):
+        for n in root.iter("node"):
+            name = prop(n, "name") or ""
+            if n.get("type") not in ("BUTTON", "RADIO") or prop(n, "interactive") == "0":
+                continue
+            if name in ("tabs", "setup_tabs") or name.endswith("_preview") or (prop(n, "tag") or "").startswith("targets"):
+                continue
+            _, _, w, h = frame(n)
+            if n.get("type") == "RADIO":
+                w /= int(prop(n, "steps"))
+            assert w >= 44 and h >= 44, (name, w, h)
+            seen += 1
+    assert seen > 100
 
 
 def test_every_touch_target_is_at_least_20_px_either_way(instrument):

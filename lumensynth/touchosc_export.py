@@ -1236,29 +1236,30 @@ SETUP_PAGE_H = BODY_H - ROW_H           # a Setup page: over Setup's own tab row
 TAB_Y, TAB_H = 344, 36                  # the tab row
 LEVEL_Y = 388                           # the levels, each under its tab, down to the crossfader's row
 BOTTOM_Y, BOTTOM_H = 660, 60            # the crossfader's row
-LINE_H, NAME_W, STEP_MIN = 40, 84, 40   # a row of choices: its height, its name's width, its narrowest step
+LINE_H, NAME_W, STEP_MIN = 44, 84, 44   # a row of choices: its height, its name's width, its narrowest step
 LINES_Y = BOTTOM_Y - GAP - LINE_H       # a line over the crossfader's row: the Perform view's rows, when it has any
 LEVEL_H = LINES_Y - GAP - LEVEL_Y       # the levels over that line
 PAIR_H = LINE_H + 3 + LINE_H // 2       # a Router's Program with its Preview under it, half height, as the rig's
 TAKE_W = 72                             # a Router's Take beside them
 TAKE_MAX = 144                          # a Take's widest, where its line has room for its name
-INNER_STEP = 36                         # the narrowest step of a row inside its group's cluster (Mirror)
+INNER_STEP = 44                         # the narrowest step of a row inside its group's cluster (Mirror)
 XY_MIN = 150                            # an XY pad's least width, counting a cluster's room
 FULL_STEPS = 9                          # a source picker of this many inputs or more takes a whole line
 PITCH, FADER_W, LABEL_H = 48, 30, 20    # a vertical fader's column, its width, its name under it
-BUTTON = 40
+BUTTON = 44                             # a button: a standard iPad's touch target (44 pt, layout px)
 BUTTON_W = 64                           # a button's widest, in a wide column
 XY_MAX = 360                            # an XY pad's largest side
 PITCH_MAX, PITCH_STEP = 100, 4          # a page spreads its columns up to this wide (the rig's camera pages: 80, x1.28)
 STEP_MAX = 80                           # a row's widest step, where its line has room
 BYPASS_W = 72                           # an effect group's Bypass, at most this wide
-BAND_MIN = 300                          # a page this tall or more holds groups in bands, one under another
+BAND_MIN = 290                          # a page this tall or more holds groups in bands, one under another
 HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's controls), the room between groups
 MIN_BODY = 150                          # the least height left for faders under a page's rows
 GRID_COLUMNS, GRID_MOST = 2, 16         # a row of choices alone on its line: a grid at the page's right,
-GRID_W = 200                            # 2 steps a line, up to 8 lines (a blend mode's), this wide; one a page
+GRID_W, GRID_GAP = 200, 2               # 2 steps a line, up to 8 lines (a blend mode's), this wide, its lines
+                                        # as close as a tab row's steps; one a page
 LEVEL_W = 52
-BYPASS_H = 32                           # an effect group's Bypass button, under it
+BYPASS_H = BUTTON                       # an effect group's Bypass button, under it
 MASTER = "master"                       # the Perform view's level of this name: at the right, under its Group's tab
 CROSSFADER_X = 196
 TEMPO_BUTTONS = (("half_tempo", "÷2", HALVE_TEMPO), ("double_tempo", "×2", DOUBLE_TEMPO),
@@ -1649,8 +1650,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         if not body or len(ln["items"]) != 1 or slot.kind != "choice" or any(ip and _crosspoint(*ip) for ip in slot.params):
             return False
         n = -(-len(_steps(slot)) // GRID_COLUMNS)
-        room = height - sum(o["h"] + GAP for o in lines if o is not ln) - HEAD_H + GAP
-        return 1 < n and len(_steps(slot)) <= GRID_MOST and room / n - GAP >= LINE_H // 2
+        room = height - sum(o["h"] + GAP for o in lines if o is not ln) - HEAD_H + GRID_GAP
+        return 1 < n and len(_steps(slot)) <= GRID_MOST and room / n - GRID_GAP >= LINE_H // 2
     grid = next((ln for ln in lines if gridded(ln)), None)
     if grid is not None:                            # a grid at the page's right, under the other lines, the
         lines.remove(grid)                          # groups beside it taking the height its line had
@@ -1710,8 +1711,18 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         rows_h = len(inner) * (LINE_H + GAP)
         gb = body_h - rows_h
         body_top += rows_h
+        tall = bool(inner) and bool(group) and group[0][0] == "xy"     # its XY pad first: the cluster's full
+        rows_x = x0                                                     # height, its rows beside it (big pads)
         k = 0
         for k, it in enumerate(group):
+            if tall and k == 0:
+                w = min(body_h - LABEL_H, XY_MAX) + GAP
+                if x + w > end:
+                    break
+                mine.append((it, (x, head_y + HEAD_H, w - GAP, min(body_h, w - GAP + LABEL_H))))
+                x += w
+                rows_x = x
+                continue
             if it[0] == "button" and column is not None and column[1] < (gb + GAP) // (BUTTON + LABEL_H + GAP):
                 mine.append((it, (column[0], body_top + column[1] * (BUTTON + LABEL_H + GAP), pitch, BUTTON + LABEL_H)))
                 column[1] += 1
@@ -1729,8 +1740,11 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             x += w
         else:
             k = len(group)
-        if inner:                                   # wide enough for its rows
-            x = min(end, max(x, x0 + max(NAME_W + len(_steps(r[1])) * INNER_STEP for r in inner)))
+        if inner:                                   # wide enough for its rows: or it doesn't fit (a narrower pitch)
+            need = rows_x + max(NAME_W + len(_steps(r[1])) * INNER_STEP for r in inner)
+            if need > end and x0 > MARGIN:
+                k = 0
+            x = min(end, max(x, need))
         if k < len(group) and x0 > MARGIN:          # doesn't fit beside the others: the next band, or the next page
             if b + 1 < bands:
                 b, x = b + 1, MARGIN
@@ -1738,7 +1752,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 continue
             rest += [it for _, g in groups[n:] for it in g]
             break
-        mine += [(r, (x0, head_y + HEAD_H + i * (LINE_H + GAP), x - x0, LINE_H)) for i, r in enumerate(inner)]
+        mine += [(r, (rows_x, head_y + HEAD_H + i * (LINE_H + GAP), x - rows_x, LINE_H)) for i, r in enumerate(inner)]
         placed += mine + [(("head", (inner + group)[0][1]), (x0, head_y, x - x0, HEAD_H))]
         if bypass is not None:
             placed.append((("bypass", bypass), (x0, body_top + gb + GAP, max(BUTTON, min(x - x0 - GAP, BYPASS_W)), BYPASS_H)))
@@ -2179,10 +2193,10 @@ def _grid_nodes(pp, name, slot, frame, colour):
     steps = _steps(slot)
     lines = [steps[i:i + GRID_COLUMNS] for i in range(0, len(steps), GRID_COLUMNS)]
     out = [label(name + "_name", slot.text, (x, y, w, HEAD_H), 12, follow=_follow([slot], [slot.text]))]
-    pitch = (h - HEAD_H + GAP) / len(lines)
+    pitch = (h - HEAD_H + GRID_GAP) / len(lines)
     for k, part in enumerate(lines):
         out += _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
-                          (x, round(y + HEAD_H + k * pitch), round(w * len(part) / GRID_COLUMNS), round(pitch) - GAP),
+                          (x, round(y + HEAD_H + k * pitch), round(w * len(part) / GRID_COLUMNS), round(pitch) - GRID_GAP),
                           colour, named=False, steps=part)
     return out
 

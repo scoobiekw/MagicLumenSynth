@@ -17,7 +17,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 | Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, over the master row |
 | Faders | 18-40 wide; 43-80 pitch | 30-52 wide; 48-100 pitch on a page (as wide as it has room for), 55-73 on the Nest page |
 | XY pads | square, 113-240 (Cam pages: 240, bottom right) | square, as tall as the faders they stand with |
-| Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way |
+| Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way; on Perform and Setup a button or a row's step 44 (a standard iPad's 44 pt) |
 
 ## Rules
 
@@ -49,9 +49,14 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    head's `pan` (X) and `tilt` (Y), whichever comes first. On every page: the Perform pages, Setup's, and the Nest page,
    where the pads stand at the right end of the fader row (as the rig's camera pages have theirs),
    one per pair the routed input plays (of the rig's 14 places, a pad takes one). Its name under it: "X / Y".
+   Pads are as big as their page allows (the maintainer: "Big XY pads, long faders preferred"): a
+   cluster's pad first runs the cluster's full height, its rows (Mirror) beside it over the faders.
 4. **Nothing overlaps**, and nothing leaves its page or the screen.
 5. **Touch targets** are at least 20 px either way (a row's steps each, a Preview row's half
-   height included).
+   height included). On Perform and Setup a button (a Bypass, a Take) and a row's each step (a
+   grid's lines too) are at least 44 px either way, Apple's 44 pt on a standard iPad (1024 x 768
+   pt, the export's size), as the maintainer asked; a Preview under its Program and the tab rows
+   (the rig's pagers) keep the rig's heights.
 6. **Edges line up.** Faders that start together end together; the levels share one top and one
    bottom, down to the crossfader's row, the master level too, as wide and as tall as the others
    (the maintainer's choice over the rig's taller Composition fader); a tab row's steps abut.
