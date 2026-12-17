@@ -865,14 +865,14 @@ class MappingService(SendService):
         g = float(params["blend_gamma"])
         for name, value in (("blend_curve", (float(params["blend_power"]), float(params["blend_luminance"]))),
                             ("blend_gamma", tuple(g * float(params[f"blend_gamma_{c}"]) for c in "rgb"))):
-            if name in prog:
+            if prog.get(name, None) is not None:
                 prog[name].value = value
         check = BLEND_CHECK[params.get("blend_check", "off")]
         blend = self._blend_map(mapping.get(mapping_module.BLEND_MAP))
         if blend is not None:
             blend.use(1)
         for name, value in (("blend_map", 1), ("blend_mapped", int(blend is not None))):
-            if name in prog:
+            if prog.get(name, None) is not None:
                 prog[name].value = value
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
@@ -889,7 +889,7 @@ class MappingService(SendService):
                                     ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
                                     ("opacity", float(min(opacity, 1.0))), ("meshed", int(mesh_vao is not None)),
                                     ("soft", tuple(float(v) for v in s["soft"]))):
-                    if name in prog:
+                    if prog.get(name, None) is not None:
                         prog[name].value = value
                 if mesh_vao is not None:
                     mesh_vao.render(moderngl.TRIANGLES)
@@ -1229,7 +1229,7 @@ class CombineService(SendService):
         values = {"source": 0, "source_kind": kind, "rect": (float(x), float(gl_y), float(w), float(h)),
                   "exact": int(exact), "highlights": int(highlights)}
         for name, value in values.items():
-            if name in prog:
+            if prog.get(name, None) is not None:
                 prog[name].value = value
         ctx = self.graph.ctx
         self.output_fbo.scissor = (rect[0], size[1] - (rect[1] + rect[3]), rect[2], rect[3])
