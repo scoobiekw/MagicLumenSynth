@@ -1076,6 +1076,45 @@
       }
     },
     {
+      "id": "destinations",
+      "module": "matrix",
+      "name": "Destinations",
+      "params": {
+        "quantize": "immediate",
+        "output1": 1,
+        "output2": 1,
+        "output3": 2,
+        "output4": 1
+      },
+      "labels": {
+        "output1": "Projector",
+        "output2": "NDI",
+        "output3": "Clean",
+        "output4": "Record"
+      },
+      "salvos": {
+        "Show": {
+          "output1": 1,
+          "output2": 1,
+          "output3": 2,
+          "output4": 1
+        },
+        "Clean": {
+          "output1": 2,
+          "output2": 2
+        },
+        "Safe: Logo": {
+          "output1": 5,
+          "output2": 5
+        },
+        "Safe: Cam 1": {
+          "output1": 6,
+          "output2": 6
+        }
+      },
+      "short_label": "Dest"
+    },
+    {
       "id": "projector",
       "module": "fullscreen_out",
       "name": "Projector",
@@ -1103,6 +1142,30 @@
       "id": "view_out",
       "module": "viewer",
       "name": "Program",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_dest_ndi",
+      "module": "viewer",
+      "name": "NDI",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_dest_clean",
+      "module": "viewer",
+      "name": "Clean",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_dest_record",
+      "module": "viewer",
+      "name": "Record",
       "params": {
         "follows": "its_wire"
       }
@@ -1277,26 +1340,6 @@
     },
     {
       "from": [
-        "fx_loop_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src1",
-        "input7"
-      ]
-    },
-    {
-      "from": [
-        "fx_loop_geo",
-        "picture"
-      ],
-      "to": [
-        "side_a_src2",
-        "input7"
-      ]
-    },
-    {
-      "from": [
         "side_a_src1",
         "program"
       ],
@@ -1383,26 +1426,6 @@
       "to": [
         "side_a_rgb_shift",
         "picture"
-      ]
-    },
-    {
-      "from": [
-        "fx_loop_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src1",
-        "input7"
-      ]
-    },
-    {
-      "from": [
-        "fx_loop_geo",
-        "picture"
-      ],
-      "to": [
-        "side_b_src2",
-        "input7"
       ]
     },
     {
@@ -1701,6 +1724,86 @@
         "picture"
       ],
       "to": [
+        "destinations",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "crossfader",
+        "picture"
+      ],
+      "to": [
+        "destinations",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "side_a_blur",
+        "picture"
+      ],
+      "to": [
+        "destinations",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "side_b_blur",
+        "picture"
+      ],
+      "to": [
+        "destinations",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "logo_geo",
+        "picture"
+      ],
+      "to": [
+        "destinations",
+        "input5"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output1"
+      ],
+      "to": [
+        "destinations",
+        "input6"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output2"
+      ],
+      "to": [
+        "destinations",
+        "input7"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output3"
+      ],
+      "to": [
+        "destinations",
+        "input8"
+      ]
+    },
+    {
+      "from": [
+        "destinations",
+        "output1"
+      ],
+      "to": [
         "projector",
         "picture"
       ]
@@ -1727,11 +1830,41 @@
     },
     {
       "from": [
-        "mirror3_mix",
-        "picture"
+        "destinations",
+        "output1"
       ],
       "to": [
         "view_out",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "destinations",
+        "output2"
+      ],
+      "to": [
+        "view_dest_ndi",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "destinations",
+        "output3"
+      ],
+      "to": [
+        "view_dest_clean",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "destinations",
+        "output4"
+      ],
+      "to": [
+        "view_dest_record",
         "picture"
       ]
     },

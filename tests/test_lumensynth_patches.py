@@ -602,6 +602,14 @@ def test_the_bundled_patches_modulators_name_real_shapes_and_rates():
                     assert mod["rate"] in DIVISIONS, where
 
 
+def test_no_bundled_patch_wires_two_pictures_into_one_input():
+    """MagicLumenSynth#633: an input takes one wire, and a load keeps one of two quietly, so a
+    patch file with two says two things and shows one."""
+    for name in bundled.names():
+        inputs = [tuple(w["to"]) for w in bundled.read(name)["wires"]]
+        assert sorted({i for i in inputs if inputs.count(i) > 1}) == [], name
+
+
 
 def test_no_bundled_patch_drifts_a_light_that_isnt_a_laser():
     """Drift adds path difference for ever: past a white or band light's coherence length its

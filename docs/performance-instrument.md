@@ -133,15 +133,42 @@ side A (Group)                         side B (Group, a copy)
   Kaleidoscope
 
 Mixer (crossfader A/B, blend mode) -> Logo (Bus router of images; alpha or mask)
-  -> Composition FX (fixed) -> Mirror stage -> Outputs
+  -> Composition FX (fixed) -> Mirror stage
+Destinations (Matrix router, #631): inputs Mirrors (the program), Composition (the crossfader,
+  before the logo and the mirrors), Side A, Side B, Logo, and the Source matrix's Cam 1, Cam 2, PTZ
+  outputs Projector -> the Full Screen Output; NDI, Clean, Record (spares, on Viewers)
 ```
 
 The inputs are offered to every source picker, so a camera is conditioned once and used anywhere.
 The Source matrix gives each picker's slots a fixed meaning (slot 4 is always Deck 1) while what
 plays there is routed: a single-destination router per slot, as NestDrop's queue was per deck. A
-generator runs only while a slot routes it (the Matrix reads only the inputs its outputs show), so
+generator runs only while a slot routes it (only what an output on air shows runs), so
 25 of them cost what the routed ones cost. Routing a Re-entry back into what feeds it is video
 feedback, one frame behind, and asks to be confirmed (#553).
+
+The Destinations matrix is the rig's destination router after the processors (#631): its
+Crosspoints decide what each Output shows, and so what renders, since only what reaches an Output
+runs (a Router's cut has no pass). Its Output labels are Projector, NDI, Clean and
+Record. Only the Projector has an Output (Full Screen); the spares are kept by Viewers, which keep
+them in the Matrix's row (its outputs grow by their wires), until an NDI Out or a recorder is
+wired to one, so the patch opens with no NDI device. Four Salvos are saved with it:
+
+| Salvo | Projector | NDI | Clean | Record |
+|---|---|---|---|---|
+| **Show** (the routing at load) | Mirrors | Mirrors | Composition | Mirrors |
+| **Clean** | Composition | Composition | | |
+| **Safe: Logo** | Logo | Logo | | |
+| **Safe: Cam 1** | Cam 1 | Cam 1 | | |
+
+Clean and the Safe Salvos switch the program's destinations, the Projector and NDI, and
+leave the others as they are. Only what reaches an Output runs, following the port each wire leaves
+from, so a Matrix output on a Viewer alone keeps nothing on air (on_air.py): with Safe: Cam 1
+loaded, the Record spare still routes the program, but the sides, the composition, the mirrors and
+the FX return go idle, until an Output is wired to it. A camera's receiver stays open while idle, so
+cutting back is instant. Headless at 1920x1080 with no cameras or NDI, Show draws 32 passes
+(43 before #631, when a Matrix kept on air what any of its outputs showed: the FX return ran though
+no side had it on Program), Clean 24, Safe: Cam 1 5 and Safe: Logo 4. Show puts the program back,
+as it was. The Program Viewer shows the Projector.
 
 ### 4.2 Swapping a chain on air
 

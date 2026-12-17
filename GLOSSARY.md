@@ -431,7 +431,7 @@ An instance's own choice of the few parameters it offers to play live, kept per 
 _Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favourite
 
 **On air**, **previewed**, **idle**:
-What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router keeping its Preview running (Keep Preview, on by default) has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle.
+What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router keeping its Preview running (Keep Preview, on by default) has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle, and a Matrix router keeps on air only the inputs its outputs that reach an Output show.
 _Avoid_: active, live, enabled
 
 **Quality**:

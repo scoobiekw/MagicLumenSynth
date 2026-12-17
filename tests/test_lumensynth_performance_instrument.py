@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import matrix  # noqa: E402
 from lumensynth import on_air  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
@@ -164,7 +165,7 @@ def test_the_fx_return_runs_only_the_chain_on_program_and_a_take_swaps_it(ctx):
     assert {"from": ["fx_loop_router", "program"], "to": ["fx_loop_color", "picture"]} in patch["wires"]
     with host(ctx) as h:
         h.load_patch(patch)
-        h.apply_control_message("/lumensynth/sources/output7", [30])        # FX return on air (as at load)
+        h.apply_control_message("/lumensynth/side_a_src1/program", [7])     # slot 7, the FX return, on air
         for k in range(1, 4):
             h.set_time(k / 30)
             h.run_frame()
@@ -238,6 +239,86 @@ def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
         h.run_frame()
         np.testing.assert_allclose(h.read_output("side_a_src1", "program"), h.read_output("sources", "output5"), atol=1e-6)
         assert "view_side_a_src1" in {i["id"] for i in h.patch()["instances"]}
+
+
+DESTINATIONS = ("Projector", "NDI", "Clean", "Record")        # the Destinations' outputs 1-4
+DESTINATION_SOURCES = (("mirror3_mix", "picture"), ("crossfader", "picture"), ("side_a_blur", "picture"),
+                       ("side_b_blur", "picture"), ("logo_geo", "picture"), ("sources", "output1"),
+                       ("sources", "output2"), ("sources", "output3"))     # its inputs 1-8
+
+
+def test_the_destinations_matrix_routes_the_program_chain_to_the_outputs():
+    """#631: a destination router after the processors. Its inputs are the program (after the
+    mirrors), the composition before the logo and the mirrors (the clean feed), each side alone,
+    the logo and the Source matrix's Cam 1, Cam 2 and PTZ; its outputs the Projector, the one
+    Output, and spares for an NDI program feed, a clean feed and a record feed, each kept by a
+    Viewer of its own (a Matrix's outputs grow by their wires). Its Salvos are kept with it, and
+    at load it stands at Show: the patch as it was before it had one. Clean and the Safe ones
+    route the program's destinations, the Projector and NDI; Show all four."""
+    patch = bundled.read(NAME)
+    into = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == "destinations"}
+    assert into == {f"input{n}": src for n, src in enumerate(DESTINATION_SOURCES, 1)}
+    out = {tuple(w["from"]): w["to"][0] for w in patch["wires"] if w["from"][0] == "destinations" and w["to"][0] != "view_out"}
+    assert {"from": ["destinations", "output1"], "to": ["view_out", "picture"]} in patch["wires"]      # Program shows it
+    assert {w["from"][0] for w in patch["wires"] if w["to"][0] == "projector"} == {"destinations"}
+    by_id = {i["id"]: i for i in patch["instances"]}
+    assert [by_id[out[("destinations", f"output{n}")]]["module"] for n in range(1, 5)] == ["fullscreen_out"] + ["viewer"] * 3
+    assert sum(i["module"] in ("fullscreen_out", "video_out") for i in patch["instances"]) == 1    # no NDI device needed
+    m = by_id["destinations"]
+    assert [m["labels"][f"output{n}"] for n in range(1, 5)] == list(DESTINATIONS)
+    assert m["params"]["quantize"] == "immediate"
+    show = {"output1": 1, "output2": 1, "output3": 2, "output4": 1}
+    assert m["salvos"] == {"Show": show, **{name: {"output1": n, "output2": n}
+                                           for name, n in (("Clean", 2), ("Safe: Logo", 5), ("Safe: Cam 1", 6))}}
+    assert {k: m["params"][k] for k in show} == show
+
+
+def test_the_destinations_inputs_read_as_what_feeds_them(ctx):
+    """The grid's and a controller's labels name the sources, not numbers."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        inst = h.graph.instances["destinations"]
+        labels = [matrix.label(inst, f"input{n}", dict(h.graph.instances), h.patch()["groups"]) for n in range(1, 9)]
+    assert labels == ["Mirrors", "Composition", "Side A", "Side B", "Logo", "Cam 1", "Cam 2", "PTZ"]
+
+
+def test_at_show_the_projector_shows_the_program(ctx):
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        program = h.read_output("mirror3_mix")
+        assert program[..., :3].max() > 0.1
+        np.testing.assert_allclose(h.read_output("destinations", "output1"), program, atol=1e-6)
+
+
+STAGES = ("side_a_blend", "side_a_kaleido", "side_a_blur", "side_b_blend", "side_b_kaleido", "side_b_blur",
+          "crossfader", "comp", "comp_geo", "mirror1_mix", "mirror2_mix", "mirror3_mix")
+
+
+def test_a_safe_salvo_puts_a_camera_on_the_projector_and_idles_the_processing_until_show(ctx):
+    """Safe: Cam 1 routes the Source matrix's Cam 1 straight to the Projector: nothing else
+    reaches an Output, so the sides, the composition and the mirrors stop running (on_air.py),
+    roughly halving the frame, though the spares on Viewers still route the program (a Matrix
+    output that reaches no Output keeps nothing on air); Show puts the program back."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.set_time(1 / 30)
+        h.run_frame()
+        assert set(STAGES) <= on_air.live(h.graph)
+        h.apply_control_message("/lumensynth/destinations/salvo/load", ["Safe: Cam 1"])
+        for k in range(2, 5):
+            h.set_time(k / 30)
+            h.run_frame()
+        assert not set(STAGES) & on_air.live(h.graph)
+        ran = set(h.status()["ran"])
+        assert "uvc1_geo" in ran and not set(STAGES) & ran
+        np.testing.assert_allclose(h.read_output("destinations", "output1"), h.read_output("sources", "output1"), atol=1e-6)
+        h.apply_control_message("/lumensynth/destinations/salvo/load", ["Show"])
+        h.set_time(5 / 30)
+        h.run_frame()
+        assert set(STAGES) <= set(h.status()["ran"])
 
 
 def osc_addresses(tosc):
