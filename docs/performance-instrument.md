@@ -133,7 +133,10 @@ side A (Group)                         side B (Group, a copy)
   Kaleidoscope
 
 Mixer (crossfader A/B, blend mode) -> Logo (Bus router of images; alpha or mask)
-  -> Composition FX (fixed) -> Mirror stage -> Outputs
+  -> Composition FX (fixed) -> Mirror stage
+Destinations (Matrix router, #631): inputs Mirrors (the program), Composition (the crossfader,
+  before the logo and the mirrors), Side A, Side B, Logo, and the Source matrix's Cam 1, Cam 2, PTZ
+  outputs Projector -> the Full Screen Output; NDI program, Clean feed, Record (spares, on Viewers)
 ```
 
 The inputs are offered to every source picker, so a camera is conditioned once and used anywhere.
@@ -142,6 +145,28 @@ plays there is routed: a single-destination router per slot, as NestDrop's queue
 generator runs only while a slot routes it (the Matrix reads only the inputs its outputs show), so
 25 of them cost what the routed ones cost. Routing a Re-entry back into what feeds it is video
 feedback, one frame behind, and asks to be confirmed (#553).
+
+The Destinations matrix is the rig's destination router after the processors (#631): its
+Crosspoints decide what each Output shows, and so what renders, since only what reaches an Output
+runs (a Router's cut has no pass). Its Output labels are Projector, NDI program, Clean feed and
+Record. Only the Projector has an Output (Full Screen); the spares are kept by Viewers, which keep
+them in the Matrix's row (its outputs grow by their wires), until an NDI Out or a recorder is
+wired to one, so the patch opens with no NDI device. Four Salvos are saved with it:
+
+| Salvo | Projector | NDI program | Clean feed | Record |
+|---|---|---|---|---|
+| **Show** (the routing at load) | Mirrors | Mirrors | Composition | Mirrors |
+| **Clean** | Composition | Composition | Composition | Composition |
+| **Safe: Logo** | Logo | Logo | Logo | Logo |
+| **Safe: Cam 1** | Cam 1 | Cam 1 | Cam 1 | Cam 1 |
+
+Clean and the Safe Salvos set every output, not only the Projector: a Matrix keeps on air every
+input any of its outputs shows, so a spare left on the program would keep the sides and the
+mirrors running. Loading Safe: Cam 1 bypasses all the processing, and the sides, the composition
+and the mirrors go idle. Measured headless at 1920x1080 on the dev PC's 2080 Ti, with no cameras
+or NDI: Show about 11.3 ms a frame (43 passes, as before the Destinations), Clean 9.5 ms (35),
+Safe: Cam 1 about 5.9 ms (18) and Safe: Logo 2.2 ms (4). Show puts the program back, as it was.
+The Program Viewer shows the Projector.
 
 ### 4.2 Swapping a chain on air
 

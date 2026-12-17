@@ -259,9 +259,16 @@ Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer,
 Feedback, Twirl, RGB shift and a Kaleidoscope. Then `composition`
 (the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, pan and
 zoom) and `mirrors` (two Geometry mirrors and a Kaleidoscope, each over a Mixer in Add).
+Last, `destinations`, a Matrix router after the processors (#631): its inputs are the program (the
+mirrors), the composition before the logo and the mirrors, each side alone, the logo and the Source
+matrix's Cam 1, Cam 2 and PTZ; its Output labels Projector (the one Output, Full Screen), NDI
+program, Clean feed and Record (spares, each on a Viewer). Its Salvos are Show (the routing at
+load: the program on the Projector), Clean, Safe: Logo and Safe: Cam 1, each but Show setting
+every Crosspoint to one input; a Safe one idles the sides, the composition and the mirrors.
 `tests/test_lumensynth_performance_instrument.py` checks the sides and the input Groups are one
 design each, the Matrix's wiring and that its Re-entries close their loops on it, that a generator
-runs only while routed, every Group Control answers at `/lumensynth/<group>/<control>`, and that
+runs only while routed, the Destinations' routing, labels and Salvos and that Safe: Cam 1 idles the
+processing, every Group Control answers at `/lumensynth/<group>/<control>`, and that
 the crossfader in Difference is black when both sides pick the same sources. The generated TouchOSC layout is `performance_instrument.tosc`
 beside it (#534): a tab row with each tab's level under it, the Master at the right under the
 Composition tab, Tap and the crossfader; one page the four chains share (A1, A2, B1, B2), one each
