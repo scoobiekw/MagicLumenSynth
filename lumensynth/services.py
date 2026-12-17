@@ -263,6 +263,7 @@ LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavel
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
 
 
+KEEP_OPEN = "keep_open"     # a source module's toggle: its receiver stays open while it is idle
 OPENINGS = itertools.count(1)   # numbers each time a source opens, in order (SourceService.opened)
 
 
@@ -1443,7 +1444,10 @@ class ViewerService(Service):
 
 
 class SourceService(Service):
-    """Receives a source module's picture (receives.py) and binds it for its pass."""
+    """Receives a source module's picture (receives.py) and binds it for its pass. Idle, it keeps
+    its receiver open (Receives.keep), so a cut to it is instant, unless its Keep Open is off:
+    then it lets the receiver go (Receives.rest) and opens it again once it runs on air or as a
+    preview; an inspection (a thumbnail, Graph.inspect) opens none."""
     system = None
     options = ()            # the parameters that open a different receiver
     name = "source"         # the parameter that names the source
@@ -1452,6 +1456,7 @@ class SourceService(Service):
         self.graph = graph
         self.opened = 0         # when a frame last came after none, as an OPENINGS number (Graph.openings)
         self._live = False      # a frame came as of its last run (source_live)
+        self._receiver = None   # the receiver it ran with last: another is a new opening
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -1463,19 +1468,24 @@ class SourceService(Service):
 
     def uniforms(self, params, unit):
         system, name, options = self._receive(params)
-        texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options)
+        opens = params[KEEP_OPEN] or self.graph.on_air
+        texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options, opens)
         (texture or self.graph.empty).use(unit)
-        live = texture is not None
-        if live and not self._live:
+        live, receiver = texture is not None, self.graph.receives.opened(system, name, options)
+        if live and (not self._live or receiver is not self._receiver):
             self.opened = next(OPENINGS)
-        self._live = live
+        self._live, self._receiver = live, receiver
         receiver_top_first = self.graph.receives.top_first(system, name, options)
         return {"source_frame": unit, "source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
                 "source_live": int(texture is not None), "source_top_first": int(receiver_top_first)}
 
     def idle(self, inst):
-        system, name, options = self._receive(self.graph.values(inst))
-        self.graph.receives.keep(system, name, inst.id, options)
+        params = self.graph.values(inst)
+        system, name, options = self._receive(params)
+        if params[KEEP_OPEN] or inst.id in self.graph.ran:     # previewed, between the frames it runs on
+            self.graph.receives.keep(system, name, inst.id, options)
+        else:
+            self.graph.receives.rest(system, name, inst.id, options)
 
 
 class TextureInService(SourceService):

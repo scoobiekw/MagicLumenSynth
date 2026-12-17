@@ -1011,6 +1011,7 @@ class Receives:
         self.last_frames = {}       # source module's instance id -> time.monotonic() of its receiver's
                                     # last new frame, or None before the first (thumbs.py waits for it)
         self._used = set()
+        self._rested = {}           # owner -> its receiver's key, let go this frame (rest)
         self._lists = {}            # system -> (time.monotonic(), names)
         self._finder = None
         self._lock = threading.Lock()       # sources() is asked from the page's thread
@@ -1032,8 +1033,11 @@ class Receives:
                 self._finder = finder
             return self._finder
 
-    def _receiver(self, system, name, options, owner):
+    def _receiver(self, system, name, options, owner, open=True):
         key = (system, name, tuple(sorted(options.items())))
+        if not open and key not in self.receivers:
+            self._resting(system, key, owner)
+            return None
         self._used.add(key)
         self.keys[owner] = key
         status = self.status[owner] = {"system": system, "source": None, "receiving": False,
@@ -1072,10 +1076,12 @@ class Receives:
             self.failed.pop(key, None)
         return self.receivers[key]
 
-    def receive(self, ctx, system, name, owner, options=None):
+    def receive(self, ctx, system, name, owner, options=None, open=True):
         """The latest picture `owner` receives from `name` over `system`, as a texture (sRGB,
-        straight alpha; see Receiver), or None while there is none."""
-        receiver = self._receiver(system, name, options or {}, owner)
+        straight alpha; see Receiver), or None while there is none. `open` False: only from a
+        receiver that is open already, opening none (an inspection of a module that lets its
+        receiver go while idle, rest(): a thumbnail doesn't open one)."""
+        receiver = self._receiver(system, name, options or {}, owner, open)
         if receiver is None:
             return None
         status = self.status[owner]
@@ -1107,6 +1113,8 @@ class Receives:
         has none open, or one whose frames don't come through the CPU (PyAV's MJPG goes up as
         YUV: Camera In's format uncompressed reads with OpenCV)."""
         receiver = self.receivers.get(self.keys.get(owner))
+        if receiver is None and self.status.get(owner, {}).get("resting"):
+            raise ValueError("its camera is closed while idle: put it on air or preview it, or turn Keep Open on")
         if receiver is None:
             raise ValueError("its camera isn't open yet")
         if not isinstance(receiver, CpuReceiver):
@@ -1141,6 +1149,23 @@ class Receives:
         if receiver.source is None:
             status["error"] = receiver.waiting()
 
+    def rest(self, system, name, owner, options=None):
+        """`owner` is idle and lets its receiver go (its Keep Open is off): it closes at
+        end_frame, and its status says it is resting, unless a scan reads it (add_tap), or
+        another module uses or keeps it this frame: then it is kept, as keep()."""
+        key = (system, name, tuple(sorted((options or {}).items())))
+        if getattr(self.receivers.get(key), "taps", ()):
+            self.keep(system, name, owner, options)
+        else:
+            self._resting(system, key, owner)
+            self._rested[owner] = key
+
+    def _resting(self, system, key, owner):
+        self.keys[owner] = key
+        self.status[owner] = {"system": system, "source": None, "receiving": False, "size": None,
+                              "error": None, "resting": True}
+        self.last_frames.pop(owner, None)       # no frame to wait for (thumbs.py)
+
     def sources(self, system):
         """The names of the sources `system` can receive from (asked again every LIST_EVERY
         seconds at most), or [] where it can't."""
@@ -1157,6 +1182,10 @@ class Receives:
     def end_frame(self, owners):
         """Release the receivers nothing used or kept since the last end_frame; forget the
         status of modules not in `owners` (the running patch's)."""
+        for owner, (system, name, options) in self._rested.items():
+            if (system, name, options) in self._used and (system, name, options) in self.receivers:
+                self.keep(system, name, owner, dict(options))       # open for another: its status says so
+        self._rested = {}
         for key in [k for k in self.receivers if k not in self._used]:
             self._close(key)
         for key in [k for k in self.opening if k not in self._used]:

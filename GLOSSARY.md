@@ -264,6 +264,10 @@ _Avoid_: scene (a cue recalls no saved state), trigger (what a cue fires), marke
 A picture arriving in real time from outside, over NDI, OMT, Spout, Syphon or a webcam, brought into a patch by one of the host's input modules.
 _Avoid_: camera feed, source (ambiguous with Resolume's sources)
 
+**Keep Open**:
+A source module's toggle for its Live input, on by default: while the module is idle its receiver stays open and receiving, so a cut to it is instant (a UVC camera can take seconds to open). Off, an idle module closes its receiver, saving what receiving costs (an NDI receive decodes on the CPU), and opens it again when it comes on air or is previewed, so the cut waits for the open and its first frame (scoobiekw/MagicLumenSynth#639).
+_Avoid_: standby, warm source
+
 **Media**:
 A source module that plays a video, audio or still file, or a folder of numbered images (#218). The host owns its play head, which runs free until a Show's Transport exists for it to follow, at a speed (negative plays backwards) between in and out points, looping, ping-ponging or once. Intra-frame video (Motion JPEG, DXV, HAP, ProRes) plays backwards and scrubs instantly; long-GOP video (H.264) does both slowly. It publishes its total run time and time remaining, in seconds, as Measurements, and plays an audio file to the host's audio device.
 _Avoid_: clip (a span on a Show), player, movie

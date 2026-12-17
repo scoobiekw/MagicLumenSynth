@@ -644,7 +644,8 @@ class Graph:
                 if self.frame % max(1, int(self.preview_every)) == 0:
                     active = kept                   # a frame the previews run on, too
             self.held = set()
-            self._run_these(active, time)
+            self.ran = kept                     # set before the passes and idle(): a preview between the frames it
+            self._run_these(active, time)       # runs on isn't idle to a source module (SourceService.idle)
             for inst in self.order:
                 if inst.id not in active:
                     for service in inst.services:

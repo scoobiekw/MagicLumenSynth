@@ -2674,6 +2674,7 @@ function drawInstance(inst, s, u, shared) {
       + (r && r.dropped ? ` · ${r.dropped} dropped` : "")
       + (r && r.via ? ` · ${r.via}` : "");
     sendsText = !r ? `${inst.receives_over}: not receiving`
+      : r.resting ? `${inst.receives_over}: closed while idle (Keep Open is off)`
       : r.error ? `${inst.receives_over}: ${r.error}`
       : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`
         + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
