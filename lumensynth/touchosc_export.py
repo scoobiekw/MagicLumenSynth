@@ -100,16 +100,16 @@ local function parse()
 end
 
 local function select(value)
+  local picked = -1                      -- none: a grid's line without the choice
   for i, choice in ipairs(choices) do
     local same
     if kind == "names" then same = string.lower(choice) == string.lower(tostring(value))
     else same = tonumber(choice) == tonumber(value) end
-    if same then
-      quiet = true
-      self.values.x = i - 1
-      quiet = false
-    end
+    if same then picked = i - 1 end
   end
+  quiet = true
+  self.values.x = picked
+  quiet = false
 end
 
 local function resize(n)
@@ -1197,8 +1197,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   no map to keep in mind, over a tab row of their own.
 # - A colour per tab (#568, docs/touchosc-style.md): a tab, the level under it and its page's
 #   controls share it; a shared page takes the colour of the tab picked.
-# - Under the tab row, the Perform view: its floats as tall level faders, its choices and buttons
-#   beside them with room kept for two rows of looks (#528); along the bottom its first float as
+# - Under the tab row, the Perform view: its floats as tall level faders, the Master's as the rest,
+#   its choices and buttons in a line under them; along the bottom its first float as
 #   the crossfader, Tap on its left and tap tempo's ÷2, ×2 and Pulse's Resync on its right, as the
 #   rig's ÷2 and ×2 (#532).
 # - On a page: rows of choices along the top, then left to right a group per instance, its name
@@ -1228,10 +1228,11 @@ MASTER_Y = BODY_H + 4                   # (the master row's frame: 4 over it, 2 
 PAGE_H = 340                            # in Perform, the pages, over the tab row
 SETUP_PAGE_H = BODY_H - ROW_H           # a Setup page: over Setup's own tab row
 TAB_Y, TAB_H = 344, 36                  # the tab row
-LEVEL_Y, LEVEL_H = 388, 172             # the levels, each under its tab
-LINES_Y = 566                           # two lines under the levels: the Perform view's rows, then the looks
+LEVEL_Y = 388                           # the levels, each under its tab, down to the crossfader's row
 BOTTOM_Y, BOTTOM_H = 660, 60            # the crossfader's row
 LINE_H, NAME_W, STEP_MIN = 40, 84, 40   # a row of choices: its height, its name's width, its narrowest step
+LINES_Y = BOTTOM_Y - GAP - LINE_H       # a line over the crossfader's row: the Perform view's rows, when it has any
+LEVEL_H = LINES_Y - GAP - LEVEL_Y       # the levels over that line
 PAIR_H = LINE_H + 3 + LINE_H // 2       # a Router's Program with its Preview under it, half height, as the rig's
 TAKE_W = 72                             # a Router's Take beside them
 TAKE_MAX = 144                          # a Take's widest, where its line has room for its name
@@ -1248,16 +1249,16 @@ BYPASS_W = 72                           # an effect group's Bypass, at most this
 BAND_MIN = 300                          # a page this tall or more holds groups in bands, one under another
 HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's controls), the room between groups
 MIN_BODY = 150                          # the least height left for faders under a page's rows
+GRID_COLUMNS, GRID_MOST = 2, 16         # a row of choices alone on its line: a grid at the page's right,
+GRID_W = 200                            # 2 steps a line, up to 8 lines (a blend mode's), this wide
 LEVEL_W = 52
 BYPASS_H = 32                           # an effect group's Bypass button, under it
-MASTER = "master"                       # the Perform view's level of this name: tall, at the right, under its Group's tab
+MASTER = "master"                       # the Perform view's level of this name: at the right, under its Group's tab
 CROSSFADER_X = 196
 TEMPO_BUTTONS = (("half_tempo", "÷2", HALVE_TEMPO), ("double_tempo", "×2", DOUBLE_TEMPO),
                  ("resync", "Resync", RESYNC))  # tap tempo's ÷2, ×2 and Pulse's Resync (#532)
 TEMPO_W = 70
 TAP_COLOUR = (0.45, 0.45, 0.5)
-LOOKS = ("Looks A", "Looks B")          # #528: a row of 8 looks per side
-DIM = (0.16, 0.16, 0.18)
 XY = re.compile(r"^(.*)([xy])$")
 XY_PAIRS = {"pan": "tilt"}              # pairs named otherwise: a PTZ head's pan (X) and tilt (Y)
 
@@ -1637,6 +1638,10 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         line["items"].append((it, line["x"], w, h))
         line["h"] = max(line["h"], h)
         line["x"] += w + GAP
+    grid = next((ln for ln in lines if body and len(ln["items"]) == 1 and ln["items"][0][0][1].kind == "choice"
+                 and id(ln["items"][0][0]) not in under and 2 < len(_steps(ln["items"][0][0][1])) <= GRID_MOST), None)
+    if grid is not None:                            # a row alone on its line: a grid at the page's right, under
+        lines.remove(grid)                          # the lines, the groups beside it taking the height
     for ln in lines:                                # a line's spare width: its rows' steps wider, up to STEP_MAX,
         spare = width - ln["x"] + GAP               # and a Take as wide as its name needs, up to TAKE_MAX
         grow = [max(0, NAME_W + len(_steps(it[1])) * STEP_MAX - w) if it[0] == "row" and w < width
@@ -1662,6 +1667,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                                                                 w - NAME_W, PAIR_H - LINE_H - GAP // 2)))
         y += ln["h"] + GAP
     top = y
+    if grid is not None:
+        placed.append((("grid", grid["items"][0][0][1]), (MARGIN + width - GRID_W, top, GRID_W, height + MARGIN - top)))
     groups = []
     for it in body:
         if groups and groups[-1][0] == _member(it[1]):
@@ -1678,7 +1685,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         bands = min(bands, bands_wanted)
     band = room // bands
     body_h = band - HEAD_H - below - GAP * (bands > 1)
-    end = MARGIN + width
+    end = MARGIN + width - (GRID_W + GROUP_GAP if grid is not None else 0)
     b, x = 0, MARGIN
     n = 0
     while n < len(groups):
@@ -2106,16 +2113,17 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
     return out
 
 
-def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True):
+def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=None):
     """A row of choices: its name at its left, then its steps (a Router's inputs named after what
-    feeds them); not `labelled`: without its steps' names (a Preview under its Program)."""
+    feeds them); not `labelled`: without its steps' names (a Preview under its Program); `steps`:
+    those of its choices alone (a line of its grid)."""
     x, y, w, h = frame
     out = []
     if named:
         out.append(label(name + "_name", slot.text, (x, y, NAME_W - GAP, h), _size_for(slot.text, NAME_W - GAP, (12, 10, 9, 8)),
                          follow=_follow([slot], [slot.text])))
         x, w = x + NAME_W, w - NAME_W
-    steps = _steps(slot)
+    steps = steps or _steps(slot)
     addrs = slot.addresses()
     if len(slot.params) == 1 and slot.params[0] is not None and _crosspoint(*slot.params[0]):
         inst, p = slot.params[0]
@@ -2146,6 +2154,23 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True):
     if counts:                                      # it grows to the inputs offered: the next one's label made,
         n = len(steps) + 1                          # hidden, as the Router keeps one spare (more: export again)
         out.append(label(f"{name}_{n}", str(n), (round(x + w - step), y, round(step), h), 12, visible=False))
+    return out
+
+
+def _grid_nodes(pp, name, slot, frame, colour):
+    """A row of choices as a grid (_place's "grid"): its name over it, then a line of GRID_COLUMNS
+    steps under another, each line a row of its own on the one address (CHOICE_SCRIPT: the line
+    holding the choice the host feeds back shows it, the others none); the first line is named as
+    the row, the rest <row>_2, <row>_3, ..."""
+    x, y, w, h = frame
+    steps = _steps(slot)
+    lines = [steps[i:i + GRID_COLUMNS] for i in range(0, len(steps), GRID_COLUMNS)]
+    out = [label(name + "_name", slot.text, (x, y, w, HEAD_H), 12, follow=_follow([slot], [slot.text]))]
+    pitch = (h - HEAD_H + GAP) / len(lines)
+    for k, part in enumerate(lines):
+        out += _row_nodes(pp, name if k == 0 else f"{name}_{k + 1}", slot,
+                          (x, round(y + HEAD_H + k * pitch), round(w * len(part) / GRID_COLUMNS), round(pitch) - GAP),
+                          colour, named=False, steps=part)
     return out
 
 
@@ -2199,6 +2224,8 @@ def _drawn(pp, page, item, frame, colour):
     kind = item[0]
     if kind == "row":
         return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour)
+    if kind == "grid":
+        return _grid_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour)
     if kind == "preview":                           # under its Program: what each step is, the row above says
         return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, named=False, labelled=False)
     slot = item[1]
@@ -2226,13 +2253,6 @@ def _drawn(pp, page, item, frame, colour):
     bw = max(BUTTON, min(w - 2 * GAP, BUTTON_W))
     return _button_nodes(name, slot, (x + (w - bw) // 2, y, bw, BUTTON), colour) + [
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
-
-
-def _reserved(name, text, frame):
-    """Room kept for a later ticket's control: a dim label, no control."""
-    return node("LABEL", name, frame, [prop("outline", "b", False), prop("textSize", "i", 14), prop("interactive", "b", False),
-                                       prop("background", "b", True), prop("color", "c", DIM),
-                                       prop("textColor", "c", (0.45, 0.45, 0.5))], values=value("text", text))
 
 
 def _holds(pages, tabs):
@@ -2270,8 +2290,8 @@ def perform_colours(pp, strip, tabs, holds, palette=PALETTE, more=None):
 def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
     """The part under the pages, as the rig's: the tab row, a colour per tab (perform_colours);
     under each tab its level (the Perform view's of the tab's text, else of an instance that tab
-    alone plays), in its tab's colour; the level named Master tall at the right, under its Group's
-    tabs; a line of the Perform view's choices and buttons and one kept for the looks; Tap, the
+    alone plays), in its tab's colour; the level named Master at the right, under its Group's
+    tabs, as the others; a line of the Perform view's choices and buttons; Tap, the
     crossfader (the Perform view's first number), ÷2, ×2 and Resync along the bottom. ([nodes],
     the Perform view's slots it had no room for)."""
     out = []
@@ -2301,21 +2321,17 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
             under[k] = s
     colour = STRIP_COLOUR
     on_line = [s for s in strip if s.kind in ("choice", "inputs", "toggle", "trigger")]
-    level_h = LEVEL_H if on_line else LINES_Y + LINE_H - LEVEL_Y      # no line of rows: the levels take it
-    for k, s in sorted(under.items()):
-        x = MARGIN + k * step
-        frame = (round(x + (step - LEVEL_W) / 2), LEVEL_Y, LEVEL_W, level_h)
-        out.append(_fader_nodes(s.key, s, frame, colours[k]))
-        if not _names(tabs[k][0], s.text):
+    level_h = LEVEL_H if on_line else BOTTOM_Y - GAP - LEVEL_Y        # no line of rows: the levels take it
+    levels = [(k, k + 1, s) for k, s in sorted(under.items())]
+    if columns:                                     # the Master: as the others, centred under its Group's tabs
+        levels.append((columns[0], columns[-1] + 1, master))
+    for k0, k1, s in levels:
+        x = MARGIN + (k0 + k1) * step / 2
+        frame = (round(x - LEVEL_W / 2), LEVEL_Y, LEVEL_W, level_h)
+        out.append(_fader_nodes(s.key, s, frame, colours[k0]))
+        if k1 - k0 > 1 or not _names(tabs[k0][0], s.text):
             out.append(label(s.key + "_name", s.text, (frame[0] - 10, LEVEL_Y + level_h - LABEL_H, LEVEL_W + 20, LABEL_H), 11))
-    end = SIZE[0] - MARGIN
-    if columns:
-        x0, x1 = MARGIN + columns[0] * step, MARGIN + (columns[-1] + 1) * step
-        frame = (round(x0 + GAP / 2), LEVEL_Y, round(x1 - x0 - GAP), LINES_Y + 2 * LINE_H + GAP - LEVEL_Y)
-        out += [_fader_nodes(master.key, master, frame, colours[columns[0]]),
-                label(master.key + "_name", master.text, (frame[0], frame[1] + frame[3] - LINE_H, frame[2], LINE_H), 16)]
-        end = round(x0 - GAP / 2)
-    width = max(0, end - MARGIN)
+    width, end = w, MARGIN + w
     x = MARGIN
     for s in strip:
         if s.kind in ("choice", "inputs"):
@@ -2332,9 +2348,6 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
         else:
             out += _button_nodes(s.key, s, (x, LINES_Y, rw, LINE_H), colour, text_inside=True)
         x += rw + GAP
-    half = max(0, (width - GAP) // 2)
-    for n, text in enumerate(LOOKS if half else ()):
-        out.append(_reserved(f"reserved_looks_{n + 1}", text, (MARGIN + n * (half + GAP), LINES_Y + LINE_H + GAP, half, LINE_H)))
     tap = (MARGIN, BOTTOM_Y, CROSSFADER_X - MARGIN - GAP * 2, BOTTOM_H)      # its label, the tempo
     out += button("tap", "Tap", TAP, tap, TAP_COLOUR)[:1] + [
         label("tap_label", "Tap", (tap[0] + GAP, tap[1] + 2, 60, 18), 11),
