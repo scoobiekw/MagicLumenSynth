@@ -328,3 +328,38 @@ def test_feedback_goes_to_every_recent_controller_not_only_the_last(host):
         assert sent and sent[-1][0] == "10.0.0.2" and "/lumensynth/pattern1/angle" in sent[-1][1]
     finally:
         fb.close()
+
+
+def test_moving_controls_are_the_controls_that_move_with_no_edit(host):
+    """Host.moving_controls: a modulated parameter's entries, the tallies and the tempo, with
+    their values as controls() has them; an unmodulated parameter isn't among them."""
+    host.apply_control_message("/lumensynth/pattern1/angle/mod/depth", [0.5])
+    host.set_time(0.3)
+    everything, moving = dict(host.controls()), dict(host.moving_controls())
+    assert all(everything[a] == v for a, v in moving.items())
+    assert {"/lumensynth/pattern1/angle", "/lumensynth/pattern1/angle/norm", "/lumensynth/pattern1/angle/mod/depth",
+            "/lumensynth/pattern1/tally", "/lumensynth/bpm"} <= set(moving)
+    assert "/lumensynth/pattern1/spacing" in everything and "/lumensynth/pattern1/spacing" not in moving
+    assert len(moving) < len(everything) / 2
+
+
+def test_a_tick_lists_only_the_moving_values_but_every_value_each_second(rig, host, ctl, monkeypatch):
+    """Listing every value at each tick cost a big patch's frames several ms, 30 times a second,
+    while a controller was connected: a tick lists Host.moving_controls, and every value only
+    once each FULL_EVERY (what changes with no edit and isn't among them still goes out)."""
+    _, fb = rig
+    fb.configure(host="127.0.0.1")
+    fb.sync()
+    ctl.received()
+    calls = []
+    real = host.controls
+    monkeypatch.setattr(host, "controls", lambda: calls.append(1) or real())
+    now = [time.monotonic() + 10]
+    monkeypatch.setattr(feedback_module.time, "monotonic", lambda: now[0])
+    for _ in range(30):                                         # a second's ticks
+        now[0] += 1 / 30
+        fb.tick()
+    assert len(calls) == 1                                      # the first: every value, once
+    now[0] += feedback_module.FULL_EVERY
+    fb.tick()
+    assert len(calls) == 2
