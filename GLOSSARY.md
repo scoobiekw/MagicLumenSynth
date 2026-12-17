@@ -490,6 +490,14 @@ _Avoid_: soften, defocus, Fast Blur (Resolume's)
 A Kaleidoscope's Spike X and Spike Y (radial shape): they bend the rings round its centre into straight-sided shapes, a star (X) or a polygon (Y), a point or a side to each segment; 0 is round. They stand in for Resolume's Kaleido FX Spike X and Y (scoobiekw/MagicLumenSynth#589).
 _Avoid_: star, warp
 
+**Ratio** (a Kaleidoscope's):
+Stretches a Kaleidoscope's mirrored space across or up, on the frame's axes: 0.5 is even, and its ends flatten the pattern into vertical (0) or horizontal (1) stripes. It stands in for Resolume's Kaleido FX Ratio.
+_Avoid_: aspect, squash
+
+**Polar** (a Kaleidoscope's):
+A Kaleidoscope reading its picture by angle and distance from the centre instead of across and up, so the picture streaks out along the spokes, a starburst. It stands in for Resolume's Kaleido FX Polar.
+_Avoid_: tunnel, polar coordinates (a Pattern's polar grid is something else)
+
 **Clean plate**:
 A frame kept as the background, with the scene empty, so that what differs from it can be found: what a Key's difference key keeps and a Tracker's brightness key measures.
 _Avoid_: background plate, reference frame

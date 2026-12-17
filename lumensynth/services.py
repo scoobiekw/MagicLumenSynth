@@ -205,7 +205,8 @@ kaleidoscope
         through a linear sampler with its edge mode's wrap, bound to the input's unit for the
         pass and unbound after it. Sets kaleido_centre, kaleido_pattern, kaleido_look,
         kaleido_source_stretch, kaleido_source_centre, kaleido_shape, kaleido_wedges, kaleido_blend, kaleido_cell,
-        kaleido_seam, kaleido_reflect and kaleido_spike (kaleidoscope.frag says what each is).
+        kaleido_seam, kaleido_reflect, kaleido_spike, kaleido_ratio, kaleido_polar and
+        kaleido_polar_scale (kaleidoscope.frag says what each is).
 
 audio_in
         An Audio In's device (audio_host.py; scoobiekw/MagicLumenSynth#384): captures it (run or

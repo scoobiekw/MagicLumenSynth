@@ -437,11 +437,12 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
 
 
 def test_a_control_marked_touchosc_false_is_left_off_the_page_but_still_answers(instrument):
-    """Kaleidoscope's zoom, rotate, source position and source spin stay Controls (#589) but
-    have no fader: the rig's Texture pad is the source's stretch instead."""
+    """Kaleidoscope's zoom, rotate, source position, source spin, ratio and polar stay Controls
+    (#589) but have no fader: the rig's Texture pad is the source's stretch instead, and its page
+    has no Ratio or Polar."""
     blob, _ = instrument_layout(instrument)
     off = [c["param"] for g in instrument.patch()["groups"] for c in g["controls"] if not groups.on_touchosc(c)]
-    assert {pid for _, pid in off} == {"zoom", "rotate", "source_x", "source_y", "source_spin"}
+    assert {pid for _, pid in off} == {"zoom", "rotate", "source_x", "source_y", "source_spin", "ratio", "polar"}
     laid_out = {m["path"] for _, _, msgs, _, _ in controls(blob) for m in msgs}
     for iid, pid in off:
         address = touchosc_export.PARAM_ADDRESS.format(instance=iid, param=pid)

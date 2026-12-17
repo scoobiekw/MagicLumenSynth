@@ -14,6 +14,8 @@ WRAPS = {"reflect": "clamp", "repeat": "repeat", "clamp": "clamp", "black": "bor
                             # (reflect is folded in the shader, which moderngl's samplers can't: no mirrored repeat)
 SHAPES = ("radial", "triangles", "square")
 CELL = 0.5                  # triangles and squares: the cell's side at zoom 1, in frame heights
+POLAR_TURN = 1.0            # polar: the source's px per radian of the angle, in frame heights
+POLAR_OUT = 0.5             # polar: the source's px per px of the distance from the centre
 SEAM = 0.25                 # the seam's width at 1: of half a wedge (radial), or of the cell's side
 
 
@@ -31,6 +33,7 @@ def constants(params, size):
     first = math.floor(n)
     blend = n - first
     shape = SHAPES.index(params["shape"])
+    ratio = min(max(float(params["ratio"]), 0.0), 1.0)
     cell = CELL * h
     seams = [float(params["seam"]) * SEAM * (TAU / k / 2.0 if shape == 0 else cell) for k in (first, first + 1.0)]
     return {
@@ -46,5 +49,8 @@ def constants(params, size):
         "kaleido_seam": (seams[0] ** 2, seams[1] ** 2),     # each count's (radial), else the cell's twice
         "kaleido_reflect": int(params["edge"] == "reflect"),
         "kaleido_spike": (float(params["spike_x"]), float(params["spike_y"])) if shape == 0 else (0.0, 0.0),
+        "kaleido_ratio": (min(1.0, 2.0 * (1.0 - ratio)), min(1.0, 2.0 * ratio)),
+        "kaleido_polar": int(bool(params["polar"])),
+        "kaleido_polar_scale": (POLAR_TURN * h, POLAR_OUT),
     }
 

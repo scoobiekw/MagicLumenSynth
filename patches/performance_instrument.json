@@ -4117,6 +4117,24 @@
           ]
         },
         {
+          "id": "kaleido_ratio",
+          "name": "Kaleido ratio",
+          "param": [
+            "side_a_kaleido",
+            "ratio"
+          ],
+          "touchosc": false
+        },
+        {
+          "id": "kaleido_polar",
+          "name": "Kaleido polar",
+          "param": [
+            "side_a_kaleido",
+            "polar"
+          ],
+          "touchosc": false
+        },
+        {
           "id": "kaleido_x",
           "name": "Kaleido X",
           "param": [
@@ -4633,6 +4651,24 @@
             "side_b_kaleido",
             "spike_y"
           ]
+        },
+        {
+          "id": "kaleido_ratio",
+          "name": "Kaleido ratio",
+          "param": [
+            "side_b_kaleido",
+            "ratio"
+          ],
+          "touchosc": false
+        },
+        {
+          "id": "kaleido_polar",
+          "name": "Kaleido polar",
+          "param": [
+            "side_b_kaleido",
+            "polar"
+          ],
+          "touchosc": false
         },
         {
           "id": "kaleido_x",
