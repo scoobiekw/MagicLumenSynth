@@ -426,9 +426,12 @@ class OmtSender(PackedSender):
     through libomt (omt_runtime.py): UYVA with the alpha flag (straight alpha), told BT.709, or
     BGRA at an odd width. libomt encodes it (VMX) inside omt_send, on the thread, so the frame
     thread never pays for the encode. Each frame says its own size and rate, so the stream opens
-    once, when the sender is made, and is found by receivers before a frame. Its quality is
-    libomt's default, which lets the receivers suggest one (OMTQuality_Default). OMT takes
-    frames of 16 x 16 px or more: a smaller one isn't sent, and `error` says why."""
+    once (_ensure): on a thread of its own as soon as the sender is made, so receivers find it
+    before its first frame and the frame thread never waits for libomt's socket and DNS-SD
+    registration; failing that, on the send thread at the next frame, so a sender libomt
+    couldn't make is tried again, and `error` says why meanwhile. Its quality is libomt's
+    default, which lets the receivers suggest one (OMTQuality_Default). OMT takes frames of
+    16 x 16 px or more: a smaller one isn't sent, and `error` says why."""
     label = "OMT Out"
     ODD = "BGRA"
     CODECS = {"UYVA": omt_runtime.CODEC_UYVA, "BGRA": omt_runtime.CODEC_BGRA}
@@ -441,22 +444,32 @@ class OmtSender(PackedSender):
             raise Unavailable(omt_runtime.missing(e, "OMT Out")) from e
         self._frame = omt_runtime.MediaFrame()
         self._started = None            # time.monotonic() of the first frame: timestamps count from it
+        self._opening = threading.Lock()    # held while libomt's sender is made or destroyed
         super().__init__(name, frame_rate)
-        try:
-            self._open(0, 0, frame_rate)    # announced now: receivers find it before its first frame
-        except Exception:
-            self.release()
-            raise
-        self._shape = self._stream(0, 0, frame_rate)
+        self._shape = self._stream(0, 0, frame_rate)    # fixed to nothing: never opened again
+        threading.Thread(target=self._announce, name=f"OMT Out {name} open", daemon=True).start()
 
     def _stream(self, w, h, rate):
         return ()
 
+    def _announce(self):
+        try:
+            self._ensure()
+        except Exception as e:
+            self.error = str(e)
+
+    def _ensure(self):
+        """Make libomt's sender, unless it's made or this sender is released."""
+        with self._opening:
+            if self.sender is not None or self._stopped:
+                return
+            sender = self._lib.omt_send_create(self.name.encode("utf-8"), omt_runtime.QUALITY_DEFAULT)
+            if not sender:      # this sender's trouble (its port, the network): tried again at the next frame
+                raise RuntimeError(f"libomt couldn't make the OMT sender {self.name!r} (its log says why)")
+            self.sender = sender
+
     def _open(self, w, h, rate):
-        sender = self._lib.omt_send_create(self.name.encode("utf-8"), omt_runtime.QUALITY_DEFAULT)
-        if not sender:
-            raise Unavailable(f"libomt couldn't make the OMT sender {self.name!r} (its log says why)")
-        self.sender = sender
+        self._ensure()
 
     def address(self):
         """The name receivers list it as: "COMPUTER (name)"."""
@@ -465,6 +478,7 @@ class OmtSender(PackedSender):
     def _write(self, data, w, h, rate):
         if w < self.SMALLEST or h < self.SMALLEST:
             raise ValueError(f"OMT sends frames of {self.SMALLEST} x {self.SMALLEST} px or more, not {w} x {h}")
+        self._ensure()
         fourcc, size, _ = ndi_layout(w, h, self.ODD)
         f = self._frame
         now = time.monotonic()
@@ -484,9 +498,10 @@ class OmtSender(PackedSender):
         return self._lib.omt_send_connections(self.sender)
 
     def _close(self):
-        if self.sender is not None:
-            sender, self.sender = self.sender, None
-            self._lib.omt_send_destroy(sender)
+        with self._opening:
+            if self.sender is not None:
+                sender, self.sender = self.sender, None
+                self._lib.omt_send_destroy(sender)
 
 
 def open_sender(system, name):

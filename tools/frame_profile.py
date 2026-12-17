@@ -228,7 +228,7 @@ def wrap_gl(t):
 
 
 # ---------------------------------------------------------------- patches
-DEVICES = {"camera_in", "audio_in", "ndi_in", "media"}      # modules --scan leaves alone: they open devices or files
+DEVICES = {"camera_in", "audio_in", "ndi_in", "omt_in", "media"}      # modules --scan leaves alone: they open devices or files
 
 NO_SCREEN = {"name": "profile (no such screen)", "x": -32000, "y": -32000, "width": 1231, "height": 777, "window": True}
 
@@ -249,7 +249,7 @@ def load(path, size, projector_windows=False):
         patch["canvas"] = list(size)
     for inst in patch.get("instances", []):
         module, p = inst.get("module"), inst.setdefault("params", {})
-        if module in ("video_out", "ndi_out", "mapping", "combine"):
+        if module in ("video_out", "ndi_out", "omt_out", "mapping", "combine"):
             p["sender"] = f"profile {inst['id']}"
         if module == "fullscreen_out":          # off: its sender's name comes from its id, and can't be changed
             p["display"], p["on"] = "none", False
@@ -791,7 +791,7 @@ def main(argv=None):
         args.passes = "stages" if args.app else ",".join(PASSES)
     args.passes = [p for p in args.passes.split(",") if p]
     if args.app and (args.viewers or args.viewers_early or args.ndi or args.omt or args.projector_windows):
-        ap.error("--app measures the page's own Viewers: --viewers, --viewers-early, --ndi and "
+        ap.error("--app measures the page's own Viewers: --viewers, --viewers-early, --ndi, --omt and "
                  "--projector-windows are for a run without it")
     unknown = [p for p in args.passes if p not in PASSES]
     if unknown:

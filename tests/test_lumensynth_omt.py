@@ -158,6 +158,13 @@ def flat_into(level, module, coverage=1.0, **params):
                           {"id": "out1", "module": module, "params": params}]}
 
 
+def until(done, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not done():
+        time.sleep(0.01)
+    return done()
+
+
 def run_until(host, done, seconds=10):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline and not done():
@@ -274,7 +281,8 @@ def test_omt_out_is_listed_before_its_first_frame_and_sends_nothing_while_nobody
     fake.connections = 0
     texture, sender = ctx.texture((16, 16), 4), OmtSender("Stage")
     try:
-        assert fake.listed() == [f"{HOST} (Stage)"] and sender.address() == f"{HOST} (Stage)"
+        assert until(lambda: fake.listed() == [f"{HOST} (Stage)"])      # made on a thread of its own
+        assert sender.address() == f"{HOST} (Stage)"
         for _ in range(3):
             sender.send(texture)
         sender.flush()
@@ -311,6 +319,45 @@ def test_omt_out_and_ndi_out_send_the_same_frame_through_the_host(ctx, fake):
     assert (got[..., 3] == 64).all()
 
 
+def test_a_sender_libomt_cant_make_says_so_and_is_tried_again_at_the_next_frame(ctx, fake):
+    make, fails = fake.omt_send_create, [1]
+
+    def refuse_once(name, quality):
+        if fails:
+            fails.pop()
+            return None
+        return make(name, quality)
+    fake.omt_send_create = refuse_once
+    texture, sender = ctx.texture((16, 16), 4), OmtSender("Stage")
+    try:
+        assert until(lambda: sender.error is not None) and "couldn't make the OMT sender 'Stage'" in sender.error
+        for _ in range(2):                      # says why until the thread has made it: the first
+            with pytest.raises(RuntimeError, match="couldn't make"):     # frame is read back, the
+                sender.send(texture)            # second passes it on: the thread makes it, then sends
+        sender.flush()
+        assert sender.error is None and fake.listed() == [f"{HOST} (Stage)"]
+        assert len(next(iter(fake.senders.values()))["sent"]) == 1
+    finally:
+        sender.release()
+        texture.release()
+
+
+def test_one_omt_out_that_cant_open_leaves_the_others_sending(ctx, fake):
+    make = fake.omt_send_create
+    fake.omt_send_create = lambda name, quality: None if name == b"Broken" else make(name, quality)
+    patch = flat_into(0.2, "omt_out", sender="Broken")
+    patch["instances"].append({"id": "out2", "module": "omt_out", "params": {"sender": "Fine"}})
+    patch["wires"].append({"from": ["flat1", "picture"], "to": ["out2", "picture"]})
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        run_until(host, lambda: host.status()["outputs"]["out1"]["error"], seconds=5)
+        for _ in range(3):
+            host.run_frame()
+        outputs = host.status()["outputs"]
+    assert "couldn't make the OMT sender 'Broken'" in outputs["out1"]["error"]
+    assert outputs["out2"]["sending"] and outputs["out2"]["error"] is None
+
+
 # --- OMT In
 
 def wait_for(receiver, seconds=5):
@@ -336,6 +383,52 @@ def test_omt_image_copies_bgra_out_of_libomt_and_makes_bgrx_opaque():
     assert omt_image(frame) is None
 
 
+def test_omt_image_refuses_a_frame_shorter_than_its_rows():
+    frame, _ = bgra_frame(np.zeros((4, 4, 4), np.uint8))
+    frame.DataLength = 4 * 4 * 3
+    assert omt_image(frame) is None
+
+
+def test_omt_image_unpremultiplies_a_premultiplied_source():
+    image = np.array([[[50, 100, 128, 128], [0, 0, 0, 0], [255, 255, 255, 255]]], np.uint8)
+    frame, _ = bgra_frame(image, flags=omt_runtime.FLAG_ALPHA | omt_runtime.FLAG_PREMULTIPLIED)
+    got = omt_image(frame)
+    assert got[0, 0].tolist() == [100, 199, 255, 128]        # 50 * 255 / 128 rounds to 100
+    assert got[0, 1].tolist() == [0, 0, 0, 0] and got[0, 2].tolist() == [255, 255, 255, 255]
+
+
+def test_a_null_name_in_libomts_list_is_passed_over(fake):
+    def listing(count):
+        count._obj.value = 2
+        array = (ctypes.c_char_p * 2)(None, b"STAGE-PC (Camera)")
+        fake._kept.append(array)
+        return ctypes.cast(array, ctypes.POINTER(ctypes.c_char_p))
+    fake.omt_discovery_getaddresses = listing
+    assert omt_runtime.sources(fake) == ["STAGE-PC (Camera)"]
+
+
+def test_omt_in_shows_what_libomt_raised_and_goes_on_receiving(fake):
+    fake.others = ["STAGE-PC (Camera)"]
+    receive, fails = fake.omt_receive, [1]
+
+    def fail_once(handle, types, timeout):
+        if fails:
+            fails.pop()
+            raise OSError("access violation reading 0x0")
+        return receive(handle, types, timeout)
+    fake.omt_receive = fail_once
+    receiver = OmtReceiver("Camera")
+    try:
+        assert until(lambda: receiver.error is not None)
+        assert "OMT receive failed: access violation" in receiver.waiting()
+        r = next(iter(fake.receivers.values()))
+        with fake.lock:
+            r["frames"].append(np.full((16, 16, 4), 7, np.uint8))
+        assert (wait_for(receiver) == 7).all() and receiver.error is None
+    finally:
+        receiver.close()
+
+
 def test_omt_in_finds_its_source_by_part_of_its_name_and_receives_bgra(fake):
     fake.others = ["STAGE-PC (Lights)", "STAGE-PC (Camera 2)"]
     receiver = OmtReceiver("camera")
@@ -353,7 +446,7 @@ def test_omt_in_finds_its_source_by_part_of_its_name_and_receives_bgra(fake):
         assert receiver.source == "STAGE-PC (Camera 2)" and receiver.swizzle == "BGRA"
     finally:
         receiver.close()
-    assert fake.receivers[handle]["destroyed"]
+    assert until(lambda: fake.receivers[handle]["destroyed"])      # by its thread, not waited for
 
 
 def test_omt_in_keeps_only_the_newest_frame_and_counts_the_rest_dropped(fake):

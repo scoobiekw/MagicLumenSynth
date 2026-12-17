@@ -330,8 +330,9 @@ class OmtReceiver(CpuReceiver):
     waits for frames, copying each out of libomt (whose frame lasts only until its next receive)
     and keeping only the newest, so the frame thread never waits on the network or the decode.
     bandwidth lowest asks for OMT's preview: an eighth of the size. libomt reconnects by itself
-    when the source goes and comes back. A source that sends premultiplied alpha
-    (OMTVideoFlags_PreMultiplied) is shown as it comes: LumenSynth's sources are straight."""
+    when the source goes and comes back. A call into libomt that fails is shown in the status
+    (waiting) and tried again, never ending the thread. close() only tells the thread to stop:
+    it destroys libomt's receiver itself, so the frame thread never waits for a receive."""
     swizzle = "BGRA"
     LOOK_EVERY = 0.5        # s: how often the thread looks for its source while it hasn't found it
     WAIT_MS = 100           # how long one omt_receive waits for a frame (and how soon close() is heard)
@@ -347,6 +348,7 @@ class OmtReceiver(CpuReceiver):
         self._lock = threading.Lock()
         self._image = None          # the newest frame, not yet taken by latest()
         self._dropped = 0           # frames a newer one replaced before latest() took them
+        self.error = None           # why the thread's last call into libomt failed, until one works
         self._stopped = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"OMT In {name}", daemon=True)
         self._thread.start()
@@ -359,24 +361,32 @@ class OmtReceiver(CpuReceiver):
         lib, receiver = self._lib, None
         try:
             while not self._stopped.is_set():
-                if receiver is None:
-                    found = pick(omt_runtime.sources(lib), self.wanted)
-                    receiver = found and lib.omt_receive_create(found.encode("utf-8"), omt_runtime.FRAME_VIDEO,
-                                                                omt_runtime.FORMAT_BGRA, self._flags)
-                    if not receiver:
-                        receiver = None
-                        self._stopped.wait(self.LOOK_EVERY)
-                        continue
-                    self.source = found
-                frame = lib.omt_receive(receiver, omt_runtime.FRAME_VIDEO, self.WAIT_MS)
-                image = omt_image(frame.contents) if frame else None
-                if image is not None:
-                    with self._lock:
-                        self._dropped += self._image is not None
-                        self._image = image
+                try:
+                    if receiver is None:
+                        found = pick(omt_runtime.sources(lib), self.wanted)
+                        receiver = found and lib.omt_receive_create(found.encode("utf-8"), omt_runtime.FRAME_VIDEO,
+                                                                    omt_runtime.FORMAT_BGRA, self._flags)
+                        if not receiver:
+                            receiver = None
+                            self._stopped.wait(self.LOOK_EVERY)
+                            continue
+                        self.source = found
+                    frame = lib.omt_receive(receiver, omt_runtime.FRAME_VIDEO, self.WAIT_MS)
+                    image = omt_image(frame.contents) if frame else None
+                    if image is not None:
+                        self.error = None
+                        with self._lock:
+                            self._dropped += self._image is not None
+                            self._image = image
+                except Exception as e:      # libomt's trouble mustn't end the thread: shown, tried again
+                    self.error = f"OMT receive failed: {e}"
+                    self._stopped.wait(self.LOOK_EVERY)
         finally:
             if receiver is not None:
                 lib.omt_receive_destroy(receiver)
+
+    def waiting(self):
+        return self.error or super().waiting()
 
     def latest(self):
         with self._lock:
@@ -384,22 +394,28 @@ class OmtReceiver(CpuReceiver):
         return image
 
     def close(self):
-        self._stopped.set()
-        self._thread.join(timeout=2)        # a hung receive is left to its daemon thread
+        self._stopped.set()                 # the thread destroys libomt's receiver: not waited for
         self.release()
 
 
 def omt_image(frame):
     """An OMT video frame (omt_runtime.MediaFrame, as omt_receive gives it) as an (h, w, 4) BGRA
-    uint8 array of its own, top row first, opaque where it has no alpha; None for a frame that
-    isn't BGRA or BGRX (OmtReceiver asks for nothing else)."""
+    uint8 array of its own, top row first, with straight alpha (LumenSynth's sources are): opaque
+    where it has none, and unpremultiplied where the source sends it premultiplied
+    (OMTVideoFlags_PreMultiplied). None for a frame that isn't BGRA or BGRX (OmtReceiver asks for
+    nothing else), or whose data is shorter than its rows."""
     w, h, stride = frame.Width, frame.Height, frame.Stride
-    if frame.Codec != omt_runtime.CODEC_BGRA or not frame.Data or w <= 0 or h <= 0 or stride < w * 4:
+    if frame.Codec != omt_runtime.CODEC_BGRA or not frame.Data or w <= 0 or h <= 0 or stride < w * 4 \
+            or frame.DataLength < stride * h:
         return None
     rows = np.frombuffer((ctypes.c_ubyte * (stride * h)).from_address(frame.Data), np.uint8).reshape(h, stride)
     image = rows[:, :w * 4].reshape(h, w, 4).copy()
     if not frame.Flags & omt_runtime.FLAG_ALPHA:
         image[..., 3] = 255
+    elif frame.Flags & omt_runtime.FLAG_PREMULTIPLIED:
+        a = image[..., 3:].astype(np.uint16)
+        c = image[..., :3].astype(np.uint16) * 255 + a // 2     # at most 65152: fits
+        image[..., :3] = np.where(a > 0, np.minimum(c // np.maximum(a, 1), 255), 0)
     return image
 
 

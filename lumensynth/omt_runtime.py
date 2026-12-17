@@ -157,7 +157,7 @@ def sources(lib):
     count = ctypes.c_int(0)
     with _discovery:
         names = lib.omt_discovery_getaddresses(ctypes.byref(count))
-        return [names[i].decode("utf-8", "replace") for i in range(count.value)] if names else []
+        return [names[i].decode("utf-8", "replace") for i in range(count.value) if names[i]] if names else []
 
 
 def sender_address(lib, sender):
