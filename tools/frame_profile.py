@@ -62,10 +62,9 @@ from lumensynth.live import run_live  # noqa: E402
 from lumensynth.preview import Previews  # noqa: E402
 from lumensynth.projectors import Projectors  # noqa: E402
 from lumensynth.projectors import _GlWindow  # noqa: E402
-from lumensynth.receives import OmtReceiver  # noqa: E402
+from lumensynth.receives import CpuReceiver  # noqa: E402
 from lumensynth.rig import starter  # noqa: E402
-from lumensynth.sends import NdiSender  # noqa: E402
-from lumensynth.sends import OmtSender  # noqa: E402
+from lumensynth.sends import PackedSender  # noqa: E402
 from lumensynth.sends import Sends  # noqa: E402
 from lumensynth.sends import SpoutSender  # noqa: E402
 from lumensynth.viewer_feed import GpuReadback  # noqa: E402
@@ -198,9 +197,8 @@ def wrap_stages(t, app=None):
     t.wrap(Projectors, "end_frame", "projectors.end_frame (draw and swap the projector windows)")
     t.wrap(_GlWindow, "swap", "projector window swap")
     t.wrap(SpoutSender, "send", "SpoutSender.send")
-    t.wrap(NdiSender, "send", "NdiSender.send")
-    t.wrap(OmtSender, "send", "OmtSender.send")
-    t.wrap(OmtReceiver, "texture", "OmtReceiver.texture (take and upload the newest frame)")
+    t.wrap(PackedSender, "send", "PackedSender.send (NDI Out, OMT Out: pack, read back, pass on)")
+    t.wrap(CpuReceiver, "texture", "CpuReceiver.texture (OMT In, NDI In, cameras: take and upload the newest frame)")
     if app is not None:
         t.wrap(App, "_run_jobs", "app._run_jobs")
         t.wrap(App, "_viewers", "app._viewers (watch + Viewer feed)")
