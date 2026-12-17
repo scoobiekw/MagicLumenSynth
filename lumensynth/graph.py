@@ -241,18 +241,18 @@ class Instance:
     vao: moderngl.VertexArray = None
     fbo: moderngl.Framebuffer = None
     port_fbos: dict = field(default_factory=dict)   # a per-port pass's: output port -> its framebuffer
-    error: str = None                               # why its pass failed (it passes its main input through)
+    error: str | None = None                               # why its pass failed (it passes its main input through)
     kept: dict = field(default_factory=dict)        # an FFGL plugin's saved values its module has no
                                                     # parameter for, saved back as they were (host._kept)
     histories: dict = field(default_factory=dict)   # history id -> its frames (history.Ring)
-    refused: str = None                             # why it holds no history: over the budget
+    refused: str | None = None                             # why it holds no history: over the budget
     rested: bool = False                            # it was an Effect at rest (Graph.resting) when it last ran
     prepasses: list = field(default_factory=list)   # (program, vao) of each pass before its own (manifest "passes")
     targets: dict = field(default_factory=dict)     # target -> Target: what those passes draw into
     samplers: dict = field(default_factory=dict)    # its pass's sampler uniforms in texture-unit order -> the port
                                                     # each reads (Graph._samplers), as of its last build
-    sent: tuple = None                              # (its values, its field depths) as its pass last had them
-    uniforms: list = None                           # of its pass and each pass before it: (program, {name:
+    sent: tuple | None = None                              # (its values, its field depths) as its pass last had them
+    uniforms: list | None = None                           # of its pass and each pass before it: (program, {name:
                                                     # uniform}, {name: the value it last set}) (Graph._claim)
     sampler_names: tuple = ()                       # (port, plug_, kind_, pair_ uniform names) per sampler (_build)
 
@@ -858,11 +858,13 @@ class Graph:
             if runs and p.target not in inst.targets:     # made when first drawn, so unused passes take no memory
                 inst.targets[p.target] = self._target(p.format, p.scale)
             target = inst.targets.get(p.target)
-            if "pass_count" in program:
-                program["pass_count"].value = runs
+            index = program.get("pass_index", None)
+            count = program.get("pass_count", None)     # (`in` walks every uniform name)
+            if count is not None:
+                count.value = runs
             for k in range(runs):
-                if "pass_index" in program:
-                    program["pass_index"].value = k
+                if index is not None:
+                    index.value = k
                 self._bind_targets(inst, unit)
                 target.fbos[1 - target.current].use()
                 vao.render(moderngl.TRIANGLES, vertices=3)
