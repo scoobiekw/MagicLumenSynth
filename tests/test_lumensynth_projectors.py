@@ -7,6 +7,8 @@ The screens are a stand-in monitor list; the Mapping's picture comes from the te
 module. The GL tests skip without an OpenGL 3.3 context."""
 import os
 import sys
+import threading
+import time
 
 import pytest
 
@@ -106,8 +108,10 @@ class Backend:
     def monitors(self):
         return list(self.monitors_)
 
-    def app_screens(self, windows):
-        return [m.name for m in self.monitors_ if m == LAPTOP]
+    def app_windows(self):
+        """The app's own window, on the laptop, and every window opened here."""
+        out = {"app": m.name for m in self.monitors_ if m == LAPTOP}
+        return {**out, **{w.handle: w.monitor.name for w in self.open_windows() if w.monitor is not None}}
 
     def poll(self):
         self.polls += 1
@@ -134,6 +138,7 @@ class Window:
         self.backend, self.monitor, self.size, self.title, self.on_close = backend, monitor, size, title, on_close
         self.fullscreen = monitor is not None
         self.drawn, self.swaps, self.closed, self.number = [], 0, False, None
+        self.handle = object()
 
     def draw(self, texture, vsync=False):
         self.drawn.append(texture)
@@ -307,6 +312,128 @@ def test_the_window_moves_when_its_screen_comes_back():
     shown(p, [want, want])
     old, new = b.windows
     assert old.closed and new.monitor == PJ and not new.closed
+
+
+# ---------------------------------------------------------------- listing the screens off the frame thread
+class Listed(Backend):
+    """A Backend that notes the thread each listing is made on, and whose app_windows can be held
+    (`hold`, an Event) after it has looked, as a listing running on while the frame goes on."""
+
+    def __init__(self, monitors=(LAPTOP, PJ)):
+        super().__init__(monitors)
+        self.threads, self.hold, self.looked = [], None, threading.Event()
+
+    def monitors(self):
+        self.threads.append(threading.get_ident())
+        return super().monitors()
+
+    def app_windows(self):
+        out = super().app_windows()
+        self.looked.set()
+        if self.hold is not None:
+            self.hold.wait(5)
+        return out
+
+
+def until(check, frame, timeout=3.0):
+    """Run `frame` until `check()` holds (a listing made on its thread has been taken)."""
+    end = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < end, "timed out"
+        frame()
+        time.sleep(0.01)
+
+
+BY_SIZE = {"map1": on({"width": 1920, "height": 1080})}     # found by size: the fallbacks avoid the app's screen
+
+
+def test_a_projector_window_is_never_taken_for_one_of_the_apps_own_windows():
+    b = Backend(monitors=[LAPTOP, PJ_A])                    # the listing has the projector's window on PJ A
+    p = projectors.Projectors(backend=b, enabled=True, clock=(clock := Clock()))
+    shown(p, [BY_SIZE], size=(1920, 1080))
+    clock.t += projectors.LIST_EVERY
+    shown(p, [BY_SIZE, BY_SIZE], size=(1920, 1080))
+    [w] = b.windows
+    assert w.monitor == PJ_A and not w.closed and p.app_screens == {LAPTOP.name}
+
+
+def test_after_the_first_frame_the_screens_are_listed_on_a_thread_of_their_own():
+    b = Listed(monitors=[LAPTOP])
+    p = projectors.Projectors(backend=b, enabled=True, clock=(clock := Clock()), background=True)
+    want = {"map1": on({"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200})}
+    try:
+        shown(p, [want])
+        assert b.threads == [threading.get_ident()]         # the first: the first frame knows the screens
+        b.monitors_.append(PJ)                              # plugged in
+        clock.t += projectors.LIST_EVERY
+        until(lambda: any(w.monitor == PJ for w in b.open_windows()), lambda: shown(p, [want]))
+        assert len(b.threads) == 2 and b.threads[1] != threading.get_ident()
+    finally:
+        p.release()
+    assert p._lister is None
+    assert not any(t.name == "projector screens" for t in threading.enumerate())
+
+
+def test_a_window_closed_while_a_listing_runs_is_still_not_taken_for_the_apps_own():
+    b = Listed(monitors=[LAPTOP, PJ_A])
+    p = projectors.Projectors(backend=b, enabled=True, clock=(clock := Clock()), background=True)
+    b.hold, b.looked = None, threading.Event()
+    try:
+        shown(p, [BY_SIZE], size=(1920, 1080))
+        [old] = b.windows
+        b.hold, b.looked = threading.Event(), threading.Event()
+        clock.t += projectors.LIST_EVERY
+        shown(p, [BY_SIZE], size=(1920, 1080))              # asks for a listing: it sees the window on PJ A...
+        assert b.looked.wait(3)
+        shown(p, [{}])                                      # ...which closes before the listing is done
+        assert old.closed
+        b.hold.set()
+        until(lambda: old.handle in p._app_windows, lambda: shown(p, [{}]))
+        shown(p, [BY_SIZE], size=(1920, 1080))              # PJ A is free: not the app's own screen
+        assert b.windows[-1].monitor == PJ_A
+    finally:
+        if b.hold is not None:
+            b.hold.set()
+        p.release()
+
+
+def test_identifys_numbers_are_never_taken_for_the_apps_own_windows():
+    b = Backend(monitors=[LAPTOP, PJ_A])
+    p = projectors.Projectors(backend=b, enabled=True, clock=(clock := Clock()))
+    shown(p, [BY_SIZE], size=(1920, 1080))
+    p.identify()
+    shown(p, [BY_SIZE], size=(1920, 1080))                  # a number on each screen
+    clock.t += projectors.LIST_EVERY
+    shown(p, [BY_SIZE, BY_SIZE], size=(1920, 1080))
+    assert [w.number for w in b.open_windows()] == [None, 1, 2] and b.windows[0].monitor == PJ_A
+
+
+def test_a_listing_that_fails_says_so():
+    b = Backend()
+    p = projectors.Projectors(backend=b, enabled=True)
+    b.app_windows = lambda: 1 / 0
+    shown(p, [{"map1": on(dict(PJ._asdict()))}])
+    assert "Projector windows can't start" in p.statuses()["map1"]["error"]
+
+
+def test_glfw_events_wait_for_the_next_frame_while_another_thread_holds_glfw():
+    polls = []
+    g = projectors._Glfw.__new__(projectors._Glfw)
+    g.glfw, g.lock = type("G", (), {"poll_events": staticmethod(lambda: polls.append(1))}), threading.RLock()
+    held, done = threading.Event(), threading.Event()
+
+    def hold():
+        with g.lock:
+            held.set()
+            done.wait(5)
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    g.poll()                                                # doesn't wait for the lock
+    done.set()
+    t.join()
+    g.poll()
+    assert polls == [1]
 
 
 TWO = {"map1": on({"x": 1920, "y": 0, "width": 1920, "height": 1200}),
