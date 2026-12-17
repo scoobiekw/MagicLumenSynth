@@ -165,7 +165,7 @@ def test_the_fx_return_runs_only_the_chain_on_program_and_a_take_swaps_it(ctx):
     assert {"from": ["fx_loop_router", "program"], "to": ["fx_loop_color", "picture"]} in patch["wires"]
     with host(ctx) as h:
         h.load_patch(patch)
-        h.apply_control_message("/lumensynth/sources/output7", [30])        # FX return on air (as at load)
+        h.apply_control_message("/lumensynth/side_a_src1/program", [7])     # slot 7, the FX return, on air
         for k in range(1, 4):
             h.set_time(k / 30)
             h.run_frame()
@@ -241,7 +241,7 @@ def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
         assert "view_side_a_src1" in {i["id"] for i in h.patch()["instances"]}
 
 
-DESTINATIONS = ("Projector", "NDI program", "Clean feed", "Record")        # the Destinations' outputs 1-4
+DESTINATIONS = ("Projector", "NDI", "Clean", "Record")        # the Destinations' outputs 1-4
 DESTINATION_SOURCES = (("mirror3_mix", "picture"), ("crossfader", "picture"), ("side_a_blur", "picture"),
                        ("side_b_blur", "picture"), ("logo_geo", "picture"), ("sources", "output1"),
                        ("sources", "output2"), ("sources", "output3"))     # its inputs 1-8
@@ -254,7 +254,7 @@ def test_the_destinations_matrix_routes_the_program_chain_to_the_outputs():
     Output, and spares for an NDI program feed, a clean feed and a record feed, each kept by a
     Viewer of its own (a Matrix's outputs grow by their wires). Its Salvos are kept with it, and
     at load it stands at Show: the patch as it was before it had one. Clean and the Safe ones
-    route every destination: a Matrix keeps on air what any of its outputs shows."""
+    route the program's destinations, the Projector and NDI; Show all four."""
     patch = bundled.read(NAME)
     into = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == "destinations"}
     assert into == {f"input{n}": src for n, src in enumerate(DESTINATION_SOURCES, 1)}
@@ -268,7 +268,7 @@ def test_the_destinations_matrix_routes_the_program_chain_to_the_outputs():
     assert [m["labels"][f"output{n}"] for n in range(1, 5)] == list(DESTINATIONS)
     assert m["params"]["quantize"] == "immediate"
     show = {"output1": 1, "output2": 1, "output3": 2, "output4": 1}
-    assert m["salvos"] == {"Show": show, **{name: {f"output{k}": n for k in range(1, 5)}
+    assert m["salvos"] == {"Show": show, **{name: {"output1": n, "output2": n}
                                            for name, n in (("Clean", 2), ("Safe: Logo", 5), ("Safe: Cam 1", 6))}}
     assert {k: m["params"][k] for k in show} == show
 
@@ -300,7 +300,8 @@ STAGES = ("side_a_blend", "side_a_kaleido", "side_a_blur", "side_b_blend", "side
 def test_a_safe_salvo_puts_a_camera_on_the_projector_and_idles_the_processing_until_show(ctx):
     """Safe: Cam 1 routes the Source matrix's Cam 1 straight to the Projector: nothing else
     reaches an Output, so the sides, the composition and the mirrors stop running (on_air.py),
-    roughly halving the frame; Show puts the program back."""
+    roughly halving the frame, though the spares on Viewers still route the program (a Matrix
+    output that reaches no Output keeps nothing on air); Show puts the program back."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
         h.set_time(1 / 30)

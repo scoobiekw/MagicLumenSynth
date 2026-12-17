@@ -260,11 +260,12 @@ Feedback, Twirl, RGB shift and a Kaleidoscope. Then `composition`
 (the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, pan and
 zoom) and `mirrors` (two Geometry mirrors and a Kaleidoscope, each over a Mixer in Add).
 Last, `destinations`, a Matrix router after the processors (#631): its inputs are the program (the
-mirrors), the composition before the logo and the mirrors, each side alone, the logo and the Source
+mirrors), the crossfader (before the logo, the composition's effects and the mirrors), each side alone, the logo and the Source
 matrix's Cam 1, Cam 2 and PTZ; its Output labels Projector (the one Output, Full Screen), NDI
-program, Clean feed and Record (spares, each on a Viewer). Its Salvos are Show (the routing at
-load: the program on the Projector), Clean, Safe: Logo and Safe: Cam 1, each but Show setting
-every Crosspoint to one input; a Safe one idles the sides, the composition and the mirrors.
+(an NDI program feed), Clean (a clean feed) and Record (spares, each on a Viewer). Its Salvos are Show (the routing at
+load: the program on the Projector), Clean, Safe: Logo and Safe: Cam 1, these three switching the
+Projector and NDI; a Safe one idles the sides, the composition and the mirrors, since a
+Matrix output that reaches no Output (a spare on its Viewer) keeps nothing on air.
 `tests/test_lumensynth_performance_instrument.py` checks the sides and the input Groups are one
 design each, the Matrix's wiring and that its Re-entries close their loops on it, that a generator
 runs only while routed, the Destinations' routing, labels and Salvos and that Safe: Cam 1 idles the

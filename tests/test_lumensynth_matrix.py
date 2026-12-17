@@ -23,6 +23,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import on_air  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
@@ -326,6 +327,24 @@ def test_the_matrix_runs_only_the_inputs_it_shows(ctx):
         host.run_frame()
         assert "flat2" in host.status()["ran"]
         assert "flat1" not in host.status()["ran"]
+
+
+def test_only_a_matrix_output_that_reaches_an_output_keeps_its_input_on_air(ctx):
+    """MagicLumenSynth#631: on air follows the port a wire leaves from. Output 1 goes to a Full
+    Screen and keeps Flat 1 running; output 2, on a Viewer alone, keeps nothing on air, so Flat 2
+    is idle until the Viewer is shown (and then only previewed)."""
+    patch = rig(params={"output1": 1, "output2": 2})
+    patch["instances"].append({"id": "out", "module": "fullscreen_out", "name": "Out", "params": {"display": "none"}})
+    patch["wires"].append({"from": ["matrix1", "output1"], "to": ["out", "picture"]})
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        live = on_air.live(host.graph)
+        assert {"flat1", "matrix1", "out"} <= live and not {"flat2", "flat3"} & live
+        assert "flat2" not in host.status()["ran"]
+        host.watch(["view2"])
+        host.run_frame()
+        assert "flat2" in on_air.previewed(host.graph, ["view2"]) and "flat2" not in on_air.live(host.graph)
 
 
 def test_the_matrix_and_the_bus_router_are_in_the_module_list(host):

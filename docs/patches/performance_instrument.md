@@ -64,10 +64,11 @@ Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compos
   -> Feedback -> pan and zoom (Geometry)
 Logo (Group): Logo 1-3 (Media) -> Logo picker (Bus Router) -> Color -> Geometry
 Mirrors (Group): three times: a mirror over a Mixer (Add): Geometry, Geometry, Kaleidoscope
-Destinations (Matrix): inputs 1 Mirrors, 2 Composition (the Crossfader: no logo, no mirrors),
+Destinations (Matrix): inputs 1 Mirrors, 2 Composition (the Crossfader: before the logo,
+  the composition's feedback and pan and zoom, and the mirrors),
   3 Side A, 4 Side B, 5 Logo, 6-8 the Source matrix's Cam 1, Cam 2, PTZ
   outputs Projector -> Projector (Full Screen) and the Program Viewer;
-          NDI program, Clean feed, Record -> a Viewer each (spares)
+          NDI, Clean, Record -> a Viewer each (spares)
 ```
 
 The sides' sources are numbered the same everywhere, the Matrix's output labels: 1 Cam 1, 2 Cam 2,
@@ -167,13 +168,13 @@ the composition's level of the crossfader's picture (the logo stays over it).
   are automation, here the Zoom LFO and Spin, and its page has no Shift, Ratio or Polar); they
   still answer over OSC and MIDI.
 - **A destination router after the processors**, as a video engineer's rig has one: the
-  **Destinations** Matrix's Salvos switch every destination at once. **Show** (the routing at
-  load) puts the program on the Projector; **Clean** the composition before the logo and the
-  mirrors; **Safe: Logo** and **Safe: Cam 1** bypass the processing altogether, and since only what
-  reaches an Output runs, the sides, the composition and the mirrors go idle, about half the
-  frame. Each Salvo but Show sets every output: a Matrix keeps on air whatever any of its outputs
-  shows. The spares have Viewers, not Outputs, so the patch opens with no NDI device; wire an NDI
-  Out to NDI program to send it.
+  **Destinations** Matrix's Salvos switch the program's destinations at once. **Show** (the routing at
+  load) puts the program on the Projector; **Clean** the crossfader alone, before the logo, the
+  composition's effects and the mirrors; **Safe: Logo** and **Safe: Cam 1** bypass the processing altogether, and since only what
+  reaches an Output runs, the sides, the composition and the mirrors go idle: most of the
+  frame. Clean and the Safe ones switch the Projector and NDI; Show all four. A Matrix
+  output that reaches no Output keeps nothing running. The spares have Viewers, not Outputs, so
+  the patch opens with no NDI device; wire an NDI Out to NDI to send it.
 - **Mirrors in Add**, each over what came before, so the mirrors layer over the composition as
   StageFlow's did. A Mixer's crossfade follows Resolume's curve: `mirror<n>` at 0.5 is the mirror
   at full over the composition at full; past 0.5 the composition fades, and at 1 the mirror

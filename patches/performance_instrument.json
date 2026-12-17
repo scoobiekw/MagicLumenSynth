@@ -1088,8 +1088,8 @@
       },
       "labels": {
         "output1": "Projector",
-        "output2": "NDI program",
-        "output3": "Clean feed",
+        "output2": "NDI",
+        "output3": "Clean",
         "output4": "Record"
       },
       "salvos": {
@@ -1101,23 +1101,18 @@
         },
         "Clean": {
           "output1": 2,
-          "output2": 2,
-          "output3": 2,
-          "output4": 2
+          "output2": 2
         },
         "Safe: Logo": {
           "output1": 5,
-          "output2": 5,
-          "output3": 5,
-          "output4": 5
+          "output2": 5
         },
         "Safe: Cam 1": {
           "output1": 6,
-          "output2": 6,
-          "output3": 6,
-          "output4": 6
+          "output2": 6
         }
-      }
+      },
+      "short_label": "Dest"
     },
     {
       "id": "projector",
@@ -1154,7 +1149,7 @@
     {
       "id": "view_dest_ndi",
       "module": "viewer",
-      "name": "NDI program",
+      "name": "NDI",
       "params": {
         "follows": "its_wire"
       }
@@ -1162,7 +1157,7 @@
     {
       "id": "view_dest_clean",
       "module": "viewer",
-      "name": "Clean feed",
+      "name": "Clean",
       "params": {
         "follows": "its_wire"
       }

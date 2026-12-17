@@ -441,7 +441,7 @@ class Graph:
         self._warming = False   # in the warm-up: modules read no history (none is made yet)
         self._writer = None     # the pass that writes histories (history.Writer), made when first used
         self._frame_values = None   # instance id -> its values (Graph.values), while values_held is open
-        self.frame_reads = None     # instance id -> the ids it reads (on_air.reads), while it is open
+        self.frame_reads = None     # (instance id, output port) -> the wires it reads (on_air._reads), while it is open
         self.no_history = ctx.texture_array((1, 1, 1), 4, dtype="f2")      # what a module without its ring reads
         self._cutting = set()   # the Router outputs (instance id, port) _cut is working out now
         self._read_fbos = {}    # a texture's GL name -> a framebuffer to copy from it (a loop through a bypass)
