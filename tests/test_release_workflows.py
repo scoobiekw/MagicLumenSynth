@@ -107,7 +107,7 @@ def test_mac_build_links_the_installed_ndi_runtime_and_carries_none():
     workflow checks no libndi is left and that cyndilib loads once a runtime is installed."""
     with open(os.path.join(ROOT, "build_lumensynth_mac.sh"), encoding="utf-8") as f:
         build = f.read()
-    assert "--collect-all cyndilib" in build
+    assert "--collect-all cyndilib" in build and "--exclude-module cyndilib" not in build
     build = build[build.index("pyinstaller "):]
     assert build.index('tools/link_ndi_runtime_mac.sh "$APP"') < build.index('codesign --force --deep --sign - "$APP"')
     with open(os.path.join(ROOT, "tools", "link_ndi_runtime_mac.sh"), encoding="utf-8") as f:

@@ -71,10 +71,13 @@ def missing(error=None, module="NDI In"):
         # cyndilib calls functions an older runtime lacks (NDI Tools 6.1 installs 6.1.1)
         return (f"{module} needs a newer NDI runtime than this computer's ({folder}): "
                 f"install the NDI 6 Runtime, {MIN_VERSION} or later: {url}")
-    if folder is not None and sys.platform == "darwin":
+    if folder is not None and sys.platform == "darwin" and any(
+            s in str(error) for s in ("libndi", "Library not loaded", "image")):
         # there, but it didn't load: an unreadable /usr/local/lib (NDI's guides say so), or a damaged copy
         return (f"{module} couldn't load the NDI runtime at {MAC_LIBRARY}: check that {folder} is "
                 f"readable, or install the NDI 6 Runtime again: {url}")
+    if folder is not None:      # a runtime is installed, and something else failed
+        return f"{module} couldn't start NDI: {error}"
     return f"{module} needs the NDI 6 Runtime, installed on this computer: {url}"
 
 
@@ -85,7 +88,7 @@ def prepare():
     if _prepared is not _UNSET:
         return _prepared
     folder = (runtime_folder() if sys.platform == "win32" else
-              mac_runtime() if sys.platform == "darwin" else None)
+              mac_runtime() if sys.platform == "darwin" and getattr(sys, "frozen", False) else None)
     if folder is not None and sys.platform == "win32":     # the Mac app links MAC_LIBRARY itself
         os.add_dll_directory(folder)
     if sys.platform == "win32" and getattr(sys, "frozen", False):

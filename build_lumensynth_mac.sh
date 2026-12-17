@@ -31,7 +31,7 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --add-data "shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "shaders/LumenLight.glsl:shaders" --add-data "shaders/LumenKey.glsl:shaders" --add-data "shaders/LumenMask.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." --add-data "patches/*.json:patches" --add-data "patches/media/*.mp4:patches/media" \
   --collect-submodules lumensynth \
   --collect-all syphon --collect-all cyndilib --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all av --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all sounddevice --collect-all link --hidden-import _link \
-  --exclude-module cyndilib --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
+  --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
   lumensynth_app.py
 
 # macOS stops a bundled app that opens a camera or a microphone unless its Info.plist says why

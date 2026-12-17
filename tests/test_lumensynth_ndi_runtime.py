@@ -75,6 +75,18 @@ def test_a_mac_runtime_that_is_there_but_wont_load_says_what_to_check(mac, monke
     assert "/usr/local/lib" in why and "readable" in why and ndi_runtime.MAC_RUNTIME_URL in why
 
 
+def test_a_mac_runtime_with_something_else_failing_passes_the_error_on(mac, monkeypatch):
+    monkeypatch.setattr(ndi_runtime, "_prepared", "/usr/local/lib")
+    why = ndi_runtime.missing(ModuleNotFoundError("No module named 'cyndilib'"))
+    assert "readable" not in why and "No module named 'cyndilib'" in why
+
+
+def test_running_from_source_on_a_mac_uses_cyndilibs_own_copy(mac, monkeypatch):
+    monkeypatch.setattr(sys, "frozen", False)
+    monkeypatch.setattr(ndi_runtime, "mac_runtime", lambda: "/usr/local/lib")
+    assert ndi_runtime.prepare() is None
+
+
 def test_a_mac_runtime_too_old_for_cyndilib_is_named_as_such(mac, monkeypatch):
     monkeypatch.setattr(ndi_runtime, "_prepared", "/usr/local/lib")
     why = ndi_runtime.missing(ImportError("Symbol not found: _NDIlib_recv_get_source_name"))
