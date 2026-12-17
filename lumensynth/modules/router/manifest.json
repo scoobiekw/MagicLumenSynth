@@ -1,6 +1,6 @@
 {
   "id": "router",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "name": "Bus Router",
   "inputs": [
     {"id": "input", "kind": "picture", "name": "Input", "grows": true}
@@ -13,7 +13,8 @@
     {"id": "program", "type": "float", "whole": true, "range": [1, 64], "default": 1, "quantize": "quantize"},
     {"id": "preview", "type": "float", "whole": true, "range": [1, 64], "default": 2},
     {"id": "quantize", "type": "choice", "choices": ["immediate", "next_beat", "next_bar"], "default": "next_beat"},
-    {"id": "take", "type": "trigger", "quantize": "quantize", "swaps": ["program", "preview"]}
+    {"id": "take", "type": "trigger", "quantize": "quantize", "swaps": ["program", "preview"]},
+    {"id": "keep_preview", "type": "toggle", "default": true}
   ],
   "passes": [
     {"fragment": "router.frag"}

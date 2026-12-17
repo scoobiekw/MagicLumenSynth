@@ -249,7 +249,10 @@ standby clips, Color, Geometry), five Clips and nine generators (two MilkDrop pr
 two Shadertoy shaders carried in the patch's `shaders`, three Patterns) are the Sources of
 `sources`, a Matrix (#548), with the sides, the composition, the mirrors and the FX return
 re-entering after them. Its outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip and FX (labels, #551)
-are every source picker's inputs 1-7; FX send feeds the FX chain's preset `source` (`fx_loop`).
+are every source picker's inputs 1-7; FX send feeds the FX return (`fx_loop`): four chains
+(Feedback and Twirl, Kaleidoscope and RGB shift, Edges and Delay, a MilkDrop preset) on a Bus
+router's inputs, only the one on Program running. No slot starts on a MilkDrop generator, and every
+Bus router's Preview only selects (Keep Preview off).
 Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
 routers (`side_a_src1`, `side_a_src2`: Program, Preview on a Viewer, Take) just outside it, since a
 Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer, Edges, Delay RGB,

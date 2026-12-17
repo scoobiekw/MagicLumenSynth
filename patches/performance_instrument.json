@@ -161,7 +161,8 @@
       "params": {
         "program": 1,
         "preview": 2,
-        "quantize": "next_bar"
+        "quantize": "next_bar",
+        "keep_preview": false
       }
     },
     {
@@ -211,7 +212,8 @@
       "params": {
         "program": 1,
         "preview": 2,
-        "quantize": "next_bar"
+        "quantize": "next_bar",
+        "keep_preview": false
       }
     },
     {
@@ -261,7 +263,8 @@
       "params": {
         "program": 1,
         "preview": 2,
-        "quantize": "next_bar"
+        "quantize": "next_bar",
+        "keep_preview": false
       }
     },
     {
@@ -319,7 +322,8 @@
       "params": {
         "program": 1,
         "preview": 2,
-        "quantize": "next_bar"
+        "quantize": "next_bar",
+        "keep_preview": false
       }
     },
     {
@@ -369,7 +373,8 @@
       "params": {
         "program": 1,
         "preview": 2,
-        "quantize": "next_bar"
+        "quantize": "next_bar",
+        "keep_preview": false
       }
     },
     {
@@ -506,11 +511,11 @@
         "output1": 1,
         "output2": 2,
         "output3": 3,
-        "output4": 11,
-        "output5": 12,
+        "output4": 13,
+        "output5": 14,
         "output6": 6,
         "output7": 30,
-        "output8": 11
+        "output8": 1
       },
       "labels": {
         "output1": "Cam 1",
@@ -521,6 +526,58 @@
         "output6": "Clip",
         "output7": "FX",
         "output8": "FX send"
+      }
+    },
+    {
+      "id": "fx_loop_fb",
+      "module": "feedback",
+      "name": "FX loop feedback",
+      "params": {
+        "decay": 0.7,
+        "zoom": 1.02
+      }
+    },
+    {
+      "id": "fx_loop_twirl",
+      "module": "twirl",
+      "name": "FX loop twirl",
+      "params": {
+        "angle": 90.0
+      }
+    },
+    {
+      "id": "fx_loop_kaleido",
+      "module": "kaleidoscope",
+      "name": "FX loop kaleidoscope"
+    },
+    {
+      "id": "fx_loop_rgb",
+      "module": "rgb_shift",
+      "name": "FX loop RGB shift"
+    },
+    {
+      "id": "fx_loop_edges",
+      "module": "edges",
+      "name": "FX loop edges"
+    },
+    {
+      "id": "fx_loop_delay",
+      "module": "delay",
+      "name": "FX loop delay",
+      "params": {
+        "delay": 0.5,
+        "max_length": 32
+      }
+    },
+    {
+      "id": "fx_loop_router",
+      "module": "router",
+      "name": "FX loop chain",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "immediate",
+        "keep_preview": false
       }
     },
     {
@@ -553,7 +610,8 @@
       "params": {
         "program": 1,
         "preview": 2,
-        "quantize": "immediate"
+        "quantize": "immediate",
+        "keep_preview": false
       }
     },
     {
@@ -563,7 +621,8 @@
       "params": {
         "program": 4,
         "preview": 7,
-        "quantize": "immediate"
+        "quantize": "immediate",
+        "keep_preview": false
       }
     },
     {
@@ -715,7 +774,8 @@
       "params": {
         "program": 1,
         "preview": 2,
-        "quantize": "immediate"
+        "quantize": "immediate",
+        "keep_preview": false
       }
     },
     {
@@ -725,7 +785,8 @@
       "params": {
         "program": 5,
         "preview": 7,
-        "quantize": "immediate"
+        "quantize": "immediate",
+        "keep_preview": false
       }
     },
     {
@@ -904,7 +965,8 @@
       "params": {
         "program": 1,
         "preview": 2,
-        "quantize": "immediate"
+        "quantize": "immediate",
+        "keep_preview": false
       }
     },
     {
@@ -1085,8 +1147,118 @@
   "wires": [
     {
       "from": [
+        "sources",
+        "output8"
+      ],
+      "to": [
+        "fx_loop_fb",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_fb",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_twirl",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_twirl",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_router",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output8"
+      ],
+      "to": [
+        "fx_loop_kaleido",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_kaleido",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_rgb",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_rgb",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_router",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output8"
+      ],
+      "to": [
+        "fx_loop_edges",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_edges",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_delay",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_delay",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_router",
+        "input3"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output8"
+      ],
+      "to": [
+        "fx_loop_preset",
+        "source"
+      ]
+    },
+    {
+      "from": [
         "fx_loop_preset",
         "picture"
+      ],
+      "to": [
+        "fx_loop_router",
+        "input4"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_router",
+        "program"
       ],
       "to": [
         "fx_loop_color",
@@ -2495,16 +2667,6 @@
     },
     {
       "from": [
-        "sources",
-        "output8"
-      ],
-      "to": [
-        "fx_loop_preset",
-        "source"
-      ]
-    },
-    {
-      "from": [
         "side_a_kaleido",
         "picture"
       ],
@@ -3431,11 +3593,42 @@
       "id": "fx_loop",
       "name": "FX return",
       "members": [
+        "fx_loop_fb",
+        "fx_loop_twirl",
+        "fx_loop_kaleido",
+        "fx_loop_rgb",
+        "fx_loop_edges",
+        "fx_loop_delay",
         "fx_loop_preset",
+        "fx_loop_router",
         "fx_loop_color",
         "fx_loop_geo"
       ],
       "ports": [
+        {
+          "id": "picture",
+          "dir": "in",
+          "port": [
+            "fx_loop_fb",
+            "picture"
+          ]
+        },
+        {
+          "id": "picture_2",
+          "dir": "in",
+          "port": [
+            "fx_loop_kaleido",
+            "picture"
+          ]
+        },
+        {
+          "id": "picture_3",
+          "dir": "in",
+          "port": [
+            "fx_loop_edges",
+            "picture"
+          ]
+        },
         {
           "id": "source",
           "dir": "in",
@@ -3455,48 +3648,56 @@
       ],
       "controls": [
         {
-          "id": "speed",
-          "name": "Speed",
+          "id": "trails",
+          "name": "Trails",
           "param": [
-            "fx_loop_preset",
-            "speed"
+            "fx_loop_fb",
+            "decay"
           ]
         },
         {
-          "id": "audio",
-          "name": "Audio",
+          "id": "twirl",
+          "name": "Twirl",
           "param": [
-            "fx_loop_preset",
-            "audio"
+            "fx_loop_twirl",
+            "angle"
           ]
         },
         {
-          "id": "deck_zoom",
-          "name": "Deck zoom",
+          "id": "segments",
+          "name": "Segments",
           "param": [
-            "fx_loop_preset",
-            "zoom"
+            "fx_loop_kaleido",
+            "segments"
           ]
         },
         {
-          "id": "deck_rotation",
-          "name": "Deck rotation",
+          "id": "rgb_turn",
+          "name": "RGB turn",
           "param": [
-            "fx_loop_preset",
-            "rot"
+            "fx_loop_rgb",
+            "rotate"
           ]
         },
         {
-          "id": "warp",
-          "name": "Warp",
+          "id": "edge_level",
+          "name": "Edge level",
           "param": [
-            "fx_loop_preset",
-            "warp"
+            "fx_loop_edges",
+            "threshold"
+          ]
+        },
+        {
+          "id": "echo",
+          "name": "Echo",
+          "param": [
+            "fx_loop_delay",
+            "delay"
           ]
         },
         {
           "id": "send_mix",
-          "name": "Send mix",
+          "name": "MilkDrop send",
           "param": [
             "fx_loop_preset",
             "source_mix"

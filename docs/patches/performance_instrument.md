@@ -68,8 +68,11 @@ Mirrors (Group): three times: a mirror over a Mixer (Add): Geometry, Geometry, K
 ```
 
 The sides' sources are numbered the same everywhere, the Matrix's output labels: 1 Cam 1, 2 Cam 2,
-3 PTZ, 4 Deck 1, 5 Deck 2, 6 Clip, 7 FX. They start on UVC Camera 1, UVC Camera 2, NDI PTZ, Spiral
-Bloom, Shader Tide, Clip 1 and FX return; FX send starts on Spiral Bloom. Route one with
+3 PTZ, 4 Deck 1, 5 Deck 2, 6 Clip, 7 FX. They start on UVC Camera 1, UVC Camera 2, NDI PTZ, Plasma,
+Rough surface, Clip 1 and FX return; FX send starts on UVC Camera 1. No slot starts on a MilkDrop
+generator (Spiral Bloom, Shader Tide): MilkDrop's preset maths run on the frame thread and cost
+more than the rest of a frame at 60 fps, so route one only when it is played. The app reopens the
+patch as it was left (last_patch.json), so the routing chosen in a show stays at the next start. Route one with
 `/lumensynth/sources/output<n> <input>` (`output4 13`: Plasma on Deck 1). A Re-entry routed into
 what feeds it (Side A into any slot, FX return into FX send) is feedback, one frame behind: the app
 asks first, and over OSC it needs `confirm` after the input number.
@@ -78,7 +81,7 @@ asks first, and over OSC it needs `confirm` after the input number.
 |---|---|
 | **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `program` (on air), `preview` (standby), `take`; `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
 | **ndi_ptz** | the same, plus `pan`, `tilt`, `ptz_zoom`, `focus_mode`, `focus`, `preset`, `recall` |
-| **fx_loop** (FX return) | `speed`, `audio`, `deck_zoom`, `deck_rotation`, `warp`, `send_mix` (how strongly the sent picture is drawn in), then the conditioning as above; its source is `/lumensynth/sources/output8` |
+| **fx_loop** (FX return) | `trails` (Feedback's decay), `twirl` (Twirl's angle), `segments` (the Kaleidoscope's), `rgb_turn` (RGB shift's rotate), `edge_level` (Edges' threshold), `echo` (Delay's, in beats), `send_mix` (how strongly MilkDrop draws the sent picture in), then the conditioning as above; which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; its source is `/lumensynth/sources/output8` |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate` |
@@ -114,11 +117,17 @@ the composition's level of the crossfader's picture (the logo stays over it).
   because a Group refuses a Bus Router fed from outside it and the inputs come from outside (an
   architecture question for later); so their addresses are their own (`side_a_src1`), not the
   side's. They cut at once (Quantize immediate), as the rig's source pickers do.
-- **The Matrix outside any Group**, for the same reason: it feeds the source pickers. The FX
-  chain's preset is in the **fx_loop** Group (named FX return).
-- **Groups don't nest yet**, so the FX chain is part of the side's Group, not a Group of its own
-  that could be swapped. A fixed chain is what step 1 asks for; swapping chains on air is
-  #525.
+- **The Matrix outside any Group**, for the same reason: it feeds the source pickers.
+- **The FX return is a slot of swappable chains.** In the **fx_loop** Group (named FX return), FX
+  send feeds four chains, each into an input of a Bus router, `fx_loop_router`: 1 Feedback and
+  Twirl, 2 Kaleidoscope and RGB shift, 3 Edges and Delay, 4 the MilkDrop preset Spiral Bloom. Its
+  Program feeds the return's Color and Geometry. Only the chain on Program runs: a Router's other
+  inputs stay idle, so MilkDrop costs a frame only while it is the one on air. Swap chains mid-show
+  with `program` (a cut) or line one up on `preview` and `take` it.
+- **Every Bus router's Preview only selects** (Keep Preview off, GLOSSARY.md): what it lines up
+  runs only while something shows it, a Viewer following Selected or a "next" Viewer wired to the
+  Preview bus, so nothing lined up runs a second chain unseen. A Take puts it on air from the frame
+  it was last left at.
 - **Small preview Viewers at 15 fps.** A Viewer costs a downscale and a readback at its pane's
   size, as often as its refresh cap: the four "next" Viewers are small panes, refreshed at half
   the default rate, to leave the GPU to the show.

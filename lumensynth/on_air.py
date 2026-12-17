@@ -14,8 +14,10 @@ Quality setting's: a preview is a cheaper version of the picture), if its pictur
   an instance the window shows (Host.watch: an Output in a full preview, and the Viewers that are
   shown, which read what they show: their wire, or the last Preview, a clicked idle instance
   included), or
-  a Bus router's selected Preview input (routers.kept_previewed): what is lined up next is kept
-  warm, so a Take cuts to a picture that is already moving.
+  a Bus router's selected Preview input (routers.kept_previewed), while its keep_preview is on:
+  what is lined up next is kept warm, so a Take cuts to a picture that is already moving. With it
+  off, the Preview bus only selects: what it selects runs only while something shows it (a Viewer
+  following Selected), and from the Take on, when it is on air.
 
 Everything else is idle, a Bus router's Program input too where the Bus router reaches no
 Output: its pass doesn't run, its outputs keep the last frame it ran, and a feedback loop's
@@ -23,6 +25,7 @@ memory freezes. Host-side time doesn't stop: Graph.advance moves every instance'
 parameters and modulators on, idle or not, so a chain that comes back on air is where it would
 have been had it kept running.
 """
+from . import bus_router
 from . import routers
 from . import viewers
 
@@ -39,24 +42,40 @@ def reads(graph, inst):
 
 
 def _reads(graph, inst):
-    """The instance ids inst reads this frame: every wire in, except a Router's unselected inputs and
+    """_read_wires' instance ids, with what a Bus router whose Preview bus only selects shows on
+    an output read (routers.behind), through any such Bus routers in a row."""
+    found = set()
+    for wire in _read_wires(graph, inst):
+        seen = set()
+        while wire is not None and wire not in seen:
+            seen.add(wire)
+            found.add(wire[0])
+            fed = graph.instances.get(wire[0])
+            wire = (routers.behind(fed, wire[1], graph.values(fed))
+                    if wire[1] in bus_router.KEPT_PREVIEWED and fed is not None and routers.of(fed) is bus_router
+                    else None)
+    return found
+
+
+def _read_wires(graph, inst):
+    """The (instance id, output port) wires inst reads this frame: every wire in, except a Router's unselected inputs and
     the inputs its parameters leave out of the picture (manifest "unread": a Mixer's other side);
     a Viewer reads what it shows (viewers.py: its wire, the last Preview or what feeds an Output), and a bypassed
     instance or an Effect at rest (Graph.passes_through) only the wire into its main input, which it passes on."""
     if viewers.is_viewer(inst):
         shown = viewers.shows(inst, graph.chosen, graph.instances)
-        return {shown[0]} if shown else set()
+        return [tuple(shown)] if shown else []
     if graph.passes_through(inst):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
-        return {inst.wires[main][0]} if main in inst.wires else set()
+        return [tuple(inst.wires[main])] if main in inst.wires else []
     if routers.of(inst) is not None:
-        return routers.reads(inst, graph.values(inst))
+        return routers.read_wires(inst, graph.values(inst))
     unread = inst.manifest.unread
     if unread:
         values = graph.values(inst)
         out = {port for port, pid, n in unread if values[pid] == n}
-        return {src for port, (src, _) in inst.wires.items() if port not in out}
-    return {src for src, _ in inst.wires.values()}
+        return [tuple(w) for port, w in inst.wires.items() if port not in out]
+    return [tuple(w) for w in inst.wires.values()]
 
 
 def reach(starts, sources):
@@ -86,8 +105,8 @@ def live(graph):
 def seen(graph):
     """The ids of the instances whose picture an Output sends: what the page marks on air (#396).
     Like live(), but following the port each wire leaves from, so a Router passes on only the
-    input its wired output shows: a Bus router's Preview input runs every frame (live, to be ready
-    for a Take) but isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
+    input its wired output shows: a Bus router's Preview input, previewed to be ready for a Take
+    (or when a Viewer shows it), isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
     found, done = set(), set()
     todo = [(inst.id, None) for inst in graph.instances.values() if inst.send is not None]
     while todo:
@@ -122,8 +141,8 @@ def _feeds(graph, inst, port):
 
 
 def previewed(graph, watching=()):
-    """The ids of the instances the window shows or a Bus router keeps lined up, with what feeds
-    them: those of them that aren't on air run as previews."""
+    """The ids of the instances the window shows or a Bus router keeps lined up (keep_preview on),
+    with what feeds them: those of them that aren't on air run as previews."""
     roots = set(watching)
     for inst in graph.instances.values():
         if routers.of(inst) is not None:

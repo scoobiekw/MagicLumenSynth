@@ -54,6 +54,11 @@ Over OSC: `/lumensynth/router/take` and `/lumensynth/fx/take` fire the Takes;
   directly and the Kaleidoscope, whose output is input 2. Its Take puts the effect in or takes
   it out without touching which source is on air. Two Takes, two separate decisions.
 - **Viewers on both Previews**, so you can always see what each Take will bring.
+- **Keep Preview** (on here, as by default) keeps each Preview input running even with no Viewer
+  on it, so a Take cuts to a picture already moving. Turn it off on a Router whose inputs are
+  costly chains: its Preview then only selects, and what it lines up runs only while a Viewer
+  shows it (as here) or once a Take puts it on air. The performance instrument turns it off on
+  every Bus router.
 - **The same four sources as the Matrix patch**, so the two routers can be compared directly:
   the Matrix sends any input to any of several outputs; the Bus Router chooses one input for air
   and one for next.
