@@ -259,17 +259,54 @@ def test_keep_open_off_closes_an_idle_sources_receiver_and_showing_it_opens_it_a
         assert np.array_equal(host.read_output("in2"), shown)
 
 
-def test_keep_open_off_leaves_open_a_receiver_another_module_is_on_air_with(ctx):
+def test_keep_open_off_leaves_open_a_receiver_another_module_is_on_air_with_and_says_so(ctx):
     receivers = Receivers()
+    receivers.pictures[("ndi", "Stage")] = [grid()] * 8
     patch = rig("ndi_in", source="Stage")
     patch["instances"].append({"id": "in2", "module": "ndi_in", "params": {"source": "Stage", "keep_open": False}})
     with Host((2, 2), ctx=ctx, receivers=receivers) as host:
         host.load_patch(patch)
-        host.watch(["in1"])
-        for t in range(3):
+        host.watch(["in1", "in2"])
+        host.run_frame()
+        opened = host.service("in2", "ndi").opened
+        assert opened > 0
+        host.watch(["in1"])                                 # in2 idle: the receiver is in1's too
+        for t in range(1, 3):
             host.set_time(t)
             host.run_frame()
         assert receivers.live() == [("ndi", "Stage")] and len(receivers.opened) == 1
+        assert host.status()["sources"]["in2"]["source"] == "Stage"
+        assert "resting" not in host.status()["sources"]["in2"]
+        host.watch(["in1", "in2"])                          # back: the same receiver, not a new opening
+        host.set_time(3)
+        host.run_frame()
+        assert host.service("in2", "ndi").opened == opened
+
+
+def test_keep_open_off_keeps_a_preview_open_between_the_frames_it_runs_on(ctx):
+    receivers = Receivers()
+    receivers.pictures[("ndi", "Stage")] = [grid()] * 8
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(rig("ndi_in", source="Stage", keep_open=False))
+        host.quality = "low"                                # previews run every other frame
+        host.watch(["in1"])
+        for t in range(4):
+            host.set_time(t)
+            host.run_frame()
+            assert receivers.live() == [("ndi", "Stage")] and len(receivers.opened) == 1
+        assert "resting" not in host.status()["sources"]["in1"]
+
+
+def test_a_scan_through_a_resting_camera_says_keep_open_is_off(ctx):
+    receivers = Receivers()
+    patch = rig("ndi_in", source="Other")
+    patch["instances"].append({"id": "cam", "module": "camera_in", "params": {"device": "Cam", "keep_open": False}})
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(patch)
+        host.watch(["in1"])
+        host.run_frame()
+        with pytest.raises(ValueError, match="Keep Open"):
+            host.receives.add_tap("cam", object())
 
 
 def test_a_thumbnail_of_a_source_resting_with_keep_open_off_opens_no_receiver(ctx):

@@ -11,7 +11,7 @@
     {"id": "bandwidth", "type": "choice", "choices": ["highest", "lowest"], "default": "highest", "group": "Source",
      "tip": "lowest: the source's preview, an eighth of its size"},
     {"id": "keep_open", "type": "toggle", "default": true, "group": "Source",
-     "tip": "On: idle, it stays open and receiving, so a cut to it is instant. Off: idle, its receiver closes (an NDI receive stops decoding on the CPU), and opens again when it is on air or previewed: the cut waits for it to open"},
+     "tip": "On: idle, its receiver stays open, so a cut to it is instant. Off: idle, it closes, saving the CPU its decode takes, and opens again when it is on air or previewed: the cut waits for it to open"},
     {"id": "fit", "type": "choice", "choices": ["fit", "fill", "stretch", "native"], "default": "fit", "group": "Source"},
     {"id": "alpha", "type": "toggle", "default": true, "group": "Source"}
   ],
