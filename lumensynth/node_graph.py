@@ -406,7 +406,8 @@ def _settle(layers, edges, height):
                 elif not down and a in want:
                     want[a].append(top[b] + yb - ya)
             wish = {v: sum(want[v]) / len(want[v]) if want[v] else top[v] for v in layers[c]}
-            top.update(_spread(layers[c], wish, {v: len(want[v]) or 1 for v in layers[c]}, height))
+            # a box nothing pulls on this sweep stays put unless the boxes round it push it
+            top.update(_spread(layers[c], wish, {v: len(want[v]) or 1e-3 for v in layers[c]}, height))
     low = min(top.values())
     return {v: y - low for v, y in top.items()}
 

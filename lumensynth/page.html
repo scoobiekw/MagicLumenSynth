@@ -7741,7 +7741,7 @@ const graphPane = (() => {
   const ZOOM = [0.25, 3], ZOOM_FLOOR = 0.02;
   // the scrollbars (#635): every box (bounds, graph units, or null) with MARGIN screen px round it,
   // and the view (size: its CSS px, kept by its ResizeObserver and Fit, so a zoom reads no layout)
-  const MARGIN = 40, BAR = 10;
+  const MARGIN = 40, BAR = 10, THUMB = 24;
   let bounds = null, size = {w: 0, h: 0}, bars = null;
   // a box's name: NAME_SIZE graph units, and never under NAME_PX on screen (#406; times the
   // Interface size, as the whole page is)
@@ -7772,21 +7772,25 @@ const graphPane = (() => {
     }
     return {x0, y0, x1, y1};
   }
-  // the zoom that fits every box in a vw × vh view, PAD round them
-  const fitZoom = (b, vw, vh) => Math.min((vw - 2 * PAD) / (b.x1 - b.x0), (vh - 2 * PAD) / (b.y1 - b.y0));
+  // the zoom that fits every box in a vw × vh view, PAD round them (ZOOM[0] in a view too small for PAD)
+  const fitZoom = (b, vw, vh) => vw <= 2 * PAD || vh <= 2 * PAD ? ZOOM[0]
+    : Math.min((vw - 2 * PAD) / Math.max(1, b.x1 - b.x0), (vh - 2 * PAD) / Math.max(1, b.y1 - b.y0));
   function minZoom() {                      // ZOOM[0], or less when Fit needs less to show every box
     if (!bounds || !size.w || !size.h) return ZOOM[0];
     return Math.max(ZOOM_FLOOR, Math.min(ZOOM[0], fitZoom(bounds, size.w, size.h)));
   }
-  const zoomed = k => Math.min(ZOOM[1], Math.max(minZoom(), k));
+  // k within the zooms allowed, which always take in the current one: a pan or a scroll keeps the
+  // zoom even when fewer boxes, or a bigger view, would need less zooming out now
+  const zoomed = k => Math.min(ZOOM[1], Math.max(Math.min(minZoom(), cam.k), k));
   // One scrollbar's reach along an axis of the view (length v): from the boxes' near edge (lo, at
   // the current camera, screen px) to their far edge, MARGIN past each, and the view wherever it is.
   // {a, b, span, track, thumb, at}: null when every box shows.
   function reach(lo, hi, v) {
-    if (lo >= 0 && hi <= v) return null;
+    const track = v - BAR;
+    if ((lo >= 0 && hi <= v) || track < THUMB) return null;     // every box shows, or no room for a bar
     const a = Math.min(0, lo - MARGIN), b = Math.max(v, hi + MARGIN), span = b - a;
     if (span <= v + 0.5) return null;
-    const track = v - BAR, thumb = Math.max(24, track * v / span);
+    const thumb = Math.min(track, Math.max(THUMB, track * v / span));
     return {a, b, span, track, thumb, at: (track - thumb) * -a / (span - v)};
   }
   function showBars() {                     // writes only: a zoom's frame reads no layout
@@ -7834,6 +7838,7 @@ const graphPane = (() => {
       addEventListener("mousemove", move); addEventListener("mouseup", up);
     });
     bar.addEventListener("wheel", e => {
+      if (e.ctrlKey) return;                // a trackpad's pinch: the view's zoom
       e.preventDefault(); e.stopPropagation();
       scrollBy(e.deltaY || e.deltaX);
     }, {passive: false});
@@ -8056,7 +8061,7 @@ const graphPane = (() => {
     // a drag (#260): middle or Alt pans anywhere, so it's caught before the box, port or wire under
     // it, which leave a press this took (defaultPrevented); it goes on up, so an open menu closes
     view.addEventListener("mousedown", e => {
-      if (e.target === view.querySelector(".rename")) return;
+      if (e.target === view.querySelector(".rename") || e.target.closest(".graph-scroll")) return;   // a scrollbar's own
       const how = graphDrag(e, e.target === svg, bgDrag);
       if (!how) return;
       e.preventDefault();
