@@ -360,6 +360,7 @@ frames resume (`lumensynth/stall.py`).
 | `lumensynth/touchosc_wire.py` / `lumensynth/touchosc_serve.py` | That layout as TouchOSC's editor sends it (MessagePack), and the server that sends it to TouchOSC (File > Settings > TouchOSC > Serve to TouchOSC) |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
+| `tools/touchosc_budget_variants.py` | Bigger copies of a TouchOSC layout, to measure how many nodes a tablet handles smoothly |
 | `tools/list_displays.py` | Pre-flight for projectors: the displays as the projector windows number them, with size, refresh and scaling, and what would get in the way of a blend |
 | `tools/dmx_send.py` | Stands in for a lighting console: sends Art-Net or sACN (a fader, or a pixel map for DMX In), to check DMX in by hand |
 | `tools/merge_order.py` | Trial-merges the open PRs with main and with each other: which files conflict, and an order to merge them in |
