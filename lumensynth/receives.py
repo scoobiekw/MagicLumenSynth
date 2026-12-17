@@ -1032,8 +1032,11 @@ class Receives:
                 self._finder = finder
             return self._finder
 
-    def _receiver(self, system, name, options, owner):
+    def _receiver(self, system, name, options, owner, open=True):
         key = (system, name, tuple(sorted(options.items())))
+        if not open and key not in self.receivers:
+            self._resting(system, key, owner)
+            return None
         self._used.add(key)
         self.keys[owner] = key
         status = self.status[owner] = {"system": system, "source": None, "receiving": False,
@@ -1072,10 +1075,12 @@ class Receives:
             self.failed.pop(key, None)
         return self.receivers[key]
 
-    def receive(self, ctx, system, name, owner, options=None):
+    def receive(self, ctx, system, name, owner, options=None, open=True):
         """The latest picture `owner` receives from `name` over `system`, as a texture (sRGB,
-        straight alpha; see Receiver), or None while there is none."""
-        receiver = self._receiver(system, name, options or {}, owner)
+        straight alpha; see Receiver), or None while there is none. `open` False: only from a
+        receiver that is open already, opening none (an inspection of a module that lets its
+        receiver go while idle, rest(): a thumbnail doesn't open one)."""
+        receiver = self._receiver(system, name, options or {}, owner, open)
         if receiver is None:
             return None
         status = self.status[owner]
@@ -1140,6 +1145,22 @@ class Receives:
         self.last_frames[owner] = receiver.last_frame
         if receiver.source is None:
             status["error"] = receiver.waiting()
+
+    def rest(self, system, name, owner, options=None):
+        """`owner` is idle and lets its receiver go (its Keep Open is off): it closes at
+        end_frame, unless another module uses or keeps it, or a scan reads it (add_tap), which
+        keeps it open. Its status says it is resting."""
+        key = (system, name, tuple(sorted((options or {}).items())))
+        if getattr(self.receivers.get(key), "taps", ()):
+            self.keep(system, name, owner, options)
+        else:
+            self._resting(system, key, owner)
+
+    def _resting(self, system, key, owner):
+        self.keys[owner] = key
+        self.status[owner] = {"system": system, "source": None, "receiving": False, "size": None,
+                              "error": None, "resting": True}
+        self.last_frames.pop(owner, None)       # no frame to wait for (thumbs.py)
 
     def sources(self, system):
         """The names of the sources `system` can receive from (asked again every LIST_EVERY

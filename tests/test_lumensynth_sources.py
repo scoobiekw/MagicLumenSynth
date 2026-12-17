@@ -229,6 +229,63 @@ def test_an_idle_source_keeps_its_receiver_open_and_one_taken_out_closes_it(ctx)
         assert receivers.live() == [("ndi", "Stage")]
 
 
+@pytest.mark.parametrize("module, system, name", [("ndi_in", "ndi", "Stage"), ("omt_in", "omt", "Stage"),
+                                                  ("camera_in", "camera", "Cam"), ("texture_in", "spout", "Stage")])
+def test_keep_open_off_closes_an_idle_sources_receiver_and_showing_it_opens_it_again(ctx, module, system, name):
+    receivers = Receivers()
+    receivers.pictures[(system, name)] = [grid()]
+    patch = rig("ndi_in", source="Other")
+    source = "device" if module == "camera_in" else "source"
+    patch["instances"].append({"id": "in2", "module": module, "params": {source: name, "keep_open": False}})
+    with Host((4, 4), ctx=ctx, receivers=receivers, platform="win32") as host:
+        host.load_patch(patch)
+        host.watch(["in2"])
+        host.run_frame()
+        assert (system, name) in receivers.live()
+        shown = host.read_output("in2")
+        host.watch(["in1"])                                 # in2 is idle now
+        host.set_time(1)
+        host.run_frame()
+        assert "in2" not in host.status()["ran"]
+        assert receivers.live() == [("ndi", "Other")]       # its receiver closed; in1's, kept open, didn't
+        assert host.status()["sources"]["in2"]["resting"] is True
+        assert host.status()["sources"]["in2"]["error"] is None
+        receivers.pictures[(system, name)] = [grid()]
+        host.watch(["in2"])                                 # previewed again: it opens again
+        host.set_time(2)
+        host.run_frame()
+        assert (system, name) in receivers.live()
+        assert "resting" not in host.status()["sources"]["in2"]
+        assert np.array_equal(host.read_output("in2"), shown)
+
+
+def test_keep_open_off_leaves_open_a_receiver_another_module_is_on_air_with(ctx):
+    receivers = Receivers()
+    patch = rig("ndi_in", source="Stage")
+    patch["instances"].append({"id": "in2", "module": "ndi_in", "params": {"source": "Stage", "keep_open": False}})
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(patch)
+        host.watch(["in1"])
+        for t in range(3):
+            host.set_time(t)
+            host.run_frame()
+        assert receivers.live() == [("ndi", "Stage")] and len(receivers.opened) == 1
+
+
+def test_a_thumbnail_of_a_source_resting_with_keep_open_off_opens_no_receiver(ctx):
+    receivers = Receivers()
+    patch = rig("ndi_in", source="Other")
+    patch["instances"].append({"id": "in2", "module": "ndi_in", "params": {"source": "Stage", "keep_open": False}})
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(patch)
+        host.watch(["in1"])
+        host.run_frame()
+        host.refresh(["in2"])                               # an inspection: it runs once, off air
+        assert "in2" not in host.status()["ran"]
+        assert ("ndi", "Stage") not in [(f.system, f.name) for f in receivers.opened]
+        assert host.status()["sources"]["in2"]["resting"] is True
+
+
 def test_a_system_that_isnt_here_says_why(ctx):
     receivers = Receivers()
     with Host((2, 2), ctx=ctx, receivers=receivers, platform="win32") as host:
