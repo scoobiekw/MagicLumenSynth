@@ -1,7 +1,11 @@
 # Installing Magic LumenSynth on a Mac
 
-**Download:** [the newest release](https://github.com/scoobiekw/MagicLumenSynth/releases), the one
-at the top of that page. Then follow the steps below.
+**Download the newest version:**
+
+- [Apple Silicon Mac (M1, M2, M3…)](https://github.com/scoobiekw/MagicLumenSynth/releases/latest/download/MagicLumenSynth-mac-arm64.zip)
+- [Intel Mac](https://github.com/scoobiekw/MagicLumenSynth/releases/latest/download/MagicLumenSynth-mac-x86_64.zip)
+
+Not sure which you have? See step 1. Then follow the steps below.
 
 The Mac app needs **macOS 14 (Sonoma) or later**. It isn't notarized by Apple yet, so macOS asks
 you to confirm it the first time it opens (step 4).
@@ -10,14 +14,15 @@ you to confirm it the first time it opens (step 4).
 
 Open the Apple menu > **About This Mac**:
 
-- **Chip: Apple M1, M2, M3…** — an Apple Silicon Mac: download `MagicLumenSynth-mac-arm64.zip`.
-- **Processor: …Intel…** — an Intel Mac: download `MagicLumenSynth-mac-x86_64.zip`.
+- **Chip: Apple M1, M2, M3…**: an Apple Silicon Mac.
+- **Processor: …Intel…**: an Intel Mac.
 
 ## 2. Download it
 
-Open the [Releases page](https://github.com/scoobiekw/MagicLumenSynth/releases). The newest
-release is the one at the top, titled "MagicLumenSynth X.Y.Z". Under its **Assets**, click the zip
-for your Mac (click **Assets** first if the list is folded away).
+Click the link for your Mac at the top of this page: [Apple Silicon](https://github.com/scoobiekw/MagicLumenSynth/releases/latest/download/MagicLumenSynth-mac-arm64.zip)
+or [Intel](https://github.com/scoobiekw/MagicLumenSynth/releases/latest/download/MagicLumenSynth-mac-x86_64.zip). They always fetch the newest version. Every
+version, with what changed in it, is on the
+[Releases page](https://github.com/scoobiekw/MagicLumenSynth/releases).
 
 ## 3. Unzip it and move it to Applications
 

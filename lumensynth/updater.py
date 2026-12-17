@@ -2,8 +2,8 @@
 
 Releases are tagged magiclumensynth-v<version>; only those tags are considered (newest_release),
 and a draft is never offered. Which releases count depends on the running version
-(offers_test_builds): below 1.0 the test builds (GitHub prereleases) count too, as every release
-so far is one; from 1.0 on only official releases do. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio,
+(offers_test_builds): below 1.0 the test builds (GitHub prereleases) count too (every release
+up to 0.3.01 was one, and release candidates still are); from 1.0 on only official releases do. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio,
 which held both products; they stay there. Asset names (release.ps1 and host-release.yml attach them):
     MagicLumenSynth.exe, MagicLumenSynth-mac-arm64.zip, MagicLumenSynth-mac-x86_64.zip
 Checksums come from GitHub's asset digests.

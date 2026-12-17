@@ -3,7 +3,7 @@
 #   2. wait for the Tests run to pass       5. publish the GitHub release with the exe
 #   3. build the Windows exe                6. wait for the Mac builds to attach
 #
-# Tagged magiclumensynth-vX.Y.Z, always a prerelease for now, and its notes get a macOS line, so say
+# Tagged magiclumensynth-vX.Y.Z, a full release marked latest (an -rc.N one a prerelease), and its notes get a macOS line, so say
 # whether a Mac tester checked the Mac build (it asks if -MacOS isn't given):
 #   powershell -File release.ps1 -Version 0.2.0 -Notes notes.md -MacOS unchecked
 #       -MacOS checked     "macOS: checked by a Mac tester."
@@ -32,7 +32,7 @@ if ($DraftNotes) {   # the Python launcher, as build_lumensynth.bat uses
     exit $LASTEXITCODE
 }
 $Tag = "magiclumensynth-v$Version"
-$Pre = $true
+$Pre = $Version -match "-rc\.\d+$"      # a release candidate is a prerelease; the rest are full releases, marked latest
 $Title = "MagicLumenSynth " + ($Version -replace "-rc\.(\d+)$", ' RC $1')
 $Exes = @("MagicLumenSynth.exe")
 $Assets = $Exes + "MagicLumenSynth-mac-arm64.zip", "MagicLumenSynth-mac-x86_64.zip"
