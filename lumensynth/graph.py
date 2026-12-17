@@ -830,7 +830,7 @@ class Graph:
         self._claim(inst)
         set_ = self._set
         instances, feedback = self.instances, self.feedback
-        main_in = m.inputs[0].id if m.mix else None
+        main_in = m.inputs[0].id if m.mix and m.inputs else None
         for unit, (port, plug_name, kind_name, pair_name) in enumerate(inst.sampler_names):
             wired = inst.wires.get(port)
             if sources is not None:

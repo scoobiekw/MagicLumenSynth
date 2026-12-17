@@ -107,6 +107,54 @@ def test_a_chain_on_an_unselected_router_input_doesnt_run_until_it_is_selected(c
         assert frame(host, 0.55) == {"router1", "out1", "flat2", "dial3", "probe3"}
 
 
+def test_with_keep_preview_off_the_preview_bus_only_selects(ctx):
+    # what Preview lines up runs only while a Viewer following Selected shows it, and on air
+    # from the Take
+    rig = dict(RIG, instances=RIG["instances"] + [{"id": "sel", "module": "viewer", "params": {"follows": "selected"}}])
+    with make_host(ctx) as host:
+        host.load_patch(rig)
+        assert host.apply_control_message("/lumensynth/router1/keep_preview", [0])
+        assert host.apply_control_message("/lumensynth/router1/preview", [3])
+        assert frame(host, 0.1) == {"router1", "out1", "flat1"}              # Preview 3 idle
+        host.watch(["sel"])                                                 # Selected: router1's Preview
+        assert frame(host, 0.2) == {"router1", "out1", "flat1", "sel", "dial3", "probe3"}
+        host.watch([])
+        assert frame(host, 0.3) == {"router1", "out1", "flat1"}
+        assert host.apply_control_message("/lumensynth/router1/take", [])   # lands at beat 1
+        assert frame(host, 0.55) == {"router1", "out1", "dial3", "probe3"}     # Preview 1: idle
+        assert host.apply_control_message("/lumensynth/router1/keep_preview", [1])
+        assert frame(host, 0.6) == {"router1", "out1", "dial3", "probe3", "flat1"}
+
+
+def test_with_keep_preview_off_a_viewer_on_the_preview_bus_runs_what_it_selects(ctx):
+    rig = dict(RIG, instances=RIG["instances"] + [{"id": "next", "module": "viewer"}],
+               wires=RIG["wires"] + [{"from": ["router1", "preview"], "to": ["next", "picture"]}])
+    with make_host(ctx) as host:
+        host.load_patch(rig)
+        assert host.apply_control_message("/lumensynth/router1/keep_preview", [0])
+        assert host.apply_control_message("/lumensynth/router1/preview", [3])
+        assert frame(host, 0.1) == {"router1", "out1", "flat1"}
+        host.watch(["next"])
+        assert frame(host, 0.2) == {"router1", "out1", "flat1", "next", "dial3", "probe3"}
+        speed = host.read_output("router1", "preview")[0, 0, 0]
+        assert speed == pytest.approx(2.0)                                  # dial3 moving, 10 /s
+
+
+def test_a_viewer_runs_what_two_selecting_preview_buses_in_a_row_line_up(ctx):
+    rig = dict(RIG, instances=RIG["instances"] + [{"id": "router2", "module": "router"},
+                                                  {"id": "next", "module": "viewer"}],
+               wires=RIG["wires"] + [{"from": ["flat1", "picture"], "to": ["router2", "input1"]},
+                                     {"from": ["router1", "preview"], "to": ["router2", "input2"]},
+                                     {"from": ["router2", "preview"], "to": ["next", "picture"]}])
+    with make_host(ctx) as host:
+        host.load_patch(rig)
+        for r in ("router1", "router2"):
+            assert host.apply_control_message(f"/lumensynth/{r}/keep_preview", [0])
+        assert host.apply_control_message("/lumensynth/router1/preview", [3])
+        host.watch(["next"])
+        assert {"dial3", "probe3"} <= frame(host, 0.1)
+
+
 def test_a_rate_parameter_on_an_idle_chain_has_moved_on_by_the_time_it_comes_back(ctx):
     with make_host(ctx) as host:
         host.load_patch(RIG)

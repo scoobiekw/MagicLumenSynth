@@ -381,11 +381,6 @@ class Manifest:
         return frozenset(p.id for p in self.inputs)
 
     @cached_property
-    def services_set(self):
-        """Its services as a frozenset."""
-        return frozenset(self.services)
-
-    @cached_property
     def follows_parameters(self):
         """Its parameters that follow a host-wide value (Parameter.follows)."""
         return tuple(p for p in self.parameters if p.follows)

@@ -9,14 +9,19 @@ a hard cut: the router service (services.py) binds the selected inputs' wires, a
 is empty, or past the last, shows transparent black. It never fades, and switches pictures only
 (any other kind reads as its picture).
 
-Unlike a Matrix, a Bus router keeps the input on its Preview bus running, as a preview, even when
-nothing shows the Bus router itself (on_air.py): it is what is lined up next, and a Take cuts to it.
-Its Program input runs when the Bus router's picture reaches an Output, as anything does.
+Unlike a Matrix, a Bus router with `keep_preview` on (the default) keeps the input on its Preview
+bus running, as a preview, even when nothing shows it (on_air.py): it is what is lined up next, and
+a Take cuts to a picture that is already moving. With `keep_preview` off its Preview bus only
+selects: what it selects runs only while something shows it, normally a Viewer following Selected
+(viewers.py), so a chain lined up next costs nothing until it is looked at or taken; a Take still
+puts it on air, from the frame it was last left at. Its Program input runs when the Bus router's
+picture reaches an Output, as anything does.
 """
 SERVICE = "router"      # its host service's name, and its LumenSynth module's id
 BUSES = ("program", "preview")
 BUS_NAMES = {"program": "Program", "preview": "Preview"}
 KEPT_PREVIEWED = ("preview",)      # the buses whose inputs it keeps running (routers.kept_previewed)
+KEEP = "keep_preview"              # the toggle that keeps them running (on by default)
 
 
 def is_bus_router(inst):
