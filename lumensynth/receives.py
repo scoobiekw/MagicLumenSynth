@@ -339,7 +339,7 @@ class OmtReceiver(CpuReceiver):
 
     def __init__(self, name, bandwidth="highest"):
         try:
-            self._lib = omt_runtime.load()
+            self._lib = omt_runtime.ensure("OMT In")      # Pending while it downloads
         except OSError as e:
             raise Unavailable(omt_runtime.missing(e)) from e
         super().__init__()
@@ -919,7 +919,7 @@ def list_sources(system, receives):
         return list(finder.get_source_names())
     if system == "omt":
         try:
-            lib = omt_runtime.load()
+            lib = omt_runtime.ensure("OMT In")
         except OSError as e:
             raise Unavailable(omt_runtime.missing(e)) from e
         return omt_runtime.sources(lib)
@@ -1056,7 +1056,7 @@ class Receives:
                 return None
             if opening.error is not None:      # a source that won't open mustn't stop the show
                 e = opening.error
-                why = e.args[0] if isinstance(e, LookupError) else f"couldn't open {SYSTEMS.get(system, system)} {name!r}: {e}"
+                why = e.args[0] if isinstance(e, (LookupError, omt_runtime.Pending)) else f"couldn't open {SYSTEMS.get(system, system)} {name!r}: {e}"
                 self.failed[key] = (time.monotonic(), why)
                 status["error"] = why
                 return None

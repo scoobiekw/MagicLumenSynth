@@ -439,7 +439,7 @@ class OmtSender(PackedSender):
 
     def __init__(self, name, frame_rate=FPS):
         try:
-            self._lib = omt_runtime.load()
+            self._lib = omt_runtime.ensure("OMT Out")     # Pending while it downloads
         except OSError as e:
             raise Unavailable(omt_runtime.missing(e, "OMT Out")) from e
         self._frame = omt_runtime.MediaFrame()
@@ -560,6 +560,9 @@ class Sends:
                 self.senders[key] = self.open_sender(system, name)
             except Unavailable as e:
                 self.unavailable[system] = self.status[owner]["error"] = str(e)
+                return None
+            except omt_runtime.Pending as e:    # libomt downloading: asked again next frame
+                self.status[owner]["error"] = str(e)
                 return None
             except Exception as e:          # a sender that won't open mustn't stop the show
                 self.status[owner]["error"] = f"couldn't open {SYSTEMS.get(system, system)} sender {name!r}: {e}"

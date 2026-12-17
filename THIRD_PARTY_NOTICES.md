@@ -9,7 +9,8 @@ libraries in the last section (av's macOS wheels bundle fewer libraries: see its
 
 The Windows build also bundles the Spout SDK inside SpoutGL (Spout, by Lynn Jarvis,
 BSD-2-Clause: https://github.com/leadedge/Spout2). It doesn't bundle the NDI runtime: NDI In uses
-the one installed on the computer (see "NDI runtime").
+the one installed on the computer (see "NDI runtime"); nor libomt, which OMT In and OMT Out download
+when first used (see "libomt").
 
 ## Python 3.12.10 (PSF-2.0)
 
@@ -5538,124 +5539,13 @@ copy inside cyndilib's wheel is left out of the Windows build, and the macOS bui
 cyndilib, so they have no NDI yet. NDI(R) is a registered trademark of Vizrt NDI AB
 (https://ndi.video).
 
-## libomt 1.0.0.19 (MIT), with libvmx (MIT)
+## libomt (not included)
 
-Used by OMT In and OMT Out (Open Media Transport, https://openmediatransport.org), bundled in the
-Windows build (libomt.dll and libvmx.dll, x64) and the macOS build (libomt.dylib and libvmx.dylib).
-libomt, and the macOS libvmx, are from libomtnet's binaries release v1.0.0.19
-(https://github.com/openmediatransport/libomtnet/releases/tag/v1.0.0.19). The Windows libvmx.dll
-is built from libvmx's source (commit 31724bb96530325a989bc157c8e07538d6f1c4db) with Microsoft's
-C++ compiler by tools/build_libvmx.py.
-Sources: https://github.com/openmediatransport/libomt, https://github.com/openmediatransport/libomtnet
-(which libomt compiles in) and https://github.com/openmediatransport/libvmx.
-
-```
-MIT License
-
-Copyright (c) 2025 Open Media Transport Contribitors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### libomtnet and libvmx
-
-```
-MIT License
-
-Copyright (c) 2025 Open Media Transport Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### sse2neon (MIT)
-
-Compiled into libvmx for Apple Silicon (libvmx/src/sse2neon.h).
-
-```
-Copyright (c) 2015-2024 SSE2NEON Contributors.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### .NET runtime (MIT)
-
-libomt is a .NET Native AOT build, so it carries parts of the .NET runtime
-(https://github.com/dotnet/runtime; its own third-party notices:
-https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT).
-
-```
-The MIT License (MIT)
-
-Copyright (c) .NET Foundation and Contributors
-
-All rights reserved.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+OMT In and OMT Out (Open Media Transport, https://openmediatransport.org) use libomt and its codec
+libvmx (both MIT). The builds don't include them: the app downloads them when an OMT In or OMT Out
+is first used, from libomtnet's binaries release v1.0.0.19
+(https://github.com/openmediatransport/libomtnet/releases/tag/v1.0.0.19), checked against its
+SHA-256, and keeps them with their licence in the settings folder (lumensynth/omt_runtime.py).
 
 ## opencv-python-headless 5.1.0.95 (Apache-2.0; bundled libraries as listed)
 

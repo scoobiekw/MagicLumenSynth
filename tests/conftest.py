@@ -7,6 +7,10 @@ import sys
 
 import pytest
 
+# OMT In and OMT Out never download libomt in the tests (lumensynth/omt_runtime.py): they use a
+# stand-in, or the copy tools/fetch_omt.py puts in libs/omt
+os.environ["LUMENSYNTH_OMT_DOWNLOAD"] = "0"
+
 REFERENCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reference")
 sys.path.append(REFERENCE)
 

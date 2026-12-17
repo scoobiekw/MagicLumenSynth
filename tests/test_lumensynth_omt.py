@@ -2,11 +2,14 @@
 
 Most of these run against a stand-in for libomt (FakeOmt) that keeps libomt's C calls, structs and
 pointers, so they run where libomt isn't (Linux CI, a checkout without tools/fetch_omt.py run):
-OMT Out's bytes, OMT In's picture, both through the Host, and what each says without libomt. The
+OMT Out's bytes, OMT In's picture, both through the Host, what each says without libomt, and its
+download at first use (never a real one: conftest.py turns downloading off, and these tests turn
+it on only with a stand-in for the download). The
 last tests use the real libomt where it is here, OMT Out to OMT In on this computer, and skip
 where it isn't. The GL tests skip without an OpenGL 3.3 context."""
 import ctypes
 import os
+import shutil
 import sys
 import threading
 import time
@@ -19,7 +22,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-import build_libvmx  # noqa: E402
 import fetch_omt  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 
@@ -182,20 +184,24 @@ def test_the_media_frame_is_laid_out_as_libomt_h_says():
             f.FrameMetadataLength.offset) == (8, 16, 44, 64, 72, 104)
 
 
-def test_libomt_is_looked_for_in_the_named_folder_then_the_app_then_beside_the_code():
-    env = {omt_runtime.ENV: r"D:\omt"}
-    assert omt_runtime.candidates("win32", env, frozen=True, meipass=r"C:\app") == [
-        r"D:\omt", os.path.join(r"C:\app", "omt"), os.path.join(omt_runtime.ROOT, "libs", "omt", "windows")]
-    assert omt_runtime.candidates("darwin", {}, frozen=False) == [os.path.join(omt_runtime.ROOT, "libs", "omt", "macos")]
-    there = os.path.join(r"C:\app", "omt", "libomt.dll")
-    assert omt_runtime.library_path("win32", env, True, r"C:\app", exists=lambda p: p == there) == there
-    assert omt_runtime.library_path("linux", {}, False) is None
+def test_libomt_is_looked_for_in_the_named_folder_then_the_download_then_beside_the_code(tmp_path):
+    env = {omt_runtime.ENV: r"D:\omt", "LUMENSYNTH_CONFIG_DIR": str(tmp_path)}
+    downloaded = os.path.join(str(tmp_path), "omt", omt_runtime.RELEASE)
+    assert omt_runtime.download_folder(env) == downloaded
+    assert omt_runtime.candidates("win32", env) == [
+        r"D:\omt", downloaded, os.path.join(omt_runtime.ROOT, "libs", "omt", "windows")]
+    del env[omt_runtime.ENV]
+    assert omt_runtime.candidates("darwin", env) == [downloaded, os.path.join(omt_runtime.ROOT, "libs", "omt", "macos")]
+    there = os.path.join(downloaded, "libomt.dll")
+    assert omt_runtime.library_path("win32", env, exists=lambda p: p == there) == there
+    assert omt_runtime.library_path("linux", env) is None
 
 
-def test_without_libomt_each_module_says_how_to_get_it(monkeypatch):
+def test_without_libomt_each_module_says_why(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     why = omt_runtime.missing(omt_runtime.Missing("libomt isn't here"), "OMT Out")
-    assert why.startswith("OMT Out needs libomt") and "tools/fetch_omt.py" in why
+    assert why.startswith("OMT Out needs libomt") and "downloads when first used" in why
+    assert omt_runtime.missing(OSError("bad image"), "OMT In") == "OMT In couldn't load libomt: bad image"
     monkeypatch.setattr(sys, "platform", "linux")
     assert "no release for this platform" in omt_runtime.missing(module="OMT In")
 
@@ -555,7 +561,92 @@ def test_omt_out_sends_a_source_omt_in_receives_on_this_computer(ctx):
     assert np.allclose(out[H // 2, W // 2], (0.1, 0.1, 0.1, 0.5), atol=0.03)
 
 
-# --- tools/fetch_omt.py
+# --- the download at first use, and tools/fetch_omt.py
+
+@pytest.fixture
+def downloads(monkeypatch, tmp_path):
+    """Downloading turned on, into tmp_path, with a stand-in for fetch: libomt (`fake`, if one is
+    given with .use(fake)) is "here" once `done` is set. Returns its state: .fetched counts the
+    downloads started, .fail makes the next fail."""
+    class State:
+        fetched, fail, lib = 0, None, None
+        done = threading.Event()
+
+        def use(self, lib):
+            self.lib = lib
+    state = State()
+    monkeypatch.setenv(omt_runtime.DOWNLOAD_ENV, "1")
+    monkeypatch.setenv("LUMENSYNTH_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(omt_runtime, "_download", omt_runtime._Download())
+
+    def load():
+        if not state.done.is_set():
+            raise omt_runtime.Missing("libomt isn't here")
+        return state.lib
+
+    def fetch(target):
+        state.fetched += 1
+        assert target == omt_runtime.download_folder()
+        if state.fail:
+            why, state.fail = state.fail, None
+            raise OSError(why)
+        state.done.set()
+    monkeypatch.setattr(omt_runtime, "load", load)
+    monkeypatch.setattr(omt_runtime, "fetch", fetch)
+    return state
+
+
+def test_the_first_omt_module_downloads_libomt_says_so_meanwhile_and_then_works(ctx, downloads):
+    fake = FakeOmt()
+    downloads.use(fake)
+    gate = threading.Event()
+    fetch = omt_runtime.fetch
+    omt_runtime.fetch = lambda target: (gate.wait(5), fetch(target))
+    patch = flat_into(0.2, "omt_out", sender="Stage")
+    patch["instances"].append({"id": "in1", "module": "omt_in", "params": {"source": "Stage"}})
+    try:
+        with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+            host.load_patch(patch)
+            host.watch(["in1"])
+            for _ in range(3):
+                host.run_frame()
+                time.sleep(0.06)
+            status = host.status()
+            assert status["outputs"]["out1"]["error"].startswith("OMT Out is downloading libomt")
+            assert status["sources"]["in1"]["error"].startswith("OMT In is downloading libomt")
+            assert not status["errors"]
+            gate.set()
+            run_until(host, lambda: host.status()["outputs"]["out1"]["error"] is None
+                      and fake.senders, seconds=5)
+            run_until(host, lambda: host.status()["sources"]["in1"]["error"] is None, seconds=8)
+            assert fake.listed() == [f"{HOST} (Stage)"]
+    finally:
+        omt_runtime.fetch = fetch
+    assert downloads.fetched == 1           # one download, though both modules asked every frame
+
+
+def test_a_failed_download_says_why_and_is_tried_again_later(monkeypatch, downloads):
+    monkeypatch.setattr(omt_runtime, "RETRY_AFTER", 0.2)
+    downloads.fail = "network is unreachable"
+    with pytest.raises(omt_runtime.Pending):
+        omt_runtime.ensure("OMT Out")
+    assert until(lambda: omt_runtime._download.failed is not None)
+    with pytest.raises(omt_runtime.Pending, match="OMT Out couldn't download libomt.*network is unreachable"):
+        omt_runtime.ensure("OMT Out")
+    assert downloads.fetched == 1           # not again until RETRY_AFTER
+    time.sleep(0.25)
+    with pytest.raises(omt_runtime.Pending, match="is downloading"):
+        omt_runtime.ensure("OMT Out")
+    assert until(lambda: downloads.done.is_set()) and downloads.fetched == 2
+
+
+def test_downloading_turned_off_says_libomt_is_missing(monkeypatch, downloads):
+    monkeypatch.setenv(omt_runtime.DOWNLOAD_ENV, "0")
+    with pytest.raises(omt_runtime.Missing):
+        omt_runtime.ensure("OMT In")
+    assert downloads.fetched == 0
+
+
 
 def release_zip(path):
     with zipfile.ZipFile(path, "w") as z:
@@ -567,28 +658,24 @@ def release_zip(path):
     return str(path)
 
 
+def test_fetch_checks_the_release_and_keeps_this_platforms_libraries_and_the_licence(tmp_path):
+    zip_path = release_zip(tmp_path / "r.zip")
+    target = tmp_path / "settings" / "omt" / omt_runtime.RELEASE
+    with pytest.raises(ValueError, match="isn't the one expected"):
+        omt_runtime.fetch(str(target), "win32", zip_path=zip_path)
+    assert not target.exists()
+    digest = omt_runtime.sha256(zip_path)
+    copied = []
+    omt_runtime.fetch(str(target), "win32", url="https://example.invalid/r.zip", expected=digest,
+                      get=lambda url, path: copied.append(url) or shutil.copy(zip_path, path))
+    assert copied == ["https://example.invalid/r.zip"]
+    assert sorted(os.listdir(target)) == ["LICENSE.txt", "libomt.dll", "libvmx.dll"]
+    assert (target / "libvmx.dll").read_text() == "binary libvmx.dll"
+    omt_runtime.fetch(str(target), "darwin", expected=digest, zip_path=zip_path)     # replaces it whole
+    assert sorted(os.listdir(target)) == ["LICENSE.txt", "libomt.dylib", "libvmx.dylib"]
+    assert os.listdir(target.parent) == [omt_runtime.RELEASE]      # nothing left beside it
+
+
 def test_fetch_omt_refuses_a_release_that_isnt_the_pinned_one(tmp_path, capsys):
-    assert fetch_omt.main(["--zip", release_zip(tmp_path / "r.zip"), "--all"]) == 1
-    assert "Refused" in capsys.readouterr().err
-
-
-def test_fetch_omt_takes_each_platforms_libraries_and_the_licence(tmp_path):
-    written = fetch_omt.extract(release_zip(tmp_path / "r.zip"), ["win32", "darwin"], out=str(tmp_path / "omt"))
-    assert sorted(os.path.relpath(p, tmp_path / "omt").replace(os.sep, "/") for p in written) == [
-        "macos/LICENSE.txt", "macos/libomt.dylib", "macos/libvmx.dylib",
-        "windows/LICENSE.txt", "windows/libomt.dll"]       # its libvmx.dll is built here: build_libvmx.py
-    assert open(tmp_path / "omt" / "macos" / "libvmx.dylib").read() == "binary libvmx.dylib"
-
-
-def test_libvmx_is_built_from_the_pinned_source_only(tmp_path):
-    """build_libvmx.py hashes what it builds from: src/, exports.def and LICENSE.txt, whatever
-    their line endings."""
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "vmxcodec.cpp").write_bytes(b"int a;\r\n")
-    (tmp_path / "exports.def").write_bytes(b"EXPORTS\n")
-    (tmp_path / "LICENSE.txt").write_bytes(b"MIT\n")
-    before = build_libvmx.source_digest(tmp_path)
-    (tmp_path / "src" / "vmxcodec.cpp").write_bytes(b"int a;\n")
-    assert build_libvmx.source_digest(tmp_path) == before
-    (tmp_path / "src" / "vmxcodec.cpp").write_bytes(b"int b;\n")
-    assert build_libvmx.source_digest(tmp_path) != before
+    assert fetch_omt.main(["--zip", release_zip(tmp_path / "r.zip")]) == 1
+    assert "isn't the one expected" in capsys.readouterr().err

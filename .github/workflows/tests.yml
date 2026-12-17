@@ -68,9 +68,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: libs/omt
-          key: omt-${{ hashFiles('lumensynth/omt_runtime.py', 'tools/fetch_omt.py', 'tools/build_libvmx.py') }}
+          key: omt-${{ hashFiles('lumensynth/omt_runtime.py', 'tools/fetch_omt.py') }}
 
-      - name: Fetch libomt and build libvmx (OMT In and Out's tests; pinned and checked)
+      - name: Fetch libomt (OMT In and Out's real-library tests; pinned and checked)
         run: |
           if (-not (Test-Path libs/omt/windows/libomt.dll)) { & $env:PY tools/fetch_omt.py }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
