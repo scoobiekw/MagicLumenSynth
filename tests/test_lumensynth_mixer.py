@@ -340,3 +340,22 @@ def test_a_manifests_fade_must_name_a_float_and_a_choice_of_beats(tmp_path, fade
         "passes": [{"fragment": "x.frag"}]}))
     with pytest.raises(ManifestError):
         load_manifest(folder)
+
+
+def test_what_moves_between_frames_with_no_edit_is_in_moving_controls(host):
+    """Feedback lists Host.moving_controls at each tick and every value once a second, so what
+    changes from frame to frame with no edit has to be among them, an Auto's crossfade too: its
+    fader would follow once a second otherwise."""
+    host.load_patch(mixer_patch("alpha", 0.0, auto_length="4"))
+    mixed(host, 1.0)
+    assert host.apply_control_message("/lumensynth/mixer/auto", [])
+    mixed(host, 1.0)
+    before = dict(host.controls())
+    for beat in (1.5, 2.0, 2.5):
+        mixed(host, beat)
+        now, moving = dict(host.controls()), dict(host.moving_controls())
+        moved = {a for a, v in now.items() if before.get(a) != v}
+        assert "/lumensynth/mixer/crossfade" in moved
+        assert moved <= set(moving), moved - set(moving)
+        assert all(now[a] == v for a, v in moving.items())
+        before = now
