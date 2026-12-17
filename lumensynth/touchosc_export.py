@@ -260,6 +260,10 @@ function init()
   parse()
 end
 
+function onReceiveNotify(key)
+  if key == "resync" then onValueChanged("x") end       -- the master row shows our page again
+end
+
 function onValueChanged(key)
   if key ~= "x" then return end
   if #tabs == 0 then parse() end
@@ -275,6 +279,13 @@ function onValueChanged(key)
     if page ~= nil then page.visible = on end
   end
   local page = root:findByName(tab[1], true)
+  if page ~= nil and (page.tag or "") == "" then        -- Perform or Setup: its own tab row asks
+    local inner = page:findByName("tabs") or page:findByName("setup_tabs")
+    if inner ~= nil then
+      inner:notify("resync")
+      return
+    end
+  end
   if tab[3] > 1 then
     local children = page.children
     for i = 1, #children do children[i]:notify("target", {tab[2], tab[3], c[1], c[2], c[3]}) end
@@ -286,7 +297,7 @@ function onValueChanged(key)
     for part in string.gmatch(page.tag or "", "[^|]+") do parts[#parts + 1] = part end
   end
   local part = parts[math.min(tab[2], #parts)] or ""
-  for id in string.gmatch(part, "%S+") do ids[#ids + 1] = id end
+  for id in string.gmatch(part, "[%w_]+") do ids[#ids + 1] = id end
   sendOSC("/lumensynth/sync", (table.unpack or unpack)(ids))
 end
 """
@@ -2308,7 +2319,8 @@ def _page_ids(page, nodes):
             for t, ip in enumerate(getattr(slot, "params", ()) or ()):
                 if ip is not None and t < n:
                     owner.setdefault(ip[0].id, set()).add(t)
-    return "|".join(" ".join(i for i in named if i not in owner or t in owner[i]) for t in range(n))
+    parts = [" ".join(i for i in named if i not in owner or t in owner[i]) for t in range(n)]
+    return "|".join(p or " ".join(named) or "-" for p in parts)    # never empty: Lua's split skips one
 
 
 def _master_steps(top, names, pages, palette=PALETTE):

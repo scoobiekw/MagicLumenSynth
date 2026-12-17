@@ -149,7 +149,6 @@ def test_sync_resends_every_value(rig, ctl):
     assert got["/lumensynth/pattern1/spin/norm"] == [pytest.approx(0.5)]
 
 
-
 def test_bundles_split_at_the_packet_size_and_keep_every_message_in_order():
     msgs = [(f"/lumensynth/i{n}/weight/norm", [n / 1000]) for n in range(500)] + [("/lumensynth/x/label", ["y" * 3000])]
     bundles = build_bundles(msgs)
@@ -200,11 +199,18 @@ def test_a_sync_naming_instances_sends_theirs_alone_in_the_order_asked(ctx, ctl)
             first = ctl.received()                  # first contact: everything
             server.handle("/lumensynth/sync", ["pattern2", "pattern0"], sender="127.0.0.1")
             later = ctl.received()
+            server.handle("/lumensynth/sync", [1.0], sender="127.0.0.1")       # a button's press: no id
+            pressed = ctl.received()
+            server.handle("/lumensynth/sync", ["nothing_here"], sender="127.0.0.1")
+            unknown = ctl.received()
         finally:
             fb.close()
     assert any(a.startswith("/lumensynth/pattern1/") for a, _ in first)
+    assert any(a.startswith("/lumensynth/pattern1/") for a, _ in pressed)     # every value, as before
+    assert any(a.startswith("/lumensynth/pattern1/") for a, _ in unknown)
     named = [a.split("/")[2] for a, _ in later]
     assert set(named) == {"pattern2", "pattern0"} and named == sorted(named, key=["pattern2", "pattern0"].index)
+
 
 def test_renaming_an_instance_moves_its_feedback_address(rig, host, ctl):
     _, fb = rig

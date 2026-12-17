@@ -8,7 +8,8 @@ doesn't stream 30 messages a second. A modulated parameter's value does move on 
 calls tick() every frame, which sends what moved. Each target gets at most one bundle per
 `min_interval` (about 30 a second); changes in between are merged and the latest wins. A batch
 goes as bundles of at most osc.MAX_PACKET bytes (build_bundles): a sync of a big patch's every
-value, as a shared TouchOSC page asks for on each tab picked, is far more than one UDP packet holds.
+value is far more than one UDP packet holds. A TouchOSC tab asks for the instances it shows alone
+(/lumensynth/sync <id> ...), so it gets a few packets, theirs first.
 
 Targets are a fixed host (if set) and the controllers that sent OSC (reply_to_sender): each of the
 MAX_SENDERS that sent most recently, so TouchOSC and Chataigne connected at once both follow the
@@ -31,7 +32,6 @@ from .osc import build_bundles
 FEEDBACK_PORT = 9011
 MIN_INTERVAL = 1 / 30               # seconds between batches to one target
 MAX_SENDERS = 8                     # the controllers fed back to, the most recent senders
-PACE = 16                           # packets sent before a 1 ms pause, in a big batch (a sync)
 
 
 def changed(last, msgs):
@@ -241,7 +241,8 @@ class OscFeedback:
         if only:                            # in the order asked: the first id's in the first packet
             ranked = [f"/lumensynth/{i}/" for i in only]
             picked = [(next((k for k, p in enumerate(ranked) if a.startswith(p)), None), a, v) for a, v in msgs]
-            msgs = [(a, v) for k, a, v in sorted((x for x in picked if x[0] is not None), key=lambda x: x[0])]
+            kept = [(a, v) for k, a, v in sorted((x for x in picked if x[0] is not None), key=lambda x: x[0])]
+            msgs = kept or msgs             # ids naming nothing here: every value, as a plain sync
         with self.lock:
             if not self.enabled:
                 return
@@ -249,12 +250,12 @@ class OscFeedback:
             for target in [ip] if ip else self.targets():
                 self.synced_senders.add(target)
                 pending = self.throttle.pending.get(target)
-                if only and pending:                        # what else is queued still goes
+                if only and pending:                        # what else is queued still goes, after
                     for a, _ in msgs:
                         pending.pop(a, None)
                 else:
                     self.throttle.pending.pop(target, None)     # superseded by the full set
-                    self.throttle.sent(target)
+                self.throttle.sent(target)
                 self._send(target, msgs)
 
     def _changed(self, msgs):
@@ -266,9 +267,7 @@ class OscFeedback:
         if not msgs or self.closed:
             return
         try:
-            for k, bundle in enumerate(build_bundles(msgs)):     # several, each small enough to arrive whole
-                if k and k % PACE == 0:
-                    time.sleep(0.001)   # a full sync's burst, paced so the controller's buffer keeps up
+            for bundle in build_bundles(msgs):     # several, each small enough to arrive whole
                 self.sock.sendto(bundle, (ip, self.port))
             self.sent += len(msgs)
             self.error = ""

@@ -378,7 +378,7 @@ class OscServer:
                 continue
             if address_key(addr) == SYNC:
                 self.host.monitor.record(MONITOR_SOURCE, addr, args, True, "", sender)
-                only = [str(a) for a in args] or None     # instance ids: their values alone
+                only = [a.lower() for a in args if isinstance(a, str)] or None    # ids: theirs alone (a button's 1.0 isn't one)
                 if self.feedback and sender:
                     self.feedback.seen(sender, sync=True, only=only)
                 elif self.feedback:
