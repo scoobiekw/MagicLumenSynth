@@ -26,6 +26,7 @@ import logging
 import socket
 import struct
 import threading
+import time
 import uuid
 
 from . import touchosc_wire
@@ -86,6 +87,9 @@ def message(*parts):
     """A ZMTP message: its frames, MORE on all but the last."""
     return b"".join(frame(p, more=k < len(parts) - 1) for k, p in enumerate(parts))
 
+
+FAILED = object()       # no signature: a layout that failed, or none failed
+RETRY = 15.0            # seconds before a layout that failed is made again, its signature the same
 
 class Connection:
     """One ZMTP peer on a connected socket: handshake, then frames in and messages out."""
@@ -194,7 +198,7 @@ class TouchOscServer:
         self.generation = 0                 # counts the whole layouts served
         self.updates = []                   # "u" bodies since the generation's layout
         self.served_signature = object()    # signature() when the layout was made
-        self.failed_signature = None        # signature() when making it last failed
+        self.failed = (FAILED, 0.0)         # (signature(), time.monotonic()) when making it last failed
         self.sock = None
         self.port = None
         self.error = ""
@@ -244,6 +248,7 @@ class TouchOscServer:
         self.threads = []
         self.port = None
         self.error = ""                     # not serving: nothing to say went wrong
+        self.failed = (FAILED, 0.0)         # started again: tried again
 
     close = stop
 
@@ -257,24 +262,27 @@ class TouchOscServer:
         """Make the layout again if signature() changed (or `force`): updates of the controls
         that changed when only those did, else a whole layout for every iPad. Never raises."""
         with self.build_lock:
+            sig = FAILED
             try:
                 sig = self.signature()
                 if not force and self.root is not None and sig == self.served_signature:
                     return
-                if not force and sig == self.failed_signature:
-                    return                          # it failed as it is: again once the patch changes
+                failed_sig, failed_at = self.failed
+                if sig == failed_sig and time.monotonic() - failed_at < RETRY:
+                    return                          # it failed as it is: again once that changes, or later
                 xml = self.make_layout()
                 if xml is None:
                     return
                 root = touchosc_wire.tree(xml)
             except Exception as e:
-                # remembered, or the watch makes the whole layout again at every poll, and fails:
-                # work enough to slow the frames (a Feedback crosspoint's ring, 0.3.05-rc.1)
-                self.failed_signature = sig if "sig" in locals() else None
+                # remembered, or the watch (and every iPad's request) makes the whole layout again,
+                # and fails, at every poll: enough to slow the frames (a Feedback crosspoint's
+                # ring, 0.3.05-rc.1)
+                self.failed = (sig, time.monotonic())
                 log.exception("the TouchOSC layout to serve")
                 self.error = f"Can't make the TouchOSC layout: {e}"
                 return
-            self.failed_signature = None
+            self.failed = (FAILED, 0.0)
             whole = WHOLE + touchosc_wire.document(root)
             with self.lock:
                 changed = None if self.root is None else touchosc_wire.changed(self.root, root)

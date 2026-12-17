@@ -72,7 +72,7 @@ DEFAULTS = {
                ("i", "gridSteps", 20), ("b", "interactive", None), ("b", "inverted", False), ("b", "locked", False),
                ("s", "name", None), ("i", "orientation", 0), ("b", "outline", True), ("i", "outlineStyle", 0),
                ("i", "pointerPriority", 0), ("i", "response", 0), ("i", "responseFactor", 100), ("s", "script", ""),
-               ("i", "shape", 2), ("s", "tag", ""), ("b", "visible", None)),
+               ("i", "shape", 2), ("s", "tag", ""), ("b", "visible", True)),
     "RADIO": (("b", "background", True), ("c", "color", None), ("f", "cornerRadius", 1.0), ("r", "frame", None),
               ("b", "grabFocus", True), ("b", "interactive", True), ("b", "locked", False), ("s", "name", None),
               ("i", "orientation", None), ("b", "outline", True), ("i", "outlineStyle", 1), ("i", "pointerPriority", 0),
