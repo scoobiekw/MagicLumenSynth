@@ -312,6 +312,51 @@ def test_spike_reads_a_point_nearer_the_centre_the_further_it_is_from_the_first_
     assert sample(out, at[0], at[1]) == pytest.approx(sample(round_, reads[0], reads[1]), abs=0.02)
 
 
+# ---------------------------------------------------------------- ratio and polar (Kaleido FX's)
+
+@pytest.mark.parametrize("ratio, scale", [(0.5, (1.0, 1.0)), (0.25, (1.0, 0.5)), (0.75, (0.5, 1.0)),
+                                          (0.0, (1.0, 0.0)), (1.0, (0.0, 1.0)), (-1.0, (1.0, 0.0))])
+def test_ratio_scales_the_mirrored_space_down_on_one_axis_and_is_even_at_one_half(ratio, scale):
+    assert kaleidoscope.constants(defaults(ratio=ratio), (96, 64))["kaleido_ratio"] == scale
+
+
+def test_ratio_at_its_ends_flattens_the_pattern_into_stripes(ctx):
+    """At 0 every row reads the same, so the pattern is vertical stripes; at 1 every column does."""
+    kw = {"segments": 5, "source": "quadratic", "source_params": SMOOTH}
+    across, up = render(ctx, ratio=0.0, **kw), render(ctx, ratio=1.0, **kw)
+    np.testing.assert_allclose(across, np.broadcast_to(across[:1], across.shape), atol=BILINEAR)
+    np.testing.assert_allclose(up, np.broadcast_to(up[:, :1], up.shape), atol=BILINEAR)
+    assert across[0].std() > 0.05 and up[:, 0].std() > 0.05
+
+
+def test_ratio_below_one_half_stretches_the_pattern_up_and_down(ctx):
+    """At 0.25 the mirrored space is read at half its height: a point 2 d above or below the centre
+    shows what d did at 0.5, and across nothing changes."""
+    kw = {"size": (96, 96), "segments": 5, "source": "quadratic", "source_params": SMOOTH}
+    even, tall = render(ctx, **kw), render(ctx, ratio=0.25, **kw)
+    for dx, dy in [(0.0, 20.0), (10.0, -15.0), (-17.0, 8.0)]:
+        assert sample(tall, 48 + dx, 48 + 2 * dy) == pytest.approx(sample(even, 48 + dx, 48 + dy), abs=0.02)
+
+
+def test_polar_is_off_by_default_and_its_scale_follows_the_frame():
+    assert kaleidoscope.constants(defaults(), (96, 64))["kaleido_polar"] == 0
+    c = kaleidoscope.constants(defaults(polar=True), (96, 64))
+    assert c["kaleido_polar"] == 1
+    assert c["kaleido_polar_scale"] == (64.0, 0.5)
+
+
+def test_polar_keeps_the_symmetry_and_reads_half_the_distance_along_the_first_mirror(ctx):
+    """Polar reads a folded point by its angle (a frame height to the radian, across) and half its
+    distance (up), so the pattern keeps its symmetry, and straight up from the centre, where the
+    angle is 0, a point r out shows what the plain kaleidoscope showed r / 2 out."""
+    kw = {"size": (64, 64), "segments": 4, "source": "quadratic", "source_params": SMOOTH}
+    plain, polar = render(ctx, **kw), render(ctx, polar=True, **kw)
+    np.testing.assert_allclose(polar, np.rot90(polar), atol=SYMMETRY)
+    assert not np.allclose(polar, plain, atol=0.05)
+    for r in (10.0, 20.0, 28.0):
+        assert sample(polar, 32, 32 - r) == pytest.approx(sample(plain, 32, 32 - r / 2), abs=0.02)
+
+
 # ---------------------------------------------------------------- edges and mix
 
 def test_each_edge_mode_fills_past_the_picture_as_named(ctx):
