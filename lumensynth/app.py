@@ -14,8 +14,8 @@ there, and the patch is reopened there (settings.Session). Around it:
   the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
   python-rtmidi is installed, both on the Host's master clock
   the previews (preview.py), read back at PREVIEW_FPS: a static thumbnail per instance (thumbs.py:
-  read back for a moment after an edit; while an Output is on air only for a few seconds after a
-  patch opens or a module is added, unless File > Settings > Thumbnails says so) and, while a full preview window is open, the Output it shows at full
+  read back for a moment after an edit; while an Output is on air only once, for an instance that
+  has none yet, unless File > Settings > Thumbnails says so) and, while a full preview window is open, the Output it shows at full
   resolution (what that Output sends). Viewers (viewer_feed.py) show the pictures
   in the window itself
   the HTTP server the window's page (page.html) talks to, on 127.0.0.1, port 8775 or the next
@@ -476,7 +476,6 @@ from .services import NdiService
 from .services import SourceService
 from .shader_thumbs import ShaderThumbs
 from .thumbs import THUMB_SETTLE
-from .thumbs import THUMB_WAIT
 from .thumbs import Thumbnails
 from .touchosc_serve import SERVICE as TOUCHOSC_SERVICE
 from .touchosc_serve import TouchOscServer
@@ -501,8 +500,8 @@ PORT_TRIES = 20
 PREVIEW_FPS = 15
 COST_KEPT = 600         # seconds the Canvas wizard trusts what a frame cost at another canvas
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
-THUMBS_NEW_GRAPH = THUMB_SETTLE + THUMB_WAIT + 1.0     # seconds a new graph (a patch opened, a module
-                                # added, a new canvas) takes its thumbnails, an Output on air or not
+THUMBS_CATCH_UP = 8             # thumbnails a preview frame at most, while an Output is on air, of
+                                # instances that have none yet (a patch opened, a module added)
 OVERLAP_STEP = 64               # an Overlap picture PNG's grey a Mapping (App.overlap_png; the page divides by it)
 PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
@@ -711,8 +710,8 @@ class App:
         self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
         self.thumbnails = settings.read_thumbnails(folder)  # File > Settings > Thumbnails
         self.thumbs_paused = False      # no thumbnails now: an Output is on air (_preview_sizes)
-        self._thumbs_graph, self._thumbs_until = (lambda: None), 0.0    # the graph last seen, and until
-                                        # when it takes thumbnails whatever is on air
+        self._thumbs_new = {}           # instance id -> when first seen without a thumbnail, while paused
+        self._thumbs_asked = set()      # the instances read back once while paused (a Viewer gives none)
         self.input_switches = settings.read_inputs(folder)  # View > MIDI input, OSC input (#580)
         keys.current.set(settings.read_keys(folder)["changes"])     # File > Settings > Keys (#454)
         self._keys_lock = threading.Lock()
@@ -1036,15 +1035,14 @@ class App:
         Outputs in a full preview. While an Output is on air no thumbnail is (unless File >
         Settings > Thumbnails says so), and which are due isn't even worked out (thumbs.due: 10 ms
         a time in a 105-module rig): each keeps its last, and catches up on its edits once none is.
-        A new graph (a patch opened, a module added) takes them for THUMBS_NEW_GRAPH all the same,
-        so its boxes aren't blank."""
-        now = time.monotonic()
-        if self._thumbs_graph() is not host.graph:
-            self._thumbs_graph, self._thumbs_until = weakref.ref(host.graph), now + THUMBS_NEW_GRAPH
-        self.thumbs_paused = (not self.thumbnails["on_air"] and now >= self._thumbs_until
-                              and shader_thumbs_module.on_air(host))
-        due = [] if self.thumbs_paused else self.thumbs.due(host)
-        if not self.thumbs_paused:
+        Only an instance with none yet (a patch opened, a module added) is read back, once
+        (_first_thumbs), so its box isn't blank."""
+        self.thumbs_paused = not self.thumbnails["on_air"] and shader_thumbs_module.on_air(host)
+        if self.thumbs_paused:
+            due = self._first_thumbs(host)
+            host.refresh(due)                   # an idle instance runs once for its thumbnail
+        else:
+            due = self.thumbs.due(host)
             host.refresh([*due, *self.thumbs.waiting])  # an idle instance runs once for its thumbnail,
                                                         # and while that waits for a source's first frame
         sizes = {iid: (iid, THUMB_BOX) for iid in due}
@@ -1053,6 +1051,21 @@ class App:
             if o in outputs:
                 sizes[FULL_KEY + o] = (o, None)
         return sizes
+
+    def _first_thumbs(self, host):
+        """While the thumbnails are paused: the instances to read back now, those without a
+        thumbnail THUMB_SETTLE after they were first seen so (a source's first picture may be
+        later: then it stays black until they update again), THUMBS_CATCH_UP a time at most, each
+        once. A Group swapped in mid-show costs a few small readbacks, not Thumbnails.due."""
+        now, instances = time.monotonic(), host.graph.instances
+        new = {iid: self._thumbs_new.get(iid, now) for iid in instances
+               if iid not in self._images and iid not in self._thumbs_asked}
+        due = [iid for iid, seen in new.items() if now - seen >= THUMB_SETTLE][:THUMBS_CATCH_UP]
+        for iid in due:
+            del new[iid]
+        self._thumbs_new = new
+        self._thumbs_asked = {iid for iid in self._thumbs_asked if iid in instances} | set(due)
+        return due
 
     # ------------------------------------------------------------ what the page asks
     def config(self):

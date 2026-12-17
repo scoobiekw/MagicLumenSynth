@@ -1047,17 +1047,20 @@ def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instanc
 
 
 def test_thumbnails_pause_while_an_output_is_on_air_and_catch_up_when_settings_allow(tmp_path):
-    """By default, a few seconds after the patch opens (its boxes get their thumbnails), no
-    thumbnail is worked out or read back while an Output is on air (the starter rig's is): the
-    page is told they're paused, and each keeps its last. File > Settings > Thumbnails turns them
-    back on, and an edit made meanwhile gets its thumbnail then."""
+    """By default no thumbnail is worked out or read back again while an Output is on air (the
+    starter rig's is): the page is told they're paused, and each keeps its last. An instance with
+    none yet (the patch opened, a module added) gets one, once. File > Settings > Thumbnails turns
+    them back on, and an edit made meanwhile gets its thumbnail then."""
     needs_gl()
     a = App(tmp_path)
     try:
         needs_real_time(a)
         assert a.json("/api/settings")["thumbnails"] == {"on_air": False}
-        _, first = preview(a, "pattern1")                                   # the patch opened: taken
-        time.sleep(max(0.0, lumen_app.THUMBS_NEW_GRAPH - thumbs.THUMB_SETTLE) + 0.5)
+        _, first = preview(a, "pattern1")                                   # the patch opened: one each
+        done = a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern",
+                                                                                  "id": "pattern9"}}]})
+        assert done["ok"], done
+        preview(a, "pattern9", after=done["frame"])                         # a module added: one
         done = a.control("/lumensynth/pattern1/spacing", 0.3)
         assert done["ok"]
         time.sleep(thumbs.THUMB_SETTLE + 1.0)

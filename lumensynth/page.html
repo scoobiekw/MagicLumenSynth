@@ -3874,7 +3874,7 @@ const menubar = (() => {
     thl.append(thumbsOnAir, " Update the modules' thumbnails while an Output is on air");
     section("Thumbnails", thl, Object.assign(document.createElement("p"), {textContent:
       "Off, each thumbnail keeps its last picture while an Output is on air, and catches up once none is "
-      + "(a patch opened or a module added still takes them, for a few seconds): "
+      + "(a module that has none yet still gets one): "
       + "working them out and reading them back costs every few frames time a large patch needs. Viewers stay live. "
       + `Default: ${st.thumbnails_default.on_air ? "on" : "off"}.`}));
     const [bklo, bkhi] = st.blackout_range;
