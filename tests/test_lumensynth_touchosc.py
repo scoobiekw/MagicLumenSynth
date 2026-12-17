@@ -101,6 +101,7 @@ def rows(blob=None):
             if tag.split()[0] in ("targets", "tabs"):
                 continue
             kind, address, *choices = tag.split()
+            kind = "names" if kind == "grid" else kind                      # a line of a grid of names
             assert kind in ("names", "numbers", "inputs") and "onReceiveOSC" in script, name
             if kind == "inputs":
                 choices = choices[1:]
@@ -776,11 +777,11 @@ def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(instrum
     """As the maintainer asked: A2's and B2's blend mode, alone on its line, is a grid of two steps
     a line at the page's right, under the source row, the Colour and Geometry groups taking the
     height it freed; each line of it a row on the one address, showing the mode only on the line
-    that holds it (CHOICE_SCRIPT selects none, -1, on the others)."""
+    that holds it (CHOICE_SCRIPT selects none, -1, on the others, and each starts so)."""
     blob, _ = instrument_layout(instrument)
     chains = next(p for p in pages(blob) if prop(p, "name") == "page1")
     kids = {prop(n, "name"): n for n in chains.findall("children/node")}
-    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_{k}"] for k in range(2, 6)]
+    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 6)]
     assert [len(prop(n, "tag").split()) - 2 for n in lines] == [2] * 5                 # 10 modes, 2 a line
     assert {prop(n, "tag").split()[1] for n in lines} == {"-|/lumensynth/side_a_blend/mode3|-|/lumensynth/side_b_blend/mode3"}
     boxes = [frame(n) for n in lines]
@@ -791,7 +792,8 @@ def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(instrum
     assert boxes[-1][1] + boxes[-1][3] == touchosc_export.PAGE_H - touchosc_export.MARGIN
     assert all(frame(n)[0] + frame(n)[2] < x for n in chains.findall("children/node")    # the groups left of it
                if n.get("type") != "LABEL" and frame(n)[1] > py + ph and n not in lines)
-    assert "self.values.x = picked" in prop(lines[0], "script") and "local picked = -1" in prop(lines[0], "script")
+    assert all(prop(n, "tag").split()[0] == "grid" for n in lines)                     # CHOICE_SCRIPT: none, -1,
+    assert "if picked == nil and grid then picked = -1 end" in prop(lines[0], "script")  # on the lines without it
 
 
 def test_an_effects_bypass_a_group_already_shows_is_not_made_again(instrument):

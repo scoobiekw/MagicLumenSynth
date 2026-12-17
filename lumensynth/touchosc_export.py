@@ -74,6 +74,8 @@ CHOICE_SCRIPT = """\
 -- "a1|a2|...", "-" for a Group without it, and its OSC messages come in one block per Group:
 -- the tab row notifies "target" {t, n, r, g, b}, and the row follows Group t's address alone, in
 -- tab t's colour, hidden for a Group without it.
+-- A line of a grid of choices (a blend mode's) is "grid <address> <choice> ...", as "names", but
+-- shows none (-1) when the host's choice is on another of its lines.
 local MAX = %(max)d
 local kind, address, count, choices = nil, nil, nil, {}
 local addresses, counts, active = {}, {}, 1
@@ -87,10 +89,12 @@ local function split(word)
   return out
 end
 
+local grid = false                      -- a line of a grid: none picked when the choice is on another
 local function parse()
   local words = {}
   for w in string.gmatch(self.tag, "%%S+") do words[#words + 1] = w end
   kind, choices = words[1], {}
+  if kind == "grid" then kind, grid = "names", true end
   addresses, counts = split(words[2]), {}
   local first = 3
   if kind == "inputs" then counts, first = split(words[3]), 4 end
@@ -100,13 +104,15 @@ local function parse()
 end
 
 local function select(value)
-  local picked = -1                      -- none: a grid's line without the choice
+  local picked = nil
   for i, choice in ipairs(choices) do
     local same
     if kind == "names" then same = string.lower(choice) == string.lower(tostring(value))
     else same = tonumber(choice) == tonumber(value) end
     if same then picked = i - 1 end
   end
+  if picked == nil and grid then picked = -1 end
+  if picked == nil then return end
   quiet = true
   self.values.x = picked
   quiet = false
@@ -1250,7 +1256,7 @@ BAND_MIN = 300                          # a page this tall or more holds groups 
 HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's controls), the room between groups
 MIN_BODY = 150                          # the least height left for faders under a page's rows
 GRID_COLUMNS, GRID_MOST = 2, 16         # a row of choices alone on its line: a grid at the page's right,
-GRID_W = 200                            # 2 steps a line, up to 8 lines (a blend mode's), this wide
+GRID_W = 200                            # 2 steps a line, up to 8 lines (a blend mode's), this wide; one a page
 LEVEL_W = 52
 BYPASS_H = 32                           # an effect group's Bypass button, under it
 MASTER = "master"                       # the Perform view's level of this name: at the right, under its Group's tab
@@ -1638,10 +1644,16 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         line["items"].append((it, line["x"], w, h))
         line["h"] = max(line["h"], h)
         line["x"] += w + GAP
-    grid = next((ln for ln in lines if body and len(ln["items"]) == 1 and ln["items"][0][0][1].kind == "choice"
-                 and id(ln["items"][0][0]) not in under and 2 < len(_steps(ln["items"][0][0][1])) <= GRID_MOST), None)
-    if grid is not None:                            # a row alone on its line: a grid at the page's right, under
-        lines.remove(grid)                          # the lines, the groups beside it taking the height
+    def gridded(ln):                                # a choice alone on its line, each grid line tall enough to touch
+        slot = ln["items"][0][0][1]
+        if not body or len(ln["items"]) != 1 or slot.kind != "choice" or any(ip and _crosspoint(*ip) for ip in slot.params):
+            return False
+        n = -(-len(_steps(slot)) // GRID_COLUMNS)
+        room = height - sum(o["h"] + GAP for o in lines if o is not ln) - HEAD_H + GAP
+        return 1 < n and len(_steps(slot)) <= GRID_MOST and room / n - GAP >= LINE_H // 2
+    grid = next((ln for ln in lines if gridded(ln)), None)
+    if grid is not None:                            # a grid at the page's right, under the other lines, the
+        lines.remove(grid)                          # groups beside it taking the height its line had
     for ln in lines:                                # a line's spare width: its rows' steps wider, up to STEP_MAX,
         spare = width - ln["x"] + GAP               # and a Take as wide as its name needs, up to TAKE_MAX
         grow = [max(0, NAME_W + len(_steps(it[1])) * STEP_MAX - w) if it[0] == "row" and w < width
@@ -2116,13 +2128,14 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
 def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=None):
     """A row of choices: its name at its left, then its steps (a Router's inputs named after what
     feeds them); not `labelled`: without its steps' names (a Preview under its Program); `steps`:
-    those of its choices alone (a line of its grid)."""
+    those of its choices alone (a line of its grid: none picked till the host says)."""
     x, y, w, h = frame
     out = []
     if named:
         out.append(label(name + "_name", slot.text, (x, y, NAME_W - GAP, h), _size_for(slot.text, NAME_W - GAP, (12, 10, 9, 8)),
                          follow=_follow([slot], [slot.text])))
         x, w = x + NAME_W, w - NAME_W
+    line = steps is not None
     steps = steps or _steps(slot)
     addrs = slot.addresses()
     if len(slot.params) == 1 and slot.params[0] is not None and _crosspoint(*slot.params[0]):
@@ -2136,7 +2149,7 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
     if slot.kind == "inputs":
         steps = _source_texts(pp, slot, steps)
         counts = [None if ip is None else ROUTER_INPUTS.format(instance=ip[0].id) for ip in slot.params]
-    tag = " ".join(["names" if slot.kind == "choice" else "inputs", "|".join(a or "-" for a in addrs)]
+    tag = " ".join(["grid" if line else "names" if slot.kind == "choice" else "inputs", "|".join(a or "-" for a in addrs)]
                    + (["|".join(c or "-" for c in counts)] if counts else []) + [c for c, _ in steps])
     pairs = [None if a is None else (a, c) for a, c in zip(addrs, counts or [None] * len(addrs))]
     msgs = _blocks(pairs, lambda ac, e: osc(ac[0], "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False, enabled=e)
@@ -2145,7 +2158,7 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
     props = _shared_props(slot, colour, mask=False) + [prop("steps", "i", len(steps)), prop("orientation", "i", 1),
                                                        prop("tag", "s", tag),
                                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})]
-    out.append(node("RADIO", name, (x, y, w, h), props, values=value("x", 0) + value("touch", "false"), messages=msgs))
+    out.append(node("RADIO", name, (x, y, w, h), props, values=value("x", -1 if line else 0) + value("touch", "false"), messages=msgs))
     step = w / len(steps)
     if not labelled:
         return out
@@ -2161,14 +2174,14 @@ def _grid_nodes(pp, name, slot, frame, colour):
     """A row of choices as a grid (_place's "grid"): its name over it, then a line of GRID_COLUMNS
     steps under another, each line a row of its own on the one address (CHOICE_SCRIPT: the line
     holding the choice the host feeds back shows it, the others none); the first line is named as
-    the row, the rest <row>_2, <row>_3, ..."""
+    the row, the rest <row>_line2, <row>_line3, ... (no step's label: <row>_<choice>)."""
     x, y, w, h = frame
     steps = _steps(slot)
     lines = [steps[i:i + GRID_COLUMNS] for i in range(0, len(steps), GRID_COLUMNS)]
     out = [label(name + "_name", slot.text, (x, y, w, HEAD_H), 12, follow=_follow([slot], [slot.text]))]
     pitch = (h - HEAD_H + GAP) / len(lines)
     for k, part in enumerate(lines):
-        out += _row_nodes(pp, name if k == 0 else f"{name}_{k + 1}", slot,
+        out += _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
                           (x, round(y + HEAD_H + k * pitch), round(w * len(part) / GRID_COLUMNS), round(pitch) - GAP),
                           colour, named=False, steps=part)
     return out

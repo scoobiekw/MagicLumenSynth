@@ -64,7 +64,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    bands as hold its groups, so its faders run its height; a line of rows shares its spare width
    among its rows' steps, up to 80 each (#590). A row of choices that would stand alone on a line
    of its own (a blend mode) is a grid instead, two steps a line, at the page's right under the
-   lines above it, and the groups take the height it would have had (the maintainer's choice).
+   lines above it, and the groups take the height it would have had (the maintainer's choice);
+   one grid a page, and only where each of its lines stays 20 px tall or more.
 
 ## Not yet
 
