@@ -86,18 +86,21 @@ def link_module():
             "params": {"parameters": [p("/quantum", 4, hexMode=False), p("/beatsStartAt1", True)]}}
 
 
-def sound_card_module():
+def sound_card_module(fps=None):
+    """fps: the LTC frame rate to decode ("24", "25", "29.97" or "30"); None: Chataigne's default."""
+    ltc = [p("/enabled", True)] + ([p("/fps", fps)] if fps else [])
     return {"niceName": "Sound Card", "type": "Sound Card", "params": {"containers": {
-        "ltc": {"parameters": [p("/enabled", True)]}}}}
+        "ltc": {"parameters": ltc}}}}
 
 
-def mapping_layer(name, address, keys, value_range, enabled=True):
-    """A Mapping layer: an automation curve through keys, sent to address at FPS."""
+def mapping_layer(name, address, keys, value_range, enabled=True, length=LENGTH):
+    """A Mapping layer: an automation curve through keys, sent to address at FPS, on a sequence
+    `length` seconds long."""
     params = [p("/listSize", 120.0), p("/uiHeight", 120, hexMode=False)]
     if not enabled:
         params.append(p("/enabled", False))
     return {"niceName": name, "type": "Mapping", "parameters": params, "containers": {
-        "automation": {"parameters": [p("/length", LENGTH), p("/viewValueRange", list(value_range)),
+        "automation": {"parameters": [p("/length", length), p("/viewValueRange", list(value_range)),
                                       p("/range", list(value_range), enabled=True)],
                        "hideInEditor": True, **view(),
                        "items": [{"niceName": f"Key {i}", "type": "Key", "containers": {"easing": {}},

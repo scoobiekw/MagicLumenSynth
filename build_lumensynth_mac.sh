@@ -22,13 +22,13 @@ python -m pip install --upgrade pip >/dev/null
 python -m pip install -r requirements/app-macos.txt pyinstaller
 python -c 'import moderngl, syphon, webview, rtmidi, av; print("moderngl, syphon, webview, rtmidi and av import OK")'
 
-# The page, the modules' manifests and GLSL, the shared shaders (shaders/*.glsl), the TouchOSC layout, the bundled patches and
-# the third-party notices travel inside the app, where lumensynth/ finds them beside its code.
+# The page, the modules' manifests and GLSL, the shared shaders (shaders/*.glsl), the TouchOSC layout, the bundled patches, their clips
+# (patches/media) and the third-party notices travel inside the app, where lumensynth/ finds them beside its code.
 echo "==> Building Magic LumenSynth.app"
 pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --osx-bundle-identifier com.magiclumensynth.app --icon icon.icns \
   --add-data "lumensynth/page.html:lumensynth" --add-data "lumensynth/modules:lumensynth/modules" --add-data "lumensynth/touchosc:lumensynth/touchosc" \
-  --add-data "shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "shaders/LumenLight.glsl:shaders" --add-data "shaders/LumenKey.glsl:shaders" --add-data "shaders/LumenMask.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." --add-data "patches/*.json:patches" \
+  --add-data "shaders/MoireField.glsl:shaders" --add-data "shaders/LumenSource.glsl:shaders" --add-data "shaders/LumenLight.glsl:shaders" --add-data "shaders/LumenKey.glsl:shaders" --add-data "shaders/LumenMask.glsl:shaders" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." --add-data "patches/*.json:patches" --add-data "patches/media/*.mp4:patches/media" \
   --collect-submodules lumensynth \
   --collect-all syphon --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all av --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all sounddevice --collect-all link --hidden-import _link \
   --exclude-module cyndilib --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \

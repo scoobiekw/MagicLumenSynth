@@ -332,6 +332,18 @@ press waits for the bar, then fades over it. Nothing runs free (no Spin, Flow or
 tempo and it all follows. `tests/test_lumensynth_patch_tours.py` checks one LFO per division, the
 output the same 16 bars on, and the Takes and Auto landing on the bar.
 
+## `clip_show.json`: Clip show: four clips on a Chataigne timeline
+
+The app's half of the clip show (docs/chataigne.md, scoobiekw/MagicLumenSynth#612): four Media clips
+(`media/clip_show_*.mp4`, 6 s loops at 640 x 360, about 0.8 MB together) on two Bus Routers into a
+Mixer, then Geometry, Kaleidoscope, Twirl, RGB Shift, Blur and Color into a Viewer. Written, with
+the clips, the Chataigne project and its LTC file, by `tools/chataigne_clip_show.py`: change the
+tool and run it again rather than editing the patch. A Media names its clip relative to this
+folder (media.resolve), and the builds carry `media/`. The Effects rest at Mix 0 (Blur at Amount
+0) until the timeline brings each in. `tests/test_lumensynth_chataigne_clip_show.py` checks that
+every message the project sends is one this patch answers, the clips' size and length, the LTC
+file's timecode, and that at most two of the resting Effects run at once.
+
 ## `laser_speckle.json`: Laser speckle: a rough surface in a laser's light
 
 **Rough surface** is an ISF shader the patch carries (`shaders`): a random height (grey, 0 to 1) per

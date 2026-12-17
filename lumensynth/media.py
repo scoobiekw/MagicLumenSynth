@@ -24,6 +24,10 @@ what forwards play does. Otherwise it is long-GOP (H.264...): the frame after th
 the next one out of the decoder, and any other frame is decoded from the keyframe before it, all
 those on the way kept in the cache, so backwards play works, slowly.
 
+A relative path that isn't there from the working folder is looked for in the bundled patches
+folder (resolve): a bundled patch names its clips so (patches/media/, the clip show's,
+scoobiekw/MagicLumenSynth#612), wherever the app is installed.
+
 A folder of numbered images is an image sequence at `fps`, read one file a frame with Pillow. A
 still image is one frame (duration 0). An audio file is decoded whole, as float32, into memory
 (at most AUDIO_LIMIT seconds).
@@ -52,6 +56,8 @@ AUDIO_LIMIT = 30 * 60           # seconds of audio decoded into memory, at most
 CACHE_BYTES = 256 << 20         # the frame cache's budget
 CACHE_MIN, CACHE_MAX = 4, 32    # frames, whatever the budget says
 AHEAD = 3                       # frames decoded ahead of the play head, in its direction
+# the bundled patches' folder, as bundled.PATCHES_DIR (bundled.py imports the rig, which imports what imports this)
+PATCHES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "patches")
 NO_FILE = "none"                # the `file` parameter naming no file (a text parameter is never empty)
 NAMES = {"mjpeg": "Motion JPEG", "dxv": "DXV", "hap": "HAP", "prores": "ProRes", "dnxhd": "DNxHD",
          "cfhd": "CineForm", "png": "PNG", "qoi": "QOI", "h264": "H.264", "hevc": "H.265", "vp9": "VP9",
@@ -215,6 +221,16 @@ def _load_image(path):
     raise RuntimeError("no picture in it")
 
 
+def resolve(path):
+    """path, or for a relative path that isn't there, the same under the bundled patches' folder
+    (bundled.PATCHES_DIR) if it is there."""
+    if path and path.lower() != NO_FILE and not os.path.isabs(path) and not os.path.exists(path):
+        bundled = os.path.join(PATCHES_DIR, path)
+        if os.path.exists(bundled):
+            return bundled
+    return path
+
+
 class Media:
     """A file being opened, then open (see the module docstring). Every method but the
     attributes is for the Player's thread, or tests, once `ready`."""
@@ -251,7 +267,7 @@ class Media:
             self.ready.set()
 
     def _open(self):
-        path = self.path
+        path = resolve(self.path)
         if not path or path.lower() == NO_FILE:
             self.error = "no file chosen"
             return

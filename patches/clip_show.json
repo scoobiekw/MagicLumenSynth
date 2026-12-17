@@ -1,0 +1,367 @@
+{
+ "format": 5,
+ "name": "Clip show: four clips on a Chataigne timeline",
+ "description": "Four short clips on two Bus Routers into a Mixer, then Geometry, Kaleidoscope, Twirl, RGB Shift, Blur and Color: the demo docs/chataigne.md's clip show drives from a Chataigne timeline chasing LTC. On its own, the clips loop: raise an Effect's Mix to see it.",
+ "category": "Control and timing",
+ "canvas": [
+  1280,
+  720
+ ],
+ "layout": {
+  "windows": [
+   {
+    "id": "main",
+    "root": {
+     "split": "column",
+     "sizes": [
+      0.5,
+      0.5
+     ],
+     "children": [
+      {
+       "split": "row",
+       "sizes": [
+        0.22,
+        0.56,
+        0.22
+       ],
+       "children": [
+        {
+         "pane": "viewer:view_a"
+        },
+        {
+         "pane": "viewer:show"
+        },
+        {
+         "pane": "viewer:view_b"
+        }
+       ]
+      },
+      {
+       "split": "row",
+       "sizes": [
+        0.8,
+        0.2
+       ],
+       "children": [
+        {
+         "split": "row",
+         "sizes": [
+          0.55,
+          0.45
+         ],
+         "children": [
+          {
+           "pane": "graph"
+          },
+          {
+           "pane": "parameters"
+          }
+         ]
+        },
+        {
+         "split": "column",
+         "sizes": [
+          0.4,
+          0.6
+         ],
+         "children": [
+          {
+           "pane": "clock"
+          },
+          {
+           "pane": "groups"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "instances": [
+  {
+   "id": "clip1",
+   "module": "media",
+   "name": "Clip 1",
+   "params": {
+    "file": "media/clip_show_plasma.mp4",
+    "fit": "fill"
+   }
+  },
+  {
+   "id": "clip2",
+   "module": "media",
+   "name": "Clip 2",
+   "params": {
+    "file": "media/clip_show_rings.mp4",
+    "fit": "fill"
+   }
+  },
+  {
+   "id": "clip3",
+   "module": "media",
+   "name": "Clip 3",
+   "params": {
+    "file": "media/clip_show_moire.mp4",
+    "fit": "fill"
+   }
+  },
+  {
+   "id": "clip4",
+   "module": "media",
+   "name": "Clip 4",
+   "params": {
+    "file": "media/clip_show_cells.mp4",
+    "fit": "fill"
+   }
+  },
+  {
+   "id": "deck_a",
+   "module": "router",
+   "name": "Deck A",
+   "params": {
+    "program": 1,
+    "preview": 2,
+    "quantize": "immediate"
+   }
+  },
+  {
+   "id": "deck_b",
+   "module": "router",
+   "name": "Deck B",
+   "params": {
+    "program": 1,
+    "preview": 2,
+    "quantize": "immediate"
+   }
+  },
+  {
+   "id": "mixer",
+   "module": "mixer",
+   "name": "Mixer",
+   "params": {
+    "crossfade": 0.0
+   }
+  },
+  {
+   "id": "geometry",
+   "module": "geometry",
+   "name": "Geometry",
+   "params": {
+    "edge": "mirror"
+   }
+  },
+  {
+   "id": "kaleidoscope",
+   "module": "kaleidoscope",
+   "name": "Kaleidoscope",
+   "params": {
+    "segments": 8,
+    "mix": 0.0
+   }
+  },
+  {
+   "id": "twirl",
+   "module": "twirl",
+   "name": "Twirl",
+   "params": {
+    "radius": 0.8,
+    "mix": 0.0
+   }
+  },
+  {
+   "id": "rgb_shift",
+   "module": "rgb_shift",
+   "name": "RGB Shift",
+   "params": {
+    "distance_r": 0.02,
+    "distance_g": 0.02,
+    "distance_b": 0.02,
+    "mix": 0.0
+   }
+  },
+  {
+   "id": "blur",
+   "module": "blur",
+   "name": "Blur",
+   "params": {
+    "amount": 0.0
+   }
+  },
+  {
+   "id": "colour",
+   "module": "color",
+   "name": "Colour"
+  },
+  {
+   "id": "view_a",
+   "module": "viewer",
+   "name": "Deck A"
+  },
+  {
+   "id": "show",
+   "module": "viewer",
+   "name": "Show"
+  },
+  {
+   "id": "view_b",
+   "module": "viewer",
+   "name": "Deck B"
+  }
+ ],
+ "wires": [
+  {
+   "from": [
+    "clip1",
+    "picture"
+   ],
+   "to": [
+    "deck_a",
+    "input1"
+   ]
+  },
+  {
+   "from": [
+    "clip2",
+    "picture"
+   ],
+   "to": [
+    "deck_a",
+    "input2"
+   ]
+  },
+  {
+   "from": [
+    "clip3",
+    "picture"
+   ],
+   "to": [
+    "deck_b",
+    "input1"
+   ]
+  },
+  {
+   "from": [
+    "clip4",
+    "picture"
+   ],
+   "to": [
+    "deck_b",
+    "input2"
+   ]
+  },
+  {
+   "from": [
+    "deck_a",
+    "program"
+   ],
+   "to": [
+    "mixer",
+    "a"
+   ]
+  },
+  {
+   "from": [
+    "deck_b",
+    "program"
+   ],
+   "to": [
+    "mixer",
+    "b"
+   ]
+  },
+  {
+   "from": [
+    "deck_a",
+    "program"
+   ],
+   "to": [
+    "view_a",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "deck_b",
+    "program"
+   ],
+   "to": [
+    "view_b",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "mixer",
+    "picture"
+   ],
+   "to": [
+    "geometry",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "geometry",
+    "picture"
+   ],
+   "to": [
+    "kaleidoscope",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "kaleidoscope",
+    "picture"
+   ],
+   "to": [
+    "twirl",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "twirl",
+    "picture"
+   ],
+   "to": [
+    "rgb_shift",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "rgb_shift",
+    "picture"
+   ],
+   "to": [
+    "blur",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "blur",
+    "picture"
+   ],
+   "to": [
+    "colour",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "colour",
+    "picture"
+   ],
+   "to": [
+    "show",
+    "picture"
+   ]
+  }
+ ]
+}
