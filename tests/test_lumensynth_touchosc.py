@@ -439,7 +439,7 @@ def paths(n):
     return [address_of(m) for m in own_messages(n)]
 
 
-def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_old_layouts_count(instrument):
+def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measured_budget(instrument):
     blob, info = instrument_layout(instrument)
     spare = ("sources", "output9")                      # the Source matrix's spare output: nothing to route
     assert info["laid_out"] == len(everything_picked(instrument) - {spare}) and info["left_out"] == []
@@ -449,8 +449,12 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
     assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return", "Routing"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
-    assert info["controls"] == len(list(tree(blob).iter("node"))) < 900    # the hand-made one's 884, and
-    # #631's Destinations on Routing until #632 gives them a page; a budget to measure again on the iPad
+    # The budget is measured, not the hand-made rig's 884: on the maintainer's iPad (2026-12-17) this
+    # layout with hidden copies of its Perform pages, up to 2,683 nodes (1,218 scripts, 4,160 OSC
+    # messages, 4,105 of them receiving feedback), opened, switched tabs, followed a fader both ways
+    # and blinked its Takes with no lag. 2,500 keeps a margin under that; past it, measure again
+    # (docs/touchosc-style.md, rule 7).
+    assert info["controls"] == len(list(tree(blob).iter("node"))) < 2500
 
 
 def test_a_control_marked_touchosc_false_is_left_off_the_page_but_still_answers(instrument):

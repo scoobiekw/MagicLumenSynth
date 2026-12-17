@@ -3760,26 +3760,7 @@ class Host:
                 if not is_viewer(inst):
                     out.append((TALLY_ADDRESS.format(instance=inst.id), [self._tally(inst.id)]))
                 for p in inst.manifest.parameters:
-                    if p.type == "trigger":
-                        if armable(inst, p):            # a Take: armed while it waits for its point
-                            out.append((PARAM_ADDRESS.format(instance=inst.id, param=p.id) + PENDING,
-                                        [int((id(inst), p.id) in waiting)]))
-                        continue
-                    addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
-                    mod = inst.values.mods.get(p.id)
-                    if mod is not None:
-                        v = inst.values.modulated(p)
-                    if p.type == "float":
-                        out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, inst.values.range(p)))])]
-                    elif p.type == "toggle":
-                        out.append((addr, [int(v)]))
-                    else:
-                        out.append((addr, [v]))
-                    if p.field:
-                        out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
-                    if mod is not None:
-                        out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
-                                for k, v in mod.shown().items()]
+                    self._param_feedback(inst, p, waiting, out)
                 if routers.of(inst) is not None:    # how many inputs a controller's row offers, and their labels
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
                     out.append((ROUTER_LABELS.format(instance=inst.id),
@@ -3813,6 +3794,55 @@ class Host:
             out += [(measure_address(n), [float(self.measured.value(n))])
                     for n in self.measures_out if n in self.measured]
             out += self._labels()
+            out += self._control_feedback(out)
+        return out
+
+    def _param_feedback(self, inst, p, waiting, out):
+        """A parameter's entries in controls() (host locked), added to `out`: a Take's /pending,
+        else its value (as modulated now), /norm for a float, /depth for a field-driven one and
+        its modulator's settings (/mod/<setting>)."""
+        if p.type == "trigger":
+            if armable(inst, p):            # a Take: armed while it waits for its point
+                out.append((PARAM_ADDRESS.format(instance=inst.id, param=p.id) + PENDING,
+                            [int((id(inst), p.id) in waiting)]))
+            return
+        addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
+        mod = inst.values.mods.get(p.id)
+        if mod is not None:
+            v = inst.values.modulated(p)
+        if p.type == "float":
+            out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, inst.values.range(p)))])]
+        elif p.type == "toggle":
+            out.append((addr, [int(v)]))
+        else:
+            out.append((addr, [v]))
+        if p.field:
+            out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
+        if mod is not None:
+            out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v]) for k, v in mod.shown().items()]
+
+    def moving_controls(self):
+        """The part of controls() that moves with no edit, from frame to frame: each instance's
+        tally, each Take's /pending, each modulated parameter's and each fading one's (an Auto,
+        fades.py) entries, the show position, the
+        frame rate readout, the tempo and the Measurements; and the Group Controls that show
+        those. Feedback lists these at its capped rate while a controller is connected
+        (OscFeedback.tick), where listing every value (thousands, with labels) cost the frames
+        several ms each time; an edit lists everything (Host.listeners)."""
+        out = []
+        with self.lock:
+            waiting, fading = self._waiting(), self.fades.moving()
+            for inst in (self.graph.instances.values() if self.graph else ()):
+                if not is_viewer(inst):
+                    out.append((TALLY_ADDRESS.format(instance=inst.id), [self._tally(inst.id)]))
+                for p in inst.manifest.parameters:
+                    if (p.id in inst.values.mods or (id(inst.values), p.id) in fading
+                            or (p.type == "trigger" and armable(inst, p))):
+                        self._param_feedback(inst, p, waiting, out)
+            out += self.transport.controls()
+            out += [(FPS_ADDRESS, [self.fps_readout]), (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]
+            out += [(measure_address(n), [float(self.measured.value(n))])
+                    for n in self.measures_out if n in self.measured]
             out += self._control_feedback(out)
         return out
 

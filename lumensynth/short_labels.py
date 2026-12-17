@@ -16,6 +16,7 @@ shortened again.
         its feedback: the short label as it is now, on a change, a rename and a sync.
 """
 from collections.abc import Mapping
+from functools import lru_cache
 
 FIELD = "short_label"                   # an instance's (a Group's) own short label, when edited
 OP = "short_label"                      # the edit (edits.py)
@@ -52,6 +53,13 @@ def _paired(words):
 
 
 def shortened(name, prefixes=()):
+    """_shortened's, remembered: feedback lists every short label at each change (Host.controls),
+    and working each out again cost a connected controller half of each listing."""
+    return _shortened(str(name), tuple(str(p or "") for p in prefixes))
+
+
+@lru_cache(maxsize=4096)
+def _shortened(name, prefixes):
     """`name` shortened (see the module's docstring): without `prefixes` (its Group's name, what
     its Group's members' names share in front, the patch's name) and BRANDS in front, the longest
     that is in front first, each once; then, still longer than LONGEST, cut at a word, a number or

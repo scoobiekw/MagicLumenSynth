@@ -32,6 +32,7 @@ from .osc import build_bundles
 FEEDBACK_PORT = 9011
 MIN_INTERVAL = 1 / 30               # seconds between batches to one target
 MAX_SENDERS = 8                     # the controllers fed back to, the most recent senders
+FULL_EVERY = 1.0                    # seconds between ticks that list every value, not only the moving
 
 
 def changed(last, msgs):
@@ -111,6 +112,7 @@ class OscFeedback:
         self.error = ""
         self._incoming = threading.local()   # the controller message being handled
         self._next_tick = 0.0           # time.monotonic() when tick() next looks for moved values
+        self._next_full = 0.0           # ... and next lists every value (FULL_EVERY)
         host.listeners.append(self.on_change)
 
     def configure(self, enabled=None, host=None, port=None, reply_to_sender=None, echo=None):
@@ -176,9 +178,11 @@ class OscFeedback:
         finally:
             self._incoming.value = None
 
-    def on_change(self):
-        """A control value changed: send what changed since the last send."""
-        controls = self.host.controls()     # before our lock: the frame thread holds the host's
+    def on_change(self, controls=None):
+        """A control value changed: send what changed since the last send (of `controls`, those
+        listed; every value by default)."""
+        if controls is None:
+            controls = self.host.controls()     # before our lock: the frame thread holds the host's
         with self.lock:                     # lock when it ticks, and then takes ours
             if not self.enabled:
                 return
@@ -193,14 +197,20 @@ class OscFeedback:
 
     def tick(self):
         """A frame ran: send the modulated values that moved (at most one bundle per target per
-        min_interval)."""
+        min_interval). Those that move with no edit alone (Host.moving_controls): every value,
+        thousands with their labels, cost a big patch's frames several ms each time; every value
+        once each FULL_EVERY, for what changes with no edit and isn't among those."""
         now = time.monotonic()
         with self.lock:                     # no one to send to, or a batch couldn't go yet anyway: don't
             idle = not self.enabled or not self.targets() or now < self._next_tick     # list every value
+            full = not idle and now >= self._next_full
             if not idle:
                 self._next_tick = now + self.throttle.min_interval
+            if full:
+                self._next_full = now + FULL_EVERY
         if not idle:
-            self.on_change()
+            moving = getattr(self.host, "moving_controls", None)
+            self.on_change(None if full or moving is None else moving())
 
     def restore(self, ip, addrs):
         """Send `ip` the host's values at what `addrs` (control addresses) set: its messages there

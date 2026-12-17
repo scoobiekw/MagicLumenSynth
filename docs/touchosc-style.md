@@ -61,7 +61,12 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 6. **Edges line up.** Faders that start together end together; the levels share one top and one
    bottom, down to the crossfader's row, the master level too, as wide and as tall as the others
    (the maintainer's choice over the rig's taller Composition fader); a tab row's steps abut.
-7. **Count.** The instrument stays under the rig's 884 nodes.
+7. **Count.** The instrument stays under 2,500 nodes, a budget measured on the maintainer's iPad
+   rather than the rig's 884 (2026-12-17): the instrument's layout (895 nodes) with 1 to 6 hidden copies of its
+   Perform pages, up to 2,683 nodes, 1,218 scripts and 4,160 OSC messages (4,105 receiving feedback),
+   opened, switched tabs, followed a fader both ways and blinked its Takes with no lag at every
+   size (`tools/touchosc_budget_variants.py` makes them). A layout heading past 2,500 is measured
+   again, larger, before the budget moves.
 8. **Chains run left to right.** A page's groups stand in signal order, each instance after those
    feeding it (a source's Colour, then its Geometry; Edges, Delay RGB, Feedback, Twirl, RGB shift),
    the maintainer's choice over the rig's geometry-first look (#590).
