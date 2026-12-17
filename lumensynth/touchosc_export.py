@@ -217,14 +217,17 @@ TARGET_SCRIPT = """\
 -- one block per Group, and the tab row notifies "target" {t, n, r, g, b}: block t is enabled,
 -- the rest not, so it sends to and follows Group t alone, in tab t's colour {r, g, b} (#568). The
 -- tag marks the Groups that have this control, a "1" each: for one that hasn't, it is hidden, with its name.
--- A script after this one may define retargeted(), called after each change (a Take's blink).
+-- A script after this one may define retargeted(), called after each change (a Take's blink),
+-- and remembered(), how many messages at the end are its own, left on (MEMORY_SCRIPT's).
 function onReceiveNotify(key, value)
   if key ~= "target" then return end
   local t, n = value[1], value[2]
   local msgs = self.messages.OSC
-  local per = #msgs / n
+  local own = #msgs
+  if remembered ~= nil then own = own - remembered() end
+  local per = own / n
   local has = string.sub(self.tag, t, t) == "1"
-  for i = 1, #msgs do msgs[i].enabled = has and math.floor((i - 1) / per) + 1 == t end
+  for i = 1, own do msgs[i].enabled = has and math.floor((i - 1) / per) + 1 == t end
   if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
   target = t
   self.visible = has
@@ -237,26 +240,42 @@ end
 """
 
 MEMORY_SCRIPT = """-- Remembered values (after TARGET_SCRIPT): the tag goes on "<var>=<a1>|<a2>|... ...", each
--- target's address for each of the control's values ("-" for a target without it). The host's
--- feedback for every target is heard and kept, the picked one's shown as usual; picking a tab
--- shows that target's kept values at once, before the host's resync answers. Messages are off
--- while they're set, and back on the next frame, so showing one never sends it to the host.
-local memory = {}                       -- target -> var -> the value last heard
+-- target's address for each of the control's values ("-" for a target without it), and the
+-- control's last messages are one receive-only message per address listed, always on, as
+-- TouchOSC hands a script only what its messages receive. The host's feedback for every target
+-- is kept, the picked one's shown as usual; picking a tab shows that target's kept values at
+-- once, before the host's resync answers. Messages are off while they're set, and back on the
+-- next frame, so showing one never sends it to the host. Moving the control keeps its value too.
+local memory = {}                       -- target -> var -> the value last heard or set
 local where = nil                       -- an address in lower case -> {var, target}
+local listed = 0                        -- the addresses listed: the receive-only messages at the end
 local resume = nil                      -- the messages' enabled flags, restored next frame
 
 local function learn()
-  where = {}
+  where, listed = {}, 0
   for word in string.gmatch(self.tag, "%S+") do
     local var, list = string.match(word, "^(%w+)=(.+)$")
     if var ~= nil then
       local t = 0
       for a in string.gmatch(list, "[^|]+") do
         t = t + 1
-        if a ~= "-" then where[string.lower(a)] = {var, t} end
+        if a ~= "-" then
+          where[string.lower(a)] = {var, t}
+          listed = listed + 1
+        end
       end
     end
   end
+end
+
+function remembered()
+  if where == nil then learn() end
+  return listed
+end
+
+local function keep(t, var, v)
+  if memory[t] == nil then memory[t] = {} end
+  memory[t][var] = v
 end
 
 function onReceiveOSC(message)
@@ -264,29 +283,29 @@ function onReceiveOSC(message)
   local w = where[string.lower(message[1])]
   if w == nil then return false end
   local arg = message[2][1]
-  if arg ~= nil then
-    if memory[w[2]] == nil then memory[w[2]] = {} end
-    memory[w[2]][w[1]] = arg.value
-  end
+  if arg ~= nil then keep(w[2], w[1], arg.value) end
   return w[2] ~= (target or 1)          -- another target's: kept, not shown
+end
+
+function onValueChanged(key)
+  if resume == nil and (key == "x" or key == "y") then keep(target or 1, key, self.values[key]) end
 end
 
 function retargeted()
   local kept = memory[target or 1]
   if kept == nil then return end
   local msgs = self.messages.OSC
-  if resume == nil then
-    resume = {}
-    for i = 1, #msgs do resume[i] = msgs[i].enabled end
-  end
-  for i = 1, #msgs do msgs[i].enabled = false end
+  local own = #msgs - remembered()      -- ours, at the end, stay on: they only receive
+  resume = {}                           -- TARGET_SCRIPT has just set them for this target
+  for i = 1, own do resume[i] = msgs[i].enabled end
+  for i = 1, own do msgs[i].enabled = false end
   for var, v in pairs(kept) do self.values[var] = v end
 end
 
 function update()
   if resume == nil then return end
   local msgs = self.messages.OSC
-  for i = 1, #msgs do msgs[i].enabled = resume[i] end
+  for i = 1, #resume do msgs[i].enabled = resume[i] end
   resume = nil
 end
 """
@@ -2008,6 +2027,12 @@ def _shared_props(slot, colour, mask=True, remember=()):
     return props
 
 
+def _remembering(remember):
+    """MEMORY_SCRIPT's messages, after the control's own: one receive-only per address `remember`
+    lists, (var, addresses) each, always on, with no value of its own (the script keeps it)."""
+    return "".join(osc(a, "ANY", receive=True, send=False) for _, addrs in remember for a in addrs if a)
+
+
 def _script(slot, extra="", remember=False):
     """TARGET_SCRIPT on a shared page, and MEMORY_SCRIPT when it remembers each target's values."""
     text = (TARGET_SCRIPT + (MEMORY_SCRIPT if remember else "") if len(slot.params) > 1 else "") + extra
@@ -2037,9 +2062,10 @@ def _size_for(text, width, sizes):
 def _fader_nodes(name, slot, frame, colour, orientation=0):
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
-    remember = [("x", slot.addresses("/norm"))]
+    remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
+    msgs += _remembering(remember)
     return node("FADER", name, frame, _shared_props(slot, colour, remember=remember) + [prop("orientation", "i", orientation)]
-                + _script(slot, remember=True),
+                + _script(slot, remember=bool(remember)),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)
 
 
@@ -2047,8 +2073,9 @@ def _xy_nodes(name, xs, ys, frame, colour):
     pairs = [None if a is None else (a, b) for a, b in zip(xs.addresses("/norm"), ys.addresses("/norm"))]
     msgs = _blocks(pairs, lambda ab, e: osc(ab[0], "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True, enabled=e)
                    + osc(ab[1], "ANY", partial("VALUE", "FLOAT", "y", 0, 1), receive=True, enabled=e, var="y"))
-    remember = [("x", xs.addresses("/norm")), ("y", ys.addresses("/norm"))]
-    return node("XY", name, frame, _shared_props(xs, colour, remember=remember) + _script(xs, remember=True),
+    remember = [("x", xs.addresses("/norm")), ("y", ys.addresses("/norm"))] if len(xs.params) > 1 else []
+    msgs += _remembering(remember)
+    return node("XY", name, frame, _shared_props(xs, colour, remember=remember) + _script(xs, remember=bool(remember)),
                 values=value("x", 0.5) + value("y", 0.5) + value("touch", "false"), messages=msgs)
 
 
@@ -2067,7 +2094,8 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
     else:
         msgs = _blocks(addrs, lambda a, e: osc(a, "RISE", enabled=e) + (
             osc(a + PENDING, "RISE", receive=True, send=False, enabled=e) if pending else ""))
-    remember = [("x", addrs)] if toggle_ else []
+    remember = [("x", addrs)] if toggle_ and len(slot.params) > 1 else []
+    msgs += _remembering(remember)
     out = [node("BUTTON", name, frame, _shared_props(slot, colour, remember=remember) + [prop("buttonType", "i", 2 if toggle_ else 0)]
                 + _script(slot, ARMED_SCRIPT if pending else "", remember=toggle_),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)]

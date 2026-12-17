@@ -414,13 +414,28 @@ def tab_row(blob, name="tabs"):
     return [(texts[f"{name}_{k + 1}"], page, int(t), int(n)) for k, (page, t, n) in enumerate(steps)]
 
 
+def address_of(message):
+    return "".join(x.findtext("value") or "" for x in message.findall("path/partial"))
+
+
+def own_messages(n):
+    """A control's messages but MEMORY_SCRIPT's, the receive-only ones at the end that its tag lists."""
+    msgs = n.findall("messages/osc")
+    if "Remembered values" not in (prop(n, "script") or ""):
+        return msgs
+    words = (prop(n, "tag") or "").split()
+    listed = sum(1 for w in words[1:] if "=" in w for a in w.split("=", 1)[1].split("|") if a != "-")
+    return msgs[:len(msgs) - listed]
+
+
 def played(page):
     return [n for n in page.findall("children/node")
             if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] != ["targets"]]
 
 
 def paths(n):
-    return ["".join(p.findtext("value") for p in m.findall("path/partial")) for m in n.findall("messages/osc")]
+    """A control's messages' addresses, but MEMORY_SCRIPT's own (own_messages)."""
+    return [address_of(m) for m in own_messages(n)]
 
 
 def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_old_layouts_count(instrument):
@@ -486,7 +501,7 @@ def test_one_set_of_controls_follows_the_tab_row_across_the_sides_chains(instrum
     page = pages(blob)[0]
     addresses = []
     for n in played(page):
-        msgs = n.findall("messages/osc")
+        msgs = own_messages(n)
         assert len(msgs) % 4 == 0 and "onReceiveNotify" in prop(n, "script"), prop(n, "name")
         quarter = len(msgs) // 4
         tag = prop(n, "tag") or ""                      # one the first tab lacks: all off (layer 2's blend mode)
@@ -848,6 +863,8 @@ def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instr
     both = [prop(n, "script") for n in tree(blob).iter("node")
             if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")
             and "Remembered values" not in prop(n, "script")]
+    assert not any("Remembered values" in s and "armed" in s for s in
+                   (prop(n, "script") or "" for n in tree(blob).iter("node")))  # both define retargeted()
     assert both
     for script in both:
         notify = script.split("function onReceiveNotify")[1].split("\nend\n")[0]
@@ -1511,7 +1528,7 @@ def test_a_pages_tag_lists_each_tabs_instances_for_its_tab_row_to_sync(instrumen
         parts = [part.split() for part in (prop(page, "tag") or "").split("|")]
         assert all(parts)
         for n in played(page):
-            msgs = n.findall("messages/osc")
+            msgs = own_messages(n)
             has = prop(n, "tag") if len(parts) > 1 else "1"
             per = len(msgs) // len(parts)
             for t, part in enumerate(parts):
@@ -1545,13 +1562,17 @@ def test_shared_faders_and_toggles_remember_each_targets_values(instrument):
             toggle = n.get("type") == "BUTTON" and prop(n, "buttonType") == "2"
             if n.get("type") in ("FADER", "XY") or toggle:
                 kinds.add(n.get("type"))
-                assert "MEMORY_SCRIPT" not in prop(n, "script") and "Remembered values" in prop(n, "script")
+                script = prop(n, "script")
+                assert script.index("onReceiveNotify") < script.index("Remembered values")      # after TARGET_SCRIPT
                 assert set(kept) == ({"x", "y"} if n.get("type") == "XY" else {"x"})
-                paths = {"".join(x.findtext("value") or "" for x in m.findall("path/partial")) for m in n.findall("messages/osc")}
-                for var, addrs in kept.items():
-                    listed = addrs.split("|")
-                    assert len(listed) == len(words[0])
-                    assert all(a in paths for a in listed if a != "-"), (prop(n, "name"), var)
+                listed = [a for addrs in kept.values() for a in addrs.split("|") if a != "-"]
+                assert all(len(addrs.split("|")) == len(words[0]) for addrs in kept.values())
+                msgs = n.findall("messages/osc")
+                tail = msgs[len(msgs) - len(listed):]               # one receive-only message each, always on
+                assert [address_of(m) for m in tail] == listed
+                assert all(m.findtext("enabled") == "1" and m.findtext("send") == "0" and m.findtext("receive") == "1"
+                           and not m.findall("arguments/partial") for m in tail)
+                assert set(listed) <= {address_of(m) for m in own_messages(n)}
             else:
                 assert not kept and "Remembered values" not in (prop(n, "script") or "")
     assert {"FADER", "BUTTON"} <= kinds
