@@ -846,7 +846,8 @@ def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instr
     colour as its own, so no amber sticks."""
     blob, _ = instrument_layout(instrument)
     both = [prop(n, "script") for n in tree(blob).iter("node")
-            if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")]
+            if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")
+            and "Remembered values" not in prop(n, "script")]
     assert both
     for script in both:
         notify = script.split("function onReceiveNotify")[1].split("\nend\n")[0]
@@ -1527,3 +1528,30 @@ def test_labels_have_no_outline(instrument):
     blob, _ = instrument_layout(instrument)
     labels = [n for n in tree(blob).iter("node") if n.get("type") == "LABEL"]
     assert labels and all(prop(n, "outline") == "0" for n in labels)
+
+
+def test_shared_faders_and_toggles_remember_each_targets_values(instrument):
+    """A shared page's faders, toggles and XY pads hear every target's feedback and keep it
+    (MEMORY_SCRIPT), so picking a tab shows its values at once: their tag gives each value's
+    address for each target, the addresses the control's messages use."""
+    blob, _ = instrument_layout(instrument)
+    kinds = set()
+    for page in pages(blob):
+        for n in played(page):
+            words = (prop(n, "tag") or "").split()
+            if not words or set(words[0]) - {"0", "1"} or len(words[0]) < 2:
+                continue
+            kept = dict(w.split("=", 1) for w in words[1:])
+            toggle = n.get("type") == "BUTTON" and prop(n, "buttonType") == "2"
+            if n.get("type") in ("FADER", "XY") or toggle:
+                kinds.add(n.get("type"))
+                assert "MEMORY_SCRIPT" not in prop(n, "script") and "Remembered values" in prop(n, "script")
+                assert set(kept) == ({"x", "y"} if n.get("type") == "XY" else {"x"})
+                paths = {"".join(x.findtext("value") or "" for x in m.findall("path/partial")) for m in n.findall("messages/osc")}
+                for var, addrs in kept.items():
+                    listed = addrs.split("|")
+                    assert len(listed) == len(words[0])
+                    assert all(a in paths for a in listed if a != "-"), (prop(n, "name"), var)
+            else:
+                assert not kept and "Remembered values" not in (prop(n, "script") or "")
+    assert {"FADER", "BUTTON"} <= kinds

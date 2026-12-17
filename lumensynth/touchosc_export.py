@@ -226,12 +226,68 @@ function onReceiveNotify(key, value)
   local has = string.sub(self.tag, t, t) == "1"
   for i = 1, #msgs do msgs[i].enabled = has and math.floor((i - 1) / per) + 1 == t end
   if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  target = t
   self.visible = has
   for _, suffix in ipairs({"_name", "_label"}) do
     local l = self.parent:findByName(self.name .. suffix)
     if l ~= nil then l.visible = has end
   end
   if retargeted ~= nil then retargeted() end
+end
+"""
+
+MEMORY_SCRIPT = """-- Remembered values (after TARGET_SCRIPT): the tag goes on "<var>=<a1>|<a2>|... ...", each
+-- target's address for each of the control's values ("-" for a target without it). The host's
+-- feedback for every target is heard and kept, the picked one's shown as usual; picking a tab
+-- shows that target's kept values at once, before the host's resync answers. Messages are off
+-- while they're set, and back on the next frame, so showing one never sends it to the host.
+local memory = {}                       -- target -> var -> the value last heard
+local where = nil                       -- an address in lower case -> {var, target}
+local resume = nil                      -- the messages' enabled flags, restored next frame
+
+local function learn()
+  where = {}
+  for word in string.gmatch(self.tag, "%S+") do
+    local var, list = string.match(word, "^(%w+)=(.+)$")
+    if var ~= nil then
+      local t = 0
+      for a in string.gmatch(list, "[^|]+") do
+        t = t + 1
+        if a ~= "-" then where[string.lower(a)] = {var, t} end
+      end
+    end
+  end
+end
+
+function onReceiveOSC(message)
+  if where == nil then learn() end
+  local w = where[string.lower(message[1])]
+  if w == nil then return false end
+  local arg = message[2][1]
+  if arg ~= nil then
+    if memory[w[2]] == nil then memory[w[2]] = {} end
+    memory[w[2]][w[1]] = arg.value
+  end
+  return w[2] ~= (target or 1)          -- another target's: kept, not shown
+end
+
+function retargeted()
+  local kept = memory[target or 1]
+  if kept == nil then return end
+  local msgs = self.messages.OSC
+  if resume == nil then
+    resume = {}
+    for i = 1, #msgs do resume[i] = msgs[i].enabled end
+  end
+  for i = 1, #msgs do msgs[i].enabled = false end
+  for var, v in pairs(kept) do self.values[var] = v end
+end
+
+function update()
+  if resume == nil then return end
+  local msgs = self.messages.OSC
+  for i = 1, #msgs do msgs[i].enabled = resume[i] end
+  resume = nil
 end
 """
 
@@ -1938,19 +1994,23 @@ def _source_texts(pp, slot, steps):
     return [(c, t) for (c, _), t in zip(steps, names)]
 
 
-def _shared_props(slot, colour, mask=True):
-    """A control's colour, and on a shared page its tag (the targets that have it) and whether it
-    shows (not when the first target lacks it)."""
+def _shared_props(slot, colour, mask=True, remember=()):
+    """A control's colour, and on a shared page its tag (the targets that have it, then for each
+    of `remember`'s (var, addresses) "<var>=<a1>|<a2>|...", which MEMORY_SCRIPT keeps the values
+    of) and whether it shows (not when the first target lacks it)."""
     props = [prop("color", "c", colour)]
     if len(slot.params) > 1 and mask:
-        props.append(prop("tag", "s", "".join("0" if ip is None else "1" for ip in slot.params)))
+        words = ["".join("0" if ip is None else "1" for ip in slot.params)]
+        words += [f"{var}=" + "|".join(a or "-" for a in addrs) for var, addrs in remember]
+        props.append(prop("tag", "s", " ".join(words)))
     if len(slot.params) > 1 and slot.params[0] is None:
         props.append(prop("visible", "b", False))
     return props
 
 
-def _script(slot, extra=""):
-    text = (TARGET_SCRIPT if len(slot.params) > 1 else "") + extra
+def _script(slot, extra="", remember=False):
+    """TARGET_SCRIPT on a shared page, and MEMORY_SCRIPT when it remembers each target's values."""
+    text = (TARGET_SCRIPT + (MEMORY_SCRIPT if remember else "") if len(slot.params) > 1 else "") + extra
     return [prop("script", "s", text)] if text else []
 
 
@@ -1977,7 +2037,9 @@ def _size_for(text, width, sizes):
 def _fader_nodes(name, slot, frame, colour, orientation=0):
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
-    return node("FADER", name, frame, _shared_props(slot, colour) + [prop("orientation", "i", orientation)] + _script(slot),
+    remember = [("x", slot.addresses("/norm"))]
+    return node("FADER", name, frame, _shared_props(slot, colour, remember=remember) + [prop("orientation", "i", orientation)]
+                + _script(slot, remember=True),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)
 
 
@@ -1985,7 +2047,8 @@ def _xy_nodes(name, xs, ys, frame, colour):
     pairs = [None if a is None else (a, b) for a, b in zip(xs.addresses("/norm"), ys.addresses("/norm"))]
     msgs = _blocks(pairs, lambda ab, e: osc(ab[0], "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True, enabled=e)
                    + osc(ab[1], "ANY", partial("VALUE", "FLOAT", "y", 0, 1), receive=True, enabled=e, var="y"))
-    return node("XY", name, frame, _shared_props(xs, colour) + _script(xs),
+    remember = [("x", xs.addresses("/norm")), ("y", ys.addresses("/norm"))]
+    return node("XY", name, frame, _shared_props(xs, colour, remember=remember) + _script(xs, remember=True),
                 values=value("x", 0.5) + value("y", 0.5) + value("touch", "false"), messages=msgs)
 
 
@@ -2004,8 +2067,9 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
     else:
         msgs = _blocks(addrs, lambda a, e: osc(a, "RISE", enabled=e) + (
             osc(a + PENDING, "RISE", receive=True, send=False, enabled=e) if pending else ""))
-    out = [node("BUTTON", name, frame, _shared_props(slot, colour) + [prop("buttonType", "i", 2 if toggle_ else 0)]
-                + _script(slot, ARMED_SCRIPT if pending else ""),
+    remember = [("x", addrs)] if toggle_ else []
+    out = [node("BUTTON", name, frame, _shared_props(slot, colour, remember=remember) + [prop("buttonType", "i", 2 if toggle_ else 0)]
+                + _script(slot, ARMED_SCRIPT if pending else "", remember=toggle_),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)]
     if text_inside:                                 # smaller where it would be cut off ("Bypas")
         size = 14 if frame[2] >= _fits(slot.text) else 11
