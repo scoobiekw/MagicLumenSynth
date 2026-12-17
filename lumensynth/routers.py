@@ -23,15 +23,26 @@ INPUT = "input"         # a Router's growing input row: ports input1, input2, ..
 KINDS = {kind.SERVICE: kind for kind in (bus_router, matrix)}
 
 
+_KIND_OF = {}           # a manifest's services (a tuple) -> its Router kind or None: of() is asked hundreds of times a frame
+
+
 def of(inst):
     """The Router kind (bus_router or matrix) of an instance (graph.Instance), or None if it
     isn't a Router."""
-    return next((KINDS[s] for s in inst.manifest.services if s in KINDS), None)
+    services = inst.manifest.services
+    try:
+        return _KIND_OF[services]
+    except KeyError:
+        kind = _KIND_OF[services] = next((KINDS[s] for s in services if s in KINDS), None)
+        return kind
+
+
+_INPUT_PORTS = [f"{INPUT}{n}" for n in range(64)]
 
 
 def input_port(n):
     """The id of a Router's input n (counting from 1)."""
-    return f"{INPUT}{n}"
+    return _INPUT_PORTS[n] if 0 <= n < 64 else f"{INPUT}{n}"
 
 
 def source_name(src, port, instances, groups=(), into=None):
@@ -102,26 +113,28 @@ def selected(inst, values=None):
     """{output port id: the input port id it shows, or None} for a Router instance
     (graph.Instance). `values`: its parameter values now (else its targets)."""
     values = inst.values.targets if values is None else values
-    inputs = {p.id for p in inst.manifest.inputs}
+    inputs = inst.manifest.input_ids
     out = {}
     for port in inst.manifest.outputs:
         n = int(round(values.get(port.id, 0)))
-        out[port.id] = input_port(n) if n >= 1 and input_port(n) in inputs else None
+        name = input_port(n) if n >= 1 else None
+        out[port.id] = name if name in inputs else None
     return out
 
 
-def reads(inst, values):
+def reads(inst, values, chosen=None):
     """The ids of the instances a Router instance reads this frame: what its selected inputs are
-    wired to, and any wire into something other than an input (a field-driven parameter)."""
-    shown = set(selected(inst, values).values())
-    inputs = {p.id for p in inst.manifest.inputs}
+    wired to, and any wire into something other than an input (a field-driven parameter).
+    `chosen`: selected(inst, values), where the caller has it already."""
+    shown = set((selected(inst, values) if chosen is None else chosen).values())
+    inputs = inst.manifest.input_ids
     return {src for port, (src, _) in inst.wires.items() if port in shown or port not in inputs}
 
 
-def kept_previewed(inst, values):
+def kept_previewed(inst, values, chosen=None):
     """The ids of the instances wired to the inputs a Router instance keeps running as previews
     (on_air.py) whether or not anything shows it: a Bus router's Preview input (bus_router.py),
-    nothing for a Matrix."""
-    shown = selected(inst, values)
+    nothing for a Matrix. `chosen`: selected(inst, values), where the caller has it already."""
+    shown = selected(inst, values) if chosen is None else chosen
     kept = {shown.get(bus) for bus in of(inst).KEPT_PREVIEWED} - {None}
     return {src for port, (src, _) in inst.wires.items() if port in kept}
