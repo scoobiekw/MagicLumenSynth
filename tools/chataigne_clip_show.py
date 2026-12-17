@@ -151,17 +151,37 @@ def patch():
 
 
 # ---------------------------------------------------------------- the show
+ASPECT = 16 / 9                         # the canvas's (1280 x 720)
+ROTATE = [(LEAD_IN, 0.0), (60.0, 120.0), (63.98, 120.0), (64.0, 0.0)]     # back in one frame (50 fps)
+SWELL = [(LEAD_IN, 1.0), (20.0, 1.5), (30.0, 1.2), (50.0, 2.0), (60.0, 1.6)]     # the zoom as drawn
+
+
+def cover(degrees):
+    """The least zoom at which a frame-sized picture turned by `degrees` still fills the frame, so
+    Geometry's edge (mirror) never shows in a corner."""
+    a = np.radians(degrees)
+    return abs(np.cos(a)) + ASPECT * abs(np.sin(a))
+
+
+def zoom_keys(step=1.0, margin=1.01):
+    """The Zoom curve: the zoom as drawn (SWELL), but never less than cover() of the turn there
+    (a key every `step` s, a `margin` over it for the straight lines between keys), back to 1 with
+    the turn at the Geometry preset."""
+    times = list(np.arange(LEAD_IN, 60.0, step)) + [60.0, 63.98]
+    keys = [(round(float(t), 3), round(max(at(SWELL, t), margin * cover(at(ROTATE, t))), 4)) for t in times]
+    return keys + [(64.0, 1.0)]
+
+
 # The Mapping layers: (name, address, value range, [(time, value), ...]), linear between keys,
 # the first key's value before it and the last's after it. Zoom, Rotate and Hue step back to their
 # defaults at the Preset cues that recall them, so every curve agrees with the show at every time.
+# Zoom (None here) is filled in below, from Rotate: zoom_keys().
 MAPPINGS = [
     ("Fade", "/lumensynth/colour/value/now", (0.0, 1.0), [(LEAD_IN, 0.0), (5.0, 1.0), (85.0, 1.0), (88.5, 0.0)]),
     ("Crossfade", "/lumensynth/mixer/crossfade/now", (0.0, 1.0),
      [(20.0, 0.0), (26.0, 1.0), (46.0, 1.0), (52.0, 0.0), (68.0, 0.0), (74.0, 1.0)]),
-    ("Zoom", "/lumensynth/geometry/scale/now", (0.5, 2.5), [(LEAD_IN, 1.0), (20.0, 1.5), (30.0, 1.2), (50.0, 2.0),
-                                                            (60.0, 1.6), (63.9, 1.6), (64.0, 1.0)]),
-    ("Rotate", "/lumensynth/geometry/rotate/now", (-30.0, 150.0), [(LEAD_IN, 0.0), (60.0, 120.0), (63.9, 120.0),
-                                                                   (64.0, 0.0)]),
+    ("Zoom", "/lumensynth/geometry/scale/now", (0.5, 2.5), None),         # zoom_keys(): fills the frame
+    ("Rotate", "/lumensynth/geometry/rotate/now", (-30.0, 150.0), ROTATE),
     ("Hue", "/lumensynth/colour/hue_shift/now", (-90.0, 90.0), [(30.0, 0.0), (40.0, 90.0), (62.0, -60.0),
                                                                 (72.9, -60.0), (73.0, 0.0)]),
     ("Kaleidoscope", "/lumensynth/kaleidoscope/mix/now", (0.0, 1.0), [(24.0, 0.0), (28.0, 1.0), (40.0, 1.0),
@@ -179,6 +199,9 @@ MAPPINGS = [
 def at(keys, t):
     """A Mapping's value at t: linear between its keys, the first's before them, the last's after."""
     return float(np.interp(t, [k for k, _ in keys], [v for _, v in keys]))
+
+
+MAPPINGS = [(n, a, r, keys if keys is not None else zoom_keys()) for n, a, r, keys in MAPPINGS]
 
 
 # What each cue does, at most 12 s apart: (time, name, [(address, args), ...]).

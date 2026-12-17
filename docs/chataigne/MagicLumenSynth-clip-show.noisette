@@ -733,12 +733,12 @@
                  "niceName": "#1",
                  "type": "Float",
                  "param": {
-                  "value": 1.0,
+                  "value": 1.01,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 1.0,
+                   "value": 1.01,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -1634,12 +1634,12 @@
                  "niceName": "#1",
                  "type": "Float",
                  "param": {
-                  "value": 1.3333333333333333,
+                  "value": 1.6706,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 1.3333333333333333,
+                   "value": 1.6706,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -2559,12 +2559,12 @@
                  "niceName": "#1",
                  "type": "Float",
                  "param": {
-                  "value": 1.38,
+                  "value": 1.9888,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 1.38,
+                   "value": 1.9888,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -3460,12 +3460,12 @@
                  "niceName": "#1",
                  "type": "Float",
                  "param": {
-                  "value": 1.3599999999999999,
+                  "value": 2.0504,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 1.3599999999999999,
+                   "value": 2.0504,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -4385,12 +4385,12 @@
                  "niceName": "#1",
                  "type": "Float",
                  "param": {
-                  "value": 1.76,
+                  "value": 1.8476,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 1.76,
+                   "value": 1.8476,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -5286,12 +5286,12 @@
                  "niceName": "#1",
                  "type": "Float",
                  "param": {
-                  "value": 1.8399999999999999,
+                  "value": 1.84,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 1.8399999999999999,
+                   "value": 1.84,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -6211,12 +6211,12 @@
                  "niceName": "#1",
                  "type": "Float",
                  "param": {
-                  "value": 1.6800000000000002,
+                  "value": 2.0563,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 1.6800000000000002,
+                   "value": 2.0563,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -10203,7 +10203,7 @@
              "controlAddress": "/position"
             },
             {
-             "value": 1.0,
+             "value": 1.01,
              "controlAddress": "/value"
             },
             {
@@ -10220,11 +10220,11 @@
            },
            "parameters": [
             {
-             "value": 20.0,
+             "value": 3.0,
              "controlAddress": "/position"
             },
             {
-             "value": 1.5,
+             "value": 1.0742,
              "controlAddress": "/value"
             },
             {
@@ -10241,11 +10241,11 @@
            },
            "parameters": [
             {
-             "value": 30.0,
+             "value": 4.0,
              "controlAddress": "/position"
             },
             {
-             "value": 1.2,
+             "value": 1.1369,
              "controlAddress": "/value"
             },
             {
@@ -10256,6 +10256,951 @@
           },
           {
            "niceName": "Key 3",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 5.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.1982,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 4",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 6.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.2579,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 5",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 7.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.316,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 6",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 8.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.3724,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 7",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 9.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.427,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 8",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 10.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.4797,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 9",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 11.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.5305,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 10",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 12.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.5792,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 11",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 13.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.626,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 12",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 14.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.6706,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 13",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 15.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.713,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 14",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 16.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.7532,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 15",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 17.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.7911,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 16",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 18.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.8267,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 17",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 19.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.8599,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 18",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 20.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.8907,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 19",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 21.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.919,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 20",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 22.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.9448,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 21",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 23.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.9681,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 22",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 24.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.9888,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 23",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 25.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0069,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 24",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 26.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0224,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 25",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 27.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0352,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 26",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 28.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0454,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 27",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 29.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.053,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 28",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 30.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0578,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 29",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 31.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.06,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 30",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 32.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0595,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 31",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 33.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0563,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 32",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 34.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0504,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 33",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 35.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0419,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 34",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 36.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0307,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 35",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 37.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0168,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 36",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 38.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0003,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 37",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 39.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.9812,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 38",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 40.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.9595,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 39",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 41.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.9353,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 40",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 42.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.9085,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 41",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 43.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.8793,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 42",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 44.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.8476,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 43",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 45.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.8135,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 44",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 46.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.84,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 45",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 47.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.88,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 46",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 48.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.92,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 47",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 49.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.96,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 48",
            "type": "Key",
            "containers": {
             "easing": {}
@@ -10276,7 +11221,196 @@
            ]
           },
           {
-           "niceName": "Key 4",
+           "niceName": "Key 49",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 51.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.96,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 50",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 52.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 1.9812,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 51",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 53.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0003,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 52",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 54.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0168,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 53",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 55.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0307,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 54",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 56.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0419,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 55",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 57.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0504,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 56",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 58.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0563,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 57",
+           "type": "Key",
+           "containers": {
+            "easing": {}
+           },
+           "parameters": [
+            {
+             "value": 59.0,
+             "controlAddress": "/position"
+            },
+            {
+             "value": 2.0595,
+             "controlAddress": "/value"
+            },
+            {
+             "value": "Linear",
+             "controlAddress": "/easingType"
+            }
+           ]
+          },
+          {
+           "niceName": "Key 58",
            "type": "Key",
            "containers": {
             "easing": {}
@@ -10287,7 +11421,7 @@
              "controlAddress": "/position"
             },
             {
-             "value": 1.6,
+             "value": 2.06,
              "controlAddress": "/value"
             },
             {
@@ -10297,18 +11431,18 @@
            ]
           },
           {
-           "niceName": "Key 5",
+           "niceName": "Key 59",
            "type": "Key",
            "containers": {
             "easing": {}
            },
            "parameters": [
             {
-             "value": 63.9,
+             "value": 63.98,
              "controlAddress": "/position"
             },
             {
-             "value": 1.6,
+             "value": 2.06,
              "controlAddress": "/value"
             },
             {
@@ -10318,7 +11452,7 @@
            ]
           },
           {
-           "niceName": "Key 6",
+           "niceName": "Key 60",
            "type": "Key",
            "containers": {
             "easing": {}
@@ -10402,12 +11536,12 @@
                 "niceName": "#1",
                 "type": "Float",
                 "param": {
-                 "value": 1.0,
+                 "value": 1.01,
                  "controlAddress": "/#1"
                 },
                 "parameters": [
                  {
-                  "value": 1.0,
+                  "value": 1.01,
                   "controlAddress": "/#1"
                  }
                 ],
@@ -10529,7 +11663,7 @@
            },
            "parameters": [
             {
-             "value": 63.9,
+             "value": 63.98,
              "controlAddress": "/position"
             },
             {

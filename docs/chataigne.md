@@ -74,7 +74,7 @@ What it does:
 | 89 s | End | `/lumensynth/transport/pause`; the clips stop following it, so they loop on their own again |
 | 2–5 s, 85–88.5 s | **Fade** (Mapping) | Colour's Value 0 → 1, and back to 0 |
 | 20–26, 46–52, 68–74 s | **Crossfade** | the Mixer, Deck A → B → A → B |
-| 2–64 s | **Zoom**, **Rotate** | Geometry's scale (1 → 2 → 1.6) and rotation (0 → 120°), back to 1 and 0° at 64 s |
+| 2–64 s | **Zoom**, **Rotate** | Geometry's rotation (0 → 120°) and scale (1 → 2.06), zoomed always enough for the turned picture to fill the frame; back to 1 and 0° at 64 s |
 | 30–73 s | **Hue** | Colour's hue shift, back to 0 at 73 s |
 | 24–44 s | **Kaleidoscope**, **Kaleidoscope turn** | its Mix 0 → 1 → 0, and its rotation |
 | 44–60 s | **Twirl**, **Twirl angle** | its Mix, and its angle one way then the other |

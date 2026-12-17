@@ -225,3 +225,13 @@ def test_the_show_runs_at_most_two_resting_effects_at_once():
 def test_both_builds_carry_the_bundled_clips(script, sep):
     with open(os.path.join(ROOT, script), encoding="utf-8") as f:
         assert f'--add-data "patches/media/*.mp4{sep}patches/media"' in f.read()
+
+
+def test_the_zoom_always_fills_the_frame_however_far_geometry_turns():
+    """A turned picture's corners leave the frame unless it is zoomed in at least show.cover(turn):
+    else Geometry's edge (mirror) shows as a wedge in a corner. Not during the one-frame step back."""
+    keys = {n: k for n, _, _, k in show.MAPPINGS}
+    for t in np.arange(0, show.LENGTH, 0.01):
+        if not 63.98 < t < 64.0:
+            assert show.at(keys["Zoom"], t) >= show.cover(show.at(keys["Rotate"], t)) - 1e-9, t
+    assert show.cover(0) == 1 and show.cover(90) == pytest.approx(16 / 9)

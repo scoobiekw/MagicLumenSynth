@@ -65,6 +65,9 @@ In the show (times in seconds):
   whole show right, however the patch was left.
 - **Clips that loop without a seam.** Each is made from formulas that repeat every 6 seconds, so
   following the Transport they never jump at the loop.
+- **Zoomed in as far as the turn needs.** A turned picture's corners leave the frame, and
+  Geometry's edge would show there as a wedge. The Zoom curve is worked out from the Rotate curve so
+  it is never less than the turn needs (the tool's `cover()`): 1.78 at 90 degrees, 2.04 at 120.
 - **A Take off air.** The second Take on Deck A happens while the crossfade is on Deck B, so
   nobody sees the cut: the plasma is simply there when the crossfade comes back.
 - **A Preset as a cue.** Recalling a module's Default Preset puts every parameter back at once:
