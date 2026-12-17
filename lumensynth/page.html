@@ -247,6 +247,7 @@
   .instance .title[data-group]::before { content: attr(data-group) " · "; color: var(--dim); font-weight: normal; }
   .params-bar { display: block; margin: 0 0 6px; color: var(--dim); font-size: 12px; }
   .box.instance.folded > :not(.head) { display: none; }      /* Selected box only (#403) */
+  .box.instance.parked:not(.folded) { min-height: var(--card-height); }   /* its body not built (cards, #580) */
   .box.instance.folded > .head { margin-bottom: 0; }
   .box.instance.folded .thumb { height: 24px; }
   .instance .pin { margin-left: 6px; } .instance .pin.on { background: var(--accent); color: #fff; }
@@ -680,9 +681,17 @@ async function coverOk(display) {
                           + "Ctrl+Shift+D switches Full Screen off again.\n\nCover it?");
 }
 // A pick (select.pick) beside a text field: a blank first entry, then `options`.
-function fillPick(id, options) {
-  const pick = document.getElementById(id);
-  if (pick) pick.replaceChildren(new Option("", ""), ...options);
+// A text field's suggestions (its datalist) and the pick beside it, `kind` ("sources", "fonts",
+// "displays", "outputs") of instance iid, every copy: a Group panel's Control of the parameter has
+// its own with the same ids, and the card's may not be built (cards, #580). key: what options()
+// gives, so an unchanged list isn't written again.
+function fillLists(kind, iid, key, options) {
+  const lists = document.querySelectorAll(`datalist[id="${CSS.escape(`${kind}-${iid}`)}"], select[id="${CSS.escape(`pick-${kind}-${iid}`)}"]`);
+  for (const el of lists) {
+    if (el.dataset.names === key) continue;
+    el.dataset.names = key;
+    el.replaceChildren(...(el.tagName === "SELECT" ? [new Option("", "")] : []), ...options());
+  }
 }
 
 const shownBy = (inst, s) =>                       // a parameter's shown_by holds: a toggle on, or a choice one of some
@@ -891,15 +900,33 @@ function control(inst, p) {
 // what it is: off, an LFO, or a Follower of one of the Measurements in STATE.measures (grouped by
 // input, with their live values; a source no input offers now shows as missing). The track shows
 // the base value (grey) and the value as modulated now (blue).
+// Each poll sets only the ~ button. The panel is built when it is first opened (#580): a big patch
+// has a modulatable row per float (1,500 in the Performance instrument), and their closed panels
+// were 167,000 of the page's 238,000 elements, restyled with every change to the page. Before
+// that, filling every closed panel each poll took half a second. It fills from the last state
+// when it opens.
 function modulator(p, addr, row) {
   if (!p.modulatable) return () => {};
-  const M = CFG.modulators, mod = addr + "/mod/";
   const btn = Object.assign(document.createElement("button"), {className: "small mod", textContent: "~", title: "Modulator (LFO or Follower)"});
   (row.querySelector(":scope > .val") || row.lastChild).append(btn);     // a float's value cell, not a rate's ÷2 ×2 line
+  let shown = null, ui = null;           // the last parameter state; the panel, once built: {panel, fill}
+  btn.onclick = () => {
+    if (!ui) ui = modulatorPanel(p, addr, row);
+    ui.panel.hidden = !ui.panel.hidden;
+    if (!ui.panel.hidden && shown) ui.fill(shown);
+  };
+  return q => {
+    shown = q;
+    btn.classList.toggle("on", !!q.mod);
+    if (ui && !ui.panel.hidden) ui.fill(q);
+  };
+}
+// A modulator's panel, put in its row before the Range boxes (as it was when every row built one):
+// {panel, fill(q)}.
+function modulatorPanel(p, addr, row) {
+  const M = CFG.modulators, mod = addr + "/mod/";
   const panel = document.createElement("div");
   panel.className = "modpanel"; panel.hidden = true;
-  let shown = null;                      // the last parameter state, for the panel when it opens
-  btn.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden && shown) fill(shown); };
   const field = (label, el) => { const l = document.createElement("label"); l.append(label, el); panel.append(l); return el; };
   const OFF = "\u0000off";              // Source's "Off": no Measurement can be called that
   const DMX = "\u0000dmx:";             // Source's "DMX <universe>: channel…": then Channel picks one
@@ -1049,11 +1076,8 @@ function modulator(p, addr, row) {
   if (p.type !== "float") base.hidden = live.hidden = true;
   panel.append(readout, track);
   placeWindow();
-  row.append(panel);
+  row.insertBefore(panel, row.querySelector(":scope > .rangepanel"));
   const idle = el => document.activeElement !== el;
-  // Each poll sets only the ~ button while the panel is closed: a big patch has a modulatable
-  // row per float (1500 in the performance instrument), and filling every closed panel took
-  // half a second a poll. The panel fills from the last state when it opens.
   const fill = q => {
     const m = q.mod, follower = !!m && m.source !== undefined;
     listSources(m);
@@ -1095,11 +1119,7 @@ function modulator(p, addr, row) {
       live.style.left = (Math.min(Math.max(q.live_norm, 0), 1) * 100) + "%";
     }
   };
-  return q => {
-    shown = q;
-    btn.classList.toggle("on", !!q.mod);
-    if (!panel.hidden) fill(q);
-  };
+  return {panel, fill};
 }
 
 // ---------------------------------------------------------------- presets
@@ -1182,8 +1202,8 @@ function learnSlot(args) {
   slot.learn = args;                      // what midiLearn builds there
   return slot;
 }
-function buildLearnSlots() {
-  const walk = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT), slots = [];
+function buildLearnSlots(root = document) {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT), slots = [];
   while (walk.nextNode()) if (walk.currentNode.learn) slots.push(walk.currentNode);
   for (const slot of slots) {
     const wrap = slot.built = midiLearn(...slot.learn);    // built: for whoever holds the slot
@@ -1370,8 +1390,9 @@ function updateMidiLearn(midi, instances = []) {
   const shown = JSON.stringify([midi.mappings || [], midi.learning || null, midi.learning_value ?? null]);
   const changed = shown !== midiShown;
   midiShown = shown;
-  midiButtons = midiButtons.filter(b => b.wrap.isConnected);
-  for (const b of midiButtons) if (changed || !b.shown) { b.update(midi); b.shown = true; }
+  // a parked card's (cards) are kept, and drawn again once it is back in the page
+  midiButtons = midiButtons.filter(b => b.wrap.isConnected || b.wrap.getRootNode().parked);
+  for (const b of midiButtons) if (b.wrap.isConnected && (changed || !b.shown)) { b.update(midi); b.shown = true; }
   midiLearning = midi.learning || null;
   const left = midi.learning_left == null ? "" : `, ${Math.ceil(midi.learning_left)} s left`;
   $("learning").textContent = midiLearning ? `Learning: ${learningWhat(midi, instances)} (Esc cancels${left})` : "";
@@ -1960,10 +1981,131 @@ function foldCards(s) {
   kept.add(s.selection && s.selection.instance); kept.add(s.last_preview);
   for (const box of document.querySelectorAll("#instances > .box.instance:not(.group-panel)"))
     box.classList.toggle("folded", on && !kept.has(box.dataset.id));
+  cards.update(s);                          // an unfolded card near the screen builds its body, a folded one parks it
 }
+
+// Which instance cards have their body built (#580). The Performance instrument's 104 cards held
+// about 67,000 elements, and every one is restyled with any change to the page, so a card builds its
+// body (buildBody) only while it is on screen or within a screen of it, and not folded (Selected box
+// only), or its box is selected in the node graph. A card that leaves parks its body: it is taken
+// out of the page whole, kept as it was (an open modulator, the Min/Max boxes), and put back when the
+// card comes near again, then drawn in full. A card without its body keeps its height (the height
+// it had, or one guessed from its rows before it was ever built), so the pane's scrollbar and what
+// is on screen stay put.
+const cards = (() => {
+  let observer = null, root, selected = null;
+  const near = new Set();                     // ids of the cards on screen or within a screen of it
+  // The guess, fitted to the Performance instrument's cards in a pane about 570 px wide, then scaled
+  // by how the cards built so far compare with theirs (a narrow pane wraps each row onto two lines).
+  let measured = 0, guessed = 0, scaled = 1, learnQueued = false;
+  // A browser without scroll anchoring (Safari, the Mac app's WKWebView) would move what is on screen
+  // when a card above it builds and changes height: the scroll follows it here instead.
+  const ANCHORED = CSS.supports("overflow-anchor", "auto");
+  let grown = [];                             // without anchoring: the cards just built, with the height they held
+  const wanted = u => u.id === selected || (near.has(u.id) && !u.box.classList.contains("folded"));
+  function measure(u, h) {                    // a built card's height, to keep when it parks
+    h = unzoom(h);
+    if (!h || u.box.classList.contains("folded")) return;
+    if (!u.measured) { u.measured = true; measured += h; guessed += u.guess; }
+    u.height = h;
+  }
+  function holdHeight(u, h) {                 // the card without its body keeps this height
+    u.box.style.setProperty("--card-height", `${Math.round(h)}px`);
+    u.box.classList.add("parked");
+  }
+  function show(u) {
+    const inst = STATE && STATE.instances.find(i => i.id === u.id);
+    if (!inst) return;
+    const was = u.height;                     // the height it held without its body
+    if (!u.built) buildBody(inst, u);
+    else {
+      u.box.append(...u.parked.childNodes);
+      u.parked = null;
+      if (midiLearnShown()) buildLearnSlots(u.box);    // learn was shown while it was parked
+      midiShown = "";                         // its learn buttons: drawn again
+    }
+    u.box.classList.remove("parked");
+    afterLayout("cards", () => {              // the cards built now, measured in the next frame
+      for (const v of Object.values(updaters)) if (v.built && !v.parked && v.box.isConnected) measure(v, v.box.getBoundingClientRect().height);
+      const moved = grown; grown = [];
+      if (!root) return;
+      const top = root.getBoundingClientRect().top;
+      for (const [v, was] of moved) {
+        const r = v.box.getBoundingClientRect();
+        if (r.bottom <= top) root.scrollTop += unzoom(r.height) - was;    // above what is on screen
+      }
+    });
+    u.drawn = null;
+    drawInstance(inst, STATE, u, sharedParts(STATE));
+    if (!learnQueued) {                       // the learn buttons, once for all the cards shown together
+      learnQueued = true;
+      queueMicrotask(() => { learnQueued = false; if (STATE && STATE.midi) updateMidiLearn(STATE.midi, STATE.instances); });
+    }
+    if (!ANCHORED) grown.push([u, was]);
+  }
+  function park(u) {
+    // not while something in it has the focus (typing in it), or its Router's bus pop-out is open
+    if (u.box.contains(document.activeElement) || u.box.querySelector(".popover:not([hidden])")) return;
+    const holder = document.createElement("div");
+    holder.parked = true;                     // its learn buttons stay listed (updateMidiLearn)
+    while (u.err.nextSibling) holder.append(u.err.nextSibling);
+    u.parked = holder;
+    holdHeight(u, u.height);
+  }
+  function sync(u) {
+    const want = wanted(u), live = u.built && !u.parked;
+    if (want && !live) show(u);
+    else if (!want && live) park(u);
+  }
+  function watch() {                          // the Parameters pane's scroller, or none while it isn't shown
+    const r = $("instances").closest(".tile-body");
+    if (r === root) return;
+    root = r;
+    if (observer) observer.disconnect();
+    observer = null;
+    near.clear();
+    if (!r) return;
+    observer = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        const u = updaters[e.target.dataset.id];
+        if (!u || u.box !== e.target) continue;
+        if (e.isIntersecting) near.add(u.id); else near.delete(u.id);
+        if (u.built && !u.parked) measure(u, e.boundingClientRect.height);
+        sync(u);
+      }
+    }, {root: r, rootMargin: "100% 0px"});
+    for (const u of Object.values(updaters)) observer.observe(u.box);
+  }
+  return {
+    // a card just made, without its body: as high as its rows will be, about
+    unbuilt(u, inst) {
+      const shown = inst.params.filter(p => !p.hidden);
+      const groups = new Set(shown.map(p => p.group || "Other")).size;
+      u.guess = inst.matrix ? 300                 // its grid is in the Matrix pane
+        : 300 + 31 * shown.length - 16 * groups + (inst.inputs && inst.inputs.length ? 30 + 13 * inst.inputs.length : 0);
+      u.height = u.guess * scaled;
+      holdHeight(u, u.height);
+    },
+    restart() { root = undefined; measured = guessed = 0; scaled = 1; watch(); },  // the cards were made again
+    // each poll, after the cards are drawn and folded: build or park any whose turn it is
+    update(s) {
+      watch();
+      selected = (s.selection && s.selection.instance) || null;
+      const scale = guessed ? measured / guessed : 1;
+      const rescale = Math.abs(scale / scaled - 1) > 0.1;
+      if (rescale) scaled = scale;
+      for (const u of Object.values(updaters)) {
+        if (rescale && !u.built) holdHeight(u, u.height = u.guess * scaled);
+        sync(u);
+      }
+    },
+    show(id) { const u = updaters[id]; if (u && !(u.built && !u.parked)) show(u); },
+  };
+})();
 
 function buildInstances(state) {
   const root = $("instances");
+  for (const u of Object.values(updaters)) if (u.parked) u.parked.parked = false;    // let its learn buttons go
   root.textContent = "";
   root.append(paramsBar());
   updaters = {};
@@ -2033,55 +2175,70 @@ function buildInstances(state) {
     head.append(thumb, names);
     const err = document.createElement("div"); err.className = "error";
     box.append(head, bypassNote, err);
-    const presets = presetRow(inst);
-    box.append(presets.row);
-    if (inst.params.some(p => p.type === "float" && !p.hidden)) presets.row.append(rangeButton(box, inst.id));
-    const isRouter = isBusRouter(inst);
-    const buses = isRouter ? routerBuses(inst) : null;
-    if (buses) box.append(buses.el);
-    if (isRouter) box.append(routerButtons(inst));
-    const rows = {}, rowEls = {};
-    const groups = {};
-    const grid = inst.matrix ? matrixGrid(inst) : null;
-    const crosspoints = new Set(inst.matrix ? inst.matrix.outputs.map(o => o.id) : []);
-    if (grid) box.append(grid.el);
-    const ptz = inst.ptz ? ptzRow(inst) : null;
-    if (ptz) box.append(ptz.el);
-    const layers = inst.layers ? layersList(inst, rows) : null;
-    if (layers) box.append(layers.el);
-    for (const p of inst.params) {
-      if (crosspoints.has(p.id)) { rows[p.id] = () => {}; continue; }     // the grid shows them
-      if (layers && rows[p.id]) continue;                     // the layer list shows them
-      if (p.hidden) { rows[p.id] = () => {}; continue; }      // a plugin hid it: still saved and controlled
-      if (buses && CFG.router.buses.includes(p.id)) { rows[p.id] = () => {}; continue; }   // its input buttons set it; a slider slipped (#403); OSC still takes it
-      const g = p.group || "Other";
-      if (!groups[g]) {
-        groups[g] = document.createElement("div"); groups[g].className = g === "Bypass" ? "group group-bypass" : "group";
-        groups[g].append(Object.assign(document.createElement("h3"), {textContent: g}));
-        box.append(groups[g]);
-      }
-      const [row, update] = control(inst, p);
-      row.addEventListener("contextmenu", e => controlMenu(e, inst, p));     // Show on Group
-      if (CFG.midi_learn.types.includes(p.type)) {
-        row.classList.add("learnable");
-        row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
-      }
-      groups[g].append(row);
-      rowEls[p.id] = row;
-      rows[p.id] = !p.shown_by ? update : q => {      // shown only while its toggle is on (a Matrix's Take), or its choice is one of some
-        setHidden(row, !shownBy(inst, p.shown_by));
-        update(q);
-      };
-    }
-    const measures = measuresGroup();
-    box.append(measures.el);
-    updaters[inst.id] = {rows, rowEls, err, sends, presets, grid, ptz, layers, buses, measures, title: names.firstChild,
-                         box, tally, bypassBtn, bypassNote, fitBtn, short: shortUpdate,
-                         triggers: [...box.querySelectorAll("button[data-trigger]")]};    // its Fire and Take buttons, for showTally
+    const u = updaters[inst.id] = {id: inst.id, err, sends, title: names.firstChild, box, tally, bypassBtn, bypassNote, fitBtn,
+                                   short: shortUpdate, built: false, parked: null, rows: {}, rowEls: {}, triggers: [],
+                                   drawn: null, shared: null, touched: 0, height: 0, guess: 0, measured: false};
+    // a click, a key or a field left in it: its card is drawn in full for a moment (TOUCHED_MS), as
+    // every card was each poll, so a control's own holds (a focused field isn't moved) end as they did
+    for (const t of ["pointerdown", "pointerup", "keydown", "input", "change", "focusout"])
+      box.addEventListener(t, () => { u.touched = performance.now(); }, true);
+    cards.unbuilt(u, inst);
     root.append(box);
   }
   groupUpdaters = {};
   for (const g of (state.graph && state.graph.groups) || []) root.append(groupPanel(state, g));
+  cards.restart();
+}
+
+// An instance's card's body, under its header: its Presets, buses, grid, layers, parameter rows and
+// Measurements. Built only while the card is on screen (or near it) and open, or its box is selected
+// (cards, #580).
+function buildBody(inst, u) {
+  const box = u.box;
+  const presets = presetRow(inst);
+  box.append(presets.row);
+  if (inst.params.some(p => p.type === "float" && !p.hidden)) presets.row.append(rangeButton(box, inst.id));
+  const isRouter = isBusRouter(inst);
+  const buses = isRouter ? routerBuses(inst) : null;
+  if (buses) box.append(buses.el);
+  if (isRouter) box.append(routerButtons(inst));
+  const rows = {}, rowEls = {};
+  const groups = {};
+  const grid = inst.matrix ? matrixGrid(inst) : null;
+  const crosspoints = new Set(inst.matrix ? inst.matrix.outputs.map(o => o.id) : []);
+  if (grid) box.append(grid.el);
+  const ptz = inst.ptz ? ptzRow(inst) : null;
+  if (ptz) box.append(ptz.el);
+  const layers = inst.layers ? layersList(inst, rows) : null;
+  if (layers) box.append(layers.el);
+  for (const p of inst.params) {
+    if (crosspoints.has(p.id)) { rows[p.id] = () => {}; continue; }     // the grid shows them
+    if (layers && rows[p.id]) continue;                     // the layer list shows them
+    if (p.hidden) { rows[p.id] = () => {}; continue; }      // a plugin hid it: still saved and controlled
+    if (buses && CFG.router.buses.includes(p.id)) { rows[p.id] = () => {}; continue; }   // its input buttons set it; a slider slipped (#403); OSC still takes it
+    const g = p.group || "Other";
+    if (!groups[g]) {
+      groups[g] = document.createElement("div"); groups[g].className = g === "Bypass" ? "group group-bypass" : "group";
+      groups[g].append(Object.assign(document.createElement("h3"), {textContent: g}));
+      box.append(groups[g]);
+    }
+    const [row, update] = control(inst, p);
+    row.addEventListener("contextmenu", e => controlMenu(e, inst, p));     // Show on Group
+    if (CFG.midi_learn.types.includes(p.type)) {
+      row.classList.add("learnable");
+      row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));
+    }
+    groups[g].append(row);
+    rowEls[p.id] = row;
+    rows[p.id] = !p.shown_by ? update : q => {      // shown only while its toggle is on (a Matrix's Take), or its choice is one of some
+      setHidden(row, !shownBy(inst, p.shown_by));
+      update(q);
+    };
+  }
+  const measures = measuresGroup();
+  box.append(measures.el);
+  Object.assign(u, {built: true, rows, rowEls, presets, grid, ptz, layers, buses, measures,
+                    triggers: [...box.querySelectorAll("button[data-trigger]")]});    // its Fire and Take buttons, for showTally
 }
 
 // ---------------------------------------------------------------- Groups' panels (groups.py)
@@ -2305,7 +2462,9 @@ function groupPanel(state, g) {
     group.append(row);
     rows[c.id] = {update, param: c.param, row};
   }
-  groupUpdaters[g.id] = {rows, title: names.firstChild, short: shortUpdate};
+  const u = groupUpdaters[g.id] = {rows, title: names.firstChild, short: shortUpdate, touched: 0};
+  for (const t of ["pointerdown", "pointerup", "keydown", "input", "change", "focusout"])     // as an instance's card
+    box.addEventListener(t, () => { u.touched = performance.now(); }, true);
   return box;
 }
 // A Group's Control of a PTZ parameter shows as it does in its box's panel: NDI In's are hidden
@@ -2318,13 +2477,17 @@ function ptzControlRow(row, inst, id) {
   if (ndi || ptz) row.classList.toggle("unsupported", unsupported.includes(id));
 }
 function updateGroupPanels(s) {
+  const byId = new Map(s.instances.map(i => [i.id, i]));
   for (const g of (s.graph && s.graph.groups) || []) {
     const u = groupUpdaters[g.id];
     if (!u) continue;
     if (u.title.textContent !== g.name) { u.title.textContent = g.name; u.title.title = `${g.name}: double-click to rename`; }
     u.short(g);
+    const touched = performance.now() - u.touched < TOUCHED_MS;
     for (const r of Object.values(u.rows)) {
-      const inst = s.instances.find(i => i.id === r.param[0]);
+      const inst = byId.get(r.param[0]);
+      if (!touched && sameEntry(r.drawn, inst)) continue;      // its instance unchanged (#580)
+      r.drawn = inst;
       const p = inst && inst.params.find(q => q.id === r.param[1]);
       if (p) r.update(p);
       if (p) ptzControlRow(r.row, inst, p.id);
@@ -2455,6 +2618,124 @@ function showTally(u, inst) {
   }
 }
 
+// What an instance's drawing reads besides its own entry: a change to any of these draws every
+// instance again. The graph (its Group's name, a Router's wires), the fonts (a Countdown's list),
+// every instance's name (a Router's inputs), and whether the app window's API is there yet (a
+// Media's Browse buttons).
+// The Measurements and DMX universes, which a Follower's live values change at every poll, are read
+// only by a card's body (its Measurements, an open modulator's Source list): a change to them draws
+// just the cards built and in the page.
+function sharedParts(s) {
+  return {graph: s.graph, fonts: s.fonts, names: s.instances.map(i => i.name).join("\n"),
+          app: !!(window.pywebview && window.pywebview.api)};
+}
+// Whether two entries hold the same values, key by key (a thumbnail's frame aside: the thumbnail
+// fetches its own). The host's unchanged parts are the very same objects from poll to poll.
+function sameEntry(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  for (const k of ka) if (a[k] !== b[k] && k !== "thumb_frame") return false;
+  return true;
+}
+const TOUCHED_MS = 2000;
+let drawnWith = {};                     // the Measurements and DMX universes the built cards were last drawn with                // a card clicked or typed in is drawn every poll this long after
+// An instance's card drawn from its entry: the header always, the body while it is built and in the page.
+function drawInstance(inst, s, u, shared) {
+  u.drawn = inst; u.shared = shared;
+  const live = u.built && !u.parked;
+  if (u.title.textContent !== inst.name) {            // renamed here or in the node graph
+    u.title.textContent = inst.name; u.title.title = `${inst.name}: double-click to rename`;
+  }
+  u.short(inst);                                      // its short label (#581)
+  const group = ((s.graph && s.graph.groups) || []).find(g => g.members.includes(inst.id));
+  const groupName = group ? group.name : "";          // "Fringes · Pattern A": which of the same-named boxes (#403)
+  if ((u.title.dataset.group || "") !== groupName) {
+    if (groupName) u.title.dataset.group = groupName; else delete u.title.dataset.group;
+  }
+  const screen = inst.output && inst.output.screen;
+  const pj = inst.output && inst.output.projector;        // a Mapping's projector window
+  setText(u.err, inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning))
+    || (pj && (pj.error || pj.warning)) || (inst.combine && inst.combine.warning) || "");
+  let sendsText = null;                // its sends line, written once below if it changed
+  if (inst.receives_over) {
+    const r = inst.source;
+    const size = (r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "")
+      + (r && r.receiving && r.rate != null ? ` · ${r.rate} fps` : "")
+      + (r && r.dropped ? ` · ${r.dropped} dropped` : "")
+      + (r && r.via ? ` · ${r.via}` : "");
+    sendsText = !r ? `${inst.receives_over}: not receiving`
+      : r.error ? `${inst.receives_over}: ${r.error}`
+      : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`
+        + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
+        + (inst.ndi_ptz && inst.ndi_ptz.error ? ` · PTZ: ${inst.ndi_ptz.error}` : "")
+        + (inst.ndi_ptz && inst.ndi_ptz.waiting && inst.ndi_ptz.waiting.length
+           ? ` · set ${inst.ndi_ptz.waiting.join(" and ")} too: its position isn't known` : "");
+    const any = inst.any_source || "any";       // an Audio In's: "settings"
+    fillLists("sources", inst.id, JSON.stringify(inst.sources), () => [any, ...inst.sources].map(n => new Option(n)));
+  }
+  if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads
+    sendsText = inst.ptz.error || inst.ptz.status || "";
+    if (live) for (const [id, row] of Object.entries(u.rowEls)) row.classList.toggle("unsupported", inst.ptz.unsupported.includes(id));
+    if (live && u.ptz) u.ptz.update(inst.ptz);
+  }
+  if (inst.ndi_ptz && live) {         // NDI In's PTZ (ndi_ptz.py): its groups show only for a source that takes PTZ
+    const p = inst.ndi_ptz;
+    for (const id of p.params) {
+      const row = u.rowEls[id];
+      if (!row) continue;
+      row.classList.toggle("unsupported", p.unsupported.includes(id));
+      setHidden(row.closest(".group"), !p.supported);
+    }
+  }
+  if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
+    sendsText = inst.media.error || inst.media.status || "";
+  if (inst.countdown)                 // a Countdown (countdown.py): what it counts to, or why it shows nothing
+    sendsText = [inst.countdown.status, inst.countdown.error].filter(Boolean).join(" · ");
+  if (inst.names_font) {              // a Countdown's fonts: the installed ones (fonts.py)
+    const names = STATE.fonts || [];
+    fillLists("fonts", inst.id, String(names.length), () => names.map(n => new Option(n)));
+  }
+  if (inst.full_screen) {
+    sendsText = (screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing")
+      + frameText(inst.output);
+    fillLists("displays", inst.id, JSON.stringify(inst.displays), () => inst.displays.map(d => new Option(d.label, d.name)));
+  }
+  if (inst.names_output) {          // a Viewer: the Outputs it can follow (#401)
+    fillLists("outputs", inst.id, JSON.stringify(inst.outputs), () => inst.outputs.map(o => new Option(o.label, o.name)));
+  }
+  if (inst.sends_over) {
+    const o = inst.output;
+    sendsText = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
+      + (o && o.waiting ? ` · waiting for ${o.waiting}: sending nothing` : "")     // nobody receives it, nothing wired in (#510)
+      + frameText(o)
+      + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
+         + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")
+      + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)
+         + inst.combine.tiles.map(t => `${t.n} ${t.name || "—"}`).join(", ") : "");
+  }
+  if (sendsText !== null) setText(u.sends, sendsText);
+  if (u.fitBtn) {
+    const fit = pj && pj.showing && pj.fit;
+    setHidden(u.fitBtn, !fit);
+    const fitData = fit ? JSON.stringify(fit) : "";
+    if (u.fitBtn.dataset.fit !== fitData) u.fitBtn.dataset.fit = fitData;
+    if (fit) setText(u.fitBtn, `Use the screen's size (${fit[0]} × ${fit[1]})`);
+  }
+  if (live) {                          // its body: built and in the page (cards)
+    for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
+    if (u.grid && inst.matrix) u.grid.update(inst.matrix);
+    if (u.layers && inst.layers) u.layers.update(inst.layers);
+    if (u.buses) u.buses.update(routerSources(inst, s),
+                                Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])),
+                                (inst.pending || []).length > 0);
+    u.presets.update(inst.presets || []);
+    u.measures.update((s.measures || []).filter(m => m.group === inst.name));
+  }
+  dimIdle(inst);
+  showTally(u, inst);
+}
 // Work that reads layout (sizes, whether a pane is on screen), run in the next frame, after
 // render's writes: reading it mid-render made the browser restyle and lay out a big patch's page
 // (300 000 elements) once per read, ~40 ms each. A key queued twice in one frame runs once, last.
@@ -2484,119 +2765,16 @@ function render(s) {
     + ":" + (i.params || []).map(p => p.id).join(" ")).join(",")   // a Mapping's surfaces' parameters come and go
     + JSON.stringify(((s.graph && s.graph.groups) || []).map(g => [g.id, g.thumb, g.members, g.controls]));   // Groups' panels
   if (sig !== structure) { structure = sig; buildInstances(s); }
+  const shared = sharedParts(s), now = performance.now();
+  const measured = s.measures !== drawnWith.measures || s.dmx !== drawnWith.dmx;
+  drawnWith = {measures: s.measures, dmx: s.dmx};
   for (const inst of s.instances) {
     const u = updaters[inst.id];
-    if (u.title.textContent !== inst.name) {            // renamed here or in the node graph
-      u.title.textContent = inst.name; u.title.title = `${inst.name}: double-click to rename`;
-    }
-    u.short(inst);                                      // its short label (#581)
-    const group = ((s.graph && s.graph.groups) || []).find(g => g.members.includes(inst.id));
-    const groupName = group ? group.name : "";          // "Fringes · Pattern A": which of the same-named boxes (#403)
-    if ((u.title.dataset.group || "") !== groupName) {
-      if (groupName) u.title.dataset.group = groupName; else delete u.title.dataset.group;
-    }
-    const screen = inst.output && inst.output.screen;
-    const pj = inst.output && inst.output.projector;        // a Mapping's projector window
-    setText(u.err, inst.error || (inst.output && inst.output.error) || (screen && (screen.error || screen.warning))
-      || (pj && (pj.error || pj.warning)) || (inst.combine && inst.combine.warning) || "");
-    let sendsText = null;                // its sends line, written once below if it changed
-    if (inst.receives_over) {
-      const r = inst.source;
-      const size = (r && r.size ? ` ${r.size[0]}×${r.size[1]}` : "")
-        + (r && r.receiving && r.rate != null ? ` · ${r.rate} fps` : "")
-        + (r && r.dropped ? ` · ${r.dropped} dropped` : "")
-        + (r && r.via ? ` · ${r.via}` : "");
-      sendsText = !r ? `${inst.receives_over}: not receiving`
-        : r.error ? `${inst.receives_over}: ${r.error}`
-        : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`
-          + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
-          + (inst.ndi_ptz && inst.ndi_ptz.error ? ` · PTZ: ${inst.ndi_ptz.error}` : "")
-          + (inst.ndi_ptz && inst.ndi_ptz.waiting && inst.ndi_ptz.waiting.length
-             ? ` · set ${inst.ndi_ptz.waiting.join(" and ")} too: its position isn't known` : "");
-      const list = document.getElementById(`sources-${inst.id}`);
-      const want = JSON.stringify(inst.sources);
-      if (list && list.dataset.names !== want) {
-        list.dataset.names = want;
-        const any = inst.any_source || "any";       // an Audio In's: "settings"
-        list.replaceChildren(...[any, ...inst.sources].map(n => new Option(n)));
-        fillPick(`pick-sources-${inst.id}`, [any, ...inst.sources].map(n => new Option(n)));
-      }
-    }
-    if (inst.ptz) {                     // a PTZ's camera (ptz.py): whether it answers, where it reads
-      sendsText = inst.ptz.error || inst.ptz.status || "";
-      for (const [id, row] of Object.entries(u.rowEls)) row.classList.toggle("unsupported", inst.ptz.unsupported.includes(id));
-      if (u.ptz) u.ptz.update(inst.ptz);
-    }
-    if (inst.ndi_ptz) {                 // NDI In's PTZ (ndi_ptz.py): its groups show only for a source that takes PTZ
-      const p = inst.ndi_ptz;
-      for (const id of p.params) {
-        const row = u.rowEls[id];
-        if (!row) continue;
-        row.classList.toggle("unsupported", p.unsupported.includes(id));
-        setHidden(row.closest(".group"), !p.supported);
-      }
-    }
-    if (inst.media)                     // a Media's file (media_host.py): what it is, or why it won't play
-      sendsText = inst.media.error || inst.media.status || "";
-    if (inst.countdown)                 // a Countdown (countdown.py): what it counts to, or why it shows nothing
-      sendsText = [inst.countdown.status, inst.countdown.error].filter(Boolean).join(" · ");
-    if (inst.names_font) {              // a Countdown's fonts: the installed ones (fonts.py)
-      const list = document.getElementById(`fonts-${inst.id}`);
-      const names = STATE.fonts || [];
-      if (list && list.dataset.count !== String(names.length)) {
-        list.dataset.count = String(names.length);
-        list.replaceChildren(...names.map(n => new Option(n)));
-        fillPick(`pick-fonts-${inst.id}`, names.map(n => new Option(n)));
-      }
-    }
-    if (inst.full_screen) {
-      sendsText = (screen && screen.showing ? `Full Screen on ${screen.display}` : "Full Screen: not showing")
-        + frameText(inst.output);
-      const list = document.getElementById(`displays-${inst.id}`);
-      const want = JSON.stringify(inst.displays);
-      if (list && list.dataset.names !== want) {
-        list.dataset.names = want;
-        list.replaceChildren(...inst.displays.map(d => new Option(d.label, d.name)));
-        fillPick(`pick-displays-${inst.id}`, inst.displays.map(d => new Option(d.label, d.name)));
-      }
-    }
-    if (inst.names_output) {          // a Viewer: the Outputs it can follow (#401)
-      const list = document.getElementById(`outputs-${inst.id}`);
-      const want = JSON.stringify(inst.outputs);
-      if (list && list.dataset.names !== want) {
-        list.dataset.names = want;
-        list.replaceChildren(...inst.outputs.map(o => new Option(o.label, o.name)));
-        fillPick(`pick-outputs-${inst.id}`, inst.outputs.map(o => new Option(o.label, o.name)));
-      }
-    }
-    if (inst.sends_over) {
-      const o = inst.output;
-      sendsText = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
-        + (o && o.waiting ? ` · waiting for ${o.waiting}: sending nothing` : "")     // nobody receives it, nothing wired in (#510)
-        + frameText(o)
-        + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
-           + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")
-        + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)
-           + inst.combine.tiles.map(t => `${t.n} ${t.name || "—"}`).join(", ") : "");
-    }
-    if (sendsText !== null) setText(u.sends, sendsText);
-    if (u.fitBtn) {
-      const fit = pj && pj.showing && pj.fit;
-      setHidden(u.fitBtn, !fit);
-      const fitData = fit ? JSON.stringify(fit) : "";
-      if (u.fitBtn.dataset.fit !== fitData) u.fitBtn.dataset.fit = fitData;
-      if (fit) setText(u.fitBtn, `Use the screen's size (${fit[0]} × ${fit[1]})`);
-    }
-    for (const p of inst.params) (u.rows[p.id] || (() => {}))(p);     // a Matrix's new spare: the grid has it
-    if (u.grid && inst.matrix) u.grid.update(inst.matrix);
-    if (u.layers && inst.layers) u.layers.update(inst.layers);
-    if (u.buses) u.buses.update(routerSources(inst, s),
-                                Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])),
-                                (inst.pending || []).length > 0);
-    u.presets.update(inst.presets || []);
-    u.measures.update((s.measures || []).filter(m => m.group === inst.name));
-    dimIdle(inst);
-    showTally(u, inst);
+    // unchanged since it was last drawn (the host resends only a changed instance, #508, and the
+    // page keeps the rest as they were): skipped (#580)
+    if (u.drawn && now - u.touched > TOUCHED_MS && sameEntry(u.drawn, inst) && sameEntry(u.shared, shared)
+        && !(measured && u.built && !u.parked)) continue;
+    drawInstance(inst, s, u, shared);
   }
   updateGroupPanels(s);
   renderClock(s.clock);
@@ -2632,9 +2810,9 @@ function render(s) {
   viewerPanes.update(s);
   graphPane.update(s);
   tiles.update(s);
+  foldCards(s);                         // and builds or parks the cards' bodies (cards)
   followSelection(s.selection);
   lastBusRouter = performRouter(s, lastBusRouter);
-  foldCards(s);
 }
 
 // The status line is hidden unless shown (a click on the menu row's frame rate, #perf), kept in this
@@ -7349,8 +7527,16 @@ const tiles = (() => {
     const params = shownWith.parameters, body = params && params.closest(".tile-body");
     const box = body && params.querySelector(`.instance[data-id="${CSS.escape(instance)}"]`);
     if (!box) return false;
-    const top = unzoom(box.getBoundingClientRect().top - body.getBoundingClientRect().top) + body.scrollTop - 6;
-    body.scrollTo({top: Math.max(0, top), behavior: "smooth"});
+    cards.show(instance);
+    const top = () => Math.max(0, unzoom(box.getBoundingClientRect().top - body.getBoundingClientRect().top) + body.scrollTop - 6);
+    if (Math.abs(top() - body.scrollTop) < 1) return true;
+    body.scrollTo({top: top(), behavior: "smooth"});
+    // the cards passed on the way build their bodies and may grow (cards, #580): once there, land on it
+    const land = () => { if (Math.abs(top() - body.scrollTop) > 2) body.scrollTo({top: top()}); };
+    if ("onscrollend" in body) {
+      body.addEventListener("scrollend", land, {once: true});
+      setTimeout(() => body.removeEventListener("scrollend", land), 2000);
+    } else setTimeout(land, 1000);             // Safari has no scrollend: a smooth scroll is over by then
     return true;
   }
   function gutter(split, path, i, node) {

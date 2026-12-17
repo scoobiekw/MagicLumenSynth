@@ -99,7 +99,8 @@ def test_while_midi_learn_is_hidden_the_page_builds_no_learn_buttons():
     assert 'document.createComment("MIDI learn")' in text           # a placeholder costing no style or layout
     shown = text[text.index("function showMidiLearn(on) {"):]
     assert "if (midiLearnShown()) buildLearnSlots();" in shown[:shown.index("\n}\n")]
-    assert "document.createTreeWalker(document, NodeFilter.SHOW_COMMENT)" in text      # found in place, no list kept
+    assert "function buildLearnSlots(root = document) {" in text      # the page, or a card coming back (#580)
+    assert "document.createTreeWalker(root, NodeFilter.SHOW_COMMENT)" in text      # found in place, no list kept
 
 
 # --- midimap.py: MIDI input off (the rest needs GL)
