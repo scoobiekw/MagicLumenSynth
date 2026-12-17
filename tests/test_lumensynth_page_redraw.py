@@ -24,13 +24,15 @@ from lumensynth.app import App  # noqa: E402
 
 PATCH = os.path.join(ROOT, "patches", "performance_instrument.json")
 
-# A redraw of an unchanged state writes about 55 times since #580's first part (the tally, trigger
-# and bus buttons, groups and rows shown, readouts skip unchanged writes too: the rest is the clock,
-# the frame rate and the like, which do change); about 1,100 after #579 (the rows, labels and MIDI
-# buttons); before it, every button, row and label: tens of thousands.
-MAX_WRITES = 150
-# About 234,000 elements today. #580 (the further page work) should bring this down: lower it then.
-MAX_ELEMENTS = 250_000
+# A redraw of an unchanged state writes about 45 times since #580 (an unchanged instance isn't drawn
+# at all; the rest is the clock, the frame rate and the like, which do change); about 55 after its
+# first part (the tally, trigger and bus buttons, groups and rows shown, readouts skipped unchanged
+# writes); about 1,100 after #579 (the rows, labels and MIDI buttons); before it, every button, row
+# and label: tens of thousands.
+MAX_WRITES = 100
+# About 9,000 elements since #580: a card builds its body only while it is near the screen, and a
+# modulator its panel when first opened. Before, about 238,000, 167,000 of them closed modulator panels.
+MAX_ELEMENTS = 30_000
 
 needs_browser = pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
 # On the Linux CI job's software GL (Mesa llvmpipe, serial, 4 cores) the 104-instance patch reached the
@@ -110,24 +112,126 @@ def reload_hidden(page, instances):
     return page_probe.settle(page, instances)
 
 
+# The Parameters pane scrolled to its end ("end") or its top ("top"), and a moment for its cards to
+# build or park (cards, #580: an IntersectionObserver's callback, after the next frame).
+def scroll(page, to):
+    page.evaluate("(() => { const b = $('instances').closest('.tile-body');"
+                  f" b.scrollTop = {'b.scrollHeight' if to == 'end' else 0}; return b.scrollTop; }})()")
+    time.sleep(0.75)
+
+
+CARD = """(id => { const u = updaters[id];
+  const w = document.createTreeWalker(u.parked || u.box, NodeFilter.SHOW_COMMENT); let slots = 0;
+  while (w.nextNode()) if (w.currentNode.learn) slots++;
+  return {built: u.built, parked: !!u.parked, slots, buttons: (u.parked || u.box).querySelectorAll("span.midi").length,
+          height: u.box.offsetHeight};
+})"""
+LIVE = "Object.values(updaters).filter(u => u.built && !u.parked).map(u => u.id)"
+# The first instance with a float row to set: [instance id, parameter id, its range].
+PICK = """(() => { for (const i of STATE.instances) {
+  const p = i.params.find(p => p.type === 'float' && !p.hidden && !p.shown_by);
+  if (p && !(i.layers || i.matrix || isBusRouter(i))) return [i.id, p.id, p.range]; } })()"""
+
+
+def reveal(page, iid):
+    """The Parameters pane scrolled to instance iid's card, and a moment for it to build."""
+    page.evaluate(f"updaters[{iid!r}].box.scrollIntoView({{block: 'start'}}); 1")
+    time.sleep(0.75)
+
+
 @needs_browser
 @on_windows
 def test_with_midi_learn_hidden_the_page_builds_no_learn_buttons_until_it_shows(app):
     # #580: the Performance instrument's page had about 13,000 learn buttons (3 elements each)
-    # built and hidden by CSS; hidden, it builds none, and showing learn builds them in place.
+    # built and hidden by CSS; hidden, it builds none, and showing learn builds them in place. Only
+    # the cards near the screen are built (cards), so these are the buttons of those, the Groups'
+    # panels and the Perform pane; a card parked meanwhile builds its own when it comes back.
     instances = len(app.state()["instances"])
     with page_probe.Browser(app.url, gpu=False) as page:
-        shown_elements = page_probe.settle(page, instances)
+        page_probe.settle(page, instances)
         shown = page.evaluate("document.querySelectorAll('span.midi').length")
-        hidden_elements = reload_hidden(page, instances)
+        reload_hidden(page, instances)
         assert page.evaluate("document.querySelectorAll('span.midi, span.midi button').length") == 0
+        first = page.evaluate(LIVE)[0]
+        scroll(page, "end")                         # the first card parks, its learn slots with it
+        away = page.evaluate(f"{CARD}({first!r})")
         slots = page.evaluate(COMMENTS)
         page.evaluate("showMidiLearn(true); 1")
         built = page.evaluate("document.querySelectorAll('span.midi').length")
         left = page.evaluate(COMMENTS)
-    assert shown > 10_000, f"the patch had {shown} learn buttons: is it still the big one?"
-    assert slots >= shown and built >= shown and left == 0, (shown, slots, built, left)
-    assert shown_elements - hidden_elements > 2 * shown, (shown_elements, hidden_elements)
+        scroll(page, "top")
+        back = page.evaluate(f"{CARD}({first!r})")
+    assert shown > 100, f"the page had {shown} learn buttons: is it still the big patch?"
+    assert slots > 100 and built >= slots and left == 0, (shown, slots, built, left)
+    assert away["parked"] and away["slots"] > 0 and away["buttons"] == 0, away
+    assert not back["parked"] and back["slots"] == 0 and back["buttons"] == away["slots"], (away, back)
+
+
+@needs_browser
+@on_windows
+def test_only_the_cards_near_the_screen_have_their_bodies_built(app):
+    # #580: the 104 cards' bodies were about 67,000 elements, restyled with every change to the
+    # page. A card builds its body near the screen, parks it whole when it leaves (kept as it was),
+    # keeps its height meanwhile, and is drawn in full when it comes back.
+    instances = len(app.state()["instances"])
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, instances)
+        live = page.evaluate(LIVE)
+        first, pid, full = page.evaluate(PICK)
+        reveal(page, first)
+        assert first in page.evaluate(LIVE)
+        before = page.evaluate(f"{CARD}({first!r})")
+        page.evaluate(f"updaters[{first!r}].box.lastChild.__kept = 1")
+        scroll(page, "end")
+        at_end = page.evaluate(LIVE)
+        away = page.evaluate(f"{CARD}({first!r})")
+        last = page.evaluate("Object.keys(updaters).at(-1)")
+        reveal(page, last)
+        at_last = page.evaluate(LIVE)
+        # a value set while it was parked shows once it is back
+        want = full[0] + (full[1] - full[0]) * 0.37
+        page.evaluate(f"send(paramAddress({first!r}, {pid!r}), {want}).then(() => 1)")
+        time.sleep(0.5)
+        reveal(page, first)
+        back = page.evaluate(f"{CARD}({first!r})")
+        kept = page.evaluate(f"updaters[{first!r}].box.lastChild.__kept === 1")
+        shows = page.evaluate(f"""(() => {{ const row = updaters[{first!r}].rowEls[{pid!r}];
+          return [row.querySelector('input[type=number]').value, fmt(STATE.instances.find(i => i.id === {first!r})
+            .params.find(p => p.id === {pid!r}).value)]; }})()""")
+    assert 0 < len(live) < 20, f"{len(live)} cards built at the top of the pane"
+    assert first not in at_end and first not in at_last and last in at_last, (first, live, at_end, at_last)
+    assert away["parked"] and abs(away["height"] - before["height"]) <= 1, (before, away)
+    assert not back["parked"] and kept, "the card's body is put back as it was, not built again"
+    assert shows[0] == shows[1], f"its row shows {shows[0]}, the host has {shows[1]}"
+
+
+@needs_browser
+@on_windows
+def test_a_modulator_builds_its_panel_when_first_opened_and_a_change_reaches_an_unchanged_page(app):
+    # #580: every closed modulator panel was built (167,000 elements on this patch). And an
+    # unchanged instance isn't drawn each poll, so a change made elsewhere must still show.
+    instances = len(app.state()["instances"])
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, instances)
+        panels = page.evaluate("document.querySelectorAll('.modpanel').length")
+        first, pid, rng = page.evaluate(PICK)
+        reveal(page, first)
+        opened = page.evaluate("""(() => {
+          const b = document.querySelector('#instances .box.instance:not(.parked) .param button.mod');
+          b.click();
+          const row = b.closest('.param'), panel = row.querySelector('.modpanel');
+          return {panels: document.querySelectorAll('.modpanel').length, shown: !!panel && !panel.hidden,
+                  beforeRange: !row.querySelector('.rangepanel') || panel.nextElementSibling === row.querySelector('.rangepanel')};
+        })()""")
+        want = rng[0] + (rng[1] - rng[0]) * 0.61
+        page.evaluate(f"send(paramAddress({first!r}, {pid!r}), {want}).then(() => 1)")     # as an OSC controller would
+        time.sleep(0.75)
+        shows = page.evaluate(f"""(() => {{ const row = updaters[{first!r}].rowEls[{pid!r}];
+          return [row.querySelector('input[type=number]').value, fmt(STATE.instances.find(i => i.id === {first!r})
+            .params.find(p => p.id === {pid!r}).value)]; }})()""")
+    assert panels == 0, f"{panels} modulator panels built before any was opened"
+    assert opened == {"panels": 1, "shown": True, "beforeRange": True}, opened
+    assert shows[0] == shows[1], f"its row shows {shows[0]}, the host has {shows[1]}"
 
 
 def test_page_profile_help_runs():
