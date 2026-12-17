@@ -77,7 +77,10 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    among its rows' steps, up to 80 each (#590). A row of choices that would stand alone on a line
    of its own (a blend mode) is a grid instead, two steps a line, at the page's right under the
    lines above it, and the groups take the height it would have had (the maintainer's choice);
-   one grid a page, and only where each of its lines stays 20 px tall or more.
+   one grid a page, and only where each of its lines stays 44 px tall or more. An effect's name bar is
+   its Bypass (the maintainer's choice over the rig's Bypass under the panel): the group's name
+   over a 44 px button across it, so no row is kept under the group and its faders and pads take
+   that height; every name bar on such a page is as tall.
 
 ## Not yet
 

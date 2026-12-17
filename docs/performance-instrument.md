@@ -319,7 +319,7 @@ messages per Matrix input, the routed one's enabled by the crosspoint's feedback
 button takes a hold where it would feed back (#553). Setup, a tab row of its own, holds a page for
 each input Group (UVC Camera 1, UVC Camera 2, NDI PTZ, NDI Phone, NDI Guest, FX return), laid out
 alike as one design, NDI PTZ with its head, and Routing. A page groups each module's controls
-under its name, an effect's with a Bypass under them, as the rig's layer panels; A2's page holds
+under its name, an effect's name bar its Bypass (the maintainer's choice over the rig's Bypass under the panel); A2's page holds
 its blend mode (hidden on A1) as a grid at its right, two modes a line; a source's Preview row sits under its Program at half height, as
 the rig's, and each geometry cluster with its Mirror row inside it, a page's groups in signal order from left to right; the crossfader's
 blend is on the Composition page, the strip keeping the levels alone; Tap shows the tempo; tabs of one kind share one set of

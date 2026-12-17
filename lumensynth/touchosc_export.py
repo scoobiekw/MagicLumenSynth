@@ -1208,8 +1208,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   the crossfader, Tap on its left and tap tempo's ÷2, ×2 and Pulse's Resync on its right, as the
 #   rig's ÷2 and ×2 (#532).
 # - On a page: rows of choices along the top, then left to right a group per instance, its name
-#   over it: tall narrow faders named under them, X and Y pairs as one XY pad, buttons, and for an
-#   effect a Bypass under the group.
+#   over it: tall narrow faders named under them, X and Y pairs as one XY pad, buttons; an
+#   effect's name bar is its Bypass (the maintainer's choice), so no row under the group.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
 # <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
 # follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT and CROSSPOINT_SCRIPT for the inputs), so a
@@ -1252,7 +1252,6 @@ BUTTON_W = 64                           # a button's widest, in a wide column
 XY_MAX = 360                            # an XY pad's largest side
 PITCH_MAX, PITCH_STEP = 100, 4          # a page spreads its columns up to this wide (the rig's camera pages: 80, x1.28)
 STEP_MAX = 80                           # a row's widest step, where its line has room
-BYPASS_W = 72                           # an effect group's Bypass, at most this wide
 BAND_MIN = 280                          # a page this tall or more holds groups in bands, one under another
 HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's controls), the room between groups
 MIN_BODY = 150                          # the least height left for faders under a page's rows
@@ -1260,7 +1259,7 @@ GRID_COLUMNS, GRID_MOST = 2, 16         # a row of choices alone on its line: a 
 GRID_W, GRID_GAP = 200, 2               # 2 steps a line, up to 8 lines (a blend mode's), this wide, its lines
                                         # as close as a tab row's steps; one a page
 LEVEL_W = 52
-BYPASS_H = BUTTON                       # an effect group's Bypass button, under it
+BYPASS_H = BUTTON                       # an effect group's Bypass button: its name bar, over it
 MASTER = "master"                       # the Perform view's level of this name: at the right, under its Group's tab
 CROSSFADER_X = 196
 TEMPO_BUTTONS = (("half_tempo", "÷2", HALVE_TEMPO), ("double_tempo", "×2", DOUBLE_TEMPO),
@@ -1575,8 +1574,8 @@ def _bypass_slot(slots, taken=frozenset()):
 def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, taken=frozenset(), rank=None):
     """Lay `slots` out on a page as the rig's: rows of choices in lines along the top (first fit),
     then, left to right in signal order (`rank`: {instance id: its place in the chain}), a group
-    per instance, its name over it, its faders, XY pads and buttons in columns and, for an effect,
-    a Bypass under it. ([(item, frame)], the slots that didn't fit); an item is ("row" | "fader" |
+    per instance, its name over it (an effect's name bar its Bypass), its faders, XY pads and
+    buttons in columns. ([(item, frame)], the slots that didn't fit); an item is ("row" | "fader" |
     "button", slot), ("xy", x slot, y slot), ("head", first slot) or ("bypass", slot).
     The page is filled as the rig's are: of the layouts leaving out no more than the narrowest
     does, the one in the fewest bands (the tallest faders), then the widest columns (#590)."""
@@ -1699,15 +1698,16 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     rank = rank or {}
     groups.sort(key=lambda g: rank.get(g[0], len(rank)))     # left to right as the signal runs (#590)
     bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
-    below = (BYPASS_H + GAP) if any(bypasses) else 0
+    head_h = BYPASS_H if any(bypasses) else HEAD_H  # an effect's Bypass is its name bar (the maintainer's
+    below = 0                                       # choice): every name bar on its page that tall, none under
     room = height + MARGIN - top
     bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page
     if bands_wanted:
         bands = min(bands, bands_wanted)
-    while bands > 1 and room // bands - HEAD_H - below - GAP < MIN_BODY:
+    while bands > 1 and room // bands - head_h - below - GAP < MIN_BODY:
         bands -= 1                                  # each band's faders still long
     band = room // bands
-    body_h = band - HEAD_H - below - GAP * (bands > 1)
+    body_h = band - head_h - below - GAP * (bands > 1)
     end = MARGIN + width - (GRID_W + GROUP_GAP if grid is not None else 0)
     b, x = 0, MARGIN
     n = short = 0
@@ -1716,7 +1716,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         inner = [it for it in group if it[0] == "row"]         # its own rows, stacked over it in its cluster
         group = [it for it in group if it[0] != "row"]
         head_y = top + b * band
-        body_top = head_y + HEAD_H
+        body_top = head_y + head_h
         x0, column, mine = x, None, []
         rows_h = len(inner) * (LINE_H + GAP)
         gb = body_h - rows_h
@@ -1733,7 +1733,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 w = min(body_h - LABEL_H, XY_MAX) + GAP
                 if x + w > end:
                     break
-                mine.append((it, (x, head_y + HEAD_H, w - GAP, min(body_h, w - GAP + LABEL_H))))
+                mine.append((it, (x, head_y + head_h, w - GAP, min(body_h, w - GAP + LABEL_H))))
                 x += w
                 rows_x = x
                 continue
@@ -1766,11 +1766,10 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 continue
             rest += [it for _, g in groups[n:] for it in g]
             break
-        mine += [(r, (rows_x, head_y + HEAD_H + i * (LINE_H + GAP), x - rows_x, LINE_H)) for i, r in enumerate(inner)]
-        placed += mine + [(("head", (inner + group)[0][1]), (x0, head_y, x - x0, HEAD_H))]
+        mine += [(r, (rows_x, head_y + head_h + i * (LINE_H + GAP), x - rows_x, LINE_H)) for i, r in enumerate(inner)]
+        bar = (x0, head_y, max(BUTTON, x - x0 - GAP), head_h)       # the name bar: an effect's Bypass, its name over it
+        placed += mine + ([(("bypass", bypass), bar)] if bypass is not None else []) + [(("head", (inner + group)[0][1]), bar)]
         short += missed
-        if bypass is not None:
-            placed.append((("bypass", bypass), (x0, body_top + gb + GAP, max(BUTTON, min(x - x0 - GAP, BYPASS_W)), BYPASS_H)))
         x += GROUP_GAP
         if k < len(group):                          # wider than a band: the rest of it goes on, its Bypass placed
             groups[n] = (groups[n][0], group[k:])
@@ -2097,10 +2096,11 @@ def _follow(slots, shown):
 
 def _under(name, text, frame, follow=None):
     """A control's name under it, smaller when long for its column, to stay within it."""
-    return label(name + "_name", text, frame, _size_for(text, frame[2], (11, 9, 8)), follow=follow)
+    return label(name + "_name", text, frame, _size_for(text, frame[2], (11, 9, 8, 7)), follow=follow)   # 7: a long
+                                                    # name in the narrowest column, beside big pads
 
 
-TEXT_PX = {12: 7, 11: 6, 10: 5.5, 9: 5, 8: 4.5}    # about how wide a character draws at each text size
+TEXT_PX = {12: 7, 11: 6, 10: 5.5, 9: 5, 8: 4.5, 7: 4}    # about how wide a character draws at each text size
 
 
 def _size_for(text, width, sizes):
@@ -2280,8 +2280,8 @@ def _drawn(pp, page, item, frame, colour):
         names = pp.shorts([None if ip is None else ip[0].id for ip in slot.params])     # with the text drawn
         ends = all(n is None or n[1].lower().endswith(text.lower()) for n in names)    # ("S1 colour": "Colour")
         return [label(f"{name}_group", text, frame, 12, follow=followed([names], [text]) if ends else None)]
-    if kind == "bypass":
-        return _button_nodes(name, slot, frame, colour, text_inside=True)        # its page's colour, as the rig's
+    if kind == "bypass":                            # its group's name bar, the name drawn over it (head)
+        return _button_nodes(name, slot, frame, colour)             # its page's colour, as the rig's
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "fader":                             # as wide as its column lets it, as the rig's (#590)
