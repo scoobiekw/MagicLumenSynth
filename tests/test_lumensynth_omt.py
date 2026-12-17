@@ -563,6 +563,11 @@ def test_omt_out_sends_a_source_omt_in_receives_on_this_computer(ctx):
 
 # --- the download at first use, and tools/fetch_omt.py
 
+def here_too(monkeypatch):
+    """This platform has a libomt release, as Windows does, even where none is (Linux CI)."""
+    monkeypatch.setattr(omt_runtime, "FILES", {**omt_runtime.FILES, sys.platform: omt_runtime.FILES["win32"]})
+
+
 @pytest.fixture
 def downloads(monkeypatch, tmp_path):
     """Downloading turned on, into tmp_path, with a stand-in for fetch: libomt (`fake`, if one is
@@ -575,6 +580,7 @@ def downloads(monkeypatch, tmp_path):
         def use(self, lib):
             self.lib = lib
     state = State()
+    here_too(monkeypatch)
     monkeypatch.setenv(omt_runtime.DOWNLOAD_ENV, "1")
     monkeypatch.setenv("LUMENSYNTH_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(omt_runtime, "_download", omt_runtime._Download())
@@ -676,6 +682,8 @@ def test_fetch_checks_the_release_and_keeps_this_platforms_libraries_and_the_lic
     assert os.listdir(target.parent) == [omt_runtime.RELEASE]      # nothing left beside it
 
 
-def test_fetch_omt_refuses_a_release_that_isnt_the_pinned_one(tmp_path, capsys):
+def test_fetch_omt_refuses_a_release_that_isnt_the_pinned_one(tmp_path, capsys, monkeypatch):
+    here_too(monkeypatch)
+    monkeypatch.setattr(fetch_omt, "target", lambda platform=None: str(tmp_path / "libs"))
     assert fetch_omt.main(["--zip", release_zip(tmp_path / "r.zip")]) == 1
     assert "isn't the one expected" in capsys.readouterr().err
