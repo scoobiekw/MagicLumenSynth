@@ -848,6 +848,7 @@ class Host:
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
+                    "holds": dict(g.holds) if g is not None else {},
                     "on_air": sorted(g.aired) if g is not None else [],
                     "tally": {i: self._tally(i) for i in g.instances} if g is not None else {},
                     "clock": self.clock.status(self.time),

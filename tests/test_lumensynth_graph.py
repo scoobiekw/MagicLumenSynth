@@ -184,7 +184,8 @@ def test_loading_a_patch_compiles_and_runs_every_module_so_the_first_frame_compi
         for _ in range(3):
             h.run_frame()
         assert h.status()["compiles"] == compiled                       # live frames compile nothing
-        assert all(n == 4 for n in h.status()["runs"].values())
+        status = h.status()                                             # each drew, or held its picture (may_hold)
+        assert all(n + status["holds"].get(iid, 0) == 4 for iid, n in status["runs"].items())
 
 
 def test_warm_up_leaves_nothing_behind_for_the_first_frame_to_read(ctx):

@@ -59,6 +59,12 @@ def runs(host, iid):
     return host.status()["runs"].get(iid, 0)
 
 
+def turns(host, iid):
+    """The frames an instance had its turn on: its pass ran, or it held last frame's picture."""
+    status = host.status()
+    return status["runs"].get(iid, 0) + status["holds"].get(iid, 0)
+
+
 def wire(a, b):
     return {"from": a.split("."), "to": b.split(".")}
 
@@ -96,9 +102,13 @@ def test_a_bypassed_effect_passes_its_input_on_untouched_and_does_no_work(ctx):
         assert np.array_equal(host.read_output("color1"), red)
         assert np.array_equal(host.read_output("out1"), red)                # downstream reads the input's wire
         assert host.apply_control_message("/lumensynth/color1/bypass", [0])
-        frame(host, 0.4)
-        assert runs(host, "color1") == before + 1
+        frame(host, 0.4)                    # as it was before the bypass: it keeps the picture it drew then
+        assert runs(host, "color1") == before and host.graph.held == {"red", "color1"}
         assert not np.allclose(host.read_output("out1"), red)
+        assert host.apply_control_message("/lumensynth/color1/invert", [0])
+        frame(host, 0.5)
+        assert runs(host, "color1") == before + 1
+        assert np.allclose(host.read_output("out1"), red)
 
 
 def test_a_bypassed_source_gives_nothing(ctx):
@@ -273,12 +283,12 @@ def test_what_is_only_previewed_runs_every_nth_frame_at_a_quality_that_says_so(c
         host.load_patch(BUS)
         host.watch(["three"])
         host.quality = "third"
-        before = {iid: runs(host, iid) for iid in ("three", "two", "a")}
+        before = {iid: turns(host, iid) for iid in ("three", "two", "a")}
         for n in range(1, 7):
             assert {"three", "two", "a"} <= frame(host, n / 10)             # previewed: not idle
-        assert runs(host, "a") == before["a"] + 6                           # on air: every frame
-        assert runs(host, "three") == before["three"] + 2                   # shown: every third
-        assert runs(host, "two") == before["two"] + 2                       # lined up on Preview: too
+        assert turns(host, "a") == before["a"] + 6                          # on air: every frame
+        assert turns(host, "three") == before["three"] + 2                  # shown: every third
+        assert turns(host, "two") == before["two"] + 2                      # lined up on Preview: too
         fresh = runs(host, "three")
         host.read_output("three")                                           # read between its frames: run once
         assert runs(host, "three") in (fresh, fresh + 1)

@@ -268,6 +268,15 @@ OPENINGS = itertools.count(1)   # numbers each time a source opens, in order (So
 
 class Service:
     watched = False         # True: the instance runs every frame, on air or not (on_air.py)
+    still = False           # True: what it gives the pass follows from the instance's parameters, the
+                            # canvas's size and the wires into it alone; it keeps nothing from frame
+                            # to frame, reads no clock and receives nothing, so its instance may keep
+                            # last frame's picture while none of those changed (graph.may_hold)
+
+    def hold_key(self, inst):
+        """For a still service: what it gives inst's pass that the instance's parameters and wires
+        don't say, compared frame to frame (Graph._hold_key): a change draws the pass again."""
+        return None
 
     def uniforms(self, params, unit):
         return {}
@@ -364,6 +373,8 @@ def _full_frame_upstream(graph, inst):
 
 
 class LightService(Service):
+    still = True
+
     def __init__(self, graph):
         self.ctx = graph.ctx
         self.texture = None
@@ -1366,6 +1377,7 @@ def _bind(graph, inst, port, unit):
 
 class RouterService(Service):
     """Binds a Bus router's selected inputs (routers.py) for its pass."""
+    still = True
 
     def __init__(self, graph):
         self.graph = graph
@@ -1381,6 +1393,7 @@ class RouterService(Service):
 
 class MatrixService(Service):
     """Binds the input each of a Matrix's output ports shows (routers.py), port by port."""
+    still = True
 
     def __init__(self, graph):
         self.graph = graph
@@ -1393,9 +1406,13 @@ class MatrixService(Service):
 
 class CompositorService(Service):
     """Binds a Compositor's wired layers (compositor.py) in z order for its pass."""
+    still = True
 
     def __init__(self, graph):
         self.graph = graph
+
+    def hold_key(self, inst):
+        return tuple(compositor.order(inst))       # the patch's, not a parameter
 
     def uniforms(self, params, unit):
         inst = next(i for i in self.graph.instances.values() if self in i.services)
@@ -1819,6 +1836,7 @@ class KaleidoscopeService(Service):
     """Before the pass: the constants, and the edge mode's sampler (linear) bound to the input's
     unit, over the wire's own (nearest) filtering; after it, unbound again, so nothing else that
     reads that unit reads through it."""
+    still = True
 
     def __init__(self, graph):
         self.graph = graph

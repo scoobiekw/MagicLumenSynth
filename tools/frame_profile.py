@@ -437,7 +437,9 @@ def run_pass(name, host, args, cpu, viewers):
             viewers.seconds.clear()
         if profile is not None:
             profile.enable()
+        holds = sum(getattr(host.graph, "holds", {}).values())
         frames, late = run_live(host, args.seconds, fps=args.fps, each_frame=each_frame, meter=meter)
+        out["held_per_frame"] = round((sum(getattr(host.graph, "holds", {}).values()) - holds) / max(1, frames), 2)
         if viewers is not None:
             viewers.drain()
         if profile is not None:
@@ -553,6 +555,8 @@ def show_pass(name, r):
     print(f"   work per frame  median {w['median']:.3f}  mean {w['mean']:.3f}  p95 {w['p95']:.3f}  "
           f"p99 {w['p99']:.3f}  max {w['max']:.3f} ms")
     print(f"   frame thread's CPU time in it  mean {c['mean']:.3f} ms (the rest it waited: {w['mean'] - c['mean']:.3f} ms)")
+    if "held_per_frame" in r:
+        print(f"   instances holding last frame's picture (no pass)  {r['held_per_frame']:g} a frame")
     if r.get("interval_ms"):
         i = r["interval_ms"]
         print(f"   frame interval  median {i['median']:.3f}  p99 {i['p99']:.3f}  max {i['max']:.3f} ms")
