@@ -167,7 +167,7 @@ def draft(prs, tag=None):
     out = [f"<!-- Draft from the {len(prs)} pull requests merged {since}. Rewrite it for users, in the",
            "     app's own words (GLOSSARY.md), and delete what they don't need. release.ps1 -MacOS adds",
            "     the macOS line. -->", "",
-           "One-line summary of this build. It is still an early preview, published as a prerelease.", ""]
+           "One-line summary of this build. It is still an early preview.", ""]
     for name, lines in (("What's new", groups["What's new"]), ("Fixed", groups["Fixed"]),
                         ("Good to know", ["- Patches saved by earlier versions still open."] + good),
                         ("Not checked yet", unchecked or ["- (nothing listed in the pull requests)"])):

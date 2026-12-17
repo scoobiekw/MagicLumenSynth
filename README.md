@@ -7,22 +7,12 @@ Spout, Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
-Releases are on this repo's Releases page, tagged `magiclumensynth-vX.Y.Z`, all prereleases for
-now. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio, which held both products
+Releases are on this repo's Releases page, tagged `magiclumensynth-vX.Y.Z`; up to 0.3.01 they
+were all prereleases. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio, which held both products
 until the split.
 
-**Opening the Mac app the first time:** unzip `MagicLumenSynth-mac-arm64.zip` (Apple Silicon) or
-`MagicLumenSynth-mac-x86_64.zip` (Intel) and drag Magic LumenSynth to Applications. The app isn't
-notarized by Apple yet, so macOS stops it the first time it opens. If macOS says Apple can't verify
-the app, open **System Settings > Privacy & Security** and click **Open Anyway**. If it says the app
-"is damaged and can't be opened" (0.3.01 and earlier), click **Cancel**, not Move to Trash. Then run
-this once in Terminal and open the app again:
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/Magic LumenSynth.app"
-```
-
-This removes the "downloaded from the internet" mark that the browser put on the app.
+**On a Mac:** [docs/install-mac.md](docs/install-mac.md) says how to install the app step by step: which
+zip to download, and how to open it the first time, since it isn't notarized by Apple yet.
 
 ## Support
 
@@ -321,7 +311,8 @@ powershell -File release.ps1 -Version 0.2.0 -Notes notes.md -MacOS checked
 It sets `APP_VERSION` in `lumensynth/version.py`, commits and pushes, and waits for the **Tests**
 run on that commit; if it fails, nothing is released. Then it builds `MagicLumenSynth.exe` with
 `build_lumensynth.bat`, self-tests it (the window opens, its menu bar is there and the host draws)
-and publishes it tagged `magiclumensynth-vX.Y.Z`, always as a **prerelease** for now. The notes
+and publishes it tagged `magiclumensynth-vX.Y.Z`, as a full release marked latest (a release candidate, `-Version X.Y.Z-rc.N`, as a
+**prerelease**), so `releases/latest/download/<file>` always fetches the newest. The notes
 get a macOS line: `-MacOS checked` ("checked by a Mac tester") or `-MacOS unchecked` ("not yet
 checked on a Mac"); without one the script asks, and refuses to go on without an answer.
 Publishing starts the **MagicLumenSynth release builds** workflow
