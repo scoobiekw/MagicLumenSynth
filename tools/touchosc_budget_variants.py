@@ -45,8 +45,11 @@ def inflate(raw, copies):
             c = copy.deepcopy(page)
             prop(c, "name").find("value").text = f"{name(page)}_copy{i + 1}"
             visible = prop(c, "visible")
-            if visible is not None:
-                visible.find("value").text = "0"
+            if visible is None:                 # TouchOSC shows a page with no visible property
+                visible = ET.SubElement(c.find("properties"), "property", type="b")
+                ET.SubElement(visible, "key").text = "visible"
+                ET.SubElement(visible, "value")
+            visible.find("value").text = "0"
             for n in c.iter("node"):            # TouchOSC wants every ID its own
                 n.set("ID", str(uuid.uuid4()))
             kids.append(c)
