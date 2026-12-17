@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 ARTNET_PORT = 6454
 SACN_PORT = 5568
 CHANNELS = 512
+UNIVERSES = {"artnet": (0, 0x7FFF), "sacn": (1, 63999)}     # Art-Net's Port-Address; E1.31's
 
 _ARTNET_ID = b"Art-Net\x00"
 _OP_DMX = 0x5000
@@ -212,6 +213,12 @@ class DmxIn:
     universe sACN takes the highest priority among the senders not quiet, and Art-Net the latest
     packet. With answer_artpoll a console's ArtPoll gets an ArtPollReply per watched universe.
 
+    DMX learn's mappings (midimap.py, #596) are `listeners`: f(protocol, universe, row, fresh),
+    called on the receiving thread after every packet taken, with the universe's 512 channels and
+    whether no sender of it had been heard lately (at start, or one back from quiet). `also`
+    (watch_also) names more (protocol, universe)s to listen to, the universes mappings use: they
+    are heard, but only the settings' universes are offered as Measurements.
+
     `ports` and `bind` are for tests (ephemeral ports on loopback); `clock` gives the time."""
 
     def __init__(self, store, ports=None, bind="0.0.0.0", clock=time.monotonic, name=NODE_NAME):
@@ -226,6 +233,12 @@ class DmxIn:
         self._seen = {p: {} for p in PROTOCOLS}  # protocol -> universe -> previous row (to diff)
         self._senders = {p: {} for p in PROTOCOLS}   # protocol -> universe -> {key: _Sender}
         self._version = 0                        # take()'s: changes whenever the channels do
+        self.listeners = []                      # f(protocol, universe, row, fresh) after each packet taken
+        self.also = frozenset()                  # more (protocol, universe)s to hear (watch_also)
+        self._want_also = self.also              # what watch_also last asked for (or a function giving it)
+        self._watched = {p: [] for p in PROTOCOLS}   # protocol -> the universes it hears
+        self._config_lock = threading.RLock()    # configure, from the HTTP thread or watch_also's
+        self._closed = False
 
     def protocols(self, settings=None):
         """The protocols the settings listen on (none while no universe is watched)."""
@@ -234,30 +247,74 @@ class DmxIn:
             return ()
         return PROTOCOLS if s["protocol"] == "both" else (s["protocol"],)
 
-    def configure(self, settings):
-        """Listen as `settings` say (keys left out keep their values)."""
-        self._close_listeners()
-        with self._lock:
-            self.settings = {**self.settings, **settings}
-            protocols = self.protocols()
-            universes = list(self.settings["universes"])
+    def configure(self, settings, also=None):
+        """Listen as `settings` say (keys left out keep their values), and to the `also`
+        (protocol, universe)s too (None: as before)."""
+        with self._config_lock:
+            if self._closed:
+                return
+            self._close_listeners()
+            with self._lock:
+                self.settings = {**self.settings, **settings}
+                if also is not None:
+                    self.also = self._want_also = frozenset(also)
+                protocols = self.protocols()
+                universes = list(self.settings["universes"])
+                self._watched = self._watching(self.also)
+                for p in PROTOCOLS:
+                    watched = self._watched[p]
+                    self._rows[p].watch(watched)
+                    self._seen[p] = {u: self._seen[p].get(u, np.zeros(CHANNELS, np.uint8)) for u in watched}
+                    self._senders[p] = {u: self._senders[p].get(u, {}) for u in watched}
+            self.store.withdraw(self)
+            for p in protocols:
+                for u in universes:
+                    group = group_name(p, u)
+                    for c in range(1, CHANNELS + 1):
+                        self.store.offer(measure_name(p, u, c), f"ch {c}", "unipolar", group=group, owner=self)
+                        if c < CHANNELS:
+                            self.store.offer(measure_name(p, u, c, True), f"ch {c} fine", "unipolar", group=group, owner=self)
+                    self.store.publish(_values(p, u, self._seen[p][u]))    # withdraw dropped them: Followers keep reading
+            self.error = None
+            self._stop = threading.Event()
             for p in PROTOCOLS:
-                watched = universes if p in protocols else []
-                self._rows[p].watch(watched)
-                self._seen[p] = {u: self._seen[p].get(u, np.zeros(CHANNELS, np.uint8)) for u in watched}
-                self._senders[p] = {u: self._senders[p].get(u, {}) for u in watched}
-        self.store.withdraw(self)
-        for p in protocols:
-            for u in universes:
-                group = group_name(p, u)
-                for c in range(1, CHANNELS + 1):
-                    self.store.offer(measure_name(p, u, c), f"ch {c}", "unipolar", group=group, owner=self)
-                    if c < CHANNELS:
-                        self.store.offer(measure_name(p, u, c, True), f"ch {c} fine", "unipolar", group=group, owner=self)
-        self.error = None
-        self._stop = threading.Event()
-        for p in protocols:
-            self._listen(p)
+                if self._watched[p]:
+                    self._listen(p)
+
+    def watch_also(self, keys, wait=False):
+        """Hear these (protocol, universe)s too, listed in the settings or not (the universes DMX
+        mappings use); `keys` may be a function giving them (MidiMap.dmx_universes), read when
+        the listeners restart. They restart on a thread of their own, so a caller holding the
+        host's lock (which a listening thread may be waiting for) or a listening thread itself
+        never waits for them; the latest call wins. wait: return once it is done (tests)."""
+        with self._lock:
+            self._want_also = keys
+        t = threading.Thread(target=self._rewatch, name="dmx-rewatch", daemon=True)
+        t.start()
+        if wait and threading.current_thread() not in self._threads.values():
+            t.join()
+
+    def _watching(self, also):
+        """protocol -> the universes it hears: the settings' (in their order), then `also`'s."""
+        protocols, universes = self.protocols(), list(self.settings["universes"])
+        out = {}
+        for p in PROTOCOLS:
+            watched = universes if p in protocols else []
+            out[p] = watched + sorted(u for q, u in also if q == p and u not in watched)
+        return out
+
+    def _rewatch(self):
+        with self._config_lock:
+            with self._lock:
+                want = self._want_also
+            want = frozenset((p, int(u)) for p, u in (want() if callable(want) else want) if p in PROTOCOLS)
+            with self._lock:
+                if want == self.also:
+                    return
+                if self._watching(want) == self._watched:   # heard already (on the pane's list): no restart
+                    self.also = want
+                    return
+            self.configure({}, want)
 
     def _listen(self, protocol):
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -272,7 +329,7 @@ class DmxIn:
         s.settimeout(0.2)
         if protocol == "sacn":
             iface = socket.inet_aton(self.settings["interface"] or "0.0.0.0")
-            for u in self.settings["universes"]:
+            for u in self._watched["sacn"]:
                 try:
                     s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(sacn_group(u)) + iface)
                 except OSError as e:                 # no multicast route: unicast still arrives
@@ -305,7 +362,7 @@ class DmxIn:
         if packet[:8] == _ARTNET_ID and len(packet) >= 10 and int.from_bytes(packet[8:10], "little") == _OP_POLL:
             if self.settings["answer_artpoll"]:
                 ip = self.settings["interface"] or _local_ip(addr[0])
-                for n, u in enumerate(self.settings["universes"], 1):
+                for n, u in enumerate(self._watched["artnet"], 1):
                     sock.sendto(artpoll_reply(ip, u, self.name, bind_index=n), addr)
             return
         got = parse_artnet(packet)
@@ -324,6 +381,7 @@ class DmxIn:
             senders = self._senders[protocol].get(universe)
             if senders is None:
                 return                               # not watched
+            fresh = all(s.quiet(now) for s in senders.values())    # none heard lately: at start, after quiet
             sender = senders.get(key)
             if sender is None:
                 sender = senders[key] = _Sender(name or ip, ip)
@@ -337,6 +395,11 @@ class DmxIn:
             row = self._rows[protocol].row(universe)
             before = self._seen[protocol][universe]
             self._seen[protocol][universe] = row
+        for listen in list(self.listeners):
+            try:
+                listen(protocol, universe, row, fresh)
+            except Exception:                        # a mapping's trouble never stops DMX in
+                log.exception("DMX: a listener")
         changed = np.nonzero(row != before)[0]
         if not len(changed):
             return
@@ -387,8 +450,20 @@ class DmxIn:
         self._threads, self.ports = {}, {}
 
     def close(self):
-        self._close_listeners()
+        with self._config_lock:
+            self._closed = True
+            self._close_listeners()
         self.store.withdraw(self)
+
+
+def _values(protocol, universe, row):
+    """Every Measurement of a universe's channels (and fine pairs) at `row`."""
+    out = {}
+    for c in range(1, CHANNELS + 1):
+        out[measure_name(protocol, universe, c)] = int(row[c - 1]) / 255
+        if c < CHANNELS:
+            out[measure_name(protocol, universe, c, True)] = (int(row[c - 1]) << 8 | int(row[c])) / 65535
+    return out
 
 
 def _local_ip(toward):

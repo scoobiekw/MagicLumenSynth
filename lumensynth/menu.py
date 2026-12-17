@@ -27,7 +27,8 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "check_updates_on_start": bool,
           "interface_size": View > Interface size's percentage (settings.INTERFACE_SIZES),
           "background_drag": View > Background drag's choice (settings.BACKGROUND_DRAGS),
-          "input_switches": {"midi", "osc"}, View > MIDI input's and OSC input's (settings.read_inputs),
+          "input_switches": {"midi", "osc", "dmx"}, View > MIDI input's, OSC input's and DMX input's
+          (settings.read_inputs),
           "unsaved": bool, the running patch has changed since it was opened or saved (Host.unsaved):
           opening another asks first (OPEN_PATCH_CONFIRM),
           "history": {"undo", "redo"}: the labels of the node graph's next Undo and Redo steps, or
@@ -49,7 +50,7 @@ CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds 
                      "this computer draws at the frame rate, and how much it is scaled to the projectors")
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
-           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn", "midi_input", "osc_input",
+           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
@@ -250,15 +251,20 @@ MIDI_INPUT_TIP = ("Mapped MIDI controls and game controllers move parameters. Of
                   "and while editing; MIDI learn still binds, and feedback still lights the controller")
 OSC_INPUT_TIP = ("OSC messages (TouchOSC, Chataigne...) move parameters. Off: they move nothing, for safety and "
                  "while editing; feedback, Pulse's and Resolume's tempo and the TouchOSC layout go on")
+DMX_INPUT_TIP = ("DMX channels mapped by Learn (a lighting console over Art-Net or sACN) move parameters. Off: "
+                 "they move nothing and DMX learn binds nothing; Followers and DMX In boxes still read DMX")
 
 
 def input_items(switches):
-    """View's global input switches (#580, as Resolume has): MIDI input and OSC input, checked
-    while on; choosing one turns it the other way."""
+    """View's global input switches (#580, as Resolume has; #596): MIDI input, OSC input and DMX
+    input, checked while on; choosing one turns it the other way."""
+    switches = {**DEFAULT_INPUTS, **switches}
     return [_item("MIDI input", "midi_input", {"on": not switches["midi"]}, checked=switches["midi"],
                   title=MIDI_INPUT_TIP),
             _item("OSC input", "osc_input", {"on": not switches["osc"]}, checked=switches["osc"],
-                  title=OSC_INPUT_TIP)]
+                  title=OSC_INPUT_TIP),
+            _item("DMX input", "dmx_input", {"on": not switches["dmx"]}, checked=switches["dmx"],
+                  title=DMX_INPUT_TIP)]
 
 
 def background_drag_items(drag):

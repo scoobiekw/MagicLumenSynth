@@ -305,6 +305,17 @@
   #dmx .dmx-grid span { height: 10px; background: #000; outline: 1px solid #333; }
   #dmx .senders { margin: 4px 0; color: var(--dim); }
   #dmx .bad { color: #e66; }
+  /* DMX learn's mappings (#596): one row each, typed entry in the last */
+  #dmx .dmx-maps { margin: 6px 0; border-top: 1px solid var(--line, #333); padding-top: 4px; }
+  #dmx .dmx-maps h3 { margin: 2px 0 4px; font-size: inherit; }
+  #dmx .dmx-maps table { border-collapse: collapse; width: 100%; }
+  #dmx .dmx-maps td, #dmx .dmx-maps th { padding: 1px 3px; text-align: left; font-weight: normal; white-space: nowrap; }
+  #dmx .dmx-maps th { color: var(--dim); }
+  #dmx .dmx-maps td.target { white-space: normal; }
+  #dmx .dmx-maps input[type=number] { width: 4.5em; }
+  #dmx .dmx-maps input.target { width: 100%; min-width: 9em; box-sizing: border-box; }
+  #dmx .dmx-maps .hint { color: var(--dim); margin: 3px 0; }
+  #dmx .dmx-maps .hint.warn { color: var(--warn); }
   #monitor { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }   /* #145 */
   #monitor .monitor-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
   #monitor .monitor-bar > * { white-space: nowrap; }
@@ -527,6 +538,7 @@
   <button id="blackoutBadge" hidden></button>
   <button id="midiOffBadge" class="input-off" hidden title="Mapped MIDI controls and game controllers move nothing (View > MIDI input). Click to turn MIDI input on">MIDI IN OFF</button>
   <button id="oscOffBadge" class="input-off" hidden title="OSC messages move nothing (View > OSC input). Click to turn OSC input on">OSC IN OFF</button>
+  <button id="dmxOffBadge" class="input-off" hidden title="DMX channels mapped by Learn move nothing (View > DMX input); Followers still read DMX. Click to turn DMX input on">DMX IN OFF</button>
   <button id="perf" type="button" aria-pressed="false" title="Frame rate and render time. Click to show or hide the status line"></button>
 </header>
 <div class="popover" id="stageWhitePop" hidden>
@@ -1180,14 +1192,19 @@ function buildLearnSlots() {
   }
   if (slots.length && STATE && STATE.midi) updateMidiLearn(STATE.midi, STATE.instances);
 }
-// A mapping's control as the learn buttons show it: "CC 7", "Note 36", or a game controller's
-// (#275) "Pad 1 A", "Pad 1 left x"; and in full, for their titles.
+// A mapping's control as the learn buttons show it: "CC 7", "Note 36", a game controller's
+// (#275) "Pad 1 A", "Pad 1 left x", or a DMX channel's (#596) "Art-Net 0/12" ("sACN 1/20+21":
+// 16-bit); and in full, for their titles.
+const DMX_NAMES = {artnet: "Art-Net", sacn: "sACN"};
 function controlName(m) {
+  if (m.message === "dmx") return `${DMX_NAMES[m.port]} ${m.universe}/${m.channel}${m.fine ? "+" + (m.channel + 1) : ""}`;
   if (m.port !== "xinput") return (m.message === "cc" ? "CC " : "Note ") + m.number;
   const face = ["a", "b", "x", "y", "lb", "rb", "ls", "rs"].includes(m.control);
   return `Pad ${m.pad} ${face ? m.control.toUpperCase() : m.control.replace(/_/g, " ")}`;
 }
 function controlTitle(m) {
+  if (m.message === "dmx") return `${DMX_NAMES[m.port]} universe ${m.universe}, channel ${m.channel}`
+    + (m.fine ? ` (coarse) and ${m.channel + 1} (fine), 16-bit` : "");
   if (m.port !== "xinput") return `${controlName(m)}, channel ${m.channel}, ${m.port}`;
   return controlName(m) + (m.message === "axis" ? `, ${m.mode}${m.invert ? ", inverted" : ""}, deadzone ${m.deadzone}` : "");
 }
@@ -1221,21 +1238,24 @@ function midiLearn(addr, value = null, label = "MIDI") {
   const key = addr.toLowerCase();
   const wrap = Object.assign(document.createElement("span"), {className: "midi"});
   const learn = Object.assign(document.createElement("button"), {className: "small", textContent: label});
-  const clear = Object.assign(document.createElement("button"), {className: "small", textContent: "×", title: "Clear its MIDI mapping"});
+  const clear = Object.assign(document.createElement("button"), {className: "small", textContent: "×", title: "Clear its mappings (MIDI or game controller, and DMX)"});
   let pad = null;                          // its game controller axis settings: built once it has an axis (most never do)
   let learning = false;
   learn.onclick = () => api("/api/midi/learn", {address: learning ? null : addr, value});
   clear.onclick = () => api("/api/midi/clear", {address: addr, value});
   wrap.append(learn, clear);
   midiButtons.push({wrap, update: midi => {
-    const m = (midi.mappings || []).find(m => m.target === key && (m.value ?? null) == value);
+    // every mapping it has (#596): its MIDI-or-pad control first, then its DMX channel
+    const all = (midi.mappings || []).filter(m => m.target === key && (m.value ?? null) == value)
+      .sort((a, b) => (a.message === "dmx") - (b.message === "dmx"));
+    const m = all.find(m => m.message !== "dmx");
     learning = midi.learning === key && (midi.learning_value ?? null) == value;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? (label === "MIDI" ? "" : label + ": ") + controlName(m) : label;
-    learn.title = learning ? "Move a control on your MIDI controller or game controller (click or Esc to stop)"
-      : (m ? `${controlTitle(m)}: click to learn another`
-           : "MIDI learn: click, then move a control (MIDI or a game controller)");
-    setHidden(clear, !m);
+    learn.textContent = learning ? "…" : all.length ? (label === "MIDI" ? "" : label + ": ") + all.map(controlName).join(" · ") : label;
+    learn.title = learning ? "Move a control on your MIDI controller or game controller, or a fader on a DMX console (click or Esc to stop)"
+      : (all.length ? `${all.map(controlTitle).join("; ")}: click to learn another (a MIDI control replaces the MIDI one, a DMX channel the DMX one)`
+           : "MIDI learn: click, then move a control (MIDI, a game controller, or a DMX console's fader)");
+    setHidden(clear, !all.length);
     if (!pad && m && m.message === "axis") wrap.append(pad = padAxisSettings(addr, value));
     if (pad) pad.show(m);
   }});
@@ -1330,14 +1350,18 @@ function routerSources(inst, state) {
 // (Esc cancels)"; Esc cancels it, and the host gives up by itself after midimap.LEARN_TIMEOUT
 // (learning_left counts down), so a learn left armed can't take a control touched mid-show.
 let midiLearning = null;
-function learningWhat(midi, instances) {
-  const [, id = "", ...rest] = midi.learning.split("/").filter(Boolean);
+// A learn target as people read it: "Dial · level", with its value or args (a Router's "program 3").
+function targetName(target, value, args, instances) {
+  const [, id = "", ...rest] = target.split("/").filter(Boolean);
   const inst = instances.find(i => i.id.toLowerCase() === id);
   if (!inst || !rest.length) return [id, ...rest].join(" ").replace(/_/g, " ");
   const p = (inst.params || []).find(q => q.id.toLowerCase() === rest[0]);
   const what = [p ? p.name || p.id.replace(/_/g, " ") : rest[0].replace(/_/g, " "), ...rest.slice(1)];
-  if (midi.learning_value != null) what.push(String(midi.learning_value));
-  return `${inst.name} · ${[...what, ...(midi.learning_args || [])].join(" ")}`;
+  if (value != null) what.push(String(value));
+  return `${inst.name} · ${[...what, ...(args || [])].join(" ")}`;
+}
+function learningWhat(midi, instances) {
+  return targetName(midi.learning, midi.learning_value, midi.learning_args, instances);
 }
 let midiShown = "";                       // the mappings and learn the buttons last showed
 function updateMidiLearn(midi, instances = []) {
@@ -2803,13 +2827,14 @@ function followSelection(sel) {
 }
 
 // The header's Blackout badge (#433): while every Output is at black, or fading to or from it.
-// View > MIDI input and OSC input (#580): the switches are the host's (settings.py's inputs.json),
+// View > MIDI input, OSC input and DMX input (#580, #596): the switches are the host's (settings.py's inputs.json),
 // so every window shows them; off, a badge in the header says so, and a click turns it back on.
 let inputsHeld = 0;                     // as uiHeld: a poll from before the switch can't undo it
 function inputBadges(sw) {
   if (!sw || performance.now() < inputsHeld) return;
   setHidden($("midiOffBadge"), sw.midi !== false);
   setHidden($("oscOffBadge"), sw.osc !== false);
+  setHidden($("dmxOffBadge"), sw.dmx !== false);
 }
 async function switchInput(which, on) {
   const r = await api("/api/settings", {input_switches: {[which]: on}});
@@ -2895,6 +2920,7 @@ async function boot() {
   $("blackoutBadge").onclick = () => send(CFG.control.blackout);
   $("midiOffBadge").onclick = () => switchInput("midi", true);
   $("oscOffBadge").onclick = () => switchInput("osc", true);
+  $("dmxOffBadge").onclick = () => switchInput("dmx", true);
   $("stageWhiteDone").onclick = () => { $("stageWhitePop").hidden = true; };
   showMidiLearn();
   menubar.start();
@@ -4011,6 +4037,7 @@ const menubar = (() => {
     midi_learn: () => showMidiLearn(!midiLearnShown()),
     midi_input: a => switchInput("midi", a.on),
     osc_input: a => switchInput("osc", a.on),
+    dmx_input: a => switchInput("dmx", a.on),
     interface_size: async a => {
       const r = await done(await api("/api/settings", {interface: {size: a.size}}));
       if (r && r.ok) { interfaceSize(r.interface); uiHeld = performance.now() + 1000; }
@@ -4174,6 +4201,7 @@ const updates = (() => {
 // It asks /api/dmx only while it's on screen.
 const dmxPanel = (() => {
   let box = null, protocol, iface, universes, answer, status, pick, senders, grid, cells = [], busy = false, asked = 0;
+  let maps, mapRows, mapHint, mapSays, mapsShown = "";      // DMX learn's mappings (#596)
   let refused = "";                         // why the last settings weren't kept, until the next change
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const field = (label, input, title) => { const l = el("label", {title}); l.append(label + " ", input); box.append(l); return input; };
@@ -4203,8 +4231,110 @@ const dmxPanel = (() => {
     grid = el("div", {className: "dmx-grid"});
     for (let c = 1; c <= 512; c++) cells.push(grid.appendChild(el("span", {title: `ch ${c}`})));
     const mon = el("label"); mon.append("Monitor ", pick);
-    box.append(status, mon, senders, grid);
+    box.append(status, buildMaps(), mon, senders, grid);
     $("parked").append(box);                // a pane: tiles places it
+  }
+  // DMX learn's mappings (#596): each DMX mapping's target, protocol, universe, channel, 16-bit
+  // and a clear, all editable; the last row adds one by typing, for channels an LD gives over
+  // comms. A parameter's MIDI learn button learns one from a fader too (midimap.py).
+  const protocolPick = () => { const p = el("select"); p.append(new Option("Art-Net", "artnet"), new Option("sACN", "sacn")); return p; };
+  const number = (min, max, title) => el("input", {type: "number", min, max, step: 1, title});
+  function buildMaps() {
+    maps = el("div", {className: "dmx-maps"});
+    maps.append(el("h3", {textContent: "Mappings"}));
+    mapHint = el("div", {className: "hint"});
+    const table = el("table");
+    const head = el("tr");
+    for (const [t, title] of [["Target", "The parameter or Trigger the channel drives"], ["Protocol", ""],
+                              ["Universe", "Art-Net from 0, sACN from 1"], ["Channel", "1 to 512"],
+                              ["16-bit", "This channel coarse and the next one fine"], ["", ""]])
+      head.append(el("th", {textContent: t, title}));
+    mapRows = el("tbody");
+    table.append(el("thead"), mapRows);
+    table.tHead.append(head);
+    mapSays = el("div", {className: "hint"});
+    maps.append(mapHint, table, mapSays);
+    return maps;
+  }
+  // What can be mapped, for the typed row: [{label, address}] from the patch's parameters and
+  // Triggers; two boxes of one name are told apart by their ids.
+  function targets(instances) {
+    const out = [], named = {};
+    for (const inst of instances || []) named[inst.name] = (named[inst.name] || 0) + 1;
+    for (const inst of instances || [])
+      for (const p of inst.params || [])
+        if (CFG.midi_learn.types.includes(p.type))
+          out.push({label: `${inst.name}${named[inst.name] > 1 ? ` (${inst.id})` : ""} · ${p.name || p.id.replace(/_/g, " ")}`,
+                    address: paramAddress(inst.id, p.id)});
+    return out;
+  }
+  const said = r => {
+    mapSays.textContent = r && r.ok ? "" : (r && r.error) || "That didn't work";
+    mapSays.className = r && r.ok ? "hint" : "hint bad";
+    mapsShown = "";                         // redrawn from the host's mappings: a refused edit shows what is kept
+  };
+  function mapRow(m, instances) {
+    const row = el("tr");
+    const who = {address: m.target, args: m.args, value: m.value ?? null};
+    const set = async change => said(await api("/api/midi/dmx", {...who, ...change}));
+    const proto = protocolPick(), uni = number(0, 63999, "Universe"), ch = number(1, 512, "Channel");
+    const fine = el("input", {type: "checkbox", title: "16-bit: this channel coarse and the next one fine"});
+    proto.value = m.port; uni.value = m.universe; ch.value = m.channel; fine.checked = m.fine;
+    proto.onchange = () => set({protocol: proto.value,          // sACN has no universe 0
+                                ...(proto.value === "sacn" && Number(uni.value) < 1 ? {universe: 1} : {})});
+    uni.onchange = () => { if (uni.value !== "") set({universe: Number(uni.value)}); };
+    ch.onchange = () => { if (ch.value !== "") set({channel: Number(ch.value)}); };
+    fine.onchange = () => set({fine: fine.checked});
+    const clear = el("button", {className: "small", textContent: "×", title: "Clear this DMX mapping (its MIDI one stays)"});
+    clear.onclick = async () => said(await api("/api/midi/clear", {...who, kind: "dmx"}));
+    const name = targetName(m.target, m.value, m.args, instances);
+    for (const c of [el("span", {textContent: name, title: m.target}), proto, uni, ch, fine, clear]) {
+      const td = el("td");
+      if (c.title === m.target) td.className = "target";
+      td.append(c);
+      row.append(td);
+    }
+    return row;
+  }
+  function addRow(instances) {
+    const row = el("tr", {className: "add"});
+    const list = el("datalist", {id: "dmxTargets"});
+    const target = el("input", {className: "target", placeholder: "Add: a parameter…", title: "The parameter or Trigger to map a channel to: type its name and pick it from the list", autocomplete: "off"});
+    target.setAttribute("list", "dmxTargets");
+    target.onfocus = () => { list.replaceChildren(...targets(STATE && STATE.instances).map(t => new Option(t.label))); };
+    const proto = protocolPick(), uni = number(0, 63999, "Universe"), ch = number(1, 512, "Channel");
+    const fine = el("input", {type: "checkbox", title: "16-bit: this channel coarse and the next one fine"});
+    uni.value = 0;
+    const add = el("button", {className: "small", textContent: "Add", title: "Map that channel to that parameter (replacing its DMX mapping, if it has one)"});
+    add.onclick = async () => {
+      const typed = target.value.trim();
+      const found = targets(STATE && STATE.instances).find(t => t.label.toLowerCase() === typed.toLowerCase());
+      const address = found ? found.address : typed.startsWith("/") ? typed : "";
+      if (!address) return said({ok: false, error: "Pick a parameter from the list"});
+      if (uni.value === "" || ch.value === "") return said({ok: false, error: "Give its universe and channel"});
+      const r = await api("/api/midi/dmx", {address, protocol: proto.value, universe: Number(uni.value),
+                                            channel: Number(ch.value), fine: fine.checked});
+      said(r);
+      if (r && r.ok) { target.value = ""; ch.value = ""; fine.checked = false; }
+    };
+    const cells = [[target, list], [proto], [uni], [ch], [fine], [add]];
+    for (const parts of cells) { const td = el("td"); td.append(...parts); row.append(td); }
+    return row;
+  }
+  function drawMaps(s) {
+    const midi = s.midi || {}, mine = (midi.mappings || []).filter(m => m.message === "dmx");
+    const off = s.input_switches && s.input_switches.dmx === false;
+    mapHint.textContent = off ? "DMX input is off (View > DMX input): these move nothing, and learn binds no channel"
+      : midi.learning ? `Learning ${learningWhat(midi, s.instances || [])}: move a fader on the console (Esc cancels)`
+      : mine.length ? "" : "None yet: click a parameter's MIDI button and move a fader, or type a channel below";
+    mapHint.className = off || midi.learning ? "hint warn" : "hint";
+    const sig = JSON.stringify([mine, (s.instances || []).map(i => i.name)]);
+    const typing = maps.contains(document.activeElement) && document.activeElement.tagName === "INPUT"
+      && document.activeElement.type !== "checkbox";
+    if (sig === mapsShown || typing) return;                    // never under a hand typing
+    mapsShown = sig;
+    const add = mapRows.querySelector("tr.add");
+    mapRows.replaceChildren(...mine.map(m => mapRow(m, s.instances || [])), add || addRow());
   }
   async function look() {
     busy = true;
@@ -4233,6 +4363,7 @@ const dmxPanel = (() => {
   }
   function update(s) {
     if (!box) build();
+    if (s.midi) drawMaps(s);
     const list = (s.dmx && s.dmx.universes) || [];
     const sig = JSON.stringify(list);
     if (pick.dataset.sig !== sig) {
@@ -4533,12 +4664,12 @@ const groupLibraryPanel = (() => {
     const midi = (s || STATE || {}).midi || {}, key = onto.value ? swapAddress().toLowerCase() : "";
     const args = JSON.stringify([chosen]);
     const learning = !!key && midi.learning === key && JSON.stringify(midi.learning_args || []) === args;
-    const m = key && (midi.mappings || []).find(m => m.target === key && JSON.stringify(m.args || []) === args);
+    const all = !key ? [] : (midi.mappings || []).filter(m => m.target === key && JSON.stringify(m.args || []) === args);
     learn.disabled = swap.disabled && !learning;
     learn.classList.toggle("learning", learning);
-    learn.textContent = learning ? "…" : m ? controlName(m) : "MIDI";
-    learn.title = learning ? "Press a note or button on your MIDI controller (click or Esc to stop)"
-                           : "MIDI learn: a note or button that swaps this library Group onto this Group";
+    learn.textContent = learning ? "…" : all.length ? all.map(controlName).join(" · ") : "MIDI";
+    learn.title = learning ? "Press a note or button on your MIDI controller, or push a DMX fader past half (click or Esc to stop)"
+                           : "MIDI learn: a note or button (or a DMX fader) that swaps this library Group onto this Group";
   }
   function update(s) {
     if (!box) build();

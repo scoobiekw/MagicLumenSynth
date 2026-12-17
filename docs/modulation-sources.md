@@ -346,6 +346,32 @@ the app serves `/api/dmx`. Decisions made while building it:
 - Not built here: firing Triggers from a DMX channel on the page (the OSC address
   `/lumensynth/measure/trigger/add` takes a DMX channel's name already).
 
+Built (#596): **DMX learn**. A parameter's **MIDI** learn button learns a console's fader as it
+learns a CC: click it, move the fader (about 4/255 or more; for a toggle, Trigger or button value,
+push it up past half), and that channel drives the parameter. The mappings are the host's, kept
+with the MIDI mappings in `midi_mappings.json` (`midimap.py`, `"port": "artnet"` or `"sacn"`,
+`"message": "dmx"`), by target address, never in the patch, Presets or Looks.
+- **Values**: a channel sets the parameter's `/norm` as a CC does (its curve, Range and glide), 0..255
+  as 0..1, or with **16-bit** that channel (coarse) and the next (fine). A toggle is on above half
+  and off below; a Trigger fires, and a button's value is set, as the channel crosses up past half.
+  No min, max or invert of its own: the console scales.
+- **Only changes apply.** Consoles resend every channel all the time, so a mapping sets its
+  parameter only when its channel's value changes, and the first value heard is only recorded: at
+  app start, when a quiet sender comes back, and just after a learn or a typed change. Opening the
+  app or a console reconnecting never yanks the rig. No pickup: an LD's cue jumps the control.
+- **One of each**: a parameter has one MIDI-or-game-controller control and one DMX channel; learning
+  one kind replaces only that kind. One channel drives one parameter. The learn button shows both
+  ("CC 7 · Art-Net 0/12") and its × clears both.
+- **The DMX pane's Mappings** list each DMX mapping (target, protocol, universe, channel, 16-bit, ×),
+  each editable, and a last row adds one by typing, for channels an LD gives over comms.
+- **Watching**: learn hears the universes the pane watches; a mapping's universe stays heard even
+  once taken off the pane's list (it isn't offered as Measurements then).
+- **View > DMX input** (beside MIDI input and OSC input, kept in `inputs.json`): off, DMX mappings
+  and DMX learn do nothing and **DMX IN OFF** shows in every window's header. Followers and DMX In
+  boxes keep reading DMX: they are the patch's own wiring.
+- No feedback goes to the console; TouchOSC follows a DMX change through OSC feedback. The OSC
+  monitor lists each mapped change as "DMX Art-Net 0".
+
 Built (#122): the **DMX In** module (`modules/dmx_in`, a Source) and its `dmx_in` service. Its
 parameters: `protocol` and `universe`; `start` (1..512); `channels` (`mono`, `rgb`, `rgbw`, white
 added to each); `columns` and `rows` (1..64); `order` (`rows`, or `snake`: every other row right to
