@@ -5540,10 +5540,12 @@ cyndilib, so they have no NDI yet. NDI(R) is a registered trademark of Vizrt NDI
 
 ## libomt 1.0.0.19 (MIT), with libvmx (MIT)
 
-Used by OMT In and OMT Out (Open Media Transport, https://openmediatransport.org): libomt and
-libvmx from libomtnet's binaries release v1.0.0.19
-(https://github.com/openmediatransport/libomtnet/releases/tag/v1.0.0.19), bundled in the Windows
-build (libomt.dll and libvmx.dll, x64) and the macOS build (libomt.dylib and libvmx.dylib).
+Used by OMT In and OMT Out (Open Media Transport, https://openmediatransport.org), bundled in the
+Windows build (libomt.dll and libvmx.dll, x64) and the macOS build (libomt.dylib and libvmx.dylib).
+libomt, and the macOS libvmx, are from libomtnet's binaries release v1.0.0.19
+(https://github.com/openmediatransport/libomtnet/releases/tag/v1.0.0.19). The Windows libvmx.dll
+is built from libvmx's source (commit 31724bb96530325a989bc157c8e07538d6f1c4db) with Microsoft's
+C++ compiler by tools/build_libvmx.py.
 Sources: https://github.com/openmediatransport/libomt, https://github.com/openmediatransport/libomtnet
 (which libomt compiles in) and https://github.com/openmediatransport/libvmx.
 

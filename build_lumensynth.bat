@@ -10,7 +10,7 @@ if not defined PYTHON set PYTHON=py -3.12
 
 %PYTHON% -m pip install -r requirements\app-windows.txt pyinstaller || exit /b 1
 
-rem OMT In and Out's libomt and libvmx (MIT): the pinned release, checked, into libs\omt\windows, bundled as omt\ (lumensynth/omt_runtime.py).
+rem OMT In and Out's libomt (MIT, the pinned release, checked) and libvmx (MIT, built from source with MSVC: tools\build_libvmx.py), into libs\omt\windows, bundled as omt\.
 %PYTHON% tools\fetch_omt.py || exit /b 1
 
 rem --windowed: no console. The page, the modules' manifests and GLSL, the shared shaders (shaders/*.glsl),

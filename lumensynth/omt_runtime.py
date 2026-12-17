@@ -4,15 +4,17 @@ Open Media Transport (https://openmediatransport.org) is an open, MIT-licensed p
 over a LAN: a sender encodes with the VMX codec (4:2:2 with alpha) and receivers connect to it over
 TCP; sources are found with DNS-SD and named "HOSTNAME (Name)". libomt is its C library (libomt.h),
 a .NET NativeAOT build of libomtnet that needs no .NET installed, and it loads libvmx, the codec,
-by name when it first encodes or decodes: load() loads libvmx first, by its path, so that is found. Both are MIT, so the builds bundle them (THIRD_PARTY_NOTICES.md): the Windows
-build libomt.dll and libvmx.dll (x64), the macOS build libomt.dylib and libvmx.dylib (one
-universal file each, arm64 and x86_64). Linux has no released binaries.
+by name when it first encodes or decodes: load() loads libvmx first, by its path, so that is
+found. Both are MIT, so the builds bundle them (THIRD_PARTY_NOTICES.md): the Windows build
+libomt.dll (the release's) and libvmx.dll (built from source with MSVC by tools/build_libvmx.py,
+not the release's, which Intel's compiler built), the macOS build the release's libomt.dylib and
+libvmx.dylib (one universal file each, arm64 and x86_64). Linux has no released binaries.
 
 Where the library is looked for, first found wins:
   LUMENSYNTH_OMT_DIR   a folder holding it (a newer libomt, or one built from source)
   the build's own copy  omt/ inside the app (build_lumensynth.bat, build_lumensynth_mac.sh)
   libs/omt/<platform>  beside the code, running from source: tools/fetch_omt.py puts the pinned
-                       release there (RELEASE, SHA256), checked
+                       release there (RELEASE, SHA256), checked, and on Windows builds libvmx
 Without it, OMT In and OMT Out say so (missing) and show or send nothing; the rest of the app runs.
 
 The functions are declared here from libomt.h (release RELEASE), and only what OMT In and OMT Out

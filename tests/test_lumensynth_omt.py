@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
+import build_libvmx  # noqa: E402
 import fetch_omt  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 
@@ -482,5 +483,19 @@ def test_fetch_omt_takes_each_platforms_libraries_and_the_licence(tmp_path):
     written = fetch_omt.extract(release_zip(tmp_path / "r.zip"), ["win32", "darwin"], out=str(tmp_path / "omt"))
     assert sorted(os.path.relpath(p, tmp_path / "omt").replace(os.sep, "/") for p in written) == [
         "macos/LICENSE.txt", "macos/libomt.dylib", "macos/libvmx.dylib",
-        "windows/LICENSE.txt", "windows/libomt.dll", "windows/libvmx.dll"]
-    assert open(tmp_path / "omt" / "windows" / "libvmx.dll").read() == "binary libvmx.dll"
+        "windows/LICENSE.txt", "windows/libomt.dll"]       # its libvmx.dll is built here: build_libvmx.py
+    assert open(tmp_path / "omt" / "macos" / "libvmx.dylib").read() == "binary libvmx.dylib"
+
+
+def test_libvmx_is_built_from_the_pinned_source_only(tmp_path):
+    """build_libvmx.py hashes what it builds from: src/, exports.def and LICENSE.txt, whatever
+    their line endings."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "vmxcodec.cpp").write_bytes(b"int a;\r\n")
+    (tmp_path / "exports.def").write_bytes(b"EXPORTS\n")
+    (tmp_path / "LICENSE.txt").write_bytes(b"MIT\n")
+    before = build_libvmx.source_digest(tmp_path)
+    (tmp_path / "src" / "vmxcodec.cpp").write_bytes(b"int a;\n")
+    assert build_libvmx.source_digest(tmp_path) == before
+    (tmp_path / "src" / "vmxcodec.cpp").write_bytes(b"int b;\n")
+    assert build_libvmx.source_digest(tmp_path) != before
