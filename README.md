@@ -11,18 +11,8 @@ Releases are on this repo's Releases page, tagged `magiclumensynth-vX.Y.Z`, all 
 now. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio, which held both products
 until the split.
 
-**Opening the Mac app the first time:** unzip `MagicLumenSynth-mac-arm64.zip` (Apple Silicon) or
-`MagicLumenSynth-mac-x86_64.zip` (Intel) and drag Magic LumenSynth to Applications. The app isn't
-notarized by Apple yet, so macOS stops it the first time it opens. If macOS says Apple can't verify
-the app, open **System Settings > Privacy & Security** and click **Open Anyway**. If it says the app
-"is damaged and can't be opened" (0.3.01 and earlier), click **Cancel**, not Move to Trash. Then run
-this once in Terminal and open the app again:
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/Magic LumenSynth.app"
-```
-
-This removes the "downloaded from the internet" mark that the browser put on the app.
+**On a Mac:** [docs/install-mac.md](docs/install-mac.md) says how to install the app step by step: which
+zip to download, and how to open it the first time, since it isn't notarized by Apple yet.
 
 ## Support
 
