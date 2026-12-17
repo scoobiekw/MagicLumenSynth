@@ -194,6 +194,7 @@ class TouchOscServer:
         self.generation = 0                 # counts the whole layouts served
         self.updates = []                   # "u" bodies since the generation's layout
         self.served_signature = object()    # signature() when the layout was made
+        self.failed_signature = None        # signature() when making it last failed
         self.sock = None
         self.port = None
         self.error = ""
@@ -260,14 +261,20 @@ class TouchOscServer:
                 sig = self.signature()
                 if not force and self.root is not None and sig == self.served_signature:
                     return
+                if not force and sig == self.failed_signature:
+                    return                          # it failed as it is: again once the patch changes
                 xml = self.make_layout()
                 if xml is None:
                     return
                 root = touchosc_wire.tree(xml)
             except Exception as e:
+                # remembered, or the watch makes the whole layout again at every poll, and fails:
+                # work enough to slow the frames (a Feedback crosspoint's ring, 0.3.05-rc.1)
+                self.failed_signature = sig if "sig" in locals() else None
                 log.exception("the TouchOSC layout to serve")
                 self.error = f"Can't make the TouchOSC layout: {e}"
                 return
+            self.failed_signature = None
             whole = WHOLE + touchosc_wire.document(root)
             with self.lock:
                 changed = None if self.root is None else touchosc_wire.changed(self.root, root)
