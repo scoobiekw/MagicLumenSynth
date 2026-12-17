@@ -283,6 +283,14 @@ little here and more on a laptop GPU and its fan.
   does. **Confidence**: medium: the count is measured, the saving is inferred, not built.
 - **Cost**: medium, and risk of stale pictures: Feedback, Delay, receivers, Shaders that read
   time and Modulators must all count as "changed".
+- **Built** (2026-12-17, ticket 12's first half: `graph.may_hold`, `Graph._hold_key`). Measured
+  on the Zephyrus (i7-10875H, RTX 2070 Super Max-Q) at 1920x1080 in one process, holding on
+  and off in alternate blocks: the starter rig holds 10 of its 12 running instances, frame-thread
+  CPU 2.2–2.6 → 1.7–2.1 ms, GPU 2.9 → 0.3 ms. The performance instrument holds 2 of 69: nearly
+  everything there is downstream of a Media, Camera In, NDI In or MilkDrop instance, and those
+  draw every frame even with no file or no signal, so its CPU and GPU time are unchanged (24.3
+  vs 24.5 ms CPU). To hold there, a receiver would have to say when it has no new frame, and a
+  Router would have to key only on the inputs it shows.
 
 ### 8. Half-size and half-rate modules
 
@@ -425,7 +433,8 @@ Not filed. Each is a title and two lines.
     driver's cache. Time its parts; warm up off-screen if it is first use.
 12. **Hold instances whose inputs have not changed, and draw identical sources once.**
     All 14 passes of the starter rig as opened redraw an identical picture. Keep the texture
-    when uniforms, inputs and size are unchanged and the module has no history or clock.
+    when uniforms, inputs and size are unchanged and the module has no history or clock
+    (built: finding 7; still open: receivers with no new frame, Routers' unshown inputs).
     The same test across instances: two source modules (Camera In, NDI In, Texture In) on the
     same receiver with the same parameter values draw the same picture, so the second can use
     the first's texture and skip its pass. The receiver is shared already; this saves only the

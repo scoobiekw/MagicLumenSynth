@@ -207,6 +207,7 @@ def test_a_repeat_of_0_runs_the_pass_not_at_all(host):
 
 def test_a_when_wired_pass_runs_only_while_its_output_is_drawn(host):
     host.load_patch({"format": 3, "instances": [{"id": "wp1", "module": "wired_pass"}], "wires": []})
+    host.graph.holding = set()                  # it draws every frame, not keeping its picture (may_hold)
     frames(host, 3)
     assert host.graph.pre_runs.get("wp1", 0) == 0
     assert pixel(host, "wp1")[0] == 0.5
@@ -219,6 +220,7 @@ def test_a_when_wired_pass_runs_only_while_its_output_is_drawn(host):
 
 def test_a_when_pass_runs_only_while_a_parameter_says_so(host):
     host.load_patch({"format": 3, "instances": [{"id": "w1", "module": "when_pass"}], "wires": []})
+    host.graph.holding = set()                  # it draws every frame, not keeping its picture (may_hold)
     frames(host, 2)
     assert host.graph.pre_runs.get("w1", 0) == 0
     for change, value in (("mode", "on"), ("mode", "off"), ("amount", 0.5)):

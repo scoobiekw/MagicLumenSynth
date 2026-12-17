@@ -55,6 +55,13 @@ def runs(host, iid):
     return host.status()["runs"].get(iid, 0)
 
 
+def turns(host, iid):
+    """The frames an instance had its turn on: its pass ran, or it held last frame's picture
+    (graph.may_hold), rather than passing its input through."""
+    status = host.status()
+    return status["runs"].get(iid, 0) + status["holds"].get(iid, 0)
+
+
 def wire(a, b):
     return {"from": a.split("."), "to": b.split(".")}
 
@@ -122,9 +129,9 @@ def test_an_effect_at_mix_0_on_another_kind_than_a_picture_still_draws(ctx):
     with make_host(ctx) as host:
         host.load_patch(patch)
         frame(host, 0.1)
-        before = runs(host, "fx")
+        before = turns(host, "fx")
         frame(host, 0.2)
-        assert runs(host, "fx") == before + 1
+        assert turns(host, "fx") == before + 1             # its pass, or the picture it drew, kept
 
 
 def test_a_feedback_back_from_mix_0_starts_with_no_trails(ctx):
@@ -212,9 +219,9 @@ def test_an_effect_at_mix_0_behind_a_bypass_still_draws(ctx):
     with make_host(ctx) as host:
         host.load_patch(patch)
         frame(host, 0.1)
-        before = runs(host, "fx")
+        before = turns(host, "fx")
         frame(host, 0.2)
-        assert runs(host, "fx") == before + 1
+        assert turns(host, "fx") == before + 1             # its pass, or the picture it drew, kept
 
 
 def test_an_effect_on_a_feedback_loop_isnt_at_rest(ctx):
