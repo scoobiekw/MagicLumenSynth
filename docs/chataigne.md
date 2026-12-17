@@ -36,6 +36,73 @@ open it again. The project is written by `tools/chataigne_show.py`, and a test c
 message it sends is one the starter rig answers. Change the tool and run it again rather than
 editing the file by hand.
 
+## The clip show: a timeline chased by LTC
+
+[`MagicLumenSynth-clip-show.noisette`](chataigne/MagicLumenSynth-clip-show.noisette) is a
+90-second show with no music: four short clips, cut and crossfaded, through a few Effects that
+come and go, on the same computer. Chataigne's sequence chases LTC from
+[`clip-show-ltc-25fps.wav`](chataigne/clip-show-ltc-25fps.wav) (25 fps, from 00:00:00:00, 95 s),
+as it would follow a lighting desk or the show's audio playback. Its patch is the bundled **Clip
+show** ([its guide](patches/clip_show.md)).
+
+To run it:
+
+1. In MagicLumenSynth, open **File > Open patch > Control and timing > Clip show: four clips on a
+   Chataigne timeline**. The **Show** Viewer is the show; the two beside it are the decks.
+2. Open the project in Chataigne 1.10.5 or later (**File > Open**). In the **Sound Card** module,
+   pick the loopback device's input (below). Its LTC section decodes channel 1 at 25 fps.
+3. Play the LTC file into the loopback device. The sequence starts when the timecode does, and
+   stops when it stops. Start the file from the middle and the show picks up there.
+
+Without LTC, press Play on the sequence instead.
+
+What it does:
+
+| Time | Layer | What it sends |
+|---|---|---|
+| 0–2 s | | black: the lead-in, while Chataigne locks to the LTC |
+| 2 s | **Cues** (Trigger): Start | the Transport plays; both decks on their first clip; each clip's `follow` on |
+| 14 s | Take A | `/lumensynth/deck_a/take`: Deck A cuts to its second clip |
+| 34 s | Take B | `/lumensynth/deck_b/take` |
+| 56 s | Take A again | `/lumensynth/deck_a/take`: back to the first clip |
+| 64 s | Geometry preset | `/lumensynth/geometry/preset/recall "Default"`: the zoom and turn snap back |
+| 73 s | Colour preset | `/lumensynth/colour/preset/recall "Default"`: the hue snaps back |
+| 89 s | End | `/lumensynth/transport/pause` |
+| 2–5 s, 85–88.5 s | **Fade** (Mapping) | Colour's Value 0 → 1, and back to 0 |
+| 20–26, 46–52, 68–74 s | **Crossfade** | the Mixer, Deck A → B → A → B |
+| 2–60 s | **Zoom**, **Rotate** | Geometry's scale (1 → 2 → 1.6) and rotation (0 → 120°) |
+| 30–62 s | **Hue** | Colour's hue shift |
+| 24–44 s | **Kaleidoscope**, **Kaleidoscope turn** | its Mix 0 → 1 → 0, and its rotation |
+| 44–60 s | **Twirl**, **Twirl angle** | its Mix, and its angle one way then the other |
+| 58–72 s | **RGB shift**, **RGB shift turn** | its Mix, and its rotation |
+| 76–88.5 s | **Blur** | its Amount |
+
+Every Mapping sends to its parameter's `/now` address, so it lands as drawn. Every cue first
+sends `/lumensynth/transport/locate <its time>` and (but the last) `/lumensynth/transport/play`:
+the clips follow the Transport, so after a jump in the timecode the next cue puts them where the
+show is, and the Mappings already have. The Effects at Mix 0 cost nothing, so the patch stays
+light on a laptop.
+
+The project, the patch, the clips and the LTC file are written by `tools/chataigne_clip_show.py`
+(`--clips` makes the clips too, with ffmpeg), and a test checks that every message the project
+sends is one the patch answers. Change the tool and run it again rather than editing the files.
+
+### Playing LTC into Chataigne on one computer
+
+Chataigne reads LTC from an audio input, so the file must be played into a device whose output
+comes back as an input: a loopback device.
+
+- **Windows**: [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (free). Play the file to
+  **CABLE Input** (in the player, or as the default output while it plays) and pick **CABLE
+  Output** in the Sound Card module. With **Voicemeeter** instead: play it to **Voicemeeter AUX
+  Input**, send that strip to bus **B2** only, and pick **Voicemeeter Out B2**.
+- **macOS**: [BlackHole 2ch](https://existential.audio/blackhole/) (free). Set the Mac's output
+  to **BlackHole 2ch** while the file plays (or play it from an app that picks its output), and
+  pick **BlackHole 2ch** in the Sound Card module.
+
+Keep the LTC off the speakers: it is a loud square-ish buzz. On two computers, play the file on
+one into the other's line input.
+
 ## What goes where
 
 | Chataigne does | MagicLumenSynth does |

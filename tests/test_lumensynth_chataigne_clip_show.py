@@ -1,0 +1,191 @@
+"""The clip show (tools/chataigne_clip_show.py; scoobiekw/MagicLumenSynth#612): its Chataigne
+project against its bundled patch, every message it sends one the patch answers; the files are
+what the tool writes; the clips are small loops the Media module opens from the bundled patch's
+relative paths; the LTC file decodes to 25 fps timecode from 00:00:00:00."""
+import json
+import os
+import sys
+import wave
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+import chataigne_clip_show as show  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import bundled  # noqa: E402
+from lumensynth import media  # noqa: E402
+from test_lumensynth_outputs import Senders  # noqa: E402
+
+W, H = 32, 18
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def by_name(items, name):
+    return next(i for i in items if i["niceName"] == name)
+
+
+def param(node, address):
+    return next(p for p in node["parameters"] if p["controlAddress"] == address)
+
+
+def layers():
+    return read_json(show.PROJECT)["sequences"]["items"][0]["layers"]["items"]
+
+
+@pytest.fixture
+def host(tmp_path):
+    ctx = standalone_context(330)
+    with Host((W, H), ctx=ctx, senders=Senders(), platform="win32", folder=str(tmp_path)) as h:
+        h.load_patch(bundled.read(show.NAME))
+        yield h
+    ctx.release()
+
+
+def test_the_shipped_patch_and_project_are_what_the_tool_writes():
+    assert read_json(show.PATCH) == json.loads(json.dumps(show.patch()))
+    assert read_json(show.PROJECT) == json.loads(json.dumps(show.project()))
+
+
+def test_every_message_the_project_sends_is_one_the_patch_answers(host):
+    sent = show.sent(read_json(show.PROJECT))
+    assert len(sent) >= 30
+    for address, args in sent:
+        assert host.apply_control_message(address, args), (address, args)
+
+
+def test_its_cues_take_recall_presets_and_locate_and_play_the_transport_first():
+    addresses = {a for a, _ in show.sent(read_json(show.PROJECT))}
+    for verb in ("/lumensynth/deck_a/take", "/lumensynth/deck_b/take", "/lumensynth/geometry/preset/recall",
+                 "/lumensynth/colour/preset/recall", "/lumensynth/transport/pause"):
+        assert verb in addresses
+    cues = by_name(layers(), "Cues")["triggers"]["items"]
+    assert param(cues[0], "/time")["value"] >= 1.0       # a lead-in: a cue at 0 s could pass before LTC locks
+    for cue in cues:
+        first = cue["consequences"]["items"][0]["command"]
+        assert first["parameters"][0]["value"] == "/lumensynth/transport/locate"
+        assert first["argManager"]["items"][0]["param"]["value"] == param(cue, "/time")["value"]
+    for cue in cues[:-1]:
+        second = cue["consequences"]["items"][1]["command"]
+        assert second["parameters"][0]["value"] == "/lumensynth/transport/play"
+
+
+def test_every_mapping_goes_to_a_now_address_and_stays_in_its_range():
+    mappings = [layer for layer in layers() if layer["type"] == "Mapping"]
+    assert len(mappings) >= 8
+    for layer in mappings:
+        out = layer["containers"]["mapping"]["outputs"]["items"][0]["command"]
+        assert out["parameters"][0]["value"].endswith("/now")
+        auto = layer["containers"]["automation"]
+        lo, hi = param(auto, "/range")["value"]
+        assert all(lo <= param(k, "/value")["value"] <= hi for k in auto["items"]), layer["niceName"]
+        assert all(0 <= param(k, "/position")["value"] <= show.LENGTH for k in auto["items"])
+
+
+def test_it_chases_the_sound_cards_ltc_at_25_fps_and_waits_for_it():
+    doc = read_json(show.PROJECT)
+    modules = doc["modules"]["items"]
+    assert {m["type"] for m in modules} == {"OSC", "Sound Card"}
+    osc = by_name(modules, "LumenSynth")["params"]["containers"]
+    assert param(osc["oscOutputs"]["items"][0], "/remotePort")["value"] == 9010
+    ltc = by_name(modules, "Sound Card")["params"]["containers"]["ltc"]
+    assert param(ltc, "/fps")["value"] == "25" == str(show.LTC_FPS)
+    seq = doc["sequences"]["items"][0]
+    assert param(seq, "/playAtLoad")["value"] is False   # the LTC starts it
+    assert param(seq, "/ltcSyncModule")["value"] == "/soundCard" and param(seq, "/ltcSyncModule")["enabled"]
+    assert param(seq, "/ltcMode")["value"] == "Receive"
+    assert param(seq, "/ltcSyncTolerance")["value"] == 0.05
+    assert show.LTC_LENGTH > show.LENGTH
+
+
+def decode_ltc(samples, per_bit):
+    """The timecodes (h, m, s, f) of the LTC in samples (biphase mark), and the bits per frame."""
+    edges = np.flatnonzero(np.diff(samples.astype(int)) != 0) + 1
+    runs = np.diff(np.concatenate([[0], edges, [samples.size]]))
+    bits, i = [], 0
+    while i < runs.size:
+        if abs(runs[i] - per_bit) <= 1:
+            bits.append(0)
+            i += 1
+        else:
+            assert abs(runs[i] - per_bit / 2) <= 1 and abs(runs[i + 1] - per_bit / 2) <= 1, i
+            bits.append(1)
+            i += 2
+    bits = np.array(bits)
+    sync = np.array(show.SYNC)
+    ends = [k + 16 for k in range(bits.size - 15) if (bits[k:k + 16] == sync).all()]
+    codes = []
+    for end in ends:
+        b = bits[end - 80:end]
+        val = lambda at, n: sum(int(b[at + j]) << j for j in range(n))  # noqa: E731
+        assert sum(b) % 2 == 0                         # the polarity bit evens the ones
+        codes.append((val(48, 4) + 10 * val(56, 2), val(32, 4) + 10 * val(40, 3),
+                      val(16, 4) + 10 * val(24, 3), val(0, 4) + 10 * val(8, 2)))
+    return codes
+
+
+def test_the_ltc_file_is_25_fps_timecode_from_zero_covering_the_show():
+    with wave.open(show.LTC_FILE, "rb") as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 1, show.LTC_RATE)
+        raw = w.readframes(w.getnframes())
+    samples = np.frombuffer(raw, np.uint8)
+    assert np.array_equal(samples, show.ltc_samples())   # what the tool writes
+    codes = decode_ltc(samples, show.LTC_RATE // (show.LTC_FPS * 80))
+    assert len(codes) == show.LTC_LENGTH * show.LTC_FPS
+    assert codes[0] == (0, 0, 0, 0)
+    assert codes[1] == (0, 0, 0, 1) and codes[25] == (0, 0, 1, 0) and codes[60 * 25] == (0, 1, 0, 0)
+    for n, (h, m, s, f) in enumerate(codes):
+        assert ((h * 60 + m) * 60 + s) * 25 + f == n
+    assert os.path.getsize(show.LTC_FILE) < 2_000_000
+
+
+@pytest.mark.parametrize("cid", list(show.CLIPS))
+def test_each_clip_is_a_small_6_second_loop_the_media_module_opens_from_the_patchs_path(cid):
+    path = show.clip_path(cid)
+    assert os.path.getsize(path) <= show.CLIP_BUDGET
+    named = next(i for i in read_json(show.PATCH)["instances"] if i["id"] == cid)["params"]["file"]
+    assert not os.path.isabs(named) and media.resolve(named) == os.path.join(media.PATCHES_DIR, named)
+    m = media.open_media(named, wait=True)
+    try:
+        assert m.error is None, m.error
+        assert m.kind == "video" and m.size == show.CLIP_SIZE
+        assert m.duration == pytest.approx(show.CLIP_SECONDS, abs=0.05)
+    finally:
+        m.close()
+
+
+def test_a_relative_path_is_found_beside_the_bundled_patches_and_an_absolute_one_is_as_given(tmp_path):
+    assert os.path.samefile(media.PATCHES_DIR, bundled.PATCHES_DIR)
+    assert media.resolve("nothing/here.mp4") == "nothing/here.mp4"
+    there = tmp_path / "clip.mp4"
+    assert media.resolve(str(there)) == str(there)
+    assert media.resolve("none") == "none"
+
+
+def test_the_show_runs_at_most_three_effects_with_mix_at_once():
+    """Geometry and Colour always; the others rest at Mix 0 (Blur at Amount 0) but in their turn."""
+    mapped = {"kaleidoscope": "Kaleidoscope", "twirl": "Twirl", "rgb_shift": "RGB shift", "blur": "Blur"}
+    spans = {}
+    for iid, name in mapped.items():
+        keys = next(k for n, _, _, k in show.MAPPINGS if n == name)
+        spans[iid] = (keys[0][0], keys[-1][0] if keys[-1][1] == 0 else show.LENGTH)
+    for t in np.arange(0, show.LENGTH, 0.5):
+        assert sum(lo < t < hi for lo, hi in spans.values()) <= 2, t
+    rest = {i["id"]: i.get("params", {}) for i in read_json(show.PATCH)["instances"]}
+    assert all(rest[i]["mix"] == 0.0 for i in ("kaleidoscope", "twirl", "rgb_shift")) and rest["blur"]["amount"] == 0.0
+
+
+@pytest.mark.parametrize("script, sep", [("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")])
+def test_both_builds_carry_the_bundled_clips(script, sep):
+    with open(os.path.join(ROOT, script), encoding="utf-8") as f:
+        assert f'--add-data "patches/media/*.mp4{sep}patches/media"' in f.read()

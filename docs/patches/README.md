@@ -1,6 +1,6 @@
 # Guides to the bundled patches
 
-MagicLumenSynth ships 27 example patches (**File > Open patch**, under "Bundled with
+MagicLumenSynth ships 28 example patches (**File > Open patch**, under "Bundled with
 MagicLumenSynth"). Each one demonstrates an idea: a light effect, a way of wiring modules, or a
 way to perform. These guides say, for each patch:
 
@@ -35,22 +35,23 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 9 | [Fields: wires into parameters](fields.md) | field-driven parameters and the Polarization kind | |
 | 10 | [Modulation: LFOs and a Tracker](modulation.md) | LFOs, a Tracker's Measurements and Followers | |
 | 11 | [Clock: a show synced to the beat](clock_show.md) | an LFO on every division of the master clock; Takes and the Mixer's Auto quantized to the bar | |
-| 12 | [Audio In: sound into light](audio_in.md) | Audio In's Measurements into Followers, and its Spectrum and Wave into an ISF shader | music, and a device in the Audio settings |
-| 13 | [DMX In: a console's pixel map as light](dmx_pixel_map.md) | a lighting console's pixel map as a picture, into a Mixer and a Polarizer's Light | a lighting console (or `tools/dmx_send.py`) sending Art-Net |
-| 14 | [Camera: your hand as a controller](camera_hand.md) | the brightness key with Auto, and Followers from a camera | a camera |
-| 15 | [Camera: a colour key](camera_colour_key.md) | the colour key, the Mask, counting blobs | a camera, something green |
-| 16 | [Camera: motion and flow](camera_motion.md) | the motion key and optical flow | a camera |
-| 17 | [Camera: the camera as the light](camera_light.md) | a picture used as light, and as a path difference | a camera |
-| 18 | [Matrix router: sources to screens](matrix_router.md) | the Matrix router and its Crosspoints | |
-| 19 | [Bus Router: Program, Preview and Take](bus_router.md) | Program, Preview, Take, and a Router as an effect switch | |
-| 20 | [MIDI and OSC: the TouchOSC layout's tour](midi_osc_tour.md) | the TouchOSC layout and MIDI Learn: Looks, Takes, Auto, the clock and the Blackout from a controller | a tablet with TouchOSC, or a MIDI controller |
-| 21 | [Outputs: Full Screen and Video Out side by side](outputs_side_by_side.md) | one Matrix into a Full Screen and a Video Out; Viewers that follow an Output | a projector or second display |
-| 22 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges, the blend helper and Blend check, then Keystone and Bend | |
-| 23 | [Mapping: three projectors, edge-blended](mapping_three_projector_blend.md) | three projectors in a row, the middle one soft on both sides; a ramp, a grid and circles to judge a blend on; the starting point of [the projector run sheet](../projector-test-plan.md) | |
-| 24 | [Mapping: three projectors through a 4K quad splitter](mapping_quad_splitter_three_projectors.md) | the same blend through a 4K-to-quad-1080p wall controller: one 3840 × 2160 Mapping, a surface per projector's tile | |
-| 25 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
-| 26 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
-| 27 | [Performance instrument: two sides, a crossfader and mirrors](performance_instrument.md) | a whole show in one patch: inputs conditioned once, a Matrix routing sources and generators to fixed slots, two sides as copies of one Group, a crossfader held in Difference, a logo, composition effects and a mirror stage | cameras, NDI senders, a PTZ camera and a tablet with TouchOSC, to play it fully |
+| 12 | [Clip show: four clips on a Chataigne timeline](clip_show.md) | a show run from outside: Chataigne's cues and curves, chasing LTC, drive Media clips, Takes, Presets and Effects' Mix at their `/now` addresses | Chataigne, and a loopback audio device to play the LTC into |
+| 13 | [Audio In: sound into light](audio_in.md) | Audio In's Measurements into Followers, and its Spectrum and Wave into an ISF shader | music, and a device in the Audio settings |
+| 14 | [DMX In: a console's pixel map as light](dmx_pixel_map.md) | a lighting console's pixel map as a picture, into a Mixer and a Polarizer's Light | a lighting console (or `tools/dmx_send.py`) sending Art-Net |
+| 15 | [Camera: your hand as a controller](camera_hand.md) | the brightness key with Auto, and Followers from a camera | a camera |
+| 16 | [Camera: a colour key](camera_colour_key.md) | the colour key, the Mask, counting blobs | a camera, something green |
+| 17 | [Camera: motion and flow](camera_motion.md) | the motion key and optical flow | a camera |
+| 18 | [Camera: the camera as the light](camera_light.md) | a picture used as light, and as a path difference | a camera |
+| 19 | [Matrix router: sources to screens](matrix_router.md) | the Matrix router and its Crosspoints | |
+| 20 | [Bus Router: Program, Preview and Take](bus_router.md) | Program, Preview, Take, and a Router as an effect switch | |
+| 21 | [MIDI and OSC: the TouchOSC layout's tour](midi_osc_tour.md) | the TouchOSC layout and MIDI Learn: Looks, Takes, Auto, the clock and the Blackout from a controller | a tablet with TouchOSC, or a MIDI controller |
+| 22 | [Outputs: Full Screen and Video Out side by side](outputs_side_by_side.md) | one Matrix into a Full Screen and a Video Out; Viewers that follow an Output | a projector or second display |
+| 23 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges, the blend helper and Blend check, then Keystone and Bend | |
+| 24 | [Mapping: three projectors, edge-blended](mapping_three_projector_blend.md) | three projectors in a row, the middle one soft on both sides; a ramp, a grid and circles to judge a blend on; the starting point of [the projector run sheet](../projector-test-plan.md) | |
+| 25 | [Mapping: three projectors through a 4K quad splitter](mapping_quad_splitter_three_projectors.md) | the same blend through a 4K-to-quad-1080p wall controller: one 3840 × 2160 Mapping, a surface per projector's tile | |
+| 26 | [Video effects rack: another app's picture](video_rack.md) | Live inputs from other apps, through Effects | another app sending Spout, Syphon or NDI |
+| 27 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
+| 28 | [Performance instrument: two sides, a crossfader and mirrors](performance_instrument.md) | a whole show in one patch: inputs conditioned once, a Matrix routing sources and generators to fixed slots, two sides as copies of one Group, a crossfader held in Difference, a logo, composition effects and a mirror stage | cameras, NDI senders, a PTZ camera and a tablet with TouchOSC, to play it fully |
 
 The camera patches open without a camera too: Camera In then shows nothing and the patch waits
 at rest, ready for one.
