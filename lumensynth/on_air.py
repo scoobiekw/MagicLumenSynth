@@ -50,7 +50,7 @@ def _reads(graph, inst):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
         return {inst.wires[main][0]} if main in inst.wires else set()
     if routers.of(inst) is not None:
-        return routers.reads(inst, graph.values(inst))
+        return routers.reads(inst, None, graph.selected(inst))
     unread = inst.manifest.unread
     if unread:
         values = graph.values(inst)
@@ -109,9 +109,9 @@ def _feeds(graph, inst, port):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
         return [tuple(inst.wires[main])] if main in inst.wires else []
     if routers.of(inst) is not None:
-        chosen = routers.selected(inst, graph.values(inst))
+        chosen = graph.selected(inst)
         shown = set(chosen.values()) if port is None else {chosen.get(port)}
-        inputs = {p.id for p in inst.manifest.inputs}
+        inputs = inst.manifest.input_ids
         return [tuple(w) for p, w in inst.wires.items() if p in shown or p not in inputs]
     unread = inst.manifest.unread
     out = set()
@@ -127,7 +127,7 @@ def previewed(graph, watching=()):
     roots = set(watching)
     for inst in graph.instances.values():
         if routers.of(inst) is not None:
-            roots |= routers.kept_previewed(inst, graph.values(inst))
+            roots |= routers.kept_previewed(inst, None, graph.selected(inst))
     return upstream(graph, roots)
 
 

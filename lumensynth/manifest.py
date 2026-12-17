@@ -375,6 +375,26 @@ class Manifest:
         """Whether it has the host's Bypass (BYPASS)."""
         return any(p is BYPASS for p in self.parameters)
 
+    @cached_property
+    def input_ids(self):
+        """The ids of its inputs, as a frozenset (asked every frame of every Router)."""
+        return frozenset(p.id for p in self.inputs)
+
+    @cached_property
+    def services_set(self):
+        """Its services as a frozenset."""
+        return frozenset(self.services)
+
+    @cached_property
+    def follows_parameters(self):
+        """Its parameters that follow a host-wide value (Parameter.follows)."""
+        return tuple(p for p in self.parameters if p.follows)
+
+    @cached_property
+    def rests_parameter(self):
+        """The Parameter its "rests" names, or None."""
+        return next((p for p in self.parameters if p.id == self.rests), None) if self.rests else None
+
     @property
     def targets(self):
         """{target: format} of the passes before its own, in the order they're first drawn."""
@@ -383,9 +403,9 @@ class Manifest:
     def at_rest(self, values):
         """Whether its "rests" parameter (if it has one) is at its range's low end in `values` (a
         parameter's value by id, or a Values' current(Parameter))."""
-        if self.rests is None:
+        p = self.rests_parameter
+        if p is None:
             return False
-        p = next(p for p in self.parameters if p.id == self.rests)
         return values(p) <= p.range[0]
 
     @property

@@ -150,6 +150,8 @@ float drive_{p}(float v) {{
 
 
 _PLAIN = (int, float, bool, tuple)     # uniform values that compare cheaply and exactly (Graph._set)
+_UNSET = object()
+_KIND_INDEX = {kind: n for n, kind in enumerate(KINDS)}
 
 _OUTPUT = re.compile(r"layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\s+vec4\s+(\w+)\s*;")
 
@@ -252,6 +254,7 @@ class Instance:
     sent: tuple = None                              # (its values, its field depths) as its pass last had them
     uniforms: list = None                           # of its pass and each pass before it: (program, {name:
                                                     # uniform}, {name: the value it last set}) (Graph._claim)
+    sampler_names: tuple = ()                       # (port, plug_, kind_, pair_ uniform names) per sampler (_build)
 
     @property
     def send(self):
@@ -402,6 +405,8 @@ class Graph:
         self.no_history = ctx.texture_array((1, 1, 1), 4, dtype="f2")      # what a module without its ring reads
         self._cutting = set()   # the Router outputs (instance id, port) _cut is working out now
         self._read_fbos = {}    # a texture's GL name -> a framebuffer to copy from it (a loop through a bypass)
+        self._frame_uniforms = None     # (time, clock, ((name, value), ...)): the uniforms every pass sets alike
+        self._memo = None       # while values are held: (through, _describe, bypassed, selected) worked out once
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
@@ -455,6 +460,8 @@ class Graph:
         else:
             inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
         inst.samplers = self._samplers(m)
+        inst.sampler_names = tuple((port, "plug_" + port, "kind_" + port, "pair_" + port)
+                                   for port in inst.samplers.values())
         self._claim(inst)
         for unit, name in enumerate(inst.samplers):
             self._set(inst, name, unit)
@@ -537,9 +544,12 @@ class Graph:
         plain = type(value) in _PLAIN
         for _, members, last in inst.uniforms:
             uniform = members.get(name)
-            if uniform is None or (plain and name in last and type(last[name]) is type(value)
-                                   and last[name] == value):
+            if uniform is None:
                 continue
+            if plain:
+                old = last.get(name, _UNSET)
+                if type(old) is type(value) and old == value:
+                    continue
             uniform.value = value
             last[name] = value
 
@@ -662,6 +672,7 @@ class Graph:
             if inst.error is not None:
                 raise
             inst.error = f"{inst.label} didn't run: {e}"
+            self._forget()
             self._build(inst)
             self._pass(inst, time)
         if inst.histories:
@@ -748,28 +759,35 @@ class Graph:
     def _pass(self, inst, time):
         m = inst.manifest
         self._claim(inst)
-        for unit, port in enumerate(inst.samplers.values()):
+        set_ = self._set
+        instances, feedback = self.instances, self.feedback
+        main_in = m.inputs[0].id if m.mix else None
+        for unit, (port, plug_name, kind_name, pair_name) in enumerate(inst.sampler_names):
             wired = inst.wires.get(port)
             source = self.through(wired) if wired else None
-            wire = self.instances[source[0]].outputs[source[1]] if source else None
-            if wire and (inst.id, port) in self.feedback:
+            wire = instances[source[0]].outputs[source[1]] if source else None
+            if wire and (inst.id, port) in feedback:
                 self.previous[wired][0].use(unit)
             else:
                 (wire.texture if wire else self.empty).use(unit)
             kind, pair = self._describe(source) if source else ("picture", False)
-            self._set(inst, "plug_" + port, int(wire is not None))
-            self._set(inst, "kind_" + port, KINDS.index(kind))
-            self._set(inst, "pair_" + port, int(pair))
-            if m.mix and port == m.inputs[0].id:
-                self._set(inst, "lumen_dry_plug", int(wire is not None))
-                self._set(inst, "lumen_dry_kind", KINDS.index(kind))
-        self._set(inst, "resolution", (float(self.size[0]), float(self.size[1])))
-        self._set(inst, "time", float(time))
+            plug, kind_n = int(wire is not None), _KIND_INDEX[kind]
+            set_(inst, plug_name, plug)
+            set_(inst, kind_name, kind_n)
+            set_(inst, pair_name, int(pair))
+            if port == main_in:
+                set_(inst, "lumen_dry_plug", plug)
+                set_(inst, "lumen_dry_kind", kind_n)
+        fu = self._frame_uniforms
+        if fu is None or fu[0] != time or fu[1] is not self.clock:
+            fu = self._frame_uniforms = (time, self.clock, (
+                ("resolution", (float(self.size[0]), float(self.size[1]))), ("time", float(time)),
+                ("beat", float(self.clock.beat)), ("bpm", float(self.clock.bpm)),
+                ("beats_per_bar", int(self.clock.beats_per_bar))))
+        for name, v in fu[2]:
+            set_(inst, name, v)
         values = self.values(inst)
-        self._set(inst, "seed", int(inst.seed))
-        self._set(inst, "beat", float(self.clock.beat))
-        self._set(inst, "bpm", float(self.clock.bpm))
-        self._set(inst, "beats_per_bar", int(self.clock.beats_per_bar))
+        set_(inst, "seed", int(inst.seed))
         depths = inst.values.depths
         if inst.sent is None or inst.sent[0] != values or inst.sent[1] != depths:   # else its pass has them all
             for p in m.parameters:
@@ -869,7 +887,29 @@ class Graph:
     def bypassed(self, inst):
         """Whether inst is bypassed now (the host's Bypass, manifest.BYPASS); a stand-in for a module
         the host can't supply always is (missing.py)."""
+        memo = self._memo
+        if memo is not None:
+            found = memo[2].get(inst.id)
+            if found is None:
+                found = memo[2][inst.id] = inst.manifest.missing is not None or (
+                    inst.manifest.bypass and bool(inst.values.current(BYPASS)))
+            return found
         return inst.manifest.missing is not None or (inst.manifest.bypass and bool(inst.values.current(BYPASS)))
+
+    def selected(self, inst):
+        """routers.selected for a Router instance at its values now, worked out once while values are held."""
+        memo = self._memo
+        if memo is None:
+            return routers.selected(inst, self.values(inst))
+        found = memo[3].get(inst.id)
+        if found is None:
+            found = memo[3][inst.id] = routers.selected(inst, self.values(inst))
+        return found
+
+    def _forget(self):
+        """Drop what values_held worked out (an instance failed, or an output is read from now on)."""
+        if self._memo is not None:
+            self._memo = ({}, {}, {}, {})
 
     def resting(self, inst):
         """Whether inst is an Effect at rest this frame (#541; the module docstring): mixed, its Mix
@@ -901,6 +941,15 @@ class Graph:
         main or selected input; None where that is nothing (a bypassed instance's unwired main
         input or other outputs, a bypassed source, a Router's output on no input, a loop of
         nothing but those). An Effect at rest (resting) passes through as a bypassed one does."""
+        memo = self._memo
+        if memo is not None and not self._cutting:
+            found = memo[0].get(source, _UNSET)
+            if found is _UNSET:
+                found = memo[0][source] = self._through(source)
+            return found
+        return self._through(source)
+
+    def _through(self, source):
         seen = set()
         while source is not None and source not in seen:
             inst = self.instances[source[0]]
@@ -921,7 +970,7 @@ class Graph:
         """What a Router's output `port` cuts to: the output (instance id, port) wired into the
         input it selects, None where that is nothing, or False where the Router's own pass draws
         it (the input carries another kind than a picture, or closes a feedback loop)."""
-        selected = routers.selected(inst, self.values(inst)).get(port)
+        selected = self.selected(inst).get(port)
         wired = inst.wires.get(selected) if selected else None
         if wired is None:
             return None
@@ -966,12 +1015,13 @@ class Graph:
         outer = self._frame_values
         if outer is None:
             self._frame_values, self.frame_reads, self._resting = {}, {}, {}
+            self._memo = ({}, {}, {}, {})
         try:
             yield
         finally:
             self._frame_values = outer
             if outer is None:
-                self.frame_reads = self._resting = None
+                self.frame_reads = self._resting = self._memo = None
 
     def values(self, inst):
         """The instance's parameters now (Values.now), with those that follow the host and
@@ -979,12 +1029,14 @@ class Graph:
         held = self._frame_values
         if held is not None and inst.id in held:
             return held[inst.id]
-        follow = {"stage_white": self.stage_white, "canvas_width": float(self.size[0]),
-                  "canvas_height": float(self.size[1])}
         values = inst.values.now()
-        for p in inst.manifest.parameters:
-            if p.follows and p.id not in inst.values.overrides:
-                values[p.id] = follow[p.follows]
+        follows = inst.manifest.follows_parameters
+        if follows:
+            follow = {"stage_white": self.stage_white, "canvas_width": float(self.size[0]),
+                      "canvas_height": float(self.size[1])}
+            for p in follows:
+                if p.id not in inst.values.overrides:
+                    values[p.id] = follow[p.follows]
         if held is not None:
             held[inst.id] = values
         return values
@@ -993,6 +1045,15 @@ class Graph:
         """The kind of what the output `source` (instance id, output port) carries, and whether
         it is a phase pair. A failed instance's main output (or one refused its history) carries
         what its main input does."""
+        memo = self._memo
+        if memo is not None and not seen:
+            found = memo[1].get(source)
+            if found is None:
+                found = memo[1][source] = self._describe_now(source)
+            return found
+        return self._describe_now(source, seen)
+
+    def _describe_now(self, source, seen=()):
         src = self.instances[source[0]]
         m = src.manifest
         through = (src.error is not None or src.refused is not None) and source[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.wires
@@ -1090,6 +1151,7 @@ class Graph:
             self.read_out.add((instance_id, port))      # read: an Effect at rest draws again
             if self._resting is not None:
                 self._resting.pop(instance_id, None)
+            self._forget()
         if port not in inst.outputs:        # nothing read it: render it from now on, and this frame
             self.watched.add((instance_id, port))
             self._build(inst)
