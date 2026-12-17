@@ -675,27 +675,30 @@ class Graph:
         """Run one instance's passes for the frame, timed by `timer` (live.FrameCost) when set.
         An Output's aren't timed: they draw at their own size, not the canvas's, and a projector
         window still showing an Output's last frame holds up its pass until the screen's refresh,
-        which is waiting, not work. One with no pass this frame, or that holds (may_hold: it keeps
-        last frame's picture), isn't timed."""
+        which is waiting, not work. One with no pass this frame isn't timed; one that holds
+        (may_hold: it keeps last frame's picture) counts what its pass took when it last drew."""
         if not inst.manifest.outputs or self.bypassed(inst) or self.resting(inst) or self._cuts(inst):   # no pass
             for service in inst.services:               # (a Viewer, a PTZ, a bypassed instance, an Effect at
                 service.idle(inst)                      # rest, a Router that only cuts): its services'
             return                                      # idle(), as off air
         key, sources = self._hold_key(inst)
+        timer = self.timer
         if key is not None and key == inst.drew:        # its pass would draw what it drew last: keep that
             self.held.add(inst.id)
             self.holds[inst.id] = self.holds.get(inst.id, 0) + 1
+            if timer is not None:
+                timer.pass_held(inst.id)                # counted at what its pass cost when it drew
             return
-        timer = self.timer
         if timer is None or OUTPUT_SERVICES & set(inst.manifest.services):
             return self._run_passes(inst, time, key, sources)
-        timer.pass_begin()
+        timer.pass_begin(inst.id)
         try:
             return self._run_passes(inst, time, key, sources)
         finally:
             timer.pass_end()
 
     def _run_passes(self, inst, time, key=None, sources=None):
+        inst.drew = None                        # until its pass has drawn: a pass that raises holds nothing
         if inst.rested and not self._warming and not _still(inst):                 # back from Mix 0: its
             inst.rested = False                                                     # memory starts empty
             for ring in inst.histories.values():

@@ -223,11 +223,14 @@ def test_a_reader_that_runs_less_often_than_its_source_draws_what_the_source_dre
             if host.graph.frame % 3 == 0:
                 break
         assert host.apply_control_message("/lumensynth/red/g", [1.0])
+        turns = runs(host, "c") + host.status()["holds"].get("c", 0)
         frame(host, (n + 1) / 10)           # red draws; c doesn't run
-        assert "c" not in host.graph._fresh
         frame(host, (n + 2) / 10)           # red holds; c doesn't run
+        assert runs(host, "c") + host.status()["holds"].get("c", 0) == turns
+        drew = runs(host, "c")
         frame(host, (n + 3) / 10)           # red holds; c runs, and draws
-        assert host.graph.frame % 3 == 0 and "red" in host.graph.held and "c" not in host.graph.held
+        assert host.graph.frame % 3 == 0 and "red" in host.graph.held
+        assert runs(host, "c") == drew + 1
         want = fresh(ctx, patch, [("/lumensynth/red/g", [1.0])])
         assert np.array_equal(host.read_output("c"), want["c"])
 

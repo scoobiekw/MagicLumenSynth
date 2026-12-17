@@ -126,12 +126,18 @@ class FrameCost:
     makes the frame thread wait, and go back to a pool. The CPU's time is the thread's own
     (time.thread_time: on Windows it moves in 15.6 ms steps, which the mean over many frames
     evens out). A GL error turns the GPU's side off for the run (`gpu_error` says why): the
-    frames go on. status() from any thread."""
+    frames go on. status() from any thread.
+
+    A pass timed for an instance (pass_begin's `key`) keeps its time, and a frame on which that
+    instance holds its picture instead (graph.may_hold: pass_held) counts that time again: the
+    wizard sizes the canvas for the patch moving, not for a still one whose passes are skipped."""
 
     def __init__(self, ctx, frames=CPU_FRAMES, lag=GPU_LAG):
         self.ctx, self.lag = ctx, lag
         self._pool = []                     # queries free to use
-        self._frame = []                    # this frame's passes' queries
+        self._frame = []                    # this frame's passes: (key, query), or (key, None) held
+        self._last = {}                     # key -> seconds its pass took when last read
+        self._key = None                    # the open pass's key
         self._pending = collections.deque()     # earlier frames' lists, oldest first
         self._open, self._depth = None, 0   # the pass being timed (a pass inside it isn't timed again)
         self._began = None
@@ -149,19 +155,29 @@ class FrameCost:
         self._frame = []
         if len(self._pending) >= self.lag and self.gpu_error is None:
             done = self._pending.popleft()
+            total = 0.0
             try:
-                total = sum(q.elapsed for q in done)
+                for key, q in done:
+                    if q is None:                   # held: its pass's time when it last drew
+                        total += self._last.get(key, 0.0)
+                        continue
+                    took = q.elapsed / 1e9
+                    total += took
+                    if key is not None:
+                        self._last[key] = took
             except Exception as e:                  # moderngl.Error: a driver that won't say
                 self._fail(e)
                 return
             with self._lock:
-                self._gpu.append(total / 1e9)
-            self._pool.extend(done)
+                self._gpu.append(total)
+            self._pool.extend(q for _, q in done if q is not None)
 
-    def pass_begin(self):
+    def pass_begin(self, key=None):
+        """Before a module's passes; `key` (its instance id) keeps its time for pass_held."""
         self._depth += 1
         if self._depth > 1 or self.ctx is None or self.gpu_error is not None:
             return
+        self._key = key
         try:
             q = self._pool.pop() if self._pool else self.ctx.query(time=True)
             q.__enter__()
@@ -177,9 +193,14 @@ class FrameCost:
         self._open = None
         try:
             q.__exit__(None, None, None)
-            self._frame.append(q)
+            self._frame.append((self._key, q))
         except Exception as e:
             self._fail(e)
+
+    def pass_held(self, key):
+        """In place of a pass: the instance `key` held its picture this frame (graph.may_hold)."""
+        if self._depth == 0 and self.ctx is not None and self.gpu_error is None:
+            self._frame.append((key, None))
 
     def end(self):
         if self._began is not None:
@@ -201,7 +222,8 @@ class FrameCost:
         """Forget what was measured (a new canvas or patch): the means start again, and the
         frames still in flight are dropped, their queries kept for reuse. Frame thread."""
         while self._pending:
-            self._pool.extend(self._pending.popleft())
+            self._pool.extend(q for _, q in self._pending.popleft() if q is not None)
+        self._last = {}
         with self._lock:
             self._gpu.clear()
             self._cpu.clear()
