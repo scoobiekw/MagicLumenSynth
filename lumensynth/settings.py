@@ -24,7 +24,8 @@ size (read_interface, write_interface: #406); mouse.json, View > Background drag
 write_mouse: #260); keys.json, the performer's changes to the Profile's Key bindings, only the
 changes (read_keys, write_keys: File > Settings > Keys, #454, docs/adr/0010); inputs.json, View >
 MIDI input, OSC input and DMX input, the global switches for mapped input (read_inputs,
-write_inputs: #580, #596).
+write_inputs: #580, #596); thumbnails.json, File > Settings > Thumbnails: whether instances'
+thumbnails still update while an Output is on air (read_thumbnails, write_thumbnails).
 store.py reads and writes what else is kept here.
 """
 import copy
@@ -96,6 +97,11 @@ MOUSE = "mouse.json"
 # navigation takes it over (#455).
 BACKGROUND_DRAGS = ("select", "pan")
 DEFAULT_MOUSE = {"background_drag": "select"}
+THUMBNAILS = "thumbnails.json"
+# File > Settings > Thumbnails: whether the instances' thumbnails (thumbs.py) still update while an
+# Output is on air. Off, as the Shader manager's are (shader_thumbs.py): working out which are due
+# and reading them back costs the frame thread milliseconds in a large patch, mid-show.
+DEFAULT_THUMBNAILS = {"on_air": False}
 INPUTS = "inputs.json"
 # View > MIDI input and OSC input (#580, as Resolume has): off, mapped MIDI (and game controller)
 # controls and OSC control messages move nothing, for safety and while editing. Feedback still
@@ -386,6 +392,33 @@ def write_quality(folder, doc):
     """Keep the Quality setting (check_quality's; raises ValueError for one that won't do)."""
     doc = check_quality(doc)
     write_json(os.path.join(folder, QUALITY), doc)
+    return doc
+
+
+def check_thumbnails(doc):
+    """The thumbnails setting as it will be kept: {"on_air": bool}; left out, the default. Raises
+    ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_THUMBNAILS):
+        raise ValueError(f"the thumbnails setting must have {sorted(DEFAULT_THUMBNAILS)}")
+    on_air = {**DEFAULT_THUMBNAILS, **doc}["on_air"]
+    if not isinstance(on_air, bool):
+        raise ValueError(f"whether thumbnails update while on air is true or false, not {on_air!r}")
+    return {"on_air": on_air}
+
+
+def read_thumbnails(folder):
+    """The thumbnails setting kept in the settings folder (thumbnails.json), else
+    DEFAULT_THUMBNAILS (also for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_thumbnails(read_json(os.path.join(folder, THUMBNAILS), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_THUMBNAILS)
+
+
+def write_thumbnails(folder, doc):
+    """Keep the thumbnails setting (check_thumbnails's; raises ValueError for one that won't do)."""
+    doc = check_thumbnails(doc)
+    write_json(os.path.join(folder, THUMBNAILS), doc)
     return doc
 
 

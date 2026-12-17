@@ -97,7 +97,7 @@ def test_every_section_and_field_is_in_exactly_one_tab(tmp_path):
     found = [s for p in r["panels"] for s in p["sections"]]
     assert sorted(found) == sorted(SECTIONS)                    # each once: none lost, none twice
     assert {p["tab"]: p["sections"] for p in r["panels"]} == {
-        "Connections": ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"], "Rendering": ["Frame rate", "Quality"],
+        "Connections": ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"], "Rendering": ["Frame rate", "Quality", "Thumbnails"],
         "Performing": ["Blackout", "Keys"], "Files and memory": ["History memory", "Shaders folder"],
         "TouchOSC": ["Colour palette", "Serve to TouchOSC"]}
     fields = [f for p in r["panels"] for f in p["fields"]]

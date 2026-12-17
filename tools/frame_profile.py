@@ -203,10 +203,12 @@ def wrap_stages(t, app=None):
         t.wrap(App, "_run_jobs", "app._run_jobs")
         t.wrap(App, "_viewers", "app._viewers (watch + Viewer feed)")
         t.wrap(App, "_preview_sizes", "app._preview_sizes (thumbnails)")
-        t.wrap(ViewerFeed, "frame", "viewer_feed.frame")
+        t.wrap(ViewerFeed, "collect", "viewer_feed.collect (before the frame's draws)")
+        t.wrap(ViewerFeed, "request", "viewer_feed.request")
         t.wrap(GpuReadback, "ready", "GpuReadback.ready (map the pixel buffers)")
         t.wrap(GpuReadback, "request", "GpuReadback.request (downscale, start the copy)")
         t.wrap(Previews, "collect", "Previews.collect (thumbnails)")
+        t.wrap(Previews, "request", "Previews.request (thumbnails: downscale, start the copy)")
         for part, cls_name in (("feedback", "OscFeedback"), ("oscquery", "OscQueryServer")):
             obj = getattr(app, part, None)
             if obj is not None:
