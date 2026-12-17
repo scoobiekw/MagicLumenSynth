@@ -74,7 +74,15 @@ Mac it opens the new release's page rather than installing it: download the zip 
 and 3), and replace the old app in Applications when the Finder asks. Your settings and patches
 are kept. macOS may ask you to confirm the new version (step 4) once.
 
-## What the Mac app doesn't have yet
+## NDI
 
-- **NDI In and NDI Out.** Video Out sends over Syphon instead, and OMT In and OMT Out work as on
-  Windows.
+NDI In and NDI Out need NDI's own runtime, which the app can't include (NDI's licence). Install the
+[NDI 6 Runtime for macOS](https://ndi.link/NDIRedistV6Apple), or NDI Tools for Mac, which includes
+it, then open the app. Until one is installed, NDI In and NDI Out say where to get it.
+
+Versions up to 0.3.02 have no NDI on the Mac at all, even with NDI installed. With those, Video Out
+can send over Syphon, and OMT In and OMT Out work as on Windows.
+
+If NDI In or NDI Out says it couldn't load the NDI runtime, the folder it is installed in may not
+be readable. In Terminal, `ls -ld /usr/local/lib` should start with `drwxr-xr-x`. If it doesn't,
+`sudo chmod 755 /usr/local/lib` fixes it, as NDI's install guides say.
