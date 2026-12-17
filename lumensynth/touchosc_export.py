@@ -1209,7 +1209,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   rig's ÷2 and ×2 (#532).
 # - On a page: rows of choices along the top, then left to right a group per instance, its name
 #   over it: tall narrow faders named under them, X and Y pairs as one XY pad, buttons; an
-#   effect's name bar is its Bypass (the maintainer's choice), so no row under the group.
+#   effect's Bypass beside its name (the maintainer's choice), so no row under the group.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
 # <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
 # follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT and CROSSPOINT_SCRIPT for the inputs), so a
@@ -1253,6 +1253,7 @@ XY_MAX = 360                            # an XY pad's largest side
 PITCH_MAX, PITCH_STEP = 100, 4          # a page spreads its columns up to this wide (the rig's camera pages: 80, x1.28)
 STEP_MAX = 80                           # a row's widest step, where its line has room
 BAND_MIN = 280                          # a page this tall or more holds groups in bands, one under another
+BYPASS_W, NAME_MIN = 72, 60                # an effect's Bypass beside its name, the least room left for the name
 HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's controls), the room between groups
 MIN_BODY = 150                          # the least height left for faders under a page's rows
 GRID_COLUMNS, GRID_MOST = 2, 16         # a row of choices alone on its line: a grid at the page's right,
@@ -1574,7 +1575,7 @@ def _bypass_slot(slots, taken=frozenset()):
 def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, taken=frozenset(), rank=None):
     """Lay `slots` out on a page as the rig's: rows of choices in lines along the top (first fit),
     then, left to right in signal order (`rank`: {instance id: its place in the chain}), a group
-    per instance, its name over it (an effect's name bar its Bypass), its faders, XY pads and
+    per instance, its name over it (an effect's Bypass beside it), its faders, XY pads and
     buttons in columns. ([(item, frame)], the slots that didn't fit); an item is ("row" | "fader" |
     "button", slot), ("xy", x slot, y slot), ("head", first slot) or ("bypass", slot).
     The page is filled as the rig's are: of the layouts leaving out no more than the narrowest
@@ -1698,8 +1699,9 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     rank = rank or {}
     groups.sort(key=lambda g: rank.get(g[0], len(rank)))     # left to right as the signal runs (#590)
     bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
-    head_h = BYPASS_H if any(bypasses) else HEAD_H  # an effect's Bypass is its name bar (the maintainer's
-    below = 0                                       # choice): every name bar on its page that tall, none under
+    head_h = BYPASS_H if any(bypasses) else HEAD_H  # an effect's Bypass beside its name, in its name's row (the
+    below = GAP if any(bypasses) else 0             # maintainer's choice): every such row on its page that tall,
+                                                    # a gap under it
     room = height + MARGIN - top
     bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page
     if bands_wanted:
@@ -1716,7 +1718,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         inner = [it for it in group if it[0] == "row"]         # its own rows, stacked over it in its cluster
         group = [it for it in group if it[0] != "row"]
         head_y = top + b * band
-        body_top = head_y + head_h
+        body_top = head_y + head_h + below
         x0, column, mine = x, None, []
         rows_h = len(inner) * (LINE_H + GAP)
         gb = body_h - rows_h
@@ -1733,7 +1735,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 w = min(body_h - LABEL_H, XY_MAX) + GAP
                 if x + w > end:
                     break
-                mine.append((it, (x, head_y + head_h, w - GAP, min(body_h, w - GAP + LABEL_H))))
+                mine.append((it, (x, head_y + head_h + below, w - GAP, min(body_h, w - GAP + LABEL_H))))
                 x += w
                 rows_x = x
                 continue
@@ -1766,9 +1768,16 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 continue
             rest += [it for _, g in groups[n:] for it in g]
             break
-        mine += [(r, (rows_x, head_y + head_h + i * (LINE_H + GAP), x - rows_x, LINE_H)) for i, r in enumerate(inner)]
-        bar = (x0, head_y, max(BUTTON, x - x0 - GAP), head_h)       # the name bar: an effect's Bypass, its name over it
-        placed += mine + ([(("bypass", bypass), bar)] if bypass is not None else []) + [(("head", (inner + group)[0][1]), bar)]
+        mine += [(r, (rows_x, head_y + head_h + below + i * (LINE_H + GAP), x - rows_x, LINE_H)) for i, r in enumerate(inner)]
+        bar = (x0, head_y, max(BUTTON, x - x0 - GAP), head_h)
+        name = (("head", (inner + group)[0][1]), bar)
+        if bypass is None:
+            placed += mine + [name]
+        elif bar[2] >= BYPASS_W + GAP + NAME_MIN:   # its name, its Bypass beside it at the row's right end
+            placed += mine + [(name[0], (x0, head_y, bar[2] - BYPASS_W - GAP, head_h)),
+                              (("bypass", bypass), (x0 + bar[2] - BYPASS_W, head_y, BYPASS_W, head_h))]
+        else:                                       # too narrow for both: the Bypass its name bar, the name over it
+            placed += mine + [(("name_bar", bypass), bar), name]
         short += missed
         x += GROUP_GAP
         if k < len(group):                          # wider than a band: the rest of it goes on, its Bypass placed
@@ -2257,7 +2266,7 @@ def _item_nodes(pp, page, item, frame, colour):
     """An item's nodes; on a shared page, those of a control the first tab lacks start hidden
     (TARGET_SCRIPT and CHOICE_SCRIPT show them on a tab that has it)."""
     nodes = _drawn(pp, page, item, frame, colour)
-    if len(item[1].params) > 1 and item[1].params[0] is None and item[0] not in ("head", "bypass"):
+    if len(item[1].params) > 1 and item[1].params[0] is None and item[0] not in ("head", "bypass", "name_bar"):
         nodes = [n.replace(prop("visible", "b", True), prop("visible", "b", False)) for n in nodes]
     return nodes
 
@@ -2280,8 +2289,10 @@ def _drawn(pp, page, item, frame, colour):
         names = pp.shorts([None if ip is None else ip[0].id for ip in slot.params])     # with the text drawn
         ends = all(n is None or n[1].lower().endswith(text.lower()) for n in names)    # ("S1 colour": "Colour")
         return [label(f"{name}_group", text, frame, 12, follow=followed([names], [text]) if ends else None)]
-    if kind == "bypass":                            # its group's name bar, the name drawn over it (head)
-        return _button_nodes(name, slot, frame, colour)             # its page's colour, as the rig's
+    if kind == "bypass":                            # beside its group's name, its page's colour, as the rig's
+        return _button_nodes(name, slot, frame, colour, text_inside=True)
+    if kind == "name_bar":                          # a narrow group's: its name drawn over it (head)
+        return _button_nodes(name, slot, frame, colour)
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "fader":                             # as wide as its column lets it, as the rig's (#590)
@@ -2543,7 +2554,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
                      if _crosspoint(instances[mid], p) and p.id in ports}   # output's: nothing to route)
         for item, frame in page["items"]:
             children += _item_nodes(pp, names[n], item, frame, colour)
-            if item[0] != "bypass":                 # an effect's Bypass made for its group: not a Control laid out
+            if item[0] not in ("bypass", "name_bar"):              # an effect's Bypass made for its group: not a Control laid out
                 laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
         setup = page["top"] and "nest" not in page
         if not page["top"]:
