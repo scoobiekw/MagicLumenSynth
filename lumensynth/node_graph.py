@@ -85,7 +85,7 @@ CATEGORY_COLOURS = {"Sources": "#3aa99f", "Process": "#c4863f",    # a box's out
 SERVICE_CATEGORIES = {"light": "Sources",                            # Interference, Polarizer: they make their light
                   "router": "Mix and route", "matrix": "Mix and route",
                   "compositor": "Mix and route",
-                  "video": "Outputs", "ndi_out": "Outputs", "fullscreen": "Outputs", "mapping": "Outputs",
+                  "video": "Outputs", "ndi_out": "Outputs", "omt_out": "Outputs", "fullscreen": "Outputs", "mapping": "Outputs",
                   "combine": "Outputs",
                   "viewer": "Outputs"}
 

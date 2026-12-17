@@ -814,8 +814,8 @@ class Host:
         transport    the show position (transport.py): {"position" (s), "playing", "rate", "loop",
                      "length" (s; 0: open-ended)}
         sources      {instance id: {system, source, receiving, size, error}} for the source
-                     modules (Texture In, NDI In, Camera In), as of the last frame: the system
-                     ("spout", "syphon", "ndi", "camera"), the source found (None before one
+                     modules (Texture In, NDI In, OMT In, Camera In), as of the last frame: the
+                     system ("spout", "syphon", "ndi", "omt", "camera"), the source found (None before one
                      is), whether frames are coming, the frame's [width, height], and why there
                      is no picture (waiting for the source, no NDI here) or None
         outputs      {instance id: {system, sender, sending, error, waiting}} for the Outputs, as

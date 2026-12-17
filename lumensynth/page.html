@@ -4112,7 +4112,9 @@ const menubar = (() => {
         `Renderer: ${(STATE && STATE.renderer) || CFG.host_error || "none"}`, `Settings folder: ${CFG.settings_folder}`,
         `Log folder: ${CFG.log_folder}`,
         "", "NDI In uses the NDI runtime installed on this computer (https://ndi.link/NDIRedistV6).",
-        "NDI® is a registered trademark of Vizrt NDI AB (https://ndi.video)."].join("\n")}));
+        "NDI® is a registered trademark of Vizrt NDI AB (https://ndi.video).",
+        "OMT In and OMT Out use libomt, Open Media Transport's library (MIT; https://openmediatransport.org),",
+        "downloaded when first used into the settings folder."].join("\n")}));
       const support = Object.assign(document.createElement("p"), {className: "about support"});
       support.append(CFG.support.line, document.createElement("br"));
       CFG.support.links.forEach((link, i) => {

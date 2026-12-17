@@ -75,7 +75,7 @@ CHAIN = {"format": 2,
 def test_every_module_that_draws_has_bypass_except_the_outputs():
     registry = Registry((MODULES_DIR,))
     without = {m for m in registry.ids() if not registry.get(m).bypass}
-    assert without == {"video_out", "ndi_out", "fullscreen_out", "mapping", "combine", "viewer", "ptz"}
+    assert without == {"video_out", "ndi_out", "omt_out", "fullscreen_out", "mapping", "combine", "viewer", "ptz"}
     color = registry.get("color")
     assert color.parameters[-1] is BYPASS and color.parameter("bypass").default is False
     assert color.grown(["picture"]).parameters.count(BYPASS) == 1         # not added twice

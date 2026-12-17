@@ -90,6 +90,13 @@
   "ndi_out": {
     "highlights": ["clip", "roll_off"]
   },
+  "omt_in": {
+    "bandwidth": ["highest", "lowest"],
+    "fit": ["fit", "fill", "stretch", "native"]
+  },
+  "omt_out": {
+    "highlights": ["clip", "roll_off"]
+  },
   "pattern": {
     "pattern": ["lines", "wavy_lines", "circles", "zone_plate", "radial", "spiral", "log_spiral", "polar_grid", "square_grid", "triangle_grid", "checkerboard", "dots_square", "dots_hex", "concentric_squares", "concentric_diamonds", "concentric_hexagons", "hyperbolic"]
   },

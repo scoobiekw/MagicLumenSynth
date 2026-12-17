@@ -17,3 +17,6 @@ __pycache__/
 # test caches
 .pytest_cache/
 .ruff_cache/
+
+# libomt, fetched by tools/fetch_omt.py (#610)
+/libs/
