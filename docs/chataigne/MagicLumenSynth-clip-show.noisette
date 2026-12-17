@@ -293,7 +293,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/deck_a/program",
+                "value": "/lumensynth/clip1/follow",
                 "controlAddress": "/address"
                }
               ],
@@ -332,7 +332,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/deck_b/program",
+                "value": "/lumensynth/clip2/follow",
                 "controlAddress": "/address"
                }
               ],
@@ -371,7 +371,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/geometry/edge",
+                "value": "/lumensynth/clip3/follow",
                 "controlAddress": "/address"
                }
               ],
@@ -380,14 +380,14 @@
                "items": [
                 {
                  "niceName": "#1",
-                 "type": "String",
+                 "type": "Integer",
                  "param": {
-                  "value": "mirror",
+                  "value": 1,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": "mirror",
+                   "value": 1,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -410,7 +410,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/clip1/follow",
+                "value": "/lumensynth/clip4/follow",
                 "controlAddress": "/address"
                }
               ],
@@ -449,7 +449,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/clip2/follow",
+                "value": "/lumensynth/deck_a/program",
                 "controlAddress": "/address"
                }
               ],
@@ -488,7 +488,46 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/clip3/follow",
+                "value": "/lumensynth/deck_a/preview",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 2,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 2,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 9",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/deck_b/program",
                 "controlAddress": "/address"
                }
               ],
@@ -519,7 +558,7 @@
              }
             },
             {
-             "niceName": "Start 9",
+             "niceName": "Start 10",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -527,7 +566,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/clip4/follow",
+                "value": "/lumensynth/deck_b/preview",
                 "controlAddress": "/address"
                }
               ],
@@ -538,12 +577,519 @@
                  "niceName": "#1",
                  "type": "Integer",
                  "param": {
-                  "value": 1,
+                  "value": 2,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 1,
+                   "value": 2,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 11",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/geometry/edge",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "String",
+                 "param": {
+                  "value": "mirror",
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": "mirror",
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 12",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/colour/value/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 13",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/mixer/crossfade/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 14",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/geometry/scale/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 1.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 15",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/geometry/rotate/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 16",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/colour/hue_shift/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 17",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/kaleidoscope/mix/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 18",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/kaleidoscope/rotate/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 19",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/twirl/mix/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 20",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/twirl/angle/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 21",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/rgb_shift/mix/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 22",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/rgb_shift/rotate/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Start 23",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/blur/amount/now",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 0.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0.0,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -648,6 +1194,162 @@
              "command": {
               "parameters": [
                {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take A 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take A 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take A 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take A 7",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
                 "value": "/lumensynth/deck_a/take",
                 "controlAddress": "/address"
                }
@@ -655,6 +1357,244 @@
               "paramLinks": {},
               "argManager": {
                "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         },
+         {
+          "niceName": "Kaleidoscope in",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 24.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "Kaleidoscope in 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 24.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 24.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Kaleidoscope in 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/play",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Kaleidoscope in 3",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Kaleidoscope in 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Kaleidoscope in 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Kaleidoscope in 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
                "viewOffset": [
                 0,
                 0
@@ -754,6 +1694,162 @@
              "command": {
               "parameters": [
                {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take B 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take B 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take B 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take B 7",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
                 "value": "/lumensynth/deck_b/take",
                 "controlAddress": "/address"
                }
@@ -778,11 +1874,249 @@
           }
          },
          {
+          "niceName": "Twirl in",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 44.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "Twirl in 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 44.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 44.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Twirl in 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/play",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Twirl in 3",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Twirl in 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Twirl in 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Twirl in 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         },
+         {
           "niceName": "Take A again",
           "type": "TimeTrigger",
           "parameters": [
            {
-            "value": 56.0,
+            "value": 46.0,
             "controlAddress": "/time"
            }
           ],
@@ -808,12 +2142,12 @@
                  "niceName": "#1",
                  "type": "Float",
                  "param": {
-                  "value": 56.0,
+                  "value": 46.0,
                   "controlAddress": "/#1"
                  },
                  "parameters": [
                   {
-                   "value": 56.0,
+                   "value": 46.0,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -860,6 +2194,162 @@
              "command": {
               "parameters": [
                {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take A again 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take A again 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take A again 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Take A again 7",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
                 "value": "/lumensynth/deck_a/take",
                 "controlAddress": "/address"
                }
@@ -867,6 +2357,244 @@
               "paramLinks": {},
               "argManager": {
                "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         },
+         {
+          "niceName": "RGB shift in",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 58.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "RGB shift in 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 58.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 58.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "RGB shift in 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/play",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "RGB shift in 3",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "RGB shift in 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "RGB shift in 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "RGB shift in 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
                "viewOffset": [
                 0,
                 0
@@ -966,6 +2694,162 @@
              "command": {
               "parameters": [
                {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Geometry preset 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Geometry preset 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Geometry preset 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Geometry preset 7",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
                 "value": "/lumensynth/geometry/preset/recall",
                 "controlAddress": "/address"
                }
@@ -983,6 +2867,45 @@
                  "parameters": [
                   {
                    "value": "Default",
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Geometry preset 8",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/geometry/edge",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "String",
+                 "param": {
+                  "value": "mirror",
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": "mirror",
                    "controlAddress": "/#1"
                   }
                  ]
@@ -1087,6 +3010,162 @@
              "command": {
               "parameters": [
                {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Colour preset 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Colour preset 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Colour preset 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Colour preset 7",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
                 "value": "/lumensynth/colour/preset/recall",
                 "controlAddress": "/address"
                }
@@ -1104,6 +3183,244 @@
                  "parameters": [
                   {
                    "value": "Default",
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            }
+           ],
+           "viewOffset": [
+            0,
+            0
+           ],
+           "viewZoom": 1.0
+          }
+         },
+         {
+          "niceName": "Blur in",
+          "type": "TimeTrigger",
+          "parameters": [
+           {
+            "value": 77.0,
+            "controlAddress": "/time"
+           }
+          ],
+          "consequences": {
+           "items": [
+            {
+             "niceName": "Blur in 1",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/locate",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Float",
+                 "param": {
+                  "value": 77.0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 77.0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Blur in 2",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/transport/play",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Blur in 3",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Blur in 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Blur in 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "Blur in 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 1,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 1,
                    "controlAddress": "/#1"
                   }
                  ]
@@ -1191,6 +3508,162 @@
               "paramLinks": {},
               "argManager": {
                "items": [],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "End 3",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip1/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "End 4",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip2/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "End 5",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip3/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
+               "viewOffset": [
+                0,
+                0
+               ],
+               "viewZoom": 1.0
+              }
+             }
+            },
+            {
+             "niceName": "End 6",
+             "type": "Consequence",
+             "commandModule": "lumenSynth",
+             "commandPath": "",
+             "commandType": "Custom Message",
+             "command": {
+              "parameters": [
+               {
+                "value": "/lumensynth/clip4/follow",
+                "controlAddress": "/address"
+               }
+              ],
+              "paramLinks": {},
+              "argManager": {
+               "items": [
+                {
+                 "niceName": "#1",
+                 "type": "Integer",
+                 "param": {
+                  "value": 0,
+                  "controlAddress": "/#1"
+                 },
+                 "parameters": [
+                  {
+                   "value": 0,
+                   "controlAddress": "/#1"
+                  }
+                 ]
+                }
+               ],
                "viewOffset": [
                 0,
                 0

@@ -75,9 +75,20 @@ def test_its_cues_take_recall_presets_and_locate_and_play_the_transport_first():
         first = cue["consequences"]["items"][0]["command"]
         assert first["parameters"][0]["value"] == "/lumensynth/transport/locate"
         assert first["argManager"]["items"][0]["param"]["value"] == param(cue, "/time")["value"]
-    for cue in cues[:-1]:
-        second = cue["consequences"]["items"][1]["command"]
-        assert second["parameters"][0]["value"] == "/lumensynth/transport/play"
+    def sends(cue):
+        return [(c["command"]["parameters"][0]["value"],
+                 [a["param"]["value"] for a in c["command"]["argManager"]["items"]]) for c in cue["consequences"]["items"]]
+    follow = {(f"/lumensynth/{cid}/follow", (1,)) for cid in show.CLIPS}
+    for cue in cues[:-1]:                # so the next cue after a jump of the LTC brings the clips along
+        assert sends(cue)[1] == ("/lumensynth/transport/play", [])
+        assert follow <= {(a, tuple(v)) for a, v in sends(cue)}
+    assert {(f"/lumensynth/{cid}/follow", (0,)) for cid in show.CLIPS} <= {(a, tuple(v)) for a, v in sends(cues[-1])}
+    start = {(a, tuple(v)) for a, v in sends(cues[0])}     # each deck back on its first clip, the second next
+    for deck in ("deck_a", "deck_b"):
+        assert {(f"/lumensynth/{deck}/program", (1,)), (f"/lumensynth/{deck}/preview", (2,))} <= start
+    assert {a for _, a, _, _ in show.MAPPINGS} <= {a for a, _ in start}   # every curve's value, sent or not
+    times = [param(c, "/time")["value"] for c in cues]
+    assert max(b - a for a, b in zip(times, times[1:])) <= 12.0
 
 
 def test_every_mapping_goes_to_a_now_address_and_stays_in_its_range():

@@ -42,14 +42,14 @@ In the show (times in seconds):
 | 24–44 | Kaleidoscope in, turning, out |
 | 34 | Take: Deck B to the cells |
 | 44–60 | Twirl in, winding one way then the other, out |
+| 46 | Take: Deck A back to the plasma, off air |
 | 46–52 | crossfade back to Deck A |
-| 56 | Take: Deck A back to the plasma |
 | 58–72 | RGB Shift in, turning, out |
-| 64 | Geometry's Default Preset: the zoom and turn snap back |
+| 64 | Geometry's Default Preset: the zoom and turn snap back (and the cue sets the edge back to mirror) |
 | 68–74 | crossfade to Deck B |
 | 73 | Colour's Default Preset: the hue snaps back |
 | 76–88.5 | Blur in, with the fade out |
-| 89 | End: the Transport pauses |
+| 89 | End: the Transport pauses, and the clips loop on their own again |
 
 ## Why it's built that way
 
@@ -58,10 +58,14 @@ In the show (times in seconds):
   the patch runs well on a laptop.
 - **Curves go to `/now` addresses.** A plain address glides to each new value; a curve sent 50
   times a second would arrive smoothed and late. `/now` lands each value as drawn.
-- **Every cue locates and plays the Transport first.** The clips follow the Transport, so
-  wherever the timecode jumps, the next cue puts the clips where the show is.
+- **Every cue locates and plays the Transport first, and has the clips follow it.** A jump in
+  the timecode skips the cues it passes, so each cue carries everything the clips need: the next
+  one after a jump, at most 12 seconds on, puts them where the show is. The curves need no help:
+  Chataigne sends each one's value at the new time at once.
 - **Clips that loop without a seam.** Each is made from formulas that repeat every 6 seconds, so
   following the Transport they never jump at the loop.
+- **A Take off air.** The second Take on Deck A happens while the crossfade is on Deck B, so
+  nobody sees the cut: the plasma is simply there when the crossfade comes back.
 - **A Preset as a cue.** Recalling a module's Default Preset puts every parameter back at once:
   one message instead of one per parameter.
 
