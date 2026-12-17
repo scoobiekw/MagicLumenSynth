@@ -136,13 +136,13 @@ def _selects_only(inst, values):
 
 
 def behind(inst, port, values):
-    """The id of the instance wired to the input that a Router instance's output `port` shows,
-    where that output only selects (_selects_only), else None: what reads that output reads it
-    too, so it runs only while something reads that output (on_air.py)."""
+    """The (instance id, output port) wired to the input that a Router instance's output `port`
+    shows, where that output only selects (_selects_only), else None: what reads that output reads
+    it too, so it runs only while something reads that output (on_air.py)."""
     if port not in _selects_only(inst, values):
         return None
     wired = inst.wires.get(selected(inst, values).get(port))
-    return wired[0] if wired else None
+    return tuple(wired) if wired else None
 
 
 def kept_previewed(inst, values):

@@ -25,6 +25,7 @@ memory freezes. Host-side time doesn't stop: Graph.advance moves every instance'
 parameters and modulators on, idle or not, so a chain that comes back on air is where it would
 have been had it kept running.
 """
+from . import bus_router
 from . import routers
 from . import viewers
 
@@ -42,15 +43,17 @@ def reads(graph, inst):
 
 def _reads(graph, inst):
     """_read_wires' instance ids, with what a Bus router whose Preview bus only selects shows on
-    an output read (routers.behind)."""
+    an output read (routers.behind), through any such Bus routers in a row."""
     found = set()
-    for src, port in _read_wires(graph, inst):
-        found.add(src)
-        fed = graph.instances.get(src)
-        if fed is not None and routers.of(fed) is not None:
-            behind = routers.behind(fed, port, graph.values(fed))
-            if behind is not None:
-                found.add(behind)
+    for wire in _read_wires(graph, inst):
+        seen = set()
+        while wire is not None and wire not in seen:
+            seen.add(wire)
+            found.add(wire[0])
+            fed = graph.instances.get(wire[0])
+            wire = (routers.behind(fed, wire[1], graph.values(fed))
+                    if wire[1] in bus_router.KEPT_PREVIEWED and fed is not None and routers.of(fed) is bus_router
+                    else None)
     return found
 
 

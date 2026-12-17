@@ -140,6 +140,21 @@ def test_with_keep_preview_off_a_viewer_on_the_preview_bus_runs_what_it_selects(
         assert speed == pytest.approx(2.0)                                  # dial3 moving, 10 /s
 
 
+def test_a_viewer_runs_what_two_selecting_preview_buses_in_a_row_line_up(ctx):
+    rig = dict(RIG, instances=RIG["instances"] + [{"id": "router2", "module": "router"},
+                                                  {"id": "next", "module": "viewer"}],
+               wires=RIG["wires"] + [{"from": ["flat1", "picture"], "to": ["router2", "input1"]},
+                                     {"from": ["router1", "preview"], "to": ["router2", "input2"]},
+                                     {"from": ["router2", "preview"], "to": ["next", "picture"]}])
+    with make_host(ctx) as host:
+        host.load_patch(rig)
+        for r in ("router1", "router2"):
+            assert host.apply_control_message(f"/lumensynth/{r}/keep_preview", [0])
+        assert host.apply_control_message("/lumensynth/router1/preview", [3])
+        host.watch(["next"])
+        assert {"dial3", "probe3"} <= frame(host, 0.1)
+
+
 def test_a_rate_parameter_on_an_idle_chain_has_moved_on_by_the_time_it_comes_back(ctx):
     with make_host(ctx) as host:
         host.load_patch(RIG)

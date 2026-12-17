@@ -145,6 +145,15 @@ def test_a_bus_router_with_keep_preview_off_keeps_nothing_running():
     assert routers.kept_previewed(bus, bus.values.targets) == set()
 
 
+def test_behind_a_bus_router_whose_preview_only_selects_is_its_preview_inputs_wire():
+    bus = instance("bus", "router", sources(3), {"program": 1, "preview": 3, "keep_preview": False})
+    assert routers.reads(bus, bus.values.targets) == {"src1"}
+    assert routers.behind(bus, "preview", bus.values.targets) == ("src3", "picture")
+    assert routers.behind(bus, "program", bus.values.targets) is None
+    kept = instance("kept", "router", sources(3), {"program": 1, "preview": 3})
+    assert routers.behind(kept, "preview", kept.values.targets) is None
+
+
 def test_a_matrix_keeps_nothing_on_air_by_itself():
     mx = instance("mx", "matrix", sources(2), {"output1": 1}, wired_outputs={"output1"})
     assert routers.kept_previewed(mx, mx.values.targets) == set()
