@@ -154,5 +154,8 @@ def test_the_graph_fits_itself_only_when_no_box_is_in_view(k, tx, ty, vw, fits):
 
 def test_a_resize_and_every_rebuild_check_the_view():
     pane = graph_pane()
-    assert "new ResizeObserver(fitIfLost).observe(view)" in pane
+    # the view's ResizeObserver keeps its size for the scrollbars (#635) and checks the view
+    observer = pane[pane.index("new ResizeObserver(entries =>"):]
+    observer = observer[:observer.index("}).observe(view);")]
+    assert "fitIfLost();" in observer and "showBars();" in observer
     assert "else fitIfLost();" in pane      # after build: another patch, an undo
