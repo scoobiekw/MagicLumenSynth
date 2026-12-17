@@ -779,7 +779,8 @@ def crosspoint_button(name, text, address, n, frame, colour, hold=False):
         side = max(8, min(w, h) - 8)
         out.append(node("RADIAL", name + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
                         [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
-                         prop("background", "b", False), prop("grid", "b", False)], values=value("x", 0)))
+                         prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", True)],
+                        values=value("x", 0)))
     out.append(label(name + "_label", text, frame, 18))
     if hold:
         out.append(label(name + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14))

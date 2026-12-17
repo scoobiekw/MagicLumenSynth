@@ -15,6 +15,7 @@ sys.path.insert(0, ROOT)
 
 from lumensynth import advertise  # noqa: E402
 from lumensynth import settings  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_serve as serve  # noqa: E402
 from lumensynth import touchosc_wire as wire  # noqa: E402
 from lumensynth.app import App as InProcess  # noqa: E402
@@ -321,3 +322,30 @@ def _free_port():
     port = s.getsockname()[1]
     s.close()
     return port
+
+
+def test_a_layout_that_fails_is_made_again_only_once_the_patch_changes_or_later(monkeypatch):
+    """Making a layout that fails (a node the wire format can't send) logged and returned, and the
+    watch made it again at every poll while an iPad was connected: enough to slow the frames."""
+    lay = Layout("<lexml version='3'><node ID='root' type='NOPE'/></lexml>")
+    server = serve.TouchOscServer(lay.make, lambda: lay.sig)
+    server.refresh()
+    server.refresh()
+    assert lay.made == 1 and server.error
+    server.refresh(force=True)                      # an iPad's request: no more than the watch
+    assert lay.made == 1
+    later = time.monotonic() + serve.RETRY + 1
+    monkeypatch.setattr(serve.time, "monotonic", lambda: later)
+    server.refresh()                                # later: tried again
+    assert lay.made == 2
+    lay.set(layout(label("a", "One")))
+    server.refresh()
+    assert lay.made == 3 and not server.error and server.root is not None
+
+
+def test_a_feedback_crosspoints_ring_is_sent_as_the_wire_format_knows_it():
+    """A Matrix's Feedback crosspoint has a hold ring (a RADIAL): every property its wire format
+    needs, so a layout with one is served (0.3.05-rc.1 failed on its 'visible', at every poll)."""
+    nodes = touchosc_export.crosspoint_button("m_3", "3", "/lumensynth/m/output1", 3, (0, 0, 60, 40), (1, 0, 0), hold=True)
+    assert any("RADIAL" in n for n in nodes)
+    assert wire.tree(layout(*nodes)) is not None
