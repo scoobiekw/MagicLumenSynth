@@ -78,8 +78,8 @@ HTTP API (JSON in and out):
                               Host.layout), the Interface size ("interface": {"size"}, View >
                               Interface size; also while there is no Host), the mouse setting
                               ("mouse": {"background_drag"}, View > Background drag), the input
-                              switches ("input_switches": {"midi", "osc"}, View > MIDI input and
-                              OSC input, #580; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
+                              switches ("input_switches": {"midi", "osc", "dmx"}, View > MIDI input,
+                              OSC input and DMX input, #580, #596; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
                               what its Undo and Redo would take ("history": Host.history), the
                               modules' histories' GPU memory ("history_memory": {"used", "budget"
@@ -117,6 +117,8 @@ HTTP API (JSON in and out):
                               a bundled one adds "about": {"description", "guide"} (bundled.about)
   POST /api/patch/guide       {"name"}: open a bundled patch's guide (bundled.about's URL, never one
                               sent here) in the system's browser; {"ok"}
+  POST /api/support/open      {"which"}: open one of Help > About's support links (support.url,
+                              never a URL sent here) in the system's browser; {"ok"}
   POST /api/patch/new         {}: start a new, empty patch (Host.new_patch); {"ok", "frame"}
                               The running patch is still kept as last_patch.json (settings.py)
   POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
@@ -192,7 +194,7 @@ HTTP API (JSON in and out):
   GET  /api/monitor[?rev=]    the OSC monitor pane (#145, messages.ControlMonitor): {"ok", "rev",
                               "entries": the latest OSC messages and mapped MIDI and controller
                               controls, newest first, each {"t" (epoch seconds), "source" ("OSC",
-                              "MIDI", "Controller"), "from", "address", "args", "ok", "why",
+                              "MIDI", "Controller", "DMX"), "from", "address", "args", "ok", "why",
                               "count"}}, or {"ok", "rev", "same": true} if rev is still the latest;
                               asking keeps it recording for messages.ControlMonitor.WATCH_SECONDS
   POST /api/monitor           {"clear": true}: empty its list; {"ok"}
@@ -230,10 +232,15 @@ HTTP API (JSON in and out):
                               input buttons); {"address": null} stops learning, as do Esc on the
                               page and midimap.LEARN_TIMEOUT seconds unbound; {"ok"} or
                               {"ok": false, "error"}
-  POST /api/midi/clear        {"address", "args"?, "value"?}: remove the mapping to it; {"ok"}
+  POST /api/midi/clear        {"address", "args"?, "value"?, "kind"?}: remove the mappings to it, or
+                              with kind "midi" or "dmx" only that one (MidiMap.clear); {"ok"}
   POST /api/midi/pad          {"address", "args"?, "value"?, "deadzone"?, "invert"?, "mode"?}: change
                               the game controller axis mapped to it (MidiMap.set_pad, #275); {"ok"}
                               or {"ok": false, "error"}
+  POST /api/midi/dmx          {"address", "args"?, "value"?, "protocol"?, "universe"?, "channel"?,
+                              "fine"?}: change the DMX channel mapped to it, or map one, typed (the
+                              DMX pane's mappings list: MidiMap.set_dmx, #596); {"ok"} or {"ok":
+                              false, "error"}
   POST /api/last_preview      {"instance"}: the instance clicked (Host.choose_preview): Viewers
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance", "show"?}: a box selected in a node graph (App.select): the last
@@ -261,7 +268,10 @@ HTTP API (JSON in and out):
                               "history_range"; "quality": {"level"} (settings.read_quality),
                               "quality_default", "quality_levels": [{"id", "name", "says"}]
                               (quality.LEVELS); "blackout": {"beats"} (settings.read_blackout),
-                              "blackout_default", "blackout_range"; "touchosc": {"palette", "serve":
+                              "blackout_default", "blackout_range"; "pulse": {"on", "host",
+                              "port", "addresses"} (settings.read_pulse: tap, ÷2, ×2 and Resync
+                              to Pulse, #532), "pulse_default", "pulse_status": {"sent",
+                              "error", "looking_up"} or null before frames run; "touchosc": {"palette", "serve":
                               {"on", "port"}} (settings.read_touchosc: the colours not the rig's,
                               and the layout served to TouchOSC), "touchosc_serve_default",
                               "touchosc_serving": {"running", "port", "error", "clients"}
@@ -269,7 +279,7 @@ HTTP API (JSON in and out):
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes"; "mouse":
                               {"background_drag"} (settings.read_mouse), "background_drags";
-                              "input_switches": {"midi", "osc"} (settings.read_inputs);
+                              "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
                               or null without one}
   POST /api/shaders_folder    {"path", "move"}: keep shaders and plugins in that folder ("": the
@@ -280,24 +290,26 @@ HTTP API (JSON in and out):
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
-                              "blackout": {"beats"}, "interface": {"size"},
+                              "blackout": {"beats"}, "pulse": {"on", "host", "port", "addresses"},
+                              "interface": {"size"},
                               "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?},
-                              "input_switches": {"midi"?, "osc"?}} (any of them):
+                              "input_switches": {"midi"?, "osc"?, "dmx"?}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
                               to the budget (settings.write_history) and draw at the Quality
                               (Host.set_quality) and fade the Blackout over those beats
-                              (Host.set_blackout) and show the page at the Interface size (View >
+                              (Host.set_blackout) and send tap, ÷2, ×2 and Resync to Pulse so,
+                              at once (Host.set_pulse) and show the page at the Interface size (View >
                               Interface size, #406: settings.write_interface; every window's page
                               follows state's "interface") and drag the node graph's background
                               as kept (View > Background drag, #260: settings.write_mouse; state's
                               "mouse") and colour the exported TouchOSC layout so, and serve it to
                               TouchOSC or stop, at once (settings.write_touchosc, #583), and turn
-                              mapped MIDI and OSC input on or off, at once (View > MIDI input and
-                              OSC input, #580: settings.write_inputs; a switch left out stays as it
-                              is); {"ok", "ports", "frame_rate", "history", "quality",
-                              "blackout", "interface", "mouse", "touchosc", "input_switches"} or {"ok": false, "error",
+                              mapped MIDI, OSC and DMX input on or off, at once (View > MIDI input,
+                              OSC input and DMX input, #580, #596: settings.write_inputs; a switch
+                              left out stays as it is); {"ok", "ports", "frame_rate", "history", "quality",
+                              "blackout", "pulse", "interface", "mouse", "touchosc", "input_switches"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
@@ -358,6 +370,7 @@ from . import shader_thumbs as shader_thumbs_module
 from . import short_labels
 from . import stall
 from . import store
+from . import support
 from . import touchosc_export
 from . import touchosc_palette
 from . import used_by
@@ -915,7 +928,9 @@ class App:
         self.gamepad.start()
         host.resolume_poll.start()      # asks Resolume for its tempo, so a steady one stays fresh
         self.dmx = DmxIn(host.measurements, ports=self.dmx_ports)       # listens once a universe is watched
-        self.dmx.configure(settings.read_dmx(self.folder))
+        self.dmx.listeners.append(host.midi_map.dmx)                    # DMX learn's mappings (#596)
+        self.dmx.configure(settings.read_dmx(self.folder), also=host.midi_map.dmx_universes())
+        host.midi_map.on_dmx_universes = self.dmx.watch_also            # and the universes they use
         host.dmx = self.dmx                                             # what DMX In boxes read
         if self.dmx.error:
             print(self.dmx.error, flush=True)
@@ -939,6 +954,7 @@ class App:
         if self.dmx is not None:
             if self.host is not None:
                 self.host.dmx = None
+                self.host.midi_map.on_dmx_universes = None
             self.dmx.close()
         if self.audio is not None:
             self.audio.close()
@@ -1037,6 +1053,7 @@ class App:
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
+                "support": {"line": support.LINE, "links": support.links()},    # Help > About's (#606)
                 "first_run": first_run.note(self.folder),     # the first-run note, None once dismissed
                 "interface": dict(self.interface),      # View > Interface size, from the first paint (#406)
                 "mouse": dict(self.mouse)}              # View > Background drag (#260)
@@ -1094,6 +1111,12 @@ class App:
                 "blackout": (dict(self.host.blackout_setting) if self.host is not None
                              else settings.read_blackout(self.folder)),
                 "blackout_default": dict(settings.DEFAULT_BLACKOUT), "blackout_range": list(BLACKOUT_BEATS),
+                "pulse": (dict(self.host.pulse_out.setting) if self.host is not None
+                          else settings.read_pulse(self.folder)),
+                "pulse_default": settings.check_pulse({}),
+                "pulse_status": ({k: v for k, v in self.host.pulse_out.status().items()
+                                  if k in ("sent", "error", "looking_up")}
+                                 if self.host is not None else None),
                 "touchosc": settings.read_touchosc(self.folder), "touchosc_rig": touchosc_palette.rig(),
                 "touchosc_serving": self.touchosc_server.status() if self.touchosc_server else None,
                 "touchosc_serve_default": dict(settings.DEFAULT_TOUCHOSC["serve"]),
@@ -1111,10 +1134,16 @@ class App:
             checked = {}
             for field, check in (("ports", settings.check_ports), ("frame_rate", settings.check_frame_rate),
                                  ("history", settings.check_history), ("quality", settings.check_quality),
-                                 ("blackout", settings.check_blackout), ("interface", settings.check_interface),
+                                 ("blackout", settings.check_blackout), ("pulse", settings.check_pulse),
+                                 ("interface", settings.check_interface),
                                  ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc),
                                  ("input_switches", settings.check_inputs)):
                 doc = body.get(field)
+                if field == "pulse" and isinstance(doc, dict):      # what it leaves out: as kept
+                    kept = settings.read_pulse(self.folder)
+                    doc = {**kept, **doc}
+                    if isinstance(doc["addresses"], dict):
+                        doc["addresses"] = {**kept["addresses"], **doc["addresses"]}
                 if field == "input_switches" and isinstance(doc, dict):     # a switch it leaves out: as it is
                     doc = {**self.input_switches, **doc}
                 if field == "touchosc" and isinstance(doc, dict):   # what it leaves out: as kept
@@ -1124,7 +1153,7 @@ class App:
                         doc["serve"] = {**kept["serve"], **doc["serve"]}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, size, mouse, tosc, inputs = checked.values()
+            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1144,6 +1173,10 @@ class App:
                 host = self.host
                 out["blackout"] = (host.set_blackout(fade) if host is not None
                                    else settings.write_blackout(self.folder, fade))
+            if pulse is not None:
+                host = self.host
+                out["pulse"] = (host.set_pulse(pulse) if host is not None
+                                else settings.write_pulse(self.folder, pulse))
             if size is not None:
                 self.interface = out["interface"] = settings.write_interface(self.folder, size)
             if mouse is not None:
@@ -1161,10 +1194,12 @@ class App:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
 
     def _switch_inputs(self, host=None):
-        """Put the input switches (self.input_switches) on MIDI learn's mappings and the OSC server."""
+        """Put the input switches (self.input_switches) on MIDI learn's mappings (MIDI and pads, and
+        DMX) and the OSC server."""
         host = host or self.host
         if host is not None:
             host.midi_map.enabled = self.input_switches["midi"]
+            host.midi_map.dmx_enabled = self.input_switches["dmx"]
         if self.osc is not None:
             self.osc.enabled = self.input_switches["osc"]
 
@@ -2280,8 +2315,19 @@ class App:
         return {"ok": True}
 
     @needs_host
-    def midi_clear(self, host, address, args=None, value=None):
-        return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value)}
+    def midi_clear(self, host, address, args=None, value=None, kind=None):
+        return {"ok": host.midi_map.clear(str(address), args if isinstance(args, list) else None, value,
+                                          kind if kind in ("midi", "dmx") else None)}
+
+    @needs_host
+    def midi_dmx(self, host, body):
+        try:
+            host.midi_map.set_dmx(str(body.get("address", "")), body.get("args") if isinstance(body.get("args"), list) else None,
+                                  body.get("value"), body.get("protocol"), body.get("universe"), body.get("channel"),
+                                  body.get("fine"))
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
 
     @needs_host
     def midi_pad(self, host, body):
@@ -2523,9 +2569,12 @@ def _handler(app):
             if path == "/api/midi/learn":
                 return self._json(app.midi_learn(body.get("address"), body.get("args"), body.get("value")))
             if path == "/api/midi/clear":
-                return self._json(app.midi_clear(body.get("address", ""), body.get("args"), body.get("value")))
+                return self._json(app.midi_clear(body.get("address", ""), body.get("args"), body.get("value"),
+                                                 body.get("kind")))
             if path == "/api/midi/pad":
                 return self._json(app.midi_pad(body))
+            if path == "/api/midi/dmx":
+                return self._json(app.midi_dmx(body))
             if path == "/api/update/check":
                 app.updater.check_async()
                 return self._json({"ok": True})
@@ -2556,6 +2605,11 @@ def _handler(app):
                 if guide:
                     webbrowser.open(guide)
                 return self._json({"ok": bool(guide)})
+            if path == "/api/support/open":
+                link = support.url(body.get("which"))     # only a link About shows, never one sent here
+                if link:
+                    webbrowser.open(link)
+                return self._json({"ok": bool(link)})
             if path == "/api/update/open":
                 page = app.updater.page()           # only the page GitHub named, never one sent here
                 if page:

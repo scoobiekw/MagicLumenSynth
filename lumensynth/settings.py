@@ -11,7 +11,8 @@ host reopens where the performer left off; presets/<module>/<name>.json, the Pre
 frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate); history.json,
 the GPU memory the modules' histories may take (read_history, write_history); quality.json, the
 Quality level (read_quality, write_quality: quality.py); blackout.json, the beats the master
-Blackout fades over (read_blackout, write_blackout: blackout.py); touchosc.json, the exported
+Blackout fades over (read_blackout, write_blackout: blackout.py); pulse.json, whether tap, ×2,
+÷2 and Resync go to Pulse's OSC input, and where (read_pulse, write_pulse: pulse_out.py, #532); touchosc.json, the exported
 TouchOSC layout's colours and whether the layout is served to TouchOSC, on which port, File >
 Settings > TouchOSC (read_touchosc, write_touchosc: touchosc_palette.py, touchosc_serve.py); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio); folders.json, the folders
@@ -22,7 +23,8 @@ write_folders), and "shaders", the Shaders folder when one is set in File > Sett
 size (read_interface, write_interface: #406); mouse.json, View > Background drag (read_mouse,
 write_mouse: #260); keys.json, the performer's changes to the Profile's Key bindings, only the
 changes (read_keys, write_keys: File > Settings > Keys, #454, docs/adr/0010); inputs.json, View >
-MIDI input and OSC input, the global switches for mapped input (read_inputs, write_inputs: #580).
+MIDI input, OSC input and DMX input, the global switches for mapped input (read_inputs,
+write_inputs: #580, #596).
 store.py reads and writes what else is kept here.
 """
 import copy
@@ -35,8 +37,10 @@ from . import blackout
 from . import keys
 from . import live
 from . import patch as patch_file
+from . import pulse_out
 from . import quality
 from . import touchosc_palette
+from .dmx import UNIVERSES
 from .store import read_json
 from .store import write_json
 
@@ -61,7 +65,7 @@ DEFAULT_FRAME_RATE = {"rate": live.FPS, "headroom": live.HEADROOM, "viewers": li
 VIEWER_RATE_RANGE = (1, 60)                 # fps: the most often any Viewer pane is sent a frame
 DEFAULT_DMX = {"protocol": "both", "interface": "", "universes": [], "answer_artpoll": False}
 DMX_PROTOCOLS = ("artnet", "sacn", "both")
-DMX_UNIVERSES = {"artnet": (0, 0x7FFF), "sacn": (1, 63999)}     # Art-Net's Port-Address; E1.31's
+DMX_UNIVERSES = UNIVERSES                                       # Art-Net's Port-Address; E1.31's
 HEADROOM_RANGE = (0.5, 1.0)
 HISTORY = "history.json"
 # The GPU memory, in GB, the modules' histories (history.py) may take between them.
@@ -71,6 +75,8 @@ QUALITY = "quality.json"
 DEFAULT_QUALITY = {"level": quality.DEFAULT}        # one of quality.LEVELS
 BLACKOUT = "blackout.json"
 DEFAULT_BLACKOUT = {"beats": blackout.DEFAULT_BEATS}  # beats of the master clock; 0: a cut
+PULSE = "pulse.json"
+DEFAULT_PULSE = pulse_out.DEFAULT      # tap, ×2, ÷2 and Resync to Pulse's OSC input: off by default
 TOUCHOSC = "touchosc.json"
 # The exported layout's colours (only those not the rig's), and the layout served to TouchOSC
 # (touchosc_serve.py): off by default, on its TCP port.
@@ -93,8 +99,9 @@ DEFAULT_MOUSE = {"background_drag": "select"}
 INPUTS = "inputs.json"
 # View > MIDI input and OSC input (#580, as Resolume has): off, mapped MIDI (and game controller)
 # controls and OSC control messages move nothing, for safety and while editing. Feedback still
-# goes out and MIDI learn still binds while off (midimap.py, osc.py).
-DEFAULT_INPUTS = {"midi": True, "osc": True}
+# goes out and MIDI learn still binds while off (midimap.py, osc.py). DMX input (#596): off, DMX
+# mappings and DMX learn do nothing; Followers and DMX In boxes still read DMX.
+DEFAULT_INPUTS = {"midi": True, "osc": True, "dmx": True}
 KEYS = "keys.json"
 # File > Settings > Keys (#454): the Profile the keys start from and the performer's changes to it,
 # {action: [binding, ...]}, only those (docs/adr/0010); never in the patch
@@ -417,6 +424,53 @@ def write_blackout(folder, doc):
     return doc
 
 
+def check_pulse(doc):
+    """The Pulse setting as it will be kept: {"on": whether tap, ×2, ÷2 and Resync go to Pulse,
+    "host": its host name or IP, "port": its OSC input port (1-65535), "addresses": {action:
+    its OSC address} for pulse_out.ACTIONS}; left out, the defaults. Raises ValueError saying
+    what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_PULSE):
+        raise ValueError(f"the Pulse setting must have {sorted(DEFAULT_PULSE)}")
+    doc = {**DEFAULT_PULSE, **doc}
+    if not isinstance(doc["on"], bool):
+        raise ValueError("sending to Pulse is on (true) or off (false)")
+    host = doc["host"]
+    if not isinstance(host, str) or not host.strip() or any(c.isspace() for c in host.strip()):
+        raise ValueError(f"Pulse's host must be a host name or IP address, not {host!r}")
+    v = doc["port"]
+    try:
+        port = int(str(v).strip()) if not isinstance(v, bool) and isinstance(v, (int, float, str)) else None
+    except ValueError:
+        port = None
+    if port is None or not 1 <= port <= 65535:
+        raise ValueError(f"Pulse's port must be a whole number from 1 to 65535, not {v!r}")
+    addresses = doc["addresses"]
+    if not isinstance(addresses, dict) or not set(addresses) <= set(pulse_out.ACTIONS):
+        raise ValueError(f"Pulse's addresses are for {', '.join(pulse_out.ACTIONS)}")
+    addresses = {**DEFAULT_PULSE["addresses"], **addresses}
+    for action, a in addresses.items():
+        if not isinstance(a, str) or not a.strip().startswith("/") or any(c.isspace() for c in a.strip()):
+            raise ValueError(f"Pulse's {action} address must start with / and have no spaces, not {a!r}")
+    return {"on": doc["on"], "host": host.strip(), "port": port,
+            "addresses": {k: addresses[k].strip() for k in pulse_out.ACTIONS}}
+
+
+def read_pulse(folder):
+    """The Pulse setting kept in the settings folder (pulse.json), else DEFAULT_PULSE (also for a
+    file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_pulse(read_json(os.path.join(folder, PULSE), {}))
+    except (OSError, ValueError):
+        return copy.deepcopy(DEFAULT_PULSE)
+
+
+def write_pulse(folder, doc):
+    """Keep the Pulse setting (check_pulse's; raises ValueError for one that won't do)."""
+    doc = check_pulse(doc)
+    write_json(os.path.join(folder, PULSE), doc)
+    return doc
+
+
 def check_touchosc(doc):
     """The TouchOSC setting as it will be kept: {"palette": the exported layout's colours that
     differ from the rig's (touchosc_palette.check), "serve": {"on": whether the layout is served
@@ -516,7 +570,7 @@ def write_mouse(folder, doc):
 
 
 def check_inputs(doc):
-    """The input switches as they will be kept: {"midi": bool, "osc": bool}; one left out, on.
+    """The input switches as they will be kept: {"midi": bool, "osc": bool, "dmx": bool}; one left out, on.
     Raises ValueError saying what's wrong."""
     if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_INPUTS):
         raise ValueError(f"the input switches must be {sorted(DEFAULT_INPUTS)}")

@@ -40,12 +40,31 @@ binds, a button pressed what a note binds. Their mappings sit in the same file, 
      "deadzone": 0.15, "invert": false, "mode": "position"}     (set_pad changes the last three)
     {"target", "port": "xinput", "message": "button", "pad": 1, "control": "a"}
 
+DMX learn (#596): a lighting console's channel, over Art-Net or sACN (dmx.py's DmxIn, on the
+universes the DMX pane watches), learns and maps here too, in the same learn: a channel that
+moves DMX_LEARN_STEP (of 255) or more from its value when learn was armed binds what a CC binds,
+and for a press target (a toggle, Trigger or value) one that crosses up past half binds it.
+    {"target", "port": "artnet" | "sacn", "message": "dmx", "universe": 0, "channel": 12,
+     "fine": false}                                             (set_dmx changes or adds one)
+A channel sets its target's /norm as a CC does, 0..255 as 0..1, or with "fine" that channel
+(coarse) and the next (fine) as 0..65535. A toggle is on above half and off below, set as the
+channel crosses half; a Trigger fires, and a value is set, as it crosses up past half. Consoles
+resend every channel all the time, so a mapping applies only when its channel's value changes, and
+the first value heard is only recorded: at start, when a sender that was quiet comes back
+(DmxIn's `fresh`), and just after a learn or a typed change, so opening the app or a console
+reconnecting never yanks the rig. No pickup: the latest change from anywhere wins. A target has
+one MIDI-or-pad control and one DMX channel: binding one kind replaces only that kind's mapping.
+No feedback goes to the console. DmxIn also watches every universe a DMX mapping uses
+(on_dmx_universes), even one taken off the DMX pane's list.
+
 The global switch (#580, View > MIDI input, as Resolume has): with `enabled` False, mapped MIDI
 controls and game controllers move nothing (the OSC monitor shows each as not applied, "MIDI input
 is off"), for safety and while editing; a control moved is sent its target's state back. Learn still binds, since choosing a control is what
 editing is, and feedback still goes out, so LEDs and motorised faders show what the host is
 doing; the switch only stops input. A pad's position-mode axis starts again from where it is
-when the switch comes back on, so nothing jumps.
+when the switch comes back on, so nothing jumps. View > DMX input (`dmx_enabled`, #596) is DMX
+mappings' and DMX learn's own switch: off, a channel moves nothing and binds nothing (Followers
+and DMX In boxes read DMX as ever: they are the patch's own wiring).
 
 Feedback (#73): the host sends MIDI back to the mapped controls over the port they came from
 (the MIDI inputs connect() their port's way back), so LEDs and rings follow the host whoever
@@ -71,6 +90,9 @@ import threading
 import time
 from typing import NamedTuple
 
+import numpy as np
+
+from . import dmx as dmx_in
 from . import gamepad
 from .messages import address_key
 from .modulators import NORM_SETTINGS
@@ -85,6 +107,10 @@ MAPPINGS_FORMAT = 1
 LEARN_TIMEOUT = 10.0                  # seconds learn() waits for a control before it gives up
 CC, NOTE_ON, NOTE_OFF = 0xB0, 0x90, 0x80
 OFF = "MIDI input is off"            # the OSC monitor's why, while the switch is off (#580)
+DMX = "dmx"                           # a DMX mapping's message (#596)
+DMX_SOURCE = "DMX"                    # what the OSC monitor calls a DMX mapping's changes
+DMX_OFF = "DMX input is off"          # its why, while View > DMX input is off
+DMX_LEARN_STEP = 4                    # of 255: how far a channel moves from its value at arming to bind
 NORM_TYPES = ("float", "choice")      # parameter types a CC maps to (through /norm)
 LEARNABLE_TYPES = (*NORM_TYPES, "toggle", "trigger")
 LEARNABLE_MOD = tuple(k for k in ("depth", "rate", "gain", "attack", "release", "min", "max") if k in NORM_SETTINGS)   # learned at <param>/mod/<k>
@@ -124,6 +150,10 @@ class MidiMap:
                                         #   where the target landed: a choice's step)
         self._pad_axes = {}             # slot -> its axes at the last read
         self.enabled = True             # the global MIDI input switch (#580): False, mapped controls move nothing
+        self.dmx_enabled = True         # View > DMX input (#596): False, DMX mappings and DMX learn do nothing
+        self._dmx_at = {}               # a DMX mapping's control -> its channel's value last heard (0..255, 0..65535 fine)
+        self._dmx_base = {}             # (protocol, universe) -> its channels at the first packet since learn() armed
+        self.on_dmx_universes = None    # f(dmx_universes): told when DMX mappings change (DmxIn.watch_also)
         host.listeners.append(self.show)
 
     # ------------------------------------------------------------ learning
@@ -145,46 +175,82 @@ class MidiMap:
         setting the parameter to that value. Raises ValueError if the running patch has no such
         parameter or Trigger, it is a parameter a CC can't set, the arguments don't fit, or
         `value` isn't one of its values."""
-        target, args = address_key(str(address)), list(args or [])
         with self.host.lock:
-            takes = self._trigger_args(target)
-            if value is not None:
-                if args:
-                    raise ValueError("a value and arguments can't both be learned")
-                takes = None
-            elif takes is not None and len(args) != len(takes):
-                raise ValueError(f"{address} is fired with {len(takes)} arguments ({', '.join(takes) or 'none'})")
-            elif takes is None and args:
-                raise ValueError(f"{address} isn't a Trigger fired with arguments")
-            if takes is None:
-                found = self.host.resolve(target)
-                if found is None:
-                    raise ValueError(f"no parameter or Trigger {address} in the patch")
-                inst, p, suffix = found
-                if value is not None:
-                    given, value = value, inst.values.coerce(p, [value]) if suffix == "" else None
-                    if value is None:
-                        raise ValueError(f"{given!r} isn't a value of {address}")
-                elif self._kind(target) not in ("norm", "toggle", "trigger"):
-                    raise ValueError(f"MIDI can't set {address}")
+            target, args, value = self._target(address, args, value)
             self._learning = Learning(target, args, value, self.clock() + LEARN_TIMEOUT)
+            self._dmx_base = {}         # each universe's channels as the next packet brings them
+
+    def _target(self, address, args, value):
+        """(target, args, value) for learn() and set_dmx(), checked (see learn's ValueErrors)."""
+        target, args = address_key(str(address)), list(args or [])
+        takes = self._trigger_args(target)
+        if value is not None:
+            if args:
+                raise ValueError("a value and arguments can't both be learned")
+            takes = None
+        elif takes is not None and len(args) != len(takes):
+            raise ValueError(f"{address} is fired with {len(takes)} arguments ({', '.join(takes) or 'none'})")
+        elif takes is None and args:
+            raise ValueError(f"{address} isn't a Trigger fired with arguments")
+        if takes is None:
+            found = self.host.resolve(target)
+            if found is None:
+                raise ValueError(f"no parameter or Trigger {address} in the patch")
+            inst, p, suffix = found
+            if value is not None:
+                given, value = value, inst.values.coerce(p, [value]) if suffix == "" else None
+                if value is None:
+                    raise ValueError(f"{given!r} isn't a value of {address}")
+            elif self._kind(target) not in ("norm", "toggle", "trigger"):
+                raise ValueError(f"MIDI can't set {address}")
+        return target, args, value
 
     def cancel(self):
         """Stop learning without binding anything."""
         with self.host.lock:
             self._learning = None
 
-    def clear(self, address, args=None, value=None):
-        """Remove the mapping to `address` (with `args`, or to that `value` of it); False if
-        there was none."""
+    def clear(self, address, args=None, value=None, kind=None):
+        """Remove the mappings to `address` (with `args`, or to that `value` of it): both its
+        MIDI-or-pad control and its DMX channel, or with `kind` "midi" or "dmx" only that one;
+        False if there was none."""
         target, args = address_key(str(address)), list(args or [])
         with self.host.lock:
-            kept = [m for m in self._mappings if self._key(m) != (target, args, value)]
+            kept = [m for m in self._mappings if self._key(m) != (target, args, value)
+                    or kind not in (None, _family(m))]
             if len(kept) == len(self._mappings):
                 return False
             self._mappings = kept
             self._write()
-            return True
+        self._tell_universes()
+        return True
+
+    def set_dmx(self, address, args=None, value=None, protocol=None, universe=None, channel=None, fine=None):
+        """Change the DMX channel mapped to `address` (with `args`, or that `value`), or map one
+        to it, typed rather than learned (the DMX pane, for channels an LD gives over comms):
+        its protocol ("artnet" or "sacn"), universe, channel (1-512) or fine (16-bit); None leaves
+        one as it is, and a new mapping needs the first three. The channel's next value is only
+        recorded. Raises ValueError if the target can't be learned or the channel doesn't fit."""
+        changes = {k: v for k, v in (("port", protocol), ("universe", universe), ("channel", channel),
+                                     ("fine", fine)) if v is not None}
+        with self.host.lock:
+            target, args, value = self._target(address, args, value)
+            old = next((m for m in self._mappings if self._key(m) == (target, args, value) and _family(m) == DMX), None)
+            if old is None:
+                if not {"port", "universe", "channel"} <= set(changes):
+                    raise ValueError(f"no DMX channel is mapped to {address}: give its protocol, universe and channel")
+                old = {"target": target, **({"args": args} if args else {}),
+                       **({"value": value} if value is not None else {}), "port": "", "message": DMX, "fine": False}
+            new = {**old, **changes}
+            if not _valid(new) or new["port"] not in dmx_in.PROTOCOLS:
+                raise ValueError(f"that isn't a DMX channel: {changes}")
+            control = self._control(new)
+            kept = [m if m is not old else new for m in self._mappings
+                    if m is old or self._control(m) != control]
+            self._mappings = kept if old in self._mappings else kept + [new]
+            self._dmx_at.pop(control, None)             # its next value is only recorded
+            self._write()
+        self._tell_universes()
 
     def set_pad(self, address, args=None, value=None, deadzone=None, invert=None, mode=None):
         """Change the pad axis mapped to `address` (with `args`, or that `value`): its deadzone
@@ -218,11 +284,12 @@ class MidiMap:
             if len(kept) != len(self._mappings):
                 self._mappings = kept
                 self._write()
+        self._tell_universes()
 
     def mappings(self):
         """The mappings, in the order they were learned: [{"target", "port", "message",
-        "channel", "number"} (a game controller's: "pad" and "control" for those two, see the
-        module docstring), with "args" for a Trigger fired with arguments or "value" for a
+        "channel", "number"} (a game controller's: "pad" and "control" for those two; a DMX
+        channel's: "universe", "channel" and "fine"; see the module docstring), with "args" for a Trigger fired with arguments or "value" for a
         value's."""
         with self.host.lock:
             return [dict(m) for m in self._mappings]
@@ -292,13 +359,15 @@ class MidiMap:
         return True
 
     def _bind(self, learning, control):
-        """Map the control (its fields: port, message, and channel and number or pad and
-        control) to what `learning` waits for, replacing that target's and that control's
-        mappings, and stop learning."""
+        """Map the control (its fields: port, message, and channel and number, pad and control,
+        or universe, channel and fine) to what `learning` waits for, replacing that control's
+        mapping and the target's mapping of the same kind (MIDI and pads one kind, DMX another),
+        and stop learning."""
         target, args, value, _ = learning
         mapping = {"target": target, **({"args": args} if args else {}),
                    **({"value": value} if value is not None else {}), **control}
-        self._mappings = [m for m in self._mappings if self._key(m) != (target, args, value)
+        self._mappings = [m for m in self._mappings
+                          if not (self._key(m) == (target, args, value) and _family(m) == _family(mapping))
                           and self._control(m) != self._control(mapping)] + [mapping]
         self._learning = None
         self._write()
@@ -400,6 +469,94 @@ class MidiMap:
         log.info("Game controller: %s %s maps to %s", gamepad.pad_name(slot), control["control"], learning.target)
         return True
 
+    # ------------------------------------------------------------ DMX (#596)
+    def dmx(self, protocol, universe, row, fresh=False):
+        """A DMX packet's universe, as it now is (dmx.DmxIn's listeners, on its receiving thread):
+        `row` its 512 channels (uint8), `fresh` True when no sender of it was heard lately (at
+        start, or a sender back from quiet). Learned, or applied to the mappings of its channels
+        that changed (see the module docstring)."""
+        mapped = [m for m in self._mappings if m["port"] == protocol and m.get("universe") == universe
+                  and m["message"] == DMX]
+        if not fresh and self._learning is None and all(   # most packets: nothing moved, no lock taken
+                self._dmx_at.get(self._control(m)) == _dmx_raw(row, m) for m in mapped):
+            return
+        with self.host.lock:
+            if fresh:                   # what was heard before the quiet is no guide, nor a learn's base
+                for c in [c for c in self._dmx_at if c[0] == protocol and c[2] == universe]:
+                    del self._dmx_at[c]
+                self._dmx_base.pop((protocol, universe), None)
+            learning = self.learning
+            if learning is not None and self.dmx_enabled and self._learn_dmx(learning, protocol, universe, row):
+                bound = True
+            else:
+                bound = False
+                self._apply_dmx(protocol, universe, row)
+        if bound:
+            self.show()
+            self._tell_universes()
+
+    def _apply_dmx(self, protocol, universe, row):
+        """Set the targets of the universe's mappings whose channel changed (under the lock)."""
+        via = f"{dmx_in.PROTOCOL_NAMES[protocol]} {universe}"     # for the OSC monitor
+        sends = []
+        for m in self._mappings:
+            if m["port"] != protocol or m["message"] != DMX or m["universe"] != universe:
+                continue
+            raw, control = _dmx_raw(row, m), self._control(m)
+            before = self._dmx_at.get(control)
+            self._dmx_at[control] = raw
+            if before is None or raw == before:
+                continue                # a first value is only recorded; an unchanged one is a resend
+            top = 65535 if m["fine"] else 255
+            v, was = raw / top, before / top
+            if not self.dmx_enabled:
+                self.host.monitor.record(DMX_SOURCE, m["target"], [round(v, 4)], False, DMX_OFF, via)
+                continue
+            kind = self._kind(m["target"])
+            if "value" not in m and kind == "norm":
+                sends.append((m["target"] + "/norm", [v]))
+            elif "value" not in m and kind == "toggle":
+                if (v > 0.5) != (was > 0.5):
+                    sends.append((m["target"], [1 if v > 0.5 else 0]))
+            elif was <= 0.5 < v and (press := self._press(m, kind)) is not None:
+                sends.append(press)
+        if sends:
+            self.host.apply_control_messages(sends, DMX_SOURCE, via)
+
+    def _learn_dmx(self, learning, protocol, universe, row):
+        """Bind a channel of the universe if one fits `learning`: moved DMX_LEARN_STEP or more
+        from its value at the first packet since arming (for a press target, crossed up past half
+        too); True if it did."""
+        base = self._dmx_base.get((protocol, universe))
+        if base is None:
+            self._dmx_base[(protocol, universe)] = row.copy()
+            return False
+        now, was = row.astype(np.int32), base.astype(np.int32)
+        moved = np.abs(now - was) >= DMX_LEARN_STEP
+        if self._pressing(learning):
+            moved &= (was <= 127) & (now > 127)
+        found = np.flatnonzero(moved)
+        if not len(found):
+            return False
+        channel = int(found[np.argmax(np.abs(now - was)[found])]) + 1     # the one moved furthest
+        control = {"port": protocol, "message": DMX, "universe": universe, "channel": channel, "fine": False}
+        self._bind(learning, control)
+        self._dmx_at[self._control(control)] = int(row[channel - 1])       # the move that binds it only binds it
+        log.info("DMX: %s %d/%d maps to %s", dmx_in.PROTOCOL_NAMES[protocol], universe, channel, learning.target)
+        return True
+
+    def dmx_universes(self):
+        """The (protocol, universe)s DMX mappings use: DmxIn watches them, listed or not."""
+        with self.host.lock:
+            return {(m["port"], m["universe"]) for m in self._mappings if m["message"] == DMX}
+
+    def _tell_universes(self):
+        """Tell on_dmx_universes that DMX mappings may have changed, handing it dmx_universes to
+        read when it gets to it (DmxIn.watch_also reads it on a thread of its own, so the latest
+        read wins whatever order calls come in, and a caller holding the host's lock never waits)."""
+        if self.on_dmx_universes is not None:
+            self.on_dmx_universes(self.dmx_universes)
+
     # ------------------------------------------------------------ feedback
     def connect(self, port, send):
         """A port's way back to its controls: send(status, d1, d2) sends one message there. The
@@ -495,6 +652,8 @@ class MidiMap:
     def _control(m):
         if m["port"] == gamepad.PORT:
             return m["port"], m["message"], m["pad"], m["control"]
+        if m["message"] == DMX:
+            return m["port"], m["message"], m["universe"], m["channel"]
         return m["port"], m["message"], m["channel"], m["number"]
 
     # ------------------------------------------------------------ the file
@@ -521,6 +680,18 @@ class MidiMap:
             log.warning(self.error)
 
 
+def _family(m):
+    """A mapping's kind, of which a target has one: "dmx" (a DMX channel) or "midi" (a MIDI
+    control or a game controller's)."""
+    return DMX if m["message"] == DMX else "midi"
+
+
+def _dmx_raw(row, m):
+    """A DMX mapping's channel in `row` (512 uint8): 0..255, or with "fine" 0..65535."""
+    c = m["channel"]
+    return int(row[c - 1]) << 8 | int(row[c]) if m["fine"] else int(row[c - 1])
+
+
 def _valid(m):
     """A saved mapping the host can use (others in the file are dropped)."""
     def whole(v, lo, hi):
@@ -529,6 +700,11 @@ def _valid(m):
             and isinstance(m.get("args", []), list)
             and isinstance(m.get("value", 0), (int, float, str)) and not isinstance(m.get("value"), bool)):
         return False
+    if m["port"] in dmx_in.PROTOCOLS:
+        lo, hi = dmx_in.UNIVERSES[m["port"]]
+        fine = m.get("fine")
+        return (m.get("message") == DMX and whole(m.get("universe"), lo, hi) and isinstance(fine, bool)
+                and whole(m.get("channel"), 1, dmx_in.CHANNELS - fine))
     if m["port"] != gamepad.PORT:
         return m.get("message") in ("cc", "note") and whole(m.get("channel"), 1, 16) and whole(m.get("number"), 0, 127)
     if not whole(m.get("pad"), 1, gamepad.SLOTS):
