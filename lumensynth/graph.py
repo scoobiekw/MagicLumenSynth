@@ -137,6 +137,12 @@ from .services import Service
 from .services import SourceService
 from .transport import ShowReading
 
+try:                                    # a mypyc build (tools/compiled/build.py) needs it to say a Graph takes
+    from mypy_extensions import mypyc_attr  # weak references (app.py's state cache); plain Python doesn't
+except ImportError:
+    def mypyc_attr(*_, **__):           # type: ignore[no-redef,misc]
+        return lambda cls: cls
+
 STAGE_WHITE = 5200.0            # K: the Stage white until the host or patch sets one
 
 DRIVE = """uniform sampler2D field_{p};
@@ -341,6 +347,7 @@ def _ordered(instances):
     return order, feedback
 
 
+@mypyc_attr(weakrefs=True)
 class Graph:
     """A loaded patch, ready to run frames on `ctx` at `size`. Its Outputs send through `sends`
     (the host's senders, sends.py) and its source modules receive through `receives` (the
