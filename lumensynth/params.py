@@ -106,7 +106,7 @@ class Glide:
         self.elapsed = self.duration = 0.0
 
     @property
-    def value(self):
+    def value(self) -> float:
         if self.elapsed >= self.duration:
             return self.target
         return self.start + (self.target - self.start) * self.elapsed / self.duration
@@ -151,7 +151,7 @@ class Bend:
         self.elapsed = self.length = 0.0
 
     @property
-    def value(self):
+    def value(self) -> float:
         if self.elapsed >= self.length:
             return self.to
         return self.start + (self.to - self.start) * _smoothstep(self.elapsed / self.length)

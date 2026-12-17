@@ -110,6 +110,7 @@ import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
+from typing import Any
 
 import moderngl
 import numpy as np
@@ -227,7 +228,7 @@ class Wire:
 @dataclass
 class Instance:
     id: str
-    manifest: object
+    manifest: Any
     values: Values                                  # its parameters (params.py)
     wires: dict = field(default_factory=dict)       # the wires in: input port or field-driven
                                                     # parameter -> (instance id, output port)
@@ -257,12 +258,12 @@ class Instance:
     sampler_names: tuple = ()                       # (port, plug_, kind_, pair_ uniform names) per sampler (_build)
 
     @property
-    def send(self):
+    def send(self) -> object:
         """Its send (an Output's SendService), or None if it isn't an Output."""
         return next((s for s in self.services if isinstance(s, SendService)), None)
 
     @property
-    def label(self):
+    def label(self) -> str:
         """The module as an error names it: "Interference (interference 0.2.0)"."""
         m = self.manifest
         return f"{m.name} ({m.id} {m.version})"
@@ -278,7 +279,7 @@ class Target:
     current: int = 0            # the one holding what was last drawn
 
     @property
-    def texture(self):
+    def texture(self) -> object:
         return self.textures[self.current]
 
     def release(self):
@@ -746,7 +747,7 @@ class Graph:
         inst.histories = {}
 
     @property
-    def history_used(self):
+    def history_used(self) -> int:
         """Bytes the histories hold, all modules'."""
         return sum(r.bytes for inst in self.instances.values() for r in inst.histories.values())
 
@@ -1132,7 +1133,7 @@ class Graph:
         self._fresh |= need
 
     @property
-    def errors(self):
+    def errors(self) -> dict:
         """{instance id: why its pass failed, or why it holds no history} for the instances
         passing their main input through."""
         return {i.id: i.error or i.refused for i in self.order if i.error is not None or i.refused is not None}
