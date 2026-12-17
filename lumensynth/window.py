@@ -328,14 +328,17 @@ EVAL_WAIT = 10              # seconds the self-test waits for a window to answer
                             # evaluate_js waits for ever on macOS (WKWebView) if the page never answers
 
 
-def viewer_ok(viewer, host_fps=None):
+def viewer_ok(viewer, host_fps=None, renderer=None):
     """Whether a Viewer pane (PROBE's viewers) received frames at its refresh cap, or at the
     host's own frame rate (host_fps, the self-test's measure) where that is lower: a Viewer can't
     get more frames than the host draws. Measured over at least a second, within VIEWER_TOLERANCE.
-    A host drawing under TIMED_FPS (a software renderer: a few frames a second, unevenly) is too
-    slow to time a Viewer by; there it only has to be getting frames."""
+    A host drawing under TIMED_FPS is too slow to time a Viewer by, and so is any software
+    renderer (`renderer`, the GL renderer's name): its readbacks are CPU copies whose pace says
+    nothing about the app's (a GPU-less CI Mac drew 33-50 fps with Viewers at 9-13). There a
+    Viewer only has to be getting frames."""
     cap, fps = viewer.get("cap") or 0, viewer.get("fps") or 0
-    if host_fps is not None and host_fps < TIMED_FPS:     # too slow to time: frames coming is enough
+    untimed = (host_fps is not None and host_fps < TIMED_FPS) or bool(SOFTWARE_RENDERER.search(renderer or ""))
+    if untimed:                                         # frames coming is enough
         return viewer.get("seconds", 0) >= 1 and fps > 0
     if host_fps:
         cap = min(cap, host_fps)
@@ -391,7 +394,8 @@ def check(report):
         return 1
     if not graph_ok(report.get("graph")) or not viewers_covered(report):
         return 1
-    return 0 if all(viewer_ok(v, report.get("host_fps")) for v in report.get("viewers") or []) else 1
+    return 0 if all(viewer_ok(v, report.get("host_fps"), report.get("renderer"))
+                    for v in report.get("viewers") or []) else 1
 
 
 def _evaluate(window, js, wait=EVAL_WAIT):
