@@ -59,6 +59,7 @@
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; max-width: 760px; }
   dialog::backdrop { background: #0008; }
   dialog p.about { max-width: 34em; line-height: 1.45; }
+  dialog p.support a { color: inherit; white-space: nowrap; }
   dialog pre { max-height: 60vh; overflow: auto; font-size: 12px; white-space: pre-wrap; }
   dialog table td { padding: 2px 12px 2px 0; } dialog table th { text-align: left; padding: 10px 0 2px; } dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
   .banner { padding: 6px 14px; border-bottom: 1px solid var(--line); }
@@ -4076,11 +4077,27 @@ const menubar = (() => {
       if (!(winApi() && winApi().show_log_folder)) return where();
       try { await winApi().show_log_folder(); } catch (e) { where(); }     // no file manager to open it
     },
-    about: () => dialog("About MagicLumenSynth", [`MagicLumenSynth ${CFG.version}`,
-      `Renderer: ${(STATE && STATE.renderer) || CFG.host_error || "none"}`, `Settings folder: ${CFG.settings_folder}`,
-      `Log folder: ${CFG.log_folder}`,
-      "", "NDI In uses the NDI runtime installed on this computer (https://ndi.link/NDIRedistV6).",
-      "NDI® is a registered trademark of Vizrt NDI AB (https://ndi.video)."].join("\n")),
+    // Its support links (support.py, #606) open in the system's browser through the app, which
+    // opens only the URLs it gave, so a link never opens inside the app window.
+    about: () => {
+      const body = document.createElement("div");
+      body.append(Object.assign(document.createElement("pre"), {textContent: [`MagicLumenSynth ${CFG.version}`,
+        `Renderer: ${(STATE && STATE.renderer) || CFG.host_error || "none"}`, `Settings folder: ${CFG.settings_folder}`,
+        `Log folder: ${CFG.log_folder}`,
+        "", "NDI In uses the NDI runtime installed on this computer (https://ndi.link/NDIRedistV6).",
+        "NDI® is a registered trademark of Vizrt NDI AB (https://ndi.video)."].join("\n")}));
+      const support = Object.assign(document.createElement("p"), {className: "about support"});
+      support.append(CFG.support.line, document.createElement("br"));
+      CFG.support.links.forEach((link, i) => {
+        const a = Object.assign(document.createElement("a"), {href: link.url, textContent: link.label, title: link.url});
+        a.dataset.support = link.which;
+        a.onclick = e => { e.preventDefault(); api("/api/support/open", {which: link.which}); };
+        support.append(...(i ? [" · ", a] : [a]));
+      });
+      body.append(support);
+      dialog("About MagicLumenSynth", body);
+      $("dialogActions").querySelector("button").focus();      // Close, as before, not the first link
+    },
   };
   async function start() {
     await load();
