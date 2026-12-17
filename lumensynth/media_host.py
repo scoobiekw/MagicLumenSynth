@@ -34,6 +34,7 @@ from . import audio
 from . import media
 from .measurements import SECONDS
 from .measurements import UNIPOLAR
+from .pixel_upload import PixelUpload
 
 MEASURES = (("total", SECONDS), ("remaining", SECONDS), ("position", SECONDS), ("progress", UNIPOLAR))
 LEVEL = "level"
@@ -55,7 +56,7 @@ class MediaService:
         self.ready = False          # the Media's opening is done and the Transport knows it
         self.name = None            # the instance name its Measurements are under
         self.offered = ()           # the Measurement keys offered
-        self.texture = None
+        self.pixels = PixelUpload(_linear)      # the frame uploaded, through pixel buffers
         self.uploaded = None        # (Media, frame index) in the texture
         self._fired = None          # the Triggers' counts as last seen
         self._scrub = None          # scrub as last seen
@@ -192,22 +193,14 @@ class MediaService:
             self.player.want(m.index_at(t.position), heading)
             frame = self.player.latest()
         if frame is not None and self.uploaded != (m, frame[0]):
-            self._upload(frame[1])
+            self.pixels.write(self.graph.ctx, frame[1])
             self.uploaded = (m, frame[0])
-        live = frame is not None and self.texture is not None
-        (self.texture if live else self.graph.empty).use(unit)
-        size = self.texture.size if live else (1, 1)
+        texture = self.pixels.texture
+        live = frame is not None and texture is not None
+        (texture if live else self.graph.empty).use(unit)
+        size = texture.size if live else (1, 1)
         return {"source_frame": unit, "source_size": (float(size[0]), float(size[1])),
                 "source_live": int(live), "source_top_first": 1}
-
-    def _upload(self, image):
-        h, w = image.shape[:2]
-        if self.texture is None or self.texture.size != (w, h):
-            if self.texture is not None:
-                self.texture.release()
-            self.texture = self.graph.ctx.texture((w, h), 4, dtype="f1")
-            self.texture.filter = (moderngl.LINEAR, moderngl.LINEAR)
-        self.texture.write(image.tobytes())
 
     def port_uniforms(self, inst, params, unit, index):
         return {}
@@ -225,11 +218,12 @@ class MediaService:
 
     def take_over(self, old):
         """Carry on with the old service's file, play head and Measurements (a live edit)."""
-        for k in ("media", "player", "out", "transport", "opened", "ready", "texture", "uploaded",
+        self.pixels.release()
+        for k in ("media", "player", "out", "transport", "opened", "ready", "pixels", "uploaded",
                   "_fired", "_scrub", "_time"):
             setattr(self, k, getattr(old, k))
         old._handed = True
-        old.texture = None
+        old.pixels = PixelUpload(_linear)
         if old.name is not None:
             self._offer(old.name)           # owned by this service now: old's release keeps them
 
@@ -252,6 +246,8 @@ class MediaService:
         if not self._handed:
             self._close()
         self.graph.measurements.withdraw(self)
-        if self.texture is not None:
-            self.texture.release()
-            self.texture = None
+        self.pixels.release()
+
+
+def _linear(texture):
+    texture.filter = (moderngl.LINEAR, moderngl.LINEAR)

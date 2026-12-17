@@ -55,6 +55,7 @@ import numpy as np
 
 from . import ndi_runtime
 from . import omt_runtime
+from .pixel_upload import PixelUpload
 from .sends import video_system
 
 GL_TEXTURE_2D = 0x0DE1
@@ -157,8 +158,10 @@ class CpuReceiver(Receiver):
     """A receiver whose frames come through the CPU: `latest()` gives a new frame, an (height,
     width, channels) uint8 array top row first, or None when there is none since the last call.
     It is uploaded into a texture kept across frames. Each of its `taps` (scanner.FrameTap: a
-    camera-mapping scan's, #342) is handed every new frame as it goes up."""
+    camera-mapping scan's, #342) is handed every new frame as it goes up. It goes up through
+    pixel buffers (pixel_upload.PixelUpload), so the frame thread doesn't wait on the upload."""
     taps = ()
+    _upload = None          # its PixelUpload, from the first frame
 
     def latest(self):
         raise NotImplementedError
@@ -176,15 +179,20 @@ class CpuReceiver(Receiver):
         if image is not None:
             for tap in self.taps:
                 tap.put(image, self.swizzle)
-            h, w, c = image.shape
-            t = self._texture
-            if t is None or t.size != (w, h) or t.components != c:
-                self.release()
-                t = self._texture = ctx.texture((w, h), c, dtype="f1")
-                t.swizzle = self.swizzle
-            t.write(np.ascontiguousarray(image))
+            if self._upload is None:
+                self._upload = PixelUpload(self._configure)
+            self._texture = self._upload.write(ctx, image)
             self._new_frame()
         return self._texture
+
+    def _configure(self, texture):
+        texture.swizzle = self.swizzle
+
+    def release(self):
+        if self._upload is not None:
+            self._upload.release()          # the texture with it
+            self._upload = None
+        self._texture = None
 
 
 class SpoutReceiver(Receiver):
