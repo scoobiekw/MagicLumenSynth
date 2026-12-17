@@ -17,12 +17,12 @@ from key_dispatch import page_code  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
 from lumensynth.app import App as InProcess  # noqa: E402
 
-SECTIONS = ["Ports", "OSC feedback goes to", "Clock sources", "Pulse", "Frame rate", "Quality", "Blackout", "Keys",
+SECTIONS = ["Ports", "OSC feedback goes to", "Clock sources", "Pulse", "Frame rate", "Quality", "Thumbnails", "Blackout", "Keys",
             "History memory", "Shaders folder", "Colour palette",
             "Serve to TouchOSC"]
 # every field the dialog had before its tabs, by id
 FIELDS = ["port_http", "port_osc", "port_feedback", "port_rtpmidi", "port_oscquery", "feedbackTargets", "sources",
-          "frameRate", "headroom", "quality", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder",
+          "frameRate", "headroom", "quality", "thumbsOnAir", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder",
           "toscPalette", "tosc_layers1", "tosc_layers13", "tosc_slots10", "tosc_master", "tosc_perform", "tosc_setup",
           "toscRig", "toscServe", "toscServePort", "toscServeNow",
           "pulseOn", "pulseHost", "pulsePort", "pulse_tap", "pulse_half", "pulse_double", "pulse_resync"]
@@ -165,7 +165,7 @@ def test_save_sends_every_setting_whichever_tab_is_open(tmp_path):
     [sent] = run(tmp_path, """
 await settingsDialog(); click("Performing");
 await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted);""")
-    assert set(sent) == {"ports", "frame_rate", "history", "quality", "blackout", "pulse", "touchosc"}
+    assert set(sent) == {"ports", "frame_rate", "history", "quality", "thumbnails", "blackout", "pulse", "touchosc"}
     assert set(sent["ports"]) == {"http", "osc", "feedback", "rtpmidi", "oscquery"}
 
 
