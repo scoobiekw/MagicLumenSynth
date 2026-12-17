@@ -289,6 +289,22 @@ def test_a_viewer_is_held_to_the_hosts_own_frame_rate_where_that_is_below_its_ca
     assert window.viewer_ok({**viewer, "fps": 30}, host_fps=60)  # a fast host: still the cap
 
 
+def test_a_viewer_on_a_software_renderer_only_has_to_get_frames():
+    # a GPU-less CI Mac (0.3.05-rc.1): the host drew 42 fps in software, the Viewers got 13
+    viewer = {"id": "v", "cap": 30, "fps": 13, "seconds": 2}
+    assert not window.viewer_ok(viewer, host_fps=42.7)
+    assert window.viewer_ok(viewer, host_fps=42.7, renderer="Apple Software Renderer")
+    assert window.viewer_ok(viewer, host_fps=42.7, renderer="llvmpipe (LLVM 15.0.7, 256 bits)")
+    assert not window.viewer_ok({**viewer, "fps": 0}, host_fps=42.7, renderer="Apple Software Renderer")
+    assert not window.viewer_ok(viewer, host_fps=42.7, renderer="NVIDIA GeForce RTX 2070 Super/PCIe/SSE2")
+    report = {"ready": True, "title": window.TITLE, "menu": window.MAIN_MENU, "instances": 24,
+              "host_frames": 108, "host_fps": 42.7, "renderer": "Apple Software Renderer",
+              "missing_windows": [], "graph": None, "patch_viewers": ["v"], "windows": {"main": ["viewer:v"]},
+              "viewers": [viewer]}
+    assert window.viewers_covered(report)
+    assert window.check(report) == 0
+
+
 def test_a_pane_window_reports_its_frame_where_sync_windows_would_reopen_it():
     # the page's screenX / outerWidth are its inside's: a window reopened from them crept down
     # and shrank each time (the Matrix pane's window, among others)
