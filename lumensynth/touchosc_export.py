@@ -1925,7 +1925,7 @@ def plan(patch, instances):
         made, dropped = _pages_of(slots, (SETUP_PAGE_H if full else PAGE_H) - 2 * MARGIN, frozenset(seen), rank)
         for k, items in enumerate(made):              # more: a page continuing the one before (its colour)
             pages.append({"targets": n, "top": full, "items": items, "more": k > 0})
-            seen.update((ip[0].id, ip[1].id) for item, _ in items if item[0] == "bypass" for ip in item[1].present)
+            seen.update((ip[0].id, ip[1].id) for item, _ in items if item[0] in ("bypass", "name_bar") for ip in item[1].present)
         left_out.extend((ip[0].id, ip[1].id) for s in dropped for ip in s.present)
         return list(range(start, len(pages)))
 
