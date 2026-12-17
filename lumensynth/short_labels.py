@@ -55,7 +55,7 @@ def _paired(words):
 def shortened(name, prefixes=()):
     """_shortened's, remembered: feedback lists every short label at each change (Host.controls),
     and working each out again cost a connected controller half of each listing."""
-    return _shortened(str(name), tuple(None if p is None else str(p) for p in prefixes))
+    return _shortened(str(name), tuple(str(p or "") for p in prefixes))
 
 
 @lru_cache(maxsize=4096)

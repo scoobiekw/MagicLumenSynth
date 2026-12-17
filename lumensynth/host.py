@@ -3823,19 +3823,21 @@ class Host:
 
     def moving_controls(self):
         """The part of controls() that moves with no edit, from frame to frame: each instance's
-        tally, each Take's /pending, each modulated parameter's entries, the show position, the
+        tally, each Take's /pending, each modulated parameter's and each fading one's (an Auto,
+        fades.py) entries, the show position, the
         frame rate readout, the tempo and the Measurements; and the Group Controls that show
         those. Feedback lists these at its capped rate while a controller is connected
         (OscFeedback.tick), where listing every value (thousands, with labels) cost the frames
         several ms each time; an edit lists everything (Host.listeners)."""
         out = []
         with self.lock:
-            waiting = self._waiting()
+            waiting, fading = self._waiting(), self.fades.moving()
             for inst in (self.graph.instances.values() if self.graph else ()):
                 if not is_viewer(inst):
                     out.append((TALLY_ADDRESS.format(instance=inst.id), [self._tally(inst.id)]))
                 for p in inst.manifest.parameters:
-                    if p.id in inst.values.mods or (p.type == "trigger" and armable(inst, p)):
+                    if (p.id in inst.values.mods or (id(inst.values), p.id) in fading
+                            or (p.type == "trigger" and armable(inst, p))):
                         self._param_feedback(inst, p, waiting, out)
             out += self.transport.controls()
             out += [(FPS_ADDRESS, [self.fps_readout]), (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]

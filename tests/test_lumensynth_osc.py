@@ -363,3 +363,13 @@ def test_a_tick_lists_only_the_moving_values_but_every_value_each_second(rig, ho
     now[0] += feedback_module.FULL_EVERY
     fb.tick()
     assert len(calls) == 2
+    ctl.received()
+    host.apply_control_message("/lumensynth/pattern1/angle/mod/depth", [0.5])      # a sine on the beat
+    ctl.received()
+    for n in range(1, 6):                                       # the ticks between: the moving values go
+        host.set_time(n / 4)
+        now[0] += 1 / 30
+        fb.tick()
+    assert len(calls) == 3                                      # (the edit listed everything)
+    angles = [v for a, v in ctl.received() if a == "/lumensynth/pattern1/angle"]
+    assert len(angles) >= 4
