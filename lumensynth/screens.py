@@ -418,27 +418,59 @@ def _hide_from_taskbar(hwnd):
 
 
 def _app_display_devices(exclude):
+    """The displays (devices, as \\\\.\\DISPLAY1) this process's own visible top-level windows are
+    on, other than the windows (handles) in `exclude`."""
+    return {device for hwnd, device in _app_windows().items() if hwnd not in exclude}
+
+
+_USER32 = None
+
+
+def _user32():
+    """user32's calls that _app_windows makes, through ctypes.PyDLL: they keep the GIL. Through
+    ctypes.windll each call (and each EnumWindows callback, one per top-level window of every
+    process: hundreds) hands the GIL to any other thread that wants it and waits up to the switch
+    interval (5 ms) to get it back, so with another thread busy in Python one listing took
+    seconds, not a millisecond.
+    None of these calls sends a message to a window, so holding the GIL can't wait on another
+    thread: a hung window's owner never blocks them."""
+    global _USER32
+    if _USER32 is None:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.PyDLL("user32")
+        u.each = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        u.EnumWindows.argtypes, u.EnumWindows.restype = [u.each, wintypes.LPARAM], wintypes.BOOL
+        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u.GetWindowThreadProcessId.restype = wintypes.DWORD
+        u.IsWindowVisible.argtypes, u.IsWindowVisible.restype = [wintypes.HWND], wintypes.BOOL
+        u.MonitorFromWindow.argtypes, u.MonitorFromWindow.restype = [wintypes.HWND, wintypes.DWORD], wintypes.HMONITOR
+        u.GetMonitorInfoW.argtypes, u.GetMonitorInfoW.restype = [wintypes.HMONITOR, ctypes.c_void_p], wintypes.BOOL
+        _USER32 = u
+    return _USER32
+
+
+def _app_windows():
+    """{handle: device (as \\\\.\\DISPLAY1)} of this process's own visible top-level windows."""
     import ctypes
     from ctypes import wintypes
-    user32 = ctypes.windll.user32
+    user32 = _user32()
 
     class MONITORINFOEXW(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
                     ("dwFlags", wintypes.DWORD), ("szDevice", wintypes.WCHAR * 32)]
 
-    pid, found = os.getpid(), set()
+    pid, found = os.getpid(), {}
     MONITOR_DEFAULTTONEAREST = 2
+    owner, info = wintypes.DWORD(), MONITORINFOEXW()
 
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def each(hwnd, _):
-        owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(hwnd) and hwnd not in exclude:
-            info = MONITORINFOEXW()
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
             info.cbSize = ctypes.sizeof(info)
             if user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ctypes.byref(info)):
-                found.add(info.szDevice)
+                found[hwnd] = info.szDevice
         return True
 
-    user32.EnumWindows(each, 0)
+    user32.EnumWindows(user32.each(each), 0)
     return found
