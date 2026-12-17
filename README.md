@@ -255,7 +255,10 @@ status line at the bottom of the page says what it is listed as.
 MagicLumenSynth sends feedback to every device that has sent it OSC lately (the 8 most recent, so a
 tablet running TouchOSC and a computer running Chataigne both follow it; File > Settings lists
 them), and a device gets every value the first time it does, so press anything once (or send `/lumensynth/sync`) and the layout
-catches up.
+catches up. `/lumensynth/sync <id> ...` sends those instances' values alone, in that order: the
+exported layout's tab rows ask for the instances the picked tab shows, as every value of a big
+patch is a lot to send at each tab. Feedback goes in packets of at most 1,400 bytes, so a large
+sync arrives whole.
 
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
 radios driven by a short Lua script: their tag holds the address and the choice for each step.

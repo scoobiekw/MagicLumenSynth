@@ -240,7 +240,8 @@ TAB_SCRIPT = """\
 -- ...", one per step, the last its colour (#568). Picking a step shows that page, hides the others,
 -- takes the step's colour (each step's own shows dimmer behind it), and, on a page shared by n
 -- tabs, points its controls at tab t's Group in tab t's colour (notify "target" {t, n, r, g, b}),
--- so one set of controls follows the tab row, then asks the host for every value again.
+-- so one set of controls follows the tab row, then asks the host for the values of the
+-- instances tab t shows again (the page's tag, "<tab 1's ids>|<tab 2's>|...": /lumensynth/sync <id> ...).
 local tabs = {}
 
 local function parse()
@@ -273,12 +274,20 @@ function onValueChanged(key)
     local page = root:findByName(name, true)
     if page ~= nil then page.visible = on end
   end
+  local page = root:findByName(tab[1], true)
   if tab[3] > 1 then
-    local page = root:findByName(tab[1], true)
     local children = page.children
     for i = 1, #children do children[i]:notify("target", {tab[2], tab[3], c[1], c[2], c[3]}) end
   end
-  sendOSC("/lumensynth/sync")
+  -- the values of the instances the picked tab shows alone, theirs first (the page's tag lists
+  -- them, "<tab 1's ids>|<tab 2's>|..."): every value of a big patch is too much at each tab picked
+  local ids, parts = {}, {}
+  if page ~= nil then
+    for part in string.gmatch(page.tag or "", "[^|]+") do parts[#parts + 1] = part end
+  end
+  local part = parts[math.min(tab[2], #parts)] or ""
+  for id in string.gmatch(part, "%S+") do ids[#ids + 1] = id end
+  sendOSC("/lumensynth/sync", (table.unpack or unpack)(ids))
 end
 """
 
@@ -480,7 +489,7 @@ def label(name, text, frame, size=18, visible=True, follow=None):
     if follow is not None:
         props = [prop("tag", "s", follow[0]), prop("script", "s", LABEL_SCRIPT)]
         messages = "".join(osc(a, "ANY", receive=True, send=False) for a in follow[1])
-    return node("LABEL", name, frame, [prop("textSize", "i", size), prop("visible", "b", visible),
+    return node("LABEL", name, frame, [prop("outline", "b", False), prop("textSize", "i", size), prop("visible", "b", visible),
                                        prop("interactive", "b", False), prop("background", "b", False),
                                        prop("color", "c", COLOURS["text"])] + props,
                 values=value("text", text), messages=messages)
@@ -532,7 +541,7 @@ def button(name, text, address, frame, colour, pending=None, lit=False):
 
 def readout(name, address, frame, text, size=18):
     """A label whose text is the host's feedback on `address` (a string); `text` until it comes."""
-    return node("LABEL", name, frame, [prop("textSize", "i", size), prop("interactive", "b", False),
+    return node("LABEL", name, frame, [prop("outline", "b", False), prop("textSize", "i", size), prop("interactive", "b", False),
                                        prop("background", "b", False), prop("color", "c", COLOURS["text"])],
                 values=value("text", text),
                 messages=osc(address, "ANY", partial("VALUE", "STRING", "text"), receive=True, send=False))
@@ -2117,7 +2126,7 @@ def _drawn(pp, page, item, frame, colour):
 
 def _reserved(name, text, frame):
     """Room kept for a later ticket's control: a dim label, no control."""
-    return node("LABEL", name, frame, [prop("textSize", "i", 14), prop("interactive", "b", False),
+    return node("LABEL", name, frame, [prop("outline", "b", False), prop("textSize", "i", 14), prop("interactive", "b", False),
                                        prop("background", "b", True), prop("color", "c", DIM),
                                        prop("textColor", "c", (0.45, 0.45, 0.5))], values=value("text", text))
 
@@ -2287,16 +2296,32 @@ def _tab_radio(name, steps, frame, colours, shown=0):
         for k, (text, _, _, _) in enumerate(steps)]
 
 
+def _page_ids(page, nodes):
+    """A page's tag: for each tab it plays, "|" between them, the ids its controls' OSC addresses (in
+    `nodes`, XML) name for that tab, in order; ids no control of the page plays for one tab alone (a
+    Group's, that labels follow) in each. Its tab row asks the host to sync the picked tab's (TAB_SCRIPT)."""
+    named = list(dict.fromkeys(re.findall(r"/lumensynth/([A-Za-z0-9_]+)/", "".join(nodes))))
+    n = page["targets"]
+    owner = {}                                      # instance id -> the tabs it plays for
+    for item, _ in page["items"]:
+        for slot in item[1:]:
+            for t, ip in enumerate(getattr(slot, "params", ()) or ()):
+                if ip is not None and t < n:
+                    owner.setdefault(ip[0].id, set()).add(t)
+    return "|".join(" ".join(i for i in named if i not in owner or t in owner[i]) for t in range(n))
+
+
 def _master_steps(top, names, pages, palette=PALETTE):
-    """The master row's steps (text, page name, t, n), as the rig's outer pager: the Nest page's
-    slot tabs (as its Nest One, Nest Two), Perform (shown at the start), then Setup when there is
-    any (the inputs' pages and Routing, set up apart, under a tab row of their own); and their colours."""
+    """The master row's steps (text, page name, t, n): Setup first, when there is any (the inputs'
+    pages and Routing, set up apart, under a tab row of their own), then the Nest page's slot tabs
+    (as the rig's Nest One, Nest Two), then Perform (shown at the start), last: Setup and Perform
+    each in a corner of the screen, the quickest places to hit (Fitts's law); and their colours."""
     steps = [(text, names[i], t, pages[i]["targets"]) for text, i, kind, t in top if kind == "slot"]
     colours = tab_colours([False] * len(steps), palette["slots"]) + [palette["perform"]]
     steps.append(("Perform", "perform", 1, 1))
     if any(kind != "slot" for _, _, kind, _ in top):
-        steps.append(("Setup", "setup", 1, 1))
-        colours.append(palette["setup"])
+        steps.insert(0, ("Setup", "setup", 1, 1))
+        colours.insert(0, palette["setup"])
     return steps, colours
 
 
@@ -2340,7 +2365,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
     slot_tabs = [(i, t) for _, i, kind, t in top if kind == "slot"]
     shows = [(i, t) for _, i, t, _ in targets] + slot_tabs + [(i, 1) for _, i, kind, _ in top if kind != "slot"]
     colours = (perform_colours(pp, drawn, targets, _holds(pages, targets), palette, _more(pages, targets))
-               + master_colours[:len(slot_tabs)]
+               + [c for s, c in zip(master_steps, master_colours) if s[1] not in ("perform", "setup")]
                + setup_colours)                     # each tab's (its page, its target) and colour
     page_colour = {}                                # a page's controls: its first tab's colour (the tab row
     for (i, t), c in zip(shows, colours):           # recolours a shared page's as it points it at another)
@@ -2367,7 +2392,8 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
         else:
             frame, shown = (0, 0, SIZE[0], BODY_H), False
         group = node("GROUP", names[n], frame, [prop("background", "b", False), prop("interactive", "b", True),
-                                                prop("visible", "b", shown)], children=children)
+                                                prop("visible", "b", shown), prop("tag", "s", _page_ids(page, children))],
+                     children=children)
         (setup_nodes if setup else top_nodes if page["top"] else page_nodes).append(group)
     laid |= {(ip[0].id, ip[1].id) for s in drawn for ip in s.present}
     perform_node = node("GROUP", "perform", (0, 0, SIZE[0], BODY_H),

@@ -21,8 +21,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 
 ## Rules
 
-1. **Tab rows sit under what they pick.** The master row (the Nest page's slot tabs, Perform,
-   Setup) runs along the screen's bottom, as the rig's master pager. Perform's tab row sits under
+1. **Tab rows sit under what they pick.** The master row (Setup, the Nest page's slot tabs,
+   Perform) runs along the screen's bottom, as the rig's master pager: Setup at its left end and
+   Perform at its right: each in a corner, the quickest places to hit (Fitts's law). Perform's tab row sits under
    its pages, the levels under it. Setup's tab row sits at the bottom of Setup, right over the
    master row. Each tab row spans the width between the margins (8 px), its steps equal.
 2. **A colour per tab.** A tab, the level under it and every control on its page share one colour
