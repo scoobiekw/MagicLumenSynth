@@ -4,7 +4,7 @@ Open Media Transport (https://openmediatransport.org) is an open, MIT-licensed p
 over a LAN: a sender encodes with the VMX codec (4:2:2 with alpha) and receivers connect to it over
 TCP; sources are found with DNS-SD and named "HOSTNAME (Name)". libomt is its C library (libomt.h),
 a .NET NativeAOT build of libomtnet that needs no .NET installed, and it loads libvmx, the codec,
-from beside itself. Both are MIT, so the builds bundle them (THIRD_PARTY_NOTICES.md): the Windows
+by name when it first encodes or decodes: load() loads libvmx first, by its path, so that is found. Both are MIT, so the builds bundle them (THIRD_PARTY_NOTICES.md): the Windows
 build libomt.dll and libvmx.dll (x64), the macOS build libomt.dylib and libvmx.dylib (one
 universal file each, arm64 and x86_64). Linux has no released binaries.
 
@@ -78,6 +78,7 @@ SIGNATURES = {
 _UNSET = object()
 _lib = _UNSET               # the loaded library, or the error loading it raised
 _loading = threading.Lock()
+_companions = []            # libvmx, loaded before libomt and kept loaded
 _discovery = threading.Lock()   # omt_discovery_getaddresses's array lasts until its next call
 
 
@@ -137,8 +138,10 @@ def load():
             try:
                 if path is None:
                     raise Missing("libomt isn't here")
-                if sys.platform == "win32":
-                    os.add_dll_directory(os.path.dirname(path))     # libvmx.dll, beside it
+                # libomt loads libvmx by name (.NET's DllImport), which doesn't search the folder
+                # it's in, nor os.add_dll_directory's: loaded first, by its path, it's found loaded
+                folder = os.path.dirname(path)
+                _companions[:] = [ctypes.CDLL(os.path.join(folder, n)) for n in FILES[sys.platform][2][1:]]
                 _lib = _declare(ctypes.CDLL(path))
             except (OSError, AttributeError) as e:
                 _lib = e if isinstance(e, OSError) else OSError(str(e))
