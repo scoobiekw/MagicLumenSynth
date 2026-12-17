@@ -1,7 +1,7 @@
-"""Video sends: the host's senders for its Output modules, over Spout (Windows), Syphon (macOS)
-and NDI.
+"""Video sends: the host's senders for its Output modules, over Spout (Windows), Syphon (macOS),
+NDI and OMT.
 
-A sender is opened by system ("spout", "syphon" or "ndi") and name, and is sent a moderngl RGBA8
+A sender is opened by system ("spout", "syphon", "ndi" or "omt") and name, and is sent a moderngl RGBA8
 texture (sRGB, straight alpha, GL's bottom-up rows) once a frame; the frame is turned the right
 way up for the receiver here. No library is needed to import this module or to run the host:
 each is imported when a sender of its system is first opened, and where it is missing the Output
@@ -11,6 +11,8 @@ Video Out sends over the host's video system (Sends.system): Spout on Windows, S
 chosen by platform at run time and never stored in a patch, so a patch made on one sends on
 the other. NDI Out sends over NDI on either (cyndilib, over the NDI runtime installed on the
 computer: ndi_runtime.py), at the canvas size, declaring the host's frame rate (Sends.frame_rate).
+OMT Out sends over Open Media Transport the same way (libomt, which the builds carry:
+omt_runtime.py; #610).
 
 Senders belong to the Host, not to a patch, so loading a patch that sends under the same name
 keeps the same sender (receivers stay connected) instead of opening a second one beside it.
@@ -21,18 +23,20 @@ imported).
 import ctypes
 import sys
 import threading
+import time
 from fractions import Fraction
 
 import numpy as np
 
 from . import ndi_runtime
+from . import omt_runtime
 from .live import FPS
 from .projectors import Projectors
 from .screens import Screens
 
 GL_TEXTURE_2D = 0x0DE1
 GL_COPY_READ_BUFFER, GL_MAP_READ_BIT = 0x8F36, 0x0001
-SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI"}
+SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI", "omt": "OMT"}
 
 
 def video_system(platform=None):
@@ -101,12 +105,14 @@ class SyphonSender:
         self.server.stop()
 
 
-# NDI Out's packing pass: the frame, top row first, as the bytes NDI is sent (NdiSender). A
-# fragment is a texel of an RGBA8 texture read back whole. UYVA (an even width): rows 0 to h-1
-# are UYVY, a texel per two pixels (U Y0 V Y1: BT.709, studio range, the chroma of the two
-# averaged; NDI decodes UYVY as BT.709 at every size, SD included), and the rows after them are
-# the alpha plane, four pixels' alpha a texel, w bytes a row. RGBA (an odd width, which UYVY
-# can't carry): a texel per pixel, as it is. Colour stays straight, as the texture's is.
+# NDI Out's and OMT Out's packing pass: the frame, top row first, as the bytes NDI or OMT is sent
+# (PackedSender). A fragment is a texel of an RGBA8 texture read back whole. UYVA (an even width):
+# rows 0 to h-1 are UYVY, a texel per two pixels (U Y0 V Y1: BT.709, studio range, the chroma of
+# the two averaged; NDI decodes UYVY as BT.709 at every size, SD included, and OMT is told BT.709),
+# and the rows after them are the alpha plane, four pixels' alpha a texel, w bytes a row: NDI's
+# UYVA and OMT's are the same bytes. RGBA (an odd width, which UYVY can't carry): a texel per
+# pixel, as it is, or BGRA with `bgra` (OMT takes no RGBA). Colour stays straight, as the
+# texture's is.
 NDI_PACK_VERTEX = """#version 330 core
 void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -117,6 +123,7 @@ void main() {
 NDI_PACK_FRAGMENT = """#version 330 core
 uniform sampler2D frame;        // RGBA8, sRGB, straight alpha, GL's bottom-up rows
 uniform int uyva;               // 1: UYVY then the alpha plane; 0: RGBA
+uniform int bgra;               // with uyva 0: BGRA instead
 const vec2 k = vec2(0.2126, 0.0722);    // BT.709's Kr, Kb
 out vec4 sent;
 
@@ -130,6 +137,8 @@ void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);       // readback rows: 0 first
     if (uyva == 0) {
         sent = texelFetch(frame, ivec2(p.x, h - 1 - p.y), 0);
+        if (bgra == 1)
+            sent = sent.bgra;
         return;
     }
     if (p.y < h) {
@@ -155,10 +164,11 @@ void main() {
 """
 
 
-def ndi_layout(w, h):
-    """How NdiSender sends a w x h frame: (fourcc name, bytes a frame, packed texture size)."""
+def ndi_layout(w, h, odd="RGBA"):
+    """How a PackedSender sends a w x h frame: (fourcc name, bytes a frame, packed texture size).
+    `odd`: what an odd width is sent as (RGBA for NDI, BGRA for OMT)."""
     if w % 2:
-        return "RGBA", w * h * 4, (w, h)
+        return odd, w * h * 4, (w, h)
     return "UYVA", w * h * 3, (w // 2, h + -(-h // 2))
 
 
@@ -185,7 +195,7 @@ class _MapBuffer:
         finally:
             self._bind(GL_COPY_READ_BUFFER, 0)
         if not address:
-            raise RuntimeError("couldn't map NDI Out's pixel buffer")
+            raise RuntimeError("couldn't map the pixel buffer")
         return np.frombuffer((ctypes.c_ubyte * size).from_address(address), np.uint8)
 
     def unmap(self, buffer):
@@ -194,37 +204,32 @@ class _MapBuffer:
         self._bind(GL_COPY_READ_BUFFER, 0)
 
 
-class NdiSender:
-    """Sends the frame as an NDI source named `name` (receivers list it as "COMPUTER (name)"),
-    full NDI, a frame late: send() packs the texture on the GPU, the right way up, into the
-    bytes NDI is sent (NDI_PACK_FRAGMENT: UYVA, the colour form NDI prefers, keeping the alpha;
-    RGBA at an odd width) and reads them into a pixel buffer without waiting for the GPU. The
-    next send() maps that buffer (the GPU is done with it by then) and leaves it to a thread of
-    its own, which hands NDI the mapped bytes, so the frame thread never copies the frame and
-    never waits on the GPU or on NDI (#517). While that thread is still busy, a newer frame
-    replaces the one waiting.
+class PackedSender:
+    """Sends the frame over a network video system (NDI: NdiSender; OMT: OmtSender), a frame late:
+    send() packs the texture on the GPU, the right way up, into the bytes the system is sent
+    (NDI_PACK_FRAGMENT: UYVA, keeping the alpha; RGBA or BGRA at an odd width) and reads them into
+    a pixel buffer without waiting for the GPU. The next send() maps that buffer (the GPU is done
+    with it by then) and leaves it to a thread of its own, which hands the system the mapped
+    bytes, so the frame thread never copies the frame and never waits on the GPU or on the
+    network (#517). While that thread is still busy, a newer frame replaces the one waiting.
     Three pixel buffers: one the thread may be reading, one waiting for it, one the GPU reads
     into. Only the frame thread, whose GL context it is, maps and unmaps them: it unmaps a buffer
     once the thread has sent it, or once a newer frame has replaced it, before reading into it
     again, and never one the thread is reading.
-    The stream says its size, colour form and frame rate, which can't change while it is open,
-    so a frame of another size, or a new `frame_rate`, reopens it under the same name
-    (receivers reconnect by themselves). Unclocked: the host paces its frames.
+    A stream fixed to its size and frame rate when it opens (NDI's: _stream) is opened again under
+    the same name for a frame of another size, or a new `frame_rate` (receivers reconnect by
+    themselves). Unclocked: the host paces its frames.
     While the open stream has no receiver, send() packs and reads nothing back and passes nothing
     on (#510): the stream stays announced, so receivers still find it, and `waiting` says so.
-    Asked every frame, a receiver that connects is passed its first frame on the frame after."""
+    Asked every frame, a receiver that connects is passed its first frame on the frame after.
+    A system's sender gives _open, _write and _close (called on the thread), _connections (on the
+    frame thread), and ODD, what an odd width is sent as."""
+    label = "Video"
+    ODD = "RGBA"
 
     def __init__(self, name, frame_rate=FPS):
-        try:
-            ndi_runtime.load()
-            from cyndilib.sender import Sender
-            from cyndilib.video_frame import VideoSendFrame
-            from cyndilib.wrapper.ndi_structs import FourCC
-        except (ImportError, OSError) as e:
-            raise Unavailable(ndi_runtime.missing(e, "NDI Out")) from e
-        self._sender_class, self._frame_class, self._fourcc = Sender, VideoSendFrame, FourCC
         self.name, self.frame_rate = name, frame_rate
-        self.sender, self._shape = None, None           # the open stream and its (w, h, rate)
+        self.sender, self._shape = None, None           # the open stream and its _stream(w, h, rate)
         self.error = None                               # why the last frame failed (the thread's)
         self._pack = None                               # (program, vao, texture, fbo): the packing pass
         self._buffers, self._size, self._bytes = [], None, 0    # bytes: a frame's, of what is read back
@@ -235,8 +240,12 @@ class NdiSender:
         # the frame waiting for the thread (buffer, data, w, h, rate), the buffer the thread is reading
         self._job, self._reading, self._stopped = None, None, False
         self.waiting = False                            # True: the stream is open and nobody receives it
-        self._thread = threading.Thread(target=self._run, name=f"NDI Out {name}", daemon=True)
+        self._thread = threading.Thread(target=self._run, name=f"{self.label} {name}", daemon=True)
         self._thread.start()
+
+    def _stream(self, w, h, rate):
+        """What the open stream is fixed to: another value opens it again."""
+        return (w, h, rate)
 
     def send(self, texture):
         w, h = texture.size
@@ -263,9 +272,10 @@ class NdiSender:
         """The packing pass and pixel buffers for frames of w x h."""
         if self._gl is None:
             self._gl = _MapBuffer()
-        fourcc, self._bytes, packed = ndi_layout(w, h)
+        fourcc, self._bytes, packed = ndi_layout(w, h, self.ODD)
         program = ctx.program(vertex_shader=NDI_PACK_VERTEX, fragment_shader=NDI_PACK_FRAGMENT)
         program["uyva"].value = int(fourcc == "UYVA")
+        program["bgra"].value = int(fourcc == "BGRA")
         target = ctx.texture(packed, 4)
         self._pack = (program, ctx.vertex_array(program, []), target, ctx.framebuffer([target]))
         self._buffers = [ctx.buffer(reserve=packed[0] * packed[1] * 4) for _ in range(3)]
@@ -275,11 +285,10 @@ class NdiSender:
         """Whether the stream frames of (w, h) at frame_rate go out on is open and nobody
         receives it. A stream not yet open (or to be opened again for another size or rate) is
         sent frames, so the NDI thread opens it."""
-        sender = self.sender
-        if sender is None or self._shape != (w, h, self.frame_rate):
+        if self.sender is None or self._shape != self._stream(w, h, self.frame_rate):
             return False
         try:
-            return sender.get_num_connections(0) == 0       # no wait: what NDI knows now
+            return self._connections() == 0             # no wait: what the system knows now
         except Exception:
             return False                                # can't tell: send, as before
 
@@ -312,7 +321,7 @@ class NdiSender:
         self._gl.unmap(self._buffers[i])
 
     def flush(self):
-        """Wait until the frames passed on have gone to NDI (tests)."""
+        """Wait until the frames passed on have gone to the system (tests)."""
         with self._cond:
             self._cond.wait_for(lambda: (self._job is None and self._reading is None) or self._stopped)
 
@@ -325,9 +334,11 @@ class NdiSender:
                 (i, data, w, h, rate), self._job = self._job, None
                 self._reading = i
             try:
-                if self._shape != (w, h, rate):
+                if self._shape != self._stream(w, h, rate):
+                    self._close()
                     self._open(w, h, rate)
-                self.sender.write_video_async(data)         # copied, without the GIL: returns at once
+                    self._shape = self._stream(w, h, rate)
+                self._write(data, w, h, rate)
                 self.error = None
             except Exception as e:
                 self.error = str(e)
@@ -336,29 +347,13 @@ class NdiSender:
                     self._reading = None
                     self._cond.notify_all()
 
-    def _open(self, w, h, rate):
-        self._close()
-        frame = self._frame_class()
-        frame.set_resolution(w, h)
-        frame.set_frame_rate(Fraction(rate))
-        frame.set_fourcc(getattr(self._fourcc, ndi_layout(w, h)[0]))
-        sender = self._sender_class(self.name, clock_video=False)
-        sender.set_video_frame(frame)
-        sender.open()
-        self.sender, self._shape = sender, (w, h, rate)
-
-    def _close(self):
-        if self.sender is not None:
-            self.sender, self._shape, sender = None, None, self.sender
-            sender.close()
-
     def _release_buffers(self, timeout=5):
         """Release the pixel buffers and packing pass, once the thread has let go of them: a frame
         waiting is dropped, one being read is waited for (a send's copy), `timeout` s at most."""
         with self._cond:
             self._job = None
             if not self._cond.wait_for(lambda: self._reading is None, timeout):
-                self._buffers, self._mapped = [], set()     # NDI hangs in a send: leave them to it
+                self._buffers, self._mapped = [], set()     # the system hangs in a send: leave them to it
         for i in list(self._mapped):
             self._unmap(i)
         for obj in (*self._buffers, *(self._pack or ())):
@@ -370,9 +365,143 @@ class NdiSender:
             self._stopped = True
             self._cond.notify_all()
         self._thread.join(timeout=5)
-        if not self._thread.is_alive():         # else NDI hangs in a send: leave the stream to it
+        if not self._thread.is_alive():         # else the system hangs in a send: leave the stream to it
             self._close()
         self._release_buffers(timeout=0)        # joined, or waited for already
+
+    def _open(self, w, h, rate):
+        raise NotImplementedError
+
+    def _write(self, data, w, h, rate):
+        raise NotImplementedError
+
+    def _connections(self):
+        raise NotImplementedError
+
+    def _close(self):
+        raise NotImplementedError
+
+
+class NdiSender(PackedSender):
+    """Sends the frame as an NDI source named `name` (receivers list it as "COMPUTER (name)"),
+    full NDI (PackedSender: UYVA, the colour form NDI prefers, keeping the alpha). The stream says
+    its size, colour form and frame rate, which can't change while it is open."""
+    label = "NDI Out"
+
+    def __init__(self, name, frame_rate=FPS):
+        try:
+            ndi_runtime.load()
+            from cyndilib.sender import Sender
+            from cyndilib.video_frame import VideoSendFrame
+            from cyndilib.wrapper.ndi_structs import FourCC
+        except (ImportError, OSError) as e:
+            raise Unavailable(ndi_runtime.missing(e, "NDI Out")) from e
+        self._sender_class, self._frame_class, self._fourcc = Sender, VideoSendFrame, FourCC
+        super().__init__(name, frame_rate)
+
+    def _open(self, w, h, rate):
+        frame = self._frame_class()
+        frame.set_resolution(w, h)
+        frame.set_frame_rate(Fraction(rate))
+        frame.set_fourcc(getattr(self._fourcc, ndi_layout(w, h)[0]))
+        sender = self._sender_class(self.name, clock_video=False)
+        sender.set_video_frame(frame)
+        sender.open()
+        self.sender = sender
+
+    def _write(self, data, w, h, rate):
+        self.sender.write_video_async(data)         # copied, without the GIL: returns at once
+
+    def _connections(self):
+        return self.sender.get_num_connections(0)
+
+    def _close(self):
+        if self.sender is not None:
+            self.sender, self._shape, sender = None, None, self.sender
+            sender.close()
+
+
+class OmtSender(PackedSender):
+    """Sends the frame as an OMT source named `name` (receivers list it as "COMPUTER (name)"),
+    through libomt (omt_runtime.py): UYVA with the alpha flag (straight alpha), told BT.709, or
+    BGRA at an odd width. libomt encodes it (VMX) inside omt_send, on the thread, so the frame
+    thread never pays for the encode. Each frame says its own size and rate, so the stream opens
+    once (_ensure): on a thread of its own as soon as the sender is made, so receivers find it
+    before its first frame and the frame thread never waits for libomt's socket and DNS-SD
+    registration; failing that, on the send thread at the next frame, so a sender libomt
+    couldn't make is tried again, and `error` says why meanwhile. Its quality is libomt's
+    default, which lets the receivers suggest one (OMTQuality_Default). OMT takes frames of
+    16 x 16 px or more: a smaller one isn't sent, and `error` says why."""
+    label = "OMT Out"
+    ODD = "BGRA"
+    CODECS = {"UYVA": omt_runtime.CODEC_UYVA, "BGRA": omt_runtime.CODEC_BGRA}
+    SMALLEST = 16
+
+    def __init__(self, name, frame_rate=FPS):
+        try:
+            self._lib = omt_runtime.ensure("OMT Out")     # Pending while it downloads
+        except OSError as e:
+            raise Unavailable(omt_runtime.missing(e, "OMT Out")) from e
+        self._frame = omt_runtime.MediaFrame()
+        self._started = None            # time.monotonic() of the first frame: timestamps count from it
+        self._opening = threading.Lock()    # held while libomt's sender is made or destroyed
+        super().__init__(name, frame_rate)
+        self._shape = self._stream(0, 0, frame_rate)    # fixed to nothing: never opened again
+        threading.Thread(target=self._announce, name=f"OMT Out {name} open", daemon=True).start()
+
+    def _stream(self, w, h, rate):
+        return ()
+
+    def _announce(self):
+        try:
+            self._ensure()
+        except Exception as e:
+            self.error = str(e)
+
+    def _ensure(self):
+        """Make libomt's sender, unless it's made or this sender is released."""
+        with self._opening:
+            if self.sender is not None or self._stopped:
+                return
+            sender = self._lib.omt_send_create(self.name.encode("utf-8"), omt_runtime.QUALITY_DEFAULT)
+            if not sender:      # this sender's trouble (its port, the network): tried again at the next frame
+                raise RuntimeError(f"libomt couldn't make the OMT sender {self.name!r} (its log says why)")
+            self.sender = sender
+
+    def _open(self, w, h, rate):
+        self._ensure()
+
+    def address(self):
+        """The name receivers list it as: "COMPUTER (name)"."""
+        return omt_runtime.sender_address(self._lib, self.sender)
+
+    def _write(self, data, w, h, rate):
+        if w < self.SMALLEST or h < self.SMALLEST:
+            raise ValueError(f"OMT sends frames of {self.SMALLEST} x {self.SMALLEST} px or more, not {w} x {h}")
+        self._ensure()
+        fourcc, size, _ = ndi_layout(w, h, self.ODD)
+        f = self._frame
+        now = time.monotonic()
+        if self._started is None:
+            self._started = now
+        rate = Fraction(rate).limit_denominator(1001)
+        f.Type, f.Codec, f.Width, f.Height = omt_runtime.FRAME_VIDEO, self.CODECS[fourcc], w, h
+        f.Timestamp = int((now - self._started) * omt_runtime.TICKS)
+        f.Stride = w * 2 if fourcc == "UYVA" else w * 4
+        f.Flags, f.ColorSpace = omt_runtime.FLAG_ALPHA, omt_runtime.COLOR_SPACE_BT709
+        f.FrameRateN, f.FrameRateD = rate.numerator, rate.denominator
+        f.AspectRatio = w / h
+        f.Data, f.DataLength = data.ctypes.data, size
+        self._lib.omt_send(self.sender, ctypes.byref(f))      # encodes and sends, without the GIL
+
+    def _connections(self):
+        return self._lib.omt_send_connections(self.sender)
+
+    def _close(self):
+        with self._opening:
+            if self.sender is not None:
+                sender, self.sender = self.sender, None
+                self._lib.omt_send_destroy(sender)
 
 
 def open_sender(system, name):
@@ -387,6 +516,8 @@ def open_sender(system, name):
         return SyphonSender(name)
     if system == "ndi":
         return NdiSender(name)
+    if system == "omt":
+        return OmtSender(name)
     raise Unavailable(f"unknown send system {system!r}")
 
 
@@ -429,6 +560,9 @@ class Sends:
                 self.senders[key] = self.open_sender(system, name)
             except Unavailable as e:
                 self.unavailable[system] = self.status[owner]["error"] = str(e)
+                return None
+            except omt_runtime.Pending as e:    # libomt downloading: asked again next frame
+                self.status[owner]["error"] = str(e)
                 return None
             except Exception as e:          # a sender that won't open mustn't stop the show
                 self.status[owner]["error"] = f"couldn't open {SYSTEMS.get(system, system)} sender {name!r}: {e}"

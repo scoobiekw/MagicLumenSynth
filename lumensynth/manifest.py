@@ -333,7 +333,7 @@ HISTORY_PRECISION = Parameter("history_precision", "choice", history_module.FLOA
 BYPASS = Parameter("bypass", "toggle", False, group="Bypass",
                    tip="Bypass: the module does no work, and its main input goes on to its main output "
                        "untouched (a source gives nothing)")
-OUTPUT_SERVICES = frozenset({"video", "ndi_out", "fullscreen", "mapping", "combine"})    # the Outputs' (services.py)
+OUTPUT_SERVICES = frozenset({"video", "ndi_out", "omt_out", "fullscreen", "mapping", "combine"})    # the Outputs' (services.py)
 
 
 @dataclass(frozen=True)

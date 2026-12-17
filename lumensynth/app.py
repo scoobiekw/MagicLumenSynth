@@ -44,11 +44,11 @@ HTTP API (JSON in and out):
                               error), whether it is idle (on_air.py: neither on air nor previewed on the last
                               frame; the page dims its thumbnail) or bypassed (its Bypass is on: the
                               node graph draws its box dashed) and the names of their module's Presets, and for an Output its send status and what it sends over
-                              (sends_over: "Spout", "Syphon" or "NDI"), for a PTZ its camera ("ptz": PtzService.report:
+                              (sends_over: "Spout", "Syphon", "NDI" or "OMT"), for a PTZ its camera ("ptz": PtzService.report:
                               status, error, readback, unsupported), for an NDI In its PTZ ("ndi_ptz":
-                              NdiPtz.report: supported, unsupported, params, error), for a source module (Texture In, NDI In, Camera In) its
+                              NdiPtz.report: supported, unsupported, params, error), for a source module (Texture In, NDI In, OMT In, Camera In) its
                               receive status ("source": Host.status's), what it receives over
-                              (receives_over: "Spout", "Syphon", "NDI" or "Camera"), the sources
+                              (receives_over: "Spout", "Syphon", "NDI", "OMT" or "Camera"), the sources
                               found ("sources", names) and the parameter that names one
                               ("names_source"); an Audio In the same, over "Audio", its devices
                               (audio_host.device_labels) and "any_source": "settings" (the

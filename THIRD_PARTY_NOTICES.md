@@ -9,7 +9,8 @@ libraries in the last section (av's macOS wheels bundle fewer libraries: see its
 
 The Windows build also bundles the Spout SDK inside SpoutGL (Spout, by Lynn Jarvis,
 BSD-2-Clause: https://github.com/leadedge/Spout2). It doesn't bundle the NDI runtime: NDI In uses
-the one installed on the computer (see "NDI runtime").
+the one installed on the computer (see "NDI runtime"); nor libomt, which OMT In and OMT Out download
+when first used (see "libomt").
 
 ## Python 3.12.10 (PSF-2.0)
 
@@ -5537,6 +5538,14 @@ https://ndi.link/NDIRedistV6, which NDI Tools also installs). The builds don't i
 copy inside cyndilib's wheel is left out of the Windows build, and the macOS builds leave out
 cyndilib, so they have no NDI yet. NDI(R) is a registered trademark of Vizrt NDI AB
 (https://ndi.video).
+
+## libomt (not included)
+
+OMT In and OMT Out (Open Media Transport, https://openmediatransport.org) use libomt and its codec
+libvmx (both MIT). The builds don't include them: the app downloads them when an OMT In or OMT Out
+is first used, from libomtnet's binaries release v1.0.0.19
+(https://github.com/openmediatransport/libomtnet/releases/tag/v1.0.0.19), checked against its
+SHA-256, and keeps them with their licence in the settings folder (lumensynth/omt_runtime.py).
 
 ## opencv-python-headless 5.1.0.95 (Apache-2.0; bundled libraries as listed)
 
