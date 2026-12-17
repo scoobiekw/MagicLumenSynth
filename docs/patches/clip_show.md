@@ -58,10 +58,11 @@ In the show (times in seconds):
   the patch runs well on a laptop.
 - **Curves go to `/now` addresses.** A plain address glides to each new value; a curve sent 50
   times a second would arrive smoothed and late. `/now` lands each value as drawn.
-- **Every cue locates and plays the Transport first, and has the clips follow it.** A jump in
-  the timecode skips the cues it passes, so each cue carries everything the clips need: the next
-  one after a jump, at most 12 seconds on, puts them where the show is. The curves need no help:
-  Chataigne sends each one's value at the new time at once.
+- **Every cue carries the whole show.** A jump in the timecode skips the cues it passes, and
+  Chataigne sends a curve only when its value changes. So every cue first sends everything as it
+  is at its time: the Transport there and playing, the clips following it, each deck's Program and
+  Preview, and every curve's value. The next cue after a jump, at most 12 seconds on, puts the
+  whole show right, however the patch was left.
 - **Clips that loop without a seam.** Each is made from formulas that repeat every 6 seconds, so
   following the Transport they never jump at the loop.
 - **A Take off air.** The second Take on Deck A happens while the crossfade is on Deck B, so

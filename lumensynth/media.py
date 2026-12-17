@@ -224,7 +224,7 @@ def _load_image(path):
 def resolve(path):
     """path, or for a relative path that isn't there, the same under the bundled patches' folder
     (bundled.PATCHES_DIR) if it is there."""
-    if path and not os.path.isabs(path) and not os.path.exists(path):
+    if path and path.lower() != NO_FILE and not os.path.isabs(path) and not os.path.exists(path):
         bundled = os.path.join(PATCHES_DIR, path)
         if os.path.exists(bundled):
             return bundled

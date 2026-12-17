@@ -63,29 +63,32 @@ What it does:
 | 0–2 s | | black: the lead-in, while Chataigne locks to the LTC |
 | 2 s | **Cues** (Trigger): Start | the Transport plays and the clips follow it; both decks back on their first clip, the second on Preview |
 | 14 s | Take A | `/lumensynth/deck_a/take`: Deck A cuts to its second clip |
-| 24 s | Kaleidoscope in | nothing more: a cue to catch up on after a jump (below) |
+| 24 s | Kaleidoscope in | only the show as it is (below): a cue to catch up on after a jump |
 | 34 s | Take B | `/lumensynth/deck_b/take` |
-| 44 s | Twirl in | nothing more |
+| 44 s | Twirl in | only the show as it is |
 | 46 s | Take A again | `/lumensynth/deck_a/take`: back to the first clip, off air (the crossfade is on B), so the Twirl plays on it |
-| 58 s | RGB shift in | nothing more |
-| 64 s | Geometry preset | `/lumensynth/geometry/preset/recall "Default"`: the zoom and turn snap back (and the edge back to mirror) |
-| 73 s | Colour preset | `/lumensynth/colour/preset/recall "Default"`: the hue snaps back |
-| 77 s | Blur in | nothing more |
+| 58 s | RGB shift in | only the show as it is |
+| 64 s | Geometry preset | `/lumensynth/geometry/preset/recall "Default"`: the zoom and turn snap back, as the Zoom and Rotate curves do (and the edge back to mirror) |
+| 73 s | Colour preset | `/lumensynth/colour/preset/recall "Default"`: the hue snaps back, as the Hue curve does |
+| 77 s | Blur in | only the show as it is |
 | 89 s | End | `/lumensynth/transport/pause`; the clips stop following it, so they loop on their own again |
 | 2–5 s, 85–88.5 s | **Fade** (Mapping) | Colour's Value 0 → 1, and back to 0 |
 | 20–26, 46–52, 68–74 s | **Crossfade** | the Mixer, Deck A → B → A → B |
-| 2–60 s | **Zoom**, **Rotate** | Geometry's scale (1 → 2 → 1.6) and rotation (0 → 120°) |
-| 30–62 s | **Hue** | Colour's hue shift |
+| 2–64 s | **Zoom**, **Rotate** | Geometry's scale (1 → 2 → 1.6) and rotation (0 → 120°), back to 1 and 0° at 64 s |
+| 30–73 s | **Hue** | Colour's hue shift, back to 0 at 73 s |
 | 24–44 s | **Kaleidoscope**, **Kaleidoscope turn** | its Mix 0 → 1 → 0, and its rotation |
 | 44–60 s | **Twirl**, **Twirl angle** | its Mix, and its angle one way then the other |
 | 58–72 s | **RGB shift**, **RGB shift turn** | its Mix, and its rotation |
 | 76–88.5 s | **Blur** | its Amount |
 
 Every Mapping sends to its parameter's `/now` address, so it lands as drawn. Every cue but the
-last first sends `/lumensynth/transport/locate <its time>`, `/lumensynth/transport/play` and
-`follow 1` to each clip. A jump in the timecode skips the cues it passes, but the Mappings land
-at once, and the next cue, at most 12 s on, puts the clips where the show is (tested: started at
-40 s, the curves were there at once and the clips caught up at the next cue). The Effects at Mix 0 cost nothing, so the patch stays
+last first sends the whole show as it is at its time: `/lumensynth/transport/locate <its time>`
+and `play`, `follow 1` to each clip, each deck's Program and Preview, Geometry's edge, and every
+Mapping's value. Then it does its own thing. A jump in the timecode skips the cues it passes, and
+Chataigne sends a Mapping only when its value changes, so this is what puts the app right: the next
+cue, at most 12 s on, puts everything where the show is, however the patch was left (tested:
+started at 30 s, the clips looped on their own until the cue at 34 s, then followed the show).
+The Effects at Mix 0 cost nothing, so the patch stays
 light on a laptop.
 
 The project, the patch, the clips and the LTC file are written by `tools/chataigne_clip_show.py`

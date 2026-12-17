@@ -22,11 +22,10 @@ It writes:
   sending to the app on this computer (as tools/chataigne_show.py's), a Sound Card module
   decoding LTC at 25 fps, and one sequence, "Clip show", LENGTH s at 50 fps, chasing the Sound
   Card's LTC (Receive, tolerance 0.05 s). Its Cues layer (Trigger) fires Takes, Preset recalls
-  and the Transport, each cue first locating the app's Transport to its time, playing it and
-  having the clips follow it, so a jump of the LTC (which skips the cues it passes) brings the
-  clips along at the next cue, at most 12 s on; the End cue lets the clips loop on their own
-  again. Its Mapping layers move the Effects
-  at their /now addresses, so each value lands as drawn (no glide).
+  and the Transport, each cue first sending the whole show as it is at its time (cues()), so a
+  jump of the LTC, or a patch left anyhow, is put right at the next cue, at most 12 s on. Its
+  Mapping layers move the Effects at their /now addresses, so each value lands as drawn (no
+  glide).
 
 The show starts at LEAD_IN s, not 0: LTC takes a moment to lock, and a cue at 0 s could pass
 before the sequence starts. tests/test_lumensynth_chataigne_clip_show.py checks that every
@@ -152,24 +151,19 @@ def patch():
 
 
 # ---------------------------------------------------------------- the show
-def _go(t):
-    """What every cue but the last sends first: the Transport to the cue's time, playing, and every
-    clip following it. A jump of the LTC skips the cues it passes, so each cue does all this: the
-    next one after a jump puts the clips where the show is."""
-    return ([("/lumensynth/transport/locate", [float(t)]), ("/lumensynth/transport/play", [])]
-            + [(f"/lumensynth/{cid}/follow", [1]) for cid in CLIPS])
-
-
 # The Mapping layers: (name, address, value range, [(time, value), ...]), linear between keys,
-# the first key's value before it and the last's after it.
+# the first key's value before it and the last's after it. Zoom, Rotate and Hue step back to their
+# defaults at the Preset cues that recall them, so every curve agrees with the show at every time.
 MAPPINGS = [
     ("Fade", "/lumensynth/colour/value/now", (0.0, 1.0), [(LEAD_IN, 0.0), (5.0, 1.0), (85.0, 1.0), (88.5, 0.0)]),
     ("Crossfade", "/lumensynth/mixer/crossfade/now", (0.0, 1.0),
      [(20.0, 0.0), (26.0, 1.0), (46.0, 1.0), (52.0, 0.0), (68.0, 0.0), (74.0, 1.0)]),
     ("Zoom", "/lumensynth/geometry/scale/now", (0.5, 2.5), [(LEAD_IN, 1.0), (20.0, 1.5), (30.0, 1.2), (50.0, 2.0),
-                                                            (60.0, 1.6)]),
-    ("Rotate", "/lumensynth/geometry/rotate/now", (-30.0, 150.0), [(LEAD_IN, 0.0), (60.0, 120.0)]),
-    ("Hue", "/lumensynth/colour/hue_shift/now", (-90.0, 90.0), [(30.0, 0.0), (40.0, 90.0), (62.0, -60.0)]),
+                                                            (60.0, 1.6), (63.9, 1.6), (64.0, 1.0)]),
+    ("Rotate", "/lumensynth/geometry/rotate/now", (-30.0, 150.0), [(LEAD_IN, 0.0), (60.0, 120.0), (63.9, 120.0),
+                                                                   (64.0, 0.0)]),
+    ("Hue", "/lumensynth/colour/hue_shift/now", (-90.0, 90.0), [(30.0, 0.0), (40.0, 90.0), (62.0, -60.0),
+                                                                (72.9, -60.0), (73.0, 0.0)]),
     ("Kaleidoscope", "/lumensynth/kaleidoscope/mix/now", (0.0, 1.0), [(24.0, 0.0), (28.0, 1.0), (40.0, 1.0),
                                                                       (44.0, 0.0)]),
     ("Kaleidoscope turn", "/lumensynth/kaleidoscope/rotate/now", (0.0, 180.0), [(24.0, 0.0), (44.0, 180.0)]),
@@ -187,29 +181,51 @@ def at(keys, t):
     return float(np.interp(t, [k for k, _ in keys], [v for _, v in keys]))
 
 
-# Chataigne sends a Mapping's value only when it changes, so a freshly opened project never sends
-# one that holds still from the start: the Start cue sets every one, whatever the patch was left at.
-RESET = [(address, [at(keys, LEAD_IN)]) for _, address, _, keys in MAPPINGS]
-
-# The cues: (time, name, [(address, args), ...]), at most 12 s apart (so a jump is caught up soon).
-# The Geometry preset puts the edge back to black, as the module's default; the cue sets mirror again.
-CUES = [
-    (LEAD_IN, "Start", _go(LEAD_IN) + [(f"/lumensynth/{deck}/{bus}", [n]) for deck in ("deck_a", "deck_b")
-                                    for bus, n in (("program", 1), ("preview", 2))]   # a Take swaps them
-     + [("/lumensynth/geometry/edge", ["mirror"])] + RESET),
-    (14.0, "Take A", _go(14.0) + [("/lumensynth/deck_a/take", [])]),
-    (24.0, "Kaleidoscope in", _go(24.0)),
-    (34.0, "Take B", _go(34.0) + [("/lumensynth/deck_b/take", [])]),
-    (44.0, "Twirl in", _go(44.0)),
-    (46.0, "Take A again", _go(46.0) + [("/lumensynth/deck_a/take", [])]),     # off air: the crossfade is on B
-    (58.0, "RGB shift in", _go(58.0)),
-    (64.0, "Geometry preset", _go(64.0) + [("/lumensynth/geometry/preset/recall", ["Default"]),
-                                           ("/lumensynth/geometry/edge", ["mirror"])]),
-    (73.0, "Colour preset", _go(73.0) + [("/lumensynth/colour/preset/recall", ["Default"])]),
-    (77.0, "Blur in", _go(77.0)),
-    (89.0, "End", [("/lumensynth/transport/locate", [89.0]), ("/lumensynth/transport/pause", [])]
-     + [(f"/lumensynth/{cid}/follow", [0]) for cid in CLIPS]),
+# What each cue does, at most 12 s apart: (time, name, [(address, args), ...]).
+DECKS = ("deck_a", "deck_b")
+SCRIPT = [
+    (LEAD_IN, "Start", []),
+    (14.0, "Take A", [("/lumensynth/deck_a/take", [])]),
+    (24.0, "Kaleidoscope in", []),
+    (34.0, "Take B", [("/lumensynth/deck_b/take", [])]),
+    (44.0, "Twirl in", []),
+    (46.0, "Take A again", [("/lumensynth/deck_a/take", [])]),      # off air: the crossfade is on Deck B
+    (58.0, "RGB shift in", []),
+    (64.0, "Geometry preset", [("/lumensynth/geometry/preset/recall", ["Default"]),
+                               ("/lumensynth/geometry/edge", ["mirror"])]),    # the Default's edge is black
+    (73.0, "Colour preset", [("/lumensynth/colour/preset/recall", ["Default"])]),
+    (77.0, "Blur in", []),
 ]
+END = 89.0
+
+
+def cues():
+    """The cues: (time, name, [(address, args), ...]). A jump of the LTC skips the cues it passes,
+    and Chataigne sends a Mapping's value only when it changes (so never one that holds still where
+    the jump lands), so every cue but the last first sends the whole show as it is at its time: the
+    Transport there, playing, with every clip following it; each deck's Program and Preview as they
+    are just before it; Geometry's edge; and every Mapping's value. Then what it does. The next cue
+    after a jump, or after the patch was left anyhow, puts everything where the show is. The End
+    cue pauses the Transport and lets the clips loop on their own again."""
+    decks = {d: [1, 2] for d in DECKS}         # Program, Preview: a Take swaps them
+    out = []
+    for t, name, does in SCRIPT:
+        sends = [("/lumensynth/transport/locate", [float(t)]), ("/lumensynth/transport/play", [])]
+        sends += [(f"/lumensynth/{cid}/follow", [1]) for cid in CLIPS]
+        sends += [(f"/lumensynth/{d}/{bus}", [decks[d][i]]) for d in DECKS for i, bus in enumerate(("program", "preview"))]
+        sends += [("/lumensynth/geometry/edge", ["mirror"])]
+        sends += [(address, [at(keys, t)]) for _, address, _, keys in MAPPINGS]
+        out.append((t, name, sends + does))
+        for address, _ in does:
+            if address.endswith("/take"):
+                d = address.split("/")[2]
+                decks[d].reverse()
+    out.append((END, "End", [("/lumensynth/transport/locate", [END]), ("/lumensynth/transport/pause", [])]
+                + [(f"/lumensynth/{cid}/follow", [0]) for cid in CLIPS]))
+    return out
+
+
+CUES = cues()
 
 
 def trigger_layer():

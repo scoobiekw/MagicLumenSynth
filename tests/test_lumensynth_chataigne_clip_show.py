@@ -78,17 +78,42 @@ def test_its_cues_take_recall_presets_and_locate_and_play_the_transport_first():
     def sends(cue):
         return [(c["command"]["parameters"][0]["value"],
                  [a["param"]["value"] for a in c["command"]["argManager"]["items"]]) for c in cue["consequences"]["items"]]
-    follow = {(f"/lumensynth/{cid}/follow", (1,)) for cid in show.CLIPS}
-    for cue in cues[:-1]:                # so the next cue after a jump of the LTC brings the clips along
+    for cue in cues[:-1]:                # the whole show at its time, so the next cue after a jump puts it right
+        t = param(cue, "/time")["value"]
+        got = {(a, tuple(v)) for a, v in sends(cue)}
         assert sends(cue)[1] == ("/lumensynth/transport/play", [])
-        assert follow <= {(a, tuple(v)) for a, v in sends(cue)}
+        assert {(f"/lumensynth/{cid}/follow", (1,)) for cid in show.CLIPS} <= got
+        assert all((a, (show.at(keys, t),)) in got for _, a, _, keys in show.MAPPINGS), cue["niceName"]
     assert {(f"/lumensynth/{cid}/follow", (0,)) for cid in show.CLIPS} <= {(a, tuple(v)) for a, v in sends(cues[-1])}
-    start = {(a, tuple(v)) for a, v in sends(cues[0])}     # each deck back on its first clip, the second next
-    for deck in ("deck_a", "deck_b"):
-        assert {(f"/lumensynth/{deck}/program", (1,)), (f"/lumensynth/{deck}/preview", (2,))} <= start
-    assert {a for _, a, _, _ in show.MAPPINGS} <= {a for a, _ in start}   # every curve's value, sent or not
     times = [param(c, "/time")["value"] for c in cues]
     assert max(b - a for a, b in zip(times, times[1:])) <= 12.0
+
+
+def state(host):
+    """What the show sets in the patch: the decks, the mapped parameters, Geometry's edge, the follows."""
+    host.run_frame()
+    values = {i["id"]: i.get("params", {}) for i in host.patch()["instances"]}
+    watched = [a.split("/")[2:4] for _, a, _, _ in show.MAPPINGS] + [["geometry", "edge"]]
+    watched += [[d, bus] for d in show.DECKS for bus in ("program", "preview")] + [[c, "follow"] for c in show.CLIPS]
+    return {f"{i}/{p}": values[i].get(p) for i, p in watched}
+
+
+def test_any_cue_on_its_own_puts_the_patch_where_the_show_is_there(host):
+    """A jump of the LTC skips cues, and a patch can be left anyhow: one cue alone, on a patch left
+    as the show's end left it, gives what playing from the start to it gives."""
+    played = []
+    for t, name, sends in show.CUES[:-1]:
+        for a, args in sends:
+            host.apply_control_message(a, args)
+        played.append((name, state(host)))
+    for a, args in show.CUES[-1][2]:
+        host.apply_control_message(a, args)
+    for (t, name, sends), (_, want) in zip(show.CUES[:-1], played):
+        for a, args in sends:
+            host.apply_control_message(a, args)
+        assert state(host) == want, name
+        for a, args in show.CUES[-1][2]:            # back to the end
+            host.apply_control_message(a, args)
 
 
 def test_every_mapping_goes_to_a_now_address_and_stays_in_its_range():
@@ -183,7 +208,7 @@ def test_a_relative_path_is_found_beside_the_bundled_patches_and_an_absolute_one
     assert media.resolve("none") == "none"
 
 
-def test_the_show_runs_at_most_three_effects_with_mix_at_once():
+def test_the_show_runs_at_most_two_resting_effects_at_once():
     """Geometry and Colour always; the others rest at Mix 0 (Blur at Amount 0) but in their turn."""
     mapped = {"kaleidoscope": "Kaleidoscope", "twirl": "Twirl", "rgb_shift": "RGB shift", "blur": "Blur"}
     spans = {}
