@@ -161,8 +161,13 @@ def kept_previewed(inst, values):
     """The ids of the instances wired to the inputs a Router instance keeps running as previews
     (on_air.py) whether or not anything shows it: a Bus router's Preview input while its
     keep_preview is on (bus_router.py), nothing for a Matrix."""
+    return {src for src, _ in kept_previewed_wires(inst, values)}
+
+
+def kept_previewed_wires(inst, values):
+    """kept_previewed's wires, {(instance id, output port)}: the port each leaves from."""
     if not values.get(bus_router.KEEP, True):
         return set()
     shown = selected(inst, values)
     kept = {shown.get(bus) for bus in of(inst).KEPT_PREVIEWED} - {None}
-    return {src for port, (src, _) in inst.wires.items() if port in kept}
+    return {tuple(w) for port, w in inst.wires.items() if port in kept}

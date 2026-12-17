@@ -441,7 +441,7 @@ class Graph:
         self._warming = False   # in the warm-up: modules read no history (none is made yet)
         self._writer = None     # the pass that writes histories (history.Writer), made when first used
         self._frame_values = None   # instance id -> its values (Graph.values), while values_held is open
-        self.frame_reads = None     # instance id -> the ids it reads (on_air.reads), while it is open
+        self.frame_reads = None     # (instance id, output port) -> the wires it reads (on_air._reads), while it is open
         self.no_history = ctx.texture_array((1, 1, 1), 4, dtype="f2")      # what a module without its ring reads
         self._cutting = set()   # the Router outputs (instance id, port) _cut is working out now
         self._read_fbos = {}    # a texture's GL name -> a framebuffer to copy from it (a loop through a bypass)
@@ -644,7 +644,8 @@ class Graph:
                 if self.frame % max(1, int(self.preview_every)) == 0:
                     active = kept                   # a frame the previews run on, too
             self.held = set()
-            self._run_these(active, time)
+            self.ran = kept                     # set before the passes and idle(): a preview between the frames it
+            self._run_these(active, time)       # runs on isn't idle to a source module (SourceService.idle)
             for inst in self.order:
                 if inst.id not in active:
                     for service in inst.services:

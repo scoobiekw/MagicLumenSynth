@@ -61,7 +61,8 @@ its layout place, as one live edit: one step of the node graph's Undo (graph_his
   where wires meet their ports (rank plus how far down the box) order each column, keeping the
   order with the fewest crossings (patch order breaks ties, so a layout is always the same).
 - Settling: each column is stacked in its order, gap_y apart, every box pulled towards the port
-  heights of the boxes it's wired to, so wires run as straight as they can.
+  heights of the boxes it's wired to, so wires run as straight as they can; boxes that want the
+  same place fan out above and below it, so what they feed sits in their middle (#635).
 BOX is the boxes' geometry, which the page draws with (GET /api/config's "graph_box").
 """
 import copy
@@ -359,9 +360,35 @@ def _order(layers, edges):
     return best
 
 
+def _spread(layer, want, weight, height):
+    """The tops of one column's boxes (in its order, gap_y apart at least) nearest where they want
+    to be (least squares, each wish weighted): boxes that want the same place fan out above and
+    below it, so what they're wired to stays in their middle (#635), rather than all going down
+    from it. Pool adjacent violators: with each box's top less the column's heights above it, the
+    gaps are an order to keep, and a run of boxes that breaks it moves as one, to its mean."""
+    above, offset = [], 0.0
+    for v in layer:
+        above.append(offset)
+        offset += height(v) + BOX["gap_y"]
+    blocks = []                                         # [mean, weight, count]
+    for k, v in enumerate(layer):
+        blocks.append([want[v] - above[k], weight[v], 1])
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0]:
+            m2, w2, n2 = blocks.pop()
+            m1, w1, n1 = blocks[-1]
+            blocks[-1] = [(m1 * w1 + m2 * w2) / (w1 + w2), w1 + w2, n1 + n2]
+    tops, k = {}, 0
+    for m, _, n in blocks:
+        for v in layer[k:k + n]:
+            tops[v] = m + above[k]
+            k += 1
+    return tops
+
+
 def _settle(layers, edges, height):
     """{node: top} in one band: each column stacked in its order with gap_y between, every box
-    pulled towards the port heights of the boxes it's wired to (straighter, shorter wires).
+    pulled towards the port heights of the boxes it's wired to (straighter, shorter wires), a
+    column's boxes that want the same place fanned out above and below it (_spread).
     edges: (a, b, a's port y, b's port y)."""
     top = {}
     for layer in layers:
@@ -378,11 +405,9 @@ def _settle(layers, edges, height):
                     want[b].append(top[a] + ya - yb)
                 elif not down and a in want:
                     want[a].append(top[b] + yb - ya)
-            floor = None
-            for v in layers[c]:
-                y = sum(want[v]) / len(want[v]) if want[v] else top[v]
-                top[v] = y if floor is None else max(y, floor)
-                floor = top[v] + height(v) + BOX["gap_y"]
+            wish = {v: sum(want[v]) / len(want[v]) if want[v] else top[v] for v in layers[c]}
+            # a box nothing pulls on this sweep stays put unless the boxes round it push it
+            top.update(_spread(layers[c], wish, {v: len(want[v]) or 1e-3 for v in layers[c]}, height))
     low = min(top.values())
     return {v: y - low for v, y in top.items()}
 

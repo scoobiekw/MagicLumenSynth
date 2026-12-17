@@ -449,7 +449,8 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_ol
     assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return", "Routing"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
-    assert info["controls"] == len(list(tree(blob).iter("node"))) < 884    # the hand-made one's count
+    assert info["controls"] == len(list(tree(blob).iter("node"))) < 900    # the hand-made one's 884, and
+    # #631's Destinations on Routing until #632 gives them a page; a budget to measure again on the iPad
 
 
 def test_a_control_marked_touchosc_false_is_left_off_the_page_but_still_answers(instrument):
@@ -848,7 +849,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 299                      # 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 307                      # #631: the Destinations' 5 outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls

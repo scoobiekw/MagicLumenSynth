@@ -12,6 +12,8 @@
     {"id": "fps", "type": "choice", "choices": ["auto", "30", "60", "25", "50"], "default": "auto", "group": "Source"},
     {"id": "decoder", "type": "choice", "choices": ["auto", "software"], "default": "auto", "group": "Source"},
     {"id": "format", "type": "choice", "choices": ["auto", "mjpg", "uncompressed"], "default": "auto", "group": "Source"},
+    {"id": "keep_open", "type": "toggle", "default": true, "group": "Source",
+     "tip": "On: idle, its receiver stays open, so a cut to it is instant. Off: idle, it closes, freeing the camera and the CPU reading it takes, and opens again when it is on air or previewed: the cut waits for it to open"},
     {"id": "fit", "type": "choice", "choices": ["fit", "fill", "stretch", "native"], "default": "fit", "group": "Source"}
   ],
   "passes": [
