@@ -2513,7 +2513,7 @@ const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !==
 // File > Settings' tabs (scoobiekw/MagicLumenSynth#494): each section of the dialog is in one of them.
 function settingsTabs() {
   return [{name: "Connections", sections: ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"]},
-          {name: "Rendering", sections: ["Frame rate", "Quality"]},
+          {name: "Rendering", sections: ["Frame rate", "Quality", "Thumbnails"]},
           {name: "Performing", sections: ["Blackout", "Keys"]},
           {name: "Files and memory", sections: ["Shaders folder", "History memory"]},
           {name: "TouchOSC", sections: ["Colour palette", "Serve to TouchOSC"]}];
@@ -2573,8 +2573,10 @@ function renderLink(l) {
 
 // ---------------------------------------------------------------- state
 // An idle instance (nothing on air or watched reads it, so it doesn't run) shows its thumbnail dimmed.
+// While an Output is on air the thumbnails don't update (state's thumbs_paused): each says so.
+const THUMBS_PAUSED = "Thumbnail paused while an Output is on air (File > Settings > Thumbnails)";
 const idleThumbs = new Map();               // instance id -> its tile's thumbnail, found once
-function dimIdle(inst) {
+function dimIdle(inst, paused) {
   let thumb = idleThumbs.get(inst.id);
   if (!thumb || !thumb.isConnected) {        // a selector over the whole page per instance per poll was ~35 ms
     thumb = document.querySelector(`.instance[data-id="${CSS.escape(inst.id)}"] .thumb`);
@@ -2582,7 +2584,7 @@ function dimIdle(inst) {
   }
   if (!thumb) return;
   thumb.classList.toggle("idle", !!inst.idle);
-  const title = inst.idle ? "Idle: not on air, not running" : "";
+  const title = [inst.idle ? "Idle: not on air, not running" : "", paused ? THUMBS_PAUSED : ""].filter(Boolean).join(". ");
   if (thumb.title !== title) thumb.title = title;
 }
 
@@ -2733,7 +2735,7 @@ function drawInstance(inst, s, u, shared) {
     u.presets.update(inst.presets || []);
     u.measures.update((s.measures || []).filter(m => m.group === inst.name));
   }
-  dimIdle(inst);
+  dimIdle(inst, !!s.thumbs_paused);
   showTally(u, inst);
 }
 // Work that reads layout (sizes, whether a pane is on screen), run in the next frame, after
@@ -3866,6 +3868,15 @@ const menubar = (() => {
     section("Quality", qt, Object.assign(document.createElement("p"), {textContent:
       "Lower is faster. Changing how the wires are kept loads the patch again as it is: its feedback and delays start empty. "
       + `Default: ${st.quality_levels.find(q => q.id === st.quality_default.level).name}.`}));
+    const thumbsOnAir = Object.assign(document.createElement("input"), {type: "checkbox", id: "thumbsOnAir",
+      checked: st.thumbnails.on_air});
+    const thl = document.createElement("label");
+    thl.append(thumbsOnAir, " Update the modules' thumbnails while an Output is on air");
+    section("Thumbnails", thl, Object.assign(document.createElement("p"), {textContent:
+      "Off, each thumbnail keeps its last picture while an Output is on air, and catches up once none is "
+      + "(a module that has none yet still gets one): "
+      + "working them out and reading them back costs every few frames time a large patch needs. Viewers stay live. "
+      + `Default: ${st.thumbnails_default.on_air ? "on" : "off"}.`}));
     const [bklo, bkhi] = st.blackout_range;
     const blackoutBeats = Object.assign(document.createElement("input"), {type: "number", min: bklo, max: bkhi, step: 1,
       value: st.blackout.beats, id: "blackoutBeats"});
@@ -3963,16 +3974,17 @@ const menubar = (() => {
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value},    // "" is refused, not 0
+                                            thumbnails: {on_air: thumbsOnAir.checked},
                                             pulse: {on: pulseOn.checked, host: pulseHost.value, port: pulsePort.value,
                                                     addresses: Object.fromEntries(Object.entries(pulseAddresses).map(([k, el]) => [k, el.value]))},
                                             touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}}});
       const serveError = r.touchosc_serving && r.touchosc_serving.error ? ` But: ${r.touchosc_serving.error}.` : "";
-      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade, Pulse, history budget and TouchOSC serving are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError;
+      const saved = "Saved. The frame rate, Viewers' fps, quality, thumbnails, Blackout fade, Pulse, history budget and TouchOSC serving are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError;
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
-      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality",
+      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality", thumbnails: "Thumbnails",
                   blackout: "Blackout", pulse: "Pulse", touchosc: "Colour palette"}[r.field];
       if (at) openTab(settingsTabAt(at));           // at the tab of the setting at fault
       show();
@@ -3991,6 +4003,7 @@ const menubar = (() => {
       for (const k in pulseAddresses) pulseAddresses[k].value = pd.addresses[k];
       quality.value = st.quality_default.level;
       sayQuality();
+      thumbsOnAir.checked = st.thumbnails_default.on_air;
       rigColours();
       serveOn.checked = serveDefault.on;
       servePort.value = serveDefault.port;
@@ -8478,6 +8491,7 @@ const graphPane = (() => {
     }
     removeBtn.disabled = !(selected.size || wire);
     [hint.textContent, hint.title] = graphHint(bgDrag);
+    if (s.thumbs_paused) { hint.textContent += " · Thumbnails paused: an Output is on air"; hint.title += ". Thumbnails don't update while an Output is on air (File > Settings > Thumbnails)"; }
     fitBtn.title = `Every box in view (F); middle-drag or Alt+drag pans, the wheel zooms, a drag on the background ${bgDrag === "pan" ? "pans" : "selects"}`;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {

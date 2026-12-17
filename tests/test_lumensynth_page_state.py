@@ -21,6 +21,7 @@ from key_dispatch import node  # noqa: E402
 from key_dispatch import page_code  # noqa: E402
 from lumensynth import layout  # noqa: E402
 from lumensynth import page_state  # noqa: E402
+from lumensynth import settings  # noqa: E402
 from lumensynth import store  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 from lumensynth.osc import build_message  # noqa: E402
@@ -264,6 +265,7 @@ def app(tmp_path_factory):
     folder = str(tmp_path_factory.mktemp("settings"))
     before = os.environ.get("LUMENSYNTH_CONFIG_DIR")
     os.environ["LUMENSYNTH_CONFIG_DIR"] = folder
+    settings.write_thumbnails(folder, {"on_air": True})    # the thumbnails' tests: the rig has an Output on air
     a = App(folder, (320, 180), port=free_port(), osc_port=free_port(socket.SOCK_DGRAM),
             feedback_port=free_port(socket.SOCK_DGRAM), rtpmidi_port=free_port(socket.SOCK_DGRAM),
             oscquery_port=free_port(), dmx_ports={"artnet": 0, "sacn": 0}, fps=30, advertise=False)

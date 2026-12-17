@@ -14,8 +14,9 @@ there, and the patch is reopened there (settings.Session). Around it:
   the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
   python-rtmidi is installed, both on the Host's master clock
   the previews (preview.py), read back at PREVIEW_FPS: a static thumbnail per instance (thumbs.py:
-  read back for a moment after an edit) and, while a full preview window is open, the Output it
-  shows at full resolution (what that Output sends). Viewers (viewer_feed.py) show the pictures
+  read back for a moment after an edit; while an Output is on air only once, for an instance that
+  has none yet, unless File > Settings > Thumbnails says so) and, while a full preview window is open, the Output it shows at full
+  resolution (what that Output sends). Viewers (viewer_feed.py) show the pictures
   in the window itself
   the HTTP server the window's page (page.html) talks to, on 127.0.0.1, port 8775 or the next
   free one of 20 (so it never shares Magic Moire Studio's)
@@ -86,7 +87,9 @@ HTTP API (JSON in and out):
                               (bytes), "kept_by", "text": the status line's, empty while no module
                               keeps history}; a history precision parameter carries "memory", what
                               its module's histories hold or need)
-                              and each instance's "thumb_frame" (the frame its thumbnail is from)
+                              and each instance's "thumb_frame" (the frame its thumbnail is from),
+                              and "thumbs_paused": the thumbnails don't update now (an Output is
+                              on air, File > Settings > Thumbnails)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
@@ -280,6 +283,7 @@ HTTP API (JSON in and out):
                               (settings.read_interface), "interface_sizes"; "mouse":
                               {"background_drag"} (settings.read_mouse), "background_drags";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
+                              "thumbnails": {"on_air"} (settings.read_thumbnails), "thumbnails_default";
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
                               or null without one}
   POST /api/shaders_folder    {"path", "move"}: keep shaders and plugins in that folder ("": the
@@ -293,7 +297,7 @@ HTTP API (JSON in and out):
                               "blackout": {"beats"}, "pulse": {"on", "host", "port", "addresses"},
                               "interface": {"size"},
                               "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?},
-                              "input_switches": {"midi"?, "osc"?, "dmx"?}} (any of them):
+                              "input_switches": {"midi"?, "osc"?, "dmx"?}, "thumbnails": {"on_air"}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -308,8 +312,10 @@ HTTP API (JSON in and out):
                               TouchOSC or stop, at once (settings.write_touchosc, #583), and turn
                               mapped MIDI, OSC and DMX input on or off, at once (View > MIDI input,
                               OSC input and DMX input, #580, #596: settings.write_inputs; a switch
-                              left out stays as it is); {"ok", "ports", "frame_rate", "history", "quality",
-                              "blackout", "pulse", "interface", "mouse", "touchosc", "input_switches"} or {"ok": false, "error",
+                              left out stays as it is), and update the thumbnails while an Output
+                              is on air or not, from the next frame (settings.write_thumbnails);
+                              {"ok", "ports", "frame_rate", "history", "quality", "blackout", "pulse",
+                              "interface", "mouse", "touchosc", "input_switches", "thumbnails"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
@@ -469,6 +475,7 @@ from .services import FullScreenService
 from .services import NdiService
 from .services import SourceService
 from .shader_thumbs import ShaderThumbs
+from .thumbs import THUMB_SETTLE
 from .thumbs import Thumbnails
 from .touchosc_serve import SERVICE as TOUCHOSC_SERVICE
 from .touchosc_serve import TouchOscServer
@@ -493,6 +500,8 @@ PORT_TRIES = 20
 PREVIEW_FPS = 15
 COST_KEPT = 600         # seconds the Canvas wizard trusts what a frame cost at another canvas
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
+THUMBS_CATCH_UP = 8             # thumbnails a preview frame at most, while an Output is on air, of
+                                # instances that have none yet (a patch opened, a module added)
 OVERLAP_STEP = 64               # an Overlap picture PNG's grey a Mapping (App.overlap_png; the page divides by it)
 PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
@@ -699,6 +708,10 @@ class App:
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.interface = settings.read_interface(folder)    # View > Interface size (#406)
         self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
+        self.thumbnails = settings.read_thumbnails(folder)  # File > Settings > Thumbnails
+        self.thumbs_paused = False      # no thumbnails now: an Output is on air (_preview_sizes)
+        self._thumbs_new = {}           # instance id -> when first seen without a thumbnail, while paused
+        self._thumbs_asked = set()      # the instances read back once while paused (a Viewer gives none)
         self.input_switches = settings.read_inputs(folder)  # View > MIDI input, OSC input (#580)
         keys.current.set(settings.read_keys(folder)["changes"])     # File > Settings > Keys (#454)
         self._keys_lock = threading.Lock()
@@ -845,11 +858,16 @@ class App:
             self.cost = FrameCost(host.ctx)     # what a frame costs the CPU and the GPU (the Canvas wizard)
             cost_seen = [host.graph, tuple(host.size), _instance_ids(host.graph)]
 
+            def preview_frame(n):               # a frame the previews are read back on
+                return n % max(1, round(self.fps / PREVIEW_FPS)) == 0
+
             def before_frame(n):                # nothing of frame n is drawn yet (#505)
                 self.cost.begin()
                 if host.graph is not None:
                     host.graph.timer = self.cost    # a patch loaded since has a Graph of its own
                 self.viewer_feed.collect(readback, n)
+                if preview_frame(n) and previews.pending:
+                    self._images.update(previews.collect())     # asked for a preview frame ago
 
             def each_frame(n):
                 self.frame = n
@@ -861,8 +879,7 @@ class App:
                 if self.oscquery is not None:
                     self.oscquery.tick()
                 self._viewers(host, readback, n)
-                if n % max(1, round(self.fps / PREVIEW_FPS)) == 0:
-                    self._images.update(previews.collect())
+                if preview_frame(n):
                     previews.request(host.graph, self._preview_sizes(host), n)
                 self.cost.end()
                 if host.graph is not cost_seen[0]:      # a patch loaded, or this one at a new canvas
@@ -1014,15 +1031,41 @@ class App:
         self.viewer_feed.request(readback, host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
-        due = self.thumbs.due(host)
-        host.refresh([*due, *self.thumbs.waiting])  # an idle instance runs once for its thumbnail, and
-                                                    # while that waits for a source's first frame
+        """{key: (instance id, box)} of the previews to read back now: the thumbnails due and the
+        Outputs in a full preview. While an Output is on air no thumbnail is (unless File >
+        Settings > Thumbnails says so), and which are due isn't even worked out (thumbs.due: 10 ms
+        a time in a 105-module rig): each keeps its last, and catches up on its edits once none is.
+        Only an instance with none yet (a patch opened, a module added) is read back, once
+        (_first_thumbs), so its box isn't blank."""
+        self.thumbs_paused = not self.thumbnails["on_air"] and shader_thumbs_module.on_air(host)
+        if self.thumbs_paused:
+            due = self._first_thumbs(host)
+            host.refresh(due)                   # an idle instance runs once for its thumbnail
+        else:
+            due = self.thumbs.due(host)
+            host.refresh([*due, *self.thumbs.waiting])  # an idle instance runs once for its thumbnail,
+                                                        # and while that waits for a source's first frame
         sizes = {iid: (iid, THUMB_BOX) for iid in due}
         outputs = {o for o, _ in self.outputs(host)}
         for o in self._full_shown():
             if o in outputs:
                 sizes[FULL_KEY + o] = (o, None)
         return sizes
+
+    def _first_thumbs(self, host):
+        """While the thumbnails are paused: the instances to read back now, those without a
+        thumbnail THUMB_SETTLE after they were first seen so (a source's first picture may be
+        later: then it stays black until they update again), THUMBS_CATCH_UP a time at most, each
+        once. A Group swapped in mid-show costs a few small readbacks, not Thumbnails.due."""
+        now, instances = time.monotonic(), host.graph.instances
+        new = {iid: self._thumbs_new.get(iid, now) for iid in instances
+               if iid not in self._images and iid not in self._thumbs_asked}
+        due = [iid for iid, seen in new.items() if now - seen >= THUMB_SETTLE][:THUMBS_CATCH_UP]
+        for iid in due:
+            del new[iid]
+        self._thumbs_new = new
+        self._thumbs_asked = {iid for iid in self._thumbs_asked if iid in instances} | set(due)
+        return due
 
     # ------------------------------------------------------------ what the page asks
     def config(self):
@@ -1123,6 +1166,7 @@ class App:
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS),
                 "input_switches": dict(self.input_switches),
+                "thumbnails": dict(self.thumbnails), "thumbnails_default": dict(settings.DEFAULT_THUMBNAILS),
                 "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
 
     def save_settings(self, body):
@@ -1137,7 +1181,8 @@ class App:
                                  ("blackout", settings.check_blackout), ("pulse", settings.check_pulse),
                                  ("interface", settings.check_interface),
                                  ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc),
-                                 ("input_switches", settings.check_inputs)):
+                                 ("input_switches", settings.check_inputs),
+                                 ("thumbnails", settings.check_thumbnails)):
                 doc = body.get(field)
                 if field == "pulse" and isinstance(doc, dict):      # what it leaves out: as kept
                     kept = settings.read_pulse(self.folder)
@@ -1153,7 +1198,7 @@ class App:
                         doc["serve"] = {**kept["serve"], **doc["serve"]}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs = checked.values()
+            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs, thumbnails = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1184,6 +1229,8 @@ class App:
             if inputs is not None:
                 self.input_switches = out["input_switches"] = settings.write_inputs(self.folder, inputs)
                 self._switch_inputs()           # at once
+            if thumbnails is not None:
+                self.thumbnails = out["thumbnails"] = settings.write_thumbnails(self.folder, thumbnails)
             if tosc is not None:
                 out["touchosc"] = settings.write_touchosc(self.folder, tosc)
                 out["touchosc_serving"] = self.serve_touchosc(out["touchosc"]["serve"])    # at once
@@ -1362,6 +1409,7 @@ class App:
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": dict(self.mouse), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
+                "thumbs_paused": self.thumbs_paused,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),

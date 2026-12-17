@@ -161,10 +161,18 @@ class App:
             self.proc.wait()
 
 
+def thumbnails_on_air(folder):
+    """File > Settings > Thumbnails on, so a patch with an Output on air still updates them: the
+    tests that read thumbnails (the starter rig has an Output)."""
+    os.makedirs(folder, exist_ok=True)
+    settings.write_thumbnails(str(folder), {"on_air": True})
+
+
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     needs_gl()
     folder = tmp_path_factory.mktemp("settings")
+    thumbnails_on_air(folder)
     a = App(folder)
     yield a
     a.close()
@@ -910,6 +918,7 @@ def test_a_custom_canvas_is_typed_in_and_listed_while_it_runs(app):
 
 def test_the_page_edits_the_running_patch_and_a_bad_edit_changes_nothing(tmp_path):
     needs_gl()
+    thumbnails_on_air(tmp_path)
     a = App(tmp_path)
     try:
         needs_real_time(a)
@@ -1015,6 +1024,7 @@ def test_the_node_graph_pane_undoes_on_ctrl_z_and_its_tidy_button_always_tidies(
 
 def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instance_is_idle(tmp_path):
     needs_gl()
+    thumbnails_on_air(tmp_path)
     a = App(tmp_path)
     try:
         needs_real_time(a)
@@ -1032,6 +1042,35 @@ def test_thumbnails_are_static_refresh_after_an_edit_and_say_while_their_instanc
         done = a.control("/lumensynth/pattern9/spacing", 0.3)
         assert done["ok"]
         preview(a, "pattern9", after=done["frame"])
+    finally:
+        a.close()
+
+
+def test_thumbnails_pause_while_an_output_is_on_air_and_catch_up_when_settings_allow(tmp_path):
+    """By default no thumbnail is worked out or read back again while an Output is on air (the
+    starter rig's is): the page is told they're paused, and each keeps its last. An instance with
+    none yet (the patch opened, a module added) gets one, once. File > Settings > Thumbnails turns
+    them back on, and an edit made meanwhile gets its thumbnail then."""
+    needs_gl()
+    a = App(tmp_path)
+    try:
+        needs_real_time(a)
+        assert a.json("/api/settings")["thumbnails"] == {"on_air": False}
+        _, first = preview(a, "pattern1")                                   # the patch opened: one each
+        done = a.post("/api/edit", {"edits": [{"op": "add_instance", "instance": {"module": "pattern",
+                                                                                  "id": "pattern9"}}]})
+        assert done["ok"], done
+        preview(a, "pattern9", after=done["frame"])                         # a module added: one
+        done = a.control("/lumensynth/pattern1/spacing", 0.3)
+        assert done["ok"]
+        time.sleep(thumbs.THUMB_SETTLE + 1.0)
+        state = a.json("/api/state")
+        assert state["thumbs_paused"] is True
+        assert instance(state, "pattern1")["thumb_frame"] == first          # kept, not read back
+        assert a.post("/api/settings", {"thumbnails": {"on_air": True}})["thumbnails"] == {"on_air": True}
+        preview(a, "pattern1", after=done["frame"])                         # caught up
+        assert a.json("/api/state")["thumbs_paused"] is False
+        assert settings.read_thumbnails(str(tmp_path)) == {"on_air": True}  # kept for the next start
     finally:
         a.close()
 
@@ -1309,6 +1348,7 @@ def test_the_graph_panes_edits_are_saved_as_the_graph_shows_them(tmp_path):
 def test_each_instance_says_which_frame_its_static_thumbnail_is_from(tmp_path):
     """The graph pane fetches a box's thumbnail only when it changes (thumbs.py)."""
     needs_gl()
+    thumbnails_on_air(tmp_path)
     a = App(tmp_path)
     try:
         iid = a.json("/api/state")["instances"][0]["id"]

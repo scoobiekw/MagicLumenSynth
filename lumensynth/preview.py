@@ -3,7 +3,10 @@ native pipeline (the graph is never re-run in the page).
 
 Previews.request(sizes) draws each instance's main output at a preview size on the GPU and
 starts reading it back into a pixel buffer; collect() (a frame or more later, when the GPU is
-done with it) returns them as uint8 sRGB RGB arrays, top row first. Each preview pixel is the
+done with it, and before that frame's draws: mapping a buffer after them makes the frame thread
+wait for the GPU to finish them, #505) returns them as uint8 sRGB RGB arrays, top row first.
+Pixel buffers once read are kept for the next readback of their size (give_back), so a readback
+doesn't make a new one each time. Each preview pixel is the
 mean of up to 8 x 8 canvas pixels, so fine lines average to grey rather than alias into false
 moire. Wires show as their kind's standard reading as a picture (graph.PRELUDE's
 lumen_picture), composited over black. Must run on the thread that runs the host's frames.
@@ -42,6 +45,10 @@ def fit(size, box):
     return max(1, round(w * s)), max(1, round(h * s))
 
 
+SPARE = 4           # pixel buffers kept, once read, for the next readbacks of their size
+SPARE_SIZES = 8     # sizes kept so (a Viewer pane being resized asks for a new size each frame)
+
+
 class Previews:
     def __init__(self, ctx):
         self.ctx = ctx
@@ -49,6 +56,7 @@ class Previews:
         self.vao = ctx.vertex_array(self.program, [])
         self.targets = {}           # size -> (texture, framebuffer)
         self.pending = []           # [(key, size, buffer, frame)] being read back
+        self.spare = {}             # bytes -> [pixel buffers already read], the size used last last
 
     def _target(self, size):
         if size not in self.targets:
@@ -75,21 +83,48 @@ class Previews:
             self.program["scale"].value = (graph.size[0] / size[0], graph.size[1] / size[1])
             fbo.use()
             self.vao.render(vertices=3)
-            buf = self.ctx.buffer(reserve=size[0] * size[1] * 3)
+            buf = self._buffer(size[0] * size[1] * 3)
             fbo.read_into(buf, components=3, alignment=1)          # into a pixel buffer: no wait
             self.pending.append((key, size, buf, frame))
 
+    def _buffer(self, nbytes):
+        spare = self.spare.pop(nbytes, None)
+        if not spare:
+            return self.ctx.buffer(reserve=nbytes)
+        self.spare[nbytes] = spare                  # used last: kept longest
+        return spare.pop()
+
+    def give_back(self, buf):
+        """A pixel buffer request() made (also one a GpuReadback took over), read: kept for the
+        next readback of its size, or released."""
+        spare = self.spare.pop(buf.size, [])
+        self.spare[buf.size] = spare
+        if len(spare) < SPARE:
+            spare.append(buf)
+        else:
+            buf.release()
+        while len(self.spare) > SPARE_SIZES:        # the size used longest ago
+            for old in self.spare.pop(next(iter(self.spare))):
+                old.release()
+
     def collect(self):
-        """{key: (uint8 (h, w, 3) sRGB, frame)} for what request() started."""
+        """{key: (uint8 (h, w, 3) sRGB, frame)} for what request() started. Call it before the
+        frame's draws (see above)."""
         out = {}
         for key, (w, h), buf, frame in self.pending:
             out[key] = (np.frombuffer(buf.read(), np.uint8).reshape(h, w, 3)[::-1].copy(), frame)
-            buf.release()
+            self.give_back(buf)
         self.pending = []
         return out
 
     def release(self):
-        self.collect()
+        for _, _, buf, _ in self.pending:
+            buf.release()
+        self.pending = []
+        for spare in self.spare.values():
+            for buf in spare:
+                buf.release()
+        self.spare = {}
         for tex, fbo in self.targets.values():
             fbo.release()
             tex.release()
