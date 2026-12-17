@@ -60,11 +60,12 @@ FW="$LIBS/Syphon.framework"
 mkdir -p "$FW/Versions"
 cp -R "$SYPHON_SRC/Versions/A" "$FW/Versions/A"
 for f in "$SYPHON_SRC/Resources/"*; do          # License.txt is only in the root's Resources
+  [ -e "$f" ] || continue
   [ -e "$FW/Versions/A/Resources/$(basename "$f")" ] || cp -R "$f" "$FW/Versions/A/Resources/"
 done
 ln -s A "$FW/Versions/Current"
-for entry in "$FW/Versions/A/"*; do
-  ln -s "Versions/Current/$(basename "$entry")" "$FW/$(basename "$entry")"
+for entry in "$FW/Versions/A/"*; do              # a signature stays in its version, never at the root
+  [ "$(basename "$entry")" = _CodeSignature ] || ln -s "Versions/Current/$(basename "$entry")" "$FW/$(basename "$entry")"
 done
 
 CAMERA_USAGE="Magic LumenSynth uses the camera for Camera In, to bring live video into your patch."

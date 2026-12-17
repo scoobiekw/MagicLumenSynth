@@ -22,8 +22,7 @@ this once in Terminal and open the app again:
 xattr -dr com.apple.quarantine "/Applications/Magic LumenSynth.app"
 ```
 
-This removes the "downloaded from the internet" mark that the browser put on the app. Run it
-again after each new version you download.
+This removes the "downloaded from the internet" mark that the browser put on the app.
 
 ## Support
 
