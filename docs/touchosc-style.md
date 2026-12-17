@@ -10,8 +10,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 
 | What | Rig (800 x 600) | Export (1024 x 768) |
 |---|---|---|
-| Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | master row 34 high at y 732; everything else above y 728 |
-| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 340 high, its tab row (36) under them |
+| Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | master row 44 high at y 722; everything else above y 718 |
+| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 340 high, its tab row (44) under them |
 | Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
 | Master | the composition's level, magenta, at the right | the level named Master, as the others, under its Group's tab |
 | Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, over the master row |
@@ -55,8 +55,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 5. **Touch targets** are at least 20 px either way (a row's steps each, a Preview row's half
    height included). On Perform and Setup a button (a Bypass, a Take) and a row's each step (a
    grid's lines too) are at least 44 px either way, Apple's 44 pt on a standard iPad (1024 x 768
-   pt, the export's size), as the maintainer asked; a Preview under its Program and the tab rows
-   (the rig's pagers) keep the rig's heights, and a row longer than the screen is wide (more than
+   pt, the export's size), as the maintainer asked, a tab row's steps too (the room the looks'
+   bars held under the levels paid for it); a Preview under its Program keeps the rig's half
+   height, and a row longer than the screen is wide (more than
    20 steps) narrows its steps to fit, down to the 20 px.
 6. **Edges line up.** Faders that start together end together; the levels share one top and one
    bottom, down to the crossfader's row, the master level too, as wide and as tall as the others

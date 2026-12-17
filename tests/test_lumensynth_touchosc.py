@@ -1185,8 +1185,8 @@ def test_the_nest_pads_stand_square_at_the_right_of_the_faders():
 def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument):
     """Rule 5, as the maintainer asked ("Buttons, scaled for standard iPad"): on Perform and Setup
     every button, Bypass and Take, and each step of a row of choices (a grid's lines too), is at
-    least 44 px either way, Apple's 44 pt on a 1024 x 768 pt iPad; a Preview under its Program
-    (half height, as the rig's) and the tab rows (the rig's pagers) aside."""
+    least 44 px either way, Apple's 44 pt on a 1024 x 768 pt iPad, the tab rows' steps too (the
+    master row's, below); a Preview under its Program (half height, as the rig's) aside."""
     blob, _ = instrument_layout(instrument)
     seen = 0
     for root in (perform_group(blob), setup_group(blob)):
@@ -1194,7 +1194,7 @@ def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument)
             name = prop(n, "name") or ""
             if n.get("type") not in ("BUTTON", "RADIO") or prop(n, "interactive") == "0":
                 continue
-            if name in ("tabs", "setup_tabs") or name.endswith("_preview"):
+            if name.endswith("_preview"):
                 continue
             _, _, w, h = frame(n)
             if n.get("type") == "RADIO":
@@ -1202,6 +1202,8 @@ def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument)
             assert w >= 44 and h >= 44, (name, w, h)
             seen += 1
     assert seen > 100
+    master = next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == "master")
+    assert frame(master)[3] >= 44 and frame(master)[2] / int(prop(master, "steps")) >= 44
 
 
 def test_every_touch_target_is_at_least_20_px_either_way(instrument):
