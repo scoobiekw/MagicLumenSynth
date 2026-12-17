@@ -357,6 +357,23 @@ def test_file_settings_sets_the_blackouts_fade_and_the_page_toggles_it_and_shows
         app.post("/api/settings", {"blackout": got["blackout_default"]})
 
 
+def test_file_settings_sends_tap_and_its_buttons_to_pulse_and_keeps_what_a_save_leaves_out(app):
+    # scoobiekw/MagicLumenSynth#532: off by default; a save naming only some of it keeps the rest
+    got = app.json("/api/settings")
+    assert got["pulse"] == got["pulse_default"] and got["pulse"]["on"] is False
+    try:
+        saved = app.post("/api/settings", {"pulse": {"on": False, "host": "127.0.0.1", "port": 3340,
+                                                     "addresses": {"resync": "/p/resync"}}})
+        assert saved["ok"] and saved["pulse"]["port"] == 3340
+        assert app.post("/api/settings", {"pulse": {"addresses": {"tap": "/p/tap"}}})["ok"]
+        kept = app.json("/api/settings")["pulse"]
+        assert kept["port"] == 3340 and kept["addresses"]["resync"] == "/p/resync" and kept["addresses"]["tap"] == "/p/tap"
+        refused = app.post("/api/settings", {"pulse": {"port": 0}})
+        assert refused["ok"] is False and refused["field"] == "pulse"
+    finally:
+        app.post("/api/settings", {"pulse": got["pulse_default"]})
+
+
 def test_file_settings_moves_the_shaders_folder_and_the_add_menu_follows(app, tmp_path):
     # scoobiekw/MagicLumenSynth#266: where shaders are kept is a setting; a move takes them along
     got = app.json("/api/settings")["shaders_folder"]

@@ -11,6 +11,15 @@ Releases are on this repo's Releases page, tagged `magiclumensynth-vX.Y.Z`, all 
 now. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio, which held both products
 until the split.
 
+## Support
+
+MagicLumenSynth is free. If it's part of your show, you can support it:
+
+- [Buy Me a Coffee](https://buymeacoffee.com/unclemagic)
+<!-- Sponsors: uncomment once GitHub approves the Sponsors profile, with GITHUB_SPONSORS_LIVE in lumensynth/support.py and the line in .github/FUNDING.yml.
+- [GitHub Sponsors](https://github.com/sponsors/scoobiekw)
+-->
+
 ## Getting the code
 
 ```bash
@@ -324,6 +333,7 @@ frames resume (`lumensynth/stall.py`).
 | `tests/` | pytest tests; `tests/lumensynth_modules/` holds test-only modules |
 | `build_lumensynth.bat` / `build_lumensynth_mac.sh` | Build scripts |
 | `release.ps1` | Releases a version: CI, build, self-test, publish (see Releasing) |
+| `.github/FUNDING.yml` | The repo page's Sponsor button: the support links, as Help > About's (`lumensynth/support.py`) |
 | `.github/workflows/tests.yml` | Runs `ruff` and `pytest` on pushes to main and pull requests |
 | `.github/workflows/host-release.yml` | Builds the Mac apps (and checks the Windows exe) for each release, and the Mac apps for pull requests that change their build |
 | `lumensynth/touchosc/MagicLumenSynth.tosc` / `tools/touchosc_layout.py` | The TouchOSC layout for the starter rig, and the script that writes it |

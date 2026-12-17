@@ -51,16 +51,16 @@ def page():
 
 def test_the_switches_are_kept_and_a_damaged_file_leaves_both_on(tmp_path):
     folder = str(tmp_path)
-    assert settings.read_inputs(folder) == settings.DEFAULT_INPUTS == {"midi": True, "osc": True}
-    assert settings.write_inputs(folder, {"midi": False, "osc": True}) == {"midi": False, "osc": True}
-    assert settings.read_inputs(folder) == {"midi": False, "osc": True}
-    assert settings.check_inputs({"osc": False}) == {"midi": True, "osc": False}     # one left out: on
-    for bad in ({"midi": 0}, {"dmx": False}, None, "off", {"osc": "off"}):
+    assert settings.read_inputs(folder) == settings.DEFAULT_INPUTS == {"midi": True, "osc": True, "dmx": True}
+    assert settings.write_inputs(folder, {"midi": False, "osc": True}) == {"midi": False, "osc": True, "dmx": True}
+    assert settings.read_inputs(folder) == {"midi": False, "osc": True, "dmx": True}
+    assert settings.check_inputs({"osc": False}) == {"midi": True, "osc": False, "dmx": True}     # one left out: on
+    for bad in ({"midi": 0}, {"tally": False}, None, "off", {"osc": "off"}):
         with pytest.raises(ValueError):
             settings.check_inputs(bad)
     with open(os.path.join(folder, settings.INPUTS), "w", encoding="utf-8") as f:
         f.write("{not json")
-    assert settings.read_inputs(folder) == {"midi": True, "osc": True}
+    assert settings.read_inputs(folder) == {"midi": True, "osc": True, "dmx": True}
 
 
 # --- menu.py: View > MIDI input, OSC input
@@ -254,13 +254,13 @@ def test_the_app_keeps_the_switches_puts_them_on_the_host_and_reads_them_at_the_
         json.dump({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}]}, f)
     a = App(folder)
     try:
-        assert a.json("/api/state")["input_switches"] == {"midi": True, "osc": True}
-        assert a.json("/api/settings")["input_switches"] == {"midi": True, "osc": True}
+        assert a.json("/api/state")["input_switches"] == {"midi": True, "osc": True, "dmx": True}
+        assert a.json("/api/settings")["input_switches"] == {"midi": True, "osc": True, "dmx": True}
         send_osc(a.osc_port, "/lumensynth/pattern1/spacing", 0.05)
         assert wait_level(a, 0.05) == pytest.approx(0.05)
         got = a.post("/api/settings", {"input_switches": {"osc": False}})
-        assert got == {"ok": True, "input_switches": {"midi": True, "osc": False}}    # MIDI left as it was
-        assert a.json("/api/state")["input_switches"] == {"midi": True, "osc": False}     # every window's badge
+        assert got == {"ok": True, "input_switches": {"midi": True, "osc": False, "dmx": True}}    # MIDI left as it was
+        assert a.json("/api/state")["input_switches"] == {"midi": True, "osc": False, "dmx": True}     # every window's badge
         view = next(m["items"] for m in a.json("/api/menu?window=main")["menus"] if m["id"] == "view")
         assert next(i for i in view if i.get("label") == "OSC input")["checked"] is False
         send_osc(a.osc_port, "/lumensynth/pattern1/spacing", 0.08)
@@ -270,10 +270,10 @@ def test_the_app_keeps_the_switches_puts_them_on_the_host_and_reads_them_at_the_
         assert a.post("/api/settings", {"input_switches": {"midi": False}})["ok"]
     finally:
         a.close()
-    assert settings.read_inputs(str(folder)) == {"midi": False, "osc": False}
+    assert settings.read_inputs(str(folder)) == {"midi": False, "osc": False, "dmx": True}
     b = App(folder)
     try:
-        assert b.json("/api/state")["input_switches"] == {"midi": False, "osc": False}
+        assert b.json("/api/state")["input_switches"] == {"midi": False, "osc": False, "dmx": True}
         send_osc(b.osc_port, "/lumensynth/pattern1/spacing", 0.08)
         assert wait_level(b, 0.08, timeout=1.5) != pytest.approx(0.08)    # off from the start
         b.post("/api/settings", {"input_switches": {"osc": True, "midi": True}})
