@@ -116,7 +116,6 @@ def test_the_source_matrix_routes_every_source_to_the_sides_fixed_slots():
     for picker in (f"{side}_src{n}" for side in SIDES for n in (1, 2)):
         fed = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == picker}
         assert fed == {f"input{n}": ("sources", f"output{n}") for n in range(1, 8)}
-    assert {"from": ["sources", "output8"], "to": ["fx_loop_preset", "source"]} in patch["wires"]
     m = next(i for i in patch["instances"] if i["id"] == "sources")
     assert [m["labels"][f"output{n}"] for n in range(1, 9)] == list(SLOTS) + ["FX send"]
     assert m["params"]["quantize"] == "immediate"
@@ -133,18 +132,53 @@ def test_the_re_entries_close_their_loops_on_the_matrix_so_nothing_upstream_wait
 
 def test_a_generator_runs_only_while_an_output_routes_it(ctx):
     """The Matrix reads only the inputs its outputs show (on_air.py): a generator no slot shows is
-    idle, and routing it to Deck 1 puts it on air."""
+    idle, and routing it to Deck 1 puts it on air. At load no slot shows a MilkDrop generator
+    (Spiral Bloom, Shader Tide): MilkDrop's preset maths cost a frame too much to run by default."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
         h.set_time(0.1)
         h.run_frame()
-        assert "gen_plasma" not in on_air.live(h.graph) and "gen_spiral_bloom" in on_air.live(h.graph)
-        h.apply_control_message("/lumensynth/sources/output4", [13])     # Plasma on Deck 1
+        live = on_air.live(h.graph)
+        assert "gen_plasma" in live and not {"gen_spiral_bloom", "gen_shader_tide", "gen_circles"} & live
+        h.apply_control_message("/lumensynth/sources/output4", [18])     # Circles on Deck 1
         for k in range(2, 5):
             h.set_time(k / 30)
             h.run_frame()
-        assert "gen_plasma" in on_air.live(h.graph)
-        np.testing.assert_allclose(h.read_output("sources", "output4"), h.read_output("gen_plasma"), atol=1e-6)
+        assert "gen_circles" in on_air.live(h.graph)
+        np.testing.assert_allclose(h.read_output("sources", "output4"), h.read_output("gen_circles"), atol=1e-6)
+
+
+FX_CHAINS = (("fx_loop_fb", "fx_loop_twirl"), ("fx_loop_kaleido", "fx_loop_rgb"),
+             ("fx_loop_edges", "fx_loop_delay"), ("fx_loop_preset",))     # fx_loop_router's inputs 1-4
+
+
+def test_the_fx_return_runs_only_the_chain_on_program_and_a_take_swaps_it(ctx):
+    """The FX return is a slot of chains, each fed by FX send, behind a Bus router whose Preview
+    only selects (Keep Preview off, as every Bus router's in the rig): only the chain on Program
+    runs, the MilkDrop one included, until it is taken."""
+    patch = bundled.read(NAME)
+    assert all(i["params"]["keep_preview"] is False for i in patch["instances"] if i["module"] == "router")
+    for n, chain in enumerate(FX_CHAINS, 1):
+        assert {"from": ["sources", "output8"], "to": [chain[0], "source" if chain[0] == "fx_loop_preset" else "picture"]} in patch["wires"]
+        assert {"from": [chain[-1], "picture"], "to": ["fx_loop_router", f"input{n}"]} in patch["wires"]
+    assert {"from": ["fx_loop_router", "program"], "to": ["fx_loop_color", "picture"]} in patch["wires"]
+    with host(ctx) as h:
+        h.load_patch(patch)
+        h.apply_control_message("/lumensynth/sources/output7", [30])        # FX return on air (as at load)
+        for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        ran = set(h.status()["ran"])
+        assert set(FX_CHAINS[0]) <= ran and not (set(FX_CHAINS[1] + FX_CHAINS[2] + FX_CHAINS[3]) & ran)
+        h.apply_control_message("/lumensynth/fx_loop_router/preview", [4])     # MilkDrop lined up: still idle
+        h.set_time(4 / 30)
+        h.run_frame()
+        assert "fx_loop_preset" not in h.status()["ran"]
+        h.apply_control_message("/lumensynth/fx_loop_router/take", [])
+        h.set_time(5 / 30)
+        h.run_frame()
+        ran = set(h.status()["ran"])
+        assert "fx_loop_preset" in ran and not (set(FX_CHAINS[0]) & ran)
 
 
 def test_every_group_control_answers_at_its_groups_address(ctx):
