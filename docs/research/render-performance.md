@@ -437,8 +437,8 @@ ms; six rounds:
 The round left out (a load spike) read 16.8 / 21.4 / 12.4 / 8.4. Each compiled tree was faster
 than the trimmed one in every round but round 2, where Cython read 0.6 ms slower.
 
-Starter rig, same settings, four rounds (Cython three: one of its runs died without output): `origin/main` 0.76–0.93 ms (median 0.88), trimmed
-0.75–0.93 (0.80), mypyc 0.70–0.76 (0.72), Cython 0.71–0.79 (0.77). Here the walk is a few
+Starter rig, same settings, four rounds (Cython three: one of its runs died without output):
+`origin/main` 0.76–0.93 ms (median 0.88), trimmed 0.75–0.93 (0.80), mypyc 0.70–0.76 (0.72), Cython 0.71–0.79 (0.77). Here the walk is a few
 instances; Spout's send and the GL calls dominate, so compiling saves well under 0.1 ms.
 
 Earlier the same day, under some load, the rig's baseline read 14.7 ms, and the performer's
@@ -448,14 +448,17 @@ interleaved rounds, against 15 % here.
 
 **What MilkDrop costs, for scale.** The rig with its three MilkDrop instances bypassed, run
 interleaved with the rig as it is (two rounds, under heavy load): MilkDrop was 30–47 % of the
-frame thread, about 3–4.5 ms of the quiet 9.7 ms. PR #622 cut MilkDrop's own per-frame Python
-from 12.8 to 9.2 ms under load (the `name in prog` lookups below), and #626 takes MilkDrop off the
+frame thread, about 3–4.5 ms of the quiet 9.7 ms. PR #622 cut MilkDrop's service time a frame
+from 12.8 to 9.2 ms (the `name in prog` lookups below), measured under heavy load, so not on the
+quiet scale above, and #626 takes MilkDrop off the
 rig's default path, where it now runs only while selected.
 
 ### The plain-Python trims (1.5 ms)
 
-On branch `claude/compiled-graph`, commit `1e72359` and the `pass_count` lookup after it. They
-change what the walk works out more than once a frame, not what it decides:
+On branch `claude/compiled-graph`: commit `1e72359` and the `pass_count` lookup in `7d72145`.
+That branch also holds the changes only mypyc needs (the annotations in `7d72145` and `8eff831`,
+`2cb6be1`, `cb3f9b8`), which must be left out when the trims ship. The trims change what the
+walk works out more than once a frame, not what it decides:
 
 - `through`, `_describe`, `bypassed` and a Router's selection (`Graph.selected`), memoized while
   the frame's values are held (`values_held`), as `values()` and `on_air.reads` already were. A
@@ -469,8 +472,8 @@ change what the walk works out more than once a frame, not what it decides:
   (fixed in #622); `Graph._prepasses` had two of its own.
 
 The full suite and the timing tests pass with them in plain Python (3,981 and 24 tests), and
-the full suite passes with them in both compiled forms. #627 (holding unchanged instances) rewrites the same part of
-`Graph._pass`, so they need rebasing onto it before a PR.
+the full suite passes with them in both compiled forms. #627 (holding unchanged instances)
+rewrites the same part of `Graph._pass`, so they need rebasing onto it before a PR.
 
 ### What compiling cost, measured
 
@@ -480,7 +483,7 @@ the full suite passes with them in both compiled forms. #627 (holding unchanged 
 | Full suite against the build | Passes after those three fixes | Passes (one test, a "builds well inside a frame" timing check, failed under load) |
 | Build time on the laptop | under a minute | about 80 s |
 | What it builds | four 11 KB stubs and a 603 KB shared `<hash>__mypyc.pyd` at the top level, its name a hash of the module set | four modules, 106–539 KB |
-| Patching at run time | Replacing a `Graph` method raises nothing, but compiled callers never see the replacement: `frame_profile.py`'s stage timers and any test that patches a method silently stop applying | Classes stay ordinary Python classes: patching works |
+| Patching at run time | Replacing a `Graph` method raises nothing, but calls from compiled code never see the replacement: under `frame_profile.py --passes stages` the timers on `_run_these` and `_pass` recorded nothing, while those on methods also called from plain Python (`_set`, `through`, `values`) still counted those calls. A test that patches a method can silently test nothing | Classes stay ordinary Python classes: patching works |
 | Tracebacks and debuggers | Line numbers kept; no stepping in a debugger | The same |
 
 **Costs that weren't measured, read from the build scripts and CI:**
@@ -493,8 +496,8 @@ the full suite passes with them in both compiled forms. #627 (holding unchanged 
   runs on (Apple Silicon or Intel), as that script does now.
 - **One binary per Python version and platform.** `cp312-win_amd64` here. The app is held at 3.12
   by python-rtmidi, so for now that means one binary per platform, but each Python upgrade then
-  needs a rebuild. Cython 3 can build for the stable ABI (one binary for every 3.x); mypyc
-  cannot. A compiled module also leaves out whatever a newer interpreter speeds up: 3.15's
+  needs a rebuild. Cython 3 can build, with limits, for the stable ABI (one binary from a
+  minimum 3.x up; not tried here); mypyc cannot. A compiled module also leaves out whatever a newer interpreter speeds up: 3.15's
   tail-calling interpreter, 15–20 % faster on pyperformance, speeds up plain Python for free.
 - **PyInstaller** (`build_lumensynth.bat`, `build_lumensynth_mac.sh`). Collects a `.pyd` as it
   collects any module, and `--collect-submodules lumensynth` would find Cython's. mypyc's shared
