@@ -727,3 +727,17 @@ def test_selecting_a_matrix_shows_its_pane_tab_and_the_config_names_the_pane(tmp
         assert group()["active"] == "parameters"
     finally:
         a.close()
+
+
+def test_a_bus_router_keeping_its_preview_from_a_matrix_output_keeps_only_that_input_running(ctx):
+    """MagicLumenSynth#631: a Bus router's Preview kept running (keep_preview on) reads the one
+    Matrix output it is wired from, not every input the Matrix's other outputs show."""
+    patch = rig(params={"output1": 1, "output2": 2})
+    patch["instances"].append({"id": "bus", "module": "router", "name": "Bus", "params": {"program": 2, "preview": 1}})
+    patch["wires"] += [{"from": ["matrix1", "output1"], "to": ["bus", "input1"]},
+                       {"from": ["flat3", "picture"], "to": ["bus", "input2"]}]
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        kept = on_air.previewed(host.graph)
+        assert {"matrix1", "flat1"} <= kept and "flat2" not in kept

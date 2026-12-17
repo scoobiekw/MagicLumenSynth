@@ -109,14 +109,24 @@ def upstream(graph, ids):
     """`ids` and every instance whose picture reaches them this frame, following the output port
     each wire leaves from: a Matrix output whose picture reaches none of them keeps nothing
     upstream of it running."""
+    return _upstream(graph, [(i, None) for i in ids])
+
+
+def _key(graph, wire):
+    """A wire (instance id, output port) as upstream walks it: only a Matrix's output port matters."""
+    src, port = wire
+    inst = graph.instances.get(src)
+    return (src, port if inst is not None and matrix.is_matrix(inst) else None)
+
+
+def _upstream(graph, keys):
+    """The ids of the instances `keys` ((instance id, output port or None: every output)) name, and
+    of every instance whose picture reaches those outputs this frame."""
     def sources(key):
         inst = graph.instances.get(key[0])
-        if inst is None:
-            return ()
-        return [(src, port if src in graph.instances and matrix.is_matrix(graph.instances[src]) else None)
-                for src, port in _held(graph, inst, key[1])]       # only a Matrix's output port matters
+        return () if inst is None else [_key(graph, w) for w in _held(graph, inst, key[1])]
 
-    return {iid for iid, _ in reach([(i, None) for i in ids if i in graph.instances], sources)}
+    return {iid for iid, _ in reach([k for k in keys if k[0] in graph.instances], sources)}
 
 
 def live(graph):
@@ -127,9 +137,9 @@ def live(graph):
 
 def seen(graph):
     """The ids of the instances whose picture an Output sends: what the page marks on air (#396).
-    Like live(), but following the port each wire leaves from, so a Router passes on only the
-    input its wired output shows: a Bus router's Preview input, previewed to be ready for a Take
-    (or when a Viewer shows it), isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
+    Like live(), but following every Router's output ports, not only a Matrix's, so a Bus router
+    passes on only the input its wired output shows: its Preview input, previewed to be ready for a
+    Take (or when a Viewer shows it), isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
     found, done = set(), set()
     todo = [(inst.id, None) for inst in graph.instances.values() if inst.send is not None]
     while todo:
@@ -166,11 +176,11 @@ def _feeds(graph, inst, port):
 def previewed(graph, watching=()):
     """The ids of the instances the window shows or a Bus router keeps lined up (keep_preview on),
     with what feeds them: those of them that aren't on air run as previews."""
-    roots = set(watching)
+    roots = {(i, None) for i in watching}
     for inst in graph.instances.values():
         if routers.of(inst) is not None:
-            roots |= routers.kept_previewed(inst, graph.values(inst))
-    return upstream(graph, roots)
+            roots |= {_key(graph, w) for w in routers.kept_previewed_wires(inst, graph.values(inst))}
+    return _upstream(graph, roots)
 
 
 def running(graph, watching=()):
