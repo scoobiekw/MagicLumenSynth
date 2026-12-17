@@ -29,6 +29,8 @@ class PixelUpload:
 
     def write(self, ctx, image):
         """Upload `image` and return the texture it is in."""
+        if image.dtype != np.uint8:
+            raise TypeError(f"a picture to upload is uint8, not {image.dtype}")
         h, w = image.shape[:2]
         c = image.shape[2] if image.ndim == 3 else 1
         t = self.texture
@@ -37,10 +39,11 @@ class PixelUpload:
             t = self.texture = ctx.texture((w, h), c, dtype="f1")
             if self.configure is not None:
                 self.configure(t)
-            self._buffers = [ctx.buffer(reserve=w * h * c, dynamic=True) for _ in range(RING)]
+        if self._next == len(self._buffers):        # made as the ring reaches them: a still keeps one
+            self._buffers.append(ctx.buffer(reserve=w * h * c, dynamic=True))
         buffer = self._buffers[self._next]
         self._next = (self._next + 1) % RING
-        buffer.write(np.ascontiguousarray(image, dtype=np.uint8))     # no copy when it already is
+        buffer.write(np.ascontiguousarray(image))   # no copy when it already is
         t.write(buffer)
         return t
 

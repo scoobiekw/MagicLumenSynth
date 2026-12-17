@@ -41,8 +41,16 @@ def test_each_frame_round_the_ring_reaches_the_texture(ctx):
         t = up.write(ctx, image)
         assert t.size == (7, 5) and t.components == 3
         assert (read(t) == image).all()
+        assert len(up._buffers) == min(n + 1, pixel_upload.RING)     # made as the ring reaches them
     up.release()
     assert up.texture is None and up._buffers == []
+
+
+def test_a_picture_that_isnt_uint8_is_refused(ctx):
+    up = PixelUpload()
+    with pytest.raises(TypeError):
+        up.write(ctx, np.zeros((2, 2, 4), np.uint16))
+    up.release()
 
 
 def test_a_new_size_or_channel_count_makes_a_new_texture(ctx):
