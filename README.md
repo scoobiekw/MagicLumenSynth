@@ -260,6 +260,18 @@ exported layout's tab rows ask for the instances the picked tab shows, as every 
 patch is a lot to send at each tab. Feedback goes in packets of at most 1,400 bytes, so a large
 sync arrives whole.
 
+**Reset.** `/lumensynth/<instance>/<param>/reset` puts a parameter back to its value in the patch as
+last opened or saved (the show's home, not the module's default), and `/lumensynth/<instance>/reset`
+every parameter of an instance; a Group's address resets its members, and a Group's Control's
+address its parameter. Any OSC sender (Chataigne, a MIDI mapping's OSC, a button of your own) can
+send them; a 0 argument (a button's release) does nothing. Each reset is one step of Undo (Edit >
+Undo, `/lumensynth/undo`), glides and waits for its quantize as a hand move does, and leaves a
+Matrix's crosspoints alone. An instance with a parameter called `reset` (Feedback's Trigger) keeps
+that address for it. In an exported layout, **double-tap** a fader or an XY pad to send its reset:
+two quick taps that barely move it, the second within about 0.3 s of the first (a drag or a quick
+move doesn't count); on a shared page it resets the Group its tab picked. Each fader's TouchOSC
+default is its saved value too.
+
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
 radios driven by a short Lua script: their tag holds the address and the choice for each step.
 `python tools/touchosc_layout.py` rebuilds the file from the rig's modules;

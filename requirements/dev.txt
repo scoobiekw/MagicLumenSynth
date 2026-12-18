@@ -1,5 +1,6 @@
 # Running the checks locally (CLAUDE.md, README "Tests"), on top of app-windows.txt or app-macos.txt.
 pyyaml
 pytest
+lupa                        # Lua 5.1, to run the TouchOSC layout's scripts in tests
 pytest-xdist                # optional: python -m pytest -n 8 runs the suite in parallel
 ruff
