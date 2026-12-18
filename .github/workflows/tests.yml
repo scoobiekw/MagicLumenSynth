@@ -1,140 +1,23 @@
-# Lint and tests on pushes to main and on pull requests.
-#
-# Windows runs on a self-hosted runner (the maintainer's PC, label "lumensynth"), in a venv kept
-# beside the runner's work folder, for this repo's own pushes and branches only: a pull request
-# from a fork runs on GitHub's Windows runner (test-fork, where the GL tests skip: no GL 3.3), so
-# nobody else's code runs on that PC. It has a GPU, so the GL
-# tests run there too (REQUIRE_GL makes a missing context a failure). pywebview isn't installed, so
-# the window's --self-test tests skip rather than open windows on that desktop; Video out (Spout)
-# isn't installed either. The FFGL host's tests (Windows only) need test plugins built with CMake and
-# the Visual Studio C++ tools (tools/build_ffgl.py); build/ffgl is cached by their sources. Linux runs the suite on GitHub's runner with Mesa's llvmpipe (software
-# rendering), also with REQUIRE_GL.
-#
-# macOS runs in host-macos.yml, by hand only; a Mac tester checks Mac builds.
+# DIAGNOSTIC BRANCH ONLY, never to be merged: runs tools/diag_edge.py on the self-hosted runner.
 name: Tests
 
 on:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:
-  contents: read            # the token can read this repo and nothing more
-
-# One run per pull request (or per push branch): a newer commit cancels the older run, queued or
-# running, so the self-hosted runner never spends ~10 minutes on a commit nobody will merge.
-concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  contents: read
 
 jobs:
-  test:
-    name: Lint and tests (Windows, self-hosted)
-    # Only this repo's own pushes and branches run on the maintainer's PC. A pull request from a
-    # fork could run any code it likes there, so it runs on GitHub's runner instead (test-fork).
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+  diag:
+    name: Diagnose Edge (self-hosted)
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Windows, lumensynth]
     defaults:
       run:
         shell: powershell
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install
+      - name: Edge under the runner
         run: |
-          $venv = Join-Path $env:RUNNER_WORKSPACE "..\ci-venv"      # kept between runs, outside the checkout
-          if (-not (Test-Path "$venv\Scripts\python.exe")) { py -3.12 -m venv $venv }
-          & "$venv\Scripts\python.exe" -m pip install -q -r requirements/ci.txt
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          [IO.File]::AppendAllText($env:GITHUB_ENV, "PY=$venv\Scripts\python.exe`n")     # UTF-8 without a BOM
-
-      - name: Lint
-        run: |
-          & $env:PY -m ruff check .
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Cache the FFGL test plugins
-        uses: actions/cache@v4
-        with:
-          path: build/ffgl
-          key: ffgl-${{ hashFiles('tests/ffgl/**', 'resolume/**', 'shaders/MoireField.glsl', 'tools/build_ffgl.py') }}
-
-      - name: Build the FFGL test plugins
-        run: |
-          & $env:PY tools/build_ffgl.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Cache libomt
-        uses: actions/cache@v4
-        with:
-          path: libs/omt
-          key: omt-${{ hashFiles('lumensynth/omt_runtime.py', 'tools/fetch_omt.py') }}
-
-      - name: Fetch libomt (OMT In and Out's real-library tests; pinned and checked)
-        run: |
-          if (-not (Test-Path libs/omt/windows/libomt.dll)) { & $env:PY tools/fetch_omt.py }
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Test
-        env:
-          REQUIRE_GL: "1"
-        run: |
-          & $env:PY -m pytest -rs -n 8 -m "not timing"     # in parallel: about 2½ min, not 10
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $env:PY -m pytest -rs -m timing                # then the speed tests alone, unloaded
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-  test-fork:
-    name: Lint and tests (Windows, fork pull requests)
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: windows-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install
-        run: python -m pip install -r requirements/ci.txt
-
-      - name: Lint
-        run: python -m ruff check .
-
-      - name: Test
-        run: python -m pytest -rs
-
-  gl-linux:
-    name: GL tests (Linux, Mesa llvmpipe)
-    runs-on: ubuntu-latest
-    env:
-      REQUIRE_GL: "1"
-      LIBGL_ALWAYS_SOFTWARE: "1"
-      GALLIUM_DRIVER: llvmpipe
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install Mesa and a virtual X server
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb libgl1 libglx-mesa0 libgl1-mesa-dri
-
-      - name: Install
-        run: python -m pip install -r requirements/ci.txt
-
-      - name: Let Edge use its sandbox
-        # Ubuntu's AppArmor (23.10 on) stops unprivileged programs making user namespaces, which
-        # Edge's sandbox needs, so the page redraw check's headless Edge exited before it listened.
-        # This throwaway VM allows them instead of running Edge without its sandbox.
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Tests
-        # Serial: GitHub's runner has 4 cores, which llvmpipe already uses for rendering, and in parallel
-        # the tests that wait on frames time out. This job isn't the queue's bottleneck; Windows is.
-        run: xvfb-run -a python -m pytest -rs
+          $venv = Join-Path $env:RUNNER_WORKSPACE "..\ci-venv"
+          & "$venv\Scripts\python.exe" tools/diag_edge.py
