@@ -1522,7 +1522,7 @@ def test_the_tab_rows_note_their_steps_in_a_label_of_the_roots_own(instrument_ex
     rows = [prop(n, "name") for n in tree(blob).iter("node") if prop(n, "script") == touchosc_export.TAB_SCRIPT]
     assert {"master", "tabs", "setup_tabs"} <= set(rows)
     assert len(set(rows)) == len(rows) and all(re.fullmatch(r"[^\s:]+", r) for r in rows)   # one key each
-    for part in ("function update()", "self.values.x = step", "note(math.floor(self.values.x))"):
+    for part in ("function update()", "self.values.x = step", "if not reshow then note(math.floor(self.values.x)) end"):
         assert part in touchosc_export.TAB_SCRIPT
 
 

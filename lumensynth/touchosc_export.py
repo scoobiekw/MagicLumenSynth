@@ -414,7 +414,7 @@ function onValueChanged(key)
   if #tabs == 0 then parse() end
   local tab = tabs[math.floor(self.values.x) + 1]
   if tab == nil then return end
-  note(math.floor(self.values.x))
+  if not reshow then note(math.floor(self.values.x)) end   -- not a step reset by a whole layout, before update() reads the note
   local c = tab[4]
   self.color = Color(c[1], c[2], c[3])
   local shown = {}
