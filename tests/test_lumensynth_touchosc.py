@@ -924,7 +924,8 @@ def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrumen
     """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips and its Mirror) is one
     cluster, so the colour faders beside it stand taller than if Mirror took a line across the
     page; Mirror is a grid at its right, between the Flips and the blend grid (the maintainer's
-    choice), so its XY pad and faders run the cluster's height, as tall as the colour faders; its
+    choice), so its XY pad and faders run the cluster's height, as tall as the colour faders (a
+    fader's name inside its foot, the maintainer's choice; the pad's under it); its
     Bypass sits right after its name; and a page's groups run left to right as the signal does
     (#590): a source's Colour, then its Geometry; the Composition's Feedback before its Pan and zoom."""
     blob, _ = instrument_layout(instrument)
@@ -932,7 +933,10 @@ def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrumen
     xy, mirror, hue, zoom, flip, blend = (frame(kids[n]) for n in (
         "page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift", "page1_m2_scale", "page1_m2_flip_h", "page1_into_mode"))
     assert hue[0] + hue[2] < xy[0] < zoom[0] < flip[0] < flip[0] + flip[2] <= mirror[0] < mirror[0] + mirror[2] < blend[0]
-    assert (xy[1], xy[1] + xy[3]) == (hue[1], hue[1] + hue[3]) == (zoom[1], zoom[1] + zoom[3]) and xy[2] == xy[3]
+    under = touchosc_export.LABEL_H                 # a fader's name inside its foot, an XY pad's under it
+    assert (xy[1], xy[1] + xy[3] + under) == (hue[1], hue[1] + hue[3]) == (zoom[1], zoom[1] + zoom[3]) and xy[2] == xy[3]
+    hue_name = frame(kids["page1_m1_hue_shift_name"])
+    assert hue[1] < hue_name[1] and hue_name[1] + hue_name[3] == hue[1] + hue[3]
     assert mirror[3] >= touchosc_export.LINE_H and mirror[2] >= 2 * touchosc_export.BUTTON
     name = next(frame(n) for n in kids.values() if (prop(n, "name") or "").endswith("_group") and text_of(n) == "Geometry")
     bypass = frame(kids["page1_side_a_s1_geo_bypass"])

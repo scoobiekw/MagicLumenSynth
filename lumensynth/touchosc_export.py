@@ -1208,7 +1208,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   the crossfader, Tap on its left and tap tempo's ÷2, ×2 and Pulse's Resync on its right, as the
 #   rig's ÷2 and ×2 (#532).
 # - On a page: rows of choices along the top, then left to right a group per instance, its name
-#   over it: tall narrow faders named under them, X and Y pairs as one XY pad, buttons; an
+#   over it: tall narrow faders named inside their foot, X and Y pairs as one XY pad, buttons; an
 #   effect's Bypass beside its name (the maintainer's choice), so no row under the group.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
 # <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
@@ -2334,8 +2334,9 @@ def _drawn(pp, page, item, frame, colour):
     text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "fader":                             # as wide as its column lets it, as the rig's (#590)
         fw = min(LEVEL_W, round(w * FADER_W / PITCH))
-        return [_fader_nodes(name, slot, (x + (w - fw) // 2, y, fw, h - LABEL_H), colour),
-                _under(name, text, (x, y + h - LABEL_H, w, LABEL_H), _follow([slot], [text]))]
+        return [_fader_nodes(name, slot, (x + (w - fw) // 2, y, fw, h), colour),           # its name inside its
+                _under(name, text, (x, y + h - LABEL_H, w, LABEL_H), _follow([slot], [text]))]  # foot, as the levels'
+                                                    # (the maintainer's choice over the rig's name under it)
     if kind == "xy":
         ys = item[2]
         texts = [text, _in_group(ys.text, head, ys.present[0][1])]

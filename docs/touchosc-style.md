@@ -49,6 +49,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    head's `pan` (X) and `tilt` (Y), whichever comes first. On every page: the Perform pages, Setup's, and the Nest page,
    where the pads stand at the right end of the fader row (as the rig's camera pages have theirs),
    one per pair the routed input plays (of the rig's 14 places, a pad takes one). Its name under it: "X / Y".
+   A Perform or Setup page's fader has its name inside its foot, white, sized to its column, as the
+   strip's levels show theirs, so the fader runs its column's full height (the maintainer's choice
+   over the rig's name under it); the Nest page's faders keep theirs under them for now.
    Pads are as big as their page allows (the maintainer: "Big XY pads, long faders preferred"): a
    cluster's pad first runs the cluster's full height, its rows (Mirror) beside it over the faders.
 4. **Nothing overlaps**, and nothing leaves its page or the screen.
