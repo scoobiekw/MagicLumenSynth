@@ -5,17 +5,31 @@
 // premultiplied: its straight colour is the layer colour and its alpha the coverage, which the
 // side's crossfade level scales (as a layer colour's alpha does in blend.py).
 //
-// The crossfade levels follow Resolume's curve: each side's level is min(1, 2 x its share), so 0
-// is A alone, 1 is B alone and the middle shows both at full. Intersect keeps only where both
+// The crossfade's curve (curve: index into the manifest's choices, scoobiekw/MagicLumenSynth#653)
+// shapes the levels. Full middle, the default, is Resolume's curve: each side's level is
+// min(1, 2 x its share), so 0 is A alone, 1 is B alone and the middle shows both at full. Linear
+// is 1 - x and x; Equal power cos(x pi/2) and sin(x pi/2), about 0.71 each in the middle, so the
+// brightness holds. S-curve eases the position with smoothstep (slow off each end, quick through
+// the middle) and Ease at centre with its inverse (quick off each end, slow through the middle,
+// to hold the blend), both then taking Full middle's levels, so the blend held in the middle is
+// both at full, as Full middle's middle is. Every curve is A alone at 0 and B alone at 1, so the
+// manifest's "unread" holds for all of them. Intersect keeps only where both
 // are, so levels alone would leave nothing at either end: instead it shows A alone at 0, B alone
 // at 1 and the intersection of both at full in the middle, mixed (premultiplied) in a straight
 // line between them. The mask modes (LumenMask.glsl, LumenSynth's own, after blend.MODES: B's
 // alpha or brightness keeps A) run the same way: A alone at 0, A masked by B at full in the middle,
 // B alone at 1, so the first half's crossfade is the mask's strength (0 A as it is, the middle A
-// fully masked); A isn't read at 1 nor B at 0, as the manifest's "unread" says. An unplugged input
+// fully masked); A isn't read at 1 nor B at 0, as the manifest's "unread" says. These have no
+// levels, so S-curve and Ease at centre ease their position, and Linear and Equal power, which
+// shape only levels, run them as Full middle does. An unplugged input
 // is transparent black. Auto (a Trigger) is the host's: it moves the crossfade over beats (the
 // manifest's "fade").
 const int INTERSECT = 5;            // blend.MODES.index("intersect")
+const int LINEAR = 1;               // the manifest's curve choices: full_middle, linear, s_curve,
+const int S_CURVE = 2;              // equal_power, ease_centre
+const int EQUAL_POWER = 3;
+const int EASE_CENTRE = 4;
+const float HALF_PI = 1.5707963;
 
 uniform sampler2D in_a;
 uniform sampler2D in_b;
@@ -25,8 +39,34 @@ uniform int kind_a;
 uniform int kind_b;
 uniform int mode;
 uniform float crossfade;
+uniform int curve;
 
 layout(location = 0) out vec4 picture;
+
+// The position as the curve eases it: smoothstep for S-curve, its inverse for Ease at centre
+// (x = 1/2 - sin(asin(1 - 2y) / 3) solves 3x^2 - 2x^3 = y), as it is for the others. The ends
+// stay exactly 0 and 1, which float sin() wouldn't quite give, so A alone and B alone are exact.
+float eased(float x)
+{
+    if (x <= 0.0 || x >= 1.0)
+        return x;
+    if (curve == S_CURVE)
+        return x * x * (3.0 - 2.0 * x);
+    if (curve == EASE_CENTRE)
+        return 0.5 - sin(asin(clamp(1.0 - 2.0 * x, -1.0, 1.0)) / 3.0);
+    return x;
+}
+
+// Side A's level and side B's at position x.
+vec2 levels(float x)
+{
+    if (curve == LINEAR)
+        return vec2(1.0 - x, x);
+    if (curve == EQUAL_POWER)                       // sin((1 - x) pi/2) is cos(x pi/2), exactly 0 at 1
+        return vec2(sin((1.0 - x) * HALF_PI), sin(x * HALF_PI));
+    x = eased(x);
+    return vec2(min(1.0, 2.0 * (1.0 - x)), min(1.0, 2.0 * x));
+}
 
 vec4 side(sampler2D tex, int plugged, int kind)
 {
@@ -45,10 +85,10 @@ void main()
     if (mode == INTERSECT || lumen_is_mask(mode)) {     // A alone, into both at the middle, into B alone
         vec4 both = mode == INTERSECT ? blendLayers(straight(a), a.a, straight(b), b.a, mode)
                                       : lumen_mask(a, b, 1.0, mode);
-        picture = crossfade <= 0.5 ? mix(a, both, 2.0 * crossfade) : mix(both, b, 2.0 * crossfade - 1.0);
+        float x = eased(crossfade);
+        picture = x <= 0.5 ? mix(a, both, 2.0 * x) : mix(both, b, 2.0 * x - 1.0);
         return;
     }
-    float level_a = min(1.0, 2.0 * (1.0 - crossfade));
-    float level_b = min(1.0, 2.0 * crossfade);
-    picture = blendLayers(straight(a), a.a * level_a, straight(b), b.a * level_b, mode);
+    vec2 level = levels(crossfade);
+    picture = blendLayers(straight(a), a.a * level.x, straight(b), b.a * level.y, mode);
 }

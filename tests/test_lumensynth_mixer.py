@@ -359,3 +359,116 @@ def test_what_moves_between_frames_with_no_edit_is_in_moving_controls(host):
         assert moved <= set(moving), moved - set(moving)
         assert all(now[a] == v for a, v in moving.items())
         before = now
+
+
+# The crossfade's curve (scoobiekw/MagicLumenSynth#653). blend.py has Full middle's levels only,
+# so the other curves are checked against their formulas: each side's level read back alone, as
+# the alpha of a flat opaque white wired to that side only (alpha mode: the side's coverage times
+# its level). The Picture is 16-bit float, hence the tolerance.
+CURVES = ["full_middle", "linear", "s_curve", "equal_power", "ease_centre"]
+LEVEL = 1e-3
+
+
+def smoothstep(x):
+    return x * x * (3 - 2 * x)
+
+
+def inverse_smoothstep(y):
+    return 0.5 - np.sin(np.arcsin(1 - 2 * y) / 3)
+
+
+def eased(curve, x):
+    return {"s_curve": smoothstep, "ease_centre": inverse_smoothstep}.get(curve, lambda v: v)(x)
+
+
+def levels(curve, x):
+    """Side A's level and side B's at crossfade x, as the issue's table gives them."""
+    if curve == "linear":
+        return 1 - x, x
+    if curve == "equal_power":
+        return np.cos(x * np.pi / 2), np.sin(x * np.pi / 2)
+    x = eased(curve, x)                                 # S-curve and Ease at centre ease Full middle's
+    return min(1.0, 2 * (1 - x)), min(1.0, 2 * x)
+
+
+def level_patch(side, curve, fade):
+    patch = mixer_patch("alpha", fade, (side,), curve=curve)
+    patch["instances"][0 if side == "a" else 1]["params"] = {"level": 1.0, "coverage": 1.0}
+    return patch
+
+
+def test_the_curves_levels_are_the_issues_table_at_the_quarters():
+    want = {"full_middle": [(1, 0), (1, 0.5), (1, 1), (0.5, 1), (0, 1)],
+            "linear": [(1, 0), (0.75, 0.25), (0.5, 0.5), (0.25, 0.75), (0, 1)],
+            "s_curve": [(1, 0), (1, 0.3125), (1, 1), (0.3125, 1), (0, 1)],
+            "equal_power": [(1, 0), (0.92388, 0.38268), (0.70711, 0.70711), (0.38268, 0.92388), (0, 1)],
+            "ease_centre": [(1, 0), (1, 0.65270), (1, 1), (0.65270, 1), (0, 1)]}
+    for curve, rows in want.items():
+        got = [levels(curve, x) for x in (0.0, 0.25, 0.5, 0.75, 1.0)]
+        np.testing.assert_allclose(got, rows, atol=1e-5, err_msg=curve)
+
+
+@pytest.mark.parametrize("fade", [0.0, 0.25, 0.5, 0.75, 1.0])
+@pytest.mark.parametrize("curve", CURVES)
+def test_each_curve_gives_a_and_b_their_levels(host, curve, fade):
+    want = levels(curve, fade)
+    for i, side in enumerate("ab"):
+        host.load_patch(level_patch(side, curve, fade))
+        assert mixed(host)[3] == pytest.approx(want[i], abs=LEVEL), side
+
+
+def test_a_mixer_without_a_curve_is_full_middle(host):
+    host.load_patch(mixer_patch())
+    assert host.resolve("/lumensynth/mixer/curve")[1].default == "full_middle"
+    assert next(i for i in host.patch()["instances"] if i["id"] == "mixer")["params"]["curve"] == "full_middle"
+
+
+@pytest.mark.parametrize("mode", blend.MODES + masks.MODES)
+def test_a_patch_without_a_curve_renders_exactly_as_mixer_0_1_0_did(host, mode):
+    """0.1.0 stays, unchanged, for patches pinned to it; a patch without a curve takes Full
+    middle, which is 0.1.0's crossfade to the bit."""
+    for fade in (0.0, 0.2, 0.5, 0.7, 1.0):
+        pictures = []
+        for version in ("0.1.0", "0.2.0"):
+            patch = mixer_patch(mode, fade)
+            patch["instances"][2]["version"] = version
+            host.load_patch(patch)
+            assert next(i for i in host.patch()["instances"] if i["id"] == "mixer")["version"] == version
+            host.run_frame()
+            pictures.append(host.read_output("mixer"))
+        np.testing.assert_array_equal(pictures[0], pictures[1], err_msg=f"{mode} at {fade}")
+
+
+def premultiplied_at(host, mode, fade, curve):
+    host.load_patch(mixer_patch(mode, fade, curve=curve))
+    host.run_frame()
+    return np.array(host.read_output("mixer")[0, 0].tolist())
+
+
+@pytest.mark.parametrize("curve", CURVES)
+@pytest.mark.parametrize("mode", ["intersect", "mask", "luma_mask_inverted"])
+def test_intersect_and_the_masks_ease_their_fade_or_run_as_full_middle(host, mode, curve):
+    """A alone at 0, both at full in the middle, B alone at 1, as ever; S-curve and Ease at
+    centre ease the position between, and Linear and Equal power have no levels to shape here."""
+    a_only, both, b_only = (premultiplied_at(host, mode, x, "full_middle") for x in (0.0, 0.5, 1.0))
+    for fade in (0.0, 0.25, 0.5, 0.75, 1.0):
+        x = eased(curve, fade)
+        want = a_only + (both - a_only) * 2 * x if x <= 0.5 else both + (b_only - both) * (2 * x - 1)
+        np.testing.assert_allclose(premultiplied_at(host, mode, fade, curve), want, atol=LEVEL, err_msg=str(fade))
+
+
+@pytest.mark.parametrize("curve", ["s_curve", "ease_centre"])
+def test_auto_moves_the_position_linearly_and_the_curve_shapes_it(host, curve):
+    host.load_patch(level_patch("b", curve, 0.0))
+    host.apply_control_message("/lumensynth/mixer/auto_length", ["4"])
+    host.apply_control_message("/lumensynth/mixer/auto", [])
+    mixed(host, 0.0)
+    got = mixed(host, 1.0)                              # a quarter of the way
+    assert crossfade(host) == pytest.approx(0.25)
+    assert got[3] == pytest.approx(levels(curve, 0.25)[1], abs=LEVEL)
+
+
+def test_the_curve_is_set_over_osc(host):
+    host.load_patch(level_patch("b", "full_middle", 0.25))
+    assert host.apply_control_message("/lumensynth/mixer/curve", ["linear"])
+    assert mixed(host)[3] == pytest.approx(0.25, abs=LEVEL)
