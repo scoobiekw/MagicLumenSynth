@@ -76,11 +76,13 @@ def test_file_settings_keeps_the_palette_and_the_export_takes_it(tmp_path, monke
     assert app.settings_state()["touchosc"]["palette"] == {"setup": "#ff00ff"}     # kept as it was
     got = {}
 
-    def for_patch(patch, instances, title, palette=None):
-        got["palette"] = palette
+    def for_patch(patch, instances, title, palette=None, saved=None):
+        got["palette"], got["saved"] = palette, saved
         return b"layout", {}
     monkeypatch.setattr(touchosc_export, "for_patch", for_patch)
     app.host = SimpleNamespace(lock=threading.Lock(), patch=lambda: {"instances": []},
+                               saved_patch=lambda: {"instances": [], "saved": True},
                                graph=SimpleNamespace(instances={}))
     assert app.touchosc_layout()[0] == b"layout"
     assert got["palette"] == {"setup": (1.0, 0.0, 1.0)}
+    assert got["saved"] == {"instances": [], "saved": True}        # its defaults: the patch as saved (#652)

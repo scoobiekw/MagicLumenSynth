@@ -2104,7 +2104,7 @@ class App:
         with host.lock:
             patch, instances = host.patch(), dict(host.graph.instances)
             title = self.patch_name or "MagicLumenSynth"
-            data, info = touchosc_export.for_patch(patch, instances, title, palette)
+            data, info = touchosc_export.for_patch(patch, instances, title, palette, host.saved_patch())
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):
@@ -2119,7 +2119,7 @@ class App:
                 return None
             patch, instances = host.patch(), dict(host.graph.instances)
             title = self.patch_name or "MagicLumenSynth"
-            xml, _ = touchosc_export.xml_for_patch(patch, instances, title, palette)
+            xml, _ = touchosc_export.xml_for_patch(patch, instances, title, palette, host.saved_patch())
         return xml
 
     def served_touchosc_signature(self):

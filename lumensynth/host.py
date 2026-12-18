@@ -195,6 +195,18 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its
                                                  module (presets.py), replacing one of that name
     /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it
+    /lumensynth/<instance>/<param>/reset   put the parameter back to its value in the patch as last
+                                           opened or saved (the show's home; not its module's
+                                           default); a Group's Control's address resets its
+                                           parameter (#652)
+    /lumensynth/<instance>/reset           every parameter of the instance back so; a Group's
+                                           address resets its members'. Each reset is one step
+                                           of Undo, glides and waits for its quantize as a hand
+                                           move does, and leaves a Matrix's crosspoints and Use
+                                           take as they are (route them); a 0 (a button's release)
+                                           does nothing. One of a parameter called reset (Feedback's
+                                           Trigger) is that parameter's. An instance added since
+                                           the patch was saved has nothing to go back to: unchanged
     /lumensynth/instance/add <module> [<id>]   live edits (edits.py, apply_edits): compiled off
     /lumensynth/instance/remove <id>           air and swapped in on a frame boundary; from
     /lumensynth/instance/rename <id> <new id>  another thread, checked at once and applied at
@@ -397,6 +409,11 @@ def _crosspoint(inst, p):
     return p.port is not None and p.port[0] == matrix_module.CROSSPOINT and matrix_module.is_matrix(inst)
 
 
+def _routes(inst, p):
+    """Whether a reset leaves p alone as routing a Matrix: a crosspoint, or its use_take (#652)."""
+    return _crosspoint(inst, p) or (p.id == matrix_module.USE_TAKE and matrix_module.is_matrix(inst))
+
+
 def _confirm(arg):
     """Whether a control message's argument is a crosspoint set's "confirm" (any case)."""
     return isinstance(arg, str) and arg.lower() == matrix_module.CONFIRM
@@ -447,6 +464,9 @@ NOT_IN_OSC = re.compile(r"[ #*,?\[\]{}]")       # characters an OSC address can'
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
 PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
+RESET = "reset"                     # /lumensynth/<instance>[/<param>]/reset: back to the patch as saved (#652)
+RESET_SUFFIX = "/" + RESET
+FOLLOWS = None                      # a reset's value for a parameter that follows a host-wide one (the Stage white)
 SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
 SALVO_ACTIONS = ("save", "load", "remove")
 SALVO_LOADED = PREFIX + "/{instance}/salvo/loaded"        # feedback only: the Salvo loaded last
@@ -1581,24 +1601,171 @@ class Host:
             elif suffix.startswith("mod/"):
                 setting = suffix.split("/")[1]
                 ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
-            elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
-                ok = self._hold_value(inst, p, args, norm=suffix in NORM_SUFFIXES)     # waits for Take
-            elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
-                ok = self._queue_value(inst, p, args, norm=suffix in NORM_SUFFIXES)
             elif suffix == "depth":
                 ok = inst.values.set_depth(p.id, args)
             else:
-                ok = inst.values.set(p.id, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
-                if ok:
-                    self._stop_fade(inst, p.id)         # a hand on it stops an Auto
-                if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
-                    self._release_held(set(map(id, self.graph.instances.values())))
+                ok = self._hand_value(inst, p, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
             why = NOT_A_VALUE
         if not ok:
             self._ignored.warn(address, given, why)
         if source is not None:
             self.monitor.record(source, address, given, ok, why, sender)
         return bool(ok)
+
+    def _hand_value(self, inst, p, args, norm=False, now=False):
+        """Set parameter p's value from a control message's arguments, as a hand on it does
+        (host locked): a quantized one waits for its point (a Router's cut) or, held for a
+        Matrix's Take, for the Take; any other glides (not `now`) and stops an Auto on it."""
+        if p.quantize and matrix_module.holds(inst, p):
+            return self._hold_value(inst, p, args, norm=norm)      # waits for Take
+        if p.quantize:
+            return self._queue_value(inst, p, args, norm=norm)
+        ok = inst.values.set(p.id, args, norm=norm, now=now)
+        if ok:
+            self._stop_fade(inst, p.id)         # a hand on it stops an Auto
+        if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
+            self._release_held(set(map(id, self.graph.instances.values())))
+        return ok
+
+    # ------------------------------------------------------------ Reset (#652)
+    def saved_patch(self):
+        """The patch as last opened or saved (what unsaved() compares with), a copy; None with
+        no patch loaded."""
+        with self.lock:
+            return copy.deepcopy(self._saved) if self.graph is not None else None
+
+    def saved_value(self, instance_id, param_id):
+        """Parameter param_id of instance instance_id as it is in the patch as last opened or
+        saved, in real units: the value a reset puts back. FOLLOWS (None) for one that follows a
+        host-wide value there (the Stage white), its module's default for one the patch as saved
+        has no value for (a row grown since). Raises KeyError for an instance or parameter that
+        patch hasn't (added since) or the running one hasn't."""
+        with self.lock:
+            inst = self._instance(str(instance_id))
+            p = inst.manifest.parameter(str(param_id)) if inst is not None else None
+            if p is None:
+                raise KeyError(f"no parameter {instance_id}/{param_id} in the patch")
+            raw = next((i for i in (self._saved or {}).get("instances", []) if i.get("id") == inst.id), None)
+            if raw is None:
+                raise KeyError(f"{inst.name} isn't in the patch as saved")
+            params = inst.manifest.current_ids(raw.get("params"))
+            if p.id in params:
+                return copy.deepcopy(params[p.id])
+            return FOLLOWS if p.follows else p.default
+
+    def _resettable(self, inst):
+        """An instance's parameters a reset puts back: all but Triggers and what routes a Matrix (its
+        crosspoints, and its use_take, which turned off lands what is held for Take)."""
+        return [p for p in inst.manifest.parameters if p.type != "trigger" and not _routes(inst, p)]
+
+    def _now_value(self, inst, p):
+        """Where parameter p is set, as a reset compares it (host locked): the last change waiting
+        for its quantize or held for Take, else its target; FOLLOWS while it follows the host."""
+        waiting = [value for _, q, pid, value in self._queued if q is inst and pid == p.id]
+        held = self._held.get(id(inst), (inst, {}))[1]
+        if p.id in held:
+            return held[p.id]
+        if waiting:
+            return waiting[-1]
+        if p.follows and p.id not in inst.values.overrides:
+            return FOLLOWS
+        return inst.values.targets[p.id]
+
+    def _put_value(self, inst, p, v):
+        """Set p to v (FOLLOWS: following the host-wide value again) as a hand move (host locked)."""
+        if v is FOLLOWS:
+            inst.values.overrides.discard(p.id)
+            return True
+        return self._hand_value(inst, p, [v])
+
+    def reset(self, target, param_id=None):
+        """Put parameters back to their values in the patch as last opened or saved (saved_value),
+        as /lumensynth/<target>[/<param>]/reset does: one parameter of instance `target`, or with
+        no param_id every parameter of it, or of each member of Group `target`; a Group's Control's
+        id as param_id is its parameter. One step of Undo ("Reset Pattern 3"), none when nothing
+        changes; values glide and wait for their quantize as a hand move's, and a Matrix's
+        crosspoints and Triggers are left as they are. Returns how many parameters it changed.
+        Raises ValueError: no such instance, Group or parameter, a Trigger or crosspoint named, or
+        an instance the patch as saved hasn't (added since)."""
+        with self.lock:
+            if self.graph is None:
+                raise ValueError("no patch loaded")
+            found = self._reset_targets(str(target), param_id)
+            changes = self._reset(*found)
+        if changes:
+            self._changed()
+        return changes
+
+    def _reset_targets(self, target, param_id):
+        """([(instance, parameter)], label) a reset of `target` (and param_id) puts back (host
+        locked). Raises ValueError as reset does."""
+        group = groups_module.find(self.fields, target) if self._instance(target) is None else None
+        if param_id is not None:
+            inner = groups_module.target(self.fields, target, str(param_id)) if group is not None else None
+            iid, pid = inner if inner is not None else (target, str(param_id))
+            inst = self._known_instance(iid)
+            p = inst.manifest.parameter(pid)
+            if p is None:
+                raise ValueError(f"{inst.name} has no parameter {pid!r}")
+            if p.type == "trigger":
+                raise ValueError(f"{inst.name}'s {p.name or p.id} is a Trigger: it has no value to reset")
+            if _routes(inst, p):
+                raise ValueError(f"{inst.name}'s {p.name or p.id} routes the Matrix: a reset doesn't route it")
+            return [(inst, p)], f"Reset {inst.name} {p.name or groups_module.readable(p.id)}"
+        if group is not None:
+            members = [self._instance(m) for m in group.get("members", [])]
+            return ([(inst, p) for inst in members if inst is not None for p in self._resettable(inst)],
+                    f"Reset {group.get('name') or group['id']}")
+        inst = self._known_instance(target)
+        return [(inst, p) for p in self._resettable(inst)], f"Reset {inst.name}"
+
+    def _reset(self, params, label):
+        """reset's work (host locked): how many of `params` it changed, recorded as one step."""
+        changes, missing = [], set()
+        for inst, p in params:
+            try:
+                saved = self.saved_value(inst.id, p.id)
+            except KeyError:
+                missing.add(inst.name)          # added since: nothing to go back to
+                continue
+            was = self._now_value(inst, p)
+            if saved is not FOLLOWS and was is not FOLLOWS:
+                v = inst.values.coerce(p, [saved])
+                if v is None or v == inst.values.coerce(p, [was]):
+                    continue
+            elif saved is was:
+                continue
+            if self._put_value(inst, p, saved):
+                changes.append((inst.id, p.id, was, saved))
+        if params and len(missing) == len({inst.id for inst, _ in params}):
+            raise ValueError(f"{', '.join(sorted(missing))} isn't in the patch as saved: nothing to reset it to")
+        if changes:
+            self._graph_history.record_values(label, changes)
+        return len(changes)
+
+    def _reset_message(self, name, args):
+        """/lumensynth/<instance>/<param>/reset, /lumensynth/<instance or Group>/reset (reset),
+        else None: a parameter called reset keeps its address (Feedback's Trigger)."""
+        parts = name.split("/")[1:]
+        if len(parts) not in (3, 4) or "/" + parts[0] != PREFIX or parts[-1] != RESET:
+            return None
+        if len(parts) == 3:
+            inst = self._instance(parts[1])
+            if inst is not None and inst.manifest.parameter(RESET) is not None:
+                return None
+            if inst is None and (groups_module.find(self.fields, parts[1]) is None
+                                 or groups_module.target(self.fields, parts[1], RESET) is not None):
+                return None
+        elif self.resolve(PREFIX + "/" + "/".join(parts[1:3])) is None:
+            return None
+        if args and (args[0] is False or first_number(args) == 0):
+            return True, ""                     # a button's release
+        try:
+            found = self._reset_targets(parts[1], parts[2] if len(parts) == 4 else None)
+            self._reset(*found)
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
 
     def _unconfirmed(self, inst, p, suffix, args):
         """Whether a control message sets a Matrix's crosspoint to a Feedback crosspoint
@@ -1646,6 +1813,9 @@ class Host:
         mapped = self._mapping_message(name, args)
         if mapped is not None:
             return mapped
+        reset = self._reset_message(name, args)
+        if reset is not None:
+            return reset
         if name in edits_module.ADDRESSES:
             return self._edit_message(name, args)
         if name in (group_library_module.PLACE_ADDRESS, group_library_module.SAVE_ADDRESS):
@@ -3201,13 +3371,21 @@ class Host:
         A batch that changes the graph's structure or layout is one step of the node graph's
         history (graph_history.py), named `label` (else graph_history.label says what it did);
         [{"op": "undo"}] and [{"op": "redo"}], a batch of their own, take one back or again
-        (undo, redo)."""
+        (undo, redo); a reset's step (reset) sets its values back, or again, compiling nothing."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
             back = self._history_op(edits)
-            if back is not None:
+            wanted = self._graph_history.values(back) if back is not None else None
+            if wanted is not None:                  # a reset's step: its values put back as they were
+                for iid, pid, v in wanted:
+                    inst = self.graph.instances.get(iid)
+                    p = inst.manifest.parameter(pid) if inst is not None else None
+                    if p is not None:
+                        self._put_value(inst, p, v)
+                self._graph_history.moved(back)
+            elif back is not None:
                 edited, _ = self._graph_history.target(before, back)    # raises: nothing changes
                 if not self._apply_edited(before, edited, edits, label, in_place=self._same_graph(before, edited)):
                     return
