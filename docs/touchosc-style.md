@@ -77,8 +77,12 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    among its rows' steps, up to 80 each (#590). A row of choices that would stand alone on a line
    of its own (a blend mode) is a grid instead, two steps a line, at the page's right under the
    lines above it, and the groups take the height it would have had (the maintainer's choice);
-   one grid a page, and only where each of its lines stays 44 px tall or more. An effect's Bypass sits
-   beside its name, a 44 px button at the right end of the name's row, a gap under that row (the
+   one grid a page, 150 px wide, and only where each of its lines stays 44 px tall or more. A
+   group's own row of choices (Geometry's Mirror) is a grid as well, at the group's right end beside
+   its last column, its name in the foot of the group's name row, so the group's pad and faders run
+   its full height and Mirror sits between the Flips and the blend grid (the maintainer's choice).
+   An effect's Bypass sits right after its name, a 44 px button, its name's label as wide as its
+   text, a gap under that row (the
    maintainer's choice over the rig's Bypass under the panel), so no row is kept under the group
    and its faders and pads take that height; a group too narrow for both has the Bypass as its
    name bar, the name over it; every name row on such a page is as tall.
