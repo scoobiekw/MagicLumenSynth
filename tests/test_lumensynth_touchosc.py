@@ -27,6 +27,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import groups  # noqa: E402
+from lumensynth import matrix  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
@@ -620,8 +621,8 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
     for n, b in enumerate(grid, 1):
         words = prop(b, "tag").split()
         assert words[:3] == ["|".join(crosspoints), "|".join([str(n)] * 8), "|".join(["0"] * 8)]   # a Source never feeds back
-        assert paths(b) == crosspoints + ["/lumensynth/sources/inputs/labels"]
-        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 7 + ["1"]
+        assert paths(b) == crosspoints + ["/lumensynth/sources/inputs/labels"] + [a + "/loops" for a in crosspoints]
+        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 7 + ["1"] * 9
         assert prop(b, "script") == touchosc_export.NEST_BUTTON_SCRIPT and prop(b, "interactive") == ("1" if n < 20 else "0")
         assert f"{page}_in{n}_label" in kids                # unwired (20-25): live, dim, unnamed (#651)
     for n in range(1, 20):                              # what a press sends, routed by the host
@@ -730,6 +731,84 @@ def test_the_re_entries_sit_under_the_grid_and_take_a_hold_where_they_feed_back(
     assert all(f"{page}_in{n}_ring" in kids and f"{page}_in{n}_loop" in kids for n in range(26, 31))
     assert not instrument.apply_control_message("/lumensynth/sources/output8", [30])        # a tap's plain set: refused
     assert instrument.apply_control_message(*touchosc_export.confirmed("/lumensynth/sources/output8", 30))
+
+
+def test_every_nest_place_has_a_ring_and_a_loop_mark_shown_only_where_it_holds(instrument):
+    """#660: a ring and a loop mark for each grid and Re-entries place, hidden where it takes no
+    hold at export, so a place that feeds back later can show them; and the same nodes whether a
+    Re-entry is wired or not, so a served layout changes by updates alone (#651)."""
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    for n in range(1, 31):
+        ring, mark = kids[f"{page}_in{n}_ring"], kids[f"{page}_in{n}_loop"]
+        shown = "1" if n > 25 else "0"                  # the Re-entries feed back; a Source never does
+        assert prop(ring, "visible") == shown and prop(mark, "visible") == shown, n
+        assert prop(ring, "interactive") == "0" and text_of(mark) == touchosc_export.LOOP_MARK
+    names = set(kids)
+    instrument.remove_wire(("sources", "input27"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    kids = nest_kids(instrument_layout(instrument)[0])
+    assert set(kids) == names                           # nothing added or taken away
+    assert prop(kids[f"{page}_in27_ring"], "visible") == "0" and prop(kids[f"{page}_in27_loop"], "visible") == "0"
+    assert prop(kids[f"{page}_in27"], "tag").split()[2] == "|".join(["0"] * 8)
+
+
+def test_feedback_lists_each_crosspoints_feedback_inputs_as_the_wires_change(instrument):
+    """#660: after each Matrix output's crosspoint address, /loops lists the inputs that, routed
+    there, feed back (matrix.feedback, counting any route as the export does), an empty message
+    where none does. Unwire a Re-entry and it leaves every output's list; wire it again and it is
+    back, with no export, so the Nest page's place takes its hold."""
+    crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 10)]
+    loops = matrix.feedback(instrument.graph.instances["sources"], instrument.graph.instances, every_route=True)
+    fed = dict(instrument.controls())
+    assert all(fed[a + "/loops"] == loops.get(f"output{k}", []) for k, a in enumerate(crosspoints, 1))
+    assert fed[crosspoints[0] + "/loops"] == [26, 27, 28, 29, 30]
+    assert all(fed[f"/lumensynth/destinations/output{k}/loops"] == [] for k in range(1, 6))     # nothing feeds back there
+    assert instrument.resolve(crosspoints[0] + "/loops") is None       # feedback only: not a value to set
+    source = tuple(instrument.graph.instances["sources"].wires["input27"])
+    instrument.remove_wire(("sources", "input27"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    fed = dict(instrument.controls())
+    assert all(27 not in fed[a + "/loops"] for a in crosspoints) and 26 in fed[crosspoints[0] + "/loops"]
+    instrument.add_wire(source, ("sources", "input27"))
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    fed = dict(instrument.controls())
+    assert all(27 in fed[a + "/loops"] for a in crosspoints[:8])
+
+
+def test_a_re_entry_wired_after_export_takes_its_hold_from_feedback(instrument):
+    """#660: a Re-entry wired into a place left empty at export: its button listens to each slot
+    tab's /loops, and NEST_BUTTON_SCRIPT takes the hold from it, its input among those listed
+    (HOLD_SECONDS), so it shows its ring and mark and, held, sends the confirmed form the host
+    takes; a tap's plain set is refused. Before that feedback comes, the tag's holds."""
+    source = tuple(instrument.graph.instances["sources"].wires["input27"])
+    instrument.remove_wire(("sources", "input27"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    b = kids[f"{page}_in27"]
+    crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
+    assert prop(b, "interactive") == "0" and prop(b, "tag").split()[2] == "|".join(["0"] * 8)    # empty, no hold
+    assert paths(b)[-8:] == [a + "/loops" for a in crosspoints]
+    assert all(m.findtext("enabled") == "1" for m in b.findall("messages/osc")[-8:])   # every tab's, whichever is picked
+    script = prop(b, "script")
+    assert f"local HOLD = {touchosc_export.HOLD_SECONDS}" in script
+    assert 'looping[string.lower(a .. "/loops")] = t' in script
+    assert "if fed ~= nil then return fed[input] and HOLD or 0 end" in script     # from feedback, else the tag's
+    assert "loops[t] = fed" in script and "if t == active then show() end" in script
+    instrument.add_wire(source, ("sources", "input27"))
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    fed = dict(instrument.controls())
+    assert all(27 in fed[a + "/loops"] for a in crosspoints)               # what the script takes its hold from
+    assert not instrument.apply_control_message(crosspoints[3], [27])       # a tap's plain set: refused
+    assert instrument.apply_control_message(*touchosc_export.confirmed(crosspoints[3], 27))      # held: routed
+    xy = touchosc_export.XY_SOURCE_SCRIPT           # the Destinations page's sources: the same, punch going back
+    assert xy.count('self.parent:notify("back")') == 2 and "loops[t] = fed" in xy
 
 
 def test_the_faders_follow_what_the_output_routes(instrument):

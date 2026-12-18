@@ -56,6 +56,7 @@ from .host import BPM_ADDRESS
 from .host import DOUBLE_TEMPO
 from .host import HALVE_TEMPO
 from .host import LABEL
+from .host import LOOPS
 from .host import PARAM_ADDRESS
 from .host import PENDING
 from .host import RESYNC
@@ -1152,7 +1153,8 @@ def salvo_buttons(name, inst, frame, colour, columns=None):
 # notify "target" {t, n, r, g, b}). On it the output's crosspoint as a 5x5 grid of the Matrix's inputs 1-25
 # (its Sources), named by their labels, then a row of the inputs after them (its Re-entries: those
 # wired, and the next ones up to the grid's width), every place live (#651: one wired later names
-# itself and routes, by the Matrix's /inputs/labels feedback, with no export), and
+# itself and routes, by the Matrix's /inputs/labels feedback, with no export; #660: where it feeds back it
+# takes its hold, ring and loop mark from each crosspoint's /loops feedback, every place having them), and
 # under them faders for what the output routes: each fader one block of OSC messages per Matrix
 # input (that input's k-th parameter marked for performance, performance_marks.py), the block of
 # the input the output shows enabled (its crosspoint's feedback), so the faders follow the routing.
@@ -1179,18 +1181,24 @@ NEST_BUTTON_SCRIPT = """\
 -- in tab t's colour. Where routing it feeds
 -- back (hold above 0, seconds) it must be held that long, its ring (<button>_ring) filling, and then
 -- sends the confirmed form; a tap does nothing; its ring and its mark (<button>_loop) show there only.
+-- Its holds follow the wires (#660): each tab's crosspoint's /loops feedback lists the inputs that
+-- feed back through it, and this place takes a hold of HOLD where its input is among them; until
+-- that feedback comes, the tag's holds, as the export made them. Every place has its ring and mark.
 -- Every place is live (#651): the Matrix's /inputs/labels feedback (an unwired input's label is its
 -- number) names its input (<button>_label) and wakes it while something is wired there; with
 -- nothing wired it is dim (EMPTY), untouchable, unnamed, and routes nothing. Until that feedback
 -- comes, wired is as the export made it (an empty place is exported untouchable). A tab's input
 -- 0 puts no input in this place on that tab (a per-tab filter's, #640): it looks and acts empty.
--- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels').
+-- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels',
+-- each tab's /loops).
 local addresses, inputs, holds, input = {}, {}, {}, nil
+local loops, looping = {}, {}           -- tab -> {[input] = true} as /loops fed it; /loops path -> tab
 local active = 1
 local base, ring, mark = nil, nil, nil
 local pressed, sent = nil, false
 local labels, names, exported, routed = nil, nil, true, nil
 local EMPTY = Color(EMPTY_RGB)
+local HOLD = HOLD_S
 
 local function split(word)
   local out = {}
@@ -1206,6 +1214,8 @@ local function parse()
   local r, g, b = string.match(words[4] or "", "^([^,]+),([^,]+),([^,]+)$")
   if r ~= nil then base = Color(tonumber(r), tonumber(g), tonumber(b)) end
   if addresses[1] ~= nil then labels = string.lower(string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels") end
+  looping = {}
+  for t, a in ipairs(addresses) do looping[string.lower(a .. "/loops")] = t end
 end
 
 local function wired()
@@ -1217,6 +1227,8 @@ end
 
 local function hold()
   if not wired() then return 0 end
+  local fed = loops[active]
+  if fed ~= nil then return fed[input] and HOLD or 0 end
   return tonumber(holds[active] or holds[1]) or 0
 end
 
@@ -1307,6 +1319,17 @@ function onReceiveOSC(message)
     show()
     return true
   end
+  local t = looping[path]
+  if t ~= nil then                      -- tab t's Feedback inputs: holds as the wires are now
+    local fed = {}
+    for _, arg in ipairs(message[2]) do
+      local n = tonumber(arg.value)
+      if n ~= nil then fed[math.floor(n + 0.5)] = true end
+    end
+    loops[t] = fed
+    if t == active then show() end
+    return true
+  end
   local address = addresses[active]
   if address == nil or path ~= string.lower(address) then return false end
   local arg = message[2][1]
@@ -1314,7 +1337,8 @@ function onReceiveOSC(message)
   show()
   return true
 end
-""".replace("CONFIRM", matrix.CONFIRM).replace("EMPTY_RGB", ", ".join(str(c) for c in NEST_EMPTY))
+""".replace("CONFIRM", matrix.CONFIRM).replace("EMPTY_RGB", ", ".join(str(c) for c in NEST_EMPTY)).replace(
+    "HOLD_S", str(HOLD_SECONDS))
 NEST_FADER_SCRIPT = """\
 -- A Nest page's fader for MagicLumenSynth (#548): it plays what the output of the tab picked
 -- routes. The tag's first line is the crosspoint address of each tab, "<address>|<address>...",
@@ -1535,21 +1559,20 @@ def _nest_nodes(pp, name, inst, ports, colour):
         tag = f"{'|'.join(crosspoints)} {'|'.join([str(n)] * len(ports))} {'|'.join(str(h) for h in holds)} {wake}"
         msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(crosspoints))
         msgs += osc(labels, "ANY", receive=True, send=False)
+        msgs += "".join(osc(a + LOOPS, "ANY", receive=True, send=False) for a in crosspoints)    # its holds, live (#660)
         out.append(node("BUTTON", bname, frame, [prop("color", "c", colour if wired else NEST_EMPTY),
                                                  prop("buttonType", "i", 0), prop("interactive", "b", wired),
                                                  prop("tag", "s", tag), prop("script", "s", NEST_BUTTON_SCRIPT)],
                         values=value("x", 0) + value("touch", "false"), messages=msgs))
         x, y, w, h = frame
-        if any(holds):
-            side = max(8, min(w, h) - 8)
-            out.append(node("RADIAL", bname + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
-                            [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
-                             prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", holds[0] > 0)],
-                            values=value("x", 0)))
+        side = max(8, min(w, h) - 8)                            # every place's ring and mark, shown where it holds
+        out.append(node("RADIAL", bname + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
+                        [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
+                         prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", holds[0] > 0)],
+                        values=value("x", 0)))
         text = routers.shown_input_label(inst, p.id, pp.instances, pp.groups, pp.patch.get("name")) if wired else ""
         out.append(label(bname + "_label", text, frame, 16))       # as feedback names it
-        if any(holds):
-            out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
+        out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
     def norm(ip, var, enabled):
         return osc(PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) + "/norm", "ANY",
                    partial("VALUE", "FLOAT", var, 0, 1), receive=True, enabled=enabled, var=var)
