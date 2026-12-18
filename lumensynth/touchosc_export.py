@@ -1208,7 +1208,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   the crossfader, Tap on its left and tap tempo's ÷2, ×2 and Pulse's Resync on its right, as the
 #   rig's ÷2 and ×2 (#532).
 # - On a page: rows of choices along the top, then left to right a group per instance, its name
-#   over it: tall narrow faders named under them, X and Y pairs as one XY pad, buttons; an
+#   over it: tall narrow faders named inside their foot, X and Y pairs as one XY pad, buttons; an
 #   effect's Bypass beside its name (the maintainer's choice), so no row under the group.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
 # <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
@@ -1246,9 +1246,11 @@ TAKE_MAX = 144                          # a Take's widest, where its line has ro
 INNER_STEP = 44                         # the narrowest step of a row inside its group's cluster (Mirror)
 XY_MIN = 150                            # an XY pad's least width, counting a cluster's room
 FULL_STEPS = 9                          # a source picker of this many inputs or more takes a whole line
-PITCH, FADER_W, LABEL_H = 48, 30, 20    # a vertical fader's column, its width, its name under it
+PITCH, LABEL_H = 48, 20                 # a vertical fader's narrowest column, a name's row (under a pad or a button)
+NAME_OVER = 10                          # how far a fader's name inside its foot may run past its edges (the levels')
 BUTTON = 44                             # a button: a standard iPad's touch target (44 pt, layout px)
-BUTTON_W = 64                           # a button's widest, in a wide column
+PAGE_FADER_MAX = 40                     # a page fader: half its column, up to this wide, more room between,
+                                        # as the rig's effect pages (20 on 40; the maintainer's ask)
 XY_MAX = 360                            # an XY pad's largest side
 PITCH_MAX, PITCH_STEP = 100, 4          # a page spreads its columns up to this wide (the rig's camera pages: 80, x1.28)
 STEP_MAX = 80                           # a row's widest step, where its line has room
@@ -2332,16 +2334,18 @@ def _drawn(pp, page, item, frame, colour):
         return _button_nodes(name, slot, frame, colour)
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
-    if kind == "fader":                             # as wide as its column lets it, as the rig's (#590)
-        fw = min(LEVEL_W, round(w * FADER_W / PITCH))
-        return [_fader_nodes(name, slot, (x + (w - fw) // 2, y, fw, h - LABEL_H), colour),
-                _under(name, text, (x, y + h - LABEL_H, w, LABEL_H), _follow([slot], [text]))]
+    if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')
+        fw = min(PAGE_FADER_MAX, round(w / 2))
+        fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
+        return [_fader_nodes(name, slot, (fx, y, fw, h), colour),                       # NAME_OVER at most (the
+                _under(name, text, (fx - NAME_OVER, y + h - LABEL_H, fw + 2 * NAME_OVER, LABEL_H),  # maintainer's
+                       _follow([slot], [text]))]    # choice over the rig's name under it)
     if kind == "xy":
         ys = item[2]
         texts = [text, _in_group(ys.text, head, ys.present[0][1])]
         return [_xy_nodes(name, slot, ys, (x, y, w, h - LABEL_H), colour),
                 _under(name, " / ".join(texts), (x, y + h - LABEL_H, w, LABEL_H), _follow([slot, ys], texts))]
-    bw = max(BUTTON, min(w - 2 * GAP, BUTTON_W))
+    bw = BUTTON                                     # a square, no more (the maintainer: "a lot of interior padding")
     return _button_nodes(name, slot, (x + (w - bw) // 2, y, bw, BUTTON), colour) + [
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
 
