@@ -61,11 +61,11 @@ Side A (Group)                                            Side B (Group) and its
   -> FX mix (Mixer: before the effects, after them) -> Kaleidoscope (Kaleidoscope) -> Blur
 
 Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compositor: + Logo)
-  -> Feedback -> pan and zoom (Geometry)
+  -> Feedback -> colour (Color: hue rotate, saturation) -> pan and zoom (Geometry)
 Logo (Group): Logo 1-3 (Media) -> Logo picker (Bus Router) -> Color -> Geometry
 Mirrors (Group): three times: a mirror over a Mixer (Add): Geometry, Geometry, Kaleidoscope
 Destinations (Matrix): inputs 1 Mirrors, 2 Composition (the Crossfader: before the logo,
-  the composition's feedback and pan and zoom, and the mirrors),
+  the composition's feedback, colour and pan and zoom, and the mirrors),
   3 Side A, 4 Side B, 5 Logo, 6-8 the Source matrix's Cam 1, Cam 2, PTZ
   outputs Projector -> Projector (Full Screen) and the Program Viewer;
           NDI, Clean, Record -> a Viewer each (spares)
@@ -87,8 +87,8 @@ asks first, and over OSC it needs `confirm` after the input number.
 | **ndi_ptz** | the same, plus `pan`, `tilt`, `ptz_zoom`, `focus_mode`, `focus`, `preset`, `recall` |
 | **fx_loop** (FX return) | `trails` (Feedback's decay), `twirl` (Twirl's angle), `segments` (the Kaleidoscope's), `rgb_turn` (RGB shift's rotate), `edge_level` (Edges' threshold), `echo` (Delay's, in beats), `send_mix` (how strongly MilkDrop draws the sent picture in), then the conditioning as above; which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; its source is `/lumensynth/sources/output8` |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
-| **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `x`, `y`, `zoom`, `rotate` |
-| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`, `logo_mode`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate` |
+| **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `invert`, `x`, `y`, `zoom`, `rotate`; on its TouchOSC page also the logo's blend, the Composition's `logo_mode` (`/lumensynth/composition/logo_mode`) |
+| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`; `hue_shift` (Hue rotate) and `saturation`, the whole composition's colour; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate`; `logo_mode` (the logo's blend: the Compositor's, so the Composition's Control, laid out on the Logo page, `"touchosc_page": "logo"`) |
 | **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold; Mirror 3's, a Kaleidoscope, is its shape), `mirror<n>_rotate` |
 
 Each side's source pickers are Bus Routers of their own, beside the side's Group:
@@ -167,6 +167,15 @@ the composition's level of the crossfader's picture (the logo stays over it).
   left off it (`"touchosc": false`): the rig has no faders for them either (its zoom and rotation
   are automation, here the Zoom LFO and Spin, and its page has no Shift, Ratio or Polar); they
   still answer over OSC and MIDI.
+- **The logo's blend on the Logo page, the composition's colour in its place**
+  (scoobiekw/MagicLumenSynth#654). The logo's blend is the Composition Compositor's layer 2 mode,
+  so it stays a Control of the Composition (a Group's Controls are its members' parameters), but
+  it carries `"touchosc_page": "logo"`, which only the TouchOSC export reads: it lays it out as a
+  grid at the Logo page's right, beside the logo's own controls. The Composition page has Hue
+  rotate and Saturation instead, of a Color after the composition's Feedback, so a hue rotate
+  turns the whole picture at once rather than compounding in the trails, and before its pan and
+  zoom, so the mirrors and the Composition Re-entry get it too. A copy of the patch saved before
+  this keeps its own Controls: open the bundled patch again to get them.
 - **A destination router after the processors**, as a video engineer's rig has one: the
   **Destinations** Matrix's Salvos switch the program's destinations at once. **Show** (the routing at
   load) puts the program on the Projector; **Clean** the crossfader alone, before the logo, the
