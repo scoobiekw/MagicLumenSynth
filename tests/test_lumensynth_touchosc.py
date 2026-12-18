@@ -1638,3 +1638,18 @@ def test_shared_faders_and_toggles_remember_each_targets_values(instrument):
             else:
                 assert not kept and "Remembered values" not in (prop(n, "script") or "")
     assert {"FADER", "BUTTON"} <= kinds
+
+
+def test_a_side_grid_that_doesnt_fit_goes_on_rather_than_lost(instrument, monkeypatch):
+    """A group's own grid (Mirror) too wide to sit beside its columns goes on to the next band or
+    page with the rest of the group, never lost and never over the page's blend grid."""
+    monkeypatch.setattr(touchosc_export, "GRID_W", 700)
+    blob, info = instrument_layout(instrument)
+    assert not [s for s in info["left_out"] if "mirror" in str(s)]
+    for page in pages(blob):
+        frames = {prop(n, "name"): frame(n) for n in page.findall("children/node")}
+        mirror = next((f for n, f in frames.items() if n.endswith("_m2_mirror")), None)
+        blend = next((f for n, f in frames.items() if n.endswith("_into_mode")), None)
+        if mirror and blend:
+            assert mirror[0] + mirror[2] <= blend[0] or blend[1] + blend[3] <= mirror[1]
+    assert any((prop(n, "name") or "").endswith("_m2_mirror") for p in pages(blob) for n in p.iter("node"))

@@ -1764,13 +1764,15 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             x += w
         else:
             k = len(group)
-        if side is not None and k == len(group):    # its grid after its columns, or it doesn't fit
-            if x + GRID_W > end and x0 > MARGIN:
-                k = 0
-            else:
+        grid_x = None
+        if side is not None and k == len(group):    # its grid after its columns, or it doesn't fit: beside
+            if x + GRID_W <= end:                   # the others, the next band; first in a band, it goes on
+                grid_x = x
                 mine.append((("grid", side[1]), (x, head_y + head_h + below - HEAD_H, GRID_W, body_h + HEAD_H)))   # its
-                                                    # name in the foot of its group's name row
-                x += GRID_W + GAP
+                x += GRID_W + GAP                   # name in the foot of its group's name row
+            elif x0 > MARGIN:
+                k = 0
+        going_on = [side] if side is not None and grid_x is None else []
         if inner:                                   # wide enough for its rows: or it doesn't fit (a narrower pitch)
             need = rows_x + max(NAME_W + len(_steps(r[1])) * INNER_STEP for r in inner)
             if need > end and x0 > MARGIN:
@@ -1784,7 +1786,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             rest += [it for _, g in groups[n:] for it in g]
             break
         mine += [(r, (rows_x, head_y + head_h + below + i * (LINE_H + GAP), x - rows_x, LINE_H)) for i, r in enumerate(inner)]
-        bar = (x0, head_y, max(BUTTON, x - x0 - GAP), head_h)
+        bar = (x0, head_y, max(BUTTON, (x if grid_x is None else grid_x) - x0 - GAP), head_h)   # clear of its grid's name
         name = (("head", (inner + group or [side])[0][1]), bar)
         if bypass is None:
             placed += mine + [name]
@@ -1795,8 +1797,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             placed += mine + [(("name_bar", bypass), bar), name]
         short += missed
         x += GROUP_GAP
-        if k < len(group):                          # wider than a band: the rest of it goes on, its Bypass placed
-            groups[n] = (groups[n][0], group[k:])
+        if k < len(group) or going_on:              # wider than a band: the rest of it goes on, its Bypass placed
+            groups[n] = (groups[n][0], going_on + group[k:])
             bypasses[n] = None
             if b + 1 < bands:
                 b, x = b + 1, MARGIN
@@ -2250,14 +2252,16 @@ def _beside_names(pp, items):
     group's name, the name's label as wide as its text (the maintainer's choice)."""
     heads = {(f[1], f[0] + f[2] + GAP): k for k, (it, f) in enumerate(items) if it[0] == "head"}
     out = list(items)
-    for it, f in items:
+    for j, (it, f) in enumerate(items):
         k = heads.get((f[1], f[0])) if it[0] == "bypass" else None
         if k is None:
             continue
-        head, (x, y, w, h) = out[k]
-        tw = min(w, TEXT_PX[12] * len(_head_text(pp, head[1])) + 2 * GAP)
+        head, (x, y, w, h) = out[k]                 # as wide as the longest name it may follow (each tab's)
+        texts = [_head_text(pp, head[1])] + [n[1] for n in pp.shorts([None if ip is None else ip[0].id
+                                                                      for ip in head[1].params]) if n is not None]
+        tw = min(w, TEXT_PX[12] * max(map(len, texts)) + 2 * GAP)
         out[k] = (head, (x, y, tw, h))
-        out[out.index((it, f))] = (it, (x + tw + GAP, f[1], f[2], f[3]))
+        out[j] = (it, (x + tw + GAP, f[1], f[2], f[3]))
     return out
 
 
