@@ -1804,6 +1804,19 @@ class _Patch:
         self.control_names = {tuple(c["param"]): str(c.get("name") or groups.readable(c["id"]))
                               for g in self.groups for c in g.get("controls", [])}
         self.short_of = short_labels.labels(short_labels.of_patch(patch), self.groups, patch.get("name"))
+        self.placed = {(c["param"][0], c["param"][1]) for g in self.groups for c in g.get("controls", [])   # #654
+                       if groups.touchosc_page(c) in self.by_id and groups.touchosc_page(c) != g["id"]}
+
+    def controls_on(self, g):
+        """The Controls laid out on Group g's page: its own but those another Group's page takes
+        ("touchosc_page", #654: the Composition's Logo blend on the Logo page), then those of other
+        Groups that its page takes, in patch order, their ids told apart by their Group's."""
+        def page(c):
+            p = groups.touchosc_page(c)
+            return p if p in self.by_id else None
+        own = [c for c in g.get("controls", []) if page(c) in (None, g["id"])]
+        return own + [{**c, "id": f"{o['id']}_{c['id']}"} for o in self.groups if o is not g
+                      for c in o.get("controls", []) if page(c) == g["id"]]
 
     def named(self, ip):
         """A Control's parameter (instance, parameter)'s label as feedback sends it (Host._labels):
@@ -1900,10 +1913,11 @@ def _parts(pp, g, pickers):
     """A Group's slots in parts: ([chain slots per source chain], [(member, its slots)] for the
     rest, in the order of its Controls). Keys match between copies of one design: a chain's by
     place in the chain (m<n>_<parameter>), the rest by Control id; its own Bus routers' basics
-    it doesn't show as Controls come last (inner<n>_<parameter>). A Control of one input's port
+    it doesn't show as Controls come last (inner<n>_<parameter>), then Controls of other Groups
+    its page takes ("touchosc_page", #654), so a choice among them can be a grid. A Control of one input's port
     (a Compositor's mode3, of layer3) goes with the chain feeding that input (into_<id>), as the
     rig's Layer 2 has its blend mode."""
-    controls = [(c, pp.resolve(*c["param"])) for c in g.get("controls", []) if groups.on_touchosc(c)]
+    controls = [(c, pp.resolve(*c["param"])) for c in pp.controls_on(g) if groups.on_touchosc(c)]
     controls = [(c, ip) for c, ip in controls if ip is not None]
     shown = {tuple(c["param"]) for c, _ in controls}
     chains = pp.chains(g, pickers)
@@ -1924,18 +1938,22 @@ def _parts(pp, g, pickers):
         if k is not None and c["param"][0] not in in_chain:
             chain_slots[k].append((f"into_{port[0]}", c.get("name") or _readable(c["id"]), ip))
             of_port.add(c["id"])
-    rest = []
-    for c, ip in controls:
-        if c["param"][0] not in in_chain and c["id"] not in of_port:
-            if rest and rest[-1][0] == c["param"][0]:
-                rest[-1][1].append((c["id"], c.get("name") or _readable(c["id"]), ip))
-            else:
-                rest.append((c["param"][0], [(c["id"], c.get("name") or _readable(c["id"]), ip)]))
+    rest, members = [], set(g.get("members", []))
+
+    def add(theirs):                                # its members' Controls, or another Group's (theirs)
+        for c, ip in controls:
+            if c["param"][0] not in in_chain and c["id"] not in of_port and (c["param"][0] not in members) == theirs:
+                if rest and rest[-1][0] == c["param"][0]:
+                    rest[-1][1].append((c["id"], c.get("name") or _readable(c["id"]), ip))
+                else:
+                    rest.append((c["param"][0], [(c["id"], c.get("name") or _readable(c["id"]), ip)]))
+    add(False)
     inner = [m for m in g.get("members", []) if m in pp.instances and is_bus_router(pp.instances[m])]
     for n, rid in enumerate(inner, 1):
         slots = _router_slots(pp, g, rid, f"inner{n}", shown)
         if slots:
             rest.append((rid, slots))
+    add(True)                                       # another Group's Controls its page takes (#654): last
     return chain_slots, rest
 
 
@@ -2361,7 +2379,8 @@ def plan(patch, instances):
     designs = {}
     for g in pp.groups:
         if flat[g["id"]] and g["id"] in performed:
-            designs.setdefault(_signature(flat[g["id"]]), []).append(g)
+            own = [x for x in flat[g["id"]] if (x[2][0].id, x[2][1].id) not in pp.placed]   # #654: a Control
+            designs.setdefault(_signature(own), []).append(g)                        # placed on one copy
     copies = [gs for gs in designs.values() if len(gs) > 1]
     placed = {g["id"] for gs in copies for g in gs}
     pickers = {rid for gs in copies for g in gs for rid in gathered.get(g["id"], [])}
@@ -2825,15 +2844,17 @@ def _drawn(pp, page, item, frame, colour):
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
 
 
-def _holds(pages, tabs):
-    """For each tab, the instances its controls play (on a page shared by n tabs, tab t's)."""
+def _holds(pages, tabs, placed=frozenset()):
+    """For each tab, the instances its controls play (on a page shared by n tabs, tab t's), but for
+    a Control `placed` there from another Group's (#654: the Logo page doesn't play the Composition,
+    so the Master stands under the Composition's tab alone, the Logo level under Logo's)."""
     out = []
     for _, i, t, n in tabs:
         ids = set()
         for item, _ in pages[i]["items"]:
             for slot in item[1:]:
                 ps = [slot.params[t - 1]] if n > 1 else slot.params
-                ids |= {ip[0].id for ip in ps if ip is not None}
+                ids |= {ip[0].id for ip in ps if ip is not None and (ip[0].id, ip[1].id) not in placed}
         out.append(ids)
     return out
 
@@ -3275,7 +3296,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
     on_strip = frozenset((ip[0].id, ip[1].id) for s in strip for ip in s.present)
     while True:                                     # the Perform view's beyond the strip's room: pages of their own,
         drawn = [s for s in strip if s not in extra]            # whose tabs narrow the strip: again till it holds
-        strip_nodes, overflow = _strip(pp, drawn, targets, names, _holds(pages, targets), palette, _more(pages, targets))
+        strip_nodes, overflow = _strip(pp, drawn, targets, names, _holds(pages, targets, pp.placed), palette, _more(pages, targets))
         if not overflow:
             break
         extra += overflow
@@ -3291,7 +3312,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
     master_steps, master_colours = _master_steps(top, names, pages, palette)
     slot_tabs = [(i, t) for _, i, kind, t in top if kind in MASTER_KINDS]
     shows = [(i, t) for _, i, t, _ in targets] + slot_tabs + [(i, 1) for _, i, kind, _ in top if kind not in MASTER_KINDS]
-    colours = (perform_colours(pp, drawn, targets, _holds(pages, targets), palette, _more(pages, targets))
+    colours = (perform_colours(pp, drawn, targets, _holds(pages, targets, pp.placed), palette, _more(pages, targets))
                + [c for s, c in zip(master_steps, master_colours) if s[1] not in ("perform", "setup")]
                + setup_colours)                     # each tab's (its page, its target) and colour
     page_colour = {}                                # a page's controls: its first tab's colour (the tab row

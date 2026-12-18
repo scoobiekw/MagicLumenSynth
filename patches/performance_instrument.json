@@ -1014,6 +1014,11 @@
       }
     },
     {
+      "id": "comp_color",
+      "module": "color",
+      "name": "Composition colour"
+    },
+    {
       "id": "comp_geo",
       "module": "geometry",
       "name": "Composition pan and zoom",
@@ -1621,6 +1626,16 @@
     {
       "from": [
         "comp_feedback",
+        "picture"
+      ],
+      "to": [
+        "comp_color",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "comp_color",
         "picture"
       ],
       "to": [
@@ -5135,6 +5150,7 @@
         "crossfader",
         "comp",
         "comp_feedback",
+        "comp_color",
         "comp_geo"
       ],
       "ports": [
@@ -5213,11 +5229,19 @@
           ]
         },
         {
-          "id": "logo_mode",
-          "name": "Logo blend",
+          "id": "hue_shift",
+          "name": "Hue rotate",
           "param": [
-            "comp",
-            "mode2"
+            "comp_color",
+            "hue_shift"
+          ]
+        },
+        {
+          "id": "saturation",
+          "name": "Saturation",
+          "param": [
+            "comp_color",
+            "saturation"
           ]
         },
         {
@@ -5283,6 +5307,15 @@
             "comp_geo",
             "rotate"
           ]
+        },
+        {
+          "id": "logo_mode",
+          "name": "Logo blend",
+          "param": [
+            "comp",
+            "mode2"
+          ],
+          "touchosc_page": "logo"
         }
       ],
       "collapsed": true

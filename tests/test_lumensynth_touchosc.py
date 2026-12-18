@@ -1153,6 +1153,59 @@ def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(instrum
     assert "if picked == nil and grid then picked = -1 end" in prop(lines[0], "script")  # on the lines without it
 
 
+def page_with(blob, name):
+    """The Perform page holding the control named `name`."""
+    return next(p for p in pages(blob) if any(prop(n, "name") == name for n in p.findall("children/node")))
+
+
+def test_the_logo_blend_is_on_the_logo_page_and_the_composition_page_has_hue_rotate_and_saturation(instrument):
+    """MagicLumenSynth#654: the Composition's Logo blend (comp's mode2, "touchosc_page": "logo") is
+    a grid at the Logo page's right, after the logo's own controls, which keep their places; it
+    stays the Composition's Control, answering at /lumensynth/composition/logo_mode. In its place
+    the Composition page has Hue rotate and Saturation for the whole composition, its colour
+    between its Feedback and its Pan and zoom, as the signal runs."""
+    blob, _ = instrument_layout(instrument)
+    logo = page_with(blob, "logo_color_brightness")
+    kids = {prop(n, "name"): n for n in logo.findall("children/node")}
+    lines = [kids["comp_mode2"]] + [kids[f"comp_mode2_line{k}"] for k in range(2, 6)]
+    assert {prop(n, "tag").split()[1] for n in lines} == {"/lumensynth/comp/mode2"}
+    x, y, w, h = frame(lines[0])
+    assert x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    assert all(frame(n)[0] + frame(n)[2] < x for n in logo.findall("children/node")      # the logo's, left of it
+               if n.get("type") != "LABEL" and frame(n)[1] >= y and n not in lines)
+    comp = page_with(blob, "comp_geo_position_x")
+    assert prop(comp, "name") != prop(logo, "name")
+    assert not [n for n in comp.iter("node") if "/lumensynth/comp/mode2" in (prop(n, "tag") or "")]
+    sent_to = {a for n in played(comp) for a in paths(n)}
+    assert {"/lumensynth/comp_color/hue_shift/norm", "/lumensynth/comp_color/saturation/norm"} <= sent_to
+    heads = [text_of(n) for n in comp.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
+    assert heads.index("Feedback") < heads.index("Colour") < heads.index("Pan and zoom")
+    assert instrument.apply_control_message("/lumensynth/composition/logo_mode", ["add"])
+    assert instrument.graph.instances["comp"].values.targets["mode2"] == "add"
+
+
+def test_a_control_placed_on_a_page_that_isnt_a_groups_stays_on_its_own(instrument):
+    """A "touchosc_page" naming no Group (MagicLumenSynth#654) leaves the Control on its own Group's page."""
+    patch = instrument.patch()
+    blend = next(c for g in patch["groups"] for c in g["controls"] if c["param"] == ["comp", "mode2"])
+    blend["touchosc_page"] = "nowhere"
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Performance instrument")
+    assert info["left_out"] == []
+    assert prop(page_with(blob, "comp_mode2"), "name") == prop(page_with(blob, "comp_geo_position_x"), "name")
+
+
+def test_a_control_placed_on_one_copy_of_a_design_keeps_the_copies_one_design(instrument):
+    """A Control placed on side A's page (MagicLumenSynth#654) doesn't split the sides' design: A1,
+    A2, B1 and B2 still share one page and the Nest page stays."""
+    patch = instrument.patch()
+    fold = next(c for g in patch["groups"] for c in g["controls"] if c["param"] == ["mirror1", "mirror"])
+    fold["touchosc_page"] = "side_a"
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Performance instrument")
+    assert info["left_out"] == [] and "Cam 1" in info["master"]
+    shared = {text: page for text, page, _, _ in tab_row(blob) if text in ("A1", "A2", "B1", "B2")}
+    assert len(shared) == 4 and set(shared.values()) == {"page1"}
+
+
 def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(instrument):
     """The host sends no value back to the controller that set it, so a grid's line can't wait
     for the feedback to clear: a pick on one line notifies its other lines "clear" (CHOICE_SCRIPT),
@@ -1227,7 +1280,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 306                      # #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 308                      # #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
