@@ -1004,6 +1004,7 @@ class Host:
                 self.graph.release()
             self.programs.age()
             self.graph, self.size = graph, size
+            self._salvo_loaded = {}             # a patch opened: none loaded yet
             self._standins = {i for i, inst in instances.items() if inst.manifest.missing}   # (#430)
             self._map_history = {}
             self._map_selected.clear()
@@ -3662,6 +3663,9 @@ class Host:
                         if graph.instances.get(q.id) is not None]     # the edit keeps
         self._held = {id(graph.instances[q.id]): (graph.instances[q.id], ports)  # and so do held
                       for q, ports in self._held.values() if graph.instances.get(q.id) is not None}
+        self._salvo_loaded = {id(graph.instances[q.id]): (graph.instances[q.id], name)     # and the Salvo
+                              for q, name in self._salvo_loaded.values()                  # each loaded last
+                              if graph.instances.get(q.id) is not None}
         old.release()
         self.programs.age()         # what only `old` drew with is spare for a few edits, then released
         return True

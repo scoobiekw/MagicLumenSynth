@@ -864,6 +864,34 @@ def test_salvo_buttons_narrow_to_a_touch_target_and_keep_the_safe_ones_apart():
     assert [f[0] for f in five.values()] != [c[0] for c in columns]                # no column free: the row's way
 
 
+def test_every_script_s_strings_close_on_their_line(instrument):
+    """A Python "\\n" written as "\\n" inside a script's Lua string literal becomes a line break,
+    which Lua refuses ("unfinished string"), and the control's script never runs: so in every
+    script of the layout, each line's quotes pair up (its comment aside)."""
+    blob, _ = instrument_layout(instrument)
+    scripts = {prop(n, "script") for n in tree(blob).iter("node") if prop(n, "script")}
+    assert touchosc_export.XY_PANEL_SCRIPT in scripts and touchosc_export.SALVO_SCRIPT in scripts
+    for script in scripts:
+        for line in script.splitlines():
+            code = line.split("--", 1)[0]
+            assert code.count('"') % 2 == 0, line
+
+
+def test_a_crowded_salvo_row_takes_lines_and_keeps_the_safe_ones_apart():
+    """More Salvos than a line holds at BUTTON wide: lines of cells, none overlapping, the Safe
+    ones from the bottom right, two cells free before them."""
+    names = [f"S{k}" for k in range(20)] + ["Safe: A", "Safe: B"]
+    frames = touchosc_export.salvo_frames(names, (8, 0, 1008, 88))
+    boxes = list(frames.values())
+    for i, a in enumerate(boxes):
+        assert a[0] >= 8 and a[0] + a[2] <= 1016 and a[1] >= 0 and a[1] + a[3] <= 88
+        for b in boxes[i + 1:]:
+            assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
+    last, first_safe = frames["S19"], frames["Safe: A"]
+    assert first_safe[1] > last[1] or first_safe[0] - (last[0] + last[2]) >= touchosc_export.SAFE_GAP
+    assert frames["Safe: B"][0] + frames["Safe: B"][2] >= 1016 - touchosc_export.GAP and frames["Safe: B"][1] > 0
+
+
 def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
     blob, _ = instrument_layout(instrument)
     texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}

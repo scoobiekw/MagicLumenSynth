@@ -934,9 +934,11 @@ def big_text_size(text, width):
 def salvo_frames(names, frame, columns=None):
     """Where each Salvo's button goes in `frame` (x, y, w, h), {name: (x, y, w, h)}: the Salvos in
     order from the left, the Safe ones (is_safe) from the right end, SAFE_GAP or more between,
-    each as wide as the room shares out, up to SALVO_MAX, and BUTTON at the least. `columns`: [(x,
-    w)] of a grid over them (the Nest page's): where they fit with a column free between the two
-    kinds, one a column, so they line up with it."""
+    each as wide as the room shares out, up to SALVO_MAX, and BUTTON at the least. More than one
+    line holds at that: as many lines as they need in the frame's height, BUTTON wide cells filled
+    from the top left, the Safe ones from the bottom right, two cells (SAFE_GAP or more) free
+    between. `columns`: [(x, w)] of a grid over them (the Nest page's): where they fit with a
+    column free between the two kinds, one a column, so they line up with it."""
     x, y, w, h = frame
     plain = [n for n in names if not is_safe(n)]
     safe = [n for n in names if is_safe(n)]
@@ -945,6 +947,16 @@ def salvo_frames(names, frame, columns=None):
         out.update({n: (cx, y, cw, h) for n, (cx, cw) in zip(safe, columns[len(columns) - len(safe):])})
         return out
     gap = SAFE_GAP if plain and safe else 0
+    if len(names) * (BUTTON + GAP) + gap > w + GAP:     # more than a line holds: lines of cells
+        per = max(1, int((w + GAP) // (BUTTON + GAP)))
+        free = 2 if plain and safe else 0
+        lines = -(-(len(names) + free) // per)
+        cw, ch = (w + GAP) / per, (h + GAP) / lines
+        cells = [(round(x + (k % per) * cw), round(y + (k // per) * ch), round(cw) - GAP, round(ch) - GAP)
+                 for k in range(per * lines)]
+        out = dict(zip(plain, cells))
+        out.update(zip(safe, cells[len(cells) - len(safe):]))
+        return out
     step = max(BUTTON + GAP, min(SALVO_MAX + GAP, (w - gap + GAP) / max(1, len(names))))
     out = {n: (round(x + k * step), y, round(step) - GAP, h) for k, n in enumerate(plain)}
     right = x + w + GAP
@@ -2731,7 +2743,7 @@ XY_PANEL_SCRIPT = """\
 -- this GROUP holds the source buttons (NEST_BUTTON_SCRIPT), hidden till a destination is picked.
 -- Its tag: "<matrix id> <destinations group>" then a line per destination, its name. Notify
 -- "pick" {t, n, r, g, b} (a destination's button): point the sources at destination t, name it
--- in the heading (<this group>_heading), show them and hide the destinations, and ask the host
+-- in the heading (<this group>_heading; the name its button shows, <destination>_label), show them and hide the destinations, and ask the host
 -- for the Matrix's values (so the source it shows lights); notify "back" (a source punched, or
 -- Back): the destinations again.
 local id, dests, names = nil, nil, {}
@@ -2739,7 +2751,7 @@ local id, dests, names = nil, nil, {}
 local function parse()
   names = {}
   local first = true
-  for line in string.gmatch(self.tag, "[^\n]+") do
+  for line in string.gmatch(self.tag, "[^\\n]+") do
     if first then
       first = false
       id, dests = string.match(line, "^(%S+)%s+(%S+)")
@@ -2760,7 +2772,9 @@ function onReceiveNotify(key, value)
     local children = self.children
     for i = 1, #children do children[i]:notify("target", value) end
     local heading = self:findByName(self.name .. "_heading")
-    if heading ~= nil then heading.values.text = (names[value[1]] or "") .. ": pick a source" end
+    local named = panel and panel:findByName(string.gsub(dests, "s$", "") .. value[1] .. "_label")
+    local text = named and named.values.text or names[value[1]] or ""      -- as the label follows renames
+    if heading ~= nil then heading.values.text = text .. ": pick a source" end
     self.visible = true
     if panel ~= nil then panel.visible = false end
     sendOSC("/lumensynth/sync", id)
@@ -2822,6 +2836,7 @@ XY_SOURCE_SCRIPT = NEST_BUTTON_SCRIPT.replace(
     "      sendOSC(addresses[active], input)\n", "      sendOSC(addresses[active], input)\n      self.parent:notify(\"back\")\n").replace(
     '    sendOSC(addresses[active], input, "' + matrix.CONFIRM + '")\n',
     '    sendOSC(addresses[active], input, "' + matrix.CONFIRM + '")\n    self.parent:notify("back")\n')
+assert XY_SOURCE_SCRIPT.count('self.parent:notify("back")') == 2, "NEST_BUTTON_SCRIPT's sends changed: XY_SOURCE_SCRIPT"
 
 
 def _xy_area(count, frame, most=XY_PER_LINE):
