@@ -2233,12 +2233,14 @@ def _grid_nodes(pp, name, slot, frame, colour):
     x, y, w, h = frame
     steps = _steps(slot)
     lines = [steps[i:i + GRID_COLUMNS] for i in range(0, len(steps), GRID_COLUMNS)]
+    if len(lines) > 1 and len(lines[-1]) == 1:      # a lone last step joins the line before: TouchOSC
+        lines[-2:] = [lines[-2] + lines[-1]]        # draws a one-step radio as two (Mirror's Quad flip)
     out = [label(name + "_name", slot.text, (x, y, w, HEAD_H), 12, follow=_follow([slot], [slot.text]))]
     pitch = (h - HEAD_H + GRID_GAP) / len(lines)
     tops = [round(y + HEAD_H + k * pitch) for k in range(len(lines) + 1)]       # the last: under the frame by a gap
     for k, part in enumerate(lines):
         out += _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
-                          (x, tops[k], round(w * len(part) / GRID_COLUMNS), tops[k + 1] - GRID_GAP - tops[k]),
+                          (x, tops[k], round(w * min(len(part), GRID_COLUMNS) / GRID_COLUMNS), tops[k + 1] - GRID_GAP - tops[k]),
                           colour, named=False, steps=part)
     return out
 
