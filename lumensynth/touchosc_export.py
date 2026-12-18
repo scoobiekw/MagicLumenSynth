@@ -186,10 +186,12 @@ local function clear_lines()             -- a grid's other lines: <row>, <row>_l
 end
 
 function onReceiveNotify(key, value)
-  if key == "clear" then
-    quiet = true
-    self.values.x = -1
-    quiet = false
+  if key == "clear" then                -- another line of this grid was picked
+    if grid then
+      quiet = true
+      self.values.x = -1
+      quiet = false
+    end
     return
   end
   if key ~= "target" then return end
