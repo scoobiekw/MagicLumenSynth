@@ -36,6 +36,7 @@ from lumensynth.window import copy_file  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
+from touchosc_lua import Control  # noqa: E402
 
 LAYOUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
 W, H = 32, 24
@@ -680,7 +681,8 @@ def test_the_faders_follow_what_the_output_routes(instrument):
         per = 2 if f.get("type") == "XY" else 1
         lines = prop(f, "tag").split("\n")
         assert lines[0].split()[k == 0:] == [f"{a}={routed[t]}" for t, a in enumerate(crosspoints, 1)]
-        blocks = [(int(n), text) for n, text in (line.split("=", 1) for line in lines[1:])]
+        assert lines[-1].startswith("reset:")              # DOUBLE_TAP_SCRIPT's, last (#652)
+        blocks = [(int(n), text) for n, text in (line.split("=", 1) for line in lines[1:-1])]
         msgs = f.findall("messages/osc")
         assert len(msgs) == per * len(blocks) + 8 and paths(f)[per * len(blocks):] == crosspoints
         on = [n for (n, _), m in zip(blocks, msgs[::per]) if m.findtext("enabled") == "1"]
@@ -691,7 +693,7 @@ def test_the_faders_follow_what_the_output_routes(instrument):
         if per == 1 and k < len(bloom_faders):
             text, (_, p) = bloom_faders[k]
             assert dict(blocks)[11] == text and f"/lumensynth/gen_spiral_bloom/{p.id}/norm" in paths(f)
-    assert dict(line.split("=", 1) for line in prop(pads[0], "tag").split("\n")[1:])["11"] == "Move x / Move y"
+    assert dict(line.split("=", 1) for line in prop(pads[0], "tag").split("\n")[1:-1])["11"] == "Move x / Move y"
     names = [text_of(kids[f"{page}_fader{k}_name"]) for k in range(1, n_faders + 1)]
     cam = [c["name"] for c in next(g for g in h.patch()["groups"] if g["id"] == "uvc1")["controls"]
            if c["param"][1] in h.performance_marked(c["param"][0])
@@ -1900,7 +1902,7 @@ def test_shared_faders_and_toggles_remember_each_targets_values(instrument):
             words = (prop(n, "tag") or "").split()
             if not words or set(words[0]) - {"0", "1"} or len(words[0]) < 2:
                 continue
-            kept = dict(w.split("=", 1) for w in words[1:])
+            kept = dict(w.split("=", 1) for w in words[1:] if not w.startswith("reset:"))    # DOUBLE_TAP_SCRIPT's
             toggle = n.get("type") == "BUTTON" and prop(n, "buttonType") == "2"
             if n.get("type") in ("FADER", "XY") or toggle:
                 kinds.add(n.get("type"))
@@ -1933,3 +1935,69 @@ def test_a_side_grid_that_doesnt_fit_goes_on_rather_than_lost(instrument, monkey
         if mirror and blend:
             assert mirror[0] + mirror[2] <= blend[0] or blend[1] + blend[3] <= mirror[1]
     assert any((prop(n, "name") or "").endswith("_m2_mirror") for p in pages(blob) for n in p.iter("node"))
+
+
+# --- Double-tap to reset (scoobiekw/MagicLumenSynth#652)
+
+def default_of(n, key):
+    return float(next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == key))
+
+
+def resets_of(n):
+    """A fader's or XY pad's reset entries, from its tag's "reset:" word (reset_word): for each block
+    of its messages, its parameters' addresses ([] for a block that plays nothing)."""
+    word = next(w for w in (prop(n, "tag") or "").split() if w.startswith("reset:"))
+    return [[] if e == "-" else e.split(",") for e in word[len("reset:"):].split("|")]
+
+
+def test_every_fader_and_xy_pad_double_taps_to_its_parameters_reset(instrument):
+    """Each fader and XY pad (pages, strip, Nest) runs DOUBLE_TAP_SCRIPT after its own and lists in
+    its tag the parameter each block of its messages plays; a double-tap sends the reset of the
+    block enabled (the tab picked, the input routed), which the host answers."""
+    pytest.importorskip("lupa.lua51")
+    blob, _ = instrument_layout(instrument)
+    kinds, sent = set(), set()
+    for n in tree(blob).iter("node"):
+        if n.get("type") not in ("FADER", "XY"):
+            continue
+        kinds.add(n.get("type"))
+        script, per = prop(n, "script"), 2 if n.get("type") == "XY" else 1
+        assert script.endswith(touchosc_export.DOUBLE_TAP_SCRIPT)
+        entries, msgs = resets_of(n), n.findall("messages/osc")
+        assert len(msgs) >= per * len(entries)
+        for k, addresses in enumerate(entries):
+            if addresses:
+                assert [address_of(m) for m in msgs[k * per:(k + 1) * per]] == [a + "/norm" for a in addresses]
+        enabled = [m.findtext("enabled") == "1" for m in msgs]
+        c = Control(script, prop(n, "tag"), enabled)
+        for start in (0, 150):
+            c.at(start).touch(True).at(start + 60).touch(False)
+        played = next((a for k, a in enumerate(entries) if a and enabled[k * per]), [])
+        assert [p for p, _ in c.sent] == [a + "/reset" for a in played]
+        for path, _ in c.sent:
+            assert instrument.apply_control_message(path, []), path
+            sent.add(path)
+    assert kinds == {"FADER", "XY"} and len(sent) > 20
+
+
+def test_a_faders_touchosc_default_is_its_value_in_the_patch_as_saved(instrument):
+    """The editor's own reset, and the value a control starts at, agree with the host's reset: the
+    patch as saved's value, normalized as /norm takes it, not where it is now (#652)."""
+    blob, _ = instrument_layout(instrument)
+    strip = [n for n in perform_group(blob).iter("node") if n.get("type") == "FADER" and resets_of(n)[0]]
+    n = strip[0]
+    address = resets_of(n)[0][0]
+    _, iid, pid = address.rsplit("/", 2)
+    inst = instrument.graph.instances[iid]
+    p = inst.manifest.parameter(pid)
+    saved = touchosc_export.to_norm(p, instrument.saved_value(iid, pid), inst.values.range(p))
+    instrument.apply_control_message(address + "/norm", [0.9 if saved < 0.5 else 0.1])
+    data, _ = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig",
+                                        saved=instrument.saved_patch())
+    moved = next(m for m in tree(data).iter("node") if prop(m, "name") == prop(n, "name"))
+    assert default_of(moved, "x") == pytest.approx(saved, abs=1e-6)
+    now, _ = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig")
+    here = next(m for m in tree(now).iter("node") if prop(m, "name") == prop(n, "name"))
+    assert default_of(here, "x") == pytest.approx(0.9 if saved < 0.5 else 0.1, abs=1e-6)     # without it: as now
+    pads = [m for m in tree(data).iter("node") if m.get("type") == "XY"]
+    assert pads and all(0 <= default_of(m, k) <= 1 for m in pads for k in ("x", "y"))

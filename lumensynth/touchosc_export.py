@@ -34,6 +34,11 @@ A Matrix's crosspoint with any Feedback crosspoint (matrix.py; with every_route,
 may change after the export) is a row of buttons instead, one per wired input (crosspoint_buttons):
 a Feedback crosspoint's takes a 0.6 s hold, a ring filling while it is held, and sends the
 confirmed form (confirmed); a tap does nothing.
+
+Every fader and XY pad double-taps to reset (#652, DOUBLE_TAP_SCRIPT): two short, still touches close
+together send its parameter's /reset (Host.reset: back to the patch as saved), its tag listing the
+parameter of each block of its messages (reset_word). Its TouchOSC default is that saved value,
+normalized (for_patch's `saved`), so the editor's own reset agrees.
 """
 import re
 import uuid
@@ -62,6 +67,7 @@ from .host import TAP
 from .host import armable
 from .manifest import BYPASS
 from .manifest import MIX
+from .params import to_norm
 from .touchosc_palette import PALETTE
 
 SIZE = (1024, 768)                      # landscape tablet
@@ -340,6 +346,108 @@ function update()
   resume = nil
 end
 """
+
+DOUBLE_TAP_MS = 300                     # a double-tap's second touch starts this soon after its first ends
+TAP_MS = 250                            # a tap is a touch this short, or shorter
+TAP_STILL = 0.03                        # that moves its value no more than this (0..1), after it lands
+DOUBLE_TAP_SCRIPT = """\
+-- Double-tap to reset (MagicLumenSynth#652), after any other script of the control: two taps, each
+-- a touch of at most TAP ms whose value moves no more than STILL once it lands (a tap jumps a
+-- fader there), the second starting within GAP ms of the first's end, put the control's
+-- parameters back to their values in the patch as saved. A drag, or a quick move, is no tap. The
+-- tag's word "reset:<address>|<address>|..." lists the parameter's address for each block of the
+-- control's messages ("-" for one without it; an XY pad's "<X's address>,<Y's address>"): the first
+-- block enabled is the one it plays (TARGET_SCRIPT's tab, a Nest fader's routed input). It sends
+-- that block back where the control was before the first tap, so the host's Undo takes the reset
+-- back to there, then <address>/reset; the host's feedback moves the control.
+local TAP, GAP, STILL = %(tap)d, %(gap)d, %(still)s
+local resets, vars = nil, {"x"}
+local down, tapped = nil, nil           -- when this touch began; when a first tap ended
+local landed, moved = {}, false         -- this touch's values once landed; whether it moved since
+local rest, prior, rest_at = {}, {}, -1000   -- where it rests (the host's feedback), and before that
+local before = {}                       -- where it was before a double-tap's first tap
+
+local function parse()
+  resets = {}
+  local list = string.match(self.tag or "", "reset:(%%S+)")
+  if list == nil then return end
+  for entry in string.gmatch(list, "[^|]+") do
+    local addresses = {}
+    if entry ~= "-" then
+      for a in string.gmatch(entry, "[^,]+") do addresses[#addresses + 1] = a end
+    end
+    if #addresses > 1 then vars = {"x", "y"} end
+    resets[#resets + 1] = addresses
+  end
+end
+
+local function reset()
+  if resets == nil then parse() end
+  local msgs = self.messages.OSC
+  for i, addresses in ipairs(resets) do
+    local first = msgs[(i - 1) * #vars + 1]
+    if #addresses > 0 and first ~= nil and first.enabled then
+      for j, address in ipairs(addresses) do
+        if before[vars[j]] ~= nil then sendOSC(address .. "/norm", before[vars[j]]) end
+      end
+      for _, address in ipairs(addresses) do sendOSC(address .. "/reset") end
+      return
+    end
+  end
+end
+
+local function touched(on)
+  local now = getMillis()
+  if on then
+    if tapped == nil or now - tapped > GAP then
+      tapped = nil                      -- a first touch: where it was, unless that changed just now
+      local was = rest                  -- (its own jump, come before the touch)
+      if now - rest_at < 40 then was = prior end
+      before = {}
+      for k, v in pairs(was) do before[k] = v end
+    end
+    down, landed, moved = now, {}, false
+    return
+  end
+  local tap = down ~= nil and now - down <= TAP and not moved
+  down = nil
+  for _, k in ipairs(vars) do rest[k] = self.values[k] end
+  rest_at = -1000
+  if not tap then
+    tapped = nil
+  elseif tapped == nil then
+    tapped = now
+  else
+    tapped = nil
+    reset()
+  end
+end
+
+local chained = onValueChanged
+function onValueChanged(key)
+  if chained ~= nil then chained(key) end
+  if resets == nil then parse() end
+  if key == "touch" then
+    touched(self.values.touch)
+  elseif key == "x" or key == "y" then
+    local v = self.values[key]
+    if down ~= nil then
+      if landed[key] == nil then landed[key] = v
+      elseif math.abs(v - landed[key]) > STILL then moved = true end
+    else
+      prior[key], rest[key], rest_at = rest[key], v, getMillis()
+    end
+  end
+end
+""" % {"tap": TAP_MS, "gap": DOUBLE_TAP_MS, "still": TAP_STILL}
+
+
+def reset_word(entries):
+    """DOUBLE_TAP_SCRIPT's tag word: "reset:" and, for each block of the control's messages, its
+    parameter's address ("/lumensynth/<instance>/<param>"), an XY pad's two joined by ",", or
+    None ("-"): a block that plays nothing."""
+    return "reset:" + "|".join(",".join(e) if isinstance(e, (list, tuple)) else (e or "-") for e in entries)
+
 
 TAB_SCRIPT = """\
 -- A tab row (MagicLumenSynth#534), as on a rig's pager: the tag is "tabs <page>:<t>:<n>:<rrggbb>
@@ -1369,18 +1477,21 @@ def _nest_nodes(pp, name, inst, ports, colour):
             fname = f"{name}_xy{k + 1}"
         first = next((text for n, text, _ in here if routed and n == routed[0]), None)
         words = (["sync"] if c == 0 else []) + [f"{a}={r}" for a, r in zip(crosspoints, routed)]
-        tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, text, _ in here])
+        tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, text, _ in here]
+                        + [reset_word([PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) for ip in ips]   # (#652)
+                                      for _, _, ips in here)])
         msgs = "".join(norm(ips[0], "x", n == routed[0]) + (norm(ips[1], "y", n == routed[0]) if kind == "xy" else "")
                        for n, _, ips in here)
         msgs += "".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)
-        props = [prop("color", "c", colour), prop("tag", "s", tag), prop("script", "s", NEST_FADER_SCRIPT),
+        props = [prop("color", "c", colour), prop("tag", "s", tag), prop("script", "s", NEST_FADER_SCRIPT + DOUBLE_TAP_SCRIPT),
                  prop("visible", "b", first is not None)]
+        shown = next((ips for n, _, ips in here if routed and n == routed[0]), [None, None])    # its saved value (#652)
         if kind == "fader":
             out.append(node("FADER", fname, frame, props + [prop("orientation", "i", 0)],
-                            values=value("x", 0) + value("touch", "false"), messages=msgs))
+                            values=value("x", pp.saved_norm(shown[0])) + value("touch", "false"), messages=msgs))
         else:
-            out.append(node("XY", fname, frame, props, values=value("x", 0.5) + value("y", 0.5) + value("touch", "false"),
-                            messages=msgs))
+            out.append(node("XY", fname, frame, props, values=value("x", pp.saved_norm(shown[0]))
+                            + value("y", pp.saved_norm(shown[1])) + value("touch", "false"), messages=msgs))
         out.append(label(fname + "_name", first or "", below, nest_name_size(first or ""), visible=first is not None))
     return out
 
@@ -1571,8 +1682,10 @@ def _short_names(names):
 class _Patch:
     """What the plan reads of the patch: its Groups, who is in which, and what feeds what."""
 
-    def __init__(self, patch, instances):
+    def __init__(self, patch, instances, saved=None):
         self.patch, self.instances = patch, instances
+        self.saved = {i.get("id"): i.get("params") for i in (patch if saved is None else saved).get("instances", [])
+                      if isinstance(i, dict)}     # the patch as saved's values, by instance (#652)
         self.groups = list(groups.of(patch))
         self.group_of = {m: g["id"] for g in self.groups for m in g.get("members", [])}
         self.by_id = {g["id"]: g for g in self.groups}
@@ -1605,6 +1718,22 @@ class _Patch:
         inst = self.instances.get(iid)
         p = inst.manifest.parameter(pid) if inst is not None else None
         return None if p is None else (inst, p)
+
+    def saved_norm(self, ip):
+        """A float's value in the patch as saved, 0..1 as its /norm takes it: its control's TouchOSC
+        default, where the host's reset puts it (#652). Where it is now for one the patch as saved
+        hasn't (an instance added since); 0 for None."""
+        if ip is None:
+            return 0
+        inst, p = ip
+        v = inst.manifest.current_ids(self.saved.get(inst.id)).get(p.id) if inst.id in self.saved else None
+        v = inst.values.coerce(p, [v]) if v is not None else None
+        v = inst.values.targets[p.id] if v is None else v
+        try:
+            n = to_norm(p, v, inst.values.range(p))
+        except (TypeError, ValueError, ZeroDivisionError):
+            return 0
+        return round(min(max(n, 0.0), 1.0), 6)
 
     def short(self, iid):
         """An instance's or Group's short label (#581), as feedback sends it (Host._short_labels)."""
@@ -2334,14 +2463,18 @@ def _source_texts(pp, slot, steps):
     return [(c, t) for (c, _), t in zip(steps, names)]
 
 
-def _shared_props(slot, colour, mask=True, remember=()):
+def _shared_props(slot, colour, mask=True, remember=(), word=None):
     """A control's colour, and on a shared page its tag (the targets that have it, then for each
     of `remember`'s (var, addresses) "<var>=<a1>|<a2>|...", which MEMORY_SCRIPT keeps the values
-    of) and whether it shows (not when the first target lacks it)."""
+    of) and whether it shows (not when the first target lacks it). `word`: one more word for its
+    tag, on any page (reset_word, DOUBLE_TAP_SCRIPT's)."""
     props = [prop("color", "c", colour)]
+    words = []
     if len(slot.params) > 1 and mask:
         words = ["".join("0" if ip is None else "1" for ip in slot.params)]
         words += [f"{var}=" + "|".join(a or "-" for a in addrs) for var, addrs in remember]
+    words += [word] if word else []
+    if words:
         props.append(prop("tag", "s", " ".join(words)))
     if len(slot.params) > 1 and slot.params[0] is None:
         props.append(prop("visible", "b", False))
@@ -2381,24 +2514,29 @@ def _size_for(text, width, sizes):
     return next((s for s in sizes if len(text) * TEXT_PX[s] <= width), sizes[-1])
 
 
-def _fader_nodes(name, slot, frame, colour, orientation=0):
+def _fader_nodes(pp, name, slot, frame, colour, orientation=0):
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
     remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
     msgs += _remembering(remember)
-    return node("FADER", name, frame, _shared_props(slot, colour, remember=remember) + [prop("orientation", "i", orientation)]
-                + _script(slot, remember=bool(remember)),
-                values=value("x", 0) + value("touch", "false"), messages=msgs)
+    props = (_shared_props(slot, colour, remember=remember, word=reset_word(slot.addresses()))
+             + [prop("orientation", "i", orientation)] + _script(slot, DOUBLE_TAP_SCRIPT, remember=bool(remember)))
+    return node("FADER", name, frame, props,
+                values=value("x", pp.saved_norm(slot.present[0])) + value("touch", "false"), messages=msgs)
 
 
-def _xy_nodes(name, xs, ys, frame, colour):
+def _xy_nodes(pp, name, xs, ys, frame, colour):
     pairs = [None if a is None else (a, b) for a, b in zip(xs.addresses("/norm"), ys.addresses("/norm"))]
     msgs = _blocks(pairs, lambda ab, e: osc(ab[0], "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True, enabled=e)
                    + osc(ab[1], "ANY", partial("VALUE", "FLOAT", "y", 0, 1), receive=True, enabled=e, var="y"))
     remember = [("x", xs.addresses("/norm")), ("y", ys.addresses("/norm"))] if len(xs.params) > 1 else []
     msgs += _remembering(remember)
-    return node("XY", name, frame, _shared_props(xs, colour, remember=remember) + _script(xs, remember=bool(remember)),
-                values=value("x", 0.5) + value("y", 0.5) + value("touch", "false"), messages=msgs)
+    word = reset_word([None if a is None else (a, b) for a, b in zip(xs.addresses(), ys.addresses())])
+    props = _shared_props(xs, colour, remember=remember, word=word) + _script(xs, DOUBLE_TAP_SCRIPT, remember=bool(remember))
+    first = next(k for k, ip in enumerate(xs.params) if ip is not None)
+    return node("XY", name, frame, props,
+                values=value("x", pp.saved_norm(xs.params[first])) + value("y", pp.saved_norm(ys.params[first]))
+                + value("touch", "false"), messages=msgs)
 
 
 def _fits(text):
@@ -2582,13 +2720,13 @@ def _drawn(pp, page, item, frame, colour):
     if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')
         fw = min(PAGE_FADER_MAX, round(w / 2))
         fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
-        return [_fader_nodes(name, slot, (fx, y, fw, h), colour),                       # NAME_OVER at most (the
+        return [_fader_nodes(pp, name, slot, (fx, y, fw, h), colour),                       # NAME_OVER at most (the
                 _under(name, text, (fx - NAME_OVER, y + h - LABEL_H, fw + 2 * NAME_OVER, LABEL_H),  # maintainer's
                        _follow([slot], [text]))]    # choice over the rig's name under it)
     if kind == "xy":
         ys = item[2]
         texts = [text, _in_group(ys.text, head, ys.present[0][1])]
-        return [_xy_nodes(name, slot, ys, (x, y, w, h - LABEL_H), colour),
+        return [_xy_nodes(pp, name, slot, ys, (x, y, w, h - LABEL_H), colour),
                 _under(name, " / ".join(texts), (x, y + h - LABEL_H, w, LABEL_H), _follow([slot, ys], texts))]
     bw = BUTTON                                     # a square, no more (the maintainer: "a lot of interior padding")
     return _button_nodes(name, slot, (x + (w - bw) // 2, y, bw, BUTTON), colour) + [
@@ -2670,7 +2808,7 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
     for k0, k1, s in levels:
         x = MARGIN + (k0 + k1) * step / 2
         frame = (round(x - LEVEL_W / 2), LEVEL_Y, LEVEL_W, level_h)
-        out.append(_fader_nodes(s.key, s, frame, colours[k0]))
+        out.append(_fader_nodes(pp, s.key, s, frame, colours[k0]))
         if k1 - k0 > 1 or not _names(tabs[k0][0], s.text):
             out.append(label(s.key + "_name", s.text, (frame[0] - 10, LEVEL_Y + level_h - LABEL_H, LEVEL_W + 20, LABEL_H), 11))
     width, end = w, MARGIN + w
@@ -2697,7 +2835,7 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
     end = SIZE[0] - MARGIN - len(TEMPO_BUTTONS) * (TEMPO_W + GAP)
     if crossfader is not None:
         frame = (CROSSFADER_X, BOTTOM_Y, end - CROSSFADER_X - GAP, BOTTOM_H)
-        out += [_fader_nodes(crossfader.key, crossfader, frame, colour, orientation=1),
+        out += [_fader_nodes(pp, crossfader.key, crossfader, frame, colour, orientation=1),
                 label(crossfader.key + "_name", crossfader.text, frame, 14)]
     for n, (name, text, address) in enumerate(TEMPO_BUTTONS):
         frame = (end + GAP + n * (TEMPO_W + GAP), BOTTOM_Y, TEMPO_W, BOTTOM_H)
@@ -3013,22 +3151,24 @@ def _master_steps(top, names, pages, palette=PALETTE):
     return steps, colours
 
 
-def for_patch(patch, instances, title="MagicLumenSynth", palette=None):
+def for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=None):
     """A .tosc layout (bytes) of `patch` for one iPad (landscape), drawn as the maintainer's rig
     is (see plan), and what it holds: (bytes, {"laid_out": n, "left_out": [(instance, parameter),
     ...], "pages": [tab texts], "master": [the master row's tabs], "setup": [Setup's tabs],
     "controls": n}). Nothing is dropped for want of room; left out are only parameters with no
     control (colours, text). `instances`: {id: the Host's instance}. `palette`: colours replacing
-    PALETTE's ({"layers": [(r, g, b), ...], "master": (r, g, b), ...})."""
-    xml, info = xml_for_patch(patch, instances, title, palette)
+    PALETTE's ({"layers": [(r, g, b), ...], "master": (r, g, b), ...}). `saved`: the patch as last
+    opened or saved (Host.saved_patch), whose values are the faders' and XY pads' TouchOSC defaults,
+    where a double-tap puts them back (#652); None: `patch`'s."""
+    xml, info = xml_for_patch(patch, instances, title, palette, saved)
     return zlib.compress(xml.encode("utf-8"), 9), info
 
 
-def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
+def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=None):
     """for_patch's layout as its XML (text), before it is compressed into a .tosc: what the
     TouchOSC server (touchosc_serve.py) serves, as touchosc_wire.tree reads it. (xml, info)."""
     palette = {**PALETTE, **{k: v for k, v in (palette or {}).items() if v}}      # an empty entry: the rig's
-    pp = _Patch(patch, instances)
+    pp = _Patch(patch, instances, saved)
     strip, pages, tabs, top, left_out = plan(patch, instances)
     names = [f"page{n + 1}" for n in range(len(pages))]
     targets = _tab_targets(pages, tabs)
