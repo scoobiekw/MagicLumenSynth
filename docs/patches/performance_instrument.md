@@ -22,7 +22,14 @@ It teaches five ideas:
   design, copy it, and both sides play the same way, at `/lumensynth/side_a/...` and
   `/lumensynth/side_b/...`.
 - **The crossfade is a look of its own.** The crossfader starts in **Difference**, held in the
-  middle: what you see is A against B, not a transition from one to the other.
+  middle: what you see is A against B, not a transition from one to the other. Its `curve`
+  (`/lumensynth/crossfader/curve`, on the **Crossfader** Mixer in the Composition group) shapes
+  the move: **Full middle**, the default (each side full from its own end to the centre, as
+  Resolume's), **Linear**, **S-curve** (slow off each end, quick through the middle), **Equal
+  power** (about 0.71 each in the middle, so the brightness holds) or **Ease at centre** (quick
+  off each end, slow through the middle, to hold the blend). S-curve and Ease at centre ease Full
+  middle's levels, so the blend held in the middle is both sides at full. Auto moves the position
+  evenly, so it follows the curve too.
 - **A loop through another effect.** The Matrix's **FX send** output goes into a MilkDrop preset's
   Picture in, and the result comes back into the Matrix as **FX return**, as the SpoutJam deck
   did. The sides, the composition and the mirrors come back too (the **Re-entries**), so any of
@@ -176,7 +183,8 @@ the composition's level of the crossfader's picture (the logo stays over it).
   output that reaches no Output keeps nothing running. The spares have Viewers, not Outputs, so
   the patch opens with no NDI device; wire an NDI Out to NDI to send it.
 - **Mirrors in Add**, each over what came before, so the mirrors layer over the composition as
-  StageFlow's did. A Mixer's crossfade follows Resolume's curve: `mirror<n>` at 0.5 is the mirror
+  StageFlow's did. A Mixer's crossfade follows Resolume's curve (its `curve`'s default, Full
+  middle): `mirror<n>` at 0.5 is the mirror
   at full over the composition at full; past 0.5 the composition fades, and at 1 the mirror
   alone is on air.
 
@@ -190,7 +198,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - Route Plasma to Deck 1 (`/lumensynth/sources/output4 13`) and watch Side A change; wire a
   preset of your own into an empty input (20-25) and it joins the grid.
 - Move the crossfader (`/lumensynth/composition/crossfade`) from 0 to 1, then try its other
-  blends (`mode`): Difference Inverted, Add, Alpha.
+  blends (`mode`): Difference Inverted, Add, Alpha. Then its curves
+  (`/lumensynth/crossfader/curve`): Ease at centre to linger in the blend, Equal power for an
+  Alpha fade that keeps its brightness.
 - Side A's source 2 has FX (slot 7, the FX return) lined up on its Preview: watch it on
   **A2 next (Preview)**, send Shader Tide into the FX chain instead of Spiral Bloom
   (`/lumensynth/sources/output8 12`), then Take it (`/lumensynth/side_a_src2/take`).

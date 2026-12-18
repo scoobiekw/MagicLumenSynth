@@ -74,6 +74,7 @@
   },
   "mixer": {
     "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted"],
+    "curve": ["full_middle", "linear", "s_curve", "equal_power", "ease_centre"],
     "auto_length": ["1", "2", "4", "8", "16"],
     "quantize": ["immediate", "next_beat", "next_bar"]
   },

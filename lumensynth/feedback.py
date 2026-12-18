@@ -14,7 +14,8 @@ value is far more than one UDP packet holds. A TouchOSC tab asks for the instanc
 Targets are a fixed host (if set) and the controllers that sent OSC (reply_to_sender): each of the
 MAX_SENDERS that sent most recently, so TouchOSC and Chataigne connected at once both follow the
 host (scoobiekw/MagicLumenSynth#398), where only the last sender used to. A controller
-isn't sent back the value it just set (that makes faders jitter) unless `echo` is on; a new
+isn't sent back the value it just set (that makes faders jitter) unless `echo` is on, or the same
+batch reset it (a double-tap's value and its reset arrive together: the reset moves it); a new
 controller gets every value on first contact, as on /lumensynth/sync.
 
 The diff (changed) and the cap (Throttle) are shared with the OSCQuery server's LISTEN stream
@@ -32,6 +33,7 @@ from .osc import build_bundles
 FEEDBACK_PORT = 9011
 MIN_INTERVAL = 1 / 30               # seconds between batches to one target
 MAX_SENDERS = 8                     # the controllers fed back to, the most recent senders
+RESET = "/reset"                    # a reset's address ends so (Host.reset): its batch is echoed whole
 FULL_EVERY = 1.0                    # seconds between ticks that list every value, not only the moving
 
 
@@ -172,6 +174,8 @@ class OscFeedback:
         batch), so the values they set aren't echoed to it."""
         addrs = [addrs] if isinstance(addrs, str) else addrs
         own = {a for a in map(self._own_address, set(addrs)) if a}
+        if any(a.lower().rstrip("/").endswith(RESET) for a in addrs):
+            own = set()                     # a reset (Host.reset: a double-tap) moves the control back
         self._incoming.value = (ip, own) if ip else None
         try:
             yield
