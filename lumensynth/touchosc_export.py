@@ -40,6 +40,7 @@ together send its parameter's /reset (Host.reset: back to the patch as saved), i
 parameter of each block of its messages (reset_word). Its TouchOSC default is that saved value,
 normalized (for_patch's `saved`), so the editor's own reset agrees.
 """
+import itertools
 import re
 import uuid
 import zlib
@@ -1109,7 +1110,9 @@ def salvo_buttons(name, inst, frame, colour, columns=None):
 # output of a Matrix that feeds the sides' source pickers: one page the master row's slot tabs share
 # (Cam 1, Cam 2, ..., Deck 1, ...; as the sides' shared pages, its controls follow the tab picked,
 # notify "target" {t, n, r, g, b}). On it the output's crosspoint as a 5x5 grid of the Matrix's inputs 1-25
-# (its Sources), named by their labels, then a row of the inputs after them (its Re-entries), and
+# (its Sources), named by their labels, then a row of the inputs after them (its Re-entries: those
+# wired, and the next ones up to the grid's width), every place live (#651: one wired later names
+# itself and routes, by the Matrix's /inputs/labels feedback, with no export), and
 # under them faders for what the output routes: each fader one block of OSC messages per Matrix
 # input (that input's k-th parameter marked for performance, performance_marks.py), the block of
 # the input the output shows enabled (its crosspoint's feedback), so the faders follow the routing.
@@ -1129,17 +1132,25 @@ NEST_EMPTY = (0.22, 0.22, 0.24)
 NEST_SALVO_COLOUR = (0.45, 0.45, 0.5)               # its Salvos': the whole Matrix's, no slot tab's (Setup's grey)
 NEST_BUTTON_SCRIPT = """\
 -- A Nest page's button for MagicLumenSynth (#548): CROSSPOINT_SCRIPT's, on the page the master
--- row's slot tabs share. The tag is "<address>|<address>... <input> <hold>|<hold>...", one
--- crosspoint address and hold per tab: the master row notifies "target" {t, n, r, g, b} and the
--- button routes input <input> through tab t's crosspoint, lit while that output shows it, else in
--- tab t's colour. Where routing it feeds
+-- row's slot tabs share. The tag is "<address>|<address>... <input>|<input>... <hold>|<hold>...
+-- [<r>,<g>,<b>]", a crosspoint address, input and hold per tab (an input or hold given once: every
+-- tab's), then the colour it takes when wired: the master row notifies "target" {t, n, r, g, b} and
+-- the button routes tab t's input through tab t's crosspoint, lit while that output shows it, else
+-- in tab t's colour. Where routing it feeds
 -- back (hold above 0, seconds) it must be held that long, its ring (<button>_ring) filling, and then
 -- sends the confirmed form; a tap does nothing; its ring and its mark (<button>_loop) show there only.
--- Its messages: one receive-only per tab's address, tab t's enabled.
-local addresses, holds, input = {}, {}, nil
+-- Every place is live (#651): the Matrix's /inputs/labels feedback (an unwired input's label is its
+-- number) names its input (<button>_label) and wakes it while something is wired there; with
+-- nothing wired it is dim (EMPTY), untouchable, unnamed, and routes nothing. Until that feedback
+-- comes, wired is as the export made it (an empty place is exported untouchable). A tab's input
+-- 0 puts no input in this place on that tab (a per-tab filter's, #640): it looks and acts empty.
+-- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels').
+local addresses, inputs, holds, input = {}, {}, {}, nil
 local active = 1
 local base, ring, mark = nil, nil, nil
 local pressed, sent = nil, false
+local labels, names, exported, routed = nil, nil, true, nil
+local EMPTY = Color(EMPTY_RGB)
 
 local function split(word)
   local out = {}
@@ -1150,11 +1161,23 @@ end
 local function parse()
   local words = {}
   for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
-  addresses, input, holds = split(words[1]), tonumber(words[2]), split(words[3])
+  addresses, inputs, holds = split(words[1]), split(words[2]), split(words[3])
+  input = tonumber(inputs[active] or inputs[1])
+  local r, g, b = string.match(words[4] or "", "^([^,]+),([^,]+),([^,]+)$")
+  if r ~= nil then base = Color(tonumber(r), tonumber(g), tonumber(b)) end
+  if addresses[1] ~= nil then labels = string.lower(string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels") end
+end
+
+local function wired()
+  if input == nil or input < 1 then return false end      -- none on this tab: a place filtered out
+  if names == nil then return exported end
+  local text = names[input]
+  return text ~= nil and text ~= tostring(input)
 end
 
 local function hold()
-  return tonumber(holds[active]) or 0
+  if not wired() then return 0 end
+  return tonumber(holds[active] or holds[1]) or 0
 end
 
 local function fill(v)
@@ -1167,9 +1190,27 @@ local function marked()
   if mark ~= nil then mark.visible = on end
 end
 
+local function show()                   -- as the place is now: woken or dim, lit, named
+  local on = wired()
+  self.interactive = on
+  if not on then
+    pressed = nil
+    fill(0)
+    self.color = EMPTY
+  elseif routed == input then
+    self.color = Color(1, 1, 1)
+  else
+    self.color = base
+  end
+  local label = self.parent:findByName(self.name .. "_label")
+  if label ~= nil and names ~= nil then label.values.text = on and names[input] or "" end
+  marked()
+end
+
 function init()
-  parse()
+  exported = self.interactive ~= false
   base = self.color
+  parse()
   ring = self.parent:findByName(self.name .. "_ring")
   mark = self.parent:findByName(self.name .. "_loop")
   fill(0)
@@ -1180,18 +1221,19 @@ function onReceiveNotify(key, value)
   if key ~= "target" then return end
   if input == nil then parse() end
   active = value[1]
+  input = tonumber(inputs[active] or inputs[1])
   local msgs = self.messages.OSC
-  for i = 1, #msgs do msgs[i].enabled = i == active end
-  pressed = nil
+  for i = 1, math.min(#addresses, #msgs) do msgs[i].enabled = i == active end
+  pressed, routed = nil, nil
   fill(0)
   if value[3] ~= nil then base = Color(value[3], value[4], value[5]) end
-  self.color = base
-  marked()
+  show()
 end
 
 function onValueChanged(key)
   if key ~= "x" then return end
   if input == nil then parse() end
+  if not wired() then return end
   if self.values.x > 0 then
     if hold() <= 0 then
       sendOSC(addresses[active], input)
@@ -1218,17 +1260,21 @@ end
 
 function onReceiveOSC(message)
   if input == nil then parse() end
-  local address = addresses[active]
-  if address == nil or string.lower(message[1]) ~= string.lower(address) then return false end
-  local arg = message[2][1]
-  if arg ~= nil and math.floor(tonumber(arg.value) + 0.5) == input then
-    self.color = Color(1, 1, 1)
-  else
-    self.color = base
+  local path = string.lower(message[1])
+  if path == labels then
+    names = {}
+    for i, arg in ipairs(message[2]) do names[i] = tostring(arg.value) end
+    show()
+    return true
   end
+  local address = addresses[active]
+  if address == nil or path ~= string.lower(address) then return false end
+  local arg = message[2][1]
+  routed = arg ~= nil and math.floor(tonumber(arg.value) + 0.5) or nil
+  show()
   return true
 end
-""".replace("CONFIRM", matrix.CONFIRM)
+""".replace("CONFIRM", matrix.CONFIRM).replace("EMPTY_RGB", ", ".join(str(c) for c in NEST_EMPTY))
 NEST_FADER_SCRIPT = """\
 -- A Nest page's fader for MagicLumenSynth (#548): it plays what the output of the tab picked
 -- routes. The tag's first line is the crosspoint address of each tab, "<address>|<address>...",
@@ -1429,26 +1475,28 @@ def _nest_nodes(pp, name, inst, ports, colour):
     loops = matrix.feedback(inst, pp.instances, every_route=True)
     routed = [int(round(inst.values.targets[port])) for port in ports]
     inputs = {p.number: p for p in inst.manifest.inputs}
-    re_entries = sorted(n for n, p in inputs.items() if n > NEST_GRID * NEST_GRID and p.id in inst.wires)
+    after = sorted(n for n, p in inputs.items() if n > NEST_GRID * NEST_GRID and p.id in inst.wires)
+    spare = (n for n in itertools.count(NEST_GRID * NEST_GRID + 1) if n not in after)
+    re_entries = sorted(after + [next(spare) for _ in range(NEST_GRID - len(after))])   # the row's places, live
     played = {n: nest_items(_played(pp, inst, p.id)) for n, p in sorted(inputs.items()) if p.id in inst.wires}
     n_faders = max((len(f) for f, _ in played.values()), default=0)
     n_pads = max((len(x) for _, x in played.values()), default=0)
     salvos = bool(matrix.salvos(inst))
-    grid, row, faders, under, pads, pad_names = nest_frames(len(re_entries) or NEST_GRID, n_faders, n_pads, salvos)
+    grid, row, faders, under, pads, pad_names = nest_frames(len(re_entries), n_faders, n_pads, salvos)
     columns = [(x, w) for x, _, w, _ in grid[:NEST_GRID]]                  # in the grid's columns where they fit
     out = salvo_buttons(name, inst, nest_salvo_row(), NEST_SALVO_COLOUR, columns) if salvos else []
+    labels = ROUTER_INPUTS.format(instance=inst.id) + LABELS
+    wake = ",".join(f"{c:.4g}" for c in colour)                         # its colour once something is wired
     for n, frame in list(zip(range(1, NEST_GRID * NEST_GRID + 1), grid)) + list(zip(re_entries, row)):
         p = inputs.get(n)
         bname = f"{name}_in{n}"
-        if p is None or p.id not in inst.wires:                 # an empty slot: dim, nothing to route
-            out.append(node("BUTTON", bname, frame, [prop("color", "c", NEST_EMPTY), prop("buttonType", "i", 0),
-                                                     prop("interactive", "b", False)],
-                            values=value("x", 0) + value("touch", "false")))
-            continue
+        wired = p is not None and p.id in inst.wires            # else an empty place: dim, untouchable, live
         holds = [HOLD_SECONDS if n in loops.get(port, []) else 0 for port in ports]
-        tag = f"{'|'.join(crosspoints)} {n} {'|'.join(str(h) for h in holds)}"
+        tag = f"{'|'.join(crosspoints)} {'|'.join([str(n)] * len(ports))} {'|'.join(str(h) for h in holds)} {wake}"
         msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(crosspoints))
-        out.append(node("BUTTON", bname, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
+        msgs += osc(labels, "ANY", receive=True, send=False)
+        out.append(node("BUTTON", bname, frame, [prop("color", "c", colour if wired else NEST_EMPTY),
+                                                 prop("buttonType", "i", 0), prop("interactive", "b", wired),
                                                  prop("tag", "s", tag), prop("script", "s", NEST_BUTTON_SCRIPT)],
                         values=value("x", 0) + value("touch", "false"), messages=msgs))
         x, y, w, h = frame
@@ -1458,8 +1506,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
                             [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
                              prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", holds[0] > 0)],
                             values=value("x", 0)))
-        out.append(label(bname + "_label", routers.shown_input_label(inst, p.id, pp.instances, pp.groups,     # as
-                                                                    pp.patch.get("name")), frame, 16))      # feedback names it
+        text = routers.shown_input_label(inst, p.id, pp.instances, pp.groups, pp.patch.get("name")) if wired else ""
+        out.append(label(bname + "_label", text, frame, 16))       # as feedback names it
         if any(holds):
             out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
     def norm(ip, var, enabled):
@@ -1524,7 +1572,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   effect's Bypass beside its name (the maintainer's choice), so no row under the group.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
 # <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
-# follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT and CROSSPOINT_SCRIPT for the inputs), so a
+# follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT, CROSSPOINT_SCRIPT and NEST_BUTTON_SCRIPT for the inputs), so a
 # rename relabels the layout with no export: what the export cut from a name it cuts from the new.
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_right": "L→R",
