@@ -647,6 +647,8 @@ def test_an_empty_nest_place_is_live_and_wakes_when_a_source_is_wired_there(inst
     assert wake == colour_of(wired) != colour_of(b)     # it wakes in the tab's colour
     script = prop(b, "script")
     assert "self.interactive = on" in script and "text ~= tostring(input)" in script and "if not wired() then return end" in script
+    assert "if input == nil or input < 1 then return false end" in script      # a tab's input 0: filtered out (#640), empty
+    assert "input = tonumber(inputs[active] or inputs[1])" in script            # the input this place routes, per slot tab
     labels = "/lumensynth/sources/inputs/labels"
     fed = dict(instrument.controls())[labels]
     assert fed[19] == "20"                              # an unwired input: its number, so the place stays dim

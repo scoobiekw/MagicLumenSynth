@@ -1034,7 +1034,8 @@ NEST_BUTTON_SCRIPT = """\
 -- Every place is live (#651): the Matrix's /inputs/labels feedback (an unwired input's label is its
 -- number) names its input (<button>_label) and wakes it while something is wired there; with
 -- nothing wired it is dim (EMPTY), untouchable, unnamed, and routes nothing. Until that feedback
--- comes, wired is as the export made it (an empty place is exported untouchable).
+-- comes, wired is as the export made it (an empty place is exported untouchable). A tab's input
+-- 0 puts no input in this place on that tab (a per-tab filter's, #640): it looks and acts empty.
 -- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels').
 local addresses, inputs, holds, input = {}, {}, {}, nil
 local active = 1
@@ -1060,6 +1061,7 @@ local function parse()
 end
 
 local function wired()
+  if input == nil or input < 1 then return false end      -- none on this tab: a place filtered out
   if names == nil then return exported end
   local text = names[input]
   return text ~= nil and text ~= tostring(input)
