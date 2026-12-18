@@ -82,7 +82,8 @@ CHOICE_SCRIPT = """\
 -- the tab row notifies "target" {t, n, r, g, b}, and the row follows Group t's address alone, in
 -- tab t's colour, hidden for a Group without it.
 -- A line of a grid of choices (a blend mode's) is "grid <address> <choice> ...", as "names", but
--- shows none (-1) when the host's choice is on another of its lines.
+-- shows none (-1) when the host's choice is on another of its lines. A pick on one line clears the
+-- others itself (notify "clear"): the host sends no value back to the controller that set it.
 local MAX = %(max)d
 local kind, address, count, choices = nil, nil, nil, {}
 local addresses, counts, active = {}, {}, 1
@@ -176,7 +177,23 @@ function init()
   parse()
 end
 
+local function clear_lines()             -- a grid's other lines: <row>, <row>_line2, <row>_line3, ...
+  local row = string.gsub(self.name, "_line%%d+$", "")
+  for k = 1, MAX do
+    local line = self.parent:findByName(k == 1 and row or row .. "_line" .. k)
+    if line ~= nil and line.name ~= self.name then line:notify("clear") end
+  end
+end
+
 function onReceiveNotify(key, value)
+  if key == "clear" then                -- another line of this grid was picked
+    if grid then
+      quiet = true
+      self.values.x = -1
+      quiet = false
+    end
+    return
+  end
   if key ~= "target" then return end
   local t, n = value[1], value[2]
   local msgs = self.messages.OSC
@@ -200,6 +217,7 @@ function onValueChanged(key)
   local choice = choices[math.floor(self.values.x) + 1]
   if choice == nil then return end
   if kind == "names" then sendOSC(address, choice) else sendOSC(address, tonumber(choice)) end
+  if grid then clear_lines() end
 end
 
 function onReceiveOSC(message, connections)

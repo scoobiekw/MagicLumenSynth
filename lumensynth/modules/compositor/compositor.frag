@@ -6,12 +6,16 @@
 // coverage, which the layer's opacity scales (as a layer colour's alpha does in blend.py). The bottom layer blends
 // onto transparent black. After blend.MODES come LumenSynth's own mask modes (LumenMask.glsl): the
 // layer's alpha or brightness keeps everything beneath it, its opacity the mask's strength (0 the
-// layers beneath as they are), its colour not drawn.
+// layers beneath as they are), its colour not drawn. XOR and Intersect take their opacity the same
+// way, as the blend's strength (0 the layers beneath as they are, 1 the blend at the layer's own
+// coverage): as a coverage, a layer faded to 0 set to Intersect would leave nothing at all.
 //
 // The host's compositor service (services.py) binds the wired layers in z order, bottom first, to
 // layer_1 .. layer_<layer_count>, with each one's wire kind, opacity and mode at the same index
 // (0-based) of the arrays; unwired layers aren't among them. A reorder rebinds: nothing compiles.
 const int MOST = 16;                // compositor.MOST
+const int XOR = 4;                  // blend.MODES' xor and intersect
+const int INTERSECT = 5;
 
 uniform sampler2D layer_1;
 uniform sampler2D layer_2;
@@ -74,6 +78,8 @@ void main()
         vec4 v = lumen_picture(layer(i), layer_kind[i]);
         if (lumen_is_mask(layer_mode[i]))
             below = lumen_mask(below, v, layer_opacity[i], layer_mode[i]);
+        else if (layer_mode[i] == XOR || layer_mode[i] == INTERSECT)
+            below = mix(below, blendLayers(straight(below), below.a, straight(v), v.a, layer_mode[i]), layer_opacity[i]);
         else
             below = blendLayers(straight(below), below.a, straight(v), v.a * layer_opacity[i], layer_mode[i]);
     }

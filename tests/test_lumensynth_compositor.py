@@ -109,6 +109,17 @@ def test_each_layer_blends_onto_what_is_beneath_by_its_mode(host, mode, want):
     assert abs(a - (0.0 if mode == "xor" else 1.0)) < EPS
 
 
+
+@pytest.mark.parametrize("mode, full", [("xor", (0.0, 0.0)), ("intersect", (0.3, 1.0))])
+@pytest.mark.parametrize("opacity", [0.0, 0.5, 1.0])
+def test_xor_and_intersect_take_their_opacity_as_the_blends_strength(host, mode, full, opacity):
+    """As the Mask modes do: 0 the layers beneath as they are, 1 the blend, between a mix. (As a
+    coverage, a layer faded to 0 set to Intersect left nothing at all: a side went black when its
+    A2 fader was down.)"""
+    host.load_patch(patch({1: (0.8, 1.0), 2: (0.3, 1.0)}, {"mode2": mode, "opacity2": opacity}))
+    want = tuple(b + (f - b) * opacity for b, f in zip((0.8, 1.0), full))
+    assert close(composite(host), want)
+
 def test_the_bottom_layers_mode_blends_onto_nothing(host):
     # difference onto transparent black: blend.py's cr is the layer where nothing is beneath
     host.load_patch(patch({1: (0.8, 1.0)}, {"mode1": "difference"}))
