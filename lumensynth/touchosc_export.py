@@ -457,7 +457,13 @@ TAB_SCRIPT = """\
 -- tabs, points its controls at tab t's Group in tab t's colour (notify "target" {t, n, r, g, b}),
 -- so one set of controls follows the tab row, then asks the host for the values of the
 -- instances tab t shows again (the page's tag, "<tab 1's ids>|<tab 2's>|...": /lumensynth/sync <id> ...).
+-- A served layout sent whole again (MagicLumenSynth#659) shows the pages the layout shows and starts
+-- every script again; TouchOSC keeps the values of the root's own controls, not a row's inside a
+-- page. So each row notes its step in the root's MEMORY label's text ("<row>:<step> ..."), and once
+-- started takes the step noted there, if any, and shows its page, as when it was picked.
+local MEMORY = "tab_memory"
 local tabs = {}
+local reshow = false
 
 local function parse()
   tabs = {}
@@ -473,6 +479,39 @@ end
 
 function init()
   parse()
+  reshow = true
+end
+
+local function noted()
+  local m = root:findByName(MEMORY)
+  if m == nil then return nil end
+  for name, step in string.gmatch(m.values.text, "(%S+):(%d+)") do
+    if name == self.name then return tonumber(step) end
+  end
+  return nil
+end
+
+local function note(step)
+  local m = root:findByName(MEMORY)
+  if m == nil then return end
+  local kept = {}
+  for name, at in string.gmatch(m.values.text, "(%S+):(%d+)") do
+    if name ~= self.name then kept[#kept + 1] = name .. ":" .. at end
+  end
+  kept[#kept + 1] = self.name .. ":" .. step
+  m.values.text = table.concat(kept, " ")
+end
+
+function update()
+  if not reshow then return end
+  reshow = false
+  if #tabs == 0 then parse() end
+  local step = noted()
+  if step ~= nil and step < #tabs and step ~= math.floor(self.values.x) then
+    self.values.x = step                                -- onValueChanged shows its page
+  else
+    onValueChanged("x")
+  end
 end
 
 function onReceiveNotify(key)
@@ -484,6 +523,7 @@ function onValueChanged(key)
   if #tabs == 0 then parse() end
   local tab = tabs[math.floor(self.values.x) + 1]
   if tab == nil then return end
+  if not reshow then note(math.floor(self.values.x)) end   -- not a step reset by a whole layout, before update() reads the note
   local c = tab[4]
   self.color = Color(c[1], c[2], c[3])
   local shown = {}
@@ -2901,6 +2941,15 @@ def _more(pages, tabs):
     return [bool(pages[t[1]].get("more")) for t in tabs]
 
 
+TAB_MEMORY = "tab_memory"
+
+
+def tab_memory():
+    """The hidden label, a child of the root, whose text the tab rows note their steps in
+    (TAB_SCRIPT's MEMORY, #659): TouchOSC keeps it over a served layout sent whole again."""
+    return label(TAB_MEMORY, "", (0, 0, 1, 1), visible=False)
+
+
 def _tab_radio(name, steps, frame, colours, shown=0):
     """A tab row (TAB_SCRIPT) of `steps` [(text, page name, t, n)], its step `shown` picked, as the
     rig's pagers: each step in its colour of `colours`, dim (TAB_OFF) behind it (a BOX each,
@@ -3266,7 +3315,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
                             [s[1] for s in master_steps].index("perform"))
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
-                children=[perform_node] + top_nodes + master_row)
+                children=[perform_node] + top_nodes + master_row + [tab_memory()])
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
     return xml, {"laid_out": len(laid), "left_out": left_out,
                  "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],
