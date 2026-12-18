@@ -1084,33 +1084,44 @@ def test_a_routers_preview_sits_under_its_program_half_height_and_unnamed(instru
 
 
 def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrument):
-    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips and its Mirror row)
-    is one cluster, so the colour faders beside it stand taller than if Mirror took a line across
-    the page; its XY pad first runs the cluster's height, as tall as the colour faders, Mirror
-    beside it over the faders (big pads, as the maintainer asked); and a page's groups run left to
-    right as the signal does (#590): a source's Colour, then its Geometry; the Composition's
-    Feedback before its Pan and zoom."""
+    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips and its Mirror) is one
+    cluster, so the colour faders beside it stand taller than if Mirror took a line across the
+    page; Mirror is a grid at its right, between the Flips and the blend grid (the maintainer's
+    choice), so its XY pad and faders run the cluster's height, as tall as the colour faders (a
+    fader's name inside its foot, the maintainer's choice; the pad's under it); its
+    Bypass sits right after its name; and a page's groups run left to right as the signal does
+    (#590): a source's Colour, then its Geometry; the Composition's Feedback before its Pan and zoom."""
     blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
-    xy, mirror, hue, zoom = (frame(kids[n]) for n in ("page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift",
-                                                     "page1_m2_scale"))
-    row_x = mirror[0] - touchosc_export.NAME_W                          # its name at its left
-    assert hue[0] + hue[2] < xy[0] and xy[0] + xy[2] <= row_x <= zoom[0] and mirror[1] + mirror[3] < zoom[1]
-    assert (xy[1], xy[1] + xy[3]) == (hue[1], hue[1] + hue[3]) and xy[2] == xy[3]
+    xy, mirror, hue, zoom, flip, blend = (frame(kids[n]) for n in (
+        "page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift", "page1_m2_scale", "page1_m2_flip_h", "page1_into_mode"))
+    assert hue[0] + hue[2] < xy[0] < zoom[0] < flip[0] < flip[0] + flip[2] <= mirror[0] < mirror[0] + mirror[2] < blend[0]
+    under = touchosc_export.LABEL_H                 # a fader's name inside its foot, an XY pad's under it
+    assert (xy[1], xy[1] + xy[3] + under) == (hue[1], hue[1] + hue[3]) == (zoom[1], zoom[1] + zoom[3]) and xy[2] == xy[3]
+    hue_name = frame(kids["page1_m1_hue_shift_name"])
+    assert hue[1] < hue_name[1] and hue_name[1] + hue_name[3] == hue[1] + hue[3]
+    assert mirror[3] >= touchosc_export.LINE_H and mirror[2] >= 2 * touchosc_export.BUTTON
+    name = next(frame(n) for n in kids.values() if (prop(n, "name") or "").endswith("_group") and text_of(n) == "Geometry")
+    bypass = frame(kids["page1_side_a_s1_geo_bypass"])
+    assert bypass[0] == name[0] + name[2] + touchosc_export.GAP and bypass[1] == name[1]
     comp = next(p for p in pages(blob) if any(prop(n, "name") == "comp_geo_position_x" for n in p.iter("node")))
     heads = [text_of(n) for n in comp.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
     assert heads.index("Feedback") < heads.index("Pan and zoom")
 
 
 def test_a_page_spreads_over_its_width_and_height(instrument):
-    """#590: as the rig's pages, a page's groups spread across it, their faders wider than the
-    narrowest columns where there is room (the FX page's run to its right edge), and a Setup
+    """#590: as the rig's pages, a page's groups spread across it (the FX page's run to its right
+    edge), each fader half its column, up to PAGE_FADER_MAX, as much room between as the rig's
+    effect pages have (the maintainer: narrower, more space between), and a Setup
     page in as few bands as hold it, its faders taller (UVC Camera 1's take its height)."""
     blob, _ = instrument_layout(instrument)
     fx = next(p for p in pages(blob) if prop(p, "name") == "page2")         # A FX and B FX
     faders = [frame(n) for n in fx.findall("children/node") if n.get("type") == "FADER"]
     assert max(x + w for x, _, w, _ in faders) > touchosc_export.SIZE[0] - 120
-    assert min(w for _, _, w, _ in faders) > touchosc_export.FADER_W
+    assert max(w for _, _, w, _ in faders) <= touchosc_export.PAGE_FADER_MAX
+    for top in {y for _, y, _, _ in faders}:        # each band's (or cluster's) faders, left to right
+        xs = sorted(f for f in faders if f[1] == top)
+        assert all(b[0] - (a[0] + a[2]) >= a[2] for a, b in zip(xs, xs[1:]))
     uvc = next(p for p in setup_pages(blob) if any(prop(n, "name") == "uvc1_color_saturation" for n in p.iter("node")))
     sat = next(frame(n) for n in uvc.iter("node") if prop(n, "name") == "uvc1_color_saturation")
     assert sat[3] > touchosc_export.SETUP_PAGE_H * 2 // 3
@@ -1803,3 +1814,18 @@ def test_shared_faders_and_toggles_remember_each_targets_values(instrument):
             else:
                 assert not kept and "Remembered values" not in (prop(n, "script") or "")
     assert {"FADER", "BUTTON"} <= kinds
+
+
+def test_a_side_grid_that_doesnt_fit_goes_on_rather_than_lost(instrument, monkeypatch):
+    """A group's own grid (Mirror) too wide to sit beside its columns goes on to the next band or
+    page with the rest of the group, never lost and never over the page's blend grid."""
+    monkeypatch.setattr(touchosc_export, "GRID_W", 700)
+    blob, info = instrument_layout(instrument)
+    assert not [s for s in info["left_out"] if "mirror" in str(s)]
+    for page in pages(blob):
+        frames = {prop(n, "name"): frame(n) for n in page.findall("children/node")}
+        mirror = next((f for n, f in frames.items() if n.endswith("_m2_mirror")), None)
+        blend = next((f for n, f in frames.items() if n.endswith("_into_mode")), None)
+        if mirror and blend:
+            assert mirror[0] + mirror[2] <= blend[0] or blend[1] + blend[3] <= mirror[1]
+    assert any((prop(n, "name") or "").endswith("_m2_mirror") for p in pages(blob) for n in p.iter("node"))
