@@ -1509,6 +1509,23 @@ def names_fed(h):
 LABEL_SUFFIX = "/label"
 
 
+def test_the_tab_rows_note_their_steps_in_a_label_of_the_roots_own(instrument_export):
+    """#659: a served layout sent whole again shows the layout's pages, and TouchOSC keeps the
+    values of the root's own controls only, not a tab row's inside Perform or Setup: each row notes
+    its step in the root's hidden memory label (TAB_SCRIPT's MEMORY, "<row>:<step> ...") and, once
+    started, takes it back and shows its page."""
+    blob, _ = instrument_export
+    top = tree(blob).find("node")
+    memory = [n for n in top.findall("children/node") if prop(n, "name") == touchosc_export.TAB_MEMORY]
+    assert len(memory) == 1 and memory[0].get("type") == "LABEL" and prop(memory[0], "visible") == "0"
+    assert f'local MEMORY = "{touchosc_export.TAB_MEMORY}"' in touchosc_export.TAB_SCRIPT
+    rows = [prop(n, "name") for n in tree(blob).iter("node") if prop(n, "script") == touchosc_export.TAB_SCRIPT]
+    assert {"master", "tabs", "setup_tabs"} <= set(rows)
+    assert len(set(rows)) == len(rows) and all(re.fullmatch(r"[^\s:]+", r) for r in rows)   # one key each
+    for part in ("function update()", "self.values.x = step", "note(math.floor(self.values.x))"):
+        assert part in touchosc_export.TAB_SCRIPT
+
+
 def test_every_address_the_instrument_layout_listens_on_is_in_feedback(instrument_export):
     blob, fed = instrument_export
     for _, name, msgs, _, _ in controls(blob):
