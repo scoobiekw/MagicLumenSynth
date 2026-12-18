@@ -10,6 +10,7 @@ Every message a control can send must be one the rig answers (apply_control_mess
 every control that follows the host must find its address in what feedback sends (controls()).
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
 import os
+import re
 import shutil
 import sys
 import xml.etree.ElementTree as ET
@@ -991,6 +992,28 @@ def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(instrum
     assert all(prop(n, "tag").split()[0] == "grid" for n in lines)                     # CHOICE_SCRIPT: none, -1,
     assert "if picked == nil and grid then picked = -1 end" in prop(lines[0], "script")  # on the lines without it
 
+
+
+def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(instrument):
+    """The host sends no value back to the controller that set it, so a grid's line can't wait
+    for the feedback to clear: a pick on one line notifies its other lines "clear" (CHOICE_SCRIPT),
+    which find each other by name, <row> and <row>_line2.., in their page, a blend mode's and
+    Mirror's alike."""
+    blob, _ = instrument_layout(instrument)
+    script = touchosc_export.CHOICE_SCRIPT % {"max": touchosc_export.MAX_INPUTS}
+    assert "if grid then clear_lines() end" in script and 'if key == "clear" then' in script
+    assert 'string.gsub(self.name, "_line%d+$", "")' in script
+    grids = 0
+    for page in pages(blob):
+        kids = [n for n in page.findall("children/node") if (prop(n, "tag") or "").startswith("grid ")]
+        names = {prop(n, "name") for n in kids}
+        for n in kids:
+            row = re.sub(r"_line\d+$", "", prop(n, "name"))
+            found = {row if k == 1 else f"{row}_line{k}" for k in range(1, touchosc_export.MAX_INPUTS + 1)}
+            same_address = {prop(m, "name") for m in kids if prop(m, "tag").split()[1] == prop(n, "tag").split()[1]}
+            assert same_address <= found & names, (prop(n, "name"), same_address - found)
+            grids += 1
+    assert grids >= 7                                   # the blend modes' five lines, Mirror's two
 
 def test_an_effects_bypass_a_group_already_shows_is_not_made_again(instrument):
     """A Group whose Controls hold an effect's Bypass: one Bypass button for it, not two."""
