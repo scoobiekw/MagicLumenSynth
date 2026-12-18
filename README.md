@@ -266,7 +266,7 @@ every parameter of an instance; a Group's address resets its members, and a Grou
 address its parameter. Any OSC sender (Chataigne, a MIDI mapping's OSC, a button of your own) can
 send them; a 0 argument (a button's release) does nothing. Each reset is one step of Undo (Edit >
 Undo, `/lumensynth/undo`), glides and waits for its quantize as a hand move does, and leaves a
-Matrix's crosspoints alone. An instance with a parameter called `reset` (Feedback's Trigger) keeps
+Matrix's crosspoints and Use take alone. An instance with a parameter called `reset` (Feedback's Trigger) keeps
 that address for it. In an exported layout, **double-tap** a fader or an XY pad to send its reset:
 two quick taps that barely move it, the second within about 0.3 s of the first (a drag or a quick
 move doesn't count); on a shared page it resets the Group its tab picked. Each fader's TouchOSC

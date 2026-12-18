@@ -202,9 +202,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/reset           every parameter of the instance back so; a Group's
                                            address resets its members'. Each reset is one step
                                            of Undo, glides and waits for its quantize as a hand
-                                           move does, and leaves a Matrix's crosspoints as they
-                                           are (route them); a 0 (a button's release) does
-                                           nothing. One of a parameter called reset (Feedback's
+                                           move does, and leaves a Matrix's crosspoints and Use
+                                           take as they are (route them); a 0 (a button's release)
+                                           does nothing. One of a parameter called reset (Feedback's
                                            Trigger) is that parameter's. An instance added since
                                            the patch was saved has nothing to go back to: unchanged
     /lumensynth/instance/add <module> [<id>]   live edits (edits.py, apply_edits): compiled off
@@ -407,6 +407,11 @@ log = logging.getLogger("lumensynth.control")
 def _crosspoint(inst, p):
     """Whether p is one of a Matrix instance's crosspoints (its output<n>)."""
     return p.port is not None and p.port[0] == matrix_module.CROSSPOINT and matrix_module.is_matrix(inst)
+
+
+def _routes(inst, p):
+    """Whether a reset leaves p alone as routing a Matrix: a crosspoint, or its use_take (#652)."""
+    return _crosspoint(inst, p) or (p.id == matrix_module.USE_TAKE and matrix_module.is_matrix(inst))
 
 
 def _confirm(arg):
@@ -1649,8 +1654,9 @@ class Host:
             return FOLLOWS if p.follows else p.default
 
     def _resettable(self, inst):
-        """An instance's parameters a reset puts back: all but Triggers and a Matrix's crosspoints."""
-        return [p for p in inst.manifest.parameters if p.type != "trigger" and not _crosspoint(inst, p)]
+        """An instance's parameters a reset puts back: all but Triggers and what routes a Matrix (its
+        crosspoints, and its use_take, which turned off lands what is held for Take)."""
+        return [p for p in inst.manifest.parameters if p.type != "trigger" and not _routes(inst, p)]
 
     def _now_value(self, inst, p):
         """Where parameter p is set, as a reset compares it (host locked): the last change waiting
@@ -1703,8 +1709,8 @@ class Host:
                 raise ValueError(f"{inst.name} has no parameter {pid!r}")
             if p.type == "trigger":
                 raise ValueError(f"{inst.name}'s {p.name or p.id} is a Trigger: it has no value to reset")
-            if _crosspoint(inst, p):
-                raise ValueError(f"{inst.name}'s {p.name or p.id} is a crosspoint: a reset doesn't route it")
+            if _routes(inst, p):
+                raise ValueError(f"{inst.name}'s {p.name or p.id} routes the Matrix: a reset doesn't route it")
             return [(inst, p)], f"Reset {inst.name} {p.name or groups_module.readable(p.id)}"
         if group is not None:
             members = [self._instance(m) for m in group.get("members", [])]

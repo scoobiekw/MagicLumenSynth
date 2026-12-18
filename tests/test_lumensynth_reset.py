@@ -176,6 +176,17 @@ def test_a_reset_never_routes_a_matrixs_crosspoints(host):
     assert not send(host, "/lumensynth/matrix1/output1/reset")
 
 
+def test_a_reset_never_lands_what_a_matrix_holds_for_take(host):
+    send(host, "/lumensynth/matrix1/use_take", 1)
+    send(host, "/lumensynth/matrix1/output1", 3)                # held for Take
+    assert send(host, "/lumensynth/matrix1/reset")
+    host.set_time(5.05)
+    host.run_frame()
+    assert target(host, "matrix1", "use_take") is True       # left on: turned off, it would land the hold
+    assert target(host, "matrix1", "output1") == 1
+    assert not send(host, "/lumensynth/matrix1/use_take/reset")
+
+
 def test_a_parameter_called_reset_keeps_its_address(host):
     fired = []
     host.trigger_listeners.append(lambda iid, tid: fired.append((iid, tid)))
