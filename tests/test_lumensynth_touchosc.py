@@ -956,8 +956,9 @@ def test_a_page_spreads_over_its_width_and_height(instrument):
     faders = [frame(n) for n in fx.findall("children/node") if n.get("type") == "FADER"]
     assert max(x + w for x, _, w, _ in faders) > touchosc_export.SIZE[0] - 120
     assert max(w for _, _, w, _ in faders) <= touchosc_export.PAGE_FADER_MAX
-    xs = sorted(faders)
-    assert all(b[0] - (a[0] + a[2]) >= a[2] for a, b in zip(xs, xs[1:]) if a[1] == b[1])
+    for top in {y for _, y, _, _ in faders}:        # each band's (or cluster's) faders, left to right
+        xs = sorted(f for f in faders if f[1] == top)
+        assert all(b[0] - (a[0] + a[2]) >= a[2] for a, b in zip(xs, xs[1:]))
     uvc = next(p for p in setup_pages(blob) if any(prop(n, "name") == "uvc1_color_saturation" for n in p.iter("node")))
     sat = next(frame(n) for n in uvc.iter("node") if prop(n, "name") == "uvc1_color_saturation")
     assert sat[3] > touchosc_export.SETUP_PAGE_H * 2 // 3

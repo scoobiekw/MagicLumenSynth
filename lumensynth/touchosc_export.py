@@ -1246,7 +1246,8 @@ TAKE_MAX = 144                          # a Take's widest, where its line has ro
 INNER_STEP = 44                         # the narrowest step of a row inside its group's cluster (Mirror)
 XY_MIN = 150                            # an XY pad's least width, counting a cluster's room
 FULL_STEPS = 9                          # a source picker of this many inputs or more takes a whole line
-PITCH, FADER_W, LABEL_H = 48, 30, 20    # a vertical fader's column, its width, its name under it
+PITCH, LABEL_H = 48, 20                 # a vertical fader's narrowest column, a name's row (under a pad or a button)
+NAME_OVER = 10                          # how far a fader's name inside its foot may run past its edges (the levels')
 BUTTON = 44                             # a button: a standard iPad's touch target (44 pt, layout px)
 PAGE_FADER_MAX = 40                     # a page fader: half its column, up to this wide, more room between,
                                         # as the rig's effect pages (20 on 40; the maintainer's ask)
@@ -2333,11 +2334,12 @@ def _drawn(pp, page, item, frame, colour):
         return _button_nodes(name, slot, frame, colour)
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
-    if kind == "fader":                             # as wide as its column lets it, as the rig's (#590)
+    if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')
         fw = min(PAGE_FADER_MAX, round(w / 2))
-        return [_fader_nodes(name, slot, (x + (w - fw) // 2, y, fw, h), colour),           # its name inside its
-                _under(name, text, (x, y + h - LABEL_H, w, LABEL_H), _follow([slot], [text]))]  # foot, as the levels'
-                                                    # (the maintainer's choice over the rig's name under it)
+        fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
+        return [_fader_nodes(name, slot, (fx, y, fw, h), colour),                       # NAME_OVER at most (the
+                _under(name, text, (fx - NAME_OVER, y + h - LABEL_H, fw + 2 * NAME_OVER, LABEL_H),  # maintainer's
+                       _follow([slot], [text]))]    # choice over the rig's name under it)
     if kind == "xy":
         ys = item[2]
         texts = [text, _in_group(ys.text, head, ys.present[0][1])]
