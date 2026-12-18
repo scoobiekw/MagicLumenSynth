@@ -222,6 +222,8 @@ confirmed, "confirm" after its value: /lumensynth/<matrix>/output4 26 confirm. A
                                                else every output's routing; kept in the patch
     /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
     /lumensynth/<matrix>/salvo/remove <name>
+    /lumensynth/<matrix>/salvo/loaded <name>   feedback only: the Salvo loaded last ("" none
+                                               since the patch opened), for a controller's light
     /lumensynth/<matrix>/label/<output> <text> name an output (matrix.py's labels): the label edit,
                                                a step of Undo; 1 to matrix.MAX_LABEL characters
 A PTZ's (ptz.py) profile and Learn:
@@ -447,6 +449,7 @@ PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or rec
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
 SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
 SALVO_ACTIONS = ("save", "load", "remove")
+SALVO_LOADED = PREFIX + "/{instance}/salvo/loaded"        # feedback only: the Salvo loaded last
 LABEL_ADDRESS = PREFIX + "/{instance}/label/{output}"     # a Matrix output's label (matrix.py)
 PTZ_ADDRESS = PREFIX + "/{instance}/ptz/{action}"           # a PTZ's profile and Learn (ptz.py)
 PTZ_ACTIONS = ("learn", "mark", "edit", "save", "use", "degrees")
@@ -688,6 +691,7 @@ class Host:
                                             # quantized parameter, its new value or None)]
         self._held = {}                     # a Matrix's changes held for Take (matrix.py):
                                             # {id(instance): (instance, {crosspoint: value})}
+        self._salvo_loaded = {}             # a Matrix's Salvo loaded last: {id(instance): (instance, name)}
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
@@ -2166,16 +2170,26 @@ class Host:
                 else:
                     self._queued = [q for q in self._queued if not (q[1] is inst and q[2] == pid)]
                     inst.values.set(pid, [n])
+            self._salvo_loaded[id(inst)] = (inst, name.strip())  # its light (controls), held or applied
         if notify:
             self._changed()
+
+    def salvo_loaded(self, inst):
+        """The name of the Salvo a Matrix instance loaded last, "" for none since it was made (a patch
+        opened). Host locked."""
+        was, name = self._salvo_loaded.get(id(inst), (None, ""))
+        return name if was is inst else ""
 
     def remove_salvo(self, instance_id, name, notify=True):
         """Remove a Matrix's Salvo. Raises ValueError: not a Matrix, or no Salvo of that name."""
         with self.lock:
             inst = self._matrix(instance_id)
             kept = matrix_module.salvos(inst)
-            if kept.pop(name.strip() if isinstance(name, str) else name, None) is None:
+            name = name.strip() if isinstance(name, str) else name
+            if kept.pop(name, None) is None:
                 raise ValueError(f"{inst.name} has no Salvo {name!r}")
+            if self._salvo_loaded.get(id(inst), (None, None))[1] == name:
+                del self._salvo_loaded[id(inst)]       # its light goes out
             if kept:
                 inst.extra[matrix_module.SALVOS] = kept
             else:
@@ -3746,6 +3760,7 @@ class Host:
         (/lumensynth/bpm, text to one decimal, feedback only). Each Router also reports how many inputs it offers
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use) and their labels
         (/lumensynth/<router>/inputs/labels <text> ..., routers.shown_input_labels), feedback only;
+        each Matrix the Salvo it loaded last (/lumensynth/<matrix>/salvo/loaded <name>, "" none);
         each parameter's label (_labels: a Control's name, a Matrix output's label) at its address
         + /label, feedback only (#526), and each instance's and Group's short label
         (/lumensynth/<id>/short_label, #581). Then each
@@ -3766,6 +3781,8 @@ class Host:
                     out.append((ROUTER_LABELS.format(instance=inst.id),
                                 routers.shown_input_labels(inst, self.graph.instances, groups_module.of(self.fields),
                                                           self.fields.get("name"))))
+                if matrix_module.is_matrix(inst):   # the Salvo it loaded last, for a controller's light
+                    out.append((SALVO_LOADED.format(instance=inst.id), [self.salvo_loaded(inst)]))
                 if mapping_module.is_mapping(inst):     # its surfaces' corners and mesh points
                     for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
                         for word, which in WHICH_ADDRESS.items():

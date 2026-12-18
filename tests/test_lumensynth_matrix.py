@@ -600,6 +600,25 @@ def test_a_salvo_survives_a_live_edit_and_skips_outputs_that_have_gone(host):
     assert ports(host, "outputs") == ["output1", "output2", "output3", "output4"]
 
 
+def test_feedback_names_the_salvo_loaded_last_for_a_controllers_light(host):
+    """/lumensynth/<matrix>/salvo/loaded (feedback only, #632): "" till one loads, then its name,
+    held for Take or not; removing it puts the light out."""
+    def loaded():
+        return dict(host.controls())["/lumensynth/matrix1/salvo/loaded"]
+    salvo(host, "save", "Show")
+    salvo(host, "save", "Safe: Logo")
+    assert loaded() == [""]
+    salvo(host, "load", " Show ")
+    assert loaded() == ["Show"]
+    use_take(host)
+    salvo(host, "load", "Safe: Logo")                   # held for Take: still the one loaded last
+    assert loaded() == ["Safe: Logo"]
+    salvo(host, "remove", "Show")
+    assert loaded() == ["Safe: Logo"]
+    salvo(host, "remove", "Safe: Logo")
+    assert loaded() == [""]
+
+
 @pytest.mark.parametrize("action, name", [("load", "nothing"), ("remove", "nothing"), ("save", ""), ("save", "x" * 65)])
 def test_bad_salvo_messages_are_refused(host, action, name):
     salvo(host, action, name, ok=False)
