@@ -617,19 +617,96 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
     assert [labels[n] for n in range(1, 20)] == fed[:19]    # the short labels feedback sends (#581): "Rough", not "Rough surface"
     crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
     for n, b in enumerate(grid, 1):
-        if n >= 20:                                     # unwired: nothing to route
-            assert prop(b, "interactive") == "0" and not b.findall("messages/osc") and f"{page}_in{n}_label" not in kids
-            continue
         words = prop(b, "tag").split()
-        assert words[:2] == ["|".join(crosspoints), str(n)] and words[2] == "|".join(["0"] * 8)    # a Source never feeds back
-        assert paths(b) == crosspoints and [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 7
-        assert "onReceiveNotify" in prop(b, "script") and "sendOSC(addresses[active], input)" in prop(b, "script")
+        assert words[:3] == ["|".join(crosspoints), "|".join([str(n)] * 8), "|".join(["0"] * 8)]   # a Source never feeds back
+        assert paths(b) == crosspoints + ["/lumensynth/sources/inputs/labels"]
+        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 7 + ["1"]
+        assert prop(b, "script") == touchosc_export.NEST_BUTTON_SCRIPT and prop(b, "interactive") == ("1" if n < 20 else "0")
+        assert f"{page}_in{n}_label" in kids                # unwired (20-25): live, dim, unnamed (#651)
     for n in range(1, 20):                              # what a press sends, routed by the host
         assert instrument.apply_control_message("/lumensynth/sources/output4", [n])
         instrument.set_time(0.1 + n / 30)
         instrument.run_frame()
         assert instrument.graph.instances["sources"].values.targets["output4"] == n
     assert dict(instrument.controls())["/lumensynth/sources/output4"] == [19.0]      # the feedback that lights it
+
+
+def test_an_empty_nest_place_is_live_and_wakes_when_a_source_is_wired_there(instrument):
+    """An input with nothing wired in at export (#651) still gets a scripted button on the Nest
+    page: dim and untouchable, its label empty but there, listening to every slot tab's crosspoint
+    and to the Matrix's /inputs/labels, its tag carrying the colour it wakes in. Feedback names an
+    unwired input by its number, which the script reads as empty; wire a Source there and feedback
+    names it, as the layout made now does, and a press's message routes it."""
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    b, wired = kids[f"{page}_in20"], kids[f"{page}_in1"]
+    assert prop(b, "interactive") == "0" and colour_of(b) == touchosc_export.NEST_EMPTY
+    assert text_of(kids[f"{page}_in20_label"]) == ""
+    assert paths(b) == paths(wired) and prop(b, "script") == prop(wired, "script")
+    wake = tuple(round(float(c), 2) for c in prop(b, "tag").split()[3].split(","))
+    assert wake == colour_of(wired) != colour_of(b)     # it wakes in the tab's colour
+    script = prop(b, "script")
+    assert "self.interactive = on" in script and "text ~= tostring(input)" in script and "if not wired() then return end" in script
+    labels = "/lumensynth/sources/inputs/labels"
+    fed = dict(instrument.controls())[labels]
+    assert fed[19] == "20"                              # an unwired input: its number, so the place stays dim
+    instrument.add_wire(("gen_plasma", "picture"), ("sources", "input20"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    fed = dict(instrument.controls())[labels]
+    assert fed[19] not in ("", "20")                    # wired: named, so the place wakes
+    blob, _ = instrument_layout(instrument)
+    kids = nest_kids(blob)
+    assert text_of(kids[f"{page}_in20_label"]) == fed[19] and prop(kids[f"{page}_in20"], "interactive") == "1"
+    assert instrument.apply_control_message("/lumensynth/sources/output4", [20])        # what a press sends
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    assert instrument.graph.instances["sources"].values.targets["output4"] == 20
+
+
+def test_a_nest_place_relabels_from_feedback(instrument):
+    """A Source replaced or renamed in a place relabels its button with no export (#651): the
+    script names it from the Matrix's /inputs/labels feedback, which follows both."""
+    script = touchosc_export.NEST_BUTTON_SCRIPT
+    assert 'string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels"' in script
+    assert "label.values.text = on and names[input]" in script
+    labels = "/lumensynth/sources/inputs/labels"
+    before = dict(instrument.controls())[labels][5]
+    instrument.add_wire(("gen_plasma", "picture"), ("sources", "input6"))      # replaced
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    replaced = dict(instrument.controls())[labels][5]
+    assert replaced != before and replaced == dict(instrument.controls())[labels][12]     # Plasma's, as input 13's
+    assert instrument.apply_control_message("/lumensynth/gen_plasma/short_label", ["Goo"])  # renamed
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    assert dict(instrument.controls())[labels][5] == "Goo"
+
+
+def test_the_re_entries_row_keeps_live_places_up_to_the_grids_width(instrument):
+    """The Re-entries' row (#651): the inputs after the grid that are wired, and the next ones up
+    to the grid's width, in order, every place live and where the row had them; none wired, a row
+    of empty places that a Re-entry wired later wakes."""
+    blob, _ = instrument_layout(instrument)
+    page = tab_row(blob, "master")[1][1]
+    frames = {n: frame(nest_kids(blob)[f"{page}_in{n}"]) for n in range(26, 31)}
+    for n in (27, 29):
+        instrument.remove_wire(("sources", f"input{n}"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    kids = nest_kids(instrument_layout(instrument)[0])
+    assert {n: frame(kids[f"{page}_in{n}"]) for n in range(26, 31)} == frames and f"{page}_in31" not in kids
+    assert [prop(kids[f"{page}_in{n}"], "interactive") for n in range(26, 31)] == ["1", "0", "1", "0", "1"]
+    assert [text_of(kids[f"{page}_in{n}_label"]) for n in (27, 29)] == ["", ""]
+    for n in (26, 28, 30):
+        instrument.remove_wire(("sources", f"input{n}"))
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]       # fewer pages before it now
+    assert {n: frame(kids[f"{page}_in{n}"]) for n in range(26, 31)} == frames
+    assert all(prop(kids[f"{page}_in{n}"], "script") == touchosc_export.NEST_BUTTON_SCRIPT
+               and prop(kids[f"{page}_in{n}"], "interactive") == "0" for n in range(26, 31))
 
 
 def test_the_re_entries_sit_under_the_grid_and_take_a_hold_where_they_feed_back(instrument):
