@@ -1248,7 +1248,8 @@ XY_MIN = 150                            # an XY pad's least width, counting a cl
 FULL_STEPS = 9                          # a source picker of this many inputs or more takes a whole line
 PITCH, FADER_W, LABEL_H = 48, 30, 20    # a vertical fader's column, its width, its name under it
 BUTTON = 44                             # a button: a standard iPad's touch target (44 pt, layout px)
-BUTTON_W = 64                           # a button's widest, in a wide column
+PAGE_FADER_MAX = 40                     # a page fader: half its column, up to this wide, more room between,
+                                        # as the rig's effect pages (20 on 40; the maintainer's ask)
 XY_MAX = 360                            # an XY pad's largest side
 PITCH_MAX, PITCH_STEP = 100, 4          # a page spreads its columns up to this wide (the rig's camera pages: 80, x1.28)
 STEP_MAX = 80                           # a row's widest step, where its line has room
@@ -2333,7 +2334,7 @@ def _drawn(pp, page, item, frame, colour):
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "fader":                             # as wide as its column lets it, as the rig's (#590)
-        fw = min(LEVEL_W, round(w * FADER_W / PITCH))
+        fw = min(PAGE_FADER_MAX, round(w / 2))
         return [_fader_nodes(name, slot, (x + (w - fw) // 2, y, fw, h), colour),           # its name inside its
                 _under(name, text, (x, y + h - LABEL_H, w, LABEL_H), _follow([slot], [text]))]  # foot, as the levels'
                                                     # (the maintainer's choice over the rig's name under it)
@@ -2342,7 +2343,7 @@ def _drawn(pp, page, item, frame, colour):
         texts = [text, _in_group(ys.text, head, ys.present[0][1])]
         return [_xy_nodes(name, slot, ys, (x, y, w, h - LABEL_H), colour),
                 _under(name, " / ".join(texts), (x, y + h - LABEL_H, w, LABEL_H), _follow([slot, ys], texts))]
-    bw = max(BUTTON, min(w - 2 * GAP, BUTTON_W))
+    bw = BUTTON                                     # a square, no more (the maintainer: "a lot of interior padding")
     return _button_nodes(name, slot, (x + (w - bw) // 2, y, bw, BUTTON), colour) + [
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
 

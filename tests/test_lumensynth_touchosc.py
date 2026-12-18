@@ -947,14 +947,17 @@ def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrumen
 
 
 def test_a_page_spreads_over_its_width_and_height(instrument):
-    """#590: as the rig's pages, a page's groups spread across it, their faders wider than the
-    narrowest columns where there is room (the FX page's run to its right edge), and a Setup
+    """#590: as the rig's pages, a page's groups spread across it (the FX page's run to its right
+    edge), each fader half its column, up to PAGE_FADER_MAX, as much room between as the rig's
+    effect pages have (the maintainer: narrower, more space between), and a Setup
     page in as few bands as hold it, its faders taller (UVC Camera 1's take its height)."""
     blob, _ = instrument_layout(instrument)
     fx = next(p for p in pages(blob) if prop(p, "name") == "page2")         # A FX and B FX
     faders = [frame(n) for n in fx.findall("children/node") if n.get("type") == "FADER"]
     assert max(x + w for x, _, w, _ in faders) > touchosc_export.SIZE[0] - 120
-    assert min(w for _, _, w, _ in faders) > touchosc_export.FADER_W
+    assert max(w for _, _, w, _ in faders) <= touchosc_export.PAGE_FADER_MAX
+    xs = sorted(faders)
+    assert all(b[0] - (a[0] + a[2]) >= a[2] for a, b in zip(xs, xs[1:]) if a[1] == b[1])
     uvc = next(p for p in setup_pages(blob) if any(prop(n, "name") == "uvc1_color_saturation" for n in p.iter("node")))
     sat = next(frame(n) for n in uvc.iter("node") if prop(n, "name") == "uvc1_color_saturation")
     assert sat[3] > touchosc_export.SETUP_PAGE_H * 2 // 3

@@ -51,7 +51,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    one per pair the routed input plays (of the rig's 14 places, a pad takes one). Its name under it: "X / Y".
    A Perform or Setup page's fader has its name inside its foot, white, sized to its column, as the
    strip's levels show theirs, so the fader runs its column's full height (the maintainer's choice
-   over the rig's name under it); the Nest page's faders keep theirs under them for now.
+   over the rig's name under it); the Nest page's faders keep theirs under them for now. A page
+   fader is half its column wide, up to 40, with as much room between, and a button a 44 px square,
+   as the rig's effect pages (20 wide on 40; the maintainer: narrower, more space between).
    Pads are as big as their page allows (the maintainer: "Big XY pads, long faders preferred"): a
    cluster's pad first runs the cluster's full height, its rows (Mirror) beside it over the faders.
 4. **Nothing overlaps**, and nothing leaves its page or the screen.
