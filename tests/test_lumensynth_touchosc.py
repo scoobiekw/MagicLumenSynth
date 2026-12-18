@@ -101,6 +101,7 @@ def rows(blob=None):
             if tag.split()[0] in ("targets", "tabs"):
                 continue
             kind, address, *choices = tag.split()
+            kind = "names" if kind == "grid" else kind                      # a line of a grid of names
             assert kind in ("names", "numbers", "inputs") and "onReceiveOSC" in script, name
             if kind == "inputs":
                 choices = choices[1:]
@@ -709,8 +710,9 @@ def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
 
 def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     """As on the rig's Resolume page: under each tab its level (a side's layer 1 and 2 opacities,
-    its FX and kaleidoscope mixes, the logo, the mirrors), the Master tall at the right under the
-    composition's tab, the crossfader along the bottom by Tap, ÷2, ×2 and Resync on its right."""
+    its FX and kaleidoscope mixes, the logo, the mirrors), the Master at the right under the
+    composition's tab, as tall as the others, all down to the crossfader's row (the looks' bars gone,
+    as the maintainer asked), the crossfader along the bottom by Tap, ÷2, ×2 and Resync on its right."""
     blob, _ = instrument_layout(instrument)
     root = perform_group(blob)
     nodes = {prop(n, "name"): n for n in root.findall("children/node")}
@@ -726,15 +728,16 @@ def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
         assert x <= fx and fx + fw <= x + w and fy > tab_x[text][1], (text, name)
     mx, _, mw, mh = frame(nodes["comp_opacity1"])                      # the Master: under Composition, the last
     x, _, w, _ = tab_x["Composition"]
-    assert x <= mx and mx + mw <= x + w and mh > 200 and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    assert x <= mx and mx + mw <= x + w and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    assert (mw, mh) == frame(nodes["side_a_blend_opacity2"])[2:]                    # the Master as the others
     assert frame(root) == (0, 0, touchosc_export.SIZE[0], touchosc_export.BODY_H)
     assert strip(blob)[-6:] == ["comp_opacity1", "tap", "crossfader_crossfade", *TEMPO]   # the crossfader's blend:
     comp_page = next(page for text, page, _, _ in tab_row(blob) if text == "Composition")
     comp = next(p for p in pages(blob) if prop(p, "name") == comp_page)                 # on Composition's page
     assert "crossfader_mode" not in nodes and any(prop(n, "name") == "crossfader_mode" for n in comp.iter("node"))
-    assert frame(nodes["side_a_blend_opacity2"])[3] > touchosc_export.LEVEL_H          # the levels take its line
-    reserved = [n for n in nodes if n.startswith("reserved")]
-    assert len(reserved) == 2                                           # looks A, B (#528)
+    _, ly, _, lh = frame(nodes["side_a_blend_opacity2"])               # no line of rows: the levels take it
+    assert ly + lh == touchosc_export.BOTTOM_Y - touchosc_export.GAP
+    assert not [n for n in nodes if n.startswith("reserved")]
     for n in root.findall("children/node"):
         if n.get("type") == "GROUP":
             assert frame(n) == (0, 0, touchosc_export.SIZE[0], touchosc_export.PAGE_H), prop(n, "name")
@@ -773,6 +776,29 @@ def test_layer_2s_blend_mode_sits_with_layer_2_as_the_rigs(instrument):
     assert "show(address ~= nil)" in prop(row, "script")
     assert not [n for n in fx.iter("node") if "/lumensynth/side_a_blend/mode3" in paths(n)]
     assert [t for t, *_ in tab_row(blob)][:4] == ["A1", "A2", "A FX", "A Kaleido"]
+
+
+def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(instrument):
+    """As the maintainer asked: A2's and B2's blend mode, alone on its line, is a grid of two steps
+    a line at the page's right, under the source row, the Colour and Geometry groups taking the
+    height it freed; each line of it a row on the one address, showing the mode only on the line
+    that holds it (CHOICE_SCRIPT selects none, -1, on the others, and each starts so)."""
+    blob, _ = instrument_layout(instrument)
+    chains = next(p for p in pages(blob) if prop(p, "name") == "page1")
+    kids = {prop(n, "name"): n for n in chains.findall("children/node")}
+    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 6)]
+    assert [len(prop(n, "tag").split()) - 2 for n in lines] == [2] * 5                 # 10 modes, 2 a line
+    assert {prop(n, "tag").split()[1] for n in lines} == {"-|/lumensynth/side_a_blend/mode3|-|/lumensynth/side_b_blend/mode3"}
+    boxes = [frame(n) for n in lines]
+    assert len({(x, w) for x, _, w, _ in boxes}) == 1 and all(a[1] + a[3] < b[1] for a, b in zip(boxes, boxes[1:]))
+    x, y, w, h = boxes[0]
+    _, py, _, ph = frame(kids["page1_m0_preview"])
+    assert x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN and y > py + ph and h >= 40
+    assert boxes[-1][1] + boxes[-1][3] == touchosc_export.PAGE_H - touchosc_export.MARGIN
+    assert all(frame(n)[0] + frame(n)[2] < x for n in chains.findall("children/node")    # the groups left of it
+               if n.get("type") != "LABEL" and frame(n)[1] > py + ph and n not in lines)
+    assert all(prop(n, "tag").split()[0] == "grid" for n in lines)                     # CHOICE_SCRIPT: none, -1,
+    assert "if picked == nil and grid then picked = -1 end" in prop(lines[0], "script")  # on the lines without it
 
 
 def test_an_effects_bypass_a_group_already_shows_is_not_made_again(instrument):
@@ -895,15 +921,19 @@ def test_a_routers_preview_sits_under_its_program_half_height_and_unnamed(instru
 
 
 def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrument):
-    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips, and its Mirror row
-    over them) is one cluster, so the colour faders beside it stand taller than if Mirror took a
-    line across the page; and a page's groups run left to right as the signal does (#590): a
-    source's Colour, then its Geometry; the Composition's Feedback before its Pan and zoom."""
+    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips and its Mirror row)
+    is one cluster, so the colour faders beside it stand taller than if Mirror took a line across
+    the page; its XY pad first runs the cluster's height, as tall as the colour faders, Mirror
+    beside it over the faders (big pads, as the maintainer asked); and a page's groups run left to
+    right as the signal does (#590): a source's Colour, then its Geometry; the Composition's
+    Feedback before its Pan and zoom."""
     blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
-    xy, mirror, hue = (frame(kids[n]) for n in ("page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift"))
-    assert hue[0] + hue[2] < xy[0] <= mirror[0] and mirror[1] < xy[1]
-    assert hue[1] < xy[1] and hue[3] > xy[3]
+    xy, mirror, hue, zoom = (frame(kids[n]) for n in ("page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift",
+                                                     "page1_m2_scale"))
+    row_x = mirror[0] - touchosc_export.NAME_W                          # its name at its left
+    assert hue[0] + hue[2] < xy[0] and xy[0] + xy[2] <= row_x <= zoom[0] and mirror[1] + mirror[3] < zoom[1]
+    assert (xy[1], xy[1] + xy[3]) == (hue[1], hue[1] + hue[3]) and xy[2] == xy[3]
     comp = next(p for p in pages(blob) if any(prop(n, "name") == "comp_geo_position_x" for n in p.iter("node")))
     heads = [text_of(n) for n in comp.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
     assert heads.index("Feedback") < heads.index("Pan and zoom")
@@ -1152,6 +1182,30 @@ def test_the_nest_pads_stand_square_at_the_right_of_the_faders():
     assert touchosc_export.nest_frames(5, 14, 0)[2:4] == touchosc_export.nest_frames()[2:4]   # no pads: the rig's
 
 
+def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument):
+    """Rule 5, as the maintainer asked ("Buttons, scaled for standard iPad"): on Perform and Setup
+    every button, Bypass and Take, and each step of a row of choices (a grid's lines too), is at
+    least 44 px either way, Apple's 44 pt on a 1024 x 768 pt iPad, the tab rows' steps too (the
+    master row's, below); a Preview under its Program (half height, as the rig's) aside."""
+    blob, _ = instrument_layout(instrument)
+    seen = 0
+    for root in (perform_group(blob), setup_group(blob)):
+        for n in root.iter("node"):
+            name = prop(n, "name") or ""
+            if n.get("type") not in ("BUTTON", "RADIO") or prop(n, "interactive") == "0":
+                continue
+            if name.endswith("_preview"):
+                continue
+            _, _, w, h = frame(n)
+            if n.get("type") == "RADIO":
+                w /= int(prop(n, "steps"))
+            assert w >= 44 and h >= 44, (name, w, h)
+            seen += 1
+    assert seen > 100
+    master = next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == "master")
+    assert frame(master)[3] >= 44 and frame(master)[2] / int(prop(master, "steps")) >= 44
+
+
 def test_every_touch_target_is_at_least_20_px_either_way(instrument):
     """Rule 5 (the rig's smallest, 17 x 20, scaled): a row's each step, too."""
     blob, _ = instrument_layout(instrument)
@@ -1164,19 +1218,19 @@ def test_every_touch_target_is_at_least_20_px_either_way(instrument):
 
 
 def test_edges_line_up(instrument):
-    """Rule 6: faders that start together end together (bar the master level, which runs down
-    past the levels' names); the levels share their top and bottom; a tab row's steps abut."""
+    """Rule 6: faders that start together end together; the levels, the Master's too, share their
+    top and bottom; a tab row's steps abut."""
     blob, _ = instrument_layout(instrument)
     for parent, _ in parents(blob):
         ends = {}
         for n in parent.findall("children/node"):
-            if n.get("type") == "FADER" and prop(n, "orientation") == "0" and prop(n, "name") != "comp_opacity1":
+            if n.get("type") == "FADER" and prop(n, "orientation") == "0":
                 x, y, w, h = frame(n)
                 ends.setdefault(y, set()).add(y + h)
         assert all(len(e) == 1 for e in ends.values()), (prop(parent, "name"), ends)
     levels = [frame(n) for n in perform_group(blob).findall("children/node")
-              if n.get("type") == "FADER" and prop(n, "orientation") == "0" and prop(n, "name") != "comp_opacity1"]
-    assert len(levels) == 10 and len({(y, h) for _, y, _, h in levels}) == 1
+              if n.get("type") == "FADER" and prop(n, "orientation") == "0"]
+    assert len(levels) == 11 and len({(y, w, h) for _, y, w, h in levels}) == 1
     for name, parent in (("tabs", perform_group(blob)), ("setup_tabs", setup_group(blob)), ("master", tree(blob).find("node"))):
         boxes = sorted(frame(n) for n in parent.findall("children/node") if (prop(n, "name") or "").startswith(name + "_")
                        and n.get("type") == "BOX")

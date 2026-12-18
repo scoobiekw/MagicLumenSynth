@@ -10,14 +10,14 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 
 | What | Rig (800 x 600) | Export (1024 x 768) |
 |---|---|---|
-| Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | master row 34 high at y 732; everything else above y 728 |
-| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 340 high, its tab row (36) under them |
+| Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | master row 44 high at y 722; everything else above y 718 |
+| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 340 high, its tab row (44) under them |
 | Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
-| Master | the composition's level, magenta, at the right | the level named Master, tall, under its Group's tab |
+| Master | the composition's level, magenta, at the right | the level named Master, as the others, under its Group's tab |
 | Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, over the master row |
 | Faders | 18-40 wide; 43-80 pitch | 30-52 wide; 48-100 pitch on a page (as wide as it has room for), 55-73 on the Nest page |
 | XY pads | square, 113-240 (Cam pages: 240, bottom right) | square, as tall as the faders they stand with |
-| Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way |
+| Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way; on Perform and Setup a button or a row's step 44 (a standard iPad's 44 pt) |
 
 ## Rules
 
@@ -49,12 +49,19 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    head's `pan` (X) and `tilt` (Y), whichever comes first. On every page: the Perform pages, Setup's, and the Nest page,
    where the pads stand at the right end of the fader row (as the rig's camera pages have theirs),
    one per pair the routed input plays (of the rig's 14 places, a pad takes one). Its name under it: "X / Y".
+   Pads are as big as their page allows (the maintainer: "Big XY pads, long faders preferred"): a
+   cluster's pad first runs the cluster's full height, its rows (Mirror) beside it over the faders.
 4. **Nothing overlaps**, and nothing leaves its page or the screen.
 5. **Touch targets** are at least 20 px either way (a row's steps each, a Preview row's half
-   height included).
+   height included). On Perform and Setup a button (a Bypass, a Take) and a row's each step (a
+   grid's lines too) are at least 44 px either way, Apple's 44 pt on a standard iPad (1024 x 768
+   pt, the export's size), as the maintainer asked, a tab row's steps too (the room the looks'
+   bars held under the levels paid for it); a Preview under its Program keeps the rig's half
+   height, and a row longer than the screen is wide (more than
+   20 steps) narrows its steps to fit, down to the 20 px.
 6. **Edges line up.** Faders that start together end together; the levels share one top and one
-   bottom (the master level alone runs on down past their names, taller, as the rig's Composition
-   fader stands apart); a tab row's steps abut.
+   bottom, down to the crossfader's row, the master level too, as wide and as tall as the others
+   (the maintainer's choice over the rig's taller Composition fader); a tab row's steps abut.
 7. **Count.** The instrument stays under 2,500 nodes, a budget measured on the maintainer's iPad
    rather than the rig's 884 (2026-12-17): the instrument's layout (895 nodes) with 1 to 6 hidden copies of its
    Perform pages, up to 2,683 nodes, 1,218 scripts and 4,160 OSC messages (4,105 receiving feedback),
@@ -67,7 +74,14 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 9. **A page is filled, as the rig's are.** Its columns spread across its width, up to 100 apart
    (the rig's camera pages' 80, scaled), its faders widening with them; a Setup page takes as few
    bands as hold its groups, so its faders run its height; a line of rows shares its spare width
-   among its rows' steps, up to 80 each (#590).
+   among its rows' steps, up to 80 each (#590). A row of choices that would stand alone on a line
+   of its own (a blend mode) is a grid instead, two steps a line, at the page's right under the
+   lines above it, and the groups take the height it would have had (the maintainer's choice);
+   one grid a page, and only where each of its lines stays 44 px tall or more. An effect's Bypass sits
+   beside its name, a 44 px button at the right end of the name's row, a gap under that row (the
+   maintainer's choice over the rig's Bypass under the panel), so no row is kept under the group
+   and its faders and pads take that height; a group too narrow for both has the Bypass as its
+   name bar, the name over it; every name row on such a page is as tall.
 
 ## Not yet
 
