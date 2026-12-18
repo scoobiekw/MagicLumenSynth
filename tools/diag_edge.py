@@ -36,15 +36,25 @@ ok = k.QueryInformationJobObject(None, 4, ctypes.byref(ui), 4, None)
 print("UI restrictions:", ok, hex(ui.value))
 print("session:", os.environ.get("SESSIONNAME"), "user:", os.environ.get("USERNAME"))
 print("env names:", sorted(os.environ))
+print(subprocess.run(["whoami", "/groups", "/priv"], capture_output=True, text=True, errors="replace").stdout)
+for n in ("TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SESSIONNAME", "UPDATEFILE", "VERBOSE_ARG", "PATHEXT", "ComSpec"):
+    print(n, "=", os.environ.get(n))
 
 edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-for extra in ([], ["--no-sandbox"], ["--disable-gpu"]):
+def edges():
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | ForEach-Object { \"$($_.ProcessId) <- $($_.ParentProcessId): $($_.CommandLine)\" }"], capture_output=True, text=True, errors="replace").stdout
+    return [l[:300] for l in out.splitlines() if l.strip()]
+
+
+for extra in ([], ["--do-not-de-elevate"], ["--no-sandbox", "--disable-gpu"]):
     prof = tempfile.mkdtemp(prefix="diag-edge-")
     log = os.path.join(prof, "..", os.path.basename(prof) + ".log")
     with open(log, "w+b") as f:
         p = subprocess.Popen([edge, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={prof}",
-                              "--no-first-run", "--enable-logging=stderr", "--v=1", *extra, "about:blank"],
+                              "--no-first-run", "--enable-logging", f"--log-file={log}.chrome", "--v=1", *extra, "about:blank"],
                              stdout=f, stderr=subprocess.STDOUT)
+        time.sleep(1.5)
+        print("edge processes 1.5 s in:", edges())
         end = time.time() + 20
         while time.time() < end and not os.path.exists(os.path.join(prof, "DevToolsActivePort")):
             time.sleep(0.2)
@@ -55,3 +65,7 @@ for extra in ([], ["--no-sandbox"], ["--disable-gpu"]):
         f.seek(0)
         print(f.read().decode(errors="replace")[-3000:])
     print("profile files:", os.listdir(prof))
+    if os.path.exists(log + ".chrome"):
+        print("chrome log:", open(log + ".chrome", errors="replace").read()[-4000:])
+    else:
+        print("no chrome log file")
