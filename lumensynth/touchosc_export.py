@@ -56,6 +56,7 @@ from .host import BPM_ADDRESS
 from .host import DOUBLE_TEMPO
 from .host import HALVE_TEMPO
 from .host import LABEL
+from .host import LOOPS
 from .host import PARAM_ADDRESS
 from .host import PENDING
 from .host import RESYNC
@@ -457,7 +458,13 @@ TAB_SCRIPT = """\
 -- tabs, points its controls at tab t's Group in tab t's colour (notify "target" {t, n, r, g, b}),
 -- so one set of controls follows the tab row, then asks the host for the values of the
 -- instances tab t shows again (the page's tag, "<tab 1's ids>|<tab 2's>|...": /lumensynth/sync <id> ...).
+-- A served layout sent whole again (MagicLumenSynth#659) shows the pages the layout shows and starts
+-- every script again; TouchOSC keeps the values of the root's own controls, not a row's inside a
+-- page. So each row notes its step in the root's MEMORY label's text ("<row>:<step> ..."), and once
+-- started takes the step noted there, if any, and shows its page, as when it was picked.
+local MEMORY = "tab_memory"
 local tabs = {}
+local reshow = false
 
 local function parse()
   tabs = {}
@@ -473,6 +480,39 @@ end
 
 function init()
   parse()
+  reshow = true
+end
+
+local function noted()
+  local m = root:findByName(MEMORY)
+  if m == nil then return nil end
+  for name, step in string.gmatch(m.values.text, "(%S+):(%d+)") do
+    if name == self.name then return tonumber(step) end
+  end
+  return nil
+end
+
+local function note(step)
+  local m = root:findByName(MEMORY)
+  if m == nil then return end
+  local kept = {}
+  for name, at in string.gmatch(m.values.text, "(%S+):(%d+)") do
+    if name ~= self.name then kept[#kept + 1] = name .. ":" .. at end
+  end
+  kept[#kept + 1] = self.name .. ":" .. step
+  m.values.text = table.concat(kept, " ")
+end
+
+function update()
+  if not reshow then return end
+  reshow = false
+  if #tabs == 0 then parse() end
+  local step = noted()
+  if step ~= nil and step < #tabs and step ~= math.floor(self.values.x) then
+    self.values.x = step                                -- onValueChanged shows its page
+  else
+    onValueChanged("x")
+  end
 end
 
 function onReceiveNotify(key)
@@ -484,6 +524,7 @@ function onValueChanged(key)
   if #tabs == 0 then parse() end
   local tab = tabs[math.floor(self.values.x) + 1]
   if tab == nil then return end
+  if not reshow then note(math.floor(self.values.x)) end   -- not a step reset by a whole layout, before update() reads the note
   local c = tab[4]
   self.color = Color(c[1], c[2], c[3])
   local shown = {}
@@ -1112,7 +1153,8 @@ def salvo_buttons(name, inst, frame, colour, columns=None):
 # notify "target" {t, n, r, g, b}). On it the output's crosspoint as a 5x5 grid of the Matrix's inputs 1-25
 # (its Sources), named by their labels, then a row of the inputs after them (its Re-entries: those
 # wired, and the next ones up to the grid's width), every place live (#651: one wired later names
-# itself and routes, by the Matrix's /inputs/labels feedback, with no export), and
+# itself and routes, by the Matrix's /inputs/labels feedback, with no export; #660: where it feeds back it
+# takes its hold, ring and loop mark from each crosspoint's /loops feedback, every place having them), and
 # under them faders for what the output routes: each fader one block of OSC messages per Matrix
 # input (that input's k-th parameter marked for performance, performance_marks.py), the block of
 # the input the output shows enabled (its crosspoint's feedback), so the faders follow the routing.
@@ -1139,18 +1181,24 @@ NEST_BUTTON_SCRIPT = """\
 -- in tab t's colour. Where routing it feeds
 -- back (hold above 0, seconds) it must be held that long, its ring (<button>_ring) filling, and then
 -- sends the confirmed form; a tap does nothing; its ring and its mark (<button>_loop) show there only.
+-- Its holds follow the wires (#660): each tab's crosspoint's /loops feedback lists the inputs that
+-- feed back through it, and this place takes a hold of HOLD where its input is among them; until
+-- that feedback comes, the tag's holds, as the export made them. Every place has its ring and mark.
 -- Every place is live (#651): the Matrix's /inputs/labels feedback (an unwired input's label is its
 -- number) names its input (<button>_label) and wakes it while something is wired there; with
 -- nothing wired it is dim (EMPTY), untouchable, unnamed, and routes nothing. Until that feedback
 -- comes, wired is as the export made it (an empty place is exported untouchable). A tab's input
 -- 0 puts no input in this place on that tab (a per-tab filter's, #640): it looks and acts empty.
--- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels').
+-- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels',
+-- each tab's /loops).
 local addresses, inputs, holds, input = {}, {}, {}, nil
+local loops, looping = {}, {}           -- tab -> {[input] = true} as /loops fed it; /loops path -> tab
 local active = 1
 local base, ring, mark = nil, nil, nil
 local pressed, sent = nil, false
 local labels, names, exported, routed = nil, nil, true, nil
 local EMPTY = Color(EMPTY_RGB)
+local HOLD = HOLD_S
 
 local function split(word)
   local out = {}
@@ -1166,6 +1214,8 @@ local function parse()
   local r, g, b = string.match(words[4] or "", "^([^,]+),([^,]+),([^,]+)$")
   if r ~= nil then base = Color(tonumber(r), tonumber(g), tonumber(b)) end
   if addresses[1] ~= nil then labels = string.lower(string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels") end
+  looping = {}
+  for t, a in ipairs(addresses) do looping[string.lower(a .. "/loops")] = t end
 end
 
 local function wired()
@@ -1177,6 +1227,8 @@ end
 
 local function hold()
   if not wired() then return 0 end
+  local fed = loops[active]
+  if fed ~= nil then return fed[input] and HOLD or 0 end
   return tonumber(holds[active] or holds[1]) or 0
 end
 
@@ -1267,6 +1319,17 @@ function onReceiveOSC(message)
     show()
     return true
   end
+  local t = looping[path]
+  if t ~= nil then                      -- tab t's Feedback inputs: holds as the wires are now
+    local fed = {}
+    for _, arg in ipairs(message[2]) do
+      local n = tonumber(arg.value)
+      if n ~= nil then fed[math.floor(n + 0.5)] = true end
+    end
+    loops[t] = fed
+    if t == active then show() end
+    return true
+  end
   local address = addresses[active]
   if address == nil or path ~= string.lower(address) then return false end
   local arg = message[2][1]
@@ -1274,7 +1337,8 @@ function onReceiveOSC(message)
   show()
   return true
 end
-""".replace("CONFIRM", matrix.CONFIRM).replace("EMPTY_RGB", ", ".join(str(c) for c in NEST_EMPTY))
+""".replace("CONFIRM", matrix.CONFIRM).replace("EMPTY_RGB", ", ".join(str(c) for c in NEST_EMPTY)).replace(
+    "HOLD_S", str(HOLD_SECONDS))
 NEST_FADER_SCRIPT = """\
 -- A Nest page's fader for MagicLumenSynth (#548): it plays what the output of the tab picked
 -- routes. The tag's first line is the crosspoint address of each tab, "<address>|<address>...",
@@ -1495,21 +1559,20 @@ def _nest_nodes(pp, name, inst, ports, colour):
         tag = f"{'|'.join(crosspoints)} {'|'.join([str(n)] * len(ports))} {'|'.join(str(h) for h in holds)} {wake}"
         msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(crosspoints))
         msgs += osc(labels, "ANY", receive=True, send=False)
+        msgs += "".join(osc(a + LOOPS, "ANY", receive=True, send=False) for a in crosspoints)    # its holds, live (#660)
         out.append(node("BUTTON", bname, frame, [prop("color", "c", colour if wired else NEST_EMPTY),
                                                  prop("buttonType", "i", 0), prop("interactive", "b", wired),
                                                  prop("tag", "s", tag), prop("script", "s", NEST_BUTTON_SCRIPT)],
                         values=value("x", 0) + value("touch", "false"), messages=msgs))
         x, y, w, h = frame
-        if any(holds):
-            side = max(8, min(w, h) - 8)
-            out.append(node("RADIAL", bname + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
-                            [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
-                             prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", holds[0] > 0)],
-                            values=value("x", 0)))
+        side = max(8, min(w, h) - 8)                            # every place's ring and mark, shown where it holds
+        out.append(node("RADIAL", bname + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
+                        [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
+                         prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", holds[0] > 0)],
+                        values=value("x", 0)))
         text = routers.shown_input_label(inst, p.id, pp.instances, pp.groups, pp.patch.get("name")) if wired else ""
         out.append(label(bname + "_label", text, frame, 16))       # as feedback names it
-        if any(holds):
-            out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
+        out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
     def norm(ip, var, enabled):
         return osc(PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) + "/norm", "ANY",
                    partial("VALUE", "FLOAT", var, 0, 1), receive=True, enabled=enabled, var=var)
@@ -2922,6 +2985,15 @@ def _more(pages, tabs):
     return [bool(pages[t[1]].get("more")) for t in tabs]
 
 
+TAB_MEMORY = "tab_memory"
+
+
+def tab_memory():
+    """The hidden label, a child of the root, whose text the tab rows note their steps in
+    (TAB_SCRIPT's MEMORY, #659): TouchOSC keeps it over a served layout sent whole again."""
+    return label(TAB_MEMORY, "", (0, 0, 1, 1), visible=False)
+
+
 def _tab_radio(name, steps, frame, colours, shown=0):
     """A tab row (TAB_SCRIPT) of `steps` [(text, page name, t, n)], its step `shown` picked, as the
     rig's pagers: each step in its colour of `colours`, dim (TAB_OFF) behind it (a BOX each,
@@ -3287,7 +3359,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
                             [s[1] for s in master_steps].index("perform"))
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
-                children=[perform_node] + top_nodes + master_row)
+                children=[perform_node] + top_nodes + master_row + [tab_memory()])
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
     return xml, {"laid_out": len(laid), "left_out": left_out,
                  "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],
