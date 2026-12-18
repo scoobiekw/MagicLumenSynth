@@ -21,8 +21,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 
 ## Rules
 
-1. **Tab rows sit under what they pick.** The master row (Setup, the Nest page's slot tabs,
-   Perform) runs along the screen's bottom, as the rig's master pager: Setup at its left end and
+1. **Tab rows sit under what they pick.** The master row (Setup, the Nest page's slot tabs, a
+   destination Matrix's tab, Perform) runs along the screen's bottom, as the rig's master pager: Setup at its left end and
    Perform at its right: each in a corner, the quickest places to hit (Fitts's law). Perform's tab row sits under
    its pages, the levels under it. Setup's tab row sits at the bottom of Setup, right over the
    master row. Each tab row spans the width between the margins (8 px), its steps equal.
@@ -91,6 +91,20 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    maintainer's choice over the rig's Bypass under the panel), so no row is kept under the group
    and its faders and pads take that height; a group too narrow for both has the Bypass as its
    name bar, the name over it; every name row on such a page is as tall.
+10. **Salvos and destinations, as a router's panel** (#632). The rig has no router, so these follow
+    a broadcast router's hardware panel, the maintainer's ask, to keep the page uncluttered:
+    - A Salvo is a button that loads it, lit white while the host names it the Salvo loaded last
+      (`/lumensynth/<matrix>/salvo/loaded`). A **Safe** Salvo (its name starts with the word Safe)
+      can't be hit by accident: at the far right, at least two touch targets from the others, red,
+      and it loads only when held (0.6 s, its ring filling), as a Feedback crosspoint does.
+    - The Nest page: the Source matrix's Salvos in a row under the Re-entries, 44 px tall, in the
+      grid's columns where they fit; the faders start under it, their bottoms the rig's.
+    - A Matrix with Salvos other than the Nest page's (the Destinations) gets a master tab before
+      Perform and a page of its own: its Salvos along the top, two targets tall; under them a
+      **modal XY panel**: only the destinations at first, each showing the source routed there;
+      a press swaps them for the sources (the one it shows lit), a source's punch routes it and
+      goes back to the destinations (Back, without routing); Take, Use take and Quantize under it.
+      A Matrix without Salvos keeps its basics on Setup's Routing page.
 
 ## Not yet
 

@@ -25,6 +25,11 @@ a tab per output it feeds on the master row, the output's crosspoint as the rig'
 that follow what it routes. The inputs' Groups and Routing go under Setup, a master tab with a tab
 row of its own.
 
+A Matrix's Salvos (matrix.py) are buttons that load them, lit for the one loaded last, a Safe one
+set apart and held (#632, see "A Matrix's Salvo buttons"): on the Nest page a row under its grid; a
+Matrix with Salvos that isn't a Nest's (the Destinations) gets a master tab and a page of its own,
+its Salvos over a modal XY router panel (pick a destination, then a source), not the Routing page.
+
 A Matrix's crosspoint with any Feedback crosspoint (matrix.py; with every_route, as its routes
 may change after the export) is a row of buttons instead, one per wired input (crosspoint_buttons):
 a Feedback crosspoint's takes a 0.6 s hold, a ring filling while it is held, and sends the
@@ -50,6 +55,8 @@ from .host import PENDING
 from .host import RESYNC
 from .host import ROUTER_INPUTS
 from .host import ROUTER_LABELS
+from .host import SALVO_ADDRESS
+from .host import SALVO_LOADED
 from .host import SHORT_LABEL
 from .host import TAP
 from .host import armable
@@ -811,6 +818,165 @@ def crosspoint_buttons(name, address, inputs, loops, frame, colour, texts=None):
     return out
 
 
+# --- A Matrix's Salvo buttons (MagicLumenSynth#632)
+#
+# A Salvo (matrix.py) recalls a set of crosspoints at once: on a destination Matrix the panic
+# buttons. A button per Salvo, in the patch's order, loads it (/lumensynth/<matrix>/salvo/load
+# <name>) and lights white while the host's feedback names it the Salvo loaded last
+# (/lumensynth/<matrix>/salvo/loaded <name>). A Safe Salvo (its name starts with the word Safe:
+# "Safe: Logo") is set apart so it can't be hit by accident: at the far end of the row, a gap
+# before it, red, and it loads only when held for HOLD_SECONDS, a ring filling as a Feedback
+# crosspoint's does; a tap sends nothing.
+SAFE = re.compile(r"safe\b", re.IGNORECASE)
+SAFE_COLOUR = (0.80, 0.12, 0.12)
+SALVO_MAX = 180                         # a Salvo button's widest
+SALVO_SCRIPT = """\
+-- A Salvo's button for MagicLumenSynth (#632). The tag is "<load address> <loaded address> <hold>"
+-- then a line with the Salvo's name. With hold 0 a press sends "<load address> <name>"; a Safe
+-- Salvo's has a hold in seconds: held that long, its ring (<button>_ring) fills and then it
+-- sends; let go sooner and it sends nothing. The host's feedback on <loaded address> (the
+-- Salvo loaded last) lights it white while it names this one.
+local load, loaded, hold, name = nil, nil, 0, nil
+local base, ring = nil, nil
+local pressed, sent = nil, false
+
+local function parse()
+  local first, rest = string.match(self.tag, "^([^\\n]*)\\n(.*)$")
+  local words = {}
+  for w in string.gmatch(first or "", "%S+") do words[#words + 1] = w end
+  load, loaded, hold, name = words[1], words[2], tonumber(words[3]) or 0, rest or ""
+end
+
+local function fill(v)
+  if ring ~= nil then ring.values.x = v end
+end
+
+function init()
+  parse()
+  base = self.color
+  ring = self.parent:findByName(self.name .. "_ring")
+  fill(0)
+end
+
+function onValueChanged(key)
+  if key ~= "x" then return end
+  if load == nil then parse() end
+  if self.values.x > 0 then
+    if hold <= 0 then
+      sendOSC(load, name)
+    else
+      pressed, sent = getMillis(), false
+    end
+  else
+    pressed = nil
+    fill(0)
+  end
+end
+
+function update()
+  if pressed == nil or sent then return end
+  local t = (getMillis() - pressed) / (hold * 1000)
+  if t >= 1 then
+    sent = true
+    fill(1)
+    sendOSC(load, name)
+  else
+    fill(t)
+  end
+end
+
+function onReceiveOSC(message)
+  if load == nil then parse() end
+  if string.lower(message[1]) ~= string.lower(loaded) then return false end
+  local arg = message[2][1]
+  if arg ~= nil and tostring(arg.value) == name then
+    self.color = Color(1, 1, 1)
+  else
+    self.color = base
+  end
+  return true
+end
+"""
+
+
+def is_safe(name):
+    """Whether a Salvo is a Safe one (its name starts with the word Safe): set apart, held to load."""
+    return SAFE.match(name.strip()) is not None
+
+
+def salvo_button(name, text, matrix_id, salvo, frame, colour, hold=False):
+    """A button that loads Matrix `matrix_id`'s Salvo `salvo` (SALVO_SCRIPT), lit while the host
+    says it was loaded last; with `hold` only when held for HOLD_SECONDS, a ring over it filling.
+    Its nodes: the button, with `hold` its ring (`name`_ring), and its label."""
+    x, y, w, h = frame
+    load = SALVO_ADDRESS.format(instance=matrix_id, action="load")
+    loaded = SALVO_LOADED.format(instance=matrix_id)
+    tag = f"{load} {loaded} {HOLD_SECONDS if hold else 0}\n{salvo}"
+    out = [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
+                                        prop("tag", "s", tag), prop("script", "s", SALVO_SCRIPT)],
+                values=value("x", 0) + value("touch", "false"),
+                messages=osc(loaded, "ANY", receive=True, send=False))]      # receive only: the script sends
+    if hold:                                        # at its right end, clear of its text: as a 44 px crosspoint's
+        side = max(8, min(BUTTON, h) - 8)
+        out.append(node("RADIAL", name + "_ring", (x + w - side - 4, y + (h - side) // 2, side, side),
+                        [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
+                         prop("background", "b", False), prop("grid", "b", False)], values=value("x", 0)))
+        w -= side + 4                               # its text beside the ring
+    out.append(label(name + "_label", text, (x, y, w, h), big_text_size(text, w)))
+    return out
+
+
+def big_text_size(text, width):
+    """A big button's text size: 18 where `text` fits `width`, else 14, else 11."""
+    return 18 if width >= 9 * len(text) + 12 else 14 if width >= 7 * len(text) + 8 else 11
+
+
+def salvo_frames(names, frame, columns=None):
+    """Where each Salvo's button goes in `frame` (x, y, w, h), {name: (x, y, w, h)}: the Salvos in
+    order from the left, the Safe ones (is_safe) from the right end, SAFE_GAP or more between,
+    each as wide as the room shares out, up to SALVO_MAX, and BUTTON at the least. More than one
+    line holds at that: as many lines as they need in the frame's height, BUTTON wide cells filled
+    from the top left, the Safe ones from the bottom right, two cells (SAFE_GAP or more) free
+    between. `columns`: [(x, w)] of a grid over them (the Nest page's): where they fit with a
+    column free between the two kinds, one a column, so they line up with it."""
+    x, y, w, h = frame
+    plain = [n for n in names if not is_safe(n)]
+    safe = [n for n in names if is_safe(n)]
+    if columns and len(plain) + len(safe) + bool(plain and safe) <= len(columns):
+        out = {n: (cx, y, cw, h) for n, (cx, cw) in zip(plain, columns)}
+        out.update({n: (cx, y, cw, h) for n, (cx, cw) in zip(safe, columns[len(columns) - len(safe):])})
+        return out
+    gap = SAFE_GAP if plain and safe else 0
+    if len(names) * (BUTTON + GAP) + gap > w + GAP:     # more than a line holds: lines of cells
+        per = max(1, int((w + GAP) // (BUTTON + GAP)))
+        free = 2 if plain and safe else 0
+        lines = -(-(len(names) + free) // per)
+        cw, ch = (w + GAP) / per, (h + GAP) / lines
+        cells = [(round(x + (k % per) * cw), round(y + (k // per) * ch), round(cw) - GAP, round(ch) - GAP)
+                 for k in range(per * lines)]
+        out = dict(zip(plain, cells))
+        out.update(zip(safe, cells[len(cells) - len(safe):]))
+        return out
+    step = max(BUTTON + GAP, min(SALVO_MAX + GAP, (w - gap + GAP) / max(1, len(names))))
+    out = {n: (round(x + k * step), y, round(step) - GAP, h) for k, n in enumerate(plain)}
+    right = x + w + GAP
+    out.update({n: (round(right - (len(safe) - k) * step), y, round(step) - GAP, h) for k, n in enumerate(safe)})
+    return out
+
+
+def salvo_buttons(name, inst, frame, colour, columns=None):
+    """Matrix `inst`'s Salvo buttons (salvo_button) laid out in `frame` (salvo_frames, `columns`
+    its): the Safe ones in SAFE_COLOUR and held. Named <name>_salvo1, <name>_salvo2, ... in the
+    patch's order."""
+    names = list(matrix.salvos(inst))
+    frames = salvo_frames(names, frame, columns)
+    out = []
+    for k, s in enumerate(names, 1):
+        safe = is_safe(s)
+        out += salvo_button(f"{name}_salvo{k}", s, inst.id, s, frames[s], SAFE_COLOUR if safe else colour, hold=safe)
+    return out
+
+
 # --- The Nest page (MagicLumenSynth#548)
 #
 # As the rig's Nest One and Nest Two pages (NestDrop's 5x5 queue over its deck's faders), for each
@@ -823,6 +989,7 @@ def crosspoint_buttons(name, address, inputs, loops, frame, colour, texts=None):
 # the input the output shows enabled (its crosspoint's feedback), so the faders follow the routing.
 # Positions are the rig's, scaled to the iPad (800 x 570 → 1024 x 730), the grid's rows 34 high on
 # a 50 pitch (the rig's 40 on 60) so the Re-entries' row fits over the faders where the rig has them.
+# With Salvos (#632), a row of them under the Re-entries (nest_salvo_row), the faders shortened under it.
 NEST_SCALE = 1.28
 NEST_GRID = 5                           # 5 x 5: the rig's 25 queue buttons
 NEST_FADERS = 14                        # the rig's faders under them
@@ -833,6 +1000,7 @@ NEST_PAGE_W = 800                                   # the rig's page width, whic
 NEST_PITCH_MIN = 43                                 # the rig's layer pages' fader pitch: the closest the faders go
 NEST_PAD_GAP = 5                                    # between XY pads (rig units)
 NEST_EMPTY = (0.22, 0.22, 0.24)
+NEST_SALVO_COLOUR = (0.45, 0.45, 0.5)               # its Salvos': the whole Matrix's, no slot tab's (Setup's grey)
 NEST_BUTTON_SCRIPT = """\
 -- A Nest page's button for MagicLumenSynth (#548): CROSSPOINT_SCRIPT's, on the page the master
 -- row's slot tabs share. The tag is "<address>|<address>... <input> <hold>|<hold>...", one
@@ -1040,12 +1208,21 @@ def nest_name_size(text):
     return 15 if n <= 6 else 12 if n <= 9 else 10 if n <= 12 else 9
 
 
-def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0):
+def nest_salvo_row():
+    """The Nest page's row of Salvo buttons (#632), (x, y, w, h): under the Re-entries' row, across
+    the grid's width, a touch target (BUTTON) tall."""
+    x0, y0, w, h, dx, dy = NEST_BUTTON
+    return (_nest(x0), _nest(y0 + NEST_GRID * dy + h) + GAP, _nest((NEST_GRID - 1) * dx + w), BUTTON)
+
+
+def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False):
     """The Nest page's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
     row], [`re_entries` buttons on the row under them, across the grid's width], [`faders` faders],
     [their names], [`pads` XY pads], [their names]). The faders stand at the rig's pitch from its
     left; XY pads at the row's right end, square, as tall as the faders where they fit: with pads
-    the faders close up to the rig's layer pages' pitch first (NEST_PITCH_MIN), then the pads shrink."""
+    the faders close up to the rig's layer pages' pitch first (NEST_PITCH_MIN), then the pads shrink.
+    With `salvos` the faders and pads start under the Salvos' row (nest_salvo_row), their bottoms
+    where they were."""
     x0, y0, w, h, dx, dy = NEST_BUTTON
     grid = [(_nest(x0 + c * dx), _nest(y0 + r * dy), _nest(w), _nest(h)) for r in range(NEST_GRID) for c in range(NEST_GRID)]
     if re_entries <= NEST_GRID:                         # in the grid's columns
@@ -1055,6 +1232,10 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0):
         step = ((NEST_GRID - 1) * dx + w) / re_entries
         row = [(_nest(x0 + k * step), _nest(y0 + NEST_GRID * dy), _nest(step - 4), _nest(h)) for k in range(re_entries)]
     fx, fy, fw, fh, pitch = NEST_FADER
+    if salvos:                                          # under the Salvos' row: shorter, from the top
+        _, sy, _, sh = nest_salvo_row()
+        top = (sy + sh + GAP) / NEST_SCALE
+        fy, fh = top, fy + fh - top
     room = NEST_PAGE_W - 2 * fx                         # the row's width, the rig's margins either side
     side = fh
     if pads and faders * pitch + pads * (side + NEST_PAD_GAP) > room:
@@ -1126,8 +1307,10 @@ def _nest_nodes(pp, name, inst, ports, colour):
     played = {n: nest_items(_played(pp, inst, p.id)) for n, p in sorted(inputs.items()) if p.id in inst.wires}
     n_faders = max((len(f) for f, _ in played.values()), default=0)
     n_pads = max((len(x) for _, x in played.values()), default=0)
-    grid, row, faders, under, pads, pad_names = nest_frames(len(re_entries) or NEST_GRID, n_faders, n_pads)
-    out = []
+    salvos = bool(matrix.salvos(inst))
+    grid, row, faders, under, pads, pad_names = nest_frames(len(re_entries) or NEST_GRID, n_faders, n_pads, salvos)
+    columns = [(x, w) for x, _, w, _ in grid[:NEST_GRID]]                  # in the grid's columns where they fit
+    out = salvo_buttons(name, inst, nest_salvo_row(), NEST_SALVO_COLOUR, columns) if salvos else []
     for n, frame in list(zip(range(1, NEST_GRID * NEST_GRID + 1), grid)) + list(zip(re_entries, row)):
         p = inputs.get(n)
         bname = f"{name}_in{n}"
@@ -1224,6 +1407,7 @@ MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its cro
 CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter types with a control
 # A colour per tab (#568, docs/touchosc-style.md): touchosc_palette's, the rig's unless File >
 # Settings > TouchOSC changed them. A tab continuing another's page ("Logo 2") keeps its colour.
+MASTER_KINDS = ("slot", "matrix")      # plan's master tabs on the master row: the others go under Setup
 STRIP_COLOUR = (0.85, 0.50, 0.15)      # the strip's own controls (the crossfader, its rows): no tab's
 TAB_OFF = 0.45                          # a tab not picked: its colour, this opaque (the rig's tabColorOff, about half)
 
@@ -1262,6 +1446,9 @@ GRID_COLUMNS, GRID_MOST = 2, 16         # a row of choices alone on its line: a 
 GRID_W, GRID_GAP = 150, 2               # 2 steps a line, up to 8 lines (a blend mode's), this wide, its lines
                                         # as close as a tab row's steps; one a page
 LEVEL_W = 52
+SAFE_GAP = 2 * BUTTON                   # a Safe Salvo's room from the others: two touch targets
+SALVO_AREA = HEAD_H + 2 * BUTTON        # a Matrix page's Salvos: their names over them, buttons two targets tall
+XY_PER_LINE = 8                         # a Matrix page's sources a line (an XY router panel's)
 BYPASS_H = BUTTON                       # an effect group's Bypass button: its name bar, over it
 MASTER = "master"                       # the Perform view's level of this name: at the right, under its Group's tab
 CROSSFADER_X = 196
@@ -1866,9 +2053,11 @@ def _nests(pp, pickers):
 def plan(patch, instances):
     """(strip slots, pages, tabs, master tabs, left out). A page is {"targets": n, "top": whether it
     is a master tab's (full height), "items": [(item, frame)]}, a Nest page's with "nest": (Matrix id,
-    [its outputs, one per slot tab]); a tab is (text, page index, target 1..n), a master tab (text, page
-    index, "slot" | "input" | "routing", target 1..n): a slot tab is on the master row, an input's or
-    Routing's on Setup's tab row. Each parameter is laid out once: the strip first."""
+    [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Nest's) with
+    "matrix": (its id, [the Slots of its crosspoints in use, Take, Use take, Quantize]); a
+    tab is (text, page index, target 1..n), a master tab (text, page index, "slot" | "matrix" |
+    "input" | "routing", target 1..n): a slot tab and a Matrix's are on the master row (MASTER_KINDS),
+    an input's or Routing's on Setup's tab row. Each parameter is laid out once: the strip first."""
     pp = _Patch(patch, instances)
     seen, left_out = set(), []
     rank = chain_rank(patch)
@@ -2008,28 +2197,47 @@ def plan(patch, instances):
         slots = own(g)
         if slots:
             master_tabs = [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
-    routing = []
-    for i in patch["instances"]:
-        inst = instances.get(i["id"])
-        if inst is None or i["id"] in pp.group_of:
-            continue
+    def basic_slots(inst, before=True):
+        """Slots for a Router's basics (basics), named "<its short label> · <what>" (`before`) or not."""
+        out = []
         for pid in basics(inst):
             p = inst.manifest.parameter(pid)
             if p is not None:
                 what = matrix.output_label(inst, pid) if _crosspoint(inst, p) else p.name or _readable(pid)
-                named = [(PARAM_ADDRESS.format(instance=inst.id, param=pid) + LABEL, what, f"{pp.short(inst.id)} · ")
+                front = f"{pp.short(inst.id)} · " if before else ""
+                named = [(PARAM_ADDRESS.format(instance=inst.id, param=pid) + LABEL, what, front)
                          if _crosspoint(inst, p) else None]         # a Matrix output's label, as feedback sends it
-                slot = Slot(f"{inst.id}_{pid}", f"{pp.short(inst.id)} · {what}", [(inst, p)], named)
+                slot = Slot(f"{inst.id}_{pid}", f"{front}{what}", [(inst, p)], named)
                 if usable(slot):
-                    routing.append(slot)
+                    out.append(slot)
+        return out
+
+    own_pages = {}                                  # a Matrix with Salvos (not a Nest's): its page's lines, before
+    for i in patch["instances"]:                    # the Routing takes them
+        inst = instances.get(i["id"])
+        if inst is not None and i["id"] not in pp.group_of and i["id"] not in nests and matrix.is_matrix(inst) \
+                and matrix.salvos(inst):
+            used = _outputs_used(pp, inst)
+            seen.update((inst.id, p.id) for p in inst.manifest.parameters    # a spare output: none to route
+                        if _crosspoint(inst, p) and p.id not in used)
+            own_pages[inst.id] = basic_slots(inst, before=False)
+    routing = []
+    for i in patch["instances"]:
+        inst = instances.get(i["id"])
+        if inst is not None and i["id"] not in pp.group_of:
+            routing += basic_slots(inst)
     if routing:
         top += [("Routing" + (f" {k + 1}" if k else ""), i, "routing", 1) for k, i in enumerate(add(routing, 1, True))]
+    matrix_tabs = []                                # a Matrix with Salvos (not a Nest's): a master tab of its own,
+    for mid, own_slots in own_pages.items():        # its Salvos over its crosspoints, Take and Quantize (#632)
+        pages.append({"targets": 1, "top": True, "items": [], "matrix": (mid, own_slots)})
+        matrix_tabs.append((_group_tab(pp, {"id": mid, "name": instances[mid].name}, 0), len(pages) - 1, "matrix", 1))
     slots = []
     for mid, ports in nests.items():                # a Nest page each (last, so the others keep their names),
         pages.append({"targets": len(ports), "top": True, "nest": (mid, ports), "items": []})
         slots += [(matrix.output_label(instances[mid], port), len(pages) - 1, "slot", t)   # its slot tabs first,
                   for t, port in enumerate(ports, 1)]                                  # in patch order
-    top = slots + top
+    top = slots + matrix_tabs + top
     return strip, pages, tabs + master_tabs, top, left_out
 
 
@@ -2524,15 +2732,243 @@ def _page_ids(page, nodes):
     return "|".join(p or " ".join(named) or "-" for p in parts)    # never empty: Lua's split skips one
 
 
+def _outputs_used(pp, inst):
+    """A Matrix's outputs in use, as ids: those wired from or named (a spare is neither)."""
+    wired = {w["from"][1] for w in pp.wires if w["from"][0] == inst.id}
+    return {p.id for p in inst.manifest.outputs if p.id in wired or p.id in matrix.labels(inst)}
+
+
+XY_PANEL_SCRIPT = """\
+-- A modal XY router panel's sources for MagicLumenSynth (#632), as a router's hardware panel:
+-- this GROUP holds the source buttons (NEST_BUTTON_SCRIPT), hidden till a destination is picked.
+-- Its tag: "<matrix id> <destinations group>" then a line per destination, its name. Notify
+-- "pick" {t, n, r, g, b} (a destination's button): point the sources at destination t, name it
+-- in the heading (<this group>_heading; the name its button shows, <destination>_label), show them and hide the destinations, and ask the host
+-- for the Matrix's values (so the source it shows lights); notify "back" (a source punched, or
+-- Back): the destinations again.
+local id, dests, names = nil, nil, {}
+
+local function parse()
+  names = {}
+  local first = true
+  for line in string.gmatch(self.tag, "[^\\n]+") do
+    if first then
+      first = false
+      id, dests = string.match(line, "^(%S+)%s+(%S+)")
+    else
+      names[#names + 1] = line
+    end
+  end
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if id == nil then parse() end
+  local panel = self.parent:findByName(dests)
+  if key == "pick" then
+    local children = self.children
+    for i = 1, #children do children[i]:notify("target", value) end
+    local heading = self:findByName(self.name .. "_heading")
+    local named = panel and panel:findByName(string.gsub(dests, "s$", "") .. value[1] .. "_label")
+    local text = named and named.values.text or names[value[1]] or ""      -- as the label follows renames
+    if heading ~= nil then heading.values.text = text .. ": pick a source" end
+    self.visible = true
+    if panel ~= nil then panel.visible = false end
+    sendOSC("/lumensynth/sync", id)
+  elseif key == "back" then
+    self.visible = false
+    if panel ~= nil then panel.visible = true end
+  end
+end
+"""
+XY_DEST_SCRIPT = """\
+-- A modal XY router panel's destination button for MagicLumenSynth (#632): the tag is "<t> <n>
+-- <sources group>"; a press picks destination t of n, telling the sources' GROUP (XY_PANEL_SCRIPT,
+-- notify "pick" {t, n, r, g, b}), which shows them in its place.
+function onValueChanged(key)
+  if key ~= "x" or self.values.x <= 0 then return end
+  local words = {}
+  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  local sources = self.parent.parent:findByName(words[3])
+  local c = self.color
+  if sources ~= nil then sources:notify("pick", {tonumber(words[1]), tonumber(words[2]), c.r, c.g, c.b}) end
+end
+"""
+XY_BACK_SCRIPT = """\
+-- A modal XY router panel's Back (#632): the destinations again, nothing routed.
+function onValueChanged(key)
+  if key == "x" and self.values.x > 0 then self.parent:notify("back") end
+end
+"""
+XY_SHOWS_SCRIPT = """\
+-- What a destination shows, on its button (#632), as a router panel's display: the tag is
+-- "<crosspoint address> <Matrix's /inputs/labels address>"; the crosspoint's feedback (an input
+-- number) and the inputs' labels name the source routed there ("" for none).
+local address, labels, routed, names = nil, nil, 0, {}
+
+local function show()
+  self.values.text = names[routed] or ""
+end
+
+function onReceiveOSC(message)
+  if address == nil then
+    address, labels = string.match(self.tag, "^(%S+)%s+(%S+)")
+  end
+  local path = string.lower(message[1])
+  if path == string.lower(address) then
+    local arg = message[2][1]
+    routed = arg ~= nil and math.floor(tonumber(arg.value) + 0.5) or 0
+  elseif path == string.lower(labels) then
+    names = {}
+    for i, arg in ipairs(message[2]) do names[i] = tostring(arg.value) end
+  else
+    return false
+  end
+  show()
+  return true
+end
+"""
+# a source button's punch goes back to the destinations
+XY_SOURCE_SCRIPT = NEST_BUTTON_SCRIPT.replace(
+    "      sendOSC(addresses[active], input)\n", "      sendOSC(addresses[active], input)\n      self.parent:notify(\"back\")\n").replace(
+    '    sendOSC(addresses[active], input, "' + matrix.CONFIRM + '")\n',
+    '    sendOSC(addresses[active], input, "' + matrix.CONFIRM + '")\n    self.parent:notify("back")\n')
+assert XY_SOURCE_SCRIPT.count('self.parent:notify("back")') == 2, "NEST_BUTTON_SCRIPT's sends changed: XY_SOURCE_SCRIPT"
+
+
+def _xy_area(count, frame, most=XY_PER_LINE):
+    """The part of `frame` that `count` buttons in lines of up to `most` fill: their lines two touch
+    targets tall each (fewer, down to one, where the frame is short), from its top."""
+    x, y, w, h = frame
+    lines = -(-count // max(1, min(count, most))) if count else 1
+    tall = max(BUTTON, min(2 * BUTTON, (h - (lines - 1) * GAP) // lines))
+    return x, y, w, lines * tall + (lines - 1) * GAP
+
+
+def _button_like(name, text, frame, colour, script):
+    """A momentary button that sends nothing itself, its `script` acting on the press, and its label."""
+    return [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0), prop("script", "s", script)],
+                 values=value("x", 0) + value("touch", "false")),
+            label(name + "_label", text, frame, 16)]
+
+
+def _xy_frames(count, frame, most=XY_PER_LINE):
+    """`count` buttons in `frame` (x, y, w, h), up to `most` a line, as many lines as they need,
+    left to right then down: [(x, y, w, h)]."""
+    x, y, w, h = frame
+    per = max(1, min(count, most))
+    lines = -(-count // per)
+    step, pitch = (w + GAP) / per, (h + GAP) / max(1, lines)
+    return [(round(x + (k % per) * step), round(y + (k // per) * pitch), round(step) - GAP, round(pitch) - GAP)
+            for k in range(count)]
+
+
+def _matrix_page_nodes(pp, name, inst, slots, colour):
+    """A Matrix's own page (#632), as an XY router panel: along its top its Salvos, "Salvos" over
+    them from the left and "Safe: hold to load" over the Safe ones at the right (salvo_frames), a
+    Safe one's text without its "Safe"; under them its Destinations (its outputs in use, by label),
+    a row to pick one (XY_DEST_SCRIPT), and its Sources (its wired inputs), a button each that
+    routes into the destination picked (NEST_BUTTON_SCRIPT: lit while it shows that source, held
+    where it would feed back); last a line of Take, Use take and Quantize. Buttons two touch
+    targets tall where the page has room."""
+    out = []
+    frame = (MARGIN, MARGIN + HEAD_H, SIZE[0] - 2 * MARGIN, SALVO_AREA - HEAD_H)
+    names = list(matrix.salvos(inst))
+    frames = salvo_frames(names, frame)
+    for key, text, group in (("salvos", "Salvos", [n for n in names if not is_safe(n)]),
+                             ("safe", "Safe: hold to load", [n for n in names if is_safe(n)])):
+        if group:
+            x0 = min(frames[n][0] for n in group)
+            x1 = max(frames[n][0] + frames[n][2] for n in group)
+            out.append(label(f"{name}_{key}_name", text, (x0, MARGIN, x1 - x0, HEAD_H), 12))
+    for k, s in enumerate(names, 1):
+        safe = is_safe(s)
+        text = (SAFE.sub("", s.strip(), count=1).lstrip(" :-") or s) if safe else s
+        out += salvo_button(f"{name}_salvo{k}", text, inst.id, s, frames[s], SAFE_COLOUR if safe else colour, hold=safe)
+    crosspoints = [s for s in slots if _crosspoint(*s.present[0])]
+    rest = [s for s in slots if not _crosspoint(*s.present[0])]
+    ports = [s.present[0][1].id for s in crosspoints]
+    addresses = [PARAM_ADDRESS.format(instance=inst.id, param=port) for port in ports]
+    labels_address = ROUTER_INPUTS.format(instance=inst.id) + LABELS
+    sources = [p for p in inst.manifest.inputs if p.id in inst.wires]
+    width = SIZE[0] - 2 * MARGIN
+    top = MARGIN + SALVO_AREA + GROUP_GAP           # the panel: the destinations, or in their place the sources
+    bottom = BODY_H - MARGIN - (LINE_H + GROUP_GAP if rest else 0)
+    if crosspoints:
+        dests_name, sources_name = f"{name}_destinations", f"{name}_sources"
+        inner = (MARGIN, BUTTON + GAP, width, bottom - top - BUTTON - GAP)       # under a heading row
+        panel_h = BUTTON + GAP + max(_xy_area(len(crosspoints), inner)[3], _xy_area(len(sources), inner)[3])
+        dests = [label(f"{dests_name}_heading", "Destinations", (MARGIN, 0, width, BUTTON), 14)]
+        for k, (bx, by, bw, bh) in enumerate(_xy_frames(len(crosspoints), _xy_area(len(crosspoints), inner))):
+            bname = f"{name}_destination{k + 1}"
+            text = matrix.output_label(inst, ports[k])
+            dests.append(node("BUTTON", bname, (bx, by, bw, bh),
+                              [prop("color", "c", colour), prop("buttonType", "i", 0),
+                               prop("tag", "s", f"{k + 1} {len(crosspoints)} {sources_name}"),
+                               prop("script", "s", XY_DEST_SCRIPT)], values=value("x", 0) + value("touch", "false")))
+            follow = followed([[(addresses[k] + LABEL, text, "")]], [text])
+            dests.append(label(bname + "_label", text, (bx, by, bw, bh * 2 // 3), big_text_size(text, bw), follow=follow))
+            dests.append(node("LABEL", bname + "_shows", (bx, by + bh // 2, bw, bh // 2),
+                              [prop("outline", "b", False), prop("textSize", "i", 12), prop("interactive", "b", False),
+                               prop("background", "b", False), prop("color", "c", COLOURS["text"]),
+                               prop("tag", "s", f"{addresses[k]} {labels_address}"),
+                               prop("script", "s", XY_SHOWS_SCRIPT)], values=value("text", ""),
+                              messages=osc(addresses[k], "ANY", receive=True, send=False)
+                              + osc(labels_address, "ANY", receive=True, send=False)))
+        out.append(node("GROUP", dests_name, (0, top, SIZE[0], panel_h),
+                        [prop("background", "b", False), prop("outline", "b", False), prop("interactive", "b", True)],
+                        children=dests))
+        loops = matrix.feedback(inst, pp.instances, every_route=True)
+        first = matrix.output_label(inst, ports[0])
+        srcs = [label(f"{sources_name}_heading", f"{first}: pick a source", (MARGIN, 0, width - TAKE_W - GAP, BUTTON), 14)]
+        srcs += _button_like(f"{sources_name}_back", "Back", (MARGIN + width - TAKE_W, 0, TAKE_W, BUTTON), colour, XY_BACK_SCRIPT)
+        for p, (bx, by, bw, bh) in zip(sources, _xy_frames(len(sources), _xy_area(len(sources), inner))):
+            bname = f"{name}_in{p.number}"
+            holds = [HOLD_SECONDS if p.number in loops.get(port, []) else 0 for port in ports]
+            tag = f"{'|'.join(addresses)} {p.number} {'|'.join(str(h) for h in holds)}"
+            msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(addresses))
+            srcs.append(node("BUTTON", bname, (bx, by, bw, bh), [prop("color", "c", colour), prop("buttonType", "i", 0),
+                                                                  prop("tag", "s", tag), prop("script", "s", XY_SOURCE_SCRIPT)],
+                             values=value("x", 0) + value("touch", "false"), messages=msgs))
+            if any(holds):
+                side = max(8, min(BUTTON, bh) - 8)
+                srcs.append(node("RADIAL", bname + "_ring", (bx + bw - side - 4, by + (bh - side) // 2, side, side),
+                                 [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
+                                  prop("background", "b", False), prop("grid", "b", False),
+                                  prop("visible", "b", holds[0] > 0)], values=value("x", 0)))
+                srcs.append(label(bname + "_loop", LOOP_MARK, (bx + bw - 18, by + 2, 16, 16), 14, visible=holds[0] > 0))
+            text = routers.shown_input_label(inst, p.id, pp.instances, pp.groups, pp.patch.get("name"))
+            srcs.append(label(bname + "_label", text, (bx, by, bw, bh), big_text_size(text, bw)))
+        tag = "\n".join([f"{inst.id} {dests_name}"] + [matrix.output_label(inst, port) for port in ports])
+        out.append(node("GROUP", sources_name, (0, top, SIZE[0], panel_h),
+                        [prop("background", "b", False), prop("outline", "b", False), prop("interactive", "b", True),
+                         prop("visible", "b", False),
+                         prop("tag", "s", tag), prop("script", "s", XY_PANEL_SCRIPT)], children=srcs))
+        bottom = top + panel_h                      # Take and Quantize right under it
+    y = bottom + GROUP_GAP
+    x = MARGIN
+    for slot in rest:                               # Take, Use take: buttons; Quantize: the rest of the line
+        if slot.kind == "choice":
+            out += _row_nodes(pp, slot.key, slot, (x, y, MARGIN + width - x, LINE_H), colour)
+        else:
+            out += _button_nodes(slot.key, slot, (x, y, TAKE_W, LINE_H), colour, text_inside=True)
+            x += TAKE_W + GAP
+    return out
+
+
 def _master_steps(top, names, pages, palette=PALETTE):
     """The master row's steps (text, page name, t, n): Setup first, when there is any (the inputs'
     pages and Routing, set up apart, under a tab row of their own), then the Nest page's slot tabs
-    (as the rig's Nest One, Nest Two), then Perform (shown at the start), last: Setup and Perform
+    (as the rig's Nest One, Nest Two) and a tab for each Matrix's own page (Destinations: after
+    the sources, as the rig's Stageflow comes after its sources' pages), then Perform (shown at the start), last: Setup and Perform
     each in a corner of the screen, the quickest places to hit (Fitts's law); and their colours."""
-    steps = [(text, names[i], t, pages[i]["targets"]) for text, i, kind, t in top if kind == "slot"]
+    steps = [(text, names[i], t, pages[i]["targets"]) for text, i, kind, t in top if kind in MASTER_KINDS]
     colours = tab_colours([False] * len(steps), palette["slots"]) + [palette["perform"]]
     steps.append(("Perform", "perform", 1, 1))
-    if any(kind != "slot" for _, _, kind, _ in top):
+    if any(kind not in MASTER_KINDS for _, _, kind, _ in top):
         steps.insert(0, ("Setup", "setup", 1, 1))
         colours.insert(0, palette["setup"])
     return steps, colours
@@ -2572,11 +3008,11 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
         targets = _tab_targets(pages, tabs)
     left_out += [(ip[0].id, ip[1].id) for s in (dropped if extra else []) for ip in s.present]
     first = tabs[0][1] if tabs else 0
-    setup_tabs = [(text, names[i], 1, 1) for text, i, kind, _ in top if kind != "slot"]
-    setup_colours = tab_colours(_more(pages, [t for t in top if t[2] != "slot"]), palette["slots"])
+    setup_tabs = [(text, names[i], 1, 1) for text, i, kind, _ in top if kind not in MASTER_KINDS]
+    setup_colours = tab_colours(_more(pages, [t for t in top if t[2] not in MASTER_KINDS]), palette["slots"])
     master_steps, master_colours = _master_steps(top, names, pages, palette)
-    slot_tabs = [(i, t) for _, i, kind, t in top if kind == "slot"]
-    shows = [(i, t) for _, i, t, _ in targets] + slot_tabs + [(i, 1) for _, i, kind, _ in top if kind != "slot"]
+    slot_tabs = [(i, t) for _, i, kind, t in top if kind in MASTER_KINDS]
+    shows = [(i, t) for _, i, t, _ in targets] + slot_tabs + [(i, 1) for _, i, kind, _ in top if kind not in MASTER_KINDS]
     colours = (perform_colours(pp, drawn, targets, _holds(pages, targets), palette, _more(pages, targets))
                + [c for s, c in zip(master_steps, master_colours) if s[1] not in ("perform", "setup")]
                + setup_colours)                     # each tab's (its page, its target) and colour
@@ -2593,11 +3029,15 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None):
             children = _nest_nodes(pp, names[n], instances[mid], ports, colour)
             laid |= {(mid, p.id) for p in instances[mid].manifest.parameters    # its slot tabs' (a spare
                      if _crosspoint(instances[mid], p) and p.id in ports}   # output's: nothing to route)
+        if "matrix" in page:                        # a Matrix's own page: its Salvos over its crosspoints
+            mid, own_slots = page["matrix"]
+            children = _matrix_page_nodes(pp, names[n], instances[mid], own_slots, colour)
+            laid |= {(ip[0].id, ip[1].id) for s in own_slots for ip in s.present}
         for item, frame in _beside_names(pp, page["items"]):
             children += _item_nodes(pp, names[n], item, frame, colour)
             if item[0] not in ("bypass", "name_bar"):              # an effect's Bypass made for its group: not a Control laid out
                 laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
-        setup = page["top"] and "nest" not in page
+        setup = page["top"] and "nest" not in page and "matrix" not in page
         if not page["top"]:
             frame, shown = (0, 0, SIZE[0], PAGE_H), n == first
         elif setup:
