@@ -428,6 +428,7 @@ UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
 NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
 VALUE_SUFFIXES = ("",) + NOW_SUFFIXES + NORM_SUFFIXES   # those that set a parameter's value
+BREATHE_MOST = 0.05                             # seconds a long listing waits at most for a frame to take the lock (Host.breathe)
 FEEDBACK_KEPT = 50000                           # parameters' controls() entries kept (Host._param_feedback) at most
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
@@ -731,6 +732,7 @@ class Host:
         self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
         self._jobs_lock = threading.Lock()
         self._frame_at = None               # (time.monotonic(), thread id) of the last frame's start
+        self.frame_due = False              # run_live waits for the lock to run a frame (breathe)
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
                                             # on the frame thread before the frame runs
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
@@ -3952,7 +3954,23 @@ class Host:
             return False, f"can't apply the edit: {e}"
         return True, ""
 
-    def controls(self):
+    def breathe(self):
+        """Between the steps of a long job that holds the lock once, on a thread other than the
+        frame thread (a full listing for feedback or OSCQuery, 8-20 ms on a big patch): when a frame
+        waits for the lock (run_live), let it go until the frame has it, then wait for it back. What
+        the job reads after may be a frame newer than what it read before (#683)."""
+        if not self.frame_due:
+            time.sleep(0)                   # the GIL, to a frame thread waking up for its frame
+            return
+        self.lock.release()
+        try:
+            until = time.monotonic() + BREATHE_MOST
+            while self.frame_due and time.monotonic() < until:
+                time.sleep(0)               # the frame thread takes the lock
+        finally:
+            self.lock.acquire()
+
+    def controls(self, breathe=False):
         """Every parameter's set value as [(address, [args])], in patch and manifest order and
         real units, with /norm for floats and /depth for field-driven ones: what feedback sends.
         A gliding float reports where it is going. A modulated parameter reports its value as
@@ -3974,11 +3992,16 @@ class Host:
         Measurement switched on to go out over OSC that something offers, as of the last frame
         (/lumensynth/measure/<name> <value>, measure_address), feedback only. Each instance's
         tally comes first among its values (/lumensynth/<instance>/tally on_air|previewed|idle,
-        feedback only, #396), and each Take's /pending (1 while it waits for its point, #395)."""
+        feedback only, #396), and each Take's /pending (1 while it waits for its point, #395).
+        `breathe`: let a frame have the lock between instances (breathe; the caller mustn't hold it)."""
         out = []
         with self.lock:
-            waiting = self._waiting()
-            for inst in (self.graph.instances.values() if self.graph else ()):
+            waiting, graph = self._waiting(), self.graph
+            for inst in (list(graph.instances.values()) if graph else ()):
+                if breathe:
+                    self.breathe()
+                    if self.graph is not graph:     # another patch loaded meanwhile: list that one
+                        break
                 if not is_viewer(inst):
                     out.append((TALLY_ADDRESS.format(instance=inst.id), [self._tally(inst.id)]))
                 for p in inst.manifest.parameters:
@@ -4022,7 +4045,8 @@ class Host:
                     for n in self.measures_out if n in self.measured]
             out += self._labels()
             out += self._control_feedback(out)
-        return out
+            again = self.graph is not graph
+        return self.controls(breathe) if again else out
 
     def _param_feedback(self, inst, p, waiting, out):
         """A parameter's entries in controls() (host locked), added to `out`: a Take's /pending,
@@ -4146,21 +4170,22 @@ class Host:
     def _control_feedback(self, sent):
         """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner
         parameter's address and those below it, at the Control's own."""
-        controls = [(PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1]),
-                     PARAM_ADDRESS.format(instance=g["id"], param=c["id"]))
-                    for g in groups_module.of(self.fields) for c in g.get("controls", [])]
-        if not controls:
+        groups = groups_module.of(self.fields)
+        if not groups or not sent:
             return []
-        inners = {inner for inner, _ in controls}
-        below = {}                          # a Control's parameter's address -> what `sent` has at and below
-        for a, v in sent:                   # it, in order: looked through once, not once per Control, and
-            cut = a.find("/", a.find("/", a.find("/", 1) + 1) + 1)  # only to its parameter's address (#669)
-            key = a if cut < 0 else a[:cut]
-            if key in inners:
-                below.setdefault(key, []).append((a, v))
+        below = {}                          # (instance id, parameter id) -> what `sent` has at and below its
+        for a, v in sent:                   # address, in order: looked through once, not once per Control
+            parts = a.split("/", 4)         # "", "lumensynth", instance, parameter, the rest
+            if len(parts) >= 4:
+                below.setdefault((parts[2], parts[3]), []).append((a, v))
         out = []
-        for inner, own in controls:
-            out += [(own + a[len(inner):], v) for a, v in below.get(inner, ())]
+        for g in groups:                    # an address made only for a Control whose parameter `sent` has:
+            for c in g.get("controls", []):     # a fader's batch has one, a big patch hundreds of Controls,
+                found = below.get((c["param"][0], c["param"][1]))   # whose addresses cost 0.8 ms (#683)
+                if found:
+                    cut = len(PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1]))
+                    own = PARAM_ADDRESS.format(instance=g["id"], param=c["id"])
+                    out += [(own + a[cut:], v) for a, v in found]
         return out
 
     # ------------------------------------------------------------ Ableton Link (link_clock.py)

@@ -57,7 +57,7 @@ def feedback(host):
     fb = OscFeedback(host, port=free_port())
     fb.configure(host="127.0.0.1")
     sent = []
-    fb.throttle.queue = lambda ip, msgs: sent.extend(msgs)
+    fb._deliver = lambda ips, msgs: sent.extend(msgs)
     yield fb, sent
     fb.close()
 
@@ -65,7 +65,7 @@ def feedback(host):
 def counting(host, monkeypatch):
     """Count the host's every-value listings."""
     calls, every = [], host.controls
-    monkeypatch.setattr(host, "controls", lambda: calls.append(1) or every())
+    monkeypatch.setattr(host, "controls", lambda **kw: calls.append(1) or every(**kw))
     return calls
 
 
@@ -73,7 +73,9 @@ def test_a_fader_message_sends_its_own_values_without_listing_every_value(host, 
     fb, sent = feedback
     calls = counting(host, monkeypatch)
     assert host.apply_control_message(FADE, [0.3])                  # the page's path
+    assert fb.wait_sent()
     assert host.apply_control_messages([(FADE, [0.4]), (FADE + "/norm", [0.5])]) == [True, True]   # OSC's
+    assert fb.wait_sent()
     assert calls == []
     got = dict(sent)
     assert got[FADE] == [pytest.approx(0.5)] and got[FADE + "/norm"] == [pytest.approx(0.5)]
@@ -86,6 +88,7 @@ def test_a_group_controls_message_also_sends_at_the_controls_own_address(host, f
     fb, sent = feedback
     calls = counting(host, monkeypatch)
     assert host.apply_control_message("/lumensynth/side_a/s1_zoom", [1.5])
+    assert fb.wait_sent()
     assert calls == []
     got = dict(sent)
     assert got["/lumensynth/side_a_s1_geo/scale"] == [pytest.approx(1.5)]
@@ -98,9 +101,13 @@ def test_routing_a_trigger_or_a_message_that_waits_still_lists_every_value(host,
     fb, sent = feedback
     calls = counting(host, monkeypatch)
     assert host.apply_control_message("/lumensynth/sources/output1", [2])
+    assert fb.wait_sent()
     assert host.apply_control_message("/lumensynth/side_a_src1/program", [2])      # a cut on the next bar
+    assert fb.wait_sent()
     assert host.apply_control_messages([(FADE, [0.2]), ("/lumensynth/sources/output2", [3])]) == [True, True]
+    assert fb.wait_sent()
     assert host.apply_control_message("/lumensynth/crossfader/auto", [1])       # a Trigger: an Auto, a Take
+    assert fb.wait_sent()
     assert len(calls) == 4
 
 
@@ -165,7 +172,7 @@ def osc_query(host, monkeypatch):
     server.throttle.queue = lambda client, msgs: streamed.extend(msgs)
     server.clients.append(Listener())
     every = oscquery.namespace
-    monkeypatch.setattr(oscquery, "namespace", lambda *a: built.append(1) or every(*a))
+    monkeypatch.setattr(oscquery, "namespace", lambda *a, **kw: built.append(1) or every(*a, **kw))
     yield server, clock, streamed, built
     server.clients.clear()
     server.close()
@@ -175,11 +182,13 @@ def test_osc_query_streams_a_faders_values_without_building_the_tree(host, osc_q
     server, clock, streamed, built = osc_query
     for x in (0.3, 0.4, 0.5):
         assert host.apply_control_messages([(FADE, [x])]) == [True]
+    assert server.wait_sent()
     assert built == []
     got = dict(streamed)
     assert got[FADE] == [pytest.approx(0.5)]
     assert got["/lumensynth/composition/crossfade"] == [pytest.approx(0.5)]     # the Composition's Control
     assert host.apply_control_message("/lumensynth/sources/output1", [2])       # routing: the whole tree
+    assert server.wait_sent()
     assert built == [1]
 
 
@@ -189,17 +198,21 @@ def test_osc_query_ticks_stream_what_moves_and_build_the_tree_once_a_second(host
     host.apply_control_message("/lumensynth/crossfader/auto", [1])               # an Auto fade
     host.run_frame()
     assert ("crossfader", "crossfade") in host.moving_params()
+    assert server.wait_sent()
     clock[0] += 1.0
     built.clear()                                   # (the Auto's messages: the whole tree, once)
     server.tick()                                   # the first: the whole tree
+    assert server.wait_sent()
     assert len(built) == 1
     for _ in range(25):                             # 30 a second, under a second: what moves alone
         clock[0] += 1 / 30
         host.set_time(host.time + 1 / 30)
         host.run_frame()
         server.tick()
+        assert server.wait_sent()
     assert len(built) == 1
     assert sum(a == FADE for a, _ in streamed) >= 20                # the fade streamed as it moved
     clock[0] += 1.0
     server.tick()
+    assert server.wait_sent()
     assert len(built) == 2
