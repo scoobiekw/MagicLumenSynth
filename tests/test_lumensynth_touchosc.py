@@ -1073,7 +1073,7 @@ def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     levels = {"A1": "side_a_blend_opacity2", "A2": "side_a_blend_opacity3", "A FX": "side_a_fx_crossfade",
               "A Kaleido": "side_a_kaleido_mix", "B1": "side_b_blend_opacity2", "B2": "side_b_blend_opacity3",
               "B FX": "side_b_fx_crossfade", "B Kaleido": "side_b_kaleido_mix", "Logo": "comp_opacity2",
-              "Mirrors": "mirror1_mix_crossfade"}
+              "Mirrors": "mirrors_mix_crossfade"}
     for text, name in levels.items():
         x, _, w, _ = tab_x[text]
         fx, fy, fw, _ = frame(nodes[name])
@@ -1213,7 +1213,7 @@ def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(instrument):
     Mirror's alike."""
     blob, _ = instrument_layout(instrument)
     script = touchosc_export.CHOICE_SCRIPT % {"max": touchosc_export.MAX_INPUTS}
-    assert "if grid then clear_lines() end" in script and 'if key == "clear" then' in script
+    assert "if grid then\n    clear_lines()" in script and 'if key == "clear" then' in script
     assert 'string.gsub(self.name, "_line%d+$", "")' in script
     grids = 0
     for page in pages(blob):
@@ -1226,6 +1226,118 @@ def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(instrument):
             assert same_address <= found & names, (prop(n, "name"), same_address - found)
             grids += 1
     assert grids >= 7                                   # the blend modes' five lines, Mirror's two
+
+
+def test_mirrors_off_is_a_bypass_beside_its_name_over_three_pairs(instrument_export):
+    """On A1, A2, B1 and B2 (the maintainer's ask) Geometry's Mirror offers no Off step: its six
+    folds are three lines of two, as tall together as the group's faders, and Off is a Bypass in
+    the group's name row, beside Mirror's name, over the grid's second column, as tall as the
+    other Bypasses."""
+    blob, _ = instrument_export
+    kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
+    row = "page1_m2_mirror"
+    lines = [kids[row], kids[row + "_line2"], kids[row + "_line3"]]
+    assert row + "_line4" not in kids and row + "_off" not in kids
+    assert [prop(n, "tag").split()[2:] for n in lines] == [["left_to_right", "right_to_left"], ["top_to_bottom", "bottom_to_top"],
+                                                           ["quad", "quad_flipped"]]
+    assert [text_of(kids[f"{row}_left_to_right"]), text_of(kids[f"{row}_line3_quad_flipped"])] == ["L→R", "Quad flip"]
+    bypass, name = kids[row + "_bypass"], kids[row + "_name"]
+    assert bypass.get("type") == "BUTTON" and prop(bypass, "buttonType") == "2" and text_of(kids[row + "_bypass_label"]) == "Bypass"
+    assert prop(bypass, "tag").split()[0] == "off" and prop(bypass, "tag").split()[2:] == [row, "left_to_right"]
+    geo = frame(kids["page1_side_a_s1_geo_bypass"])
+    b, nm, zoom = frame(bypass), frame(name), frame(kids["page1_m2_scale"])
+    first, last = frame(lines[0]), frame(lines[-1])
+    assert (b[1], b[3]) == (geo[1], geo[3]) == (nm[1], nm[3]) and nm[0] == first[0] and nm[0] + nm[2] < b[0]
+    assert b[0] + b[2] == first[0] + first[2] and b[2] == pytest.approx(first[2] / 2, abs=1)    # over its second column
+    assert first[1] == zoom[1] and last[1] + last[3] == zoom[1] + zoom[3]
+    assert all(frame(n)[0] == first[0] and frame(n)[2] == first[2] and frame(n)[3] >= touchosc_export.LINE_H for n in lines)
+
+
+class LuaPage:
+    """Some of a page's controls, each its script running in Lua 5.1 as TouchOSC runs it, finding
+    the others by name (self.parent:findByName) and notifying them; what they sent, in order."""
+
+    def __init__(self, nodes):
+        lua51 = pytest.importorskip("lupa.lua51")
+        self.sent, self.controls = [], {}
+        page = self
+
+        class Parent:
+            def findByName(self, name):         # lupa drops the object a Lua colon call passes
+                return page.controls.get(name)
+
+        class Lua:
+            def __init__(self, n):
+                self.rt, self.name = lua51.LuaRuntime(), prop(n, "name")
+                g = self.rt.globals()
+                g.sendOSC = lambda path, *args: page.sent.append((path, list(args)))
+                self.rt.execute("self = {values = {x = 0}, messages = {OSC = {}}, visible = true}")
+                g.self.tag, g.self.name, g.self.parent = prop(n, "tag"), prop(n, "name"), Parent()
+                for k, m in enumerate(n.findall("messages/osc"), 1):
+                    g.self.messages.OSC[k] = self.rt.table(enabled=m.findtext("enabled") == "1")
+                self.rt.execute(prop(n, "script"))
+                self.rt.execute("function deliver(path, v) return onReceiveOSC({path, {{value = v}}}) end")
+                self.g = g
+                if g.init is not None:
+                    g.init()
+
+            def notify(self, key, value=None):
+                self.g.onReceiveNotify(key, value)
+
+            def x(self):
+                return self.g.self["values"]["x"]          # .values: a lupa table's own method
+
+            def move(self, x):
+                self.g.self["values"]["x"] = x
+                self.g.onValueChanged("x")
+
+        for n in nodes:
+            self.controls[prop(n, "name")] = Lua(n)
+
+    def feedback(self, path, v):
+        for c in self.controls.values():
+            c.g.deliver(path, v)
+
+    def target(self, t, n):
+        for c in self.controls.values():
+            c.notify("target", c.rt.table(t, n))
+
+
+def test_mirrors_bypass_sends_off_and_puts_the_fold_back(instrument_export):
+    """The Bypass (OFF_SCRIPT) is lit while the host's Mirror is off. Pressed, it sends "off" and
+    clears the grid; released, it sends the fold last heard or picked for that Group, the first if
+    none, and the grid shows it, as the host sends nothing back to the controller that set it. A
+    pick on the grid while bypassed puts the Mirror on air, so the Bypass goes out."""
+    blob, _ = instrument_export
+    kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
+    row = "page1_m2_mirror"
+    page = LuaPage([kids[n] for n in (row, row + "_line2", row + "_line3", row + "_bypass")])
+    lines = [page.controls[n] for n in (row, row + "_line2", row + "_line3")]
+    bypass = page.controls[row + "_bypass"]
+    a = "/lumensynth/side_a_s1_geo/mirror"
+    page.feedback(a, "quad")
+    assert [c.x() for c in lines] == [-1, -1, 0] and bypass.x() == 0
+    bypass.move(1)
+    assert page.sent == [(a, ["off"])] and [c.x() for c in lines] == [-1, -1, -1]
+    bypass.move(0)
+    assert page.sent[1:] == [(a, ["quad"])] and [c.x() for c in lines] == [-1, -1, 0]
+    page.feedback(a, "off")                                 # the host (another controller) turned it off
+    assert bypass.x() == 1 and [c.x() for c in lines] == [-1, -1, -1]
+    lines[1].move(1)                                        # B→T picked
+    assert page.sent[2:] == [(a, ["bottom_to_top"])] and bypass.x() == 0 and [c.x() for c in lines] == [-1, 1, -1]
+    bypass.move(1)
+    bypass.move(0)
+    assert page.sent[3:] == [(a, ["off"]), (a, ["bottom_to_top"])]
+    page.target(3, 4)                                       # B1: its own fold, none heard yet
+    del page.sent[:]
+    bypass.move(1)
+    bypass.move(0)
+    assert page.sent == [("/lumensynth/side_b_s1_geo/mirror", ["off"]), ("/lumensynth/side_b_s1_geo/mirror", ["left_to_right"])]
+    page.target(1, 4)                                       # back on A1: its fold kept
+    del page.sent[:]
+    bypass.move(1)
+    bypass.move(0)
+    assert page.sent == [(a, ["off"]), (a, ["bottom_to_top"])]
 
 
 def test_an_effects_bypass_a_group_already_shows_is_not_made_again(instrument):
@@ -1280,7 +1392,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 308                      # #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 309                      # the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -1502,7 +1614,7 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument):
     assert float(box.find("properties/property[key='color']/value").findtext("a")) == touchosc_export.TAB_OFF
     assert near(colour_of(nodes["tabs"]), perform[0])             # the picked tab: full
     levels = {"A1": "side_a_blend_opacity2", "B1": "side_b_blend_opacity2", "Logo": "comp_opacity2",
-              "Mirrors": "mirror1_mix_crossfade", "Composition": "comp_opacity1"}
+              "Mirrors": "mirrors_mix_crossfade", "Composition": "comp_opacity1"}
     for k, (text, page, t, n) in enumerate(tabs):
         if text in levels:
             assert near(colour_of(nodes[levels[text]]), perform[k]), text
