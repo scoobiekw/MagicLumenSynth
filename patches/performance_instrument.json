@@ -673,6 +673,14 @@
       "name": "Side A source 1 colour"
     },
     {
+      "id": "side_a_s1_key",
+      "module": "luma_key",
+      "name": "Side A source 1 luma key",
+      "params": {
+        "bypass": true
+      }
+    },
+    {
       "id": "side_a_s1_geo",
       "module": "geometry",
       "name": "Side A source 1 geometry",
@@ -691,6 +699,14 @@
       "id": "side_a_s2_color",
       "module": "color",
       "name": "Side A source 2 colour"
+    },
+    {
+      "id": "side_a_s2_key",
+      "module": "luma_key",
+      "name": "Side A source 2 luma key",
+      "params": {
+        "bypass": true
+      }
     },
     {
       "id": "side_a_s2_geo",
@@ -851,6 +867,14 @@
       "name": "Side B source 1 colour"
     },
     {
+      "id": "side_b_s1_key",
+      "module": "luma_key",
+      "name": "Side B source 1 luma key",
+      "params": {
+        "bypass": true
+      }
+    },
+    {
       "id": "side_b_s1_geo",
       "module": "geometry",
       "name": "Side B source 1 geometry",
@@ -869,6 +893,14 @@
       "id": "side_b_s2_color",
       "module": "color",
       "name": "Side B source 2 colour"
+    },
+    {
+      "id": "side_b_s2_key",
+      "module": "luma_key",
+      "name": "Side B source 2 luma key",
+      "params": {
+        "bypass": true
+      }
     },
     {
       "id": "side_b_s2_geo",
@@ -1452,6 +1484,16 @@
         "picture"
       ],
       "to": [
+        "side_a_s1_key",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_s1_key",
+        "picture"
+      ],
+      "to": [
         "side_a_s1_geo",
         "picture"
       ]
@@ -1469,6 +1511,16 @@
     {
       "from": [
         "side_a_s2_color",
+        "picture"
+      ],
+      "to": [
+        "side_a_s2_key",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_a_s2_key",
         "picture"
       ],
       "to": [
@@ -1542,6 +1594,16 @@
         "picture"
       ],
       "to": [
+        "side_b_s1_key",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_s1_key",
+        "picture"
+      ],
+      "to": [
         "side_b_s1_geo",
         "picture"
       ]
@@ -1559,6 +1621,16 @@
     {
       "from": [
         "side_b_s2_color",
+        "picture"
+      ],
+      "to": [
+        "side_b_s2_key",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "side_b_s2_key",
         "picture"
       ],
       "to": [
@@ -4092,8 +4164,10 @@
       "name": "Side A",
       "members": [
         "side_a_s1_color",
+        "side_a_s1_key",
         "side_a_s1_geo",
         "side_a_s2_color",
+        "side_a_s2_key",
         "side_a_s2_geo",
         "side_a_black",
         "side_a_blend",
@@ -4155,6 +4229,30 @@
           "param": [
             "side_a_s1_color",
             "invert"
+          ]
+        },
+        {
+          "id": "s1_key",
+          "name": "1 Luma key",
+          "param": [
+            "side_a_s1_key",
+            "key"
+          ]
+        },
+        {
+          "id": "s1_threshold",
+          "name": "1 Threshold",
+          "param": [
+            "side_a_s1_key",
+            "threshold"
+          ]
+        },
+        {
+          "id": "s1_softness",
+          "name": "1 Softness",
+          "param": [
+            "side_a_s1_key",
+            "softness"
           ]
         },
         {
@@ -4235,6 +4333,30 @@
           "param": [
             "side_a_s2_color",
             "invert"
+          ]
+        },
+        {
+          "id": "s2_key",
+          "name": "2 Luma key",
+          "param": [
+            "side_a_s2_key",
+            "key"
+          ]
+        },
+        {
+          "id": "s2_threshold",
+          "name": "2 Threshold",
+          "param": [
+            "side_a_s2_key",
+            "threshold"
+          ]
+        },
+        {
+          "id": "s2_softness",
+          "name": "2 Softness",
+          "param": [
+            "side_a_s2_key",
+            "softness"
           ]
         },
         {
@@ -4628,8 +4750,10 @@
       "name": "Side B",
       "members": [
         "side_b_s1_color",
+        "side_b_s1_key",
         "side_b_s1_geo",
         "side_b_s2_color",
+        "side_b_s2_key",
         "side_b_s2_geo",
         "side_b_black",
         "side_b_blend",
@@ -4691,6 +4815,30 @@
           "param": [
             "side_b_s1_color",
             "invert"
+          ]
+        },
+        {
+          "id": "s1_key",
+          "name": "1 Luma key",
+          "param": [
+            "side_b_s1_key",
+            "key"
+          ]
+        },
+        {
+          "id": "s1_threshold",
+          "name": "1 Threshold",
+          "param": [
+            "side_b_s1_key",
+            "threshold"
+          ]
+        },
+        {
+          "id": "s1_softness",
+          "name": "1 Softness",
+          "param": [
+            "side_b_s1_key",
+            "softness"
           ]
         },
         {
@@ -4771,6 +4919,30 @@
           "param": [
             "side_b_s2_color",
             "invert"
+          ]
+        },
+        {
+          "id": "s2_key",
+          "name": "2 Luma key",
+          "param": [
+            "side_b_s2_key",
+            "key"
+          ]
+        },
+        {
+          "id": "s2_threshold",
+          "name": "2 Threshold",
+          "param": [
+            "side_b_s2_key",
+            "threshold"
+          ]
+        },
+        {
+          "id": "s2_softness",
+          "name": "2 Softness",
+          "param": [
+            "side_b_s2_key",
+            "softness"
           ]
         },
         {

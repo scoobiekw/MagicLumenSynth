@@ -417,3 +417,55 @@ def test_every_zoom_runs_from_none_to_3x_and_its_geometry_has_a_tenth_of_its_wei
             assert values.targets["weight"] == pytest.approx(0.5), iid
         assert h.apply_control_message("/lumensynth/uvc1_geo/scale/norm", [1.0])
         assert h.graph.instances["uvc1_geo"].values.targets["scale"] == pytest.approx(3.0)
+
+
+SLOT_KEYS = {"side_a": ("s1", "s2"), "side_b": ("s1", "s2")}       # A1, A2, B1, B2: each slot's Luma key
+
+
+def test_each_slots_luma_key_comes_after_its_colour_and_its_alpha_reaches_its_compositor_layer(ctx):
+    """The maintainer asked for A1, A2, B1 and B2 to key black (or white) to alpha, after the slot's
+    Colour so its Exposure, Levels and Darken set what counts as black. Each slot runs source ->
+    Colour -> Luma key -> Geometry -> its layer of the side's Compositor; the key starts bypassed,
+    so the rig looks as it did until it is turned on. Keyed out wholly (threshold 1), the slot's
+    layer is transparent: the side is as it is with that layer's opacity at 0."""
+    patch = bundled.read(NAME)
+    wires = {(tuple(w["from"]), tuple(w["to"])) for w in patch["wires"]}
+    instances = {i["id"]: i for i in patch["instances"]}
+    for side, slots in SLOT_KEYS.items():
+        for s in slots:
+            key = f"{side}_{s}_key"
+            assert instances[key]["module"] == "luma_key" and instances[key]["params"]["bypass"] is True
+            assert ((f"{side}_{s}_color", "picture"), (key, "picture")) in wires
+            assert ((key, "picture"), (f"{side}_{s}_geo", "picture")) in wires
+            assert [c["param"] for c in groups(patch)[side]["controls"] if c["id"].startswith(f"{s}_")
+                    and c["param"][0] == key] == [[key, "key"], [key, "threshold"], [key, "softness"]]
+    with host(ctx) as h:
+        h.load_patch(patch)
+        t = 0.0
+
+        def settle():
+            nonlocal t
+            for _ in range(3):
+                t += 10
+                h.set_time(t)
+                h.run_frame()
+
+        for side in SLOT_KEYS:
+            for n in (1, 2):
+                h.apply_control_message(f"/lumensynth/{side}_src{n}/program", [4])     # Deck 1: a picture
+        for side, slots in SLOT_KEYS.items():
+            for n, s in enumerate(slots, start=2):
+                key, layer = f"{side}_{s}_key", f"opacity{n}"
+                settle()
+                assert h.read_output(f"{side}_{s}_geo")[..., 3].max() > 0.5, key        # bypassed: opaque
+                assert h.apply_control_message(f"/lumensynth/{key}/threshold", [1.0])
+                assert h.apply_control_message(f"/lumensynth/{key}/bypass", [0])
+                settle()
+                assert h.read_output(f"{side}_{s}_geo")[..., 3].max() < 1e-4, key       # keyed: see-through
+                keyed = h.read_output(f"{side}_blend")
+                assert h.apply_control_message(f"/lumensynth/{key}/bypass", [1])
+                was = h.graph.instances[f"{side}_blend"].values.targets[layer]
+                assert h.apply_control_message(f"/lumensynth/{side}_blend/{layer}/now", [0.0])
+                h.run_frame()                       # the same moment: the decks' same frame
+                np.testing.assert_allclose(keyed, h.read_output(f"{side}_blend"), atol=1e-4, err_msg=key)
+                assert h.apply_control_message(f"/lumensynth/{side}_blend/{layer}/now", [was])

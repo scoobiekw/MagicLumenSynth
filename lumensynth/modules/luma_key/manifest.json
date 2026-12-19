@@ -1,0 +1,24 @@
+{
+  "id": "luma_key",
+  "version": "0.1.0",
+  "name": "Luma key",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "matte", "kind": "picture", "name": "Matte"}
+  ],
+  "mix": true,
+  "parameters": [
+    {"id": "key", "type": "choice", "choices": ["black", "white", "both"], "default": "black", "group": "Key",
+     "tip": "What is keyed out to transparent: the dark, the bright, or both"},
+    {"id": "threshold", "perform": true, "type": "float", "range": [0, 1], "default": 0.1, "group": "Key",
+     "tip": "How dark black is (or, for white, how far under full white): brightness this near black, or white, is keyed out wholly"},
+    {"id": "softness", "perform": true, "type": "float", "range": [0, 0.5], "default": 0.1, "group": "Key",
+     "tip": "How much further from black (or white) than threshold a pixel is kept wholly: between, it is partly kept"}
+  ],
+  "passes": [
+    {"fragment": "luma_key.frag", "include": ["LumenKey.glsl"]}
+  ]
+}
