@@ -844,7 +844,7 @@ def test_the_ptz_heads_pad_is_a_joystick_with_its_presets_between_the_faders_and
     assert others and all(m.findtext("send") == "1" for m in others)
     script = prop(pad, "script")
     assert touchosc_export.JOYSTICK_SCRIPT in script and touchosc_export.DOUBLE_TAP_SCRIPT in script
-    assert 'sendOSC(a[3], "speed")' in script and "self.values.x = 0.5" in script and "drive(0, 0)" in script
+    assert 'sendOSC(driving[3], "speed")' in script and "self.values.x = 0.5" in script and "drive(0, 0)" in script
     for address, arg in [(f"{head}/pan_mode", "speed"), (f"{head}/tilt_mode", "speed"),
                          (f"{head}/pan_speed", 0.5), (f"{head}/tilt_speed", -0.25), (f"{head}/pan_speed", 0.0)]:
         assert h.apply_control_message(address, [arg]), address
@@ -2333,6 +2333,12 @@ def test_a_joystick_sets_speed_mode_drives_past_its_dead_zone_and_stops_when_let
     c.sent.clear()
     c.at(80).move(x=0.9)                                                # not touched: nothing
     assert c.sent == []
+    c.at(100).touch(True).move(x=1.0)                                   # the tab changes mid-touch: the
+    for m in c.self["messages"]["OSC"].values():                         # stop still goes to this camera
+        m["enabled"] = False
+    c.sent.clear()
+    c.at(120).touch(False)
+    assert c.sent == [(f"{head}/pan_speed", [0]), (f"{head}/tilt_speed", [0])]
 
 
 def default_of(n, key):

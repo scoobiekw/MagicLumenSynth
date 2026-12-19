@@ -2012,30 +2012,31 @@ local function shaped(v)
   return m
 end
 
-local function drive(x, y)
-  local a = stick()
-  if a == nil then return end
-  sendOSC(a[1], x)
-  sendOSC(a[2], y)
+local driving = nil                    -- the stick a touch began on: it gets the speeds and the stop,
+local function drive(x, y)              -- whatever the tab or the routing does mid-touch
+  if driving == nil then return end
+  sendOSC(driving[1], x)
+  sendOSC(driving[2], y)
 end
 
 local stick_chained = onValueChanged
 function onValueChanged(key)
   if stick_chained ~= nil then stick_chained(key) end
   if key == "touch" then
-    local a = stick()                   -- nil: the block played is an ordinary pad's
-    if a == nil then
-      held = false
-    elseif self.values.touch then
-      held = true
-      sendOSC(a[3], "speed")
-      sendOSC(a[4], "speed")
-      drive(shaped(self.values.x), shaped(self.values.y))
-    else
+    if self.values.touch then
+      driving = stick()                 -- nil: the block played is an ordinary pad's
+      held = driving ~= nil
+      if held then
+        sendOSC(driving[3], "speed")
+        sendOSC(driving[4], "speed")
+        drive(shaped(self.values.x), shaped(self.values.y))
+      end
+    elseif held then
       held = false
       self.values.x = 0.5
       self.values.y = 0.5
       drive(0, 0)
+      driving = nil
     end
   elseif (key == "x" or key == "y") and held then
     drive(shaped(self.values.x), shaped(self.values.y))
