@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -111,12 +112,13 @@ class App:
         self.osc_port, self.feedback_port = free_udp_port(), free_udp_port()
         self.rtpmidi_port = free_udp_port(2)
         self.oscquery_port = free_tcp_port()
+        self.controller_port = free_tcp_port()
         env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(folder)}
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "lumensynth", "--no-window", "--size", "320x180",
              "--port", str(port or free_tcp_port()), "--osc-port", str(self.osc_port),
              "--feedback-port", str(self.feedback_port), "--rtpmidi-port", str(self.rtpmidi_port),
-             "--oscquery-port", str(self.oscquery_port),
+             "--oscquery-port", str(self.oscquery_port), "--controller-port", str(self.controller_port),
              "--artnet-port", "0", "--sacn-port", "0", "--no-advertise", *extra],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.lines = queue.Queue()
@@ -293,10 +295,10 @@ def test_a_fresh_settings_folder_shows_the_first_run_note_until_it_is_dismissed(
 def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_command_line_gave(app):
     got = app.json("/api/settings")
     assert got["ports"] == got["defaults"] == {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004,
-                                               "oscquery": 9012}
-    assert got["from_flags"] == ["feedback", "http", "osc", "oscquery", "rtpmidi"]     # the test gives them all
+                                               "oscquery": 9012, "controller": 9013}
+    assert got["from_flags"] == ["controller", "feedback", "http", "osc", "oscquery", "rtpmidi"]     # the test gives them all
     assert got["running"]["osc"] == app.osc_port and app.url.endswith(f":{got['running']['http']}")
-    wanted = {"http": 8800, "osc": 9100, "feedback": 9101, "rtpmidi": 5104, "oscquery": 9112}
+    wanted = {"http": 8800, "osc": 9100, "feedback": 9101, "rtpmidi": 5104, "oscquery": 9112, "controller": 9113}
     try:
         assert app.post("/api/settings", {"ports": wanted}) == {"ok": True, "ports": wanted}
         assert app.json("/api/settings")["ports"] == wanted
@@ -307,6 +309,37 @@ def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_com
         assert app.json("/api/settings")["running"]["osc"] == app.osc_port           # until the next start
     finally:
         app.post("/api/settings", {"ports": got["defaults"]})
+
+
+def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pairing_code(app):
+    # scoobiekw/MagicLumenSynth#684: off as it comes; on, at once, on this run's controller port, and
+    # its link (the QR code's) carries the pairing code; New code closes the old link
+    got = app.json("/api/settings")
+    code = got["controller"]["code"]
+    assert got["controller"]["on"] is False and len(code) == 6
+    assert got["controller_serving"]["running"] is False and got["controller_serving"]["qr"] is None
+    try:
+        saved = app.post("/api/settings", {"controller": {"on": True}})
+        assert saved["ok"] and saved["controller"] == {"on": True, "code": code}
+        serving = saved["controller_serving"]
+        assert serving["running"] and serving["port"] == app.controller_port, serving
+        assert serving["urls"][0].endswith(f":{app.controller_port}/?k={code}")
+        assert serving["qr"].startswith("<svg")
+        page = f"http://127.0.0.1:{app.controller_port}/"
+        with urllib.request.urlopen(page + f"?k={code}", timeout=5) as r:
+            assert r.status == 200 and b"MagicLumenSynth controller" in r.read()
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(page, timeout=5)
+        assert refused.value.code == 403
+        fresh = app.post("/api/controller/code", {})
+        assert fresh["ok"] and fresh["controller"]["code"] != code and fresh["controller_serving"]["running"]
+        with pytest.raises(urllib.error.HTTPError) as old:
+            urllib.request.urlopen(page + f"?k={code}", timeout=5)
+        assert old.value.code == 403
+        assert app.json("/api/settings")["controller"] == fresh["controller"]       # kept
+    finally:
+        off = app.post("/api/settings", {"controller": {"on": False}})
+    assert off["ok"] and off["controller_serving"]["running"] is False
 
 
 def wait_for_target(app, target, seconds=10):

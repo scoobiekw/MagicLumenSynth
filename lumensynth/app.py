@@ -278,7 +278,11 @@ HTTP API (JSON in and out):
                               {"on", "port"}} (settings.read_touchosc: the colours not the rig's,
                               and the layout served to TouchOSC), "touchosc_serve_default",
                               "touchosc_serving": {"running", "port", "error", "clients"}
-                              (touchosc_serve.py) or null before frames run, "touchosc_rig":
+                              (touchosc_serve.py) or null before frames run; "controller": {"on",
+                              "code"} (settings.read_controller: the web controller, #684),
+                              "controller_serving": {"running", "port", "error", "urls", "clients",
+                              "qr": an SVG of the first URL's QR code} (App.controller_status) or
+                              null before frames run; "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes"; "mouse":
                               {"background_drag"} (settings.read_mouse), "background_drags";
@@ -292,12 +296,15 @@ HTTP API (JSON in and out):
                               "left", "shaders_folder"} or {"ok": false, "error"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
-  POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
+  POST /api/controller/code   {}: the web controller pairs with a fresh code, kept, and closes the
+                              pages paired with the old one; {"ok", "controller", "controller_serving"}
+  POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery", "controller"}, "frame_rate": {"rate",
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "pulse": {"on", "host", "port", "addresses"},
                               "interface": {"size"},
                               "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?},
-                              "input_switches": {"midi"?, "osc"?, "dmx"?}, "thumbnails": {"on_air"}} (any of them):
+                              "input_switches": {"midi"?, "osc"?, "dmx"?}, "thumbnails": {"on_air"},
+                              "controller": {"on"}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -313,9 +320,11 @@ HTTP API (JSON in and out):
                               mapped MIDI, OSC and DMX input on or off, at once (View > MIDI input,
                               OSC input and DMX input, #580, #596: settings.write_inputs; a switch
                               left out stays as it is), and update the thumbnails while an Output
-                              is on air or not, from the next frame (settings.write_thumbnails);
+                              is on air or not, from the next frame (settings.write_thumbnails),
+                              and serve the web controller or stop, at once (settings.write_controller);
                               {"ok", "ports", "frame_rate", "history", "quality", "blackout", "pulse",
-                              "interface", "mouse", "touchosc", "input_switches", "thumbnails"} or {"ok": false, "error",
+                              "interface", "mouse", "touchosc", "input_switches", "thumbnails",
+                              "controller", "controller_serving"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
@@ -365,6 +374,7 @@ from . import mesh as mesh_module
 from . import node_graph
 from . import page_state
 from . import performance_marks
+from . import qr
 from . import quality
 from . import scan as scan_module
 from . import settings
@@ -488,6 +498,8 @@ from .viewer_feed import ViewerFeed
 from .viewer_feed import accept_key
 from .viewers import FOLLOWS_LABELS
 from .viewers import is_viewer
+from .web_controller import PORT as CONTROLLER_PORT
+from .web_controller import WebController
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -687,12 +699,13 @@ class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
                  rtpmidi_port=RTPMIDI_PORT, fps=None, patch=None, draw=True, advertise=True,
                  port_flags=(), window=False, dmx_ports=None, projector_windows=False, oscquery_port=OSCQUERY_PORT,
-                 hold_clock=False):
+                 hold_clock=False, controller_port=CONTROLLER_PORT):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be;
         advertise False (--no-advertise): don't list the OSC port and OSCQuery on the network
         (advertise.py); oscquery_port: the OSCQuery server's (oscquery.py; 0: any free one);
+        controller_port: the web controller's, while File > Settings has it on (web_controller.py);
         window: the app will open its own window, so a Full Screen restored on that window's
         display starts switched off (Host.guard_full_screens);
         fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate);
@@ -724,7 +737,7 @@ class App:
         self.projector_windows = projector_windows
         self.advertiser = Advertiser() if advertise else None
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port,
-                      "oscquery": oscquery_port}
+                      "oscquery": oscquery_port, "controller": controller_port}
         self.port_flags = set(port_flags)       # the ports the command line gave (File > Settings' are the rest)
         self.stopped = threading.Event()        # set: the app is stopping (the window closes)
         self._ready = threading.Event()
@@ -738,6 +751,7 @@ class App:
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
+        self.web_controller = None              # the web controller (web_controller.py, #684), once frames run
         self.touchosc_server = None             # the layout served to TouchOSC (touchosc_serve.py), while on
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
@@ -927,6 +941,9 @@ class App:
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
         self.touchosc_server = TouchOscServer(self.served_touchosc_layout, self.served_touchosc_signature)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
+        controller = settings.read_controller(self.folder)
+        self.web_controller = WebController(host, self.osc, controller["code"], title=lambda: self.patch_name)
+        self.serve_controller(controller)
         source = rtpmidi_source()
         with host.lock:
             host.clock.add_source(source)
@@ -961,6 +978,9 @@ class App:
         if self.touchosc_server is not None:
             self.touchosc_server.close()
             self.touchosc_server = None     # no frames, no layout: a save serves nothing till they run
+        if self.web_controller is not None:
+            self.web_controller.stop()
+            self.web_controller = None
         for part in (self.advertiser, self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
             if part is not None:
                 part.stop()
@@ -1163,6 +1183,8 @@ class App:
                 "touchosc": settings.read_touchosc(self.folder), "touchosc_rig": touchosc_palette.rig(),
                 "touchosc_serving": self.touchosc_server.status() if self.touchosc_server else None,
                 "touchosc_serve_default": dict(settings.DEFAULT_TOUCHOSC["serve"]),
+                "controller": settings.read_controller(self.folder),
+                "controller_serving": self.controller_status(),
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS),
                 "input_switches": dict(self.input_switches),
@@ -1182,7 +1204,8 @@ class App:
                                  ("interface", settings.check_interface),
                                  ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc),
                                  ("input_switches", settings.check_inputs),
-                                 ("thumbnails", settings.check_thumbnails)):
+                                 ("thumbnails", settings.check_thumbnails),
+                                 ("controller", settings.check_controller)):
                 doc = body.get(field)
                 if field == "pulse" and isinstance(doc, dict):      # what it leaves out: as kept
                     kept = settings.read_pulse(self.folder)
@@ -1198,7 +1221,7 @@ class App:
                         doc["serve"] = {**kept["serve"], **doc["serve"]}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs, thumbnails = checked.values()
+            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs, thumbnails, controller = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1234,6 +1257,9 @@ class App:
             if tosc is not None:
                 out["touchosc"] = settings.write_touchosc(self.folder, tosc)
                 out["touchosc_serving"] = self.serve_touchosc(out["touchosc"]["serve"])    # at once
+            if controller is not None:
+                out["controller"] = settings.write_controller(self.folder, {"on": controller["on"]})
+                out["controller_serving"] = self.serve_controller(out["controller"])     # at once
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e), **({"field": field} if field else {})}
@@ -2152,6 +2178,43 @@ class App:
             self.advertiser.also(TOUCHOSC_SERVICE, serving["port"] if serving["running"] else None, touchosc_txt())
         return server.status()
 
+    def serve_controller(self, setting):
+        """Serve the web controller, or stop, as `setting` ({"on", "code"}: settings.
+        read_controller) says, on this run's controller port. Returns controller_status()."""
+        wc = self.web_controller
+        if wc is None:                      # no frames running yet: _start_inputs serves it
+            return None
+        if setting["code"] != wc.code:
+            wc.set_code(setting["code"])
+        if setting["on"] and wc.server is None:
+            if wc.start(self.ports["controller"]):
+                print("Web controller: " + "  ".join(wc.urls()), flush=True)
+            else:
+                print(wc.error, flush=True)
+        elif not setting["on"]:
+            wc.stop()
+        return self.controller_status()
+
+    def controller_status(self):
+        """File > Settings > Web controller: the server's status (WebController.status) with "qr",
+        an SVG of the first link's QR code (qr.py), or None before frames run."""
+        wc = self.web_controller
+        if wc is None:
+            return None
+        out = wc.status()
+        out["qr"] = qr.svg(out["urls"][0]) if out["urls"] else None
+        return out
+
+    def new_controller_code(self):
+        """File > Settings > Web controller > New code (POST /api/controller/code): pair with a
+        fresh code, kept; the pages paired with the old one are closed and must scan again."""
+        try:
+            kept = settings.write_controller(self.folder, {"on": settings.read_controller(self.folder)["on"],
+                                                           "code": settings.new_controller_code()})
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't keep the settings: {e}"}
+        return {"ok": True, "controller": kept, "controller_serving": self.serve_controller(kept)}
+
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
         {"ok", "path", "laid_out", "left_out", "pages", "controls"} or {"ok": False, "error"}."""
@@ -2588,6 +2651,8 @@ def _handler(app):
                 return self._json(app.shader_sort(body))
             if path == "/api/shaders_folder":
                 return self._json(app.shaders_folder(body))
+            if path == "/api/controller/code":
+                return self._json(app.new_controller_code())
             if path == "/api/ffgl":
                 return self._json(app.ffgl(body))
             if path == "/api/graph/tidy":
