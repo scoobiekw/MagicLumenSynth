@@ -53,7 +53,10 @@ place among the boxes without one, below every placed box (places); Tidy (tidy) 
 its layout place, as one live edit: one step of the node graph's Undo (graph_history.py). The layout:
 - Bands: each connected chain is a band, stacked top to bottom in the patch order of its first
   box; boxes with no wires go side by side in a last band. Only wires count (not Followers),
-  and a feedback wire (graph.feedback) runs right to left and is otherwise left out.
+  and a feedback wire (graph.feedback) runs right to left and is otherwise left out. A Group's
+  member with no wires (a PTZ, which has no picture ports) is laid out as if wired from the
+  Group's first wired member, so it sits beside the rest of its Group, not in the last band far
+  below them (MagicLumenSynth#671); a Group with no wires at all is a band of its own.
 - Columns: a box's column is its longest path from a source; then every box but a sink moves
   right to just before its leftmost consumer (shorter wires), and the sinks (Outputs nothing is
   wired from) line up in the band's last column.
@@ -143,10 +146,13 @@ def describe(host, kept=None):
                 kind = next((p.kind for p in graph.instances[src].manifest.outputs if p.id == out), None)
                 wires.append({"from": [src, out], "to": [inst.id, port], "kind": kind,
                               "feedback": (inst.id, port) in graph.feedback})
-        laid = kept.memo("graph places", _placed_from(boxes, wires), lambda: places(boxes, wires))
+        records = groups_module.of(host.fields)
+        members = [list(g.get("members", [])) for g in records]
+        laid = kept.memo("graph places", (_placed_from(boxes, wires), members),
+                         lambda: places(boxes, wires, members))
         for b, place in zip(boxes, laid):
             b["place"] = list(place)
-        shown = _groups(groups_module.of(host.fields), boxes, shorts)
+        shown = _groups(records, boxes, shorts)
         return {"instances": boxes, "wires": wires, "modules": offered, "menu": menu,
                 "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": shown}
 
@@ -288,10 +294,13 @@ def _bands(ids, links):
     return bands
 
 
-def _columns(band, into, sinks):
+def _columns(band, into, sinks, tethers=()):
     """{id: column} in one band: the longest path from a source, then each box but a sink moved
-    right to just before its leftmost consumer, and the sinks in the band's last column."""
+    right to just before its leftmost consumer, and the sinks in the band's last column. A
+    tethered box (layout's tethers: (anchor, box)) goes just right of its anchor, and counts as
+    no consumer of it, so the anchor still moves towards what it feeds."""
     col = {}
+    tethered = dict((b, a) for a, b in tethers if b in band)
 
     def deep(i, seen=()):
         if i not in col:
@@ -304,13 +313,16 @@ def _columns(band, into, sinks):
     out_of = {i: [] for i in band}
     for i in band:
         for s in into[i]:
-            out_of[s].append(i)
+            if tethered.get(i) != s:
+                out_of[s].append(i)
     for i in band:
         if i in sinks:
             col[i] = last
     for i in sorted(band, key=lambda i: -col[i]):           # consumers first: they're placed
         if i not in sinks and out_of[i]:
             col[i] = max(col[i], min(col[j] for j in out_of[i]) - 1)
+    for b, a in tethered.items():
+        col[b] = col[a] + 1
     return col
 
 
@@ -412,14 +424,17 @@ def _settle(layers, edges, height):
     return {v: y - low for v, y in top.items()}
 
 
-def layout(boxes, wires):
+def layout(boxes, wires, groups=()):
     """{box id: [x, y]} for every box (describe()'s boxes, with their "category", and wires; see the
-    layout notes in the module docstring)."""
+    layout notes in the module docstring). groups: each Group's members (ids), which share a band."""
     ids = [b["id"] for b in boxes]
     by_id = {b["id"]: b for b in boxes}
     inside = [w for w in wires if w["from"][0] in by_id and w["to"][0] in by_id]
     joined = [(w["from"][0], w["to"][0]) for w in inside]           # what makes a band
     links = [(w["from"][0], w["to"][0]) for w in inside if not w.get("feedback")]   # what orders columns
+    tethers = _tethers(ids, joined, groups)
+    joined += tethers
+    links += tethers
 
     def size(v):                                        # a box's height; a spanning wire's point: a row
         return box_height(by_id[v]) if v in by_id else BOX["row"]
@@ -428,7 +443,8 @@ def layout(boxes, wires):
     for a, b in links:
         into[b].append(a)
     feeds = {a for a, _ in links}
-    sinks = {i for i in ids if by_id[i].get("category") == "Outputs" and i not in feeds}
+    tethered = {b for _, b in tethers}
+    sinks = {i for i in ids if by_id[i].get("category") == "Outputs" and i not in feeds and i not in tethered}
     wired = {i for link in joined for i in link}
     bands = [band for band in _bands(ids, joined) if band[0] in wired]
     loose = [i for i in ids if i not in wired]
@@ -436,9 +452,11 @@ def layout(boxes, wires):
     for w in wires:
         if (w["from"][0], w["to"][0]) in set(links):
             ports.setdefault((w["from"][0], w["to"][0]), []).append((w["from"][1], w["to"][1]))
+    for link in tethers:                                # first output row to the top row: level
+        ports.setdefault(link, []).append((None, None))
     out, top = {}, BOX["pad"]
     for band in bands + ([loose] if loose else []):
-        col = _columns(band, into, sinks) if band is not loose else {i: n for n, i in enumerate(loose)}
+        col = _columns(band, into, sinks, tethers) if band is not loose else {i: n for n, i in enumerate(loose)}
         layers = [[] for _ in range(max(col.values()) + 1)]
         for i in band:
             layers[col[i]].append(i)
@@ -464,17 +482,56 @@ def layout(boxes, wires):
     return out
 
 
-def places(boxes, wires):
+def _tethers(ids, joined, groups):
+    """Links that keep each Group's members with no wires near the rest (MagicLumenSynth#671: an
+    NDI PTZ Group's PTZ head, which has no picture ports): from the Group's first wired member to
+    each of them, laid out like a wire but never drawn. A Group none of whose members are wired
+    keeps its members together in a band of their own."""
+    present, wired = set(ids), {i for link in joined for i in link}
+    out = []
+    for members in groups:
+        here = [m for m in members if m in present]
+        anchor = next((m for m in here if m in wired), None)
+        if anchor is None:
+            out += [(here[0], m) for m in here[1:]]
+        else:
+            out += [(anchor, m) for m in here if m not in wired]
+    return out
+
+
+def places(boxes, wires, groups=()):
     """Where each box is drawn, in `boxes`' order: its own position, or for a box without one the
     layout's place among the boxes without one, below every placed box (only Tidy moves a box
-    that has a position)."""
-    unplaced = [b for b in boxes if b["position"] is None]
-    laid = layout(unplaced, wires)
+    that has a position). groups: each Group's members (layout's)."""
+    by_id = {b["id"]: b for b in boxes}
+    beside = _beside_placed(by_id, wires, groups)
+    unplaced = [b for b in boxes if b["position"] is None and b["id"] not in beside]
+    laid = layout(unplaced, wires, groups)
     placed = [b for b in boxes if b["position"] is not None]
     below = max((b["position"][1] + box_height(b) + BOX["gap_y"] for b in placed), default=BOX["pad"])
     shift = below - BOX["pad"] if placed else 0
-    return [list(b["position"]) if b["position"] is not None else [laid[b["id"]][0], laid[b["id"]][1] + shift]
-            for b in boxes]
+    return [list(b["position"]) if b["position"] is not None else beside[b["id"]] if b["id"] in beside
+            else [laid[b["id"]][0], laid[b["id"]][1] + shift] for b in boxes]
+
+
+def _beside_placed(by_id, wires, groups):
+    """{id: [x, y]} for each Group member with no position and no wires whose Group has members
+    with positions (MagicLumenSynth#671): just below those members, at their left, stacked, so it
+    is drawn with its Group rather than below every placed box."""
+    wired = {w[end][0] for w in wires for end in ("from", "to")}
+    out = {}
+    for members in groups:
+        here = [by_id[m] for m in members if m in by_id]
+        placed = [b for b in here if b["position"] is not None]
+        if not placed:
+            continue
+        x = min(b["position"][0] for b in placed)
+        y = max(b["position"][1] + box_height(b) for b in placed) + BOX["gap_y"]
+        for b in here:
+            if b["position"] is None and b["id"] not in wired:
+                out[b["id"]] = [x, y]
+                y += box_height(b) + BOX["gap_y"]
+    return out
 
 
 def top_level(shown):
@@ -515,7 +572,8 @@ def tidy(host):
         for g in shown["groups"]:
             members = set(g["members"])
             laid.update(layout([b for b in shown["instances"] if b["id"] in members],
-                               [w for w in shown["wires"] if w["from"][0] in members and w["to"][0] in members]))
+                               [w for w in shown["wires"] if w["from"][0] in members and w["to"][0] in members],
+                               [g["members"]]))
         host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()], label="Tidy")
     return laid
 
