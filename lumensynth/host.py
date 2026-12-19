@@ -1297,21 +1297,25 @@ class Host:
         files copied in, sorted]}. Those are kept as the last import (shader_folders.set_last_import,
         #479) when there are any; if they can't be, {"warning": why} too. A file copied in whose
         module id another file has already (Shadowed) isn't one of them; a Mac plugin (a .bundle
-        folder) is, by a file copied into it. Raises ManifestError without a settings folder,
-        OSError if a file can't be copied (what was copied before it is offered and kept as the
-        last import all the same)."""
+        folder) is, by a file copied into it. Files that can't be read where they are (an
+        online-only file while OneDrive isn't running) are skipped, the rest copied, and
+        {"skipped": why} said too. Raises ManifestError without a settings folder, OSError if a
+        file can't be written into the Shaders folder (what was copied before it is offered and
+        kept as the last import all the same)."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep shaders in")
         if ids is None:
             return shader_import.scan(self.folder)
-        kept = []
+        kept, skipped = [], []
         try:
-            copied = shader_import.bring_in(self.folder, set(ids), kept)
+            copied = shader_import.bring_in(self.folder, set(ids), kept, skipped)
         finally:                                # a copy failed: what came in before it is still in
             self.rescan_plugins()
             imported = self._brought_in(kept)
             warning = self._keep_last_import(imported)
         out = {"copied": copied, "imported": imported}
+        if skipped:
+            out["skipped"] = shader_import.skipped_message(skipped)
         if warning:
             out["warning"] = warning
         return out

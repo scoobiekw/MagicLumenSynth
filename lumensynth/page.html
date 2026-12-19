@@ -3568,6 +3568,7 @@ const menubar = (() => {
     if (r.error) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.error}));
     if (r.copied !== undefined) box.append(Object.assign(document.createElement("p"), {textContent:
       `Copied ${r.copied} file${r.copied === 1 ? "" : "s"} in: they are in the node graph's add menu, under Shaders.`}));
+    if (r.skipped) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.skipped}));
     if (r.warning) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.warning}));
     // #479: what this import brought in, to cull in the Shader manager (its Last import filter)
     const imported = (r.imported || []).length;

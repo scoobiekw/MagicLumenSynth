@@ -4,7 +4,6 @@ folder's library.json beside the marks; the manager's Last import filter lists t
 import replaces them, and the Import dialog's Review in Shader manager opens the pane on it."""
 import json
 import os
-import shutil
 import sys
 import threading
 
@@ -105,13 +104,13 @@ def test_a_damaged_library_json_doesnt_stop_the_import_and_is_left_as_it_is(ctx,
 
 def test_a_copy_that_fails_keeps_what_came_in_before_it_as_the_last_import(ctx, places, tmp_path, monkeypatch):
     settings = tmp_path / "settings"
-    copy = shutil.copy2
+    copy = shader_import._copy_in
 
-    def copy2(src, dst):
+    def copy_in(src, dst):
         if "Wave" in str(src):
-            raise OSError("the disk is full")
+            raise OSError("the disk is full")                               # writing: not skipped
         return copy(src, dst)
-    monkeypatch.setattr(shutil, "copy2", copy2)
+    monkeypatch.setattr(shader_import, "_copy_in", copy_in)
     with make_host(ctx, settings) as host:
         with pytest.raises(OSError):
             host.import_shaders([offered(host)[("ISF", "Pack")]])
