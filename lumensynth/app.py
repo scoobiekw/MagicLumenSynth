@@ -488,6 +488,7 @@ from .viewer_feed import ViewerFeed
 from .viewer_feed import accept_key
 from .viewers import FOLLOWS_LABELS
 from .viewers import is_viewer
+from .web_controller import WebController
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -738,6 +739,7 @@ class App:
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
+        self.web_controller = None              # the web controller (web_controller.py, prototype #682)
         self.touchosc_server = None             # the layout served to TouchOSC (touchosc_serve.py), while on
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
@@ -925,6 +927,11 @@ class App:
             print(self.osc.error, flush=True)
         elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"], self.oscquery.port):
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
+        self.web_controller = WebController(host, self.osc)
+        if self.web_controller.start():
+            print("Web controller: " + "  ".join(self.web_controller.urls()), flush=True)
+        else:
+            print(self.web_controller.error, flush=True)
         self.touchosc_server = TouchOscServer(self.served_touchosc_layout, self.served_touchosc_signature)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         source = rtpmidi_source()
@@ -979,6 +986,8 @@ class App:
             self.feedback.close()
         if self.oscquery is not None:
             self.oscquery.close()
+        if self.web_controller is not None:
+            self.web_controller.close()
 
     # ------------------------------------------------------------ frame-thread work
     def _run_jobs(self):
