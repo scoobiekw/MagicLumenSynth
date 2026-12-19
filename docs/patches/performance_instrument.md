@@ -146,6 +146,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
   runs only while something shows it, a Viewer following Selected or a "next" Viewer wired to the
   Preview bus, so nothing lined up runs a second chain unseen. A Take puts it on air from the frame
   it was last left at.
+- **Every `zoom` runs from no zoom to 3x.** Each Group's Zoom (a Geometry's scale) has its
+  range set to 1 to 3 in the patch, so its fader's foot is no zoom and its top is x3. Those
+  Geometries' Weight (their inertia, 0 to 5 s) starts at 0.5 s, so a move or zoom eases in.
 - **Small preview Viewers at 15 fps.** A Viewer costs a downscale and a readback at its pane's
   size, as often as its refresh cap: the four "next" Viewers are small panes, refreshed at half
   the default rate, to leave the GPU to the show.

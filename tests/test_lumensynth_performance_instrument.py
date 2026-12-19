@@ -399,3 +399,21 @@ def test_the_patch_takes_live_edits(ctx):
     instances = {i["id"]: i for i in patch["instances"]}
     assert instances["crossfader"]["position"] == [12, 34]
     assert instances["side_a_kaleido"]["name"] == "A kaleidoscope"
+
+
+def test_every_zoom_runs_from_none_to_3x_and_its_geometry_has_a_tenth_of_its_weight(ctx):
+    """The maintainer's Geometry defaults: a Zoom Control (a Geometry's scale) runs from no zoom (1x)
+    at its foot to 3x at its top, and that Geometry's Weight (inertia, 0-5 s) starts at a tenth of
+    its range, 0.5 s."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        patch = h.patch()
+        zooms = [c["param"] for g in patch["groups"] for c in g["controls"] if c["param"][1] == "scale"]
+        assert len(zooms) == 12
+        for iid, _ in zooms:
+            values = h.graph.instances[iid].values
+            scale = h.graph.instances[iid].manifest.parameter("scale")
+            assert tuple(values.range(scale)) == (1.0, 3.0), iid
+            assert values.targets["weight"] == pytest.approx(0.5), iid
+        assert h.apply_control_message("/lumensynth/uvc1_geo/scale/norm", [1.0])
+        assert h.graph.instances["uvc1_geo"].values.targets["scale"] == pytest.approx(3.0)
