@@ -1300,13 +1300,15 @@ NEST_BUTTON_SCRIPT = """\
 -- tab's crosspoint's /filtered feedback lists the inputs unchecked for it: a tab with none shows
 -- input k in grid place k, as the rig's; with some, grid place k shows the tab's k-th checked,
 -- wired input that isn't the row's (packed from the first place), and a row place unchecked there
--- is empty. Until that feedback comes, the tag's inputs, as the export packed them.
+-- is empty. Until that feedback comes, the tag's inputs, as the export packed them, named by the
+-- tag's lines after the first ("<input>=<label>", one per input a tab shows here).
 -- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels',
 -- each tab's /loops, each tab's /filtered).
 local addresses, inputs, holds, input = {}, {}, {}, nil
 local loops, looping = {}, {}           -- tab -> {[input] = true} as /loops fed it; /loops path -> tab
 local filters, filtering = {}, {}       -- tab -> {[input] = true} unchecked, as /filtered fed it; path -> tab
 local place, own, row = nil, nil, {}    -- grid place k, or the row's input; the row's inputs
+local given_names = {}                  -- each tab's input's label as exported (the tag's lines), till feedback names them
 local active = 1
 local base, ring, mark = nil, nil, nil
 local pressed, sent = nil, false
@@ -1343,8 +1345,11 @@ end
 
 local function parse()
   local words = {}
-  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  local first, rest = string.match(self.tag, "^([^\\n]*)\\n?(.*)$")
+  for w in string.gmatch(first or "", "%S+") do words[#words + 1] = w end
   addresses, inputs, holds = split(words[1]), split(words[2]), split(words[3])
+  given_names = {}                      -- the tag's lines after the first: "<input>=<label>", as exported
+  for n, text in string.gmatch(rest or "", "(%d+)=([^\\n]*)") do given_names[tonumber(n)] = text end
   local r, g, b = string.match(words[4] or "", "^([^,]+),([^,]+),([^,]+)$")
   if r ~= nil then base = Color(tonumber(r), tonumber(g), tonumber(b)) end
   if addresses[1] ~= nil then labels = string.lower(string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels") end
@@ -1364,7 +1369,10 @@ end
 
 local function wired()
   if input == nil or input < 1 then return false end      -- none on this tab: a place filtered out
-  if names == nil then return exported end
+  if names == nil then
+    if next(given_names) == nil then return exported end
+    return given_names[input] ~= nil    -- wired at export, on this tab
+  end
   local text = names[input]
   return text ~= nil and text ~= tostring(input)
 end
@@ -1399,7 +1407,8 @@ local function show()                   -- as the place is now: woken or dim, li
     self.color = base
   end
   local label = self.parent:findByName(self.name .. "_label")
-  if label ~= nil and names ~= nil then label.values.text = on and names[input] or "" end
+  local known = names or given_names
+  if label ~= nil and next(known) ~= nil then label.values.text = on and known[input] or "" end
   marked()
 end
 
@@ -1900,6 +1909,9 @@ def _nest_nodes(pp, name, inst, ports, colour):
         wired = p is not None and p.id in inst.wires            # else an empty place: dim, untouchable, live
         holds = [HOLD_SECONDS if m in loops.get(port, []) else 0 for m, port in zip(tabs, ports)]
         tag = f"{'|'.join(crosspoints)} {'|'.join(str(m) for m in tabs)} {'|'.join(str(h) for h in holds)} {wake} {where}"
+        named = {m: routers.shown_input_label(inst, inputs[m].id, pp.instances, pp.groups, pp.patch.get("name"))
+                 for m in dict.fromkeys(tabs) if m in inputs and inputs[m].id in inst.wires}
+        tag += "".join(f"\n{m}={text}" for m, text in named.items())     # each tab's, till feedback names them
         msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(crosspoints))
         msgs += osc(labels, "ANY", receive=True, send=False)
         msgs += "".join(osc(a + LOOPS, "ANY", receive=True, send=False) for a in crosspoints)    # its holds, live (#660)

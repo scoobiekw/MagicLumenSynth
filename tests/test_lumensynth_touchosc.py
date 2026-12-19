@@ -676,7 +676,7 @@ def test_a_nest_place_relabels_from_feedback(instrument):
     script names it from the Matrix's /inputs/labels feedback, which follows both."""
     script = touchosc_export.NEST_BUTTON_SCRIPT
     assert 'string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels"' in script
-    assert "label.values.text = on and names[input]" in script
+    assert "label.values.text = on and known[input]" in script and "local known = names or given_names" in script
     labels = "/lumensynth/sources/inputs/labels"
     before = dict(instrument.controls())[labels][5]
     instrument.add_wire(("gen_plasma", "picture"), ("sources", "input6"))      # replaced
@@ -2496,3 +2496,21 @@ def test_the_export_packs_each_tabs_filtered_sources_into_its_grid(instrument):
     sets = [n for n in kids if n.startswith(f"{page}_filterset")]
     assert sets and text_of(kids[f"{page}_filterset1_label"]) == "Split"
     assert dict(instrument.controls())["/lumensynth/sources/output1/filtered"] == [2, 3, 4, 5]
+
+
+def test_a_packed_nest_place_names_each_tabs_source_before_feedback():
+    """Until the host's labels feedback comes, a place names and wakes per tab from its tag's lines
+    ("<input>=<label>"): the first tab's packed Source isn't shown on a tab without a Filter."""
+    pytest.importorskip("lupa.lua51")
+    prelude = ("Color = function(r, g, b) return {r, g, b} end\n"
+               "LABEL = {values = {text = ''}}\n"
+               "self.parent = {findByName = function(_, name) if string.find(name, '_label$') then return LABEL end end}\n"
+               "self.name = 'p_in2'\n")
+    c = Control(prelude + touchosc_export.NEST_BUTTON_SCRIPT,
+                "/m/output1|/m/output2 6|0 0|0 0.5,0.5,0.5 2:26,27\n6=Clip 1", (True, False))
+    c.g.init()
+    c.g.onReceiveNotify("target", c.lua.table(1, 2))
+    assert c.g.LABEL["values"]["text"] == "Clip 1" and c.self.interactive is True
+    c.g.onReceiveNotify("target", c.lua.table(2, 2))
+    assert c.g.LABEL["values"]["text"] == "" and c.self.interactive is False
+    assert press(c) == []
