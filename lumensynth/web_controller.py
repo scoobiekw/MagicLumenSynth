@@ -23,6 +23,11 @@ moment), diffs them for each page and sends what changed. The research (#681) me
 feedback's per-target work and OSCQuery's once-a-second tree on the frame thread costing frames;
 this is the alternative under test. At most MAX_CLIENTS pages at once (a main and a backup, the
 maintainer's expectation, with room to spare).
+
+While a page is connected, a line a second goes to the log, "web controller stats {...}" (JSON): the
+frames of that second (count, fps, mean and worst work in ms, late frames: a gap over 1.5 frames),
+and for each page the messages it sent that second, its feedback frames and bytes, and the round
+trip it last timed (the page pings every 2 s and reports what it measured).
 """
 import json
 import logging
@@ -105,6 +110,8 @@ class Client:
         self.wlock = threading.Lock()
         self.closed = False
         self.received = 0
+        self.window = {"msgs": 0, "fb_frames": 0, "fb_bytes": 0}     # this second's, for the stats
+        self.rtt = None                 # ms, the page's last ping round trip
 
     def send_text(self, obj):
         data = json.dumps(obj, separators=(",", ":")).encode()
@@ -113,6 +120,8 @@ class Client:
                 return
             try:
                 self.sock.sendall(frame_head(OPCODE_TEXT, len(data)) + data)
+                self.window["fb_frames"] += 1
+                self.window["fb_bytes"] += len(data)
             except OSError:
                 self.closed = True
 
@@ -137,8 +146,8 @@ class WebController:
     """The controller's server and its feedback thread. `osc` is the app's OscServer: messages go
     its way. start() returns False with `error` set if the port can't be had."""
 
-    def __init__(self, host, osc):
-        self.host, self.osc = host, osc
+    def __init__(self, host, osc, meter=None):
+        self.host, self.osc, self.meter = host, osc, meter      # meter: the app's live.FrameMeter, for the stats
         self.clients = []
         self.lock = threading.Lock()
         self.server = None
@@ -174,6 +183,7 @@ class WebController:
         self.error = ""
         threading.Thread(target=self.server.serve_forever, daemon=True, name="web controller").start()
         threading.Thread(target=self._feedback_loop, daemon=True, name="web controller feedback").start()
+        threading.Thread(target=self._stats_loop, daemon=True, name="web controller stats").start()
         return True
 
     def urls(self):
@@ -243,6 +253,8 @@ class WebController:
             if isinstance(msg, dict):       # {"ping": t}: answered at once, so the page can time the round trip
                 if "ping" in msg:
                     client.send_text({"pong": msg["ping"]})
+                if isinstance(msg.get("rtt"), (int, float)):
+                    client.rtt = round(float(msg["rtt"]), 1)
                 if msg.get("sync"):
                     self._full(client)
                 continue
@@ -251,6 +263,7 @@ class WebController:
             if not messages:
                 continue
             client.received += len(messages)
+            client.window["msgs"] += len(messages)
             try:                            # the OSC server's way: on the frame thread, as one batch
                 self.host.at_next_frame(lambda: self.osc.handle_many(messages))
             except Exception:
@@ -287,6 +300,53 @@ class WebController:
                     c.last.update(diff)
                     c.send_text({"values": diff})
                     self.sent_frames += 1
+
+
+    # ------------------------------------------------------------ stats (the prototype's recorder)
+    def _new_frames(self, after):
+        """The meter's frames that started after `after` (time.perf_counter's clock, run_live's):
+        [(start, seconds of work)]. Its window is half a second, so this is read 5 times a second."""
+        m = self.meter
+        if m is None:
+            return []
+        with m._lock:                   # a prototype: the meter's own window, read in place
+            return [f for f in m._frames if f[0] > after]
+
+    def _summary(self, frames):
+        if not frames:
+            return {"count": 0}
+        target = self.meter.target
+        works = [w * 1000 for _, w in frames]
+        gaps = [b[0] - a[0] for a, b in zip(frames, frames[1:])]
+        return {"count": len(frames), "target": target, "work_ms": round(sum(works) / len(works), 2),
+                "worst_ms": round(max(works), 2), "late": sum(g > 1.5 / target for g in gaps),
+                "worst_gap_ms": round(max(gaps) * 1000, 1) if gaps else None}
+
+    def _stats_loop(self):
+        seen, frames, ticks = time.perf_counter(), [], 0
+        while not self._stop.wait(0.2):
+            try:
+                fresh = self._new_frames(seen)
+            except Exception:           # never let the recorder take anything down
+                fresh = []
+            if fresh:
+                seen = fresh[-1][0]
+                frames += fresh
+            ticks += 1
+            if ticks < 5:
+                continue
+            ticks = 0
+            with self.lock:
+                clients = list(self.clients)
+            if clients:
+                pages = []
+                for c in clients:
+                    w, c.window = c.window, {"msgs": 0, "fb_frames": 0, "fb_bytes": 0}
+                    pages.append({"peer": c.peer, "rtt_ms": c.rtt, **w})
+                frames_out = self._summary(frames) if self.meter is not None else None
+                log.info("web controller stats %s",
+                         json.dumps({"frames": frames_out, "pages": pages}, separators=(",", ":")))
+            frames = []
 
 
 def _handler(controller):

@@ -253,7 +253,8 @@ function connect() {
       if (performance.now() - lastPong > 6000) { ws.close(); return; }      // silent: Wi-Fi gone
       ws.send(JSON.stringify({ping: performance.now()})); }, 2000); };
   ws.onmessage = e => { const m = JSON.parse(e.data);
-    if (m.pong !== undefined) { lastPong = performance.now(); $("conn").textContent = `Connected · ${Math.round(lastPong - m.pong)} ms`; return; }
+    if (m.pong !== undefined) { lastPong = performance.now(); const rtt = lastPong - m.pong;
+      $("conn").textContent = `Connected · ${Math.round(rtt)} ms`; ws.send(JSON.stringify({rtt})); return; }
     if (m.layout && JSON.stringify(m.layout) !== JSON.stringify(layout)) build(m.layout);
     if (m.values) heard(m.values); };
   ws.onclose = () => { clearInterval(pingTimer); document.body.className = "off"; $("conn").textContent = "Offline";

@@ -927,7 +927,7 @@ class App:
             print(self.osc.error, flush=True)
         elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"], self.oscquery.port):
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
-        self.web_controller = WebController(host, self.osc)
+        self.web_controller = WebController(host, self.osc, self.meter)
         if self.web_controller.start():
             print("Web controller: " + "  ".join(self.web_controller.urls()), flush=True)
         else:
