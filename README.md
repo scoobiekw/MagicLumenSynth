@@ -76,9 +76,9 @@ instead (the tests' real-library checks use it). Linux has no libomt release.
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
 development). The page is on http://127.0.0.1:8775 (or the next free port); OSC comes in on 9010,
 feedback goes out on 9011, rtpMIDI listens on 5004 and 5005, and OSCQuery serves the parameter tree
-on TCP 9012. **File > Settings…** changes these ports for the next start (kept in the settings
-folder's `ports.json`); `--port`, `--osc-port`, `--feedback-port`, `--rtpmidi-port` and
-`--oscquery-port` override them for one run. When an update installs itself
+on TCP 9012, and the web controller (while it is on) on TCP 9013. **File > Settings…** changes these
+ports for the next start (kept in the settings folder's `ports.json`); `--port`, `--osc-port`,
+`--feedback-port`, `--rtpmidi-port`, `--oscquery-port` and `--controller-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
 
 **Canvas wizard.** File > Canvas wizard… (also in Edit > Canvas size) sets up a projection
@@ -280,6 +280,16 @@ radios driven by a short Lua script: their tag holds the address and the choice 
 `python tools/touchosc_layout.py` rebuilds the file from the rig's modules;
 `tests/test_lumensynth_touchosc.py` checks that every control addresses something the rig
 answers and follows its feedback.
+
+## Web controller
+
+A tablet or phone can play the patch from its browser, beside TouchOSC or instead of it, with no app
+to buy (scoobiekw/MagicLumenSynth#681). Turn it on in **File > Settings > Web controller** and scan the
+QR code there with the tablet's camera (in Safari, Share > Add to Home Screen opens it full screen).
+The page shows the Perform view's faders and choices, the crossfader, Tap, and a joystick, zoom rocker
+and presets for each PTZ camera. It is served on TCP 9013 on every network, apart from the app's own
+page, and serves the controller alone; its link carries a pairing code, and a page without it is
+refused (New code there closes the old link). At most four pages at once.
 
 ## Chataigne and other OSCQuery clients
 

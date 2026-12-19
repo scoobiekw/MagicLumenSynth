@@ -408,6 +408,10 @@ _Avoid_: master, final output
 The host's parameter tree served over HTTP on TCP 9012 (`oscquery.py`), for show controllers such as Chataigne: every parameter's OSC address with its type, range and choices, its value streamed over a WebSocket while a client listens, and paths added, removed and renamed as instances come and go. Values are still set over OSC on 9010; it is read-only.
 _Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
 
+**Web controller**:
+The controller page the host serves to tablets and phones on TCP 9013 (`web_controller.py`, MagicLumenSynth#684), opened from the QR code in File > Settings > Web controller: the Perform view, Tap and the PTZ cameras, over a WebSocket. Its link carries a **pairing code**; a page without it is refused. Its control messages go the OSC server's way; its feedback is its own (one sender thread), not OSC feedback.
+_Avoid_: web remote, browser controller
+
 **OSC monitor**:
 The pane (View > OSC monitor) listing the latest control messages from outside the page: OSC messages, and MIDI and game controller controls through their mappings, each marked applied or ignored with the host's reason (`messages.ControlMonitor`, MagicLumenSynth#145). The page's own edits aren't listed. A stream to one address is one line with a count, and the host keeps them only while the pane is open.
 _Avoid_: OSC log (the OSC server's short summary in the status line)

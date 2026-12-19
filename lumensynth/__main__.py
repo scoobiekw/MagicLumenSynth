@@ -8,8 +8,9 @@ current patch live at 60 fps, sending its Outputs over Spout or Syphon.
         --self-test-wait S   how long it waits for the page to start (default 120 s)
         --no-gl         don't draw (no GL): with --self-test it checks the window alone, and
                         exits 2 if it works (a computer without a GPU to test it with)
-        --port, --osc-port, --feedback-port, --rtpmidi-port, --oscquery-port   other ports
-                        than 8775 (or the next free), 9010, 9011, 5004 and 9012 (TCP: OSCQuery)
+        --port, --osc-port, --feedback-port, --rtpmidi-port, --oscquery-port, --controller-port
+                        other ports than 8775 (or the next free), 9010, 9011, 5004, 9012 (TCP:
+                        OSCQuery) and 9013 (TCP: the web controller, while File > Settings has it on)
         --artnet-port, --sacn-port   listen for DMX elsewhere than 6454 and 5568, for this run
                         (0: any free port); only while DMX settings watch a universe
         --no-advertise  don't list the OSC port and OSCQuery on the network (TouchOSC's Browse,
@@ -56,6 +57,7 @@ from .midi import RTPMIDI_PORT
 from .osc import OSC_PORT
 from .oscquery import OSCQUERY_PORT
 from .version import APP_VERSION
+from .web_controller import PORT as CONTROLLER_PORT
 
 DEFAULT_PATCH = {"format": PATCH_FORMAT, "wires": [],
                  "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.1}}]}
@@ -83,6 +85,8 @@ def main(argv=None):
     ap.add_argument("--feedback-port", type=int, help=f"OSC feedback out (default {FEEDBACK_PORT})")
     ap.add_argument("--rtpmidi-port", type=int, help=f"rtpMIDI's control port (default {RTPMIDI_PORT})")
     ap.add_argument("--oscquery-port", type=int, help=f"the OSCQuery server's TCP port (default {OSCQUERY_PORT})")
+    ap.add_argument("--controller-port", type=int,
+                    help=f"the web controller's TCP port, while File > Settings has it on (default {CONTROLLER_PORT})")
     ap.add_argument("--artnet-port", type=int, default=ARTNET_PORT,
                     help=f"listen for Art-Net here, for this run (default {ARTNET_PORT}; 0: any free port)")
     ap.add_argument("--sacn-port", type=int, default=SACN_PORT,
@@ -125,7 +129,7 @@ def launch_ports(args, folder):
     """The ports this run uses: those kept in File > Settings (settings.read_ports), with any given
     on the command line instead; and which keys the command line gave."""
     given = {"http": args.port, "osc": args.osc_port, "feedback": args.feedback_port, "rtpmidi": args.rtpmidi_port,
-             "oscquery": args.oscquery_port}
+             "oscquery": args.oscquery_port, "controller": args.controller_port}
     ports = settings.read_ports(folder)
     ports.update({k: v for k, v in given.items() if v is not None})
     return ports, {k for k, v in given.items() if v is not None}
@@ -139,6 +143,7 @@ def run_app(args, argv, size):
     mode = "window" if args.self_test else window.launch_mode(argv, os.environ)
     app = App(folder, size, port=ports["http"], osc_port=ports["osc"], feedback_port=ports["feedback"],
               rtpmidi_port=ports["rtpmidi"], oscquery_port=ports["oscquery"],
+              controller_port=ports["controller"],
               dmx_ports={"artnet": args.artnet_port, "sacn": args.sacn_port}, patch=args.patch, draw=not args.no_gl, port_flags=flags,
               advertise=not (args.no_advertise or args.self_test),     # a self-test isn't a show
               hold_clock=args.hold_clock,

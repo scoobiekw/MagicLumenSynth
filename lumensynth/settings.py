@@ -31,6 +31,7 @@ store.py reads and writes what else is kept here.
 import copy
 import math
 import os
+import secrets
 import sys
 import threading
 
@@ -53,8 +54,9 @@ PORTS = "ports.json"
 # The ports, as they come: the page's HTTP server (app.HTTP_PORT: the next free of 20 if it's
 # taken), OSC in (osc.OSC_PORT), OSC feedback out (feedback.FEEDBACK_PORT), rtpMIDI's control
 # port (midi.RTPMIDI_PORT; its data port is the one after it) and the OSCQuery server's TCP port
-# (oscquery.OSCQUERY_PORT).
-DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004, "oscquery": 9012}
+# (oscquery.OSCQUERY_PORT), and the web controller's TCP port (web_controller.PORT, on every network
+# while File > Settings > Web controller is on).
+DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004, "oscquery": 9012, "controller": 9013}
 HTTP_TRIES = 20                             # the page's server takes the next free of this many (app.PORT_TRIES)
 PORT_RANGE = (1024, 65535)
 FRAME_RATE = "frame_rate.json"
@@ -82,6 +84,14 @@ TOUCHOSC = "touchosc.json"
 # The exported layout's colours (only those not the rig's), and the layout served to TouchOSC
 # (touchosc_serve.py): off by default, on its TCP port.
 DEFAULT_TOUCHOSC = {"palette": {}, "serve": {"on": False, "port": 6667}}
+CONTROLLER = "controller.json"
+# File > Settings > Web controller (web_controller.py, scoobiekw/MagicLumenSynth#684): served on every
+# network or not (off by default), and the pairing code its link carries: a page without it is
+# refused. The code is kept, so a tablet's Home Screen link still works after a restart; New code
+# makes another (read_controller makes the first).
+DEFAULT_CONTROLLER = {"on": False, "code": ""}
+CONTROLLER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I: it may be typed
+CONTROLLER_CODE_LENGTH = 6
 # Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
 # nothing captures) and its kind, an input or an output device (what it plays: audio.KINDS), the
 # input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
@@ -163,6 +173,10 @@ def check_ports(ports):
         raise ValueError("OSC in, OSC feedback and rtpMIDI (its port and the one after it) need different ports")
     if out["http"] <= out["oscquery"] < out["http"] + HTTP_TRIES:
         raise ValueError(f"OSCQuery needs a port outside the page's ({out['http']} and the {HTTP_TRIES - 1} after it)")
+    if out["http"] <= out["controller"] < out["http"] + HTTP_TRIES:
+        raise ValueError(f"The web controller needs a port outside the page's ({out['http']} and the {HTTP_TRIES - 1} after it)")
+    if out["controller"] == out["oscquery"]:
+        raise ValueError("OSCQuery and the web controller need different ports")
     return out
 
 
@@ -170,7 +184,17 @@ def read_ports(folder):
     """The ports kept in the settings folder (ports.json), else DEFAULT_PORTS (also for a file
     that is damaged or holds ports that won't do)."""
     try:
-        return check_ports({**DEFAULT_PORTS, **read_json(os.path.join(folder, PORTS), {})})
+        kept = read_json(os.path.join(folder, PORTS), {})
+        ports = {**DEFAULT_PORTS, **kept}
+        if isinstance(kept, dict) and "controller" not in kept:     # kept before the web controller: its
+            try:                                                    # default must not void the rest
+                http = int(ports["http"])
+                if http <= ports["controller"] < http + HTTP_TRIES:
+                    ports["controller"] = next(p for p in range(http + HTTP_TRIES, PORT_RANGE[1])
+                                               if p != ports["oscquery"])
+            except (TypeError, ValueError, StopIteration):
+                pass
+        return check_ports(ports)
     except (OSError, ValueError):
         return dict(DEFAULT_PORTS)
 
@@ -541,6 +565,56 @@ def write_touchosc(folder, doc):
     """Keep the TouchOSC setting (check_touchosc's; raises ValueError for one that won't do)."""
     doc = check_touchosc(doc)
     write_json(os.path.join(folder, TOUCHOSC), doc)
+    return doc
+
+
+def new_controller_code():
+    """A fresh pairing code for the web controller: CONTROLLER_CODE_LENGTH characters of
+    CONTROLLER_CODE_ALPHABET, from the secrets module."""
+    return "".join(secrets.choice(CONTROLLER_CODE_ALPHABET) for _ in range(CONTROLLER_CODE_LENGTH))
+
+
+def check_controller(doc):
+    """The web controller setting as it will be kept: {"on": whether it is served, "code": its
+    pairing code, CONTROLLER_CODE_LENGTH characters of CONTROLLER_CODE_ALPHABET, or "" for none
+    yet}; a key left out keeps its default. Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_CONTROLLER):
+        raise ValueError(f"the web controller setting must have {sorted(DEFAULT_CONTROLLER)}")
+    doc = {**DEFAULT_CONTROLLER, **doc}
+    if not isinstance(doc["on"], bool):
+        raise ValueError("the web controller is on (true) or off (false)")
+    code = doc["code"]
+    if not isinstance(code, str) or (code and (len(code) != CONTROLLER_CODE_LENGTH
+                                               or set(code) - set(CONTROLLER_CODE_ALPHABET))):
+        raise ValueError(f"the web controller's pairing code is {CONTROLLER_CODE_LENGTH} of {CONTROLLER_CODE_ALPHABET}, "
+                         f"not {code!r}")
+    return {"on": doc["on"], "code": code}
+
+
+def read_controller(folder):
+    """The web controller setting kept in the settings folder (controller.json), else
+    DEFAULT_CONTROLLER (also for a damaged file), always with a pairing code: one is made and kept
+    the first time (if the folder can't be written, this run's code is still a fresh one)."""
+    try:
+        doc = check_controller(read_json(os.path.join(folder, CONTROLLER), {}))
+    except (OSError, ValueError):
+        doc = dict(DEFAULT_CONTROLLER)
+    if not doc["code"]:
+        doc["code"] = new_controller_code()
+        try:
+            write_json(os.path.join(folder, CONTROLLER), doc)
+        except OSError:
+            pass
+    return doc
+
+
+def write_controller(folder, doc):
+    """Keep the web controller setting (check_controller's; raises ValueError for one that won't
+    do). A doc without a code keeps the code kept."""
+    doc = check_controller(doc)
+    if not doc["code"]:
+        doc["code"] = read_controller(folder)["code"]
+    write_json(os.path.join(folder, CONTROLLER), doc)
     return doc
 
 
