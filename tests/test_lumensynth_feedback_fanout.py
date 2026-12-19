@@ -179,6 +179,41 @@ def test_batches_from_two_tablets_at_once_arent_echoed_to_the_tablet_that_sent_e
     assert OPACITY not in to(sent, b)
 
 
+def test_a_batch_applied_while_the_worker_lists_isnt_echoed_to_its_sender(host, tablets, monkeypatch):
+    """The worker takes its events, then lists: a batch applied in between is in the listing,
+    though its event isn't among those taken; its sender still doesn't get its own value back."""
+    fb, sent = tablets
+    a, b = TABLETS[:2]
+    real = host.controls_of
+
+    def listing(keys):                      # tablet b's batch lands as the worker lists a's
+        if not getattr(listing, "done", False):
+            listing.done = True
+            with fb.incoming(b, [OPACITY]):
+                assert host.apply_control_messages([(OPACITY, [0.9])], "OSC", b) == [True]
+        return real(keys)
+
+    monkeypatch.setattr(host, "controls_of", listing)
+    with fb.incoming(a, [OPACITY]):                         # a's listing has b's value in it
+        assert host.apply_control_messages([(OPACITY, [0.2])], "OSC", a) == [True]
+    assert fb.wait_sent()
+    assert OPACITY not in to(sent, b)
+    assert to(sent, a)[OPACITY] == [pytest.approx(0.9)]
+
+
+def test_a_change_after_a_run_that_sent_nothing_goes_at_once(host, tablets):
+    """A tick that finds nothing moved doesn't hold the next change back for its slot."""
+    fb, sent = tablets
+    time.sleep(0.1)
+    fb._next_tick = 0
+    fb.tick()                                               # every value: nothing changed
+    assert fb.wait_sent() and not sent
+    a = time.perf_counter()
+    assert host.apply_control_message(OPACITY, [0.35])
+    assert fb.wait_sent()
+    assert time.perf_counter() - a < 0.02 and to(sent, TABLETS[0])[OPACITY] == [0.35]
+
+
 def test_a_sync_is_sent_before_what_else_waits_and_isnt_repeated_after_it(host, tablets):
     fb, sent = tablets
     with held(fb):
@@ -210,6 +245,12 @@ def test_breathe_lets_a_waiting_frame_take_the_lock(host):
         order.append("listing goes on")
     t.join(5)
     assert order == ["frame", "listing goes on"]
+    with host.lock, host.lock:                              # held twice: letting go once frees nothing,
+        host.frame_due = True                               # so it doesn't wait for a frame that can't come
+        a = time.perf_counter()
+        host.breathe()
+        host.frame_due = False
+    assert time.perf_counter() - a < 0.01
     assert host.controls(breathe=True) == host.controls()     # nothing waiting: the same listing
 
 

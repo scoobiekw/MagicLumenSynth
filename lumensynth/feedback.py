@@ -108,8 +108,9 @@ class Throttle:
 class Worker:
     """A thread of its own for a server's feedback, off the frame thread (#683). post() an event,
     from any thread, cheaply; the thread runs process(events) with every event posted since it
-    last ran, in order, at most once each `interval` seconds unless one of them is urgent.
-    process's errors are logged, and it carries on."""
+    last ran, in order; after a run in which process says it sent something (returns true), not
+    again for `interval` seconds unless an event is urgent. process's errors are logged, and it
+    carries on."""
 
     def __init__(self, process, name, interval=0.0):
         self.process, self.interval = process, interval
@@ -138,15 +139,31 @@ class Worker:
                     return
                 events, self._events = self._events, []
                 self._urgent, self._busy = False, True
+            sent = False
             try:
-                self.process(events)
+                sent = self.process(events)
             except Exception:
                 log.exception("%s", self.thread.name)
             finally:
                 with self._cond:
                     self._busy = False
-                    self._next = _clock() + self.interval
+                    if sent:                # a run that sent nothing (a tick, nothing moved) keeps
+                        self._next = _clock() + self.interval   # the next change waiting not
                     self._cond.notify_all()
+
+    def take(self):
+        """The events posted since the run began, taken (process's, to look at mid-run)."""
+        with self._cond:
+            events, self._events = self._events, []
+            return events
+
+    def put_back(self, events, urgent=False):
+        """Events taken, to be processed first in the next run."""
+        with self._cond:
+            if events and not self.closed:
+                self._events[:0] = events
+                self._urgent = self._urgent or urgent
+                self._cond.notify_all()
 
     def wait_idle(self, timeout=2.0):
         """Whether every event posted so far has been processed, waiting up to `timeout` s for it."""
@@ -324,11 +341,12 @@ class OscFeedback:
     def _work(self, events):
         """What `events` (on_set's, tick's, restore's and sync's, in order) say, sent: their values
         listed once (every value if any of them asks), diffed once against what was last sent,
-        each batch encoded once for every controller it goes to."""
+        each batch encoded once for every controller it goes to. Whether it sent anything."""
         with self.lock:
             if not self.enabled or self.closed:
-                return
+                return False
             echo = self.echo
+        before = self.sent
         sets = [e for e in events if e[0] == "set"]
         ticks = [e[1] for e in events if e[0] == "tick"]
         restores = [e for e in events if e[0] == "restore"]
@@ -341,6 +359,9 @@ class OscFeedback:
             if ticks:
                 moving = getattr(self.host, "moving_controls", None)
                 controls = controls + (moving() if moving is not None else self.host.controls())
+        late = self.worker.take()           # batches applied while we listed: their values may be in
+        self.worker.put_back(late, any(e[0] == "sync" for e in late))     # the listing, so theirs are held back from their senders
+        late_sets = [e for e in late if e[0] == "set"]  # too; they run next time, as all late events
         with self.lock:
             targets = self.targets()
         batch = changed(self.last, list(dict(controls).items())) if sets or ticks else []
@@ -360,14 +381,15 @@ class OscFeedback:
                     given.setdefault(t, set()).update(a for a, _ in msgs)
             self._deliver(to, msgs)
         if not batch:
-            return
-        held = {} if echo else _echoes(sets)
+            return self.sent != before
+        held = {} if echo else _echoes(sets + late_sets)
         alike = {}                          # (held back, given) -> the targets sent the same batch
         for t in targets:
             if given.get(t, ()) is not None:
                 alike.setdefault((frozenset(held.get(t, ())), frozenset(given.get(t, ()))), []).append(t)
         for (own, done), to in alike.items():
             self._deliver(to, [(a, v) for a, v in batch if a not in done and not _under(a, own)])
+        return self.sent != before
 
     # --------------------------------------------------------------- sending
     def _deliver(self, ips, msgs):

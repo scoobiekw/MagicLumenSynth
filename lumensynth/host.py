@@ -3959,8 +3959,8 @@ class Host:
         frame thread (a full listing for feedback or OSCQuery, 8-20 ms on a big patch): when a frame
         waits for the lock (run_live), let it go until the frame has it, then wait for it back. What
         the job reads after may be a frame newer than what it read before (#683)."""
-        if not self.frame_due:
-            time.sleep(0)                   # the GIL, to a frame thread waking up for its frame
+        if not self.frame_due or self.lock._recursion_count() != 1:    # held again: letting go
+            time.sleep(0)                   # once frees nothing; the GIL, to a frame thread waking up
             return
         self.lock.release()
         try:
