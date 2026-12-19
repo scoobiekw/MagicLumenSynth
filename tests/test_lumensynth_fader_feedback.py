@@ -89,14 +89,16 @@ def test_a_group_controls_message_also_sends_at_the_controls_own_address(host, f
     assert got["/lumensynth/side_a/s1_zoom"] == [pytest.approx(1.5)]       # TouchOSC's side page plays this
 
 
-def test_routing_or_a_message_that_waits_still_lists_every_value(host, feedback, monkeypatch):
-    """A Matrix crosspoint changes labels and loops, a quantized value lands later: every value."""
+def test_routing_a_trigger_or_a_message_that_waits_still_lists_every_value(host, feedback, monkeypatch):
+    """A Matrix crosspoint changes labels and loops, a quantized value lands later, a Trigger
+    starts something (a Take's cut, an Auto): every value."""
     fb, sent = feedback
     calls = counting(host, monkeypatch)
     assert host.apply_control_message("/lumensynth/sources/output1", [2])
     assert host.apply_control_message("/lumensynth/side_a_src1/program", [2])      # a cut on the next bar
     assert host.apply_control_messages([(FADE, [0.2]), ("/lumensynth/sources/output2", [3])]) == [True, True]
-    assert len(calls) == 3
+    assert host.apply_control_message("/lumensynth/crossfader/auto", [1])       # a Trigger: an Auto, a Take
+    assert len(calls) == 4
 
 
 def test_with_no_controller_nothing_is_listed(host, monkeypatch):

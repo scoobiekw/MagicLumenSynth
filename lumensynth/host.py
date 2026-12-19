@@ -1585,8 +1585,8 @@ class Host:
 
     def _control_message(self, address, args, source=None, sender=None, touched=None):
         """apply_control_message's work, under the lock, without telling the listeners. A message
-        that set a parameter's value or depth and nothing else (not held for a Take or queued for
-        its point, not a Matrix's routing) adds (instance id, parameter id) to `touched`: the
+        that set a parameter's value or depth and nothing else (not a Trigger, not held for a Take
+        or queued for its point, not a Matrix's routing) adds (instance id, parameter id) to `touched`: the
         listeners hear of those alone (control_listeners), where listing every value of a big
         patch for each message of a fader's stream cost the frames several ms each (#669)."""
         given = args
@@ -1624,7 +1624,7 @@ class Host:
             else:
                 ok = self._hand_value(inst, p, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
             if ok and touched is not None and (suffix == "depth" or suffix in VALUE_SUFFIXES) \
-                    and not (p.quantize or _routes(inst, p)):
+                    and not (p.type == "trigger" or p.quantize or _routes(inst, p)):
                 touched.append((inst.id, p.id))
             why = NOT_A_VALUE
         if not ok:
