@@ -7,6 +7,7 @@ Expected calls and their arguments come from cyndilib 0.1.4's PTZ methods (recei
 and tilt -1..1 (left, down), zoom 0..1 (wide), set_focus 0 at infinity, pan_and_tilt's pan speed
 +1 to the left, focus speed +1 in (near), presets 0..99, a Recall's speed 0..1. The real camera
 is checked by hand (its NDI|HX source), never with Store."""
+import json
 import os
 import sys
 import threading
@@ -53,6 +54,22 @@ def started(**at):
 
 
 # ---------------------------------------------------------------- moving, without I/O
+
+def test_a_new_ndi_in_moves_the_camera_by_speed_by_default():
+    """The Tongveo's NDI|HX source answers set_pan_and_tilt_values true and doesn't move, but for
+    (0, 0), home (scoobiekw/MagicLumenSynth#668): NDI In's pan, tilt and zoom start in speed mode,
+    so its pan and tilt speeds move the camera with NDI's speed command, the one cameras take."""
+    folder = os.path.join(os.path.dirname(ndi_ptz.__file__), "modules", "ndi_in", "manifest.json")
+    with open(folder, encoding="utf-8") as f:
+        defaults = {p["id"]: p.get("default", 0) for p in json.load(f)["parameters"]}
+    assert [defaults[f"{a}_mode"] for a in ("pan", "tilt", "zoom")] == ["speed"] * 3
+    at = {k: v for k, v in defaults.items() if k in params()}
+    c = started(**at)
+    m = c.step(params(**{**at, "pan": 0.5, "tilt": 0.3}), FULL, 0.02, 0.02)       # a position: no absolute move
+    assert "set_pan_and_tilt_values" not in [method for method, _ in m.commands.values()]
+    m = c.step(params(**{**at, "pan_speed": 1.0}), FULL, 0.02, 0.04)
+    assert m.commands["pan_tilt"] == ("pan_and_tilt", (-defaults["max_speed"], 0.0))    # NDI: +pan is left
+    assert c.step(params(**at), FULL, 0.02, 0.06).commands["pan_tilt"] == ("pan_and_tilt", (0.0, 0.0))   # let go: stop
 
 def test_connecting_sends_nothing():
     c = started(pan=0.4, zoom=0.7, focus_mode="manual", exposure="manual", white_balance="indoor")
@@ -328,7 +345,7 @@ def test_a_source_without_ptz_hides_the_controls_and_gets_no_calls(running):
 
 def test_a_ptz_source_is_moved_by_the_modules_parameters(running):
     fake = FakePtz()
-    r = running(fake, max_speed=1.0)
+    r = running(fake, pan_mode="position", tilt_mode="position", zoom_mode="position", max_speed=1.0)
     r.run(0.3)
     assert r.report()["supported"] is True and fake.calls == []           # connecting sends nothing
     r.send("zoom", 0.5)
@@ -339,7 +356,7 @@ def test_a_ptz_source_is_moved_by_the_modules_parameters(running):
 
 def test_the_page_is_told_which_axis_to_set_and_nothing_stale_is_sent(running):
     fake = FakePtz()
-    r = running(fake, tilt=0.4)
+    r = running(fake, pan_mode="position", tilt_mode="position", zoom_mode="position", tilt=0.4)
     r.run(0.3)
     r.send("pan", 0.2)
     assert r.run(1.0, until=lambda: r.report()["waiting"] == ["tilt"])

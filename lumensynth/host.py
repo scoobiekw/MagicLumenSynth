@@ -428,6 +428,7 @@ UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
 NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
 VALUE_SUFFIXES = ("",) + NOW_SUFFIXES + NORM_SUFFIXES   # those that set a parameter's value
+FEEDBACK_KEPT = 50000                           # parameters' controls() entries kept (Host._param_feedback) at most
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
@@ -720,6 +721,10 @@ class Host:
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
+        self._feedback_kept = {}            # (instance id, parameter id) -> (p, what it shows, its controls() entries)
+        self.control_listeners = []         # called after a control change with the {(instance id, parameter id)}
+                                            # a batch of plain value messages set, or None: anything may have
+                                            # changed (feedback: a fader's stream lists its own values, #669)
         self.revision = 0                   # counts the changes the listeners were told of, and saves (page_state.py)
         self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
         self.monitor = ControlMonitor()     # the OSC monitor pane's latest messages from outside (#145)
@@ -1560,10 +1565,11 @@ class Host:
         source: where it came from from outside the page ("OSC", "MIDI", "Controller"), and sender
         who sent it, for the OSC monitor (self.monitor); None (the page's own, the host's) leaves
         it out of the monitor."""
+        touched = []
         with self.lock:
-            ok = self._control_message(address, args, source, sender)
+            ok = self._control_message(address, args, source, sender, touched)
         if ok:
-            self._changed()
+            self._changed(set(touched) or None)
         return ok
 
     def apply_control_messages(self, messages, source=None, sender=None):
@@ -1572,14 +1578,19 @@ class Host:
         so a timeline's stream of hundreds a second costs one diff per batch, not one per
         message (#329). A list of whether each changed something. source, sender: as
         apply_control_message's."""
+        touched = []
         with self.lock:
-            oks = [self._control_message(address, args, source, sender) for address, args in messages]
+            oks = [self._control_message(address, args, source, sender, touched) for address, args in messages]
         if any(oks):
-            self._changed()
+            self._changed(set(touched) if len(touched) == sum(oks) else None)
         return oks
 
-    def _control_message(self, address, args, source=None, sender=None):
-        """apply_control_message's work, under the lock, without telling the listeners."""
+    def _control_message(self, address, args, source=None, sender=None, touched=None):
+        """apply_control_message's work, under the lock, without telling the listeners. A message
+        that set a parameter's value or depth and nothing else (not a Trigger, not held for a Take
+        or queued for its point, not a Matrix's routing) adds (instance id, parameter id) to `touched`: the
+        listeners hear of those alone (control_listeners), where listing every value of a big
+        patch for each message of a fader's stream cost the frames several ms each (#669)."""
         given = args
         done = self._host_message(address, args)
         found = self.resolve(address) if done is None else None
@@ -1614,6 +1625,9 @@ class Host:
                 ok = inst.values.set_depth(p.id, args)
             else:
                 ok = self._hand_value(inst, p, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
+            if ok and touched is not None and (suffix == "depth" or suffix in VALUE_SUFFIXES) \
+                    and not (p.type == "trigger" or p.quantize or _routes(inst, p)):
+                touched.append((inst.id, p.id))
             why = NOT_A_VALUE
         if not ok:
             self._ignored.warn(address, given, why)
@@ -4019,20 +4033,62 @@ class Host:
                 out.append((PARAM_ADDRESS.format(instance=inst.id, param=p.id) + PENDING,
                             [int((id(inst), p.id) in waiting)]))
             return
-        addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
-        mod = inst.values.mods.get(p.id)
-        if mod is not None:
-            v = inst.values.modulated(p)
-        if p.type == "float":
-            out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, inst.values.range(p)))])]
-        elif p.type == "toggle":
-            out.append((addr, [int(v)]))
+        values = inst.values
+        v, mod = values.targets[p.id], values.mods.get(p.id)
+        key = seen = None
+        if mod is None:                     # its entries kept while what they show stays (#669: a full
+            seen = (v, values.range(p) if p.type == "float" else None,     # listing of a big patch
+                    values.depths[p.id] if p.field else None)               # formatted thousands)
+            key = (inst.id, p.id)
+            kept = self._feedback_kept.get(key)
+            if kept is not None and kept[0] is p and kept[1] == seen:
+                out += kept[2]
+                return
         else:
-            out.append((addr, [v]))
+            v = values.modulated(p)
+        addr = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
+        if p.type == "float":
+            mine = [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, values.range(p)))])]
+        elif p.type == "toggle":
+            mine = [(addr, [int(v)])]
+        else:
+            mine = [(addr, [v])]
         if p.field:
-            out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
+            mine.append((addr + "/depth", [float(values.depths[p.id])]))
         if mod is not None:
-            out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v]) for k, v in mod.shown().items()]
+            mine += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v]) for k, v in mod.shown().items()]
+        elif key is not None:
+            if len(self._feedback_kept) > FEEDBACK_KEPT:
+                self._feedback_kept.clear()
+            self._feedback_kept[key] = (p, seen, mine)
+        out += mine
+
+    def controls_of(self, params):
+        """controls()' entries for the parameters `params` ({(instance id, parameter id)}), and the
+        Group Controls that show them: what a batch of value messages changed (control_listeners),
+        so a fader's stream doesn't list every value of the patch for each message (#669). Their
+        instances' tallies, which a value can change (a Mixer at an end stops reading a side), go
+        with moving_controls."""
+        out = []
+        with self.lock:
+            waiting = self._waiting()
+            instances = self.graph.instances if self.graph else {}
+            for iid, pid in sorted(params):
+                inst = instances.get(iid)
+                p = inst.manifest.parameter(pid) if inst is not None else None
+                if p is not None:
+                    self._param_feedback(inst, p, waiting, out)
+            out += self._control_feedback(out)
+        return out
+
+    def moving_params(self):
+        """{(instance id, parameter id)} of the parameters that move with no edit: modulated, or
+        faded by an Auto (fades.py). OSCQuery streams these each tick (oscquery.values_of)."""
+        with self.lock:
+            fading = self.fades.moving()
+            return {(inst.id, p.id) for inst in (self.graph.instances.values() if self.graph else ())
+                    for p in inst.manifest.parameters
+                    if p.type != "trigger" and (p.id in inst.values.mods or (id(inst.values), p.id) in fading)}
 
     def moving_controls(self):
         """The part of controls() that moves with no edit, from frame to frame: each instance's
@@ -4041,7 +4097,7 @@ class Host:
         frame rate readout, the tempo and the Measurements; and the Group Controls that show
         those. Feedback lists these at its capped rate while a controller is connected
         (OscFeedback.tick), where listing every value (thousands, with labels) cost the frames
-        several ms each time; an edit lists everything (Host.listeners)."""
+        several ms each time; an edit lists everything, a value message only its own (Host.control_listeners)."""
         out = []
         with self.lock:
             waiting, fading = self._waiting(), self.fades.moving()
@@ -4090,16 +4146,21 @@ class Host:
     def _control_feedback(self, sent):
         """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner
         parameter's address and those below it, at the Control's own."""
-        out, below = [], None
-        for g in groups_module.of(self.fields):
-            for c in g.get("controls", []):
-                if below is None:           # a parameter's address -> what `sent` has at and below it, in
-                    below, depth = {}, PARAM_ADDRESS.count("/") + 1     # order: looked through once, not
-                    for a, v in sent:                                   # once per Control
-                        below.setdefault("/".join(a.split("/", depth)[:depth]), []).append((a, v))
-                inner = PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1])
-                own = PARAM_ADDRESS.format(instance=g["id"], param=c["id"])
-                out += [(own + a[len(inner):], v) for a, v in below.get(inner, ())]
+        controls = [(PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1]),
+                     PARAM_ADDRESS.format(instance=g["id"], param=c["id"]))
+                    for g in groups_module.of(self.fields) for c in g.get("controls", [])]
+        if not controls:
+            return []
+        inners = {inner for inner, _ in controls}
+        below = {}                          # a Control's parameter's address -> what `sent` has at and below
+        for a, v in sent:                   # it, in order: looked through once, not once per Control, and
+            cut = a.find("/", a.find("/", a.find("/", 1) + 1) + 1)  # only to its parameter's address (#669)
+            key = a if cut < 0 else a[:cut]
+            if key in inners:
+                below.setdefault(key, []).append((a, v))
+        out = []
+        for inner, own in controls:
+            out += [(own + a[len(inner):], v) for a, v in below.get(inner, ())]
         return out
 
     # ------------------------------------------------------------ Ableton Link (link_clock.py)
@@ -4164,10 +4225,13 @@ class Host:
         self._changed()
         return doc
 
-    def _changed(self):
+    def _changed(self, params=None):
+        """Tell the listeners of a control change; `params`: control_listeners'."""
         self.revision += 1
         for fn in list(self.listeners):
             fn()
+        for fn in list(self.control_listeners):
+            fn(params)
 
     def inputs(self, instance_id):
         """An instance's input ports, in order: its module's, with a growing row (a Router's)

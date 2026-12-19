@@ -17,6 +17,7 @@ from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import matrix  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
 from lumensynth import on_air  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
@@ -97,6 +98,24 @@ def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
         assert [by_id[m]["module"] for m in g["members"]][0] == ("camera_in" if gid.startswith("uvc") else "ndi_in")
     assert all(shape == shapes[0] for shape in shapes)
     assert any(c["param"][0] == "ndi_ptz_head" for c in groups(patch)["ndi_ptz"]["controls"])
+
+
+def test_the_ptz_head_is_drawn_beside_the_rest_of_its_group(ctx):
+    """MagicLumenSynth#671: the NDI PTZ Group's head (a PTZ: no picture ports, so no wires) is laid
+    out with its Group's other members, so opening the Group shows it with them, not far below."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        shown = node_graph.describe(h)
+    by_id = {b["id"]: b for b in shown["instances"]}
+    head = by_id["ndi_ptz_head"]
+    assert head["group"] == "ndi_ptz" and head["position"] is None
+    members = next(g for g in shown["groups"] if g["id"] == "ndi_ptz")["members"]
+    rest = [by_id[m] for m in members if m != "ndi_ptz_head"]
+    lowest = max(b["place"][1] + node_graph.box_height(b) for b in rest)
+    assert head["place"][1] <= lowest + 2 * node_graph.BOX["gap_y"]
+    assert min(b["place"][0] for b in rest) <= head["place"][0] <= max(b["place"][0] for b in rest)
+    others = [b for b in shown["instances"] if b["group"] != "ndi_ptz" and b["position"] is None]
+    assert any(b["place"][1] > head["place"][1] for b in others)    # not in the last band, below everything
 
 
 def test_the_source_matrix_routes_every_source_to_the_sides_fixed_slots():
