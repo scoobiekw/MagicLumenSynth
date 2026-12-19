@@ -67,6 +67,10 @@ the same path the rest of the host uses:
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
     /lumensynth/<matrix>/salvo/remove <name> remove it
     /lumensynth/<matrix>/label/<output> <text>   name a Matrix's output ("Deck 1"; 1 to 32 characters)
+    /lumensynth/<matrix>/filter/<output> <input> <1|0>   check or uncheck a Source in an output's
+                                           Filter: an unchecked one isn't offered on its panel (#640)
+    /lumensynth/<matrix>/filter/clear      check every Source again, for every output
+    /lumensynth/<matrix>/filterset/save|load|remove <name>   a named copy of the whole Filter
     /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a Mapping surface's corner pin (0..1, +y down)
     /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     ... a corner of its input region
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        move its whole pin, in output px

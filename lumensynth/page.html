@@ -192,6 +192,11 @@
   .matrix td.loop { color: var(--warn); font-size: 10px; line-height: 1; text-align: center; } .matrix td.loop::before { content: "↻"; }
   .matrix .unwired { opacity: .45; }
   .matrix th.spare { outline: 1px dashed var(--dim); outline-offset: -1px; } .matrix td.spare { border-style: dashed; }
+  /* the Filter mode (#640): a cell is a check box, ticked where the output's panel offers that Source */
+  .matrix.filtering td.checked { background: #2e5d3a; } .matrix.filtering td.checked::after { content: "✓"; color: #cfe8d4; }
+  .matrix.filtering td { text-align: center; font-size: 11px; line-height: 1; }
+  .matrix.filtering td.live { box-shadow: inset 0 0 0 2px var(--accent); }
+  .matrix-head label.filter-mode { color: var(--text); }
   .matrix th button.small { margin-left: 3px; padding: 0 3px; font-size: 10px; color: var(--dim); }
   .matrix .hidden { font-style: italic; opacity: .35; }
   .matrix-head { display: flex; gap: 8px; align-items: center; } .matrix-head h3 { margin-right: auto; }
@@ -1459,6 +1464,35 @@ function salvoRow(inst) {
   };
   return {el, update};
 }
+// A Matrix's Filter sets (#640: named copies of its whole Filter, kept in the patch), shown in its
+// Filter mode or once it has one: Save keeps the Filter as it is under the name typed, Load makes
+// the Filter the chosen set's, Remove takes the set away.
+function filterSetRow(inst) {
+  const el = Object.assign(document.createElement("div"), {className: "salvos", hidden: true});
+  const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "filter set name", maxLength: CFG.matrix.max_salvo_name});
+  const button = (text, title, onclick) => Object.assign(document.createElement("button"), {className: "small", textContent: text, title, onclick});
+  const addr = action => CFG.control.filter_set.replace("{instance}", inst.id).replace("{action}", action);
+  const pick = document.createElement("select");
+  const save = button("Save filter set", "Keep which Sources each output offers under this name", () => {
+    if (name.value.trim()) send(addr("save"), name.value.trim());
+  });
+  const load = button("Load", "Make the Filter this set's", () => { if (pick.value) send(addr("load"), pick.value); });
+  const remove = button("Remove", "Remove this Filter set (the Filter stays as it is)", () => { if (pick.value) send(addr("remove"), pick.value); });
+  name.onkeydown = e => { if (e.key === "Enter") save.onclick(); };
+  el.append("Filter set", name, save, pick, load, remove);
+  let seen = "";
+  const update = (m, editing) => {
+    setHidden(el, !editing && !m.filter_sets.length);
+    const sig = JSON.stringify(m.filter_sets);
+    if (sig === seen) return;
+    seen = sig;
+    const was = pick.value;
+    pick.replaceChildren(...m.filter_sets.map(n => new Option(n)));
+    if (m.filter_sets.includes(was)) pick.value = was;
+    load.disabled = remove.disabled = !m.filter_sets.length;
+  };
+  return {el, update};
+}
 // A PTZ's profile and Learn (ptz.py, ptz_learn.py), through CFG.control.ptz's addresses: a patch
 // copy that differs from settings' asks which to keep; Learn sweeps the camera to its end stops,
 // or Mark records where it was jogged to; the profile's ranges are edited here, and pan and tilt
@@ -1645,8 +1679,8 @@ function matrixWarn(w, m) {                     // nothing on air out of sight u
 // The cells grow with the pane, from 20 px up to CFG.matrix.max_cell, so the grid fills it.
 const matrixPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
-  let box, nameEl, pick, summary, warn, showAll, dock, salvoSlot, scroll, midi, none;
-  let mid = null, seen = null, salvos = null, sig = "", midiSig = "", pickSig = "", state = null;
+  let box, nameEl, pick, summary, warn, showAll, filterBox, dock, salvoSlot, filterSlot, scroll, midi, none;
+  let mid = null, seen = null, salvos = null, filterSets = null, sig = "", midiSig = "", pickSig = "", state = null;
   let naming = false, latest = null;        // an output's name being typed: no redraw till it closes, then the latest
   function build() {
     box = el("div", {className: "box", id: "matrix"});
@@ -1661,14 +1695,22 @@ const matrixPane = (() => {
     const all = el("label", {title: "Show the hidden inputs and outputs too"});
     all.append(showAll, " show all");
     showAll.onchange = () => { sig = ""; if (state) update(state); };
+    // Filter (#640): the grid edits which Sources each output's own panel offers, a click checking
+    // or unchecking a cell instead of routing; the Filter applies whether or not this is ticked
+    filterBox = el("input", {type: "checkbox"});
+    const filt = el("label", {className: "filter-mode",
+                              title: "Edit the Filter: untick a Source to leave it off that output's own panel (the TouchOSC Nest page); it still routes"});
+    filt.append(filterBox, " filter");
+    filterBox.onchange = () => { sig = ""; if (state) update(state); };
     dock = el("button", {className: "small"});
     dock.onclick = () => api("/api/layout", dockOp());
-    head.append(nameEl, pick, summary, warn, all, dock);
+    head.append(nameEl, pick, summary, warn, filt, all, dock);
     salvoSlot = el("div");
+    filterSlot = el("div");
     scroll = el("div", {className: "matrix"});
     midi = el("div", {className: "matrix-midi midi-buttons"});
     none = el("div", {className: "none", textContent: "No Matrix in this patch"});
-    box.append(head, salvoSlot, scroll, midi, none);
+    box.append(head, salvoSlot, filterSlot, scroll, midi, none);
     new ResizeObserver(fit).observe(scroll);
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -1706,7 +1748,7 @@ const matrixPane = (() => {
     state = s;
     const inst = follow(s);
     none.hidden = !!inst;
-    for (const e of [summary, warn, showAll.parentNode, salvoSlot, scroll, midi]) e.hidden = !inst;
+    for (const e of [summary, warn, showAll.parentNode, filterBox.parentNode, salvoSlot, filterSlot, scroll, midi]) e.hidden = !inst;
     const home = windowOf(layoutOf(s), "matrix") === "main";
     dock.textContent = home ? "Pop out" : "Dock";
     dock.title = home ? "Open the grid in a window of its own" : "Bring the grid back into the main window";
@@ -1720,12 +1762,18 @@ const matrixPane = (() => {
       salvoSlot.replaceChildren(salvos.el);
     }
     salvos.update(m);
+    if (!filterSets || filterSets.id !== inst.id) {
+      filterSets = {id: inst.id, ...filterSetRow(inst)};
+      filterSlot.replaceChildren(filterSets.el);
+    }
+    filterSets.update(m, filterBox.checked);
     draw(inst, m);
   }
   function draw(inst, m) {
     latest = [inst, m];
     if (naming) return;
-    const now = JSON.stringify([inst.id, m, showAll.checked]);
+    const filtering = filterBox.checked;
+    const now = JSON.stringify([inst.id, m, showAll.checked, filtering]);
     if (now === sig) return;
     sig = now;
     const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
@@ -1796,6 +1844,14 @@ const matrixPane = (() => {
         const loop = o.feedback.includes(i.number);
         if (loop) td.classList.add("loop");
         td.title = `${inName(i)} → ${outName(o)} (${state})` + (loop ? ": feeds back into itself, so it asks first" : "");
+        if (filtering) {                    // a check box: is this Source on the output's panel?
+          const checked = !o.filtered.includes(i.number);
+          td.classList.toggle("checked", checked);
+          td.classList.remove("loop");
+          td.title = `${inName(i)} on ${o.label}'s panel: ${checked ? "shown (click to leave it off)" : "left off (click to show it)"}`;
+          td.onclick = () => send(CFG.control.filter.replace("{instance}", inst.id).replace("{output}", o.id), i.number, checked ? 0 : 1);
+          return;
+        }
         td.onclick = () => {
           if (to === i.number) return send(addr(o.id), 0);
           const ask = () => menubar.dialog("Feedback", el("p", {textContent: `Route ${inName(i)} into ${outName(o)}? It feeds back into itself (one frame behind).`}),
@@ -1806,6 +1862,7 @@ const matrixPane = (() => {
       });
     });
     scroll.replaceChildren(table);
+    scroll.classList.toggle("filtering", filtering);
     fit();
     const ids = inst.id + ":" + m.outputs.map(o => o.id + "=" + o.label).join(",");
     if (ids !== midiSig) {                  // MIDI learn per output: a CC or pads switch it
