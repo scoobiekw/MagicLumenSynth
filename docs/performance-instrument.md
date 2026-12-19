@@ -72,7 +72,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | Source pickers, input buses, a clip while a plate is changed | **Bus router**: Program/Preview, **Take** on the next bar (#73) | Built |
 | A side's four layers, the same design twice | A **Group** per side, two copies; **Controls** answer at `/lumensynth/<group>/<control>` (#243) | Built |
 | Swapping an effects chain | Group library and **Swap** (`/lumensynth/<group>/swap <name>`, #244, #246) | Built, not quantised, cuts at once |
-| A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect, and LumenSynth's own mask, mask_inverted, luma_mask, luma_mask_inverted; **Auto** fades over beats | Built |
+| A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect, and LumenSynth's own mask, mask_inverted, luma_mask, luma_mask_inverted (the Compositor also add_50, difference_50, difference_inverted_50: Resolume's 50 blends); **Auto** fades over beats | Built |
 | NestDrop decks | MilkDrop **Preset modules**, rendered natively (ADR 0006) | Built, no queue, no NestDrop-style speeds or strobe |
 | SpoutJam FX loop | A Preset module's `source` input draws a live picture into the preset | Built; needs the user's presets to check |
 | Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes), **Kaleidoscope** (#586: its own centre, turn and zoom, and the picture's under it) | Built |

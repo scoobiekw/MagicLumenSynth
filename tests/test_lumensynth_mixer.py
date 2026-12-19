@@ -472,3 +472,41 @@ def test_the_curve_is_set_over_osc(host):
     host.load_patch(level_patch("b", "full_middle", 0.25))
     assert host.apply_control_message("/lumensynth/mixer/curve", ["linear"])
     assert mixed(host)[3] == pytest.approx(0.25, abs=LEVEL)
+
+
+@pytest.mark.parametrize("curve", CURVES)
+@pytest.mark.parametrize("mode", ["add", "difference", "difference_inverted"])
+def test_add_and_the_differences_are_a_then_the_full_blend_in_the_middle_then_b_on_every_curve(host, mode, curve):
+    """Resolume's Difference: A alone at 0, the full blend (|A - B| for Difference) at 0.5, B alone at
+    1, whatever the curve: Linear and Equal power run these as Full middle (Mixer 0.3.0)."""
+    want = {0.0: reference("alpha", 0.0), 0.5: reference(mode, 0.5), 1.0: reference("alpha", 1.0)}
+    for fade, picture in want.items():
+        host.load_patch(mixer_patch(mode, fade, curve=curve))
+        np.testing.assert_allclose(mixed(host), picture, atol=ROUNDING, err_msg=str(fade))
+
+
+def test_the_full_difference_of_two_opaque_greys_is_at_the_middle(host):
+    patch = mixer_patch("difference", 0.5, curve="linear")
+    for inst, level in zip(patch["instances"][:2], (0.8, 0.2)):
+        inst["params"] = {"level": level, "coverage": 1.0}
+    for fade, want in ((0.0, 0.8), (0.25, 0.7), (0.5, 0.6), (0.75, 0.4), (1.0, 0.2)):
+        patch["instances"][2]["params"]["crossfade"] = fade
+        host.load_patch(patch)
+        assert mixed(host)[0] == pytest.approx(want, abs=1e-3), fade
+
+
+@pytest.mark.parametrize("curve", CURVES)
+@pytest.mark.parametrize("mode", blend.MODES + masks.MODES)
+def test_mixer_0_2_0_stays_for_patches_pinned_to_it_and_0_3_0_differs_only_where_it_should(host, mode, curve):
+    """0.3.0 changed only Add and the Differences on Linear and Equal power; 0.2.0, kept, still has
+    them as they were (A 1 - x, B x for Linear)."""
+    changed = mode in ("add", "difference", "difference_inverted") and curve in ("linear", "equal_power")
+    for fade in (0.25, 0.5):
+        pictures = []
+        for version in ("0.2.0", "0.3.0"):
+            patch = mixer_patch(mode, fade, curve=curve)
+            patch["instances"][2]["version"] = version
+            host.load_patch(patch)
+            host.run_frame()
+            pictures.append(host.read_output("mixer"))
+        assert (not np.array_equal(pictures[0], pictures[1])) == changed, f"{fade}"

@@ -13,7 +13,10 @@
 // the middle) and Ease at centre with its inverse (quick off each end, slow through the middle,
 // to hold the blend), both then taking Full middle's levels, so the blend held in the middle is
 // both at full, as Full middle's middle is. Every curve is A alone at 0 and B alone at 1, so the
-// manifest's "unread" holds for all of them. Intersect keeps only where both
+// manifest's "unread" holds for all of them. Add, Difference and Difference inverted run Linear and
+// Equal power as Full middle (Mixer 0.3.0), so each reaches its full blend in the middle, as
+// Resolume's Difference does: A alone, |A - B| at the middle, B alone; a straight line between,
+// for opaque sides. Intersect keeps only where both
 // are, so levels alone would leave nothing at either end: instead it shows A alone at 0, B alone
 // at 1 and the intersection of both at full in the middle, mixed (premultiplied) in a straight
 // line between them. The mask modes (LumenMask.glsl, LumenSynth's own, after blend.MODES: B's
@@ -25,6 +28,8 @@
 // is transparent black. Auto (a Trigger) is the host's: it moves the crossfade over beats (the
 // manifest's "fade").
 const int INTERSECT = 5;            // blend.MODES.index("intersect")
+const int ADD = 1;                  // blend.MODES' add .. difference_inverted
+const int DIFFERENCE_INVERTED = 3;
 const int LINEAR = 1;               // the manifest's curve choices: full_middle, linear, s_curve,
 const int S_CURVE = 2;              // equal_power, ease_centre
 const int EQUAL_POWER = 3;
@@ -57,9 +62,12 @@ float eased(float x)
     return x;
 }
 
-// Side A's level and side B's at position x.
-vec2 levels(float x)
+// Side A's level and side B's at position x. Add, Difference and Difference inverted (blended:
+// true) peak in the middle on every curve: Linear and Equal power run them as Full middle.
+vec2 levels(float x, bool blended)
 {
+    if (blended && (curve == LINEAR || curve == EQUAL_POWER))
+        return vec2(min(1.0, 2.0 * (1.0 - x)), min(1.0, 2.0 * x));
     if (curve == LINEAR)
         return vec2(1.0 - x, x);
     if (curve == EQUAL_POWER)                       // sin((1 - x) pi/2) is cos(x pi/2), exactly 0 at 1
@@ -89,6 +97,6 @@ void main()
         picture = x <= 0.5 ? mix(a, both, 2.0 * x) : mix(both, b, 2.0 * x - 1.0);
         return;
     }
-    vec2 level = levels(crossfade);
+    vec2 level = levels(crossfade, mode >= ADD && mode <= DIFFERENCE_INVERTED);
     picture = blendLayers(straight(a), a.a * level.x, straight(b), b.a * level.y, mode);
 }
