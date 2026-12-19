@@ -118,7 +118,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 ### 4.1 Signal flow
 
 ```
-inputs (each a Group: source -> Bus router with standby clips -> Color -> Geometry)
+inputs (each a Group: source -> Color -> Geometry)
   UVC Camera 1, UVC Camera 2, NDI PTZ, NDI Phone, NDI Guest
 Source matrix (#548): inputs 1-25 the Sources (the inputs, 5 clips, generators: MilkDrop presets,
   ISF, Shadertoy, Pattern), 26 on the Re-entries (Side A, Side B, Composition, Mirrors, FX return)

@@ -578,7 +578,8 @@ def test_each_input_has_a_page_of_its_own_under_setup(instrument):
     ptz = by_name[tabs[2][1]]
     assert frame(ptz) == (0, 0, touchosc_export.SIZE[0], touchosc_export.SETUP_PAGE_H)
     addresses = {a for n in played(ptz) for a in paths(n)}
-    assert {"/lumensynth/ndi_ptz_head/pan_speed", "/lumensynth/ndi_ptz_router/program"} <= addresses   # its joystick (#668)
+    assert "/lumensynth/ndi_ptz_head/pan_speed" in addresses                 # its joystick (#668)
+    assert any(a.startswith("/lumensynth/ndi_ptz_color/") for a in addresses)   # and its colour
     assert {a.split("/")[2] for a in addresses} <= set(next(g for g in instrument.patch()["groups"]
                                                             if g["id"] == "ndi_ptz")["members"])   # its own alone
     assert all(len(n.findall("messages/osc")) <= 3 for n in played(ptz))       # one target: no blocks (a row of
@@ -1458,7 +1459,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 325                      # the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 305                      # 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -1831,7 +1832,7 @@ def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument)
                 w /= int(prop(n, "steps"))
             assert w >= 44 and h >= 44, (name, w, h)
             seen += 1
-    assert seen > 100
+    assert seen > 80
     master = next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == "master")
     assert frame(master)[3] >= 44 and frame(master)[2] / int(prop(master, "steps")) >= 44
 
