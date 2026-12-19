@@ -855,14 +855,12 @@ def test_the_ptz_heads_pad_is_a_joystick_with_its_presets_between_the_faders_and
     # the preset buttons
     buttons = [kids[f"{page}_preset{k}"] for k in range(1, touchosc_export.NEST_PRESETS + 1)]
     assert f"{page}_preset{touchosc_export.NEST_PRESETS + 1}" not in kids
-    n_faders = len([k for k in kids if re.match(rf"^{page}_fader\d+$", k)])
-    n_pads = len([k for k in kids if re.match(rf"^{page}_xy\d+$", k)])
-    *_, fader_frames, _, pad_frames, _, preset_frames = touchosc_export.nest_frames(
-        5, n_faders, n_pads, presets=touchosc_export.NEST_PRESETS)
-    assert [frame(b) for b in buttons] == [tuple(map(float, f)) for f in preset_frames]
-    last_fader = max(x + w for x, _, w, _ in fader_frames)
-    first_pad = min(x for x, _, _, _ in pad_frames)
-    assert all(last_fader < x and x + w < first_pad for x, _, w, _ in preset_frames)      # between them
+    assert all(frames_at(b).keys() == {ptz[0]} for b in buttons)      # where they stand for the PTZ input
+    preset_frames = [frames_at(b)[ptz[0]] for b in buttons]
+    own = [kids[k] for k in kids if re.match(rf"^{page}_fader\d+$", k) and ptz[0] in blocks_of(kids[k])]
+    last_fader = max(x + w for x, _, w, _ in map(frame, own))         # the PTZ input's own last fader
+    first_pad = min(frames_at(p)[ptz[0]][0] for p in pads if ptz[0] in frames_at(p))
+    assert all(last_fader < x and x + w < first_pad for x, _, w, _ in preset_frames)      # just after it
     assert all(w >= touchosc_export.BUTTON and h_ >= touchosc_export.BUTTON for _, _, w, h_ in preset_frames)
     assert [text_of(kids[f"{page}_preset{k}_label"]) for k in range(1, 9)] == [str(k) for k in range(1, 9)]
     for k, b in enumerate(buttons, 1):
@@ -876,6 +874,55 @@ def test_the_ptz_heads_pad_is_a_joystick_with_its_presets_between_the_faders_and
     assert h.graph.values(h.graph.instances["ndi_ptz_head"])["preset"] == 3
     assert h.apply_control_message(f"{head}/store", [5.0])              # a hold: preset 5, stored
     assert h.graph.values(h.graph.instances["ndi_ptz_head"])["preset"] == 5
+
+
+def placed(script, tag, enabled, parts):
+    """A Nest control's script run with a frame, and parts (<name><suffix>) with frames of their own."""
+    c = Control(script, tag, enabled)
+    c.lua.execute("self.name = 'c'; self.visible = true; self.frame = {x = 0, y = 0, w = 0, h = 0}; parts = {}")
+    for suffix in parts:
+        c.lua.execute(f"parts['c{suffix}'] = {{visible = true, values = {{}}, frame = {{x = 0, y = 400, w = 0, h = 25}}}}")
+    c.lua.execute("self.parent = {findByName = function(_, n) return parts[n] end}")
+    return c
+
+
+def frame_of(c, name=None):
+    f = c.lua.eval(f"parts['{name}'].frame" if name else "self.frame")
+    return tuple(float(f[k]) for k in "xywh")
+
+
+def route(c, crosspoint, n):
+    c.g.onReceiveOSC(c.lua.eval(f"{{'{crosspoint}', {{{{value = {n}}}}}}}"))
+
+
+def test_the_nest_pads_and_presets_move_to_the_place_of_the_input_routed(instrument):
+    """NEST_FADER_SCRIPT and PRESET_SCRIPT run as TouchOSC runs them: when the first tab's output
+    routes another input, an XY pad moves to that input's frame (its tag's "at" line), its name
+    under it, and a preset button to its PTZ camera's, its ring centred on it and its label on it."""
+    pytest.importorskip("lupa.lua51")
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    cam1 = "/lumensynth/sources/output1"
+    pad = kids[f"{page}_xy1"]
+    at = frames_at(pad)
+    assert len(set(at.values())) > 2                                    # it moves: inputs' faders differ
+    c = placed(prop(pad, "script"), prop(pad, "tag"), [m.findtext("enabled") == "1" for m in pad.findall("messages/osc")],
+               ["_name"])
+    for n in sorted(at, key=lambda n: at[n][0]):
+        route(c, cam1, n)
+        assert frame_of(c) == at[n] and c.self.visible
+        x, _, w, _ = at[n]
+        assert frame_of(c, "c_name") == (x, 400.0, w, 25.0)
+    preset = kids[f"{page}_preset1"]
+    (ptz, f), = frames_at(preset).items()
+    c = placed(touchosc_export.PRESET_SCRIPT, prop(preset, "tag"), [True] * 8, ["_ring", "_label"])
+    route(c, cam1, 1)
+    assert not c.self.visible
+    route(c, cam1, ptz)
+    assert c.self.visible and frame_of(c) == f and frame_of(c, "c_label") == f
+    x, y, w, h = f
+    side = max(8, min(w, h) - 8)
+    assert frame_of(c, "c_ring") == (x + (w - side) // 2, y + (h - side) // 2, side, side)
 
 
 def test_the_faders_follow_what_the_output_routes(instrument):
@@ -898,8 +945,9 @@ def test_the_faders_follow_what_the_output_routes(instrument):
     assert (n_faders, n_pads) == (12, 2)                # Side A's 12 faders and 2 pads (the rig's 14, a pad one), the most any input plays
     faders = [kids[f"{page}_fader{k}"] for k in range(1, n_faders + 1)]
     pads = [kids[f"{page}_xy{k}"] for k in range(1, n_pads + 1)]
-    _, _, fader_frames, _, pad_frames, _, _ = touchosc_export.nest_frames(5, n_faders, n_pads, presets=touchosc_export.NEST_PRESETS)
-    assert [frame(f) for f in faders + pads] == [tuple(map(float, f)) for f in fader_frames + pad_frames]
+    _, _, fader_frames, _, _, _, _ = touchosc_export.nest_frames(5, n_faders, n_pads, presets=touchosc_export.NEST_PRESETS)
+    assert [frame(f) for f in faders] == [tuple(map(float, f)) for f in fader_frames]
+    assert all(frame(p) == frames_at(p)[1] for p in pads if 1 in frames_at(p))     # where Cam 1's output puts them
     crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
     routed = {k: int(h.graph.instances["sources"].values.targets[f"output{k}"]) for k in range(1, 9)}
     for k, f in enumerate(faders + pads):
@@ -908,7 +956,7 @@ def test_the_faders_follow_what_the_output_routes(instrument):
         assert lines[0].split()[k == 0:] == [f"{a}={routed[t]}" for t, a in enumerate(crosspoints, 1)]
         assert lines[-1].startswith("reset:")              # DOUBLE_TAP_SCRIPT's, last (#652)
         blocks = [(int(n), text) for n, text in (line.split("=", 1) for line in lines[1:-1]
-                                                 if not line.startswith("joystick:"))]      # a PTZ head's (#668)
+                                                 if re.match(r"^\d+=", line))]   # not a joystick's (#668) or at's
         msgs = f.findall("messages/osc")
         assert len(msgs) == per * len(blocks) + 8 and paths(f)[per * len(blocks):] == crosspoints
         on = [n for (n, _), m in zip(blocks, msgs[::per]) if m.findtext("enabled") == "1"]
@@ -1606,6 +1654,17 @@ def frame(n):
     return tuple(float(v.findtext(k)) for k in "xywh")
 
 
+def frames_at(n):
+    """A Nest control's frame for each input it moves for, from its tag's "at" lines (frame_line)."""
+    return {int(m[1]): tuple(float(v) for v in m[2].split())
+            for m in re.finditer(r"^at (\d+)=(.*)$", prop(n, "tag") or "", re.M)}
+
+
+def blocks_of(n):
+    """The inputs a Nest fader or pad plays, from its tag's "<input>=<name>" lines."""
+    return [int(m[1]) for m in re.finditer(r"^(\d+)=", prop(n, "tag") or "", re.M)]
+
+
 TOUCHED = ("FADER", "BUTTON", "RADIO", "XY")
 
 
@@ -1621,16 +1680,31 @@ def parents(blob):
             + [(p, (w, touchosc_export.SETUP_PAGE_H)) for p in setup_pages(blob)])
 
 
+def per_input(n):
+    """A Nest fader, pad or preset button: shown, and placed (frames_at), per input routed."""
+    script = prop(n, "script") or ""
+    return script.startswith(touchosc_export.NEST_FADER_SCRIPT) or script == touchosc_export.PRESET_SCRIPT
+
+
 def test_no_control_overlaps_another_or_leaves_its_page(instrument):
-    """docs/touchosc-style.md rule 4."""
+    """docs/touchosc-style.md rule 4; on the Nest page, for each input the output may route, the
+    controls it shows where they stand for it."""
     blob, _ = instrument_layout(instrument)
+    seen = 0
     for parent, (pw, ph) in parents(blob):
-        boxes = [frame(n) for n in parent.findall("children/node") if n.get("type") in TOUCHED]
-        for x, y, bw, bh in boxes:
-            assert 0 <= x and x + bw <= pw and 0 <= y and y + bh <= ph
-        for i, a in enumerate(boxes):
-            for b in boxes[i + 1:]:
-                assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
+        kids = [n for n in parent.findall("children/node") if n.get("type") in TOUCHED]
+        fixed = [frame(n) for n in kids if not per_input(n)]
+        moving = [n for n in kids if per_input(n)]
+        inputs = sorted({k for n in moving for k in blocks_of(n)})
+        for boxes in [fixed] + [fixed + [frames_at(n).get(k, frame(n)) for n in moving if k in blocks_of(n)]
+                                for k in inputs]:
+            for x, y, bw, bh in boxes:
+                assert 0 <= x and x + bw <= pw and 0 <= y and y + bh <= ph
+            for i, a in enumerate(boxes):
+                for b in boxes[i + 1:]:
+                    assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
+        seen += len(inputs)
+    assert seen > 20                                    # the Nest page's inputs
 
 
 # --- The rig's style, docs/touchosc-style.md (scoobiekw/MagicLumenSynth#568)
@@ -1800,19 +1874,36 @@ def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument):
                 assert a in fed and instrument.apply_control_message(a, [0.25]), a
 
 
-def test_the_nest_pads_stand_square_at_the_right_of_the_faders():
-    """Rule 3 on the Nest page: with pads the faders close up to the rig's layer pages' pitch, the
-    pads square at the row's right end, its bottom theirs; none overlap or leave the page."""
-    _, _, faders, names, pads, pad_names, _ = touchosc_export.nest_frames(5, 10, 2)
-    w = touchosc_export.SIZE[0]
-    assert faders[1][0] - faders[0][0] == round(touchosc_export.NEST_PITCH_MIN * touchosc_export.NEST_SCALE)
-    assert all(pw == ph for _, _, pw, ph in pads) and pads[-1][0] + pads[-1][2] <= w - 20
-    assert all(y + ph == faders[0][1] + faders[0][3] for _, y, _, ph in pads)
-    boxes = faders + pads
-    for i, a in enumerate(boxes):
-        for b in boxes[i + 1:]:
-            assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0], (a, b)
-    assert touchosc_export.nest_frames(5, 14, 0)[2:4] == touchosc_export.nest_frames()[2:4]   # no pads: the rig's
+def overlap(a, b):
+    return not (a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1])
+
+
+def test_the_nest_pads_stand_as_tall_as_the_faders_just_after_each_inputs_own():
+    """Rule 3 on the Nest page: each input's preset buttons, then its XY pads, just after its own
+    last fader, so an input with fewer faders gives its pads their room; the pads as tall as the
+    faders, square where they fit. The faders close up (to the rig's layer pages' pitch at most)
+    for the input that needs it, and only that input's pads narrow, never below a touch target.
+    None of an input's overlap or leave the page."""
+    te = touchosc_export
+    shapes = [(12, 2, 0), (6, 2, te.NEST_PRESETS), (5, 1, 0), (3, 0, 0), (1, 1, 0)]     # the instrument's
+    _, _, faders, _, pads, _, presets = te.nest_frames(5, 12, 2, presets=te.NEST_PRESETS, shapes=shapes)
+    w = te.SIZE[0]
+    assert len(faders) == 12 and faders[1][0] - faders[0][0] == round(te.NEST_PITCH_MIN * te.NEST_SCALE)
+    _, fy, _, fh = faders[0]
+    for (f, p, q), own_pads, own_presets in zip(shapes, pads, presets):
+        assert (len(own_pads), len(own_presets)) == (p, q)
+        assert all(y == fy and ph == fh and pw >= 44 for _, y, pw, ph in own_pads)       # as tall as the faders
+        boxes = faders[:f] + own_presets + own_pads
+        assert all(x + bw <= w - 20 for x, _, bw, _ in boxes)
+        assert not any(overlap(a, b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+        if f and own_presets + own_pads:                                 # just after its own last fader
+            assert min(x for x, _, _, _ in own_presets + own_pads) < faders[f - 1][0] + 80
+    assert [pw for _, _, pw, _ in pads[1] + pads[2] + pads[4]] == [fh] * 4   # square where they fit: PTZ, Cam 1
+    assert all(pw < fh for _, _, pw, _ in pads[0])                     # Side A's re-entry: 12 faders, narrower
+    _, _, faders, _, pads, _, _ = te.nest_frames(5, 8, 2)
+    assert faders[1][0] - faders[0][0] > round(te.NEST_PITCH_MIN * te.NEST_SCALE)       # closed up only as needed
+    assert [(pw, ph) for _, _, pw, ph in pads[0]] == [(faders[0][3], faders[0][3])] * 2
+    assert te.nest_frames(5, 14, 0)[2:4] == te.nest_frames()[2:4]   # no pads: the rig's
 
 
 def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument):
