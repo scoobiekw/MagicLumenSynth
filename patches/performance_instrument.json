@@ -175,7 +175,14 @@
       "module": "geometry",
       "name": "UVC Camera 1 geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -226,7 +233,14 @@
       "module": "geometry",
       "name": "UVC Camera 2 geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -277,7 +291,14 @@
       "module": "geometry",
       "name": "NDI PTZ geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -336,7 +357,14 @@
       "module": "geometry",
       "name": "NDI Phone geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -387,7 +415,14 @@
       "module": "geometry",
       "name": "NDI Guest geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -600,7 +635,14 @@
       "module": "geometry",
       "name": "FX loop geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -635,7 +677,14 @@
       "module": "geometry",
       "name": "Side A source 1 geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -648,7 +697,14 @@
       "module": "geometry",
       "name": "Side A source 2 geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -799,7 +855,14 @@
       "module": "geometry",
       "name": "Side B source 1 geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -812,7 +875,14 @@
       "module": "geometry",
       "name": "Side B source 2 geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -979,7 +1049,14 @@
       "module": "geometry",
       "name": "Logo geometry",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
@@ -1023,7 +1100,14 @@
       "module": "geometry",
       "name": "Composition pan and zoom",
       "params": {
-        "edge": "mirror"
+        "edge": "mirror",
+        "weight": 0.5
+      },
+      "range": {
+        "scale": [
+          1,
+          3
+        ]
       }
     },
     {
