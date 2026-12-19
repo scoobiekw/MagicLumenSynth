@@ -8759,7 +8759,17 @@ const graphPane = (() => {
   };
   window.graphSaveGroup = id => saveGroup(id || [...selected].find(groupById));
   window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
-  window.graphFind = () => { if (!root) return; findInput.focus(); findInput.select(); };     // Edit > Find in node graph
+  // Edit > Find in node graph: the pane shown first if it's hidden or behind another tab (in its own
+  // window, if that is where it was: that window's Ctrl+F finds there), then its find box focused
+  const graphShown = () => !!root && !$("parked").contains(root) && root.getClientRects().length > 0;
+  window.graphFind = async () => {
+    if (!root) return;
+    if (!graphShown()) {
+      await api("/api/layout", {op: "show", pane: "graph"});
+      for (let i = 0; i < 30 && !graphShown(); i++) await new Promise(r => setTimeout(r, 100));
+    }
+    if (graphShown()) { findInput.focus(); findInput.select(); }
+  };
   window.graphFound = text => { findInput.value = text; showFound(); return findHits; };     // the find box typed into
   window.graphPickFound = i => { if (findHits[i]) pickFound(findHits[i]); };              // and a match picked
   window.graphRedo = () => redo();

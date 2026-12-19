@@ -311,12 +311,20 @@ def test_the_find_box_opens_the_group_a_box_is_in_selects_it_and_brings_it_into_
                                " list: !!document.querySelector('.graph-find-list'),"
                                " box: (b => b && [b.left, b.top, b.right, b.bottom])(document.querySelector("
                                "'#graph .node[data-id=\"ndi_ptz_head\"] .frame')?.getBoundingClientRect())})")
+        # Edit > Find in node graph with the pane hidden: the pane is shown and its find box has the focus
+        page.evaluate("api('/api/layout', {op: 'hide', pane: 'graph'})")
+        hidden = page.evaluate("new Promise(r => { const t = Date.now(), f = () => $('parked').contains($('graph'))"
+                               " || Date.now() - t > 5000 ? r($('parked').contains($('graph'))) : setTimeout(f, 100); f(); })")
+        page.evaluate("graphFind()")
+        focused = page.evaluate("document.activeElement.className")
     assert hits[0] == ["ndi_ptz_head", "ndi_ptz", "NDI PTZ"], hits
     assert listed[0] == "NDI PTZ head"
     assert picked["opened"] == "ndi_ptz" and picked["selected"] == ["ndi_ptz_head"], picked
     assert not picked["list"], "the matches close once one is picked"
     assert picked["box"] and inside(picked["box"], got["view"]), (picked["box"], got["view"])
     assert got["zoom"] >= 1 - 1e-6
+    assert hidden, "the Node graph pane was hidden"
+    assert focused == "graph-find", focused
 
 
 def test_page_profile_help_runs():
