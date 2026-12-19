@@ -305,7 +305,9 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
             if now - due > period / 2:
                 late += 1
                 due = now                   # keep the pace from here rather than rushing
+            host.frame_due = True           # a long listing on another thread lets go of the lock (Host.breathe)
             with host.lock:
+                host.frame_due = False
                 began = time.perf_counter()
                 if before_frame is not None:
                     before_frame(frames + 1)

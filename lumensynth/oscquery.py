@@ -50,6 +50,7 @@ from http.server import ThreadingHTTPServer
 from . import groups as groups_module
 from . import routers
 from .feedback import Throttle
+from .feedback import Worker
 from .feedback import changed
 from .host import MAX_CANVAS
 from .messages import PREFIX
@@ -147,10 +148,11 @@ def _container(path, description):
     return {"FULL_PATH": path, "DESCRIPTION": description, "CONTENTS": {}}
 
 
-def namespace(host, libs):
+def namespace(host, libs, breathe=False):
     """The tree, flat: ({OSC address: node without CONTENTS (containers have an empty one)},
     {an entry's address (/lumensynth/<id>): the instance or Group it stands for}), in patch order.
-    `libs`: libraries()."""
+    `libs`: libraries(). `breathe`: let a frame have the host's lock between instances
+    (Host.breathe; the caller mustn't hold it): a big patch's tree held it 15-20 ms (#683)."""
     flat, owners = {}, {}
     top = "/" + ROOT
     flat["/"] = _container("/", "MagicLumenSynth")
@@ -182,8 +184,13 @@ def namespace(host, libs):
                                  "VALUE": [int(v) for v in host.size], "RANGE": [{"MIN": 1, "MAX": MAX_CANVAS}] * 2,
                                  "UNIT": ["px", "px"], "CLIPMODE": ["none", "none"],
                                  "DESCRIPTION": "The canvas the patch runs at: width and height"}
-        instances = dict(host.graph.instances) if host.graph else {}
+        graph = host.graph
+        instances = dict(graph.instances) if graph else {}
         for inst in instances.values():
+            if breathe:
+                host.breathe()
+                if host.graph is not graph:     # another patch loaded meanwhile: build that one's
+                    break
             base = f"{top}/{inst.id}"
             flat[base] = _container(base, _entry_name(inst.name, inst.id))
             owners[base] = inst
@@ -215,6 +222,9 @@ def namespace(host, libs):
                     flat[f"{base}/{c['id']}"] = _leaf(f"{base}/{c['id']}", p, inst.values, c.get("name"))
             if groups_module.control(g, "swap") is None:
                 flat[base + "/swap"] = _verb(base + "/swap", libs["groups"], "Swap its inside for a library Group (live)")
+        again = host.graph is not graph
+    if again:                           # (with the lock let go: breathe lets it go once)
+        return namespace(host, libs, breathe)
     _unique_descriptions(flat)
     return flat, owners
 
@@ -311,7 +321,9 @@ def host_info(name, osc_port):
 
 
 def _state(flat):
-    return {p: tuple((k, json.dumps(n[k], sort_keys=True)) for k in STATE if k in n) for p, n in flat.items()}
+    """{path: what PATH_CHANGED watches of its node (STATE), as text}: only compared, so repr, as
+    namespace builds a node's fields alike each time; json.dumps took a big patch's 45 ms (#683)."""
+    return {p: repr([n.get(k) for k in STATE]) for p, n in flat.items()}
 
 
 def _entry(path):
@@ -500,6 +512,7 @@ class OscQueryServer:
         self.server = self.thread = None
         self.port = None
         self.error = ""
+        self.worker = Worker(self._work, "OSCQuery feedback")     # off the frame thread (#683)
         host.control_listeners.append(self.on_set)
 
     # ------------------------------------------------------------ lifecycle
@@ -530,6 +543,7 @@ class OscQueryServer:
 
     def close(self):
         self.stop()
+        self.worker.close()
         self.throttle.close()
         with self.lock:
             timer, self._timer = self._timer, None
@@ -550,17 +564,18 @@ class OscQueryServer:
         return self.libs
 
     def tree(self, fresh=True):
-        """namespace() now."""
-        return namespace(self.host, self._libraries(fresh))
+        """namespace() now (never on the frame thread: it lets frames run meanwhile)."""
+        return namespace(self.host, self._libraries(fresh), breathe=True)
 
     # ------------------------------------------------------------ clients
     def attach(self, sock):
         client = Client(sock, self)
         flat, owners = self.tree()
+        state = _state(flat)                # not under our lock, which tick() takes on the frame thread
         with self.lock:
             self.clients.append(client)
             if self.shape is None:          # what the client's own GET will have read
-                self.shape, self.owners = _state(flat), owners
+                self.shape, self.owners = state, owners
                 self.last = {p: wire_args(n) for p, n in flat.items() if "VALUE" in n}
         return client
 
@@ -589,13 +604,43 @@ class OscQueryServer:
 
     # ------------------------------------------------------------ events
     def on_set(self, params):
-        """A control changed (Host.control_listeners): `params`, the {(instance id, parameter id)} a
-        batch of value messages set, streams their values alone (values_of); None, the whole tree's
-        update (on_change). A fader's stream used to build the whole tree each time (#669)."""
-        if params is None or not self.clients or not plain_values(self.host, params):
+        """A control changed (Host.control_listeners, on the frame thread): `params`, the {(instance
+        id, parameter id)} a batch of value messages set, streams their values alone (values_of);
+        None, the whole tree's update (on_change). A fader's stream used to build the whole tree
+        each time (#669). Only noted here: the worker (_work) does it."""
+        if self.clients:
+            self.worker.post(("set", None if params is None else frozenset(params)))
+
+    def wait_sent(self, timeout=2.0):
+        """Whether what was posted so far has been handled, waiting up to `timeout` s (tests)."""
+        return self.worker.wait_idle(timeout)
+
+    def _work(self, events):
+        """The worker's: on_set's and tick's `events`, in order, done: the values the batches set
+        and those moving, streamed in one go (values_of), and the whole tree's update once, if
+        any asks for it (a patch edit, a Router's output, tick's once a LIBRARY_EVERY)."""
+        keys, sets, update = set(), [], False
+        for kind, arg in events:
+            if kind == "full" or (kind == "set" and arg is None):
+                update = True
+            elif kind == "set":
+                sets.append(arg)
+        if any(kind == "moving" for kind, _ in events):
+            keys |= self.host.moving_params()
+        if sets:
+            every = frozenset().union(*sets)
+            if plain_values(self.host, every):
+                keys |= every
+            else:                           # a Router's output among them: the whole tree for those
+                for k in sets:
+                    if plain_values(self.host, k):
+                        keys |= k
+                    else:
+                        update = True
+        if keys:
+            self._stream(keys)
+        if update:
             self.on_change()
-        else:
-            self._stream(params)
 
     def _stream(self, keys):
         """Stream the values of the parameters `keys` (values_of) that changed. Never raises."""
@@ -644,25 +689,27 @@ class OscQueryServer:
         with self.lock:
             if not self.clients:
                 return
-        flat, owners = namespace(self.host, self._libraries(fresh))   # before our lock, as feedback's
+        flat, owners = namespace(self.host, self._libraries(fresh), breathe=True)   # before our lock,
+        state = _state(flat)                # as these: 40-60 ms on a big patch, and tick() takes our
+        wired = [(p, wire_args(n)) for p, n in flat.items() if "VALUE" in n]    # lock on the frame thread
         with self.lock:
             if not self.clients:
                 return
-            state = _state(flat)
             events = [] if self.shape is None or state == self.shape else path_events(
                 self.shape, state, self.owners, owners, flat)
             self.shape, self.owners = state, owners
             for c in self.clients:
                 if events:
                     c.offer(texts=events)
-            values = changed(self.last, [(p, wire_args(n)) for p, n in flat.items() if "VALUE" in n])
+            values = changed(self.last, wired)
             for c in self.clients:
                 self.throttle.queue(c, [(a, v) for a, v in values if c.listens(a)])
 
     def tick(self):
         """A frame ran: modulated and fading values move (Host.moving_params), streamed at most 30
         times a second, and only while a client is connected; the whole tree, for the libraries and
-        what else changes with no edit, once each LIBRARY_EVERY, or for a change that waits."""
+        what else changes with no edit, once each LIBRARY_EVERY, or for a change that waits. On the
+        frame thread, so only noted: the worker lists and sends them."""
         with self.lock:
             self._ticked = now = self.now()
             if not self.clients or now < self._next_update:
@@ -672,12 +719,7 @@ class OscQueryServer:
                 self._next_full = now + LIBRARY_EVERY
             else:
                 self._next_update = now + self.throttle.min_interval
-        if full:
-            self.on_change()
-        else:
-            moving = self.host.moving_params()
-            if moving:
-                self._stream(moving)
+        self.worker.post(("full" if full else "moving", None))     # the worker lists them (#683)
 
     # ------------------------------------------------------------ HTTP
     def answer(self, path, query):

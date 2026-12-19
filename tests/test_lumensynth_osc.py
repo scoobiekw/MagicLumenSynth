@@ -310,21 +310,24 @@ def test_feedback_goes_to_every_recent_controller_not_only_the_last(host):
     # scoobiekw/MagicLumenSynth#398: TouchOSC and Chataigne at once both follow the host
     fb = OscFeedback(host)
     sent = []
-    fb._send = fb.throttle.send = lambda ip, msgs: sent.append((ip, dict(msgs)))      # instead of UDP
+    fb._deliver = lambda ips, msgs: sent.extend((ip, dict(msgs)) for ip in ips)      # instead of UDP
     try:
         fb.seen("10.0.0.2")                                   # a tablet, then a laptop
         fb.seen("10.0.0.3")
         assert fb.targets() == ["10.0.0.2", "10.0.0.3"]
+        assert fb.wait_sent()
         sent.clear()
         host.apply_control_message("/lumensynth/pattern1/angle", [33.0])
-        time.sleep(0.2)                                       # each target's next slot (MIN_INTERVAL)
+        assert fb.wait_sent()
         got = {ip for ip, msgs in sent if msgs.get("/lumensynth/pattern1/angle") == [33.0]}
         assert got == {"10.0.0.2", "10.0.0.3"}
         for n in range(10, 10 + feedback_module.MAX_SENDERS):  # more controllers than it keeps
             fb.seen(f"10.0.1.{n}")
         assert "10.0.0.2" not in fb.targets() and len(fb.targets()) == feedback_module.MAX_SENDERS
+        assert fb.wait_sent()
         sent.clear()
         fb.seen("10.0.0.2")                                   # back: every value again
+        assert fb.wait_sent()
         assert sent and sent[-1][0] == "10.0.0.2" and "/lumensynth/pattern1/angle" in sent[-1][1]
     finally:
         fb.close()
@@ -353,23 +356,27 @@ def test_a_tick_lists_only_the_moving_values_but_every_value_each_second(rig, ho
     ctl.received()
     calls = []
     real = host.controls
-    monkeypatch.setattr(host, "controls", lambda: calls.append(1) or real())
+    monkeypatch.setattr(host, "controls", lambda **kw: calls.append(1) or real(**kw))
     now = [time.monotonic() + 10]
     monkeypatch.setattr(feedback_module.time, "monotonic", lambda: now[0])
     for _ in range(30):                                         # a second's ticks
         now[0] += 1 / 30
         fb.tick()
+        assert fb.wait_sent()
     assert len(calls) == 1                                      # the first: every value, once
     now[0] += feedback_module.FULL_EVERY
     fb.tick()
+    assert fb.wait_sent()
     assert len(calls) == 2
     ctl.received()
     host.apply_control_message("/lumensynth/pattern1/angle/mod/depth", [0.5])      # a sine on the beat
+    assert fb.wait_sent()
     ctl.received()
     for n in range(1, 6):                                       # the ticks between: the moving values go
         host.set_time(n / 4)
         now[0] += 1 / 30
         fb.tick()
+        assert fb.wait_sent()
     assert len(calls) == 3                                      # (the edit listed everything)
     angles = [v for a, v in ctl.received() if a == "/lumensynth/pattern1/angle"]
     assert len(angles) >= 4
