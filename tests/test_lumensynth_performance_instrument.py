@@ -84,8 +84,8 @@ def test_the_two_sides_are_copies_of_one_group_design():
 
 
 def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
-    """UVC Camera 1 and 2, NDI PTZ, NDI Phone and NDI Guest: source, two clips, a Bus router, colour
-    and geometry, alike but for the source module (Camera In, NDI In) and NDI PTZ's head."""
+    """UVC Camera 1 and 2, NDI PTZ, NDI Phone and NDI Guest: source, colour and geometry (no Bus
+    router of standby clips: the Source matrix reaches the clips), alike but for the source module (Camera In, NDI In) and NDI PTZ's head."""
     patch = bundled.read(NAME)
     by_id = {i["id"]: i for i in patch["instances"]}
     shapes = []
@@ -98,6 +98,19 @@ def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
         assert [by_id[m]["module"] for m in g["members"]][0] == ("camera_in" if gid.startswith("uvc") else "ndi_in")
     assert all(shape == shapes[0] for shape in shapes)
     assert any(c["param"][0] == "ndi_ptz_head" for c in groups(patch)["ndi_ptz"]["controls"])
+
+
+def test_an_input_group_feeds_its_source_straight_into_its_colour():
+    """The clips submixer is gone: no input Group switches its source for standby clips, since the
+    Source matrix routes any clip into a camera's slot; Clip 1-5 stay its inputs 6-10."""
+    patch = bundled.read(NAME)
+    by_id = {i["id"]: i for i in patch["instances"]}
+    for gid in INPUT_GROUPS:
+        g = groups(patch)[gid]
+        assert [by_id[m]["module"] for m in g["members"] if m != f"{gid}_head"][1:] == ["color", "geometry"]
+        assert not any(c["id"] in ("program", "preview", "take") for c in g["controls"])
+        source = g["members"][0]
+        assert {"from": [source, "picture"], "to": [f"{gid}_color", "picture"]} in patch["wires"]
 
 
 def test_the_ptz_head_is_drawn_beside_the_rest_of_its_group(ctx):

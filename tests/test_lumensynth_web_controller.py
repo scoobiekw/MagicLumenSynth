@@ -328,8 +328,12 @@ def test_ping_is_answered_and_the_round_trip_shows_in_the_status(page, wc):
 def test_a_layout_change_is_sent_to_every_page(page, host):
     page.until(lambda m: "hello" in m)
     host.apply_edits([{"op": "remove_from_perform", "param": ["mixer1", "auto"]}])
-    lay = page.until(lambda m: "layout" in m)["layout"]
-    assert [c["address"] for c in lay["controls"]] == [FADE, MODE]
+
+    def without_auto(m):                    # the page's own first layout may still come after hello
+        return "layout" in m and len(m["layout"]["controls"]) == 2
+    lay = page.until(without_auto)
+    assert lay is not None, "no layout without Auto was pushed"
+    assert [c["address"] for c in lay["layout"]["controls"]] == [FADE, MODE]
 
 
 def test_at_most_max_clients_pages(wc):

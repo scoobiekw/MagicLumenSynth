@@ -45,7 +45,7 @@ nothing until one is plugged in.
 
 ```
 inputs, each a Group, one design:
-  UVC Camera 1, UVC Camera 2   Camera In + 2 standby clips -> Bus Router (Take on the bar) -> Color -> Geometry
+  UVC Camera 1, UVC Camera 2   Camera In -> Color -> Geometry
   NDI PTZ                      the same with NDI In, plus a PTZ head (VISCA over IP)
   NDI Phone, NDI Guest         the same with NDI In
 
@@ -97,7 +97,7 @@ asks first, and over OSC it needs `confirm` after the input number.
 
 | Group | Its Controls (`/lumensynth/<group>/<control>`) |
 |---|---|
-| **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `program` (on air), `preview` (standby), `take`; `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
+| **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
 | **ndi_ptz** | the same, plus `pan`, `tilt`, `ptz_zoom`, `focus_mode`, `focus`, `preset`, `recall` |
 | **fx_loop** (FX return) | `trails` (Feedback's decay), `twirl` (Twirl's angle), `segments` (the Kaleidoscope's), `rgb_turn` (RGB shift's rotate), `edge_level` (Edges' threshold), `echo` (Delay's, in beats), `send_mix` (how strongly MilkDrop draws the sent picture in), then the conditioning as above; which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; its source is `/lumensynth/sources/output8` |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror`, `s1_black`, `s1_white`, `s1_threshold`, `s1_softness` (its Luma key) and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
@@ -128,8 +128,10 @@ the composition's level of the crossfader's picture (the logo stays over it).
   is routed. Clips and generators enter raw: each side's source Color and Geometry condition what
   a layer picks. The Matrix comes before everything it feeds in the patch, so the Re-entries'
   wires are the ones that close their loops (one frame behind) and nothing upstream waits.
-- **A Bus Router with standby clips on each camera.** To change a plate, Take a clip on air (on
-  the next bar), change the plate by hand, and Take the camera back.
+- **No standby clips on the cameras.** To change a plate, route a clip (Clip 1-5) into the
+  camera's slot on the Matrix, change the plate by hand, and route the camera back: the Matrix
+  reaches every source, so a camera needs no switch of its own (each input Group used to have a
+  Bus router with two standby clips).
 - **Each side's source pickers are Bus Routers, for their Preview bus**: line the next source up,
   look at it on its Viewer, and Take it when it's right. They sit just outside the side's Group,
   because a Group refuses a Bus Router fed from outside it and the inputs come from outside (an
@@ -221,8 +223,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - Plug in a camera: **UVC Camera 1**'s Camera In takes the first one it finds. Type your second
   camera's name into **UVC Camera 2**'s `device`, your NDI senders into the NDI Groups' NDI In
   `source`, and the PTZ camera's address into **NDI PTZ head**'s `address`.
-- Put clips in **Clip 1-5**, the cameras' standby clips and the **Logo** Media (PNG with alpha for
-  a logo), then Take a camera's clip on air with `/lumensynth/uvc1/take`.
+- Put clips in **Clip 1-5** and the **Logo** Media (PNG with alpha for a logo), then play a clip in
+  a camera's slot: `/lumensynth/sources/output1 6` puts Clip 1 in Cam 1, `output1 1` brings the
+  camera back.
 - Route Plasma to Deck 1 (`/lumensynth/sources/output4 13`) and watch Side A change; wire a
   preset of your own into an empty input (20-25) and it joins the grid.
 - Move the crossfader (`/lumensynth/composition/crossfade`) from 0 to 1, then try its other

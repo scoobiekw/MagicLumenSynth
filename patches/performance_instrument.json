@@ -137,35 +137,6 @@
       }
     },
     {
-      "id": "uvc1_clip1",
-      "module": "media",
-      "name": "UVC Camera 1 clip 1",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "uvc1_clip2",
-      "module": "media",
-      "name": "UVC Camera 1 clip 2",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "uvc1_router",
-      "module": "router",
-      "name": "UVC Camera 1 router",
-      "params": {
-        "program": 1,
-        "preview": 2,
-        "quantize": "next_bar",
-        "keep_preview": false
-      }
-    },
-    {
       "id": "uvc1_color",
       "module": "color",
       "name": "UVC Camera 1 colour"
@@ -195,35 +166,6 @@
       }
     },
     {
-      "id": "uvc2_clip1",
-      "module": "media",
-      "name": "UVC Camera 2 clip 1",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "uvc2_clip2",
-      "module": "media",
-      "name": "UVC Camera 2 clip 2",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "uvc2_router",
-      "module": "router",
-      "name": "UVC Camera 2 router",
-      "params": {
-        "program": 1,
-        "preview": 2,
-        "quantize": "next_bar",
-        "keep_preview": false
-      }
-    },
-    {
       "id": "uvc2_color",
       "module": "color",
       "name": "UVC Camera 2 colour"
@@ -250,35 +192,6 @@
       "params": {
         "source": "PTZ",
         "fit": "fill"
-      }
-    },
-    {
-      "id": "ndi_ptz_clip1",
-      "module": "media",
-      "name": "NDI PTZ clip 1",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "ndi_ptz_clip2",
-      "module": "media",
-      "name": "NDI PTZ clip 2",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "ndi_ptz_router",
-      "module": "router",
-      "name": "NDI PTZ router",
-      "params": {
-        "program": 1,
-        "preview": 2,
-        "quantize": "next_bar",
-        "keep_preview": false
       }
     },
     {
@@ -319,35 +232,6 @@
       }
     },
     {
-      "id": "ndi_phone_clip1",
-      "module": "media",
-      "name": "NDI Phone clip 1",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "ndi_phone_clip2",
-      "module": "media",
-      "name": "NDI Phone clip 2",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "ndi_phone_router",
-      "module": "router",
-      "name": "NDI Phone router",
-      "params": {
-        "program": 1,
-        "preview": 2,
-        "quantize": "next_bar",
-        "keep_preview": false
-      }
-    },
-    {
       "id": "ndi_phone_color",
       "module": "color",
       "name": "NDI Phone colour"
@@ -374,35 +258,6 @@
       "params": {
         "source": "Guest",
         "fit": "fill"
-      }
-    },
-    {
-      "id": "ndi_guest_clip1",
-      "module": "media",
-      "name": "NDI Guest clip 1",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "ndi_guest_clip2",
-      "module": "media",
-      "name": "NDI Guest clip 2",
-      "params": {
-        "file": "none",
-        "fit": "fill"
-      }
-    },
-    {
-      "id": "ndi_guest_router",
-      "module": "router",
-      "name": "NDI Guest router",
-      "params": {
-        "program": 1,
-        "preview": 2,
-        "quantize": "next_bar",
-        "keep_preview": false
       }
     },
     {
@@ -2234,36 +2089,6 @@
         "picture"
       ],
       "to": [
-        "uvc1_router",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "uvc1_clip1",
-        "picture"
-      ],
-      "to": [
-        "uvc1_router",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "uvc1_clip2",
-        "picture"
-      ],
-      "to": [
-        "uvc1_router",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "uvc1_router",
-        "program"
-      ],
-      "to": [
         "uvc1_color",
         "picture"
       ]
@@ -2282,36 +2107,6 @@
       "from": [
         "uvc2_cam",
         "picture"
-      ],
-      "to": [
-        "uvc2_router",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "uvc2_clip1",
-        "picture"
-      ],
-      "to": [
-        "uvc2_router",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "uvc2_clip2",
-        "picture"
-      ],
-      "to": [
-        "uvc2_router",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "uvc2_router",
-        "program"
       ],
       "to": [
         "uvc2_color",
@@ -2334,36 +2129,6 @@
         "picture"
       ],
       "to": [
-        "ndi_ptz_router",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "ndi_ptz_clip1",
-        "picture"
-      ],
-      "to": [
-        "ndi_ptz_router",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ndi_ptz_clip2",
-        "picture"
-      ],
-      "to": [
-        "ndi_ptz_router",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "ndi_ptz_router",
-        "program"
-      ],
-      "to": [
         "ndi_ptz_color",
         "picture"
       ]
@@ -2384,36 +2149,6 @@
         "picture"
       ],
       "to": [
-        "ndi_phone_router",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "ndi_phone_clip1",
-        "picture"
-      ],
-      "to": [
-        "ndi_phone_router",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ndi_phone_clip2",
-        "picture"
-      ],
-      "to": [
-        "ndi_phone_router",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "ndi_phone_router",
-        "program"
-      ],
-      "to": [
         "ndi_phone_color",
         "picture"
       ]
@@ -2432,36 +2167,6 @@
       "from": [
         "ndi_guest_ndi",
         "picture"
-      ],
-      "to": [
-        "ndi_guest_router",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "ndi_guest_clip1",
-        "picture"
-      ],
-      "to": [
-        "ndi_guest_router",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "ndi_guest_clip2",
-        "picture"
-      ],
-      "to": [
-        "ndi_guest_router",
-        "input3"
-      ]
-    },
-    {
-      "from": [
-        "ndi_guest_router",
-        "program"
       ],
       "to": [
         "ndi_guest_color",
@@ -3025,9 +2730,6 @@
       "name": "UVC Camera 1",
       "members": [
         "uvc1_cam",
-        "uvc1_clip1",
-        "uvc1_clip2",
-        "uvc1_router",
         "uvc1_color",
         "uvc1_geo"
       ],
@@ -3042,30 +2744,6 @@
         }
       ],
       "controls": [
-        {
-          "id": "program",
-          "name": "On air",
-          "param": [
-            "uvc1_router",
-            "program"
-          ]
-        },
-        {
-          "id": "preview",
-          "name": "Standby",
-          "param": [
-            "uvc1_router",
-            "preview"
-          ]
-        },
-        {
-          "id": "take",
-          "name": "Take",
-          "param": [
-            "uvc1_router",
-            "take"
-          ]
-        },
         {
           "id": "red",
           "name": "Red",
@@ -3194,9 +2872,6 @@
       "name": "UVC Camera 2",
       "members": [
         "uvc2_cam",
-        "uvc2_clip1",
-        "uvc2_clip2",
-        "uvc2_router",
         "uvc2_color",
         "uvc2_geo"
       ],
@@ -3211,30 +2886,6 @@
         }
       ],
       "controls": [
-        {
-          "id": "program",
-          "name": "On air",
-          "param": [
-            "uvc2_router",
-            "program"
-          ]
-        },
-        {
-          "id": "preview",
-          "name": "Standby",
-          "param": [
-            "uvc2_router",
-            "preview"
-          ]
-        },
-        {
-          "id": "take",
-          "name": "Take",
-          "param": [
-            "uvc2_router",
-            "take"
-          ]
-        },
         {
           "id": "red",
           "name": "Red",
@@ -3363,9 +3014,6 @@
       "name": "NDI PTZ",
       "members": [
         "ndi_ptz_ndi",
-        "ndi_ptz_clip1",
-        "ndi_ptz_clip2",
-        "ndi_ptz_router",
         "ndi_ptz_color",
         "ndi_ptz_geo",
         "ndi_ptz_head"
@@ -3381,30 +3029,6 @@
         }
       ],
       "controls": [
-        {
-          "id": "program",
-          "name": "On air",
-          "param": [
-            "ndi_ptz_router",
-            "program"
-          ]
-        },
-        {
-          "id": "preview",
-          "name": "Standby",
-          "param": [
-            "ndi_ptz_router",
-            "preview"
-          ]
-        },
-        {
-          "id": "take",
-          "name": "Take",
-          "param": [
-            "ndi_ptz_router",
-            "take"
-          ]
-        },
         {
           "id": "red",
           "name": "Red",
@@ -3589,9 +3213,6 @@
       "name": "NDI Phone",
       "members": [
         "ndi_phone_ndi",
-        "ndi_phone_clip1",
-        "ndi_phone_clip2",
-        "ndi_phone_router",
         "ndi_phone_color",
         "ndi_phone_geo"
       ],
@@ -3606,30 +3227,6 @@
         }
       ],
       "controls": [
-        {
-          "id": "program",
-          "name": "On air",
-          "param": [
-            "ndi_phone_router",
-            "program"
-          ]
-        },
-        {
-          "id": "preview",
-          "name": "Standby",
-          "param": [
-            "ndi_phone_router",
-            "preview"
-          ]
-        },
-        {
-          "id": "take",
-          "name": "Take",
-          "param": [
-            "ndi_phone_router",
-            "take"
-          ]
-        },
         {
           "id": "red",
           "name": "Red",
@@ -3758,9 +3355,6 @@
       "name": "NDI Guest",
       "members": [
         "ndi_guest_ndi",
-        "ndi_guest_clip1",
-        "ndi_guest_clip2",
-        "ndi_guest_router",
         "ndi_guest_color",
         "ndi_guest_geo"
       ],
@@ -3775,30 +3369,6 @@
         }
       ],
       "controls": [
-        {
-          "id": "program",
-          "name": "On air",
-          "param": [
-            "ndi_guest_router",
-            "program"
-          ]
-        },
-        {
-          "id": "preview",
-          "name": "Standby",
-          "param": [
-            "ndi_guest_router",
-            "preview"
-          ]
-        },
-        {
-          "id": "take",
-          "name": "Take",
-          "param": [
-            "ndi_guest_router",
-            "take"
-          ]
-        },
         {
           "id": "red",
           "name": "Red",
