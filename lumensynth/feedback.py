@@ -1,7 +1,8 @@
 """OSC feedback for MagicLumenSynth: send changed parameter values back to controllers
 (TouchOSC, Open Stage Control...) on UDP 9011, so their controls follow the host.
 
-After every control change (Host.listeners) the host's values are diffed against what was last
+After every control change (Host.control_listeners) the host's values (those a value message set, for
+one: Host.controls_of, #669) are diffed against what was last
 sent, and only what changed goes out, as one bundle: /lumensynth/<instance>/<param> in real
 units, plus /norm for floats, and the clock's priority order (/lumensynth/clock_priority). Values are what was set, not where a glide has got to, so a glide
 doesn't stream 30 messages a second. A modulated parameter's value does move on its own: the app
@@ -115,7 +116,7 @@ class OscFeedback:
         self._incoming = threading.local()   # the controller message being handled
         self._next_tick = 0.0           # time.monotonic() when tick() next looks for moved values
         self._next_full = 0.0           # ... and next lists every value (FULL_EVERY)
-        host.listeners.append(self.on_change)
+        host.control_listeners.append(self.on_set)
 
     def configure(self, enabled=None, host=None, port=None, reply_to_sender=None, echo=None):
         if host is not None:
@@ -141,8 +142,8 @@ class OscFeedback:
             self.closed = True
             self.throttle.close()
             self.sock.close()
-        if self.on_change in self.host.listeners:
-            self.host.listeners.remove(self.on_change)
+        if self.on_set in self.host.control_listeners:
+            self.host.control_listeners.remove(self.on_set)
 
     def status(self):
         with self.lock:
@@ -198,6 +199,16 @@ class OscFeedback:
                     msgs = [(a, v) for a, v in changed
                             if not any(a == o or a.startswith(o + "/") for o in own)]
                 self.throttle.queue(ip, msgs)
+
+    def on_set(self, params):
+        """A control changed (Host.control_listeners): `params`, the {(instance id, parameter id)} a
+        batch of value messages set, lists those alone (Host.controls_of); None, every value. With
+        no one to send to, nothing is listed: every value of a big patch took 14 ms under the
+        host's lock, for each message of a fader's stream (#669)."""
+        with self.lock:
+            if not self.enabled or not self.targets():
+                return
+        self.on_change(None if params is None else self.host.controls_of(params))
 
     def tick(self):
         """A frame ran: send the modulated values that moved (at most one bundle per target per

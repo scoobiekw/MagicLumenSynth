@@ -720,6 +720,9 @@ class Host:
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
+        self.control_listeners = []         # called after a control change with the {(instance id, parameter id)}
+                                            # a batch of plain value messages set, or None: anything may have
+                                            # changed (feedback: a fader's stream lists its own values, #669)
         self.revision = 0                   # counts the changes the listeners were told of, and saves (page_state.py)
         self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
         self.monitor = ControlMonitor()     # the OSC monitor pane's latest messages from outside (#145)
@@ -1560,10 +1563,11 @@ class Host:
         source: where it came from from outside the page ("OSC", "MIDI", "Controller"), and sender
         who sent it, for the OSC monitor (self.monitor); None (the page's own, the host's) leaves
         it out of the monitor."""
+        touched = []
         with self.lock:
-            ok = self._control_message(address, args, source, sender)
+            ok = self._control_message(address, args, source, sender, touched)
         if ok:
-            self._changed()
+            self._changed(set(touched) or None)
         return ok
 
     def apply_control_messages(self, messages, source=None, sender=None):
@@ -1572,14 +1576,19 @@ class Host:
         so a timeline's stream of hundreds a second costs one diff per batch, not one per
         message (#329). A list of whether each changed something. source, sender: as
         apply_control_message's."""
+        touched = []
         with self.lock:
-            oks = [self._control_message(address, args, source, sender) for address, args in messages]
+            oks = [self._control_message(address, args, source, sender, touched) for address, args in messages]
         if any(oks):
-            self._changed()
+            self._changed(set(touched) if len(touched) == sum(oks) else None)
         return oks
 
-    def _control_message(self, address, args, source=None, sender=None):
-        """apply_control_message's work, under the lock, without telling the listeners."""
+    def _control_message(self, address, args, source=None, sender=None, touched=None):
+        """apply_control_message's work, under the lock, without telling the listeners. A message
+        that set a parameter's value or depth and nothing else (not held for a Take or queued for
+        its point, not a Matrix's routing) adds (instance id, parameter id) to `touched`: the
+        listeners hear of those alone (control_listeners), where listing every value of a big
+        patch for each message of a fader's stream cost the frames several ms each (#669)."""
         given = args
         done = self._host_message(address, args)
         found = self.resolve(address) if done is None else None
@@ -1614,6 +1623,9 @@ class Host:
                 ok = inst.values.set_depth(p.id, args)
             else:
                 ok = self._hand_value(inst, p, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
+            if ok and touched is not None and (suffix == "depth" or suffix in VALUE_SUFFIXES) \
+                    and not (p.quantize or _routes(inst, p)):
+                touched.append((inst.id, p.id))
             why = NOT_A_VALUE
         if not ok:
             self._ignored.warn(address, given, why)
@@ -4034,6 +4046,24 @@ class Host:
         if mod is not None:
             out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v]) for k, v in mod.shown().items()]
 
+    def controls_of(self, params):
+        """controls()' entries for the parameters `params` ({(instance id, parameter id)}), and the
+        Group Controls that show them: what a batch of value messages changed (control_listeners),
+        so a fader's stream doesn't list every value of the patch for each message (#669). Their
+        instances' tallies, which a value can change (a Mixer at an end stops reading a side), go
+        with moving_controls."""
+        out = []
+        with self.lock:
+            waiting = self._waiting()
+            instances = self.graph.instances if self.graph else {}
+            for iid, pid in sorted(params):
+                inst = instances.get(iid)
+                p = inst.manifest.parameter(pid) if inst is not None else None
+                if p is not None:
+                    self._param_feedback(inst, p, waiting, out)
+            out += self._control_feedback(out)
+        return out
+
     def moving_controls(self):
         """The part of controls() that moves with no edit, from frame to frame: each instance's
         tally, each Take's /pending, each modulated parameter's and each fading one's (an Auto,
@@ -4041,7 +4071,7 @@ class Host:
         frame rate readout, the tempo and the Measurements; and the Group Controls that show
         those. Feedback lists these at its capped rate while a controller is connected
         (OscFeedback.tick), where listing every value (thousands, with labels) cost the frames
-        several ms each time; an edit lists everything (Host.listeners)."""
+        several ms each time; an edit lists everything, a value message only its own (Host.control_listeners)."""
         out = []
         with self.lock:
             waiting, fading = self._waiting(), self.fades.moving()
@@ -4164,10 +4194,13 @@ class Host:
         self._changed()
         return doc
 
-    def _changed(self):
+    def _changed(self, params=None):
+        """Tell the listeners of a control change; `params`: control_listeners'."""
         self.revision += 1
         for fn in list(self.listeners):
             fn()
+        for fn in list(self.control_listeners):
+            fn(params)
 
     def inputs(self, instance_id):
         """An instance's input ports, in order: its module's, with a growing row (a Router's)
