@@ -8,7 +8,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- "black", not "black-translucent": a translucent bar draws over the page, and an iPad without a notch
+     reports no safe-area inset to make room for it -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Lumen">
 <link rel="manifest" href="/manifest.json?k=__CODE__">
 <title>MagicLumenSynth controller</title>
