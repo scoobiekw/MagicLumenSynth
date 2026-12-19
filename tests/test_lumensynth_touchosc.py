@@ -622,8 +622,10 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
     for n, b in enumerate(grid, 1):
         words = prop(b, "tag").split()
         assert words[:3] == ["|".join(crosspoints), "|".join([str(n)] * 8), "|".join(["0"] * 8)]   # a Source never feeds back
-        assert paths(b) == crosspoints + ["/lumensynth/sources/inputs/labels"] + [a + "/loops" for a in crosspoints]
-        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 7 + ["1"] * 9
+        assert words[4] == f"{n}:26,27,28,29,30"            # grid place n, packed past the Re-entries (#640)
+        assert paths(b) == (crosspoints + ["/lumensynth/sources/inputs/labels"] + [a + "/loops" for a in crosspoints]
+                            + [a + "/filtered" for a in crosspoints])
+        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 7 + ["1"] * 17
         assert prop(b, "script") == touchosc_export.NEST_BUTTON_SCRIPT and prop(b, "interactive") == ("1" if n < 20 else "0")
         assert f"{page}_in{n}_label" in kids                # unwired (20-25): live, dim, unnamed (#651)
     for n in range(1, 20):                              # what a press sends, routed by the host
@@ -651,7 +653,7 @@ def test_an_empty_nest_place_is_live_and_wakes_when_a_source_is_wired_there(inst
     script = prop(b, "script")
     assert "self.interactive = on" in script and "text ~= tostring(input)" in script and "if not wired() then return end" in script
     assert "if input == nil or input < 1 then return false end" in script      # a tab's input 0: filtered out (#640), empty
-    assert "input = tonumber(inputs[active] or inputs[1])" in script            # the input this place routes, per slot tab
+    assert "local given = tonumber(inputs[active] or inputs[1])" in script      # the input this place routes, per slot tab
     labels = "/lumensynth/sources/inputs/labels"
     fed = dict(instrument.controls())[labels]
     assert fed[19] == "20"                              # an unwired input: its number, so the place stays dim
@@ -674,7 +676,7 @@ def test_a_nest_place_relabels_from_feedback(instrument):
     script names it from the Matrix's /inputs/labels feedback, which follows both."""
     script = touchosc_export.NEST_BUTTON_SCRIPT
     assert 'string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels"' in script
-    assert "label.values.text = on and names[input]" in script
+    assert "label.values.text = on and known[input]" in script and "local known = names or given_names" in script
     labels = "/lumensynth/sources/inputs/labels"
     before = dict(instrument.controls())[labels][5]
     instrument.add_wire(("gen_plasma", "picture"), ("sources", "input6"))      # replaced
@@ -794,8 +796,8 @@ def test_a_re_entry_wired_after_export_takes_its_hold_from_feedback(instrument):
     b = kids[f"{page}_in27"]
     crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
     assert prop(b, "interactive") == "0" and prop(b, "tag").split()[2] == "|".join(["0"] * 8)    # empty, no hold
-    assert paths(b)[-8:] == [a + "/loops" for a in crosspoints]
-    assert all(m.findtext("enabled") == "1" for m in b.findall("messages/osc")[-8:])   # every tab's, whichever is picked
+    assert paths(b)[-16:-8] == [a + "/loops" for a in crosspoints]
+    assert all(m.findtext("enabled") == "1" for m in b.findall("messages/osc")[-16:])   # every tab's, whichever is picked
     script = prop(b, "script")
     assert f"local HOLD = {touchosc_export.HOLD_SECONDS}" in script
     assert 'looping[string.lower(a .. "/loops")] = t' in script
@@ -2415,3 +2417,100 @@ def test_a_faders_touchosc_default_is_its_value_in_the_patch_as_saved(instrument
     assert default_of(here, "x") == pytest.approx(0.9 if saved < 0.5 else 0.1, abs=1e-6)     # without it: as now
     pads = [m for m in tree(data).iter("node") if m.get("type") == "XY"]
     assert pads and all(0 <= default_of(m, k) <= 1 for m in pads for k in ("x", "y"))
+
+
+# --- The Source matrix's Filter on the Nest page (#640)
+
+NEST_LUA_PRELUDE = ("Color = function(r, g, b) return {r, g, b} end\n"
+                    "self.parent = {findByName = function(_, name) return nil end}\n")
+
+
+def nest_button(lua_tag):
+    """NEST_BUTTON_SCRIPT running in Lua with the tag given, two slot tabs (/m/output1, /m/output2)."""
+    pytest.importorskip("lupa.lua51")
+    c = Control(NEST_LUA_PRELUDE + touchosc_export.NEST_BUTTON_SCRIPT, lua_tag, (True, False))
+    c.g.init()
+    return c
+
+
+def receive(c, path, *args):
+    return c.g.onReceiveOSC(c.lua.table(path, c.lua.table(*[c.lua.table(value=a) for a in args])))
+
+
+def press(c):
+    c.sent.clear()
+    c.move(x=1)
+    c.move(x=0)
+    return c.sent
+
+
+LABELS = ["Cam 1", "Cam 2", "PTZ", "Deck", "5", "Clip"] + [str(n) for n in range(7, 26)] + ["Side A", "Side B", "Clip 2"]
+
+
+def test_a_nest_grid_place_packs_the_tabs_checked_sources_from_feedback():
+    """Grid place 3 (row: inputs 26 and 27): with no Filter on a tab it routes input 3, as the
+    rig's; with one, the tab's third checked, wired input outside the row, so inputs left off and
+    unwired ones close up, and an input past 25 that isn't the row's (28) fills in; each tab its own."""
+    c = nest_button("/m/output1|/m/output2 3 0 0.5,0.5,0.5 3:26,27")
+    receive(c, "/m/inputs/labels", *LABELS)
+    assert press(c) == [("/m/output1", [3])]                       # no Filter feedback yet: the tag's
+    receive(c, "/m/output1/filtered")
+    assert press(c) == [("/m/output1", [3])]                       # none unchecked: input 3 in place 3
+    receive(c, "/m/output1/filtered", 2)
+    assert press(c) == [("/m/output1", [4])]                       # 1, 3, 4 (5 unwired)
+    receive(c, "/m/output2/filtered", *range(1, 26))               # tab 2 offers only what's past 25
+    c.g.onReceiveNotify("target", c.lua.table(2, 2))
+    assert press(c) == []                                          # 28 alone: place 3 is empty there
+    receive(c, "/m/output2/filtered", *range(3, 26))
+    assert press(c) == [("/m/output2", [28])]                      # 1, 2, then 28 (26, 27: the row's)
+    c.g.onReceiveNotify("target", c.lua.table(1, 2))
+    assert press(c) == [("/m/output1", [4])]
+
+
+def test_a_re_entry_place_is_empty_on_a_tab_that_unchecks_it():
+    c = nest_button("/m/output1|/m/output2 26 0 0.5,0.5,0.5 row:26")
+    receive(c, "/m/inputs/labels", *LABELS)
+    receive(c, "/m/output1/filtered", 26)
+    assert press(c) == []
+    assert c.self.interactive is False
+    receive(c, "/m/output1/filtered")
+    assert press(c) == [("/m/output1", [26])]
+
+
+def test_the_export_packs_each_tabs_filtered_sources_into_its_grid(instrument):
+    """The layout exported with a Filter starts as the feedback will pack it: Cam 1's tab offers
+    UVC Camera 1 and the clips first, Deck 1's the generators, each its own list in the tags."""
+    m = "/lumensynth/sources/filter"
+    for n in range(2, 6):
+        assert instrument.apply_control_message(f"{m}/output1", [n, 0])         # Cam 1: no other camera
+    for n in range(1, 11):
+        assert instrument.apply_control_message(f"{m}/output4", [n, 0])         # Deck 1: generators alone
+    assert instrument.apply_control_message("/lumensynth/sources/filterset/save", ["Split"])
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    tabs = [prop(kids[f"{page}_in{n}"], "tag").split()[1].split("|") for n in range(1, 4)]
+    assert [t[0] for t in tabs] == ["1", "6", "7"]                 # Cam 1: UVC Camera 1, Clip 1, Clip 2
+    assert [t[3] for t in tabs] == ["11", "12", "13"]              # Deck 1: Spiral Bloom, Shader Tide, Plasma
+    assert [t[1] for t in tabs] == ["1", "2", "3"]                 # Cam 2: no Filter, the rig's places
+    assert text_of(kids[f"{page}_in2_label"]) == "Clip 1"
+    sets = [n for n in kids if n.startswith(f"{page}_filterset")]
+    assert sets and text_of(kids[f"{page}_filterset1_label"]) == "Split"
+    assert dict(instrument.controls())["/lumensynth/sources/output1/filtered"] == [2, 3, 4, 5]
+
+
+def test_a_packed_nest_place_names_each_tabs_source_before_feedback():
+    """Until the host's labels feedback comes, a place names and wakes per tab from its tag's lines
+    ("<input>=<label>"): the first tab's packed Source isn't shown on a tab without a Filter."""
+    pytest.importorskip("lupa.lua51")
+    prelude = ("Color = function(r, g, b) return {r, g, b} end\n"
+               "LABEL = {values = {text = ''}}\n"
+               "self.parent = {findByName = function(_, name) if string.find(name, '_label$') then return LABEL end end}\n"
+               "self.name = 'p_in2'\n")
+    c = Control(prelude + touchosc_export.NEST_BUTTON_SCRIPT,
+                "/m/output1|/m/output2 6|0 0|0 0.5,0.5,0.5 2:26,27\n6=Clip 1", (True, False))
+    c.g.init()
+    c.g.onReceiveNotify("target", c.lua.table(1, 2))
+    assert c.g.LABEL["values"]["text"] == "Clip 1" and c.self.interactive is True
+    c.g.onReceiveNotify("target", c.lua.table(2, 2))
+    assert c.g.LABEL["values"]["text"] == "" and c.self.interactive is False
+    assert press(c) == []

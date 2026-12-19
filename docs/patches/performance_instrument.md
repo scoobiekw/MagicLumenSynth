@@ -245,6 +245,15 @@ the composition's level of the crossfader's picture (the logo stays over it).
   it again) in TouchOSC: the master row's Cam 1 ... FX send tabs, along the bottom, share the Nest page, the output's
   25 Sources as the rig's grid with the Re-entries under them and the routed generator's faders
   under those; Perform is the strip and the sides' pages; Setup holds the inputs and Routing.
+- Give each slot its own Sources with the Source matrix's **Filter** (#640): tick **filter** in the
+  Matrix pane and the grid's cells become check boxes; untick, say, every generator in Cam 1's
+  column and every camera in Deck 1's. In TouchOSC, Cam 1's tab now lists only what is left,
+  packed from the first button, and Deck 1's its own list: so 25 buttons can serve more than 25
+  Sources (a Source wired past 25 that isn't a Re-entry joins the list). It only hides: every
+  Source still routes. Type a name and **Save filter set** to keep it in the patch; a button per
+  Filter set appears on the Nest page, over the faders, and loads it (`/lumensynth/sources/filterset/load
+  <name>`); over OSC, `/lumensynth/sources/filter/output4 13 0` leaves Plasma off Deck 1's panel and
+  `.../filter/clear` shows everything again.
 
 ## With what's new
 

@@ -242,6 +242,14 @@ confirmed, "confirm" after its value: /lumensynth/<matrix>/output4 26 confirm. A
                                                since the patch opened), for a controller's light
     /lumensynth/<matrix>/label/<output> <text> name an output (matrix.py's labels): the label edit,
                                                a step of Undo; 1 to matrix.MAX_LABEL characters
+    /lumensynth/<matrix>/filter/<output> <n> <1|0>  check (1) or uncheck (0) input n in the output's
+                                               Filter (matrix.py, #640): which Sources its panel offers
+    /lumensynth/<matrix>/filter/clear          check every input for every output again
+    /lumensynth/<matrix>/<output>/filtered <n> ...  feedback only: the inputs its Filter unchecks
+    /lumensynth/<matrix>/filterset/save <name> keep the whole Filter as a Filter set, in the patch
+    /lumensynth/<matrix>/filterset/load <name> make the Filter that set's
+    /lumensynth/<matrix>/filterset/remove <name>
+    /lumensynth/<matrix>/filterset/loaded <name>  feedback only: the Filter set loaded last ("" none)
 A PTZ's (ptz.py) profile and Learn:
     /lumensynth/<ptz>/ptz/learn sweep|cancel   the automatic sweep (ptz_learn.py)
     /lumensynth/<ptz>/ptz/mark left|right|down|up|wide|tele    jog and mark: the camera is at that end
@@ -478,6 +486,11 @@ SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (m
 SALVO_ACTIONS = ("save", "load", "remove")
 SALVO_LOADED = PREFIX + "/{instance}/salvo/loaded"        # feedback only: the Salvo loaded last
 LABEL_ADDRESS = PREFIX + "/{instance}/label/{output}"     # a Matrix output's label (matrix.py)
+FILTER_ADDRESS = PREFIX + "/{instance}/filter/{output}"   # a Matrix output's Filter: <input> <1|0> (#640)
+FILTER_CLEAR = "clear"                                    # .../filter/clear: every input checked again
+FILTERED = "/filtered"                                    # feedback only, after a crosspoint's: its unchecked inputs
+FILTER_SET_ADDRESS = PREFIX + "/{instance}/filterset/{action}"   # a Matrix's Filter sets
+FILTER_SET_LOADED = PREFIX + "/{instance}/filterset/loaded"     # feedback only: the one loaded last
 PTZ_ADDRESS = PREFIX + "/{instance}/ptz/{action}"           # a PTZ's profile and Learn (ptz.py)
 PTZ_ACTIONS = ("learn", "mark", "edit", "save", "use", "degrees")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name>: the deprecated alias (swap.py)
@@ -719,6 +732,7 @@ class Host:
         self._held = {}                     # a Matrix's changes held for Take (matrix.py):
                                             # {id(instance): (instance, {crosspoint: value})}
         self._salvo_loaded = {}             # a Matrix's Salvo loaded last: {id(instance): (instance, name)}
+        self._filter_set_loaded = {}        # and its Filter set loaded last, the same way
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
@@ -1037,6 +1051,7 @@ class Host:
             self.programs.age()
             self.graph, self.size = graph, size
             self._salvo_loaded = {}             # a patch opened: none loaded yet
+            self._filter_set_loaded = {}
             self._standins = {i for i, inst in instances.items() if inst.manifest.missing}   # (#430)
             self._map_history = {}
             self._map_selected.clear()
@@ -1823,6 +1838,9 @@ class Host:
         labelled = self._label_message(name, args)
         if labelled is not None:
             return labelled
+        filtering = self._filter_message(name, args)
+        if filtering is not None:
+            return filtering
         ptz = self._ptz_message(name, args)
         if ptz is not None:
             return ptz
@@ -2306,6 +2324,119 @@ class Host:
         except ValueError as e:
             return False, str(e)
         return True, ""
+
+    def _filter_message(self, name, args):
+        """/lumensynth/<matrix>/filter/<output> <n> <1|0>, .../filter/clear and
+        /lumensynth/<matrix>/filterset/save|load|remove <name> (#640), else None."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] not in ("filter", "filterset"):
+            return None
+        with self.lock:
+            inst = self._instance(parts[1])
+            if inst is None or not matrix_module.is_matrix(inst):
+                return None
+        try:
+            if parts[2] == "filterset":
+                if parts[3] not in SALVO_ACTIONS:
+                    return None
+                if len(args) != 1 or not isinstance(args[0], str):
+                    return False, "not a Filter set's name"
+                {"save": self.save_filter_set, "load": self.load_filter_set,
+                 "remove": self.remove_filter_set}[parts[3]](parts[1], args[0], notify=False)
+            elif parts[3] == FILTER_CLEAR:
+                self.set_filter(parts[1], None, notify=False)
+            elif matrix_module.is_output(parts[3]):
+                ok = (len(args) == 2 and all(isinstance(a, (int, float)) and not isinstance(a, bool) for a in args)
+                      and math.isfinite(args[0]))
+                if not ok:
+                    return False, "a Filter's message is <input number> <1 checked | 0 unchecked>"
+                self.check_input(parts[1], parts[3], int(round(args[0])), bool(args[1]), notify=False)
+            else:
+                return None
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
+
+    def check_input(self, instance_id, port, n, checked, notify=True):
+        """Check or uncheck input number n in a Matrix's output `port` Filter (matrix.py): an
+        unchecked input isn't offered on that output's own panel. Raises ValueError: not a Matrix,
+        no such output, or no such input."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            if not any(p.id == port for p in inst.manifest.outputs):
+                raise ValueError(f"{inst.name} has no output {port!r}")
+            if not any(p.number == n for p in inst.manifest.inputs):
+                raise ValueError(f"{inst.name} has no input {n}")
+            kept = matrix_module.filtered(inst)
+            off = set(kept.get(port, ())) - {n} if checked else set(kept.get(port, ())) | {n}
+            kept[port] = sorted(off)
+            self._keep_filter(inst, kept)
+        if notify:
+            self._changed()
+
+    def set_filter(self, instance_id, kept, notify=True):
+        """Make a Matrix's whole Filter `kept` ({output port: [unchecked input numbers]}; None or {}:
+        every input checked). Raises ValueError: not a Matrix."""
+        with self.lock:
+            self._keep_filter(self._matrix(instance_id), matrix_module._filter_of(kept or {}))
+        if notify:
+            self._changed()
+
+    def _keep_filter(self, inst, kept):
+        kept = {port: ns for port, ns in kept.items() if ns}
+        if kept:
+            inst.extra[matrix_module.FILTER] = kept
+        else:
+            inst.extra.pop(matrix_module.FILTER, None)
+
+    def save_filter_set(self, instance_id, name, notify=True):
+        """Keep a Matrix's Filter as its Filter set `name`, replacing one of that name. Raises
+        ValueError: not a Matrix, or not a name (as a Salvo's)."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            name = matrix_module.salvo_name(name)
+            kept = matrix_module.filter_sets(inst)
+            kept[name] = matrix_module.filtered(inst)
+            inst.extra[matrix_module.FILTER_SETS] = kept
+            self._filter_set_loaded[id(inst)] = (inst, name)        # what the Filter is now
+        if notify:
+            self._changed()
+
+    def load_filter_set(self, instance_id, name, notify=True):
+        """Make a Matrix's Filter its Filter set `name`'s. Raises ValueError: not a Matrix, or no
+        Filter set of that name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            name = name.strip() if isinstance(name, str) else name
+            kept = matrix_module.filter_sets(inst).get(name)
+            if kept is None:
+                raise ValueError(f"{inst.name} has no Filter set {name!r}")
+            self._keep_filter(inst, kept)
+            self._filter_set_loaded[id(inst)] = (inst, name)
+        if notify:
+            self._changed()
+
+    def filter_set_loaded(self, inst):
+        """The name of the Filter set a Matrix instance loaded (or saved) last, "" for none. Host locked."""
+        was, name = self._filter_set_loaded.get(id(inst), (None, ""))
+        return name if was is inst else ""
+
+    def remove_filter_set(self, instance_id, name, notify=True):
+        """Remove a Matrix's Filter set. Raises ValueError: not a Matrix, or no Filter set of that name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            kept = matrix_module.filter_sets(inst)
+            name = name.strip() if isinstance(name, str) else name
+            if kept.pop(name, None) is None:
+                raise ValueError(f"{inst.name} has no Filter set {name!r}")
+            if self._filter_set_loaded.get(id(inst), (None, None))[1] == name:
+                del self._filter_set_loaded[id(inst)]
+            if kept:
+                inst.extra[matrix_module.FILTER_SETS] = kept
+            else:
+                inst.extra.pop(matrix_module.FILTER_SETS, None)
+        if notify:
+            self._changed()
 
     def _ptz_message(self, name, args):
         """/lumensynth/<ptz>/ptz/<action> ...: PtzService.action, else None."""
@@ -3869,6 +4000,9 @@ class Host:
         self._salvo_loaded = {id(graph.instances[q.id]): (graph.instances[q.id], name)     # and the Salvo
                               for q, name in self._salvo_loaded.values()                  # each loaded last
                               if graph.instances.get(q.id) is not None}
+        self._filter_set_loaded = {id(graph.instances[q.id]): (graph.instances[q.id], name)   # and Filter set
+                                   for q, name in self._filter_set_loaded.values()
+                                   if graph.instances.get(q.id) is not None}
         old.release()
         self.programs.age()         # what only `old` drew with is spare for a few edits, then released
         return True
@@ -3985,7 +4119,9 @@ class Host:
         (/lumensynth/<router>/inputs/labels <text> ..., routers.shown_input_labels), feedback only;
         each Matrix the Salvo it loaded last (/lumensynth/<matrix>/salvo/loaded <name>, "" none)
         and, after each output's crosspoint address, the inputs that routed there feed back
-        (/lumensynth/<matrix>/<output>/loops <n> ..., matrix.feedback with every_route, #660);
+        (/lumensynth/<matrix>/<output>/loops <n> ..., matrix.feedback with every_route, #660), the
+        inputs its Filter unchecks (/lumensynth/<matrix>/<output>/filtered <n> ..., #640) and the
+        Filter set loaded last (/lumensynth/<matrix>/filterset/loaded <name>);
         each parameter's label (_labels: a Control's name, a Matrix output's label) at its address
         + /label, feedback only (#526), and each instance's and Group's short label
         (/lumensynth/<id>/short_label, #581). Then each
@@ -4016,6 +4152,10 @@ class Host:
                     loops = matrix_module.feedback(inst, self.graph.instances, every_route=True)
                     out += [(PARAM_ADDRESS.format(instance=inst.id, param=p.id) + LOOPS, loops.get(p.id, []))
                             for p in inst.manifest.outputs]     # where a layout's button takes a hold (#660)
+                    off = matrix_module.filtered(inst)          # what each output's panel leaves out (#640)
+                    out += [(PARAM_ADDRESS.format(instance=inst.id, param=p.id) + FILTERED, off.get(p.id, []))
+                            for p in inst.manifest.outputs]
+                    out.append((FILTER_SET_LOADED.format(instance=inst.id), [self.filter_set_loaded(inst)]))
                 if mapping_module.is_mapping(inst):     # its surfaces' corners and mesh points
                     for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
                         for word, which in WHICH_ADDRESS.items():

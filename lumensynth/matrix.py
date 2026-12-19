@@ -44,6 +44,19 @@ a confirmed one, its value followed by "confirm" (/lumensynth/<matrix>/output4 2
 page asks first (Route / Cancel), and an exported TouchOSC button needs a hold
 (touchosc_export.feedback_button). Recalls apply without asking, a Salvo's load or a Preset's
 recall: one was confirmed when it was made. Modulating a crosspoint (its depth) is not asked either.
+
+Its Filter (#640) says which Sources each output's own panel offers: kept in the patch with the
+Matrix ("filter": {output port: [the input numbers left unchecked]}), an output with none
+unchecked offering every input, as before. It routes nothing and refuses no crosspoint: a
+controller's single-destination panel (the TouchOSC layout's Nest page) lists only an output's
+checked Sources, packed from its first button, so 25 buttons serve a bigger Matrix and each slot
+tab offers its own set. The page's Matrix pane edits it (its Filter mode: a cell checks or unchecks
+instead of routing), over OSC /lumensynth/<matrix>/filter/<output> <input> <1 checked | 0>, and
+/lumensynth/<matrix>/filter/clear checks every one again; each output's unchecked inputs go out as
+feedback (/lumensynth/<matrix>/<output>/filtered <n> ...). A Filter set is a named copy of the
+whole Filter, kept beside the Salvos ("filter_sets": {name: {output port: [numbers]}}) and saved,
+loaded (replacing the Filter) and removed as they are (/lumensynth/<matrix>/filterset/save|load|
+remove <name>; feedback /lumensynth/<matrix>/filterset/loaded <name>, the one loaded last).
 """
 import math
 import re
@@ -58,6 +71,8 @@ USE_TAKE = "use_take"   # the toggle that holds crosspoint changes for Take
 TAKE = "take"           # the Trigger that lands them
 SALVOS = "salvos"       # the patch's field of an instance (graph.Instance.extra) keeping its Salvos
 MAX_SALVO_NAME = 64
+FILTER = "filter"       # the patch's field of an instance keeping its Filter: {output port: [unchecked inputs]}
+FILTER_SETS = "filter_sets"     # and its Filter sets: {name: Filter}
 LABELS = "labels"       # the patch's field of an instance keeping its outputs' labels
 MAX_LABEL = 32          # characters: a label fits a button
 CONFIRM = "confirm"     # a crosspoint set's last argument confirming a Feedback crosspoint
@@ -85,6 +100,48 @@ def salvos(inst):
     return {str(name): {str(port): int(n) for port, n in ports.items()
                         if isinstance(n, (int, float)) and not isinstance(n, bool) and math.isfinite(n)}
             for name, ports in raw.items() if isinstance(ports, dict)}
+
+
+def _numbers(raw):
+    """A list of input numbers as kept: whole, positive, each once, in order; [] for junk."""
+    if not isinstance(raw, list):
+        return []
+    return sorted({int(n) for n in raw if isinstance(n, (int, float)) and not isinstance(n, bool)
+                   and math.isfinite(n) and n >= 1})
+
+
+def _filter_of(raw):
+    """{output port: [unchecked input numbers]} from a kept Filter: well-formed ports, none empty."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {str(port): _numbers(ns) for port, ns in raw.items() if is_output(str(port))}
+    return {port: ns for port, ns in out.items() if ns}
+
+
+def filtered(inst):
+    """A Matrix instance's Filter (#640): {output port: the input numbers unchecked for it}, for
+    the outputs that have any (an instance's "filter", graph.Instance.extra, or a patch's dict)."""
+    return _filter_of(inst.get(FILTER) if isinstance(inst, dict) else inst.extra.get(FILTER))
+
+
+def filter_sets(inst):
+    """A Matrix instance's Filter sets, {name: Filter}: those well formed."""
+    raw = inst.extra.get(FILTER_SETS)
+    if not isinstance(raw, dict):
+        return {}
+    return {str(name): _filter_of(f) for name, f in raw.items() if isinstance(f, dict)}
+
+
+def filter_set_names(inst):
+    """A Matrix instance's Filter sets' names, sorted ignoring case."""
+    return sorted(filter_sets(inst), key=str.casefold)
+
+
+def shown_inputs(inst, port, numbers):
+    """Of input `numbers` (in order), those output `port` of a Matrix instance offers: its checked
+    ones (filtered)."""
+    off = set(filtered(inst).get(port, ()))
+    return [n for n in numbers if n not in off]
 
 
 def salvo_names(inst):
@@ -150,14 +207,14 @@ def grid(inst, instances, pending, held=None, groups=()):
                   "hidden", "live": the input number it shows now (0: none), "pending": the input
                   number waiting for the quantize point, or None, "held": the input number held for
                   Take, or None, "feedback": the numbers of the inputs that routed into it feed back
-                  into themselves (feedback)}],
+                  into themselves (feedback), "filtered": the input numbers its Filter unchecks}],
      "hidden_live": how many hidden outputs show an input, "use_take": whether it holds changes
-     for Take, "salvos": its Salvos' names}
+     for Take, "salvos": its Salvos' names, "filter_sets": its Filter sets' names}
     `instances`: the patch's, {id: graph.Instance}, in patch order. `pending`: {output port: the
     input number waiting for the quantize point}, for those that have one. `held`: the same, held
     for Take. `groups`: the patch's Groups (groups.of), for the inputs' labels."""
     hide, held, named = hidden(inst), held or {}, labels(inst)
-    loops = feedback(inst, instances, pending, held)
+    loops, off = feedback(inst, instances, pending, held), filtered(inst)
     inputs = []
     for p in inst.manifest.inputs:
         src = inst.wires.get(p.id)
@@ -173,10 +230,10 @@ def grid(inst, instances, pending, held=None, groups=()):
                         "hidden": p.id in hide, "live": int(round(inst.values.targets[p.id])),
                         "pending": None if waiting is None else int(round(waiting)),
                         "held": None if kept is None else int(round(kept)),
-                        "feedback": loops.get(p.id, [])})
+                        "feedback": loops.get(p.id, []), "filtered": off.get(p.id, [])})
     return {"inputs": inputs, "outputs": outputs,
             "hidden_live": sum(1 for o in outputs if o["hidden"] and o["live"]),
-            "use_take": holds(inst), "salvos": salvo_names(inst)}
+            "use_take": holds(inst), "salvos": salvo_names(inst), "filter_sets": filter_set_names(inst)}
 
 
 def routes(inst, pending=None, held=None):
