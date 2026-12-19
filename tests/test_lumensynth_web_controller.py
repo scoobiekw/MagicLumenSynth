@@ -356,6 +356,15 @@ def test_a_new_code_closes_the_pages_paired_with_the_old_one(wc, page):
     assert get(wc, f"/?k={CODE}")[0] == 403 and get(wc, "/?k=XYZ789")[0] == 200
 
 
+def test_a_page_left_open_with_the_old_code_is_told_so_and_never_locks_its_tablet_out(wc):
+    wc.set_code("XYZ789")
+    for _ in range(web_controller.FAILS + 5):         # a backgrounded tab, reconnecting again and again
+        old = Page(wc.port, code=CODE)
+        assert old.status == 101 and old.until(lambda m: False) == ("close", web_controller.CLOSE_CODE)
+        old.close()
+    assert wc.paired("127.0.0.1", "XYZ789")            # the new code still works from the same address
+
+
 def test_stopping_closes_every_page_and_starting_again_serves(wc, page):
     page.until(lambda m: "hello" in m)
     port = wc.port

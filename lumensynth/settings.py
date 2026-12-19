@@ -184,7 +184,17 @@ def read_ports(folder):
     """The ports kept in the settings folder (ports.json), else DEFAULT_PORTS (also for a file
     that is damaged or holds ports that won't do)."""
     try:
-        return check_ports({**DEFAULT_PORTS, **read_json(os.path.join(folder, PORTS), {})})
+        kept = read_json(os.path.join(folder, PORTS), {})
+        ports = {**DEFAULT_PORTS, **kept}
+        if isinstance(kept, dict) and "controller" not in kept:     # kept before the web controller: its
+            try:                                                    # default must not void the rest
+                http = int(ports["http"])
+                if http <= ports["controller"] < http + HTTP_TRIES:
+                    ports["controller"] = next(p for p in range(http + HTTP_TRIES, PORT_RANGE[1])
+                                               if p != ports["oscquery"])
+            except (TypeError, ValueError, StopIteration):
+                pass
+        return check_ports(ports)
     except (OSError, ValueError):
         return dict(DEFAULT_PORTS)
 

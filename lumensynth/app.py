@@ -2188,7 +2188,8 @@ class App:
             wc.set_code(setting["code"])
         if setting["on"] and wc.server is None:
             if wc.start(self.ports["controller"]):
-                print("Web controller: " + "  ".join(wc.urls()), flush=True)
+                print(f"Web controller: on TCP port {wc.port} (File > Settings > Web controller has its QR code)",
+                      flush=True)                # never the link: it carries the pairing code, and logs get shared
             else:
                 print(wc.error, flush=True)
         elif not setting["on"]:

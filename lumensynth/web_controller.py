@@ -223,6 +223,7 @@ class WebController:
         self._stop = threading.Event()
         self._layout = None
         self._fails = {}                # ip -> [times of wrong codes]
+        self.old_code = None            # the code before New code: refused, but never counted as a guess
         self.feedback_frames = 0
 
     # ------------------------------------------------------------ the server
@@ -259,6 +260,8 @@ class WebController:
 
     def set_code(self, code):
         """Pair with `code` from now on: the pages paired with the old one are closed."""
+        if code != self.code:
+            self.old_code = self.code
         self.code = code
         self._close_clients(CLOSE_CODE, lambda c: c.code != code)
 
@@ -299,6 +302,8 @@ class WebController:
                 self._fails[ip] = fails
                 return False
             ok = isinstance(code, str) and hmac.compare_digest(code.upper().encode(), self.code.encode())
+            if not ok and self.is_old(code):    # a page left open from before New code: not a guess
+                return False
             if not ok:
                 fails.append(now)
             if fails:
@@ -308,6 +313,11 @@ class WebController:
             if len(self._fails) > 1000:             # a sweep of addresses: keep the latest
                 self._fails = dict(list(self._fails.items())[-100:])
         return ok
+
+    def is_old(self, code):
+        """Whether `code` is the one New code replaced."""
+        return bool(self.old_code) and isinstance(code, str) and hmac.compare_digest(code.upper().encode(),
+                                                                                       self.old_code.encode())
 
     # ------------------------------------------------------------ layout
     def current_layout(self):
@@ -503,6 +513,8 @@ def _handler(controller):
             if url.path not in ("/", "/manifest.json", "/ws"):
                 return self._send(404, b"not found", "text/plain")
             code = (parse_qs(url.query).get("k") or [""])[0]
+            if url.path == "/ws" and controller.is_old(code):
+                return self._socket(None)           # told so in the WebSocket, so the page stops retrying
             if not controller.paired(self.client_address[0], code):
                 self.close_connection = True
                 return self._send(403, REFUSED_PAGE.encode(), "text/html; charset=utf-8")
@@ -527,6 +539,10 @@ def _handler(controller):
             self.end_headers()
             self.wfile.flush()
             sock = self.connection
+            self.close_connection = True
+            if code is None:                        # the old code: closed at once with CLOSE_CODE
+                self.wfile.write(close_frame(CLOSE_CODE))
+                return
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code)
             self.close_connection = True

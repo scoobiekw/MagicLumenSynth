@@ -2,6 +2,7 @@
 (__main__.launch_ports: the kept ones, a command-line flag winning) and how an update's restart
 passes the launch on (updater.Updater.restart). No GL, no network."""
 import argparse
+import json
 
 import pytest
 
@@ -57,6 +58,13 @@ def test_ports_that_wont_do_are_refused_and_nothing_is_kept(tmp_path, ports, why
         settings.write_ports(tmp_path, ports)
 
     assert not (tmp_path / settings.PORTS).exists()
+
+
+def test_ports_kept_before_the_web_controller_are_kept_when_its_default_would_clash(tmp_path):
+    old = {"http": 9000, "osc": 9100, "feedback": 9101, "rtpmidi": 5104, "oscquery": 9020}     # 9013 is in 9000-9019
+    (tmp_path / settings.PORTS).write_text(json.dumps(old), encoding="utf-8")
+
+    assert settings.read_ports(tmp_path) == {**old, "controller": 9021}
 
 
 @pytest.mark.parametrize("text", ["not json", '{"osc": 9011}', '["a list"]'])
