@@ -4232,11 +4232,19 @@
           ]
         },
         {
-          "id": "s1_key",
-          "name": "1 Luma key",
+          "id": "s1_black",
+          "name": "1 Black",
           "param": [
             "side_a_s1_key",
-            "key"
+            "black"
+          ]
+        },
+        {
+          "id": "s1_white",
+          "name": "1 White",
+          "param": [
+            "side_a_s1_key",
+            "white"
           ]
         },
         {
@@ -4336,11 +4344,19 @@
           ]
         },
         {
-          "id": "s2_key",
-          "name": "2 Luma key",
+          "id": "s2_black",
+          "name": "2 Black",
           "param": [
             "side_a_s2_key",
-            "key"
+            "black"
+          ]
+        },
+        {
+          "id": "s2_white",
+          "name": "2 White",
+          "param": [
+            "side_a_s2_key",
+            "white"
           ]
         },
         {
@@ -4818,11 +4834,19 @@
           ]
         },
         {
-          "id": "s1_key",
-          "name": "1 Luma key",
+          "id": "s1_black",
+          "name": "1 Black",
           "param": [
             "side_b_s1_key",
-            "key"
+            "black"
+          ]
+        },
+        {
+          "id": "s1_white",
+          "name": "1 White",
+          "param": [
+            "side_b_s1_key",
+            "white"
           ]
         },
         {
@@ -4922,11 +4946,19 @@
           ]
         },
         {
-          "id": "s2_key",
-          "name": "2 Luma key",
+          "id": "s2_black",
+          "name": "2 Black",
           "param": [
             "side_b_s2_key",
-            "key"
+            "black"
+          ]
+        },
+        {
+          "id": "s2_white",
+          "name": "2 White",
+          "param": [
+            "side_b_s2_key",
+            "white"
           ]
         },
         {

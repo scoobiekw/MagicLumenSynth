@@ -1301,7 +1301,7 @@ def test_mirrors_off_is_a_bypass_beside_its_name_over_three_pairs(instrument_exp
     other Bypasses."""
     blob, _ = instrument_export
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
-    row = "page1_m2_mirror"
+    row = "page1_m3_mirror"
     lines = [kids[row], kids[row + "_line2"], kids[row + "_line3"]]
     assert row + "_line4" not in kids and row + "_off" not in kids
     assert [prop(n, "tag").split()[2:] for n in lines] == [["left_to_right", "right_to_left"], ["top_to_bottom", "bottom_to_top"],
@@ -1311,7 +1311,7 @@ def test_mirrors_off_is_a_bypass_beside_its_name_over_three_pairs(instrument_exp
     assert bypass.get("type") == "BUTTON" and prop(bypass, "buttonType") == "2" and text_of(kids[row + "_bypass_label"]) == "Bypass"
     assert prop(bypass, "tag").split()[0] == "off" and prop(bypass, "tag").split()[2:] == [row, "left_to_right"]
     geo = frame(kids["page1_side_a_s1_geo_bypass"])
-    b, nm, zoom = frame(bypass), frame(name), frame(kids["page1_m2_scale"])
+    b, nm, zoom = frame(bypass), frame(name), frame(kids["page1_m3_scale"])
     first, last = frame(lines[0]), frame(lines[-1])
     assert (b[1], b[3]) == (geo[1], geo[3]) == (nm[1], nm[3]) and nm[0] == first[0] and nm[0] + nm[2] < b[0]
     assert b[0] + b[2] == first[0] + first[2] and b[2] == pytest.approx(first[2] / 2, abs=1)    # over its second column
@@ -1376,7 +1376,7 @@ def test_mirrors_bypass_sends_off_and_puts_the_fold_back(instrument_export):
     pick on the grid while bypassed puts the Mirror on air, so the Bypass goes out."""
     blob, _ = instrument_export
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
-    row = "page1_m2_mirror"
+    row = "page1_m3_mirror"
     page = LuaPage([kids[n] for n in (row, row + "_line2", row + "_line3", row + "_bypass")])
     lines = [page.controls[n] for n in (row, row + "_line2", row + "_line3")]
     bypass = page.controls[row + "_bypass"]
@@ -1458,7 +1458,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 309                      # the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 325                      # the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -1545,7 +1545,7 @@ def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrumen
     blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
     xy, mirror, hue, zoom, flip, blend = (frame(kids[n]) for n in (
-        "page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift", "page1_m2_scale", "page1_m2_flip_h", "page1_into_mode"))
+        "page1_m3_position_x", "page1_m3_mirror", "page1_m1_hue_shift", "page1_m3_scale", "page1_m3_flip_h", "page1_into_mode"))
     assert hue[0] + hue[2] < xy[0] < zoom[0] < flip[0] < flip[0] + flip[2] <= mirror[0] < mirror[0] + mirror[2] < blend[0]
     under = touchosc_export.LABEL_H                 # a fader's name inside its foot, an XY pad's under it
     assert (xy[1], xy[1] + xy[3] + under) == (hue[1], hue[1] + hue[3]) == (zoom[1], zoom[1] + zoom[3]) and xy[2] == xy[3]
@@ -2292,11 +2292,11 @@ def test_a_side_grid_that_doesnt_fit_goes_on_rather_than_lost(instrument, monkey
     assert not [s for s in info["left_out"] if "mirror" in str(s)]
     for page in pages(blob):
         frames = {prop(n, "name"): frame(n) for n in page.findall("children/node")}
-        mirror = next((f for n, f in frames.items() if n.endswith("_m2_mirror")), None)
+        mirror = next((f for n, f in frames.items() if n.endswith("_m3_mirror")), None)
         blend = next((f for n, f in frames.items() if n.endswith("_into_mode")), None)
         if mirror and blend:
             assert mirror[0] + mirror[2] <= blend[0] or blend[1] + blend[3] <= mirror[1]
-    assert any((prop(n, "name") or "").endswith("_m2_mirror") for p in pages(blob) for n in p.iter("node"))
+    assert any((prop(n, "name") or "").endswith("_m3_mirror") for p in pages(blob) for n in p.iter("node"))
 
 
 # --- Double-tap to reset (scoobiekw/MagicLumenSynth#652)

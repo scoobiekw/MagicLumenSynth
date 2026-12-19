@@ -438,7 +438,7 @@ def test_each_slots_luma_key_comes_after_its_colour_and_its_alpha_reaches_its_co
             assert ((f"{side}_{s}_color", "picture"), (key, "picture")) in wires
             assert ((key, "picture"), (f"{side}_{s}_geo", "picture")) in wires
             assert [c["param"] for c in groups(patch)[side]["controls"] if c["id"].startswith(f"{s}_")
-                    and c["param"][0] == key] == [[key, "key"], [key, "threshold"], [key, "softness"]]
+                    and c["param"][0] == key] == [[key, "black"], [key, "white"], [key, "threshold"], [key, "softness"]]
     with host(ctx) as h:
         h.load_patch(patch)
         t = 0.0
@@ -469,3 +469,22 @@ def test_each_slots_luma_key_comes_after_its_colour_and_its_alpha_reaches_its_co
                 h.run_frame()                       # the same moment: the decks' same frame
                 np.testing.assert_allclose(keyed, h.read_output(f"{side}_blend"), atol=1e-4, err_msg=key)
                 assert h.apply_control_message(f"/lumensynth/{side}_blend/{layer}/now", [was])
+
+
+def test_on_the_touchosc_page_each_slots_black_and_white_sit_side_by_side_under_colours_invert(ctx):
+    """The maintainer's layout: the Luma key's Black and White toggles on the row under Colour's
+    Invert, Black under it and White beside Black, so the key's two faders keep their columns."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.set_time(0.1)
+        h.run_frame()
+        tosc, _ = touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Performance instrument")
+    xml = zlib.decompress(tosc).decode("utf-8")
+    frames = {n: tuple(int(float(v)) for v in re.findall(r"<[xywh]>([-0-9.]+)</[xywh]>", f))
+              for n, f in re.findall(r"<key><!\[CDATA\[name\]\]></key><value><!\[CDATA\[(page1_m\d_(?:invert|black|white))\]\]>"
+                                     r"</value></property><property type='r'><key><!\[CDATA\[frame\]\]></key><value>(.*?)</value>", xml)}
+    invert = next(f for n, f in frames.items() if n.endswith("_invert"))
+    black = next(f for n, f in frames.items() if n.endswith("_black"))
+    white = next(f for n, f in frames.items() if n.endswith("_white"))
+    assert black[0] == invert[0] and black[1] > invert[1] + invert[3] - 1     # under Invert
+    assert white[1] == black[1] and white[0] >= black[0] + black[2]          # beside Black
