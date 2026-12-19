@@ -16,7 +16,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 | Master | the composition's level, magenta, at the right | the level named Master, as the others, under its Group's tab |
 | Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, over the master row |
 | Faders | 18-40 wide; 43-80 pitch | 30-52 wide; 48-100 pitch on a page (as wide as it has room for), 55-73 on the Nest page |
-| XY pads | square, 113-240 (Cam pages: 240, bottom right) | square, as tall as the faders they stand with |
+| XY pads | square, 113-240 (Cam pages: 240, bottom right) | as tall as the faders they stand with, square where they fit |
 | Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way; on Perform and Setup a button or a row's step 44 (a standard iPad's 44 pt) |
 
 ## Rules
@@ -47,8 +47,11 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    axes): floats of one instance whose ids differ only in a last `x` and `y` (`position_x` and
    `position_y`, `dx` and `dy`, `iMouse.x` and `iMouse.y`, `offset_x` and `offset_y`), and a PTZ
    head's `pan` (X) and `tilt` (Y), whichever comes first. On every page: the Perform pages, Setup's, and the Nest page,
-   where the pads stand at the right end of the fader row (as the rig's camera pages have theirs),
-   one per pair the routed input plays (of the rig's 14 places, a pad takes one). Its name under it: "X / Y".
+   where the pads stand just after the routed input's own last fader (a PTZ camera's preset buttons
+   between), moving as the routed input changes, so an input with fewer faders gives its pads their
+   room; as tall as the faders, square where they fit (the faders close up to 43 for the input that
+   needs it, and only its pads narrow), one per pair the routed input plays (of the rig's 14
+   places, a pad takes one). Its name under it: "X / Y".
    A Perform or Setup page's fader has its name inside its foot, white, sized to its column, as the
    strip's levels show theirs, so the fader runs its column's full height (the maintainer's choice
    over the rig's name under it); the Nest page's faders keep theirs under them for now. A page

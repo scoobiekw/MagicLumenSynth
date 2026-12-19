@@ -1447,14 +1447,15 @@ NEST_FADER_SCRIPT = """\
 -- block its X and its Y), then one receive-only per tab's crosspoint. The crosspoint's feedback (which input the output shows)
 -- enables that input's block, names the fader (<fader>_name) after its parameter, and hides it
 -- for an input with none here; the master row's "target" {t, n, r, g, b} switches to tab t's
--- output, in its colour. A tag
+-- output, in its colour. A line "at <input>=<x> <y> <w> <h>" (an XY pad's, frame_line) moves it
+-- there for that input, its name under it (just after that input's own last fader). A tag
 -- whose first word is "sync" asks the host for every value after a switch, so the faders show
 -- where the newly routed parameters are (one fader per page asks).
-local crosspoints, inputs, names, routed = {}, {}, {}, {}
+local crosspoints, inputs, names, routed, frames = {}, {}, {}, {}, {}
 local active, asks = 1, false
 
 local function parse()
-  crosspoints, inputs, names = {}, {}, {}
+  crosspoints, inputs, names, frames = {}, {}, {}, {}
   local first = true
   for line in string.gmatch(self.tag, "[^\\n]+") do
     if first then
@@ -1470,6 +1471,8 @@ local function parse()
     else
       local n, name = string.match(line, "^(%d+)=(.*)$")
       if n ~= nil then inputs[#inputs + 1] = tonumber(n); names[tonumber(n)] = name end
+      local at, x, y, w, h = string.match(line, "^at (%d+)=(%S+) (%S+) (%S+) (%S+)$")
+      if at ~= nil then frames[tonumber(at)] = {tonumber(x), tonumber(y), tonumber(w), tonumber(h)} end
     end
   end
 end
@@ -1487,9 +1490,14 @@ local function show(n)
     if inputs[i] == n then at = i end
   end
   self.visible = at ~= nil
+  local f = frames[n]
+  if f ~= nil then
+    self.frame.x, self.frame.y, self.frame.w, self.frame.h = f[1], f[2], f[3], f[4]
+  end
   local l = self.parent:findByName(self.name .. "_name")
   if l ~= nil then
     l.visible = at ~= nil
+    if f ~= nil then l.frame.x, l.frame.w = f[1], f[3] end
     if at ~= nil then
       l.values.text = names[n]
       local _, letters = string.gsub(names[n], "[^\\128-\\191]", "")    -- characters, not UTF-8 bytes
@@ -1542,16 +1550,17 @@ PRESET_SCRIPT = """\
 -- (<button>_ring) fills and it stores where that camera is as its preset. The tag's first line is
 -- NEST_FADER_SCRIPT's (each tab's crosspoint address and the input it routes, "<address>=<n>"),
 -- then a line "<input>=<camera>" (its instance's address, /lumensynth/<id>) for each Matrix
--- input that plays a PTZ camera, then "preset <k>". It shows only while the output of the tab
+-- input that plays a PTZ camera, a line "at <input>=<x> <y> <w> <h>" for each (its frame for that
+-- input, frame_line: just after its last fader), then "preset <k>". It shows only while the output of the tab
 -- picked routes one of those inputs; the master row's "target" {t, n, r, g, b} switches tabs, in
 -- tab t's colour. Its messages: one receive-only per tab's crosspoint.
 local HOLD = %(hold)s
-local crosspoints, cameras, routed = {}, {}, {}
+local crosspoints, cameras, routed, frames = {}, {}, {}, {}
 local active, preset, camera = 1, 1, nil
 local pressed, sent = nil, false
 
 local function parse()
-  crosspoints, cameras = {}, {}
+  crosspoints, cameras, frames = {}, {}, {}
   local first = true
   for line in string.gmatch(self.tag, "[^\\n]+") do
     if first then
@@ -1566,6 +1575,8 @@ local function parse()
     else
       local n, address = string.match(line, "^(%%d+)=(%%S+)$")
       if n ~= nil then cameras[tonumber(n)] = address end
+      local at, x, y, w, h = string.match(line, "^at (%%d+)=(%%S+) (%%S+) (%%S+) (%%S+)$")
+      if at ~= nil then frames[tonumber(at)] = {tonumber(x), tonumber(y), tonumber(w), tonumber(h)} end
       local k = string.match(line, "^preset (%%d+)$")
       if k ~= nil then preset = tonumber(k) end
     end
@@ -1581,12 +1592,25 @@ local function fill(v)
   if ring ~= nil then ring.values.x = v end
 end
 
+local function place(c, x, y, w, h)
+  c.frame.x, c.frame.y, c.frame.w, c.frame.h = x, y, w, h
+end
+
 local function show()
   camera = cameras[routed[active] or -1]
   self.visible = camera ~= nil
+  local f = frames[routed[active] or -1]
+  if f ~= nil then place(self, f[1], f[2], f[3], f[4]) end
   for _, suffix in ipairs({"_ring", "_label"}) do
     local p = part(suffix)
-    if p ~= nil then p.visible = camera ~= nil end
+    if p ~= nil then
+      p.visible = camera ~= nil
+      if f ~= nil and suffix == "_label" then place(p, f[1], f[2], f[3], f[4]) end
+      if f ~= nil and suffix == "_ring" then                   -- as _nest_nodes centres it
+        local side = math.max(8, math.min(f[3], f[4]) - 8)
+        place(p, f[1] + math.floor((f[3] - side) / 2), f[2] + math.floor((f[4] - side) / 2), side, side)
+      end
+    end
   end
 end
 
@@ -1675,16 +1699,18 @@ def nest_salvo_row():
     return (_nest(x0), _nest(y0 + NEST_GRID * dy + h) + GAP, _nest((NEST_GRID - 1) * dx + w), BUTTON)
 
 
-def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, presets=0):
+def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, presets=0, shapes=None):
     """The Nest page's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
     row], [`re_entries` buttons on the row under them, across the grid's width], [`faders` faders],
-    [their names], [`pads` XY pads], [their names], [`presets` preset buttons, row by row]). The
-    faders stand at the rig's pitch from its left; XY pads at the row's right end, square, as tall
-    as the faders where they fit: with pads the faders close up to the rig's layer pages' pitch
-    first (NEST_PITCH_MIN), then the pads shrink. Preset buttons (#668) stand between the faders
-    and the pads, NEST_PRESET_ROWS rows down the faders' height, their room taken first.
-    With `salvos` the faders and pads start under the Salvos' row (nest_salvo_row), their bottoms
-    where they were."""
+    [their names], [XY pads], [their names], [preset buttons]), the last three one list per shape.
+    `shapes` [(faders, pads, presets)] is what each input plays (default: the one, `faders`, `pads`,
+    `presets`); the faders stand at one pitch from the rig's left for all of them, and each shape's
+    preset buttons (#668, NEST_PRESET_ROWS rows down the faders' height) and then its pads follow
+    just after its own last fader, so an input with fewer faders takes their room. The pads are as
+    tall as the faders, square where they fit: the faders close up from the rig's pitch, as far as
+    its layer pages' (NEST_PITCH_MIN), for the input that needs it most, then that input's pads
+    narrow. With `salvos` the faders and pads start under the Salvos' row (nest_salvo_row), their
+    bottoms where they were."""
     x0, y0, w, h, dx, dy = NEST_BUTTON
     grid = [(_nest(x0 + c * dx), _nest(y0 + r * dy), _nest(w), _nest(h)) for r in range(NEST_GRID) for c in range(NEST_GRID)]
     if re_entries <= NEST_GRID:                         # in the grid's columns
@@ -1698,26 +1724,35 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
         _, sy, _, sh = nest_salvo_row()
         top = (sy + sh + GAP) / NEST_SCALE
         fy, fh = top, fy + fh - top
-    room = NEST_PAGE_W - 2 * fx                         # the row's width, the rig's margins either side
-    columns = -(-presets // NEST_PRESET_ROWS) if presets else 0
-    block = columns * NEST_PRESET_W + (columns - 1) * NEST_PAD_GAP if columns else 0
-    room -= block + NEST_PAD_GAP if columns else 0      # the preset buttons' room, and a gap after them
-    side = fh
-    if pads and faders * pitch + pads * (side + NEST_PAD_GAP) > room:
-        pitch = max(NEST_PITCH_MIN, (room - pads * (side + NEST_PAD_GAP)) / max(1, faders))
-        side = min(fh, (room - faders * pitch) / pads - NEST_PAD_GAP)
-    fader_frames = [(_nest(fx + k * pitch), _nest(fy), _nest(fw), _nest(fh)) for k in range(faders)]
+    shapes = [(faders, pads, presets)] if shapes is None else shapes
+    right = NEST_PAGE_W - fx                            # the row's right end, the rig's margin
+
+    def block(q):                                       # the preset buttons' width, and a gap after them
+        columns = -(-q // NEST_PRESET_ROWS)
+        return columns * (NEST_PRESET_W + NEST_PAD_GAP) if q else 0
+
+    def tail(f, at):                                    # where a shape's presets and pads start
+        return fx + f * at if f else fx
+    for f, p, q in shapes:                              # close up for the input whose square pads need it
+        if p and f and tail(f, pitch) + block(q) + p * (fh + NEST_PAD_GAP) - NEST_PAD_GAP > right:
+            pitch = max(NEST_PITCH_MIN, (right - fx - block(q) - p * (fh + NEST_PAD_GAP) + NEST_PAD_GAP) / f)
+    n_faders = max(f for f, _, _ in shapes)
+    fader_frames = [(_nest(fx + k * pitch), _nest(fy), _nest(fw), _nest(fh)) for k in range(n_faders)]
     names = [(_nest(fx + fw / 2 + k * pitch - pitch / 2), _nest(NEST_NAME_Y), _nest(pitch), _nest(NEST_NAME_H))
-             for k in range(faders)]
-    right = NEST_PAGE_W - fx
-    xs = [right - (pads - j) * side - (pads - 1 - j) * NEST_PAD_GAP for j in range(pads)]
-    pad_frames = [(_nest(x), _nest(fy + fh - side), _nest(side), _nest(side)) for x in xs]
-    pad_names = [(_nest(x), _nest(NEST_NAME_Y), _nest(side), _nest(NEST_NAME_H)) for x in xs]
-    left = (xs[0] if xs else right + NEST_PAD_GAP) - NEST_PAD_GAP - block      # just left of the pads
+             for k in range(n_faders)]
     bh = (fh - (NEST_PRESET_ROWS - 1) * NEST_PAD_GAP) / NEST_PRESET_ROWS
-    preset_frames = [(_nest(left + (k % columns) * (NEST_PRESET_W + NEST_PAD_GAP)),
-                      _nest(fy + (k // columns) * (bh + NEST_PAD_GAP)), _nest(NEST_PRESET_W), _nest(bh))
-                     for k in range(presets)]
+    pad_frames, pad_names, preset_frames = [], [], []
+    for f, p, q in shapes:
+        left = tail(f, pitch)
+        columns = -(-q // NEST_PRESET_ROWS)
+        preset_frames.append([(_nest(left + (k % columns) * (NEST_PRESET_W + NEST_PAD_GAP)),
+                               _nest(fy + (k // columns) * (bh + NEST_PAD_GAP)), _nest(NEST_PRESET_W), _nest(bh))
+                              for k in range(q)])
+        left += block(q)
+        side = min(fh, (right - left + NEST_PAD_GAP) / p - NEST_PAD_GAP) if p else fh
+        xs = [left + j * (side + NEST_PAD_GAP) for j in range(p)]
+        pad_frames.append([(_nest(x), _nest(fy), _nest(side), _nest(fh)) for x in xs])
+        pad_names.append([(_nest(x), _nest(NEST_NAME_Y), _nest(side), _nest(NEST_NAME_H)) for x in xs])
     return grid, row, fader_frames, names, pad_frames, pad_names, preset_frames
 
 
@@ -1766,6 +1801,12 @@ def _marked(inst):
     return performance_marks.marked(inst.manifest, inst.extra)
 
 
+def frame_line(n, frame):
+    """A Nest control's tag line "at <input>=<x> <y> <w> <h>": its frame while the output routes
+    input n (NEST_FADER_SCRIPT and PRESET_SCRIPT move it there, its name or ring and label too)."""
+    return f"at {n}=" + " ".join(str(v) for v in frame)
+
+
 def _nest_nodes(pp, name, inst, ports, colour):
     """The Nest page's controls for Matrix `inst`, played by the slot tabs of its outputs `ports`
     (in tab order): the grid, the Re-entries' row and the faders (see above)."""
@@ -1782,8 +1823,23 @@ def _nest_nodes(pp, name, inst, ports, colour):
     salvos = bool(matrix.salvos(inst))
     cameras = {n: cam for n, (_, x) in played.items() if (cam := preset_camera(x)) is not None}
     n_presets = NEST_PRESETS if cameras else 0
-    grid, row, faders, under, pads, pad_names, presets = nest_frames(len(re_entries), n_faders, n_pads, salvos,
-                                                                     n_presets)
+    shapes = [(len(f), len(x), NEST_PRESETS if n in cameras else 0) for n, (f, x) in played.items()]
+    grid, row, faders, under, pad_at, pad_names_at, preset_at = nest_frames(
+        len(re_entries), n_faders, n_pads, salvos, n_presets, shapes or None)
+    pad_at = dict(zip(played, pad_at)) if shapes else {}                # each input's own: after its faders
+    pad_names_at = dict(zip(played, pad_names_at)) if shapes else {}
+    preset_at = dict(zip(played, preset_at)) if shapes else {}
+
+    def shown_at(frames, k):                        # a control's frames per input that has it, and the one shown
+        at = {n: fs[k] for n, fs in frames.items() if k < len(fs)}
+        return at, at.get(routed[0] if routed else None, next(iter(at.values())))
+
+    pads, pad_names, pad_moves = [], [], []
+    for k in range(n_pads):
+        at, shown = shown_at(pad_at, k)
+        pads.append(shown)
+        pad_names.append(shown_at(pad_names_at, k)[1])
+        pad_moves.append(at)
     columns = [(x, w) for x, _, w, _ in grid[:NEST_GRID]]                  # in the grid's columns where they fit
     out = salvo_buttons(name, inst, nest_salvo_row(), NEST_SALVO_COLOUR, columns) if salvos else []
     labels = ROUTER_INPUTS.format(instance=inst.id) + LABELS
@@ -1829,7 +1885,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
         lines = [joystick_word([ips if stick else None for stick, (_, _, ips) in zip(sticks, here)])] if any(sticks) else []
         lines += [reset_word([None if stick else [PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) for ip in ips]
                              for stick, (_, _, ips) in zip(sticks, here)])]                 # (#652)
-        tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, text, _ in here] + lines)
+        moves = [frame_line(n, pad_moves[k][n]) for n, _, _ in here] if kind == "xy" else []
+        tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, text, _ in here] + moves + lines)
 
         def stick_block(ips, on):                   # the script sends the speeds: these only mark the block
             return "".join(osc(PARAM_ADDRESS.format(instance=sp[0].id, param=sp[1].id), "ANY",
@@ -1854,10 +1911,13 @@ def _nest_nodes(pp, name, inst, ports, colour):
                             + value("y", pp.saved_norm(shown[1])) + value("touch", "false"), messages=msgs))
         out.append(label(fname + "_name", first or "", below, nest_name_size(first or ""), visible=first is not None))
     shows = bool(routed) and routed[0] in cameras
-    for k, frame in enumerate(presets, 1):          # a PTZ camera's presets (#668): a tap recalls, a hold stores
+    for k in range(n_presets):                      # a PTZ camera's presets (#668): a tap recalls, a hold stores
+        at, frame = shown_at({n: preset_at[n] for n in cameras}, k)
+        k += 1
         bname = f"{name}_preset{k}"
         tag = "\n".join([" ".join(f"{a}={r}" for a, r in zip(crosspoints, routed))]
-                        + [f"{n}={PREFIX}/{cam.id}" for n, cam in sorted(cameras.items())] + [f"preset {k}"])
+                        + [f"{n}={PREFIX}/{cam.id}" for n, cam in sorted(cameras.items())]
+                        + [frame_line(n, f) for n, f in sorted(at.items())] + [f"preset {k}"])
         out.append(node("BUTTON", bname, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
                                                  prop("tag", "s", tag), prop("script", "s", PRESET_SCRIPT),
                                                  prop("visible", "b", shows)],
