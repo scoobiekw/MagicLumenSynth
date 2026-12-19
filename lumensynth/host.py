@@ -428,6 +428,7 @@ UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
 NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
 VALUE_SUFFIXES = ("",) + NOW_SUFFIXES + NORM_SUFFIXES   # those that set a parameter's value
+FEEDBACK_KEPT = 50000                           # parameters' controls() entries kept (Host._param_feedback) at most
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
@@ -720,6 +721,7 @@ class Host:
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
+        self._feedback_kept = {}            # (instance id, parameter id) -> (p, what it shows, its controls() entries)
         self.control_listeners = []         # called after a control change with the {(instance id, parameter id)}
                                             # a batch of plain value messages set, or None: anything may have
                                             # changed (feedback: a fader's stream lists its own values, #669)
@@ -4031,20 +4033,35 @@ class Host:
                 out.append((PARAM_ADDRESS.format(instance=inst.id, param=p.id) + PENDING,
                             [int((id(inst), p.id) in waiting)]))
             return
-        addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
-        mod = inst.values.mods.get(p.id)
-        if mod is not None:
-            v = inst.values.modulated(p)
-        if p.type == "float":
-            out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, inst.values.range(p)))])]
-        elif p.type == "toggle":
-            out.append((addr, [int(v)]))
+        values = inst.values
+        v, mod = values.targets[p.id], values.mods.get(p.id)
+        key = seen = None
+        if mod is None:                     # its entries kept while what they show stays (#669: a full
+            seen = (v, values.range(p) if p.type == "float" else None,     # listing of a big patch
+                    values.depths[p.id] if p.field else None)               # formatted thousands)
+            key = (inst.id, p.id)
+            kept = self._feedback_kept.get(key)
+            if kept is not None and kept[0] is p and kept[1] == seen:
+                out += kept[2]
+                return
         else:
-            out.append((addr, [v]))
+            v = values.modulated(p)
+        addr = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
+        if p.type == "float":
+            mine = [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, values.range(p)))])]
+        elif p.type == "toggle":
+            mine = [(addr, [int(v)])]
+        else:
+            mine = [(addr, [v])]
         if p.field:
-            out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
+            mine.append((addr + "/depth", [float(values.depths[p.id])]))
         if mod is not None:
-            out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v]) for k, v in mod.shown().items()]
+            mine += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v]) for k, v in mod.shown().items()]
+        elif key is not None:
+            if len(self._feedback_kept) > FEEDBACK_KEPT:
+                self._feedback_kept.clear()
+            self._feedback_kept[key] = (p, seen, mine)
+        out += mine
 
     def controls_of(self, params):
         """controls()' entries for the parameters `params` ({(instance id, parameter id)}), and the
@@ -4129,16 +4146,21 @@ class Host:
     def _control_feedback(self, sent):
         """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner
         parameter's address and those below it, at the Control's own."""
-        out, below = [], None
-        for g in groups_module.of(self.fields):
-            for c in g.get("controls", []):
-                if below is None:           # a parameter's address -> what `sent` has at and below it, in
-                    below, depth = {}, PARAM_ADDRESS.count("/") + 1     # order: looked through once, not
-                    for a, v in sent:                                   # once per Control
-                        below.setdefault("/".join(a.split("/", depth)[:depth]), []).append((a, v))
-                inner = PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1])
-                own = PARAM_ADDRESS.format(instance=g["id"], param=c["id"])
-                out += [(own + a[len(inner):], v) for a, v in below.get(inner, ())]
+        controls = [(PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1]),
+                     PARAM_ADDRESS.format(instance=g["id"], param=c["id"]))
+                    for g in groups_module.of(self.fields) for c in g.get("controls", [])]
+        if not controls:
+            return []
+        inners = {inner for inner, _ in controls}
+        below = {}                          # a Control's parameter's address -> what `sent` has at and below
+        for a, v in sent:                   # it, in order: looked through once, not once per Control, and
+            cut = a.find("/", a.find("/", a.find("/", 1) + 1) + 1)  # only to its parameter's address (#669)
+            key = a if cut < 0 else a[:cut]
+            if key in inners:
+                below.setdefault(key, []).append((a, v))
+        out = []
+        for inner, own in controls:
+            out += [(own + a[len(inner):], v) for a, v in below.get(inner, ())]
         return out
 
     # ------------------------------------------------------------ Ableton Link (link_clock.py)
