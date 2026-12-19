@@ -4064,6 +4064,15 @@ class Host:
             out += self._control_feedback(out)
         return out
 
+    def moving_params(self):
+        """{(instance id, parameter id)} of the parameters that move with no edit: modulated, or
+        faded by an Auto (fades.py). OSCQuery streams these each tick (oscquery.values_of)."""
+        with self.lock:
+            fading = self.fades.moving()
+            return {(inst.id, p.id) for inst in (self.graph.instances.values() if self.graph else ())
+                    for p in inst.manifest.parameters
+                    if p.type != "trigger" and (p.id in inst.values.mods or (id(inst.values), p.id) in fading)}
+
     def moving_controls(self):
         """The part of controls() that moves with no edit, from frame to frame: each instance's
         tally, each Take's /pending, each modulated parameter's and each fading one's (an Auto,

@@ -12,6 +12,7 @@
 - **Merging several PRs**: `python tools/merge_order.py` trial-merges the open PRs with `origin/main` and with each other, names the files that conflict and suggests an order, so each conflict is fixed once. It merges nothing.
 - **Archiving sessions**: archive a session you started once it is no longer needed: its PR is merged or closed (or it ended with nothing to land), it isn't working, nothing in it waits on the user, and no planned release still waits on its work. Check first that its branch is merged or pushed, so no work is lost. Archive, never delete; leave alone sessions the user started and the session that started you. Say in one line which sessions you archived.
 - **Releasing**: `release.ps1 -Version X -Notes notes.md -MacOS checked|unchecked` (try `-DryRun` first). It waits for CI, builds, self-tests and publishes; see "Building and releasing" in README.md.
+- **Fast and good enough is better than perfect**: land the change that fixes the problem, and make the smaller polish a follow-up rather than holding the work for it.
 - **Review standards**: CODING_STANDARDS.md. **Vocabulary**: GLOSSARY.md.
 
 ## Agent skills

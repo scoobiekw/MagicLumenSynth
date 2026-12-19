@@ -3,7 +3,9 @@ stream of value messages, and OSC feedback used to list every value of the patch
 (Host.controls: 4,161 entries, 14 ms under the host's lock, on the performance instrument), which
 took the frame rate from 60 to 45 at 60 messages a second, and lower on a loaded computer. A value
 message now has feedback list its own parameter's entries alone (Host.controls_of), and nothing
-at all with no controller to send to."""
+at all with no controller to send to. OSCQuery, which built its whole tree (as long again) for
+each change and 30 times a second while a client was connected, streams the values a batch set,
+and on its ticks what moves, building the tree once a second."""
 import os
 import sys
 import time
@@ -16,6 +18,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import oscquery  # noqa: E402
 from lumensynth.feedback import OscFeedback  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
 from test_lumensynth_osc_load import Frames  # noqa: E402
@@ -143,3 +146,60 @@ def test_a_crossfade_by_hand_holds_the_frame_rate(host, feedback):
     assert busy <= quiet + 3, f"{busy} frames late while the fader moved, {quiet} without"
     mean = 1000 * sum(took) / len(took)
     assert mean < 2.0, f"a fader message took {mean:.1f} ms"
+
+
+class Listener:
+    """An OSCQuery client LISTENing to everything."""
+
+    def listens(self, path):
+        return True
+
+
+@pytest.fixture
+def osc_query(host, monkeypatch):
+    """An OSCQuery server on a clock of its own with a client, its values noted and its whole
+    tree's builds counted."""
+    clock = [100.0]
+    server = oscquery.OscQueryServer(host, "test", 9000, now=lambda: clock[0])
+    streamed, built = [], []
+    server.throttle.queue = lambda client, msgs: streamed.extend(msgs)
+    server.clients.append(Listener())
+    every = oscquery.namespace
+    monkeypatch.setattr(oscquery, "namespace", lambda *a: built.append(1) or every(*a))
+    yield server, clock, streamed, built
+    server.clients.clear()
+    server.close()
+
+
+def test_osc_query_streams_a_faders_values_without_building_the_tree(host, osc_query):
+    server, clock, streamed, built = osc_query
+    for x in (0.3, 0.4, 0.5):
+        assert host.apply_control_messages([(FADE, [x])]) == [True]
+    assert built == []
+    got = dict(streamed)
+    assert got[FADE] == [pytest.approx(0.5)]
+    assert got["/lumensynth/composition/crossfade"] == [pytest.approx(0.5)]     # the Composition's Control
+    assert host.apply_control_message("/lumensynth/sources/output1", [2])       # routing: the whole tree
+    assert built == [1]
+
+
+def test_osc_query_ticks_stream_what_moves_and_build_the_tree_once_a_second(host, osc_query):
+    server, clock, streamed, built = osc_query
+    host.apply_control_message("/lumensynth/crossfader/quantize", ["immediate"])
+    host.apply_control_message("/lumensynth/crossfader/auto", [1])               # an Auto fade
+    host.run_frame()
+    assert ("crossfader", "crossfade") in host.moving_params()
+    clock[0] += 1.0
+    built.clear()                                   # (the Auto's messages: the whole tree, once)
+    server.tick()                                   # the first: the whole tree
+    assert len(built) == 1
+    for _ in range(25):                             # 30 a second, under a second: what moves alone
+        clock[0] += 1 / 30
+        host.set_time(host.time + 1 / 30)
+        host.run_frame()
+        server.tick()
+    assert len(built) == 1
+    assert sum(a == FADE for a, _ in streamed) >= 20                # the fade streamed as it moved
+    clock[0] += 1.0
+    server.tick()
+    assert len(built) == 2

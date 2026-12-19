@@ -74,7 +74,8 @@ EXTENSIONS = {"ACCESS": True, "VALUE": True, "RANGE": True, "TYPE": True, "DESCR
               "PATH_RENAMED": True, "PATH_CHANGED": True, "TAGS": False, "CRITICAL": False,
               "EXTENDED_TYPE": False, "OVERLOADS": False, "HTML": False}
 READ_WRITE, WRITE_ONLY = 3, 2
-LIBRARY_EVERY = 1.0                         # seconds between looks at the Preset and Group libraries
+LIBRARY_EVERY = 1.0                         # seconds between looks at the Preset and Group libraries, and
+                                            # between ticks that build the whole tree, not only what moves
 GLIDE = "glide"                             # <instance>/glide/<param>: a float's glide time
 STATE = ("TYPE", "RANGE", "ACCESS", "UNIT", "DESCRIPTION", "CLIPMODE", "CONTENTS")     # not VALUE
 log = logging.getLogger("lumensynth.oscquery")
@@ -216,6 +217,46 @@ def namespace(host, libs):
                 flat[base + "/swap"] = _verb(base + "/swap", libs["groups"], "Swap its inside for a library Group (live)")
     _unique_descriptions(flat)
     return flat, owners
+
+
+def values_of(host, keys):
+    """namespace()'s VALUE nodes for the parameters `keys` ({(instance id, parameter id)}), at their
+    instance's address and at each Group's Control that shows one, {path: node}: what a batch of
+    value messages set, or what moves with no edit, without building the whole tree (#669: on a
+    big patch that held the host's lock about 14 ms, 30 times a second). A Router's outputs and
+    Triggers aren't among them (their node isn't a plain value: the whole tree's update)."""
+    out = {}
+    top = "/" + ROOT
+    with host.lock:
+        instances = host.graph.instances if host.graph else {}
+        for iid, pid in sorted(keys):
+            inst = instances.get(iid)
+            p = inst.manifest.parameter(pid) if inst is not None else None
+            if p is not None and p.type != "trigger":
+                out[f"{top}/{iid}/{pid}"] = _leaf(f"{top}/{iid}/{pid}", p, inst.values)
+        for g in groups_module.of(host.fields):
+            gid = g.get("id")
+            if not isinstance(gid, str) or gid in instances:
+                continue
+            for c in g.get("controls", []):
+                if tuple(c["param"]) in keys:
+                    inst = instances.get(c["param"][0])
+                    p = inst.manifest.parameter(c["param"][1]) if inst else None
+                    if p is not None and p.type != "trigger":
+                        out[f"{top}/{gid}/{c['id']}"] = _leaf(f"{top}/{gid}/{c['id']}", p, inst.values)
+    return out
+
+
+def plain_values(host, keys):
+    """Whether values_of(keys) says all that changed: none of them a Router's output (its node's
+    choices follow the value it shows)."""
+    with host.lock:
+        instances = host.graph.instances if host.graph else {}
+        for iid, pid in keys:
+            inst = instances.get(iid)
+            if inst is not None and routers.of(inst) is not None and pid in {q.id for q in inst.manifest.outputs}:
+                return False
+    return True
 
 
 def _unique_descriptions(flat):
@@ -455,10 +496,11 @@ class OscQueryServer:
         self._dirty = False                 # a change waits for it
         self._ticked = None                 # self.now() at the last tick: frames are running
         self._timer = None                  # a late update for a change between updates (on_change)
+        self._next_full = 0.0               # self.now() when tick() next builds the whole tree
         self.server = self.thread = None
         self.port = None
         self.error = ""
-        host.listeners.append(self.on_change)
+        host.control_listeners.append(self.on_set)
 
     # ------------------------------------------------------------ lifecycle
     def start(self, port=OSCQUERY_PORT, bind="0.0.0.0"):
@@ -493,8 +535,8 @@ class OscQueryServer:
             timer, self._timer = self._timer, None
         if timer is not None:
             timer.cancel()
-        if self.on_change in self.host.listeners:
-            self.host.listeners.remove(self.on_change)
+        if self.on_set in self.host.control_listeners:
+            self.host.control_listeners.remove(self.on_set)
 
     def status(self):
         with self.lock:
@@ -546,6 +588,26 @@ class OscQueryServer:
                 self.throttle.queue(client, msgs)
 
     # ------------------------------------------------------------ events
+    def on_set(self, params):
+        """A control changed (Host.control_listeners): `params`, the {(instance id, parameter id)} a
+        batch of value messages set, streams their values alone (values_of); None, the whole tree's
+        update (on_change). A fader's stream used to build the whole tree each time (#669)."""
+        if params is None or not self.clients or not plain_values(self.host, params):
+            self.on_change()
+        else:
+            self._stream(params)
+
+    def _stream(self, keys):
+        """Stream the values of the parameters `keys` (values_of) that changed. Never raises."""
+        try:
+            nodes = values_of(self.host, keys)
+            with self.lock:
+                values = changed(self.last, [(p, wire_args(n)) for p, n in nodes.items()])
+                for c in self.clients:
+                    self.throttle.queue(c, [(a, v) for a, v in values if c.listens(a)])
+        except Exception:
+            log.exception("OSCQuery values")
+
     def on_change(self, fresh=False):
         """A control value (or the patch) changed: stream what changed to those LISTENing, and
         tell every client of the paths that came, went, were renamed or changed. At most one
@@ -598,13 +660,24 @@ class OscQueryServer:
                 self.throttle.queue(c, [(a, v) for a, v in values if c.listens(a)])
 
     def tick(self):
-        """A frame ran: modulated values move, and the libraries may have changed; at most
-        30 times a second, and only while a client is connected."""
+        """A frame ran: modulated and fading values move (Host.moving_params), streamed at most 30
+        times a second, and only while a client is connected; the whole tree, for the libraries and
+        what else changes with no edit, once each LIBRARY_EVERY, or for a change that waits."""
         with self.lock:
-            self._ticked = self.now()
-            if not self.clients or self._ticked < self._next_update:
+            self._ticked = now = self.now()
+            if not self.clients or now < self._next_update:
                 return
-        self.on_change()
+            full = self._dirty or now >= self._next_full
+            if full:
+                self._next_full = now + LIBRARY_EVERY
+            else:
+                self._next_update = now + self.throttle.min_interval
+        if full:
+            self.on_change()
+        else:
+            moving = self.host.moving_params()
+            if moving:
+                self._stream(moving)
 
     # ------------------------------------------------------------ HTTP
     def answer(self, path, query):

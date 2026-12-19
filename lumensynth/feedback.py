@@ -231,10 +231,12 @@ class OscFeedback:
         """Send `ip` the host's values at what `addrs` (control addresses) set: its messages there
         were refused (OSC input off, #580), so its faders go back to show the host's, not where
         the hand left them. Throttled as any change."""
+        found = [f for f in map(self.host.resolve, set(addrs)) if f is not None]
         own = {a for a in map(self._own_address, set(addrs)) if a}
         if not ip or not own:
             return
-        controls = self.host.controls()     # before our lock, as on_change
+        controls = self.host.controls_of({(inst.id, p.id) for inst, p, _ in found})     # theirs alone: a fader's
+        # stream refused, packet by packet, listed every value each time (#669); before our lock, as on_change
         with self.lock:
             if not self.enabled:
                 return
