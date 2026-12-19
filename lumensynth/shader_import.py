@@ -12,6 +12,7 @@ In Downloads, zips are looked into too, if they pass a reality check (not too bi
 files, no zip bomb); what they hold is copied into a folder named after each zip.
 Nothing is moved or changed where it was found; a file already in is left as it is.
 """
+import contextlib
 import json
 import logging
 import os
@@ -421,7 +422,10 @@ def _files(k, folder, everything, walked=None):
         else:
             rel, copies = p.relative_to(folder), [(p.relative_to(folder), p)]
             if k == "ISF":
-                text = p.read_text(encoding="utf-8", errors="replace")
+                try:
+                    text = p.read_text(encoding="utf-8", errors="replace")
+                except OSError:                         # unreadable (online-only): bring_in skips it
+                    text = ""
                 for e in [rel.with_suffix(".vs")] + [rel.parent / i for i in shader_sources.imported_paths(text)]:
                     if _safe(e) and (folder / e).is_file():
                         copies.append((e, folder / e))
@@ -450,12 +454,68 @@ def scan(settings):
     return out
 
 
-def bring_in(settings, ids, kept=None):
+class Unreadable(OSError):
+    """A file to bring in that can't be read where it is (_copy_in): an online-only file whose
+    cloud provider (OneDrive) isn't running, a file another program has locked."""
+
+
+CHUNK = 1 << 20                     # bytes read at a time when a file is copied in
+
+
+def _copy_in(src, dst):
+    """Copy `src` (a path, or (a zip, its member)) to `dst`, making its folder. Raises Unreadable
+    if `src` can't be read, leaving nothing at `dst`; any other OSError (writing `dst`) as it is."""
+    with contextlib.ExitStack() as stack:
+        try:
+            if isinstance(src, tuple):
+                f = stack.enter_context(stack.enter_context(zipfile.ZipFile(src[0])).open(src[1]))
+            else:
+                f = stack.enter_context(open(src, "rb"))
+            chunk = f.read(CHUNK)                   # an online-only file fails here, not at open
+        except (OSError, zipfile.BadZipFile, KeyError) as e:
+            raise Unreadable(str(e)) from e
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(dst, "wb") as out:
+                while chunk:
+                    out.write(chunk)
+                    try:
+                        chunk = f.read(CHUNK)
+                    except (OSError, zipfile.BadZipFile) as e:
+                        raise Unreadable(str(e)) from e
+        except BaseException:                       # no half-copied file left behind
+            dst.unlink(missing_ok=True)
+            raise
+    if not isinstance(src, tuple):
+        try:
+            shutil.copystat(src, dst)
+        except OSError:
+            pass
+
+
+def skipped_message(skipped):
+    """Why the files `skipped` (bring_in's: [(the file, the OSError)]) weren't copied in, for the
+    user: how many, an example, and what to do if OneDrive is the cause."""
+    n, (src, e) = len(skipped), skipped[0]
+    name = f"{src[0]} ({src[1]})" if isinstance(src, tuple) else str(src)
+    what = f"{n} file{'' if n == 1 else 's'} couldn't be read, so {'it was' if n == 1 else 'they were'} skipped"
+    why = f" (such as {name}: {e.__cause__ or e})"
+    cloud = any("onedrive" in str(s[0] if isinstance(s, tuple) else s).lower()
+                or getattr(err.__cause__, "winerror", None) == 362 for s, err in skipped)
+    hint = (". Online-only files in OneDrive can't be copied while OneDrive isn't running: start OneDrive,"
+            " or make the folder available offline, then import again." if cloud else ".")
+    return what + why + hint
+
+
+def bring_in(settings, ids, kept=None, skipped=None):
     """Copy the shaders and plugins of the places `ids` (scan's) into the kinds' folders, each into
     a subfolder named after its place (a whole folder made for them as it is, with everything
     in it; from Downloads, each shader with its .vs and images). A file already there is left as
     it is. Returns how many files were copied; the paths they were copied to are added to the
-    list `kept`, if given (Host.import_shaders: the last import)."""
+    list `kept`, if given (Host.import_shaders: the last import). A file that can't be read where
+    it is (Unreadable: an online-only file in OneDrive while OneDrive isn't running) is skipped and
+    added, with why, to the list `skipped` as (the file, the error), if given, else raised; one
+    that can't be written into the Shaders folder raises OSError."""
     where, copied, walked = shader_folders.folders(settings), 0, {}
     for k, name, folder, everything in _all_places(settings):
         if place_id(k, name, folder) not in ids or folder is None or not Path(folder).is_dir():
@@ -472,12 +532,14 @@ def bring_in(settings, ids, kept=None):
             dst = into / rel
             if dst.exists():
                 continue
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if isinstance(src, tuple):                          # (a zip, its member)
-                with zipfile.ZipFile(src[0]) as z, z.open(src[1]) as f, open(dst, "wb") as out:
-                    shutil.copyfileobj(f, out)
-            else:
-                shutil.copy2(src, dst)
+            try:
+                _copy_in(src, dst)
+            except Unreadable as e:
+                if skipped is None:
+                    raise
+                log.info("skipped %s: %s", src, e)
+                skipped.append((src, e))
+                continue
             copied += 1
             if kept is not None:
                 kept.append(dst)

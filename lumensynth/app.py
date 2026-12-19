@@ -1692,8 +1692,8 @@ class App:
         """File > Import shaders (POST /api/import_shaders): {} lists what the usual other places
         hold ({"ok", "places": shader_import.scan's, "added": the folders added to look in});
         {"places": [ids]} copies those in and offers them ({"ok", "copied", "imported": the module
-        ids brought in, kept as the last import (#479), "warning"? if they couldn't be, "places",
-        "added"});
+        ids brought in, kept as the last import (#479), "warning"? if they couldn't be, "skipped"?
+        why some files couldn't be read and were left out, "places", "added"});
         {"add_folder": path} or {"remove_folder": path} looks in a folder too, or no longer
         (scoobiekw/MagicLumenSynth#263). {"ok": false, "error", "added"} otherwise."""
         body = body or {}
