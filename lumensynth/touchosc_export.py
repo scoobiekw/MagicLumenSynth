@@ -92,6 +92,8 @@ CHOICE_SCRIPT = """\
 -- A line of a grid of choices (a blend mode's) is "grid <address> <choice> ...", as "names", but
 -- shows none (-1) when the host's choice is on another of its lines. A pick on one line clears the
 -- others itself (notify "clear"): the host sends no value back to the controller that set it.
+-- A grid whose "off" is a Bypass beside its name (<row>_bypass, OFF_SCRIPT): a pick tells the
+-- Bypass (notify "picked" <choice>), and the Bypass shows the choice it puts back (notify "pick").
 local MAX = %(max)d
 local kind, address, count, choices = nil, nil, nil, {}
 local addresses, counts, active = {}, {}, 1
@@ -194,6 +196,11 @@ local function clear_lines()             -- a grid's other lines: <row>, <row>_l
 end
 
 function onReceiveNotify(key, value)
+  if key == "pick" then                 -- the grid's Bypass put this choice back
+    current = value
+    select(value)
+    return
+  end
   if key == "clear" then                -- another line of this grid was picked
     if grid then
       quiet = true
@@ -225,7 +232,11 @@ function onValueChanged(key)
   local choice = choices[math.floor(self.values.x) + 1]
   if choice == nil then return end
   if kind == "names" then sendOSC(address, choice) else sendOSC(address, tonumber(choice)) end
-  if grid then clear_lines() end
+  if grid then
+    clear_lines()
+    local bypass = self.parent:findByName((string.gsub(self.name, "_line%%d+$", "")) .. "_bypass")
+    if bypass ~= nil then bypass:notify("picked", choice) end
+  end
 end
 
 function onReceiveOSC(message, connections)
@@ -248,6 +259,94 @@ function onReceiveOSC(message, connections)
   current = arg.value
   select(current)
   return true
+end
+"""
+
+OFF_SCRIPT = """\
+-- A grid's Bypass for MagicLumenSynth: the row's "off" choice as a button beside its name, the
+-- grid offering only the others (Geometry's Mirror). The tag is "off <address> <row> <choice>":
+-- the address, one per Group on a shared page ("a1|a2|...", "-" for a Group without it), the
+-- row's name (its lines are <row>, <row>_line2, ...) and its first choice. It is lit while the
+-- host's choice is "off". Pressed on, it sends "off" and clears the lines; pressed off, it sends
+-- the choice last heard or picked for that address (the first, if none) and shows it on the
+-- lines, as the host sends no value back to the controller that set it. Its messages only
+-- receive, one block per Group: the tab row's "target" {t, n, r, g, b} enables Group t's and
+-- picks the address it plays; the choice kept for each address stays.
+local addresses, active, address, row, first = {}, 1, nil, nil, nil
+local last = {}                         -- an address in lower case -> the choice last heard or picked
+local quiet = false
+
+local function parse()
+  local words = {}
+  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  addresses = {}
+  for a in string.gmatch(words[2] or "", "[^|]+") do addresses[#addresses + 1] = a end
+  row, first = words[3], words[4]
+  address = addresses[active]
+  if address == "-" then address = nil end
+end
+
+local function lit(on)
+  quiet = true
+  if on then self.values.x = 1 else self.values.x = 0 end
+  quiet = false
+end
+
+local function lines(key, value)
+  for k = 1, 16 do
+    local line = self.parent:findByName(k == 1 and row or row .. "_line" .. k)
+    if line ~= nil then line:notify(key, value) end
+  end
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if row == nil then parse() end
+  if key == "picked" then               -- a line picked a choice: on air, not bypassed
+    if address ~= nil then last[string.lower(address)] = value end
+    lit(false)
+    return
+  end
+  if key ~= "target" then return end
+  local t, n = value[1], value[2]
+  local msgs = self.messages.OSC
+  local per = #msgs / n
+  active = t
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  parse()
+  for i = 1, #msgs do msgs[i].enabled = address ~= nil and math.floor((i - 1) / per) + 1 == t end
+  self.visible = address ~= nil
+  local l = self.parent:findByName(self.name .. "_label")
+  if l ~= nil then l.visible = address ~= nil end
+end
+
+function onReceiveOSC(message)
+  if row == nil then parse() end
+  local path = string.lower(message[1])
+  local arg = message[2][1]
+  if arg == nil then return true end
+  local v = tostring(arg.value)
+  local off = string.lower(v) == "off"
+  if not off then last[path] = v end
+  if address ~= nil and path == string.lower(address) then lit(off) end
+  return true
+end
+
+function onValueChanged(key)
+  if key ~= "x" or quiet then return end
+  if row == nil then parse() end
+  if address == nil then return end
+  if self.values.x > 0.5 then
+    sendOSC(address, "off")
+    lines("clear")
+  else
+    local v = last[string.lower(address)] or first
+    sendOSC(address, v)
+    lines("pick", v)
+  end
 end
 """
 
@@ -1638,6 +1737,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 # follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT, CROSSPOINT_SCRIPT and NEST_BUTTON_SCRIPT for the inputs), so a
 # rename relabels the layout with no export: what the export cut from a name it cuts from the new.
 BUS_INPUTS = ("program", "preview")     # a Bus router's choice of input: a row of its inputs
+OFF = "off"                             # a choice that turns its parameter's effect off: a group's grid's Bypass (_offable)
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_right": "L→R",
          "right_to_left": "R→L", "top_to_bottom": "T→B", "bottom_to_top": "B→T", "quad_flipped": "Quad flip",
          "kaleidoscope": "Kaleido", "difference": "Diff", "difference_inverted": "IDiff", "intersect": "Inter",
@@ -1979,13 +2079,23 @@ def _chain_design(slots):
 
 # --- Fitting a page
 
-def _steps(slot):
-    """A row's steps, [(choice, text)]: a Router's inputs numbered, else its parameter's choices."""
+def _steps(slot, bypassed=False):
+    """A row's steps, [(choice, text)]: a Router's inputs numbered, else its parameter's choices;
+    `bypassed`: but OFF, which its Bypass button picks (_offable)."""
     inst, p = slot.present[0]
     if slot.kind == "inputs":
         n = max(_inputs_in_use(i) for i, _ in slot.present)
         return [(str(k), str(k)) for k in range(1, n + 1)]
-    return [(c, SHORT.get(c, _readable(c))) for c in p.choices if c not in p.retired_choices]
+    return [(c, SHORT.get(c, _readable(c))) for c in p.choices if c not in p.retired_choices and not (bypassed and c == OFF)]
+
+
+def _offable(slot):
+    """Whether a row of choices starts with OFF (Geometry's Mirror): as a group's own grid, its
+    other choices make the grid and OFF is a Bypass beside its name (the maintainer's choice)."""
+    if slot.kind != "choice" or not slot.present:
+        return False
+    p = slot.present[0][1]
+    return bool(p.choices) and p.choices[0] == OFF and OFF not in p.retired_choices
 
 
 def _row_width(slot, full):
@@ -2069,13 +2179,14 @@ def _fit(slots, height, width, taken, rank, bands=None):
     return placed, left, used
 
 
-def _grids(slot, height):
+def _grids(slot, height, bypassed=False):
     """Whether a row of choices may be a grid `height` tall: GRID_COLUMNS steps a line, more than one
-    line, each tall enough to touch (LINE_H)."""
+    line, each tall enough to touch (LINE_H); `bypassed`: its OFF a Bypass instead of a step."""
     if slot.kind != "choice" or any(ip and _crosspoint(*ip) for ip in slot.params):
         return False
-    n = -(-len(_steps(slot)) // GRID_COLUMNS)
-    return 1 < n and len(_steps(slot)) <= GRID_MOST and (height - HEAD_H + GRID_GAP) / n - GRID_GAP >= LINE_H
+    steps = len(_steps(slot, bypassed))
+    n = -(-steps // GRID_COLUMNS)
+    return 1 < n and steps <= GRID_MOST and (height - HEAD_H + GRID_GAP) / n - GRID_GAP >= LINE_H
 
 
 def _place(slots, height, width, taken, rank, pitch, bands_wanted):
@@ -2169,8 +2280,10 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     rank = rank or {}
     groups.sort(key=lambda g: rank.get(g[0], len(rank)))     # left to right as the signal runs (#590)
     bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
-    head_h = BYPASS_H if any(bypasses) else HEAD_H  # an effect's Bypass beside its name, in its name's row (the
-    below = GAP if any(bypasses) else 0             # maintainer's choice): every such row on its page that tall,
+    offs = any(len(r) == 1 and _offable(r[0][1]) for r in ([it for it in g if it[0] == "row"] for _, g in groups))
+    tall_heads = any(bypasses) or offs              # a grid's Bypass beside its name too (_offable)
+    head_h = BYPASS_H if tall_heads else HEAD_H     # an effect's Bypass beside its name, in its name's row (the
+    below = GAP if tall_heads else 0                # maintainer's choice): every such row on its page that tall,
                                                     # a gap under it
     room = height + MARGIN - top
     bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page
@@ -2187,7 +2300,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         group, bypass = groups[n][1], bypasses[n]
         inner = [it for it in group if it[0] == "row"]         # its own rows, stacked over it in its cluster
         group = [it for it in group if it[0] != "row"]
-        side = inner[0] if len(inner) == 1 and group and _grids(inner[0][1], body_h + HEAD_H) else None
+        side = (inner[0] if len(inner) == 1 and group and _grids(inner[0][1], body_h + HEAD_H, _offable(inner[0][1]))
+                else None)
         if side is not None:                        # its one choice row a grid at its right end, the
             inner = []                              # maintainer's choice: its faders and pad the full height
         head_y = top + b * band
@@ -2233,8 +2347,11 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         if side is not None and k == len(group):    # its grid after its columns, or it doesn't fit: beside
             if x + GRID_W <= end:                   # the others, the next band; first in a band, it goes on
                 grid_x = x
-                mine.append((("grid", side[1]), (x, head_y + head_h + below - HEAD_H, GRID_W, body_h + HEAD_H)))   # its
-                x += GRID_W + GAP                   # name in the foot of its group's name row
+                if _offable(side[1]):               # its name and its Bypass in its group's name row, its
+                    mine.append((("bypass_grid", side[1]), (x, head_y, GRID_W, head_h + below + body_h)))   # lines
+                else:                               # as tall as the group's faders
+                    mine.append((("grid", side[1]), (x, head_y + head_h + below - HEAD_H, GRID_W, body_h + HEAD_H)))
+                x += GRID_W + GAP                   # (its name in the foot of its group's name row)
             elif x0 > MARGIN:
                 k = 0
         going_on = [side] if side is not None and grid_x is None else []
@@ -2721,24 +2838,48 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
     return out
 
 
-def _grid_nodes(pp, name, slot, frame, colour):
+def _grid_nodes(pp, name, slot, frame, colour, bypassed=False):
     """A row of choices as a grid (_place's "grid"): its name over it, then a line of GRID_COLUMNS
     steps under another, each line a row of its own on the one address (CHOICE_SCRIPT: the line
     holding the choice the host feeds back shows it, the others none); the first line is named as
-    the row, the rest <row>_line2, <row>_line3, ... (no step's label: <row>_<choice>)."""
+    the row, the rest <row>_line2, <row>_line3, ... (no step's label: <row>_<choice>). `bypassed`
+    (_place's "bypass_grid", _offable): its OFF not a step but a Bypass, <row>_bypass, over the
+    grid's last column beside its name over the first, the two a name row tall (BYPASS_H), then a
+    gap and the lines."""
     x, y, w, h = frame
-    steps = _steps(slot)
+    steps = _steps(slot, bypassed)
     lines = [steps[i:i + GRID_COLUMNS] for i in range(0, len(steps), GRID_COLUMNS)]
     if len(lines) > 1 and len(lines[-1]) == 1:      # a lone last step joins the line before: TouchOSC
-        lines[-2:] = [lines[-2] + lines[-1]]        # draws a one-step radio as two (Mirror's Quad flip)
-    out = [label(name + "_name", slot.text, (x, y, w, HEAD_H), 12, follow=_follow([slot], [slot.text]))]
-    pitch = (h - HEAD_H + GRID_GAP) / len(lines)
-    tops = [round(y + HEAD_H + k * pitch) for k in range(len(lines) + 1)]       # the last: under the frame by a gap
+        lines[-2:] = [lines[-2] + lines[-1]]        # draws a one-step radio as two
+    if bypassed:
+        bx = round(x + w * (GRID_COLUMNS - 1) / GRID_COLUMNS)         # over the last column, as wide
+        out = [label(name + "_name", slot.text, (x, y, bx - x - GRID_GAP, BYPASS_H), 12, follow=_follow([slot], [slot.text])),
+               *_off_nodes(name + "_bypass", name, slot, steps[0][0], (bx, y, x + w - bx, BYPASS_H), colour)]
+        top = y + BYPASS_H + GAP
+    else:
+        out = [label(name + "_name", slot.text, (x, y, w, HEAD_H), 12, follow=_follow([slot], [slot.text]))]
+        top = y + HEAD_H
+    pitch = (y + h - top + GRID_GAP) / len(lines)
+    tops = [round(top + k * pitch) for k in range(len(lines) + 1)]             # the last: under the frame by a gap
     for k, part in enumerate(lines):
         out += _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
                           (x, tops[k], round(w * min(len(part), GRID_COLUMNS) / GRID_COLUMNS), tops[k + 1] - GRID_GAP - tops[k]),
                           colour, named=False, steps=part)
     return out
+
+
+def _off_nodes(name, row, slot, first, frame, colour):
+    """A grid's Bypass (_grid_nodes, OFF_SCRIPT): a toggle, lit while the host's choice is OFF, its
+    name inside it; a receive-only message per target (_blocks), the first target's on."""
+    addrs = slot.addresses()
+    tag = " ".join([OFF, "|".join(a or "-" for a in addrs), row, first])
+    props = [prop("color", "c", colour), prop("tag", "s", tag), prop("buttonType", "i", 2), prop("script", "s", OFF_SCRIPT)]
+    if slot.params[0] is None:
+        props.append(prop("visible", "b", False))
+    msgs = _blocks(addrs, lambda a, e: osc(a, "ANY", receive=True, send=False, enabled=e))
+    text = "Bypass"
+    return [node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=msgs),
+            label(name + "_label", text, frame, 14 if frame[2] >= _fits(text) else 11)]
 
 
 def _slot_name(page, slot):
@@ -2811,6 +2952,8 @@ def _drawn(pp, page, item, frame, colour):
         return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour)
     if kind == "grid":
         return _grid_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour)
+    if kind == "bypass_grid":
+        return _grid_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, bypassed=True)
     if kind == "preview":                           # under its Program: what each step is, the row above says
         return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, named=False, labelled=False)
     slot = item[1]

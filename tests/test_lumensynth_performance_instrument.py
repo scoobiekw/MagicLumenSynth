@@ -242,7 +242,7 @@ def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
 
 
 DESTINATIONS = ("Projector", "NDI", "Clean", "Record")        # the Destinations' outputs 1-4
-DESTINATION_SOURCES = (("mirror3_mix", "picture"), ("crossfader", "picture"), ("side_a_blur", "picture"),
+DESTINATION_SOURCES = (("mirrors_mix", "picture"), ("crossfader", "picture"), ("side_a_blur", "picture"),
                        ("side_b_blur", "picture"), ("logo_geo", "picture"), ("sources", "output1"),
                        ("sources", "output2"), ("sources", "output3"))     # its inputs 1-8
 
@@ -288,13 +288,40 @@ def test_at_show_the_projector_shows_the_program(ctx):
         for k in range(1, 4):
             h.set_time(k / 30)
             h.run_frame()
-        program = h.read_output("mirror3_mix")
+        program = h.read_output("mirrors_mix")
         assert program[..., :3].max() > 0.1
         np.testing.assert_allclose(h.read_output("destinations", "output1"), program, atol=1e-6)
 
 
+def test_the_mirrors_level_at_0_takes_every_mirror_off_air(ctx):
+    """The strip's Mirrors level is the Mirrors mix after all three mirrors: at 0 the program is
+    the composition without them, whatever Mirrors 1-3 are at (Mirror 3 drew on with the level at
+    0 while the level was Mirror 1's own mix), and none of them runs; up, they're back."""
+    patch = bundled.read(NAME)
+    assert {"param": ["mirrors_mix", "crossfade"], "name": "Mirrors"} in patch["perform"]
+    with host(ctx) as h:
+        h.load_patch(patch)
+        for n in (1, 2, 3):
+            assert h.apply_control_message(f"/lumensynth/mirror{n}_mix/crossfade", [1.0])
+        assert h.apply_control_message("/lumensynth/mirrors_mix/crossfade", [0.0])
+        for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        program = h.read_output("mirrors_mix")
+        assert program[..., :3].max() > 0.1
+        np.testing.assert_allclose(program, h.read_output("comp_geo"), atol=1e-6)
+        assert not {"mirror1", "mirror2", "mirror3"} & set(h.status()["ran"])
+        assert h.apply_control_message("/lumensynth/mirrors_mix/crossfade", [1.0])
+        for k in range(4, 7):                       # past the crossfade's glide
+            h.set_time(k / 30)
+            h.run_frame()
+        assert {"mirror1", "mirror2", "mirror3"} <= set(h.status()["ran"])
+        np.testing.assert_allclose(h.read_output("mirrors_mix"), h.read_output("mirror3_mix"), atol=1e-6)
+        assert np.abs(h.read_output("mirrors_mix") - h.read_output("comp_geo")).max() > 0.05
+
+
 STAGES = ("side_a_blend", "side_a_kaleido", "side_a_blur", "side_b_blend", "side_b_kaleido", "side_b_blur",
-          "crossfader", "comp", "comp_geo", "mirror1_mix", "mirror2_mix", "mirror3_mix")
+          "crossfader", "comp", "comp_geo", "mirrors_mix")   # Mirrors 1-3 idle: the Mirrors level starts at 0
 
 
 def test_a_safe_salvo_puts_a_camera_on_the_projector_and_idles_the_processing_until_show(ctx):

@@ -70,7 +70,8 @@ Side A (Group)                                            Side B (Group) and its
 Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compositor: + Logo)
   -> Feedback -> colour (Color: hue rotate, saturation) -> pan and zoom (Geometry)
 Logo (Group): Logo 1-3 (Media) -> Logo picker (Bus Router) -> Color -> Geometry
-Mirrors (Group): three times: a mirror over a Mixer (Add): Geometry, Geometry, Kaleidoscope
+Mirrors (Group): three times: a mirror over a Mixer (Add): Geometry, Geometry, Kaleidoscope;
+  then the Mirrors mix (Mixer: the composition without them, with them; Alpha)
 Destinations (Matrix): inputs 1 Mirrors, 2 Composition (the Crossfader: before the logo,
   the composition's feedback, colour and pan and zoom, and the mirrors),
   3 Side A, 4 Side B, 5 Logo, 6-8 the Source matrix's Cam 1, Cam 2, PTZ
@@ -96,7 +97,7 @@ asks first, and over OSC it needs `confirm` after the input number.
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror` and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `invert`, `x`, `y`, `zoom`, `rotate`; on its TouchOSC page also the logo's blend, the Composition's `logo_mode` (`/lumensynth/composition/logo_mode`) |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`; `hue_shift` (Hue rotate) and `saturation`, the whole composition's colour; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate`; `logo_mode` (the logo's blend: the Compositor's, so the Composition's Control, laid out on the Logo page, `"touchosc_page": "logo"`) |
-| **mirrors** | for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold; Mirror 3's, a Kaleidoscope, is its shape), `mirror<n>_rotate` |
+| **mirrors** | `mirrors` (the Mirrors mix: 0 the composition without them, 0.5 and up with them); for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold; Mirror 3's, a Kaleidoscope, is its shape), `mirror<n>_rotate` |
 
 Each side's source pickers are Bus Routers of their own, beside the side's Group:
 `/lumensynth/side_a_src1/program` (1-7) cuts, `.../preview` lines one up, `.../take` swaps them.
@@ -108,7 +109,7 @@ as a Resolume composition: its two sources (layers 1 and 2 of its Compositor, ov
 with a blend mode), then the effects (`fx`: the FX mix lays the effects' picture over what is
 beneath it) and the kaleidoscope (its mix). The **Perform view** holds the strip the TouchOSC
 layout keeps on screen, each level named after the tab it sits under: the crossfader and its
-blend (the blend, a choice of the composition's Group, is laid out on its page); A1, A2, A FX, A Kaleido and the same for B; Logo; Mirrors (the first mirror); and Master,
+blend (the blend, a choice of the composition's Group, is laid out on its page); A1, A2, A FX, A Kaleido and the same for B; Logo; Mirrors (the Mirrors mix: at 0 none of the three is on air); and Master,
 the composition's level of the crossfader's picture (the logo stays over it).
 
 ## Why it's built that way
@@ -195,7 +196,10 @@ the composition's level of the crossfader's picture (the logo stays over it).
   StageFlow's did. A Mixer's crossfade follows Resolume's curve (its `curve`'s default, Full
   middle): `mirror<n>` at 0.5 is the mirror
   at full over the composition at full; past 0.5 the composition fades, and at 1 the mirror
-  alone is on air.
+  alone is on air. Mirror 1 starts at 0.5, Mirrors 2 and 3 at 0.
+- **One level over the three**: the Mirrors mix after them, the strip's Mirrors level, fades from
+  the composition without them to the composition with them, so at 0 no mirror is on air,
+  whatever the three are at (none of them runs then), and at 0.5 and up all three are.
 
 ## Try this
 
