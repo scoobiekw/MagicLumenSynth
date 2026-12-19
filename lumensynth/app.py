@@ -414,6 +414,8 @@ from .host import BEATS_PER_BAR
 from .host import BLACKOUT_ADDRESS
 from .host import CANVAS_ADDRESS
 from .host import CLOCK_PRIORITY
+from .host import FILTER_ADDRESS
+from .host import FILTER_SET_ADDRESS
 from .host import FULL_SCREEN_TOGGLE
 from .host import LINK_ADDRESS
 from .host import LOOK_ADDRESS
@@ -533,6 +535,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "salvo_save": SALVO_ADDRESS.replace("{action}", "save"),          # a Matrix's: {instance} to fill in
     "salvo_load": SALVO_ADDRESS.replace("{action}", "load"),
+    "filter": FILTER_ADDRESS,                                         # a Matrix's: {instance}, {output}; <n> <1|0>
+    "filter_set": FILTER_SET_ADDRESS,                                 # {instance}, {action}; <name>
     "ptz": PTZ_ADDRESS,                                                   # a PTZ's: {instance}, {action}
     "swap": SWAP_ADDRESS,                                                   # {instance}: a Group; <name>
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>

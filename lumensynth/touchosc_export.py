@@ -54,6 +54,9 @@ from . import short_labels
 from .bus_router import is_bus_router
 from .host import BPM_ADDRESS
 from .host import DOUBLE_TEMPO
+from .host import FILTER_SET_ADDRESS
+from .host import FILTER_SET_LOADED
+from .host import FILTERED
 from .host import HALVE_TEMPO
 from .host import LABEL
 from .host import LOOPS
@@ -1172,13 +1175,14 @@ def is_safe(name):
     return SAFE.match(name.strip()) is not None
 
 
-def salvo_button(name, text, matrix_id, salvo, frame, colour, hold=False):
+def salvo_button(name, text, matrix_id, salvo, frame, colour, hold=False, addresses=None):
     """A button that loads Matrix `matrix_id`'s Salvo `salvo` (SALVO_SCRIPT), lit while the host
     says it was loaded last; with `hold` only when held for HOLD_SECONDS, a ring over it filling.
+    `addresses`: (load, loaded) in place of the Salvo's, for a Filter set's (#640).
     Its nodes: the button, with `hold` its ring (`name`_ring), and its label."""
     x, y, w, h = frame
-    load = SALVO_ADDRESS.format(instance=matrix_id, action="load")
-    loaded = SALVO_LOADED.format(instance=matrix_id)
+    load, loaded = addresses or (SALVO_ADDRESS.format(instance=matrix_id, action="load"),
+                                 SALVO_LOADED.format(instance=matrix_id))
     tag = f"{load} {loaded} {HOLD_SECONDS if hold else 0}\n{salvo}"
     out = [node("BUTTON", name, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
                                         prop("tag", "s", tag), prop("script", "s", SALVO_SCRIPT)],
@@ -1272,6 +1276,8 @@ NEST_PITCH_MIN = 43                                 # the rig's layer pages' fad
 NEST_PAD_GAP = 5                                    # between XY pads (rig units)
 NEST_EMPTY = (0.22, 0.22, 0.24)
 NEST_SALVO_COLOUR = (0.45, 0.45, 0.5)               # its Salvos': the whole Matrix's, no slot tab's (Setup's grey)
+NEST_FILTER_COLOUR = (0.25, 0.42, 0.3)              # its Filter sets' (#640), the page's Filter mode's green
+FILTER_KEY = "\x00filter set:"                       # salvo_frames' key of a Filter set, apart from any Salvo's
 NEST_BUTTON_SCRIPT = """\
 -- A Nest page's button for MagicLumenSynth (#548): CROSSPOINT_SCRIPT's, on the page the master
 -- row's slot tabs share. The tag is "<address>|<address>... <input>|<input>... <hold>|<hold>...
@@ -1289,10 +1295,20 @@ NEST_BUTTON_SCRIPT = """\
 -- nothing wired it is dim (EMPTY), untouchable, unnamed, and routes nothing. Until that feedback
 -- comes, wired is as the export made it (an empty place is exported untouchable). A tab's input
 -- 0 puts no input in this place on that tab (a per-tab filter's, #640): it looks and acts empty.
+-- The Filter (#640) follows the host: a fifth tag word "<k>:<n>,<n>..." makes this grid place k,
+-- the numbers the Re-entries' row's inputs; "row:<n>" makes it the row's place of input n. Each
+-- tab's crosspoint's /filtered feedback lists the inputs unchecked for it: a tab with none shows
+-- input k in grid place k, as the rig's; with some, grid place k shows the tab's k-th checked,
+-- wired input that isn't the row's (packed from the first place), and a row place unchecked there
+-- is empty. Until that feedback comes, the tag's inputs, as the export packed them, named by the
+-- tag's lines after the first ("<input>=<label>", one per input a tab shows here).
 -- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels',
--- each tab's /loops).
+-- each tab's /loops, each tab's /filtered).
 local addresses, inputs, holds, input = {}, {}, {}, nil
 local loops, looping = {}, {}           -- tab -> {[input] = true} as /loops fed it; /loops path -> tab
+local filters, filtering = {}, {}       -- tab -> {[input] = true} unchecked, as /filtered fed it; path -> tab
+local place, own, row = nil, nil, {}    -- grid place k, or the row's input; the row's inputs
+local given_names = {}                  -- each tab's input's label as exported (the tag's lines), till feedback names them
 local active = 1
 local base, ring, mark = nil, nil, nil
 local pressed, sent = nil, false
@@ -1306,21 +1322,57 @@ local function split(word)
   return out
 end
 
+local function current()                -- the input this place offers on the active tab
+  local given = tonumber(inputs[active] or inputs[1])
+  local off = filters[active]
+  if off == nil then return given end   -- no Filter feedback yet: as exported
+  if place == nil then
+    if own == nil then return given end
+    if off[own] then return 0 end
+    return own
+  end
+  if next(off) == nil then return place end
+  if names == nil then return given end
+  local count = 0
+  for n = 1, #names do
+    if not row[n] and not off[n] and names[n] ~= tostring(n) then
+      count = count + 1
+      if count == place then return n end
+    end
+  end
+  return 0
+end
+
 local function parse()
   local words = {}
-  for w in string.gmatch(self.tag, "%S+") do words[#words + 1] = w end
+  local first, rest = string.match(self.tag, "^([^\\n]*)\\n?(.*)$")
+  for w in string.gmatch(first or "", "%S+") do words[#words + 1] = w end
   addresses, inputs, holds = split(words[1]), split(words[2]), split(words[3])
-  input = tonumber(inputs[active] or inputs[1])
+  given_names = {}                      -- the tag's lines after the first: "<input>=<label>", as exported
+  for n, text in string.gmatch(rest or "", "(%d+)=([^\\n]*)") do given_names[tonumber(n)] = text end
   local r, g, b = string.match(words[4] or "", "^([^,]+),([^,]+),([^,]+)$")
   if r ~= nil then base = Color(tonumber(r), tonumber(g), tonumber(b)) end
   if addresses[1] ~= nil then labels = string.lower(string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels") end
-  looping = {}
-  for t, a in ipairs(addresses) do looping[string.lower(a .. "/loops")] = t end
+  looping, filtering = {}, {}
+  for t, a in ipairs(addresses) do
+    looping[string.lower(a .. "/loops")] = t
+    filtering[string.lower(a .. "/filtered")] = t
+  end
+  place, own, row = nil, tonumber(string.match(words[5] or "", "^row:(%d+)$")), {}
+  local k, list = string.match(words[5] or "", "^(%d+):([%d,]*)$")
+  if k ~= nil then
+    place = tonumber(k)
+    for w in string.gmatch(list, "%d+") do row[tonumber(w)] = true end
+  end
+  input = current()
 end
 
 local function wired()
   if input == nil or input < 1 then return false end      -- none on this tab: a place filtered out
-  if names == nil then return exported end
+  if names == nil then
+    if next(given_names) == nil then return exported end
+    return given_names[input] ~= nil    -- wired at export, on this tab
+  end
   local text = names[input]
   return text ~= nil and text ~= tostring(input)
 end
@@ -1355,7 +1407,8 @@ local function show()                   -- as the place is now: woken or dim, li
     self.color = base
   end
   local label = self.parent:findByName(self.name .. "_label")
-  if label ~= nil and names ~= nil then label.values.text = on and names[input] or "" end
+  local known = names or given_names
+  if label ~= nil and next(known) ~= nil then label.values.text = on and known[input] or "" end
   marked()
 end
 
@@ -1373,7 +1426,7 @@ function onReceiveNotify(key, value)
   if key ~= "target" then return end
   if input == nil then parse() end
   active = value[1]
-  input = tonumber(inputs[active] or inputs[1])
+  input = current()
   local msgs = self.messages.OSC
   for i = 1, math.min(#addresses, #msgs) do msgs[i].enabled = i == active end
   pressed, routed = nil, nil
@@ -1416,7 +1469,22 @@ function onReceiveOSC(message)
   if path == labels then
     names = {}
     for i, arg in ipairs(message[2]) do names[i] = tostring(arg.value) end
+    input = current()
     show()
+    return true
+  end
+  local f = filtering[path]
+  if f ~= nil then                      -- tab f's unchecked inputs: what it offers, packed again
+    local off = {}
+    for _, arg in ipairs(message[2]) do
+      local n = tonumber(arg.value)
+      if n ~= nil then off[math.floor(n + 0.5)] = true end
+    end
+    filters[f] = off
+    if f == active then
+      input = current()
+      show()
+    end
     return true
   end
   local t = looping[path]
@@ -1797,6 +1865,40 @@ def _played(pp, inst, port):
     return out
 
 
+def nest_places(inst, port, re_entries):
+    """What a Nest page's 25 grid places offer on output `port`'s slot tab, [input number or 0
+    (none)] (#640): with no Filter on it, inputs 1-25 in their places, as the rig's; with one, its
+    checked Sources (matrix.shown_inputs) packed from the first place: every wired input but the
+    Re-entries' row's (`re_entries`), past 25 too, so 25 places serve a bigger Matrix. As
+    NEST_BUTTON_SCRIPT packs them again from feedback."""
+    size = NEST_GRID * NEST_GRID
+    if not matrix.filtered(inst).get(port):
+        return list(range(1, size + 1))
+    row = set(re_entries)
+    pool = [p.number for p in inst.manifest.inputs if p.id in inst.wires and p.number not in row]
+    shown = matrix.shown_inputs(inst, port, pool)[:size]
+    return shown + [0] * (size - len(shown))
+
+
+def recall_buttons(name, inst, frame, colour, columns=None):
+    """A Nest page's row of Matrix `inst`'s Salvos (salvo_buttons) then its Filter sets (#640): a
+    button each that loads it (SALVO_SCRIPT, on the Filter set addresses), lit while the host says
+    it was loaded last. Named <name>_salvo<k> and <name>_filterset<k>, in the patch's order."""
+    salvos, sets = list(matrix.salvos(inst)), list(matrix.filter_sets(inst))
+    keys = salvos + [FILTER_KEY + s for s in sets]
+    frames = salvo_frames(keys, frame, columns)
+    out = []
+    for k, s in enumerate(salvos, 1):
+        safe = is_safe(s)
+        out += salvo_button(f"{name}_salvo{k}", s, inst.id, s, frames[s], SAFE_COLOUR if safe else colour, hold=safe)
+    load = FILTER_SET_ADDRESS.format(instance=inst.id, action="load")
+    loaded = FILTER_SET_LOADED.format(instance=inst.id)
+    for k, s in enumerate(sets, 1):
+        out += salvo_button(f"{name}_filterset{k}", s, inst.id, s, frames[FILTER_KEY + s], NEST_FILTER_COLOUR,
+                            addresses=(load, loaded))
+    return out
+
+
 def _marked(inst):
     return performance_marks.marked(inst.manifest, inst.extra)
 
@@ -1814,13 +1916,17 @@ def _nest_nodes(pp, name, inst, ports, colour):
     loops = matrix.feedback(inst, pp.instances, every_route=True)
     routed = [int(round(inst.values.targets[port])) for port in ports]
     inputs = {p.number: p for p in inst.manifest.inputs}
-    after = sorted(n for n, p in inputs.items() if n > NEST_GRID * NEST_GRID and p.id in inst.wires)
-    spare = (n for n in itertools.count(NEST_GRID * NEST_GRID + 1) if n not in after)
+    looped = {n for port in ports for n in loops.get(port, [])}
+    after = sorted(n for n, p in inputs.items() if n > NEST_GRID * NEST_GRID and p.id in inst.wires
+                   and (n in looped or not matrix.filtered(inst)))   # with a Filter, a Source past 25 is a grid's
+    spare = (n for n in itertools.count(NEST_GRID * NEST_GRID + 1)
+             if n not in after and not (n in inputs and inputs[n].id in inst.wires))
     re_entries = sorted(after + [next(spare) for _ in range(NEST_GRID - len(after))])   # the row's places, live
+    places = {port: nest_places(inst, port, re_entries) for port in ports}       # each tab's grid (#640)
     played = {n: nest_items(_played(pp, inst, p.id)) for n, p in sorted(inputs.items()) if p.id in inst.wires}
     n_faders = max((len(f) for f, _ in played.values()), default=0)
     n_pads = max((len(x) for _, x in played.values()), default=0)
-    salvos = bool(matrix.salvos(inst))
+    salvos = bool(matrix.salvos(inst) or matrix.filter_sets(inst))     # the row of Salvos and Filter sets
     cameras = {n: cam for n, (_, x) in played.items() if (cam := preset_camera(x)) is not None}
     n_presets = NEST_PRESETS if cameras else 0
     shapes = [(len(f), len(x), NEST_PRESETS if n in cameras else 0) for n, (f, x) in played.items()]
@@ -1841,18 +1947,31 @@ def _nest_nodes(pp, name, inst, ports, colour):
         pad_names.append(shown_at(pad_names_at, k)[1])
         pad_moves.append(at)
     columns = [(x, w) for x, _, w, _ in grid[:NEST_GRID]]                  # in the grid's columns where they fit
-    out = salvo_buttons(name, inst, nest_salvo_row(), NEST_SALVO_COLOUR, columns) if salvos else []
+    out = recall_buttons(name, inst, nest_salvo_row(), NEST_SALVO_COLOUR, columns) if salvos else []
     labels = ROUTER_INPUTS.format(instance=inst.id) + LABELS
     wake = ",".join(f"{c:.4g}" for c in colour)                         # its colour once something is wired
-    for n, frame in list(zip(range(1, NEST_GRID * NEST_GRID + 1), grid)) + list(zip(re_entries, row)):
-        p = inputs.get(n)
+    row_word = ",".join(str(n) for n in re_entries)
+    places_at = [(k, k + 1, frame) for k, frame in enumerate(grid)] + [(None, n, frame) for n, frame in zip(re_entries, row)]
+    for k, n, frame in places_at:
+        if k is None:                                           # a Re-entry: its own input, unless a tab unchecks it
+            tabs = [0 if n in matrix.filtered(inst).get(port, ()) else n for port in ports]
+            where = f"row:{n}"
+        else:                                                   # a grid place: each tab's k-th Source
+            tabs = [places[port][k] for port in ports]
+            where = f"{k + 1}:{row_word}"
+        first = tabs[0]
+        p = inputs.get(first)
         bname = f"{name}_in{n}"
         wired = p is not None and p.id in inst.wires            # else an empty place: dim, untouchable, live
-        holds = [HOLD_SECONDS if n in loops.get(port, []) else 0 for port in ports]
-        tag = f"{'|'.join(crosspoints)} {'|'.join([str(n)] * len(ports))} {'|'.join(str(h) for h in holds)} {wake}"
+        holds = [HOLD_SECONDS if m in loops.get(port, []) else 0 for m, port in zip(tabs, ports)]
+        tag = f"{'|'.join(crosspoints)} {'|'.join(str(m) for m in tabs)} {'|'.join(str(h) for h in holds)} {wake} {where}"
+        named = {m: routers.shown_input_label(inst, inputs[m].id, pp.instances, pp.groups, pp.patch.get("name"))
+                 for m in dict.fromkeys(tabs) if m in inputs and inputs[m].id in inst.wires}
+        tag += "".join(f"\n{m}={text}" for m, text in named.items())     # each tab's, till feedback names them
         msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(crosspoints))
         msgs += osc(labels, "ANY", receive=True, send=False)
         msgs += "".join(osc(a + LOOPS, "ANY", receive=True, send=False) for a in crosspoints)    # its holds, live (#660)
+        msgs += "".join(osc(a + FILTERED, "ANY", receive=True, send=False) for a in crosspoints)  # its Filter, live (#640)
         out.append(node("BUTTON", bname, frame, [prop("color", "c", colour if wired else NEST_EMPTY),
                                                  prop("buttonType", "i", 0), prop("interactive", "b", wired),
                                                  prop("tag", "s", tag), prop("script", "s", NEST_BUTTON_SCRIPT)],

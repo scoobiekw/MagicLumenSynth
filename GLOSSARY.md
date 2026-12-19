@@ -538,6 +538,14 @@ _Avoid_: loop crosspoint, video feedback (the picture it makes)
 A named set of 1 to n Crosspoints of one Matrix router, saved with the patch and recalled together: held for Take while the Matrix uses Take, otherwise applied at once.
 _Avoid_: preset (one module's settings), look, scene
 
+**Filter** (a Matrix router's):
+Which inputs each of its outputs offers on that output's own panel (the TouchOSC layout's Nest page): a Source left unchecked for an output isn't drawn there, the rest packed from the first button, so each slot tab offers its own set and 25 buttons serve a bigger Matrix. Kept in the patch; it routes nothing and refuses no Crosspoint. The Matrix pane's Filter mode edits it (scoobiekw/MagicLumenSynth#640).
+_Avoid_: Visible point (the whole grid's, in the app), mask
+
+**Filter set**:
+A named copy of a Matrix router's whole Filter, saved with the patch beside its Salvos and loaded to switch every output's set of Sources at once.
+_Avoid_: Salvo (Crosspoints), layout preset
+
 **Visible point**:
 An input or output a Matrix router shows in its grid. Hidden points still route.
 _Avoid_: enabled, active (a hidden point is still live)
