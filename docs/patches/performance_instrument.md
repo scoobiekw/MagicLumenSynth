@@ -79,6 +79,12 @@ Destinations (Matrix): inputs 1 Mirrors, 2 Composition (the Crossfader: before t
           NDI, Clean, Record -> a Viewer each (spares)
 ```
 
+Source 2's layer blends in **Difference** the way Resolume's does: its opacity (`blend`) at 0 is
+source 1 alone, at 0.5 the full difference, at 1 source 2 alone (Compositor 0.2.0, for Add and
+Difference inverted too). **Diff 50** is the old way: the full difference with the opacity all the way
+up. TouchOSC shows eight of the blend modes, each 50 to the right of its full mode: Alpha | Mask,
+Add | Add 50, Diff | Diff 50, Inverse Diff | Inverse Diff 50. The app keeps every mode.
+
 The sides' sources are numbered the same everywhere, the Matrix's output labels: 1 Cam 1, 2 Cam 2,
 3 PTZ, 4 Deck 1, 5 Deck 2, 6 Clip, 7 FX. They start on UVC Camera 1, UVC Camera 2, NDI PTZ, Plasma,
 Rough surface, Clip 1 and FX return; FX send starts on UVC Camera 1. No slot starts on a MilkDrop

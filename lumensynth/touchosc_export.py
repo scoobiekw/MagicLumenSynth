@@ -1908,7 +1908,15 @@ OFF = "off"                             # a choice that turns its parameter's ef
 SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_right": "L→R",
          "right_to_left": "R→L", "top_to_bottom": "T→B", "bottom_to_top": "B→T", "quad_flipped": "Quad flip",
          "kaleidoscope": "Kaleido", "difference": "Diff", "difference_inverted": "IDiff", "intersect": "Inter",
-         "mask": "Mask", "mask_inverted": "IMask", "luma_mask": "Luma", "luma_mask_inverted": "ILuma"}   # #530
+         "mask": "Mask", "mask_inverted": "IMask", "luma_mask": "Luma", "luma_mask_inverted": "ILuma",
+         "add_50": "Add50", "difference_50": "Diff50", "difference_inverted_50": "IDiff50"}   # #530
+# A blend mode (the Mixer's and the Compositor's mode) shows these, in this order, at most 8, so its
+# grid stays 4 lines of 2 (the maintainer's choice): Alpha | Mask, then each Resolume mode with
+# its 50 to its right. The app keeps every mode; a patch on another lights no step. A choice list
+# is a blend mode's if it holds luma_mask.
+BLEND_STEPS = ("alpha", "mask", "add", "add_50", "difference", "difference_50",
+               "difference_inverted", "difference_inverted_50")
+BLEND_ROOM = 10                         # the steps a blend mode's row is as wide as (its ten modes before)
 BUS_BASICS = ("program", "preview", "take", "quantize")
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
 CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter types with a control
@@ -2361,7 +2369,10 @@ def _steps(slot, bypassed=False):
     if slot.kind == "inputs":
         n = max(_inputs_in_use(i) for i, _ in slot.present)
         return [(str(k), str(k)) for k in range(1, n + 1)]
-    return [(c, SHORT.get(c, _readable(c))) for c in p.choices if c not in p.retired_choices and not (bypassed and c == OFF)]
+    choices = [c for c in p.choices if c not in p.retired_choices and not (bypassed and c == OFF)]
+    if "luma_mask" in choices:                      # a blend mode: BLEND_STEPS, in their order
+        choices = [c for c in BLEND_STEPS if c in choices]
+    return [(c, SHORT.get(c, _readable(c))) for c in choices]
 
 
 def _offable(slot):
@@ -2373,8 +2384,15 @@ def _offable(slot):
     return bool(p.choices) and p.choices[0] == OFF and OFF not in p.retired_choices
 
 
+def _blend_mode(slot):
+    """Whether a row of choices is a blend mode's (BLEND_STEPS)."""
+    return slot.kind == "choice" and bool(slot.present) and "luma_mask" in slot.present[0][1].choices
+
+
 def _row_width(slot, full):
     steps = len(_steps(slot))
+    if _blend_mode(slot):                           # as wide as when it showed all ten modes, so pages
+        steps = max(steps, BLEND_ROOM)              # keep their places (a grid where it was one)
     if slot.kind == "inputs" and steps >= FULL_STEPS:
         return full
     return min(full, NAME_W + steps * STEP_MIN)

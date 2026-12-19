@@ -1203,8 +1203,9 @@ def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(instrum
     blob, _ = instrument_layout(instrument)
     chains = next(p for p in pages(blob) if prop(p, "name") == "page1")
     kids = {prop(n, "name"): n for n in chains.findall("children/node")}
-    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 6)]
-    assert [len(prop(n, "tag").split()) - 2 for n in lines] == [2] * 5                 # 10 modes, 2 a line
+    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 5)]
+    assert "page1_into_mode_line5" not in kids
+    assert [len(prop(n, "tag").split()) - 2 for n in lines] == [2] * 4                 # BLEND_STEPS: 8, 2 a line
     assert {prop(n, "tag").split()[1] for n in lines} == {"-|/lumensynth/side_a_blend/mode3|-|/lumensynth/side_b_blend/mode3"}
     boxes = [frame(n) for n in lines]
     assert len({(x, w) for x, _, w, _ in boxes}) == 1 and all(a[1] + a[3] < b[1] for a, b in zip(boxes, boxes[1:]))
@@ -1232,7 +1233,7 @@ def test_the_logo_blend_is_on_the_logo_page_and_the_composition_page_has_hue_rot
     blob, _ = instrument_layout(instrument)
     logo = page_with(blob, "logo_color_brightness")
     kids = {prop(n, "name"): n for n in logo.findall("children/node")}
-    lines = [kids["comp_mode2"]] + [kids[f"comp_mode2_line{k}"] for k in range(2, 6)]
+    lines = [kids["comp_mode2"]] + [kids[f"comp_mode2_line{k}"] for k in range(2, 5)]
     assert {prop(n, "tag").split()[1] for n in lines} == {"/lumensynth/comp/mode2"}
     x, y, w, h = frame(lines[0])
     assert x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
@@ -1473,12 +1474,21 @@ def test_a_re_entry_played_on_the_perform_view_keeps_its_page_there_and_an_input
     assert "UVC Camera 1" in setup and "Composition" not in setup and "Mirrors" not in setup
 
 
-def test_a_blend_row_shows_the_mask_modes_short(instrument):
-    """#530's mask modes fit a 40 px step as the others do: Mask, IMask, Luma, ILuma."""
+def test_a_blend_mode_shows_eight_modes_short_each_50_right_of_its_full(instrument):
+    """The maintainer's eight (BLEND_STEPS), short to fit a step: the Mixer's crossfader has no 50
+    modes, so its row shows the five of them it has; a Compositor's grid shows all eight, two a line,
+    Alpha beside Mask, then each Resolume mode with its 50 to its right. The app keeps every mode."""
     blob, _ = instrument_layout(instrument)
     texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
-    assert [texts[f"crossfader_mode_{c}"] for c in ("mask", "mask_inverted", "luma_mask", "luma_mask_inverted")] == \
-        ["Mask", "IMask", "Luma", "ILuma"]
+    row = next(n for n in tree(blob).iter("node") if prop(n, "name") == "crossfader_mode")
+    assert prop(row, "tag").split()[2:] == ["alpha", "mask", "add", "difference", "difference_inverted"]
+    assert [texts[f"crossfader_mode_{c}"] for c in ("alpha", "mask", "add", "difference", "difference_inverted")] == \
+        ["Alpha", "Mask", "Add", "Diff", "IDiff"]
+    chains = next(p for p in pages(blob) if prop(p, "name") == "page1")
+    kids = {prop(n, "name"): n for n in chains.findall("children/node")}
+    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 5)]
+    assert [prop(n, "tag").split()[2:] for n in lines] == [["alpha", "mask"], ["add", "add_50"], ["difference", "difference_50"],
+                                                            ["difference_inverted", "difference_inverted_50"]]
 
 
 def test_an_input_named_like_the_routing_stays_with_the_inputs(instrument):

@@ -12,6 +12,7 @@ import json
 import os
 import sys
 
+import numpy as np
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,6 +30,7 @@ from lumensynth.manifest import load_manifest  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 EPS = 1e-5
+FIFTY = {"add": "add_50", "difference": "difference_50", "difference_inverted": "difference_inverted_50"}
 
 
 @pytest.fixture(scope="module")
@@ -76,7 +78,8 @@ def test_its_manifest_loads_with_a_capped_growing_layer_row():
     assert grown.parameter("mode2").port == ("mode", 2, "layer")     # its row: not a per-port pass's output
     full = m.grown([f"layer{n}" for n in range(1, compositor.MOST + 1)])
     assert len(full.inputs) == compositor.MOST                                      # no spare past 16
-    assert m.parameter("mode").choices == load_manifest(os.path.join(MODULES_DIR, "mixer")).parameter("mode").choices
+    mixer = load_manifest(os.path.join(MODULES_DIR, "mixer")).parameter("mode").choices
+    assert list(m.parameter("mode").choices) == [*mixer, *FIFTY.values()]     # the Mixer's, then the 50 modes
 
 
 def test_one_layer_alone_is_its_picture_at_its_opacity(host):
@@ -103,7 +106,13 @@ def test_two_flat_layers_at_known_opacities(host):
     ("intersect", 0.3),                 # the top, where both are
 ])
 def test_each_layer_blends_onto_what_is_beneath_by_its_mode(host, mode, want):
-    host.load_patch(patch({1: (0.8, 1.0), 2: (0.3, 1.0)}, {"mode2": mode}))
+    # Add, Difference and Difference inverted at their full blend: opacity 0.5 (Resolume's), or 1 as a 50
+    host.load_patch(patch({1: (0.8, 1.0), 2: (0.3, 1.0)}, {"mode2": mode, "opacity2": 0.5 if mode in FIFTY else 1.0}))
+    r, a = composite(host)
+    assert abs(r - want) < EPS
+    assert abs(a - (0.0 if mode == "xor" else 1.0)) < EPS
+    if mode in FIFTY:
+        host.load_patch(patch({1: (0.8, 1.0), 2: (0.3, 1.0)}, {"mode2": FIFTY[mode]}))
     r, a = composite(host)
     assert abs(r - want) < EPS
     assert abs(a - (0.0 if mode == "xor" else 1.0)) < EPS
@@ -119,6 +128,41 @@ def test_xor_and_intersect_take_their_opacity_as_the_blends_strength(host, mode,
     host.load_patch(patch({1: (0.8, 1.0), 2: (0.3, 1.0)}, {"mode2": mode, "opacity2": opacity}))
     want = tuple(b + (f - b) * opacity for b, f in zip((0.8, 1.0), full))
     assert close(composite(host), want)
+
+@pytest.mark.parametrize("mode, full", [("add", 1.0), ("difference", 0.5), ("difference_inverted", 0.5)])
+@pytest.mark.parametrize("opacity", [0.0, 0.25, 0.5, 0.75, 1.0])
+def test_add_and_the_differences_are_resolumes_beneath_then_the_blend_at_half_then_the_layer(host, mode, full, opacity):
+    """Resolume's Difference (its manual: a blend fully mixes at 50 % opacity and fully covers at
+    100 %): the layers beneath at 0, the full blend at 0.5, the layer alone over them at 1, a straight
+    line between. 0.8 beneath, 0.3 on top, both opaque."""
+    host.load_patch(patch({1: (0.8, 1.0), 2: (0.3, 1.0)}, {"mode2": mode, "opacity2": opacity}))
+    want = 0.8 + (full - 0.8) * 2 * opacity if opacity <= 0.5 else full + (0.3 - full) * (2 * opacity - 1)
+    assert close(composite(host), (want, 1.0))
+
+
+@pytest.mark.parametrize("mode, full", [("add_50", 1.0), ("difference_50", 0.5), ("difference_inverted_50", 0.5)])
+@pytest.mark.parametrize("opacity", [0.0, 0.5, 1.0])
+def test_the_50_modes_reach_the_full_blend_at_opacity_1(host, mode, full, opacity):
+    """Resolume's 50 blends, and Compositor 0.1.0's Add and Differences: the opacity scales the
+    layer's coverage, so the blend is half on at 0.5 and full at 1."""
+    host.load_patch(patch({1: (0.8, 1.0), 2: (0.3, 1.0)}, {"mode2": mode, "opacity2": opacity}))
+    assert close(composite(host), (0.8 + (full - 0.8) * opacity, 1.0))
+
+
+@pytest.mark.parametrize("mode", FIFTY)
+@pytest.mark.parametrize("opacity", [0.0, 0.3, 0.5, 0.8, 1.0])
+def test_a_patch_pinned_to_0_1_0_renders_as_its_50_mode_does_now(host, mode, opacity):
+    """0.1.0 stays, unchanged, so a saved patch keeps its look; its mode is 0.2.0's 50 mode, to the bit."""
+    pictures = []
+    for version, m in (("0.1.0", mode), ("0.2.0", FIFTY[mode])):
+        p = patch({1: (0.8, 0.75), 2: (0.3, 0.5)}, {"mode2": m, "opacity2": opacity})
+        p["instances"][-1]["version"] = version
+        host.load_patch(p)
+        assert next(i for i in host.patch()["instances"] if i["id"] == "comp")["version"] == version
+        host.run_frame()
+        pictures.append(host.read_output("comp"))
+    np.testing.assert_array_equal(pictures[0], pictures[1])
+
 
 def test_the_bottom_layers_mode_blends_onto_nothing(host):
     # difference onto transparent black: blend.py's cr is the layer where nothing is beneath
