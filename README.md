@@ -7,6 +7,9 @@ Spout, Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
+**Download:** [the latest release](https://github.com/scoobiekw/MagicLumenSynth/releases/latest)
+(Windows and Mac builds, with its notes).
+
 Releases are on this repo's Releases page, tagged `magiclumensynth-vX.Y.Z`; up to 0.3.01 they
 were all prereleases. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio, which held both products
 until the split.
