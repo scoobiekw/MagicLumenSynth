@@ -578,7 +578,7 @@ def test_each_input_has_a_page_of_its_own_under_setup(instrument):
     ptz = by_name[tabs[2][1]]
     assert frame(ptz) == (0, 0, touchosc_export.SIZE[0], touchosc_export.SETUP_PAGE_H)
     addresses = {a for n in played(ptz) for a in paths(n)}
-    assert {"/lumensynth/ndi_ptz_head/pan/norm", "/lumensynth/ndi_ptz_router/program"} <= addresses
+    assert {"/lumensynth/ndi_ptz_head/pan_speed", "/lumensynth/ndi_ptz_router/program"} <= addresses   # its joystick (#668)
     assert {a.split("/")[2] for a in addresses} <= set(next(g for g in instrument.patch()["groups"]
                                                             if g["id"] == "ndi_ptz")["members"])   # its own alone
     assert all(len(n.findall("messages/osc")) <= 3 for n in played(ptz))       # one target: no blocks (a row of
@@ -811,6 +811,70 @@ def test_a_re_entry_wired_after_export_takes_its_hold_from_feedback(instrument):
     assert xy.count('self.parent:notify("back")') == 2 and "loops[t] = fed" in xy
 
 
+def test_the_ptz_heads_pad_is_a_joystick_with_its_presets_between_the_faders_and_the_pads(instrument):
+    """The NDI PTZ input's pan and tilt (its PTZ head's) play on the Nest page's pad as a joystick
+    (#668, JOYSTICK_SCRIPT): that input's block marks the head's speeds and sends nothing itself,
+    the tag names the speeds and modes the script sends, and the host answers each. The other
+    inputs' X and Y on the same pad stay an ordinary pad's. Between the faders and the pads, preset
+    buttons 1-8 for the input's camera (PRESET_SCRIPT): a tap recalls, a hold stores."""
+    blob, _ = instrument_layout(instrument)
+    kids, page, h = nest_kids(blob), tab_row(blob, "master")[1][1], instrument
+    pads = [n for k, n in kids.items() if re.match(rf"^{page}_xy\d+$", k)]
+    pad = next(p for p in pads if "joystick:" in prop(p, "tag"))
+    assert [p for p in pads if "joystick:" in prop(p, "tag")] == [pad]
+    lines = prop(pad, "tag").split("\n")
+    blocks = [int(line.split("=", 1)[0]) for line in lines[1:] if re.match(r"^\d+=", line)]
+    word = lines[-2]
+    assert word.startswith("joystick:") and lines[-1].startswith("reset:")
+    entries = word[len("joystick:"):].split("|")
+    assert len(entries) == len(blocks)
+    head = "/lumensynth/ndi_ptz_head"
+    ptz = [n for n, e in zip(blocks, entries) if e != "-"]
+    assert len(ptz) == 1
+    assert entries[blocks.index(ptz[0])].split(",") == [f"{head}/pan_speed", f"{head}/tilt_speed",
+                                                        f"{head}/pan_mode", f"{head}/tilt_mode"]
+    resets = lines[-1][len("reset:"):].split("|")
+    assert resets[blocks.index(ptz[0])] == "-"                          # a joystick doesn't double-tap to reset
+    assert any(r != "-" for r in resets)                                # the other inputs' pads still do
+    msgs = pad.findall("messages/osc")
+    stick = msgs[2 * blocks.index(ptz[0]):2 * blocks.index(ptz[0]) + 2]
+    assert [address_of(m) for m in stick] == [f"{head}/pan_speed", f"{head}/tilt_speed"]
+    assert all(m.findtext("send") == "0" and m.findtext("receive") == "0" for m in stick)
+    others = [m for k, m in enumerate(msgs[:2 * len(blocks)]) if k // 2 != blocks.index(ptz[0])]
+    assert others and all(m.findtext("send") == "1" for m in others)
+    script = prop(pad, "script")
+    assert touchosc_export.JOYSTICK_SCRIPT in script and touchosc_export.DOUBLE_TAP_SCRIPT in script
+    assert 'sendOSC(a[3], "speed")' in script and "self.values.x = 0.5" in script and "drive(0, 0)" in script
+    for address, arg in [(f"{head}/pan_mode", "speed"), (f"{head}/tilt_mode", "speed"),
+                         (f"{head}/pan_speed", 0.5), (f"{head}/tilt_speed", -0.25), (f"{head}/pan_speed", 0.0)]:
+        assert h.apply_control_message(address, [arg]), address
+    assert h.graph.values(h.graph.instances["ndi_ptz_head"])["pan_mode"] == "speed"
+    # the preset buttons
+    buttons = [kids[f"{page}_preset{k}"] for k in range(1, touchosc_export.NEST_PRESETS + 1)]
+    assert f"{page}_preset{touchosc_export.NEST_PRESETS + 1}" not in kids
+    n_faders = len([k for k in kids if re.match(rf"^{page}_fader\d+$", k)])
+    n_pads = len([k for k in kids if re.match(rf"^{page}_xy\d+$", k)])
+    *_, fader_frames, _, pad_frames, _, preset_frames = touchosc_export.nest_frames(
+        5, n_faders, n_pads, presets=touchosc_export.NEST_PRESETS)
+    assert [frame(b) for b in buttons] == [tuple(map(float, f)) for f in preset_frames]
+    last_fader = max(x + w for x, _, w, _ in fader_frames)
+    first_pad = min(x for x, _, _, _ in pad_frames)
+    assert all(last_fader < x and x + w < first_pad for x, _, w, _ in preset_frames)      # between them
+    assert all(w >= touchosc_export.BUTTON and h_ >= touchosc_export.BUTTON for _, _, w, h_ in preset_frames)
+    assert [text_of(kids[f"{page}_preset{k}_label"]) for k in range(1, 9)] == [str(k) for k in range(1, 9)]
+    for k, b in enumerate(buttons, 1):
+        tag = prop(b, "tag").split("\n")
+        assert tag[-1] == f"preset {k}" and f"{ptz[0]}={head}" in tag[1:-1]
+        assert prop(b, "script") == touchosc_export.PRESET_SCRIPT
+        assert [address_of(m) for m in b.findall("messages/osc")] == [w.split("=")[0] for w in tag[0].split()]
+    script = touchosc_export.PRESET_SCRIPT
+    assert 'sendOSC(camera .. "/recall", preset)' in script and 'sendOSC(camera .. "/store", preset)' in script
+    assert h.apply_control_message(f"{head}/recall", [3.0])             # a tap: preset 3, recalled
+    assert h.graph.values(h.graph.instances["ndi_ptz_head"])["preset"] == 3
+    assert h.apply_control_message(f"{head}/store", [5.0])              # a hold: preset 5, stored
+    assert h.graph.values(h.graph.instances["ndi_ptz_head"])["preset"] == 5
+
+
 def test_the_faders_follow_what_the_output_routes(instrument):
     """Under the grid the rig's faders and, at their right, an XY pad per X and Y pair (#568), each
     one block per Matrix input: that input's parameter (a pad's X and Y) in its place among those
@@ -831,7 +895,7 @@ def test_the_faders_follow_what_the_output_routes(instrument):
     assert (n_faders, n_pads) == (12, 2)                # Side A's 12 faders and 2 pads (the rig's 14, a pad one), the most any input plays
     faders = [kids[f"{page}_fader{k}"] for k in range(1, n_faders + 1)]
     pads = [kids[f"{page}_xy{k}"] for k in range(1, n_pads + 1)]
-    _, _, fader_frames, _, pad_frames, _ = touchosc_export.nest_frames(5, n_faders, n_pads)
+    _, _, fader_frames, _, pad_frames, _, _ = touchosc_export.nest_frames(5, n_faders, n_pads, presets=touchosc_export.NEST_PRESETS)
     assert [frame(f) for f in faders + pads] == [tuple(map(float, f)) for f in fader_frames + pad_frames]
     crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
     routed = {k: int(h.graph.instances["sources"].values.targets[f"output{k}"]) for k in range(1, 9)}
@@ -840,7 +904,8 @@ def test_the_faders_follow_what_the_output_routes(instrument):
         lines = prop(f, "tag").split("\n")
         assert lines[0].split()[k == 0:] == [f"{a}={routed[t]}" for t, a in enumerate(crosspoints, 1)]
         assert lines[-1].startswith("reset:")              # DOUBLE_TAP_SCRIPT's, last (#652)
-        blocks = [(int(n), text) for n, text in (line.split("=", 1) for line in lines[1:-1])]
+        blocks = [(int(n), text) for n, text in (line.split("=", 1) for line in lines[1:-1]
+                                                 if not line.startswith("joystick:"))]      # a PTZ head's (#668)
         msgs = f.findall("messages/osc")
         assert len(msgs) == per * len(blocks) + 8 and paths(f)[per * len(blocks):] == crosspoints
         on = [n for (n, _), m in zip(blocks, msgs[::per]) if m.findtext("enabled") == "1"]
@@ -1713,8 +1778,8 @@ def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument):
         assert variables == ["x", "y"] * (len(msgs) // 2), prop(n, "name")
         enabled = [m.findtext("enabled") for m in msgs]
         assert enabled[::2] == enabled[1::2], prop(n, "name")
-    pan = [n for n in pads if "/lumensynth/ndi_ptz_head/pan/norm" in paths(n)]
-    assert len(pan) == 2 and all("/lumensynth/ndi_ptz_head/tilt/norm" in paths(n) for n in pan)
+    pan = [n for n in pads if "/lumensynth/ndi_ptz_head/pan_speed" in paths(n)]       # as a joystick (#668)
+    assert len(pan) == 2 and all("/lumensynth/ndi_ptz_head/tilt_speed" in paths(n) for n in pan)
     fed = dict(instrument.controls())
     for n in pads:
         for a in paths(n):
@@ -1725,7 +1790,7 @@ def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument):
 def test_the_nest_pads_stand_square_at_the_right_of_the_faders():
     """Rule 3 on the Nest page: with pads the faders close up to the rig's layer pages' pitch, the
     pads square at the row's right end, its bottom theirs; none overlap or leave the page."""
-    _, _, faders, names, pads, pad_names = touchosc_export.nest_frames(5, 10, 2)
+    _, _, faders, names, pads, pad_names, _ = touchosc_export.nest_frames(5, 10, 2)
     w = touchosc_export.SIZE[0]
     assert faders[1][0] - faders[0][0] == round(touchosc_export.NEST_PITCH_MIN * touchosc_export.NEST_SCALE)
     assert all(pw == ph for _, _, pw, ph in pads) and pads[-1][0] + pads[-1][2] <= w - 20
@@ -2226,6 +2291,50 @@ def test_a_side_grid_that_doesnt_fit_goes_on_rather_than_lost(instrument, monkey
 
 # --- Double-tap to reset (scoobiekw/MagicLumenSynth#652)
 
+def test_a_joystick_sets_speed_mode_drives_past_its_dead_zone_and_stops_when_let_go(instrument):
+    """JOYSTICK_SCRIPT run as TouchOSC runs it (#668), on the PTZ head's pad on its Setup page: a
+    touch sets both modes to speed; the speeds follow the pad's distance from its centre, 0 inside
+    the dead zone and squared past it, so a small push is slow; let go, the pad springs back to the
+    middle and sends 0. The host takes each message, and the camera's speeds go back to 0."""
+    pytest.importorskip("lupa.lua51")
+    blob, _ = instrument_layout(instrument)
+    head = "/lumensynth/ndi_ptz_head"
+    pad = next(n for n in tree(blob).iter("node") if n.get("type") == "XY"
+               and f"{head}/pan_speed" in paths(n) and len(n.findall("messages/osc")) == 2)     # its Setup page's
+    assert default_of(pad, "x") == default_of(pad, "y") == 0.5
+    enabled = [m.findtext("enabled") == "1" for m in pad.findall("messages/osc")]
+    c = Control(prop(pad, "script"), prop(pad, "tag"), enabled)
+    c.self["values"]["x"], c.self["values"]["y"] = 0.5, 0.5
+    c.at(0).touch(True)
+    assert c.sent[:2] == [(f"{head}/pan_mode", ["speed"]), (f"{head}/tilt_mode", ["speed"])]
+    assert c.sent[2:] == [(f"{head}/pan_speed", [0]), (f"{head}/tilt_speed", [0])]
+    for path, args in c.sent:
+        assert instrument.apply_control_message(path, args), path
+    c.sent.clear()
+    c.at(20).move(x=0.5 + touchosc_export.STICK_DEAD / 2 * 0.9)          # inside the dead zone: still
+    assert [v for _, (v,) in c.sent] == [0, 0]
+    c.sent.clear()
+    c.at(40).move(x=1.0, y=0.25)                                        # full right, half down
+    (_, (pan,)), (_, (tilt,)) = c.sent[-2:]
+    dead = touchosc_export.STICK_DEAD
+    assert pan == pytest.approx(1.0) and tilt == pytest.approx(-((0.5 - dead) / (1 - dead)) ** 2)
+    for path, args in c.sent:
+        assert instrument.apply_control_message(path, args), path
+    values = instrument.graph.values(instrument.graph.instances["ndi_ptz_head"])
+    assert values["pan_mode"] == "speed" and values["pan_speed"] == pytest.approx(1.0)
+    c.sent.clear()
+    c.at(60).touch(False)
+    assert c.self["values"]["x"] == 0.5 and c.self["values"]["y"] == 0.5
+    assert c.sent == [(f"{head}/pan_speed", [0]), (f"{head}/tilt_speed", [0])]
+    for path, args in c.sent:
+        assert instrument.apply_control_message(path, args), path
+    values = instrument.graph.values(instrument.graph.instances["ndi_ptz_head"])
+    assert values["pan_speed"] == 0 and values["tilt_speed"] == 0
+    c.sent.clear()
+    c.at(80).move(x=0.9)                                                # not touched: nothing
+    assert c.sent == []
+
+
 def default_of(n, key):
     return float(next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == key))
 
@@ -2260,8 +2369,9 @@ def test_every_fader_and_xy_pad_double_taps_to_its_parameters_reset(instrument):
         for start in (0, 150):
             c.at(start).touch(True).at(start + 60).touch(False)
         played = next((a for k, a in enumerate(entries) if a and enabled[k * per]), [])
-        assert [p for p, _ in c.sent] == [a + "/reset" for a in played]
-        for path, _ in c.sent:
+        resets = [(p, v) for p, v in c.sent if p.endswith("/reset") or p in played]    # a joystick also drives (#668)
+        assert [p for p, _ in resets] == [a + "/reset" for a in played]
+        for path, _ in resets:
             assert instrument.apply_control_message(path, []), path
             sent.add(path)
     assert kinds == {"FADER", "XY"} and len(sent) > 20
