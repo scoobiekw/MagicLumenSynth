@@ -212,7 +212,7 @@ def test_the_performing_scope_holds_take_the_input_families_and_tap():
 def test_the_node_graph_scope_holds_every_key_the_graph_answers():
     graph = {a.id: a.keys for a in keys.ACTIONS if a.scope == keys.NODE_GRAPH}
     assert graph == {
-        "graph_open": ("Tab",), "graph_leave": ("Escape",), "graph_fit": ("F",),
+        "graph_open": ("Tab",), "graph_leave": ("Escape",), "graph_fit": ("F",), "graph_find": ("Mod+F",),
         "graph_undo": ("Mod+Z",), "graph_redo": ("Mod+Y", "Mod+Shift+Z"),
         "graph_copy": ("Mod+C",), "graph_duplicate": ("Mod+D",), "graph_select_all": ("Mod+A",),
         "graph_group": ("Mod+G",), "graph_ungroup": ("Mod+Shift+G",),

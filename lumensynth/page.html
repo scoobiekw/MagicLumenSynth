@@ -386,6 +386,9 @@
   #graph .node .badge { fill: #9aa3ad; }
   #graph .graph-bar .crumb { font-size: 12px; margin-left: 6px; }
   #graph .graph-bar .crumb button { padding: 0 6px; }
+  #graph .graph-bar .graph-find { width: 150px; font-size: 12px; padding: 1px 6px; margin-left: 6px; }
+  .menu.graph-find-list { max-height: 60vh; overflow-y: auto; }    /* the find box's matches (#670) */
+  .menu.graph-find-list li[role=menuitem] { padding-left: 12px; }
   #graph .node.on-air .frame { stroke: #e04a4f; stroke-width: 2; }       /* the tally (#396); selection and errors win */
   #graph .node.previewed .frame { stroke: #4cc364; stroke-width: 2; }
   #graph .node.selected .frame { stroke: var(--text); stroke-width: 2; }
@@ -4230,6 +4233,7 @@ const menubar = (() => {
     },
     group_export: a => exportGroupFile(a.name).then(done),
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
+    graph_find: () => { if (window.graphFind) window.graphFind(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
     graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
     graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
@@ -7712,11 +7716,40 @@ function marqueePick(mode, was, hit) {
   if (mode === "remove") return [...was].filter(id => !hit.includes(id));
   return [...hit];
 }
+// The node graph's find box (#670): the boxes whose name, or module's id or name, has `query` in it
+// (any case), and the Groups whose name has, each with the Group it is in (group: its id, or null at
+// the top level; group_name). Names that start with it come first, then names that have it, then
+// modules'; by name within each; at most `most`.
+function findBoxes(graph, query, most = 30) {
+  const q = (query || "").trim().toLowerCase();
+  if (!q || !graph) return [];
+  const groups = graph.groups || [], inside = {};
+  for (const g of groups) for (const m of g.members) inside[m] = g;
+  const moduleNames = Object.fromEntries((graph.modules || []).map(m => [m.id, m.name]));
+  const has = s => String(s || "").toLowerCase().includes(q);
+  const rank = (name, modules) => {
+    const n = String(name || "").toLowerCase();
+    return n.startsWith(q) ? 0 : n.includes(q) ? 1 : modules.some(has) ? 2 : -1;
+  };
+  const found = [];
+  for (const g of groups) {
+    const r = rank(g.name, []);
+    if (r >= 0) found.push({id: g.id, name: g.name, module: "Group", group: null, group_name: "", rank: r});
+  }
+  for (const b of graph.instances || []) {
+    const g = inside[b.id], r = rank(b.name, [b.module, moduleNames[b.module]]);
+    if (r >= 0) found.push({id: b.id, name: b.name || b.id, module: moduleNames[b.module] || b.module,
+                            group: g ? g.id : null, group_name: g ? g.name : "", rank: r});
+  }
+  found.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  return found.slice(0, most).map(({rank, ...f}) => f);
+}
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
   let root = null, hint, fitBtn, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
+  let findInput, findList = null, findAt = 0, findHits = [];  // the find box (#670): its matches, the one marked
   let fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
@@ -7996,7 +8029,14 @@ const graphPane = (() => {
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
     crumb = el("span", {className: "crumb breadcrumb", hidden: true});
-    bar.append(crumb, removeBtn, fitBtn, tidyBtn, hint, legend, msg);
+    findInput = el("input", {type: "search", className: "graph-find", placeholder: "Find a box…",
+                             title: "Find a box by its name or its module's, inside Groups too: pick one to open its Group "
+                                    + "and bring it into view (↑ ↓ and Enter pick)"});
+    findInput.addEventListener("input", showFound);
+    findInput.addEventListener("focus", showFound);
+    findInput.addEventListener("blur", () => setTimeout(closeFound, 150));    // a click on a match lands first
+    findInput.addEventListener("keydown", findKey);
+    bar.append(crumb, removeBtn, fitBtn, tidyBtn, findInput, hint, legend, msg);
     view = el("div", {className: "graph-view", tabIndex: 0});
     svg = node("svg", {width: "100%", height: "100%"});
     world = node("g", {});
@@ -8097,6 +8137,7 @@ const graphPane = (() => {
     });
     keyBindings.on("graph_leave", e => { if (!inView(e) || !opened) return false; openGroup(null); });
     keyBindings.on("graph_fit", e => { if (!inView(e)) return false; fitAll(); });
+    keyBindings.on("graph_find", () => { findInput.focus(); findInput.select(); });
     keyBindings.on("graph_undo", () => { undo(); });       // the pane's own (a Mapping's are its pane's)
     keyBindings.on("graph_redo", () => { redo(); });
     keyBindings.on("delete_selected", () => { if (!selected.size && !wire) return false; removeSelected(); });
@@ -8332,6 +8373,64 @@ const graphPane = (() => {
     const top = el("button", {className: "small", textContent: "Patch", title: "Back to the whole patch (Esc)"});
     top.onclick = () => openGroup(null);
     crumb.append(top, ` › ${g.name}`);
+  }
+  // The find box (#670): its matches listed under it, as a menu's items: name, then the Group it is in
+  function showFound() {
+    findHits = findBoxes(graph, findInput.value);
+    findAt = 0;
+    if (!findHits.length) return closeFound();
+    if (!findList) {
+      findList = el("ul", {className: "menu graph-find-list", role: "menu"});
+      findList.addEventListener("mousedown", e => e.preventDefault());       // the input keeps the focus
+      document.body.append(findList);
+    }
+    findList.textContent = "";
+    findHits.forEach((f, i) => {
+      const li = el("li", {role: "menuitem", title: `${f.name} (${f.module}, ${f.id})`});
+      li.append(el("span", {className: "label", textContent: f.name}),
+                el("span", {className: "key", textContent: f.group ? `in ${f.group_name}` : f.module === "Group" ? "Group" : "Patch"}));
+      li.onmouseenter = () => markFound(i);
+      li.onclick = () => pickFound(f);
+      findList.append(li);
+    });
+    const r = findInput.getBoundingClientRect();
+    Object.assign(findList.style, {left: r.left + "px", top: r.bottom + 2 + "px"});
+    markFound(0);
+  }
+  function markFound(i) {
+    findAt = i;
+    if (!findList) return;
+    [...findList.children].forEach((li, j) => li.classList.toggle("active", j === i));
+    const li = findList.children[i];
+    if (li) li.scrollIntoView({block: "nearest"});
+  }
+  function closeFound() { if (findList) { findList.remove(); findList = null; } findHits = []; }
+  function findKey(e) {
+    e.stopPropagation();                    // the graph's keys (Delete, B, F...) stay out of the box
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (findHits.length) markFound((findAt + (e.key === "ArrowDown" ? 1 : findHits.length - 1)) % findHits.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (findHits[findAt]) pickFound(findHits[findAt]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      findInput.value = ""; closeFound(); view.focus({preventScroll: true});
+    }
+  }
+  // a match picked: its Group opened (or the top level), the box chosen as a click would and brought
+  // to the middle of the view, near enough to read
+  function pickFound(f) {
+    closeFound();
+    say("");
+    if (!graph) return;
+    if (opened !== f.group) openGroup(f.group);
+    if (!places[f.id]) return say(`${f.name} isn't drawn on the graph`);
+    choose(f.id);
+    const q = places[f.id], b = shown.boxes.find(b => b.id === f.id), h = b ? height(b) : HEAD;
+    const vw = view.clientWidth, vh = view.clientHeight, k = zoomed(Math.max(cam.k, 1));
+    look(k, vw / 2 - (q.x + W / 2) * k, vh / 2 - (q.y + h / 2) * k);
+    view.focus({preventScroll: true});
   }
   function openGroup(id) {                  // a Group's inside, or (null) the top level, fitted
     opened = id && groupById(id) ? id : null;
@@ -8660,6 +8759,9 @@ const graphPane = (() => {
   };
   window.graphSaveGroup = id => saveGroup(id || [...selected].find(groupById));
   window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
+  window.graphFind = () => { if (!root) return; findInput.focus(); findInput.select(); };     // Edit > Find in node graph
+  window.graphFound = text => { findInput.value = text; showFound(); return findHits; };     // the find box typed into
+  window.graphPickFound = i => { if (findHits[i]) pickFound(findHits[i]); };              // and a match picked
   window.graphRedo = () => redo();
   window.graphExercise = () => {            // click the first box with an output, as a performer would
     const b = graph && shown.boxes.find(b => b.outputs.length && !b.members && b.id !== IN && b.id !== OUT);
