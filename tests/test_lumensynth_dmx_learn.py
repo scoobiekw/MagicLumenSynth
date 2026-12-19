@@ -21,7 +21,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from gl_context import standalone_context  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
-from test_lumensynth_app import free_udp_port  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_dmx import artdmx  # noqa: E402
 from test_lumensynth_dmx import e131  # noqa: E402
@@ -488,12 +487,18 @@ def test_the_app_drives_a_mapping_over_art_net_keeps_it_and_switches_dmx_off(tmp
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.sendto(artdmx(net=0, subuni=7, data=[0, 0, v]), ("127.0.0.1", port))
 
-    port = free_udp_port()
-    a = App(folder, None, "--artnet-port", str(port))
+    # Port 0: the app binds a free port itself and says which (#613). A port picked here and handed
+    # over could be taken in between by another worker's process (a headless Edge's sockets on
+    # Windows are exclusive, so the app's bind then fails), and was, on the self-hosted runner.
+    a = App(folder, None, "--artnet-port", "0")
     try:
         assert a.json("/api/dmx")["status"]["listening"] == {}              # nothing watched, nothing mapped
         assert a.post("/api/midi/dmx", {"address": spacing, "protocol": "artnet", "universe": 7, "channel": 3}) == {"ok": True}
-        assert settle(lambda: a.json("/api/dmx")["status"]["listening"].get("artnet"), port) == port
+        end = time.monotonic() + 10                     # the listener restarts on a thread of its own
+        while not (status := a.json("/api/dmx")["status"])["listening"].get("artnet") and time.monotonic() < end:
+            time.sleep(0.05)
+        port = status["listening"].get("artnet")
+        assert port, f"not listening for Art-Net: {status}"
         assert a.post("/api/midi/dmx", {"address": spacing, "channel": 0})["ok"] is False
         send(port, 0)                                   # the first value: recorded
         time.sleep(0.3)

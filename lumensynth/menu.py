@@ -50,7 +50,7 @@ CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds 
                      "this computer draws at the frame rate, and how much it is scaled to the projectors")
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
-           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
+           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
@@ -197,6 +197,8 @@ def _edit(ctx):
             _item("Ungroup", "graph_ungroup", title="The selected Group's boxes, shown again one by one"),
             _item("Rename selected…", "rename_selected",
                   title="The selected box's name (or double-click its title); its id stays its OSC address"),
+            _item("Find in node graph…", "graph_find",
+                  title="A box by its name or its module's, inside Groups too: its Group opened and the box brought into view"),
             SEPARATOR,
             _item("Canvas size", items=sizes),
             _item("Stage white…", "stage_white")]

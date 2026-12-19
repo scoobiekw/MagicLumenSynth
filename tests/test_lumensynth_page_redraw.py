@@ -4,7 +4,7 @@ a poll, and froze the node graph's zoom; no test saw it. This one opens that pat
 headless Edge or Chrome, and counts what a redraw of an unchanged state writes, how big the page
 is and whether render reads layout (#580): counts, not times, so it fails only when the page does
 more. tools/page_profile.py measures the same way (tools/page_probe.py), with the times. On the
-same patch, every node graph box can be reached (#635). Skips without Edge or Chrome."""
+same patch, every node graph box can be reached (#635) and the find box finds one inside a Group (#670). Skips without Edge or Chrome."""
 import os
 import socket
 import subprocess
@@ -292,6 +292,39 @@ def test_every_box_of_a_big_patch_can_be_reached_in_the_node_graph(app):
         lo, hi = (edge[1], edge[3]) if axis == "v" else (edge[0], edge[2])
         span = (view[1], view[3]) if axis == "v" else (view[0], view[2])
         assert lo >= span[0] - 1 and hi <= span[1] + 1, f"the {axis} scrollbar's {end} end leaves {edge} out of {view}"
+
+
+@needs_browser
+@on_windows
+def test_the_find_box_opens_the_group_a_box_is_in_selects_it_and_brings_it_into_view(app):
+    # #670: the PTZ head of this patch sits inside the NDI PTZ Group, so it shows only once that Group
+    # is opened; found by part of its name, picking it opens the Group, selects it and centres it.
+    instances = len(app.state()["instances"])
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, instances)
+        page.evaluate("graphOpen(null); 1")
+        hits = page.evaluate("graphFound('ptz head').map(f => [f.id, f.group, f.group_name])")
+        listed = page.evaluate("[...document.querySelectorAll('.graph-find-list li .label')].map(l => l.textContent)")
+        page.evaluate("graphPickFound(0); 1")
+        got = settled_graph(page)
+        picked = page.evaluate("({opened: graphReport().opened, selected: graphSelected(),"
+                               " list: !!document.querySelector('.graph-find-list'),"
+                               " box: (b => b && [b.left, b.top, b.right, b.bottom])(document.querySelector("
+                               "'#graph .node[data-id=\"ndi_ptz_head\"] .frame')?.getBoundingClientRect())})")
+        # Edit > Find in node graph with the pane hidden: the pane is shown and its find box has the focus
+        page.evaluate("api('/api/layout', {op: 'hide', pane: 'graph'})")
+        hidden = page.evaluate("new Promise(r => { const t = Date.now(), f = () => $('parked').contains($('graph'))"
+                               " || Date.now() - t > 5000 ? r($('parked').contains($('graph'))) : setTimeout(f, 100); f(); })")
+        page.evaluate("graphFind()")
+        focused = page.evaluate("document.activeElement.className")
+    assert hits[0] == ["ndi_ptz_head", "ndi_ptz", "NDI PTZ"], hits
+    assert listed[0] == "NDI PTZ head"
+    assert picked["opened"] == "ndi_ptz" and picked["selected"] == ["ndi_ptz_head"], picked
+    assert not picked["list"], "the matches close once one is picked"
+    assert picked["box"] and inside(picked["box"], got["view"]), (picked["box"], got["view"])
+    assert got["zoom"] >= 1 - 1e-6
+    assert hidden, "the Node graph pane was hidden"
+    assert focused == "graph-find", focused
 
 
 def test_page_profile_help_runs():
