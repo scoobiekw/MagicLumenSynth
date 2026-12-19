@@ -2589,10 +2589,16 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     end = MARGIN + width - (GRID_W + GAP if grid is not None else 0)
     b, x = 0, MARGIN
     n = short = 0
+    spill = None                                    # the button column the group before left open: [x, used, top, most, band]
     while n < len(groups):
         group, bypass = groups[n][1], bypasses[n]
         inner = [it for it in group if it[0] == "row"]         # its own rows, stacked over it in its cluster
         group = [it for it in group if it[0] != "row"]
+        spilled = []                                # its leading buttons on that column's free rows, under the
+        if spill is not None and spill[4] == b and spill[1] < spill[3] and group and group[-1][0] != "button":
+            while group and group[0][0] == "button":    # group before's last button, those past its rows beside
+                spilled.append(group.pop(0))            # them in its own columns (the maintainer's: the Luma
+                                                        # key's Black and White under Colour's Invert)
         side = (inner[0] if len(inner) == 1 and group and _grids(inner[0][1], body_h + HEAD_H, _offable(inner[0][1]))
                 else None)
         if side is not None:                        # its one choice row a grid at its right end, the
@@ -2600,6 +2606,13 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         head_y = top + b * band
         body_top = head_y + head_h + below
         x0, column, mine = x, None, []
+        if spilled:
+            free = spill[3] - spill[1]
+            for i, it in enumerate(spilled):
+                c, r = divmod(i, free)
+                mine.append((it, (spill[0] if c == 0 else x + (c - 1) * pitch,
+                                  spill[2] + (spill[1] + r) * (BUTTON + LABEL_H + GAP), pitch, BUTTON + LABEL_H)))
+            x += (len(spilled) - 1) // free * pitch
         rows_h = len(inner) * (LINE_H + GAP)
         gb = body_h - rows_h
         body_top += rows_h
@@ -2656,7 +2669,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         if k < len(group) and x0 > MARGIN:          # doesn't fit beside the others: the next band, or the next page
             if b + 1 < bands:
                 b, x = b + 1, MARGIN
-                groups[n] = (groups[n][0], inner + ([side] if side is not None else []) + group)
+                groups[n] = (groups[n][0], inner + ([side] if side is not None else []) + spilled + group)
+                spill = None
                 continue
             rest += [it for _, g in groups[n:] for it in g]
             break
@@ -2672,6 +2686,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             placed += mine + [(("name_bar", bypass), bar), name]
         short += missed
         x += GROUP_GAP
+        spill = None if column is None else [column[0], column[1], body_top, (gb + GAP) // (BUTTON + LABEL_H + GAP), b]
         if k < len(group) or going_on:              # wider than a band: the rest of it goes on, its Bypass placed
             groups[n] = (groups[n][0], going_on + group[k:])
             bypasses[n] = None

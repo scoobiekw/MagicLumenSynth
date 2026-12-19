@@ -447,12 +447,16 @@ View > Interface size, 100, 125 or 150 %: the page's text and controls in every 
 _Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Delay, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, RGB shift, Twirl). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Delay, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Twirl). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:
 An Effect that makes part of its picture transparent: by a screen's colour (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
 _Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
+
+**Luma key**:
+An Effect that keys by brightness alone, with few settings: black, white or both made transparent (two toggles), a **Threshold** (how near black, or white, is keyed out wholly) and a **Softness** (how much further is partly kept). It reads brightness as the Key does, and is the simple case of the Key's luma key, for a source laid over others (the performance instrument's A1, A2, B1 and B2).
+_Avoid_: luma keyer, black key
 
 **Matte**:
 A grey picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha (before its Mix).

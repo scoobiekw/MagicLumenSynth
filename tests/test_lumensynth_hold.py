@@ -84,7 +84,7 @@ def test_only_modules_that_move_with_their_parameters_and_inputs_alone_may_hold(
     registry = Registry((MODULES_DIR,))
     holding = {m for m in registry.ids() if may_hold(registry.get(m))}
     assert holding == {"blur", "color", "compositor", "drop_shadow", "geometry", "interference", "kaleidoscope",
-                       "matrix", "mixer", "pattern", "polarizer", "rgb_shift", "router", "solid", "twirl"}
+                       "luma_key", "matrix", "mixer", "pattern", "polarizer", "rgb_shift", "router", "solid", "twirl"}
     # never: histories (Feedback, Delay, Edges), receivers (camera, NDI, OMT, Texture In, media,
     # audio, DMX, Tracker), the clock (Countdown), Outputs, and what isn't a module folder's
     for never in ("feedback", "delay", "edges", "camera_in", "ndi_in", "omt_in", "texture_in", "media",

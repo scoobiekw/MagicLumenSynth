@@ -96,6 +96,10 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    maintainer's choice over the rig's Bypass under the panel), so no row is kept under the group
    and its faders and pads take that height; a group too narrow for both has the Bypass as its
    name bar, the name over it; every name row on such a page is as tall.
+   A group whose controls start with buttons, after a group ending in a column of buttons with a
+   row free, puts those buttons on that free row, under the other group's last button, the ones
+   past it beside them in its own columns (the maintainer's: the Luma key's Black and White under
+   Colour's Invert on the A1/A2/B1/B2 page).
 10. **Salvos and destinations, as a router's panel** (#632). The rig has no router, so these follow
     a broadcast router's hardware panel, the maintainer's ask, to keep the page uncluttered:
     - A Salvo is a button that loads it, lit white while the host names it the Salvo loaded last
