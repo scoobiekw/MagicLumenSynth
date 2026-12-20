@@ -19,9 +19,11 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
+import page_probe  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import qr  # noqa: E402
@@ -548,3 +550,37 @@ def test_every_lua_script_of_the_touchosc_layout_has_its_port_on_the_page():
         if name != "XY_SOURCE":                         # NEST_BUTTON's, told apart by its Back
             assert name in markers and markers[name] in text, f"no marker of {name}_SCRIPT"
     assert markers["TEXT"] in touchosc_wire.text_script("x")
+
+
+
+@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+def test_a_touched_control_keeps_the_hands_value_and_settles_on_the_hosts_after_release(wc, host, page):
+    """TouchOSC's way: the host's values don't move a control while a finger is on it (a drag
+    bounced in Safari when they did); after release the page asks for its instance's values once and
+    lands on the host's."""
+    synced(page)
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        fader = f"""(() => {{ const L = window.__lumen; let f = null;
+            const walk = n => {{ if (!f && n.type === "FADER" && n.messages.OSC.some(m => m.receive
+                                     && m.address.toLowerCase().startsWith("{FADE}"))) f = n;
+                                n.children.forEach(walk); }};
+            if (L && L.root) walk(L.root); return f; }})()"""
+        x = f"{fader}.values.x"
+        deadline = time.monotonic() + 30
+        while not b.evaluate(f"!!{fader} && document.body.className === 'on'"):
+            assert time.monotonic() < deadline, "the page never drew the layout"
+            time.sleep(0.2)
+        b.evaluate(f"{fader}.set('touch', true, 'touch')")
+        b.evaluate(f"{fader}.set('x', 0.2, 'touch')")
+        time.sleep(0.5)
+        page.send({"osc": [[FADE + "/norm", [0.9]]]})             # another controller, while the finger stays
+        end = time.monotonic() + 3
+        while value(host, "crossfade") != pytest.approx(0.9, abs=0.01) and time.monotonic() < end:
+            time.sleep(0.01)
+        time.sleep(0.5)                                          # its feedback reached the page
+        assert b.evaluate(x) == pytest.approx(0.2, abs=0.01)
+        b.evaluate(f"(() => {{ const f = {fader}; f.set('touch', false, 'touch'); window.__lumen.settle(f); }})()")
+        end = time.monotonic() + 5
+        while b.evaluate(x) != pytest.approx(0.9, abs=0.01):
+            assert time.monotonic() < end, f"never settled on the host's value: {b.evaluate(x)}"
+            time.sleep(0.05)
