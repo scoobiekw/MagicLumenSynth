@@ -548,6 +548,51 @@ compiling helps, so a future measurement should compile it too.
 The prototype, and `tools/compiled/build.py` to rebuild it (`mypyc`, `cython` or `clean`), stay on
 branch `claude/compiled-graph`.
 
+## Addendum, 2026-12-19: compiled code measured again (#646), and not shipped
+
+**The question.** Since the first addendum, the plain-Python trims (#629), skip-unchanged (#627),
+MilkDrop's lookups (#622) and MilkDrop off the rig's default path (#626) have landed. Does
+compiling the graph walk with mypyc still save enough to be worth building?
+
+**The short answer.** No. On the Zephyrus it saves **0.34 ms a frame** on the performance rig and
+**0.40 ms** on a big user patch, about 8 % of a frame thread that now takes 4–5 ms of the 16.7 ms
+a 60 fps frame has. That doesn't pay for a C compiler in both builds, a Mac build step for the
+tester, a binary per platform and Python version, the stale-build hazard and mypyc's run-time
+differences (above, "What compiling cost"). **Decision: don't ship compiled code.** Revisit only
+if a patch the performer plays goes over budget on the frame thread and the walk's Python is
+what py-spy finds there; and then still prefer Cython, as the recommendation above says.
+
+**How it was measured.** The Zephyrus (`ROGER`, i7-10875H, RTX 2070 Super Max-Q), with the CI
+runner idle and no other suite running. Two worktrees of the same commit: `origin/main` at
+65603be with only the annotations mypyc needs (branch `claude/compiled-graph`, main merged in),
+one run as plain Python, the other built with `tools/compiled/build.py mypyc` (mypy/mypyc 2.5.0,
+Visual Studio 2022 Build Tools; graph, params, routers and on_air). Each ran
+`tools/frame_profile.py --passes paced --seconds 20` at 1920×1080, 60 fps, Quality medium, the
+four runs of a round interleaved, five rounds. The measure is the frame thread's CPU time per
+frame (`QueryThreadCycleTime`), the mean over 1,200 frames of each run, in ms:
+
+| Round | Rig, plain | Rig, mypyc | User patch, plain | User patch, mypyc |
+| --- | --- | --- | --- | --- |
+| 1 | 4.04 | 3.33 | 4.83 | 4.74 |
+| 2 | 3.99 | 3.69 | 4.92 | 4.46 |
+| 3 | 4.05 | 3.57 | 4.72 | 4.51 |
+| 4 | 4.02 | 3.68 | 4.92 | 4.36 |
+| 5 | 3.94 | 3.94 | 5.08 | 4.67 |
+| **Median** | **4.02** | **3.68** | **4.92** | **4.51** |
+
+The rig is `patches/performance_instrument.json` (54 of 107 instances running); the user patch
+is the performer's `goo.json` (44 of 113 running). The rig's frame thread read 9.7 ms when the
+first addendum measured it, with other work loading the laptop; most of the difference is the
+fixes that landed since, the walk's own trims among them, so compiling has less left to speed up.
+
+**Checks.** The full suite passes against the compiled build (4,515 tests), and the timing tests
+(28) pass on both trees. mypy now reads moderngl's own types, so the compiled branch also needed
+`moderngl.Program | None` (and the same for `vao` and `fbo`) on `Instance`.
+`tools/page_profile.py` wasn't run: it times the page's own drawing in the browser, which
+compiling the graph doesn't touch.
+
+The prototype stays on branch `claude/compiled-graph`, with main merged in as of this addendum.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.
