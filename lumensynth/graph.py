@@ -104,12 +104,14 @@ An instance that may hold (may_hold: no history, no pass reading its own target,
 reads no clock (time, beat, bpm, beats_per_bar), only services that say they are still
 (Service.still), on no feedback wire) keeps last frame's picture and runs no pass, nor the Python
 that sets its pass up, on a frame where its parameters (Graph.values, field depths, seed) and
-what each of its inputs shows (the output behind bypasses and cuts, and that output's last draw)
-are as they were when it last drew: its pass would draw the same picture again. Anything that
-moves on its own (a receiver, a Feedback, a Delay, MilkDrop, an imported shader, a Modulator's
-parameter, an audio-reactive one) draws every frame, and so then does everything downstream of
-it. The warm-up holds nothing, nor an edit's graph's first frame. Graph.held is the
-instances that held on the last frame.
+what each of its inputs shows (the output behind bypasses and cuts, and that output's last draw;
+a Router's only for the inputs it shows) are as they were when it last drew: its pass would draw
+the same picture again. A receiver (Camera In, NDI In, OMT In, Texture In, Media) is still: it
+receives before that is decided, and says whether a new frame came (Service.hold_key), so on a
+frame with none it holds too. Anything that moves on its own (a Feedback, a Delay, MilkDrop, an
+imported shader, a Modulator's parameter, an audio-reactive one) draws every frame, and so then
+does everything downstream of it. The warm-up holds nothing, nor an edit's graph's first frame.
+Graph.held is the instances that held on the last frame.
 
 A module's histories are rings of textures on its instance (Instance.histories, history.Ring),
 made on its first frame that isn't the warm-up and counted against history_budget (bytes, the
@@ -740,8 +742,14 @@ class Graph:
         if inst.id not in self.holding or self._warming:
             return None, None
         drawn, wires, through = self.drawn, inst.wires, self.through
-        sources = [through(wires[port]) if port in wires else None for port in inst.samplers.values()]
-        inputs = tuple(None if source is None else (source, drawn.get(source[0])) for source in sources)
+        ports = inst.samplers.values()
+        sources = [through(wires[port]) if port in wires else None for port in ports]
+        if routers.of(inst) is not None:        # a Router draws only the inputs it shows: the rest
+            shown, row = set(self.selected(inst).values()), inst.manifest.input_ids     # aren't in its key
+            inputs = tuple(None if source is None or (port in row and port not in shown)
+                           else (source, drawn.get(source[0])) for port, source in zip(ports, sources))
+        else:
+            inputs = tuple(None if source is None else (source, drawn.get(source[0])) for source in sources)
         services = tuple(service.hold_key(inst) for service in inst.services) if inst.services else ()
         return (self.values(inst), dict(inst.values.depths), inst.seed, inputs, services), sources
 

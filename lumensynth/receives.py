@@ -216,15 +216,21 @@ class SpoutReceiver(Receiver):
 
     def texture(self, ctx):
         ok = self._receive()
-        if self.receiver.isUpdated():                   # connected, or the sender's size changed
+        updated = self.receiver.isUpdated()
+        if updated:                                     # connected, or the sender's size changed
             w, h = self.receiver.getSenderWidth(), self.receiver.getSenderHeight()
             self.release()
             self._texture = ctx.texture((w, h), 4, dtype="f1")
             self.source = self.wanted if self.wanted.strip().lower() not in ("", ANY) else "the active sender"
             ok = self._receive()
-        if ok and self._texture is not None:
+        if ok and self._texture is not None and (updated or self._frame_new()):
             self._new_frame()
         return self._texture
+
+    def _frame_new(self):
+        """Whether the sender sent a new frame since the last receive: its frame count says, where
+        it keeps one (Spout's default); else every receive counts as new."""
+        return not self.receiver.isFrameCountEnabled() or self.receiver.isFrameNew()
 
     def release(self):
         super().release()

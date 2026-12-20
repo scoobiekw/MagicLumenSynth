@@ -581,3 +581,46 @@ def test_transport_place_is_where_playing_from_the_start_would_be():
     assert t.position == pytest.approx(0.5) and t.heading() == -1 and not t.playing
     t.place(-1.0)                   # before its start: at it
     assert t.position == 0.0
+
+
+# ---------------------------------------------------------------- holding its picture (#702)
+
+def turns(host):
+    """(passes run, frames held) of m1 so far."""
+    status = host.status()
+    return status["runs"].get("m1", 0), status["holds"].get("m1", 0)
+
+
+def test_a_still_image_draws_once_then_holds(host, tmp_path):
+    Image.new("RGB", (16, 8), (200, 0, 0)).save(tmp_path / "still.png")
+    load(host, file=str(tmp_path / "still.png"))
+    run(host, 0.0)
+    opened(host)
+    deadline = time.monotonic() + 5
+    while host.read_output("m1")[0, 0, 3] == 0 and time.monotonic() < deadline:
+        run(host, 0.0)
+    ran, held = turns(host)
+    for n in range(1, 6):
+        run(host, n / 10)
+    assert turns(host) == (ran, held + 5)
+    assert srgb_encode(host.read_output("m1")[0, 0, 0]) == pytest.approx(200, abs=1)
+
+
+def test_a_paused_clip_holds_and_a_playing_one_draws_only_its_new_frames(host, tmp_path):
+    load(host, file=make_clip(str(tmp_path / "clip.avi")), playing=False)
+    run(host, 0.0)
+    opened(host)
+    assert until_shown(host, 0.0, 0)
+    ran, held = turns(host)
+    for n in range(1, 6):
+        run(host, n / 10)
+    assert turns(host) == (ran, held + 5)           # paused: held
+    host.apply_control_message("/lumensynth/m1/play", [])
+    t = 0.5
+    for _ in range(25):                             # half a second at 50 frames a second: 5 of the clip's
+        t += 0.02
+        run(host, t)
+        time.sleep(0.005)                           # (its frames decode on a thread of their own)
+    drew, kept = (a - b for a, b in zip(turns(host), (ran, held + 5)))
+    assert 1 <= drew <= 8 and drew + kept == 25
+    assert until_shown(host, t, 5)                  # 0.5 s of play: what it holds is frame 5

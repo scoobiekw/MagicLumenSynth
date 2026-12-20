@@ -372,6 +372,32 @@ def test_spout_receives_a_sender_on_this_computer(ctx):
     assert np.allclose(out[h - 1, w - 1], (0, 0, 0, 1), atol=1e-2)
 
 
+def test_texture_in_holds_between_a_spout_senders_frames(ctx):
+    SpoutGL = pytest.importorskip("SpoutGL")
+    w, h = 8, 4
+    texture = ctx.texture((w, h), 4, np.full((h, w, 4), 255, np.uint8).tobytes())
+    sender = SpoutGL.SpoutSender()
+    sender.setSenderName("LumenSynth hold test sender")
+    held = []
+    try:
+        with Host((w, h), ctx=ctx, platform="win32") as host:
+            host.load_patch(rig("texture_in", source="LumenSynth hold test sender"))
+            host.watch(["in1"])
+            for t in range(9):
+                if t % 3 == 0:                              # a new frame every third
+                    texture.write(np.full((h, w, 4), (40 * t, 0, 0, 255), np.uint8).tobytes())
+                    sender.sendTexture(texture.glo, 0x0DE1, w, h, True, 0)
+                host.set_time(t)
+                host.run_frame()
+                held.append("in1" in host.graph.held)
+            out = host.read_output("in1")
+    finally:
+        sender.releaseSender()
+        texture.release()
+    assert held[3:] == [False, True, True] * 2
+    assert np.allclose(out[0, 0], (srgb(240), 0, 0, 1), atol=1e-2)      # the last frame sent
+
+
 def test_ndi_receives_a_source_on_this_computer(ctx):
     pytest.importorskip("cyndilib")
     from fractions import Fraction

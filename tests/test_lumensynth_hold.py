@@ -1,7 +1,8 @@
 """Holding last frame's picture (graph.py: may_hold, Graph._hold_key): an instance whose module
 moves only with its parameters and inputs keeps the picture it drew while neither changed, with
-no pass, and draws again as soon as one does; anything that moves on its own (a clock, a history,
-a receiver, a Modulator) draws every frame, and so does everything downstream of it. Every test
+no pass, and draws again as soon as one does; a receiver holds while no new frame comes (#702);
+anything that moves on its own (a clock, a history, a Modulator) draws every frame, and so does
+everything downstream of it. Every test
 checks the picture against a patch drawn afresh, so a held picture is never a stale one. The GL
 tests skip without an OpenGL 3.3 context."""
 import os
@@ -21,6 +22,7 @@ from lumensynth import quality  # noqa: E402
 from lumensynth.graph import may_hold  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import Registry  # noqa: E402
+from lumensynth.receives import CpuReceiver  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -84,11 +86,13 @@ def test_only_modules_that_move_with_their_parameters_and_inputs_alone_may_hold(
     registry = Registry((MODULES_DIR,))
     holding = {m for m in registry.ids() if may_hold(registry.get(m))}
     assert holding == {"blur", "color", "compositor", "drop_shadow", "geometry", "interference", "kaleidoscope",
-                       "luma_key", "matrix", "mixer", "pattern", "polarizer", "rgb_shift", "router", "solid", "twirl"}
-    # never: histories (Feedback, Delay, Edges), receivers (camera, NDI, OMT, Texture In, media,
-    # audio, DMX, Tracker), the clock (Countdown), Outputs, and what isn't a module folder's
-    for never in ("feedback", "delay", "edges", "camera_in", "ndi_in", "omt_in", "texture_in", "media",
-                  "audio_in", "dmx_in", "tracker", "countdown", "key", "video_out", "mapping", "combine"):
+                       "luma_key", "matrix", "mixer", "pattern", "polarizer", "rgb_shift", "router", "solid", "twirl",
+                       # receivers that say when no new frame came (#702)
+                       "camera_in", "ndi_in", "omt_in", "texture_in", "media"}
+    # never: histories (Feedback, Delay, Edges), receivers that can't say (audio, DMX, Tracker),
+    # the clock (Countdown), Outputs, and what isn't a module folder's
+    for never in ("feedback", "delay", "edges", "audio_in", "dmx_in", "tracker", "countdown", "key", "video_out",
+                  "mapping", "combine"):
         assert never not in holding
     tests = Registry((TEST_MODULES,))
     assert not may_hold(tests.get("metronome"))          # reads time
@@ -289,3 +293,197 @@ def test_reordering_a_compositors_layers_redraws_it(ctx):
         assert "comp" not in frame(host, 0.3)
         assert not np.array_equal(host.read_output("comp"), held)
         assert "comp" in frame(host, 0.4)
+
+
+# ------------------------------------------------------------------ receivers (#702)
+class Feed(CpuReceiver):
+    """A stand-in source: gives what is put in `queue`, one picture a frame, then none new."""
+
+    def __init__(self, name):
+        super().__init__()
+        self.source, self.queue = name, []
+
+    def latest(self):
+        return self.queue.pop(0) if self.queue else None
+
+    def close(self):
+        self.release()
+
+
+class Feeds:
+    """Stands in for the host's receivers (Host's `receivers`): one Feed a source name."""
+
+    def __init__(self):
+        self.feeds = {}
+
+    def __call__(self, system, name, options, receives):
+        if name == "unplugged":
+            raise LookupError("no camera called 'unplugged'")
+        return self.feeds.setdefault(name, Feed(name))
+
+
+def picture(r):
+    p = np.zeros((3, 4, 4), np.uint8)
+    p[...] = (r, 40, 200, 255)
+    return p
+
+
+def receiving(module="ndi_in", source="cam", after=("color", {"invert": True})):
+    return {"format": 2,
+            "instances": [{"id": "in1", "module": module, "params": {"device" if module == "camera_in" else "source": source}},
+                          {"id": "fx", "module": after[0], "params": after[1]},
+                          {"id": "out1", "module": "video_out"}],
+            "wires": [wire("in1.picture", "fx.picture"), wire("fx.picture", "out1.picture")]}
+
+
+def source_host(ctx, feeds):
+    return Host((8, 6), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=lambda system, name: Sender(),
+                receivers=feeds)
+
+
+def shows(host, r):
+    """Whether out1 shows picture(r) through the inverting Color."""
+    with source_host(host.graph.ctx, Feeds()) as other:
+        other.load_patch(receiving())
+        frame(other, 0.1)
+        other.receives.receivers[("ndi", "cam", (("bandwidth", "highest"),))].queue.append(picture(r))
+        frame(other, 0.2)
+        return np.array_equal(host.read_output("out1"), other.read_output("out1"))
+
+
+@pytest.mark.parametrize("module", ["ndi_in", "camera_in", "texture_in", "omt_in"])
+def test_a_receiver_with_no_new_frame_holds_and_so_does_what_reads_it(ctx, module):
+    feeds = Feeds()
+    with source_host(ctx, feeds) as host:
+        host.load_patch(receiving(module))
+        frame(host, 0.1)                                    # opens the receiver
+        feeds.feeds["cam"].queue.append(picture(100))
+        assert frame(host, 0.2) == set()                    # a new frame: drawn, and what reads it
+        for n in range(3, 6):
+            assert frame(host, n / 10) == {"in1", "fx"}     # nothing new: held
+        before = runs(host, "fx")
+        feeds.feeds["cam"].queue.append(picture(180))
+        assert frame(host, 0.6) == set()                    # a new frame draws them again
+        assert runs(host, "fx") == before + 1
+        assert frame(host, 0.7) == {"in1", "fx"}
+
+
+def test_a_held_receiver_shows_the_frame_that_came_last(ctx):
+    feeds = Feeds()
+    with source_host(ctx, feeds) as host:
+        host.load_patch(receiving())
+        frame(host, 0.1)
+        feeds.feeds["cam"].queue.append(picture(100))
+        frame(host, 0.2)
+        assert frame(host, 0.3) == {"in1", "fx"}
+        assert shows(host, 100)
+        feeds.feeds["cam"].queue.append(picture(180))
+        frame(host, 0.4)
+        assert frame(host, 0.5) == {"in1", "fx"}
+        assert shows(host, 180) and not shows(host, 100)
+
+
+def test_a_receivers_parameter_change_redraws_it_with_no_new_frame(ctx):
+    feeds = Feeds()
+    with source_host(ctx, feeds) as host:
+        host.load_patch(receiving())
+        frame(host, 0.1)
+        feeds.feeds["cam"].queue.append(picture(100))
+        frame(host, 0.2)
+        assert frame(host, 0.3) == {"in1", "fx"}
+        held = host.read_output("in1")
+        assert host.apply_control_message("/lumensynth/in1/fit", ["native"])
+        assert frame(host, 0.4) == set()
+        assert not np.array_equal(host.read_output("in1"), held)
+        assert frame(host, 0.5) == {"in1", "fx"}
+
+
+def test_a_source_that_isnt_there_holds_its_transparent_black(ctx):
+    with source_host(ctx, Feeds()) as host:
+        host.load_patch(receiving("camera_in", "unplugged"))
+        frame(host, 0.1)
+        assert frame(host, 0.2) == {"in1", "fx"}
+        assert "unplugged" in host.status()["sources"]["in1"]["error"]
+
+
+def test_two_receivers_of_one_source_each_draw_its_new_frame(ctx):
+    feeds = Feeds()
+    patch = receiving()
+    patch["instances"].append({"id": "in2", "module": "ndi_in", "params": {"source": "cam"}})
+    patch["instances"].append({"id": "out2", "module": "video_out"})
+    patch["wires"].append(wire("in2.picture", "out2.picture"))
+    with source_host(ctx, feeds) as host:
+        host.load_patch(patch)
+        frame(host, 0.1)
+        assert frame(host, 0.2) >= {"in1", "in2"}
+        feeds.feeds["cam"].queue.append(picture(100))      # taken by whichever receives first
+        assert not frame(host, 0.3) & {"in1", "in2"}
+        assert frame(host, 0.4) >= {"in1", "in2"}
+        assert np.array_equal(host.read_output("in1"), host.read_output("in2"))
+
+
+def test_ndi_ins_ptz_moves_on_each_frame_it_holds(ctx):
+    class Ptz:
+        ticks = 0
+
+        def tick(self, *args):
+            Ptz.ticks += 1
+
+        def close(self):
+            pass
+
+    feeds = Feeds()
+    with source_host(ctx, feeds) as host:
+        host.load_patch(receiving())
+        service = host.graph.instances["in1"].services[0]
+        service.ptz = Ptz()
+        frame(host, 0.1)
+        for n in range(2, 6):
+            frame(host, n / 10)
+        assert "in1" in host.graph.held and Ptz.ticks == 5       # once a frame, held or drawn
+
+
+def test_a_feedback_after_a_held_receiver_draws_every_frame(ctx):
+    feeds = Feeds()
+    with source_host(ctx, feeds) as host:
+        host.load_patch(receiving(after=("feedback", {})))
+        frame(host, 0.1)
+        feeds.feeds["cam"].queue.append(picture(100))
+        frame(host, 0.2)
+        before = runs(host, "fx")
+        for n in range(3, 6):
+            assert frame(host, n / 10) == {"in1"}           # it keeps a history: it moves on its own
+        assert runs(host, "fx") == before + 3
+
+
+# ------------------------------------------------------------------ Routers (#702)
+def test_a_router_holds_through_a_change_on_an_input_it_doesnt_show(ctx):
+    # phase isn't a picture: the Router's own pass draws it, rather than cutting to it; b draws
+    # for out2 whatever the Router shows
+    patch = {"format": 2,
+             "instances": [{"id": "a", "module": "phase_source", "params": {"freq_x": 1.0}},
+                           {"id": "b", "module": "phase_source", "params": {"freq_y": 2.0}},
+                           {"id": "router1", "module": "router",
+                            "params": {"program": 1, "preview": 1, "quantize": "immediate"}},
+                           {"id": "out1", "module": "video_out"}, {"id": "out2", "module": "video_out"}],
+             "wires": [wire("a.phase", "router1.input1"), wire("b.phase", "router1.input2"),
+                       wire("router1.program", "out1.picture"), wire("b.phase", "out2.picture")]}
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        frame(host, 0.1)
+        assert "router1" in frame(host, 0.2)
+        assert host.apply_control_message("/lumensynth/b/freq_x", [3.0])
+        assert frame(host, 0.3) == {"a", "router1"}           # b redrew; the Router doesn't show it
+        switch = [("/lumensynth/router1/program", [2]), ("/lumensynth/router1/preview", [2])]
+        for address, args in switch:
+            assert host.apply_control_message(address, args)
+        assert "router1" not in frame(host, 0.4)                # a switch redraws it
+        assert np.array_equal(host.read_output("out1"),
+                              fresh(ctx, patch, [("/lumensynth/b/freq_x", [3.0]), *switch])["out1"])
+        assert "router1" in frame(host, 0.5)
+        assert host.apply_control_message("/lumensynth/b/freq_x", [-1.0])
+        assert "router1" not in frame(host, 0.6)                # what it shows changed
+        for n in range(1, 4):
+            frame(host, 0.6 + n / 100)                          # (b glides there)
+        assert host.apply_control_message("/lumensynth/a/freq_x", [2.0])
+        assert "router1" in frame(host, 0.7)                    # what it doesn't show changed
