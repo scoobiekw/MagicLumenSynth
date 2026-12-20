@@ -140,6 +140,20 @@ def test_a_bus_on_an_unwired_input_keeps_nothing_on_air():
     assert routers.kept_previewed(bus, bus.values.targets) == set()
 
 
+def test_a_bus_router_with_keep_preview_off_keeps_nothing_running():
+    bus = instance("bus", "router", sources(3), {"program": 1, "preview": 3, "keep_preview": False})
+    assert routers.kept_previewed(bus, bus.values.targets) == set()
+
+
+def test_behind_a_bus_router_whose_preview_only_selects_is_its_preview_inputs_wire():
+    bus = instance("bus", "router", sources(3), {"program": 1, "preview": 3, "keep_preview": False})
+    assert routers.reads(bus, bus.values.targets) == {"src1"}
+    assert routers.behind(bus, "preview", bus.values.targets) == ("src3", "picture")
+    assert routers.behind(bus, "program", bus.values.targets) is None
+    kept = instance("kept", "router", sources(3), {"program": 1, "preview": 3})
+    assert routers.behind(kept, "preview", kept.values.targets) is None
+
+
 def test_a_matrix_keeps_nothing_on_air_by_itself():
     mx = instance("mx", "matrix", sources(2), {"output1": 1}, wired_outputs={"output1"})
     assert routers.kept_previewed(mx, mx.values.targets) == set()
@@ -169,11 +183,11 @@ def test_the_grid_lists_outputs_with_what_they_feed_and_show():
     mx, instances = grid_rig()
     assert matrix.grid(mx, instances, {})["outputs"] == [
         {"id": "output1", "number": 1, "label": "Output 1", "named": False, "feeds": ["Viewer 1", "Viewer 2"],
-         "wired": True, "hidden": False, "live": 2, "pending": None, "held": None, "feedback": []},
+         "wired": True, "hidden": False, "live": 2, "pending": None, "held": None, "feedback": [], "filtered": []},
         {"id": "output2", "number": 2, "label": "Output 2", "named": False, "feeds": ["Viewer 3"], "wired": True,
-         "hidden": True, "live": 1, "pending": None, "held": None, "feedback": []},
+         "hidden": True, "live": 1, "pending": None, "held": None, "feedback": [], "filtered": []},
         {"id": "output3", "number": 3, "label": "Output 3", "named": False, "feeds": [], "wired": False,
-         "hidden": False, "live": 0, "pending": None, "held": None, "feedback": []}]
+         "hidden": False, "live": 0, "pending": None, "held": None, "feedback": [], "filtered": []}]
 
 
 def test_the_grid_shows_the_crosspoints_waiting_for_the_quantize_point():

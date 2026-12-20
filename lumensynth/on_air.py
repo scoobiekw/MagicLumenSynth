@@ -5,7 +5,9 @@ An instance is on air, and runs every frame, only if its picture reaches
   a watched instance (a Tracker: its service says, Service.watched), which measures every frame,
 following wires upstream, feedback wires included (a loop's memory is part of the picture). A
 Router passes on only its selected inputs, so the chains on its other inputs stay idle even
-when the Router itself runs; a Matrix router, too, reads only the inputs its outputs show; a
+when the Router itself runs; a Matrix router, too, passes on only the input each output shows,
+and only for its outputs that lead somewhere on air (an output on a Viewer alone keeps nothing
+running: upstream follows the port each wire leaves from); a
 bypassed instance or an Effect at rest (Mix 0) passes on only its main input, and a module reads only the inputs its
 parameters leave in the picture (manifest "unread": a Mixer fully on A doesn't read B).
 
@@ -14,8 +16,10 @@ Quality setting's: a preview is a cheaper version of the picture), if its pictur
   an instance the window shows (Host.watch: an Output in a full preview, and the Viewers that are
   shown, which read what they show: their wire, or the last Preview, a clicked idle instance
   included), or
-  a Bus router's selected Preview input (routers.kept_previewed): what is lined up next is kept
-  warm, so a Take cuts to a picture that is already moving.
+  a Bus router's selected Preview input (routers.kept_previewed), while its keep_preview is on:
+  what is lined up next is kept warm, so a Take cuts to a picture that is already moving. With it
+  off, the Preview bus only selects: what it selects runs only while something shows it (a Viewer
+  following Selected), and from the Take on, when it is on air.
 
 Everything else is idle, a Bus router's Program input too where the Bus router reaches no
 Output: its pass doesn't run, its outputs keep the last frame it ran, and a feedback loop's
@@ -23,40 +27,69 @@ memory freezes. Host-side time doesn't stop: Graph.advance moves every instance'
 parameters and modulators on, idle or not, so a chain that comes back on air is where it would
 have been had it kept running.
 """
+from . import bus_router
+from . import matrix
 from . import routers
 from . import viewers
 
 
 def reads(graph, inst):
-    """_reads, worked out once per instance while the graph holds its values (Graph.values_held:
-    a frame, the thumbnails' round), where nothing it depends on changes."""
+    """The ids of the instances inst reads this frame, at every output (_reads)."""
+    return {src for src, _ in _held(graph, inst, None)}
+
+
+def _held(graph, inst, port):
+    """_reads, worked out once per instance and output port while the graph holds its values
+    (Graph.values_held: a frame, the thumbnails' round), where nothing it depends on changes."""
     held = graph.frame_reads
     if held is None:
-        return _reads(graph, inst)
-    if inst.id not in held:
-        held[inst.id] = _reads(graph, inst)
-    return held[inst.id]
+        return _reads(graph, inst, port)
+    key = (inst.id, port)
+    if key not in held:
+        held[key] = _reads(graph, inst, port)
+    return held[key]
 
 
-def _reads(graph, inst):
-    """The instance ids inst reads this frame: every wire in, except a Router's unselected inputs and
+def _reads(graph, inst, port=None):
+    """_read_wires, with what a Bus router whose Preview bus only selects shows on an output read
+    (routers.behind), through any such Bus routers in a row: {(instance id, output port)}. With an
+    output `port`, a Matrix reads only the input that output shows (None: every output's)."""
+    found = set()
+    for wire in _read_wires(graph, inst, port):
+        seen = set()
+        while wire is not None and wire not in seen:
+            seen.add(wire)
+            found.add(wire)
+            fed = graph.instances.get(wire[0])
+            wire = (routers.behind(fed, wire[1], graph.values(fed))
+                    if wire[1] in bus_router.KEPT_PREVIEWED and fed is not None and routers.of(fed) is bus_router
+                    else None)
+    return found
+
+
+def _read_wires(graph, inst, port=None):
+    """The (instance id, output port) wires inst reads this frame: every wire in, except a Router's unselected inputs
+    (a Matrix read at one output `port`: all but the input it shows) and
     the inputs its parameters leave out of the picture (manifest "unread": a Mixer's other side);
     a Viewer reads what it shows (viewers.py: its wire, the last Preview or what feeds an Output), and a bypassed
     instance or an Effect at rest (Graph.passes_through) only the wire into its main input, which it passes on."""
     if viewers.is_viewer(inst):
         shown = viewers.shows(inst, graph.chosen, graph.instances)
-        return {shown[0]} if shown else set()
+        return [tuple(shown)] if shown else []
     if graph.passes_through(inst):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
-        return {inst.wires[main][0]} if main in inst.wires else set()
+        return [tuple(inst.wires[main])] if main in inst.wires else []
     if routers.of(inst) is not None:
-        return routers.reads(inst, None, graph.selected(inst))
+        if port is None or not matrix.is_matrix(inst):
+            return routers.read_wires(inst, graph.values(inst))
+        shown, inputs = graph.selected(inst).get(port), inst.manifest.input_ids
+        return [tuple(w) for p, w in inst.wires.items() if p == shown or p not in inputs]
     unread = inst.manifest.unread
     if unread:
         values = graph.values(inst)
         out = {port for port, pid, n in unread if values[pid] == n}
-        return {src for port, (src, _) in inst.wires.items() if port not in out}
-    return {src for src, _ in inst.wires.values()}
+        return [tuple(w) for port, w in inst.wires.items() if port not in out]
+    return [tuple(w) for w in inst.wires.values()]
 
 
 def reach(starts, sources):
@@ -73,8 +106,27 @@ def reach(starts, sources):
 
 
 def upstream(graph, ids):
-    """`ids` and every instance whose picture reaches them this frame."""
-    return reach([i for i in ids if i in graph.instances], lambda iid: reads(graph, graph.instances[iid]))
+    """`ids` and every instance whose picture reaches them this frame, following the output port
+    each wire leaves from: a Matrix output whose picture reaches none of them keeps nothing
+    upstream of it running."""
+    return _upstream(graph, [(i, None) for i in ids])
+
+
+def _key(graph, wire):
+    """A wire (instance id, output port) as upstream walks it: only a Matrix's output port matters."""
+    src, port = wire
+    inst = graph.instances.get(src)
+    return (src, port if inst is not None and matrix.is_matrix(inst) else None)
+
+
+def _upstream(graph, keys):
+    """The ids of the instances `keys` ((instance id, output port or None: every output)) name, and
+    of every instance whose picture reaches those outputs this frame."""
+    def sources(key):
+        inst = graph.instances.get(key[0])
+        return () if inst is None else [_key(graph, w) for w in _held(graph, inst, key[1])]
+
+    return {iid for iid, _ in reach([k for k in keys if k[0] in graph.instances], sources)}
 
 
 def live(graph):
@@ -85,9 +137,9 @@ def live(graph):
 
 def seen(graph):
     """The ids of the instances whose picture an Output sends: what the page marks on air (#396).
-    Like live(), but following the port each wire leaves from, so a Router passes on only the
-    input its wired output shows: a Bus router's Preview input runs every frame (live, to be ready
-    for a Take) but isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
+    Like live(), but following every Router's output ports, not only a Matrix's, so a Bus router
+    passes on only the input its wired output shows: its Preview input, previewed to be ready for a
+    Take (or when a Viewer shows it), isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
     found, done = set(), set()
     todo = [(inst.id, None) for inst in graph.instances.values() if inst.send is not None]
     while todo:
@@ -122,13 +174,13 @@ def _feeds(graph, inst, port):
 
 
 def previewed(graph, watching=()):
-    """The ids of the instances the window shows or a Bus router keeps lined up, with what feeds
-    them: those of them that aren't on air run as previews."""
-    roots = set(watching)
+    """The ids of the instances the window shows or a Bus router keeps lined up (keep_preview on),
+    with what feeds them: those of them that aren't on air run as previews."""
+    roots = {(i, None) for i in watching}
     for inst in graph.instances.values():
         if routers.of(inst) is not None:
-            roots |= routers.kept_previewed(inst, None, graph.selected(inst))
-    return upstream(graph, roots)
+            roots |= {_key(graph, w) for w in routers.kept_previewed_wires(inst, graph.values(inst))}
+    return _upstream(graph, roots)
 
 
 def running(graph, watching=()):

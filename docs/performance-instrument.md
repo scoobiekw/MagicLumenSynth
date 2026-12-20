@@ -72,7 +72,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | Source pickers, input buses, a clip while a plate is changed | **Bus router**: Program/Preview, **Take** on the next bar (#73) | Built |
 | A side's four layers, the same design twice | A **Group** per side, two copies; **Controls** answer at `/lumensynth/<group>/<control>` (#243) | Built |
 | Swapping an effects chain | Group library and **Swap** (`/lumensynth/<group>/swap <name>`, #244, #246) | Built, not quantised, cuts at once |
-| A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect, and LumenSynth's own mask, mask_inverted, luma_mask, luma_mask_inverted; **Auto** fades over beats | Built |
+| A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect, and LumenSynth's own mask, mask_inverted, luma_mask, luma_mask_inverted (the Compositor also add_50, difference_50, difference_inverted_50: Resolume's 50 blends); **Auto** fades over beats | Built |
 | NestDrop decks | MilkDrop **Preset modules**, rendered natively (ADR 0006) | Built, no queue, no NestDrop-style speeds or strobe |
 | SpoutJam FX loop | A Preset module's `source` input draws a live picture into the preset | Built; needs the user's presets to check |
 | Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes), **Kaleidoscope** (#586: its own centre, turn and zoom, and the picture's under it) | Built |
@@ -118,7 +118,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 ### 4.1 Signal flow
 
 ```
-inputs (each a Group: source -> Bus router with standby clips -> Color -> Geometry)
+inputs (each a Group: source -> Color -> Geometry)
   UVC Camera 1, UVC Camera 2, NDI PTZ, NDI Phone, NDI Guest
 Source matrix (#548): inputs 1-25 the Sources (the inputs, 5 clips, generators: MilkDrop presets,
   ISF, Shadertoy, Pattern), 26 on the Re-entries (Side A, Side B, Composition, Mirrors, FX return)
@@ -133,15 +133,42 @@ side A (Group)                         side B (Group, a copy)
   Kaleidoscope
 
 Mixer (crossfader A/B, blend mode) -> Logo (Bus router of images; alpha or mask)
-  -> Composition FX (fixed) -> Mirror stage -> Outputs
+  -> Composition FX (fixed) -> Mirror stage
+Destinations (Matrix router, #631): inputs Mirrors (the program), Composition (the crossfader,
+  before the logo and the mirrors), Side A, Side B, Logo, and the Source matrix's Cam 1, Cam 2, PTZ
+  outputs Projector -> the Full Screen Output; NDI, Clean, Record (spares, on Viewers)
 ```
 
 The inputs are offered to every source picker, so a camera is conditioned once and used anywhere.
 The Source matrix gives each picker's slots a fixed meaning (slot 4 is always Deck 1) while what
 plays there is routed: a single-destination router per slot, as NestDrop's queue was per deck. A
-generator runs only while a slot routes it (the Matrix reads only the inputs its outputs show), so
+generator runs only while a slot routes it (only what an output on air shows runs), so
 25 of them cost what the routed ones cost. Routing a Re-entry back into what feeds it is video
 feedback, one frame behind, and asks to be confirmed (#553).
+
+The Destinations matrix is the rig's destination router after the processors (#631): its
+Crosspoints decide what each Output shows, and so what renders, since only what reaches an Output
+runs (a Router's cut has no pass). Its Output labels are Projector, NDI, Clean and
+Record. Only the Projector has an Output (Full Screen); the spares are kept by Viewers, which keep
+them in the Matrix's row (its outputs grow by their wires), until an NDI Out or a recorder is
+wired to one, so the patch opens with no NDI device. Four Salvos are saved with it:
+
+| Salvo | Projector | NDI | Clean | Record |
+|---|---|---|---|---|
+| **Show** (the routing at load) | Mirrors | Mirrors | Composition | Mirrors |
+| **Clean** | Composition | Composition | | |
+| **Safe: Logo** | Logo | Logo | | |
+| **Safe: Cam 1** | Cam 1 | Cam 1 | | |
+
+Clean and the Safe Salvos switch the program's destinations, the Projector and NDI, and
+leave the others as they are. Only what reaches an Output runs, following the port each wire leaves
+from, so a Matrix output on a Viewer alone keeps nothing on air (on_air.py): with Safe: Cam 1
+loaded, the Record spare still routes the program, but the sides, the composition, the mirrors and
+the FX return go idle, until an Output is wired to it. A camera's receiver stays open while idle, so
+cutting back is instant. Headless at 1920x1080 with no cameras or NDI, Show draws 32 passes
+(43 before #631, when a Matrix kept on air what any of its outputs showed: the FX return ran though
+no side had it on Program), Clean 24, Safe: Cam 1 5 and Safe: Logo 4. Show puts the program back,
+as it was. The Program Viewer shows the Projector.
 
 ### 4.2 Swapping a chain on air
 
@@ -278,12 +305,12 @@ One standard iPad, landscape. Built from the patch, never edited by hand:
 - labels from feedback (4.3), so a swapped chain relabels itself.
 
 Built (#534), drawn as the maintainer's rig is: a tab row over the strip, each tab's level right
-under it (the Perform view's entry named as the tab), the Master tall at the right under the
-Composition tab, the crossfader along the bottom beside Tap, ÷2, ×2 and Resync on its right, as the rig's ÷2 and ×2
-(#532), and room kept for the looks (#528). The tabs are A1, A2, A FX, A Kaleido, B1, B2,
+under it (the Perform view's entry named as the tab), the Master at the right under the
+Composition tab, as tall as the others, the levels running down to the crossfader along the bottom beside Tap, ÷2, ×2 and Resync on its right, as the rig's ÷2 and ×2
+(#532). The room once kept for the looks (#528) went to the levels, as the maintainer asked. The tabs are A1, A2, A FX, A Kaleido, B1, B2,
 B FX, B Kaleido, Logo, Mirrors, Composition; under them, along the bottom, a master row, as the rig's outer pager: a
 slot tab for each output of the Source matrix (Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX, FX
-send; #548), then Perform, then Setup. The slot tabs share one **Nest page**, the rig's Nest One:
+send; #548), then Dest, then Perform, then Setup. The slot tabs share one **Nest page**, the rig's Nest One:
 the output's crosspoint as a 5x5 grid of the Sources, named by their labels (#551), where the rig
 has its 25 queue buttons (rows 34 high on a 50 pitch, the rig's 40 on 60, so a row of the
 Re-entries fits under them), and under them the rig's 14 faders (closer together where X/Y pads stand beside them), playing what the output routes:
@@ -292,8 +319,8 @@ messages per Matrix input, the routed one's enabled by the crosspoint's feedback
 button takes a hold where it would feed back (#553). Setup, a tab row of its own, holds a page for
 each input Group (UVC Camera 1, UVC Camera 2, NDI PTZ, NDI Phone, NDI Guest, FX return), laid out
 alike as one design, NDI PTZ with its head, and Routing. A page groups each module's controls
-under its name, an effect's with a Bypass under them, as the rig's layer panels; A2's page holds
-its blend mode (hidden on A1); a source's Preview row sits under its Program at half height, as
+under its name, an effect's Bypass beside its name (the maintainer's choice over the rig's Bypass under the panel); A2's page holds
+its blend mode (hidden on A1) as a grid at its right, two modes a line, Geometry's Mirror a grid beside it; a source's Preview row sits under its Program at half height, as
 the rig's, and each geometry cluster with its Mirror row inside it, a page's groups in signal order from left to right; the crossfader's
 blend is on the Composition page, the strip keeping the levels alone; Tap shows the tempo; tabs of one kind share one set of
 controls, which carry one block of OSC messages per tab and play the picked tab's (Resolume's
@@ -304,7 +331,11 @@ layer 1 opacity is the Master. Each colour section has an Invert. As in the rig,
 which its level, its page's controls and the strip's take share, and an X with its Y is one XY pad on every page
 (`docs/touchosc-style.md` gives the rules the tests check). The instrument patch lays out all 290 of its controls (and the
 effects' Bypasses, and the Nest page's faders and pads) in 803 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
-for #526 to drive.
+for #526 to drive. The Destinations Matrix (#638) has a page of its own under the Dest tab (#632), as a router's
+panel: its Salvos (Show, Clean; Safe: Logo and Safe: Cam 1 apart at the right, red, held to load)
+over a modal XY panel: the destinations (Projector, NDI, Clean, Record), each showing its source;
+pick one, then punch a source, and it goes back to the destinations. A Source matrix Salvo would
+have a row of its own on the Nest page.
 
 ## 5. Build order
 

@@ -3,8 +3,8 @@
 a poll, and froze the node graph's zoom; no test saw it. This one opens that patch in the page, in a
 headless Edge or Chrome, and counts what a redraw of an unchanged state writes, how big the page
 is and whether render reads layout (#580): counts, not times, so it fails only when the page does
-more. tools/page_profile.py measures the same way (tools/page_probe.py), with the times. Skips
-without Edge or Chrome."""
+more. tools/page_profile.py measures the same way (tools/page_probe.py), with the times. On the
+same patch, every node graph box can be reached (#635) and the find box finds one inside a Group (#670). Skips without Edge or Chrome."""
 import os
 import socket
 import subprocess
@@ -232,6 +232,99 @@ def test_a_modulator_builds_its_panel_when_first_opened_and_a_change_reaches_an_
     assert panels == 0, f"{panels} modulator panels built before any was opened"
     assert opened == {"panels": 1, "shown": True, "beforeRange": True}, opened
     assert shows[0] == shows[1], f"its row shows {shows[0]}, the host has {shows[1]}"
+
+
+# The node graph on this patch (#635): the view's rect, every box's frame on screen and the scrollbars.
+GRAPH = """(() => {
+  const v = document.querySelector('#graph .graph-view'), r = v.getBoundingClientRect();
+  const rect = e => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; };
+  const bar = c => { const b = v.querySelector('.graph-scroll.' + c); return b.hidden ? null : rect(b.firstChild); };
+  return {view: [r.left, r.top, r.right, r.bottom], boxes: [...v.querySelectorAll('.node .frame')].map(rect),
+          h: bar('h'), v: bar('v'), zoom: +v.querySelector('svg > g').transform.baseVal[1].matrix.a};
+})()"""
+
+
+def inside(box, view, slack=1.0):
+    return (box[0] >= view[0] - slack and box[1] >= view[1] - slack
+            and box[2] <= view[2] + slack and box[3] <= view[3] + slack)
+
+
+def settled_graph(page):
+    time.sleep(0.3)                         # a frame or two: the wheel's zoom waits for one
+    return page.evaluate(GRAPH)
+
+
+@needs_browser
+@on_windows
+def test_every_box_of_a_big_patch_can_be_reached_in_the_node_graph(app):
+    # #635: with this patch (about 6,700 × 3,800 graph units) Fit stopped at 1:4 and left the lower
+    # boxes cut off, and nothing scrolled to them. Fit shows every box, and zoomed in, the
+    # scrollbars reach every edge of the patch: dragged to an end, its last boxes are in view.
+    instances = len(app.state()["instances"])
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, instances)
+        page.evaluate("graphFit(); 1")
+        fitted = settled_graph(page)
+        view = fitted["view"]
+        middle = ((view[0] + view[2]) / 2, (view[1] + view[3]) / 2)
+        for _ in range(12):                 # zoomed in, about the middle
+            page.wheel(*middle, -400)
+            time.sleep(0.05)
+        near = settled_graph(page)
+        ends = {}
+        for axis, far in (("v", (0, 1)), ("h", (1, 0))):
+            for end in ("first", "last"):
+                bar = settled_graph(page)[axis]
+                assert bar, f"no {axis} scrollbar zoomed in at {near['zoom']:.2f}"
+                at = ((bar[0] + bar[2]) / 2, (bar[1] + bar[3]) / 2)
+                d = 4000 if end == "last" else -4000
+                page.drag(at, (at[0] + d * far[0], at[1] + d * far[1]))
+                ends[axis, end] = settled_graph(page)
+    assert len(fitted["boxes"]) > 30, "the node graph shows this patch's boxes"
+    out = [b for b in fitted["boxes"] if not inside(b, view)]
+    assert not out, f"Fit left {len(out)} of {len(fitted['boxes'])} boxes out of view (zoom {fitted['zoom']:.3f})"
+    assert fitted["h"] is None and fitted["v"] is None, "scrollbars with every box in view"
+    assert near["zoom"] > 0.5 and sum(inside(b, view) for b in near["boxes"]) < len(near["boxes"])
+    edges = {("v", "first"): lambda b: b[1], ("v", "last"): lambda b: -b[3],
+             ("h", "first"): lambda b: b[0], ("h", "last"): lambda b: -b[2]}
+    for (axis, end), got in ends.items():
+        edge = min(got["boxes"], key=edges[axis, end])         # the patch's top, bottom, left or right box
+        lo, hi = (edge[1], edge[3]) if axis == "v" else (edge[0], edge[2])
+        span = (view[1], view[3]) if axis == "v" else (view[0], view[2])
+        assert lo >= span[0] - 1 and hi <= span[1] + 1, f"the {axis} scrollbar's {end} end leaves {edge} out of {view}"
+
+
+@needs_browser
+@on_windows
+def test_the_find_box_opens_the_group_a_box_is_in_selects_it_and_brings_it_into_view(app):
+    # #670: the PTZ head of this patch sits inside the NDI PTZ Group, so it shows only once that Group
+    # is opened; found by part of its name, picking it opens the Group, selects it and centres it.
+    instances = len(app.state()["instances"])
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, instances)
+        page.evaluate("graphOpen(null); 1")
+        hits = page.evaluate("graphFound('ptz head').map(f => [f.id, f.group, f.group_name])")
+        listed = page.evaluate("[...document.querySelectorAll('.graph-find-list li .label')].map(l => l.textContent)")
+        page.evaluate("graphPickFound(0); 1")
+        got = settled_graph(page)
+        picked = page.evaluate("({opened: graphReport().opened, selected: graphSelected(),"
+                               " list: !!document.querySelector('.graph-find-list'),"
+                               " box: (b => b && [b.left, b.top, b.right, b.bottom])(document.querySelector("
+                               "'#graph .node[data-id=\"ndi_ptz_head\"] .frame')?.getBoundingClientRect())})")
+        # Edit > Find in node graph with the pane hidden: the pane is shown and its find box has the focus
+        page.evaluate("api('/api/layout', {op: 'hide', pane: 'graph'})")
+        hidden = page.evaluate("new Promise(r => { const t = Date.now(), f = () => $('parked').contains($('graph'))"
+                               " || Date.now() - t > 5000 ? r($('parked').contains($('graph'))) : setTimeout(f, 100); f(); })")
+        page.evaluate("graphFind()")
+        focused = page.evaluate("document.activeElement.className")
+    assert hits[0] == ["ndi_ptz_head", "ndi_ptz", "NDI PTZ"], hits
+    assert listed[0] == "NDI PTZ head"
+    assert picked["opened"] == "ndi_ptz" and picked["selected"] == ["ndi_ptz_head"], picked
+    assert not picked["list"], "the matches close once one is picked"
+    assert picked["box"] and inside(picked["box"], got["view"]), (picked["box"], got["view"])
+    assert got["zoom"] >= 1 - 1e-6
+    assert hidden, "the Node graph pane was hidden"
+    assert focused == "graph-find", focused
 
 
 def test_page_profile_help_runs():

@@ -17,13 +17,20 @@ KNOWN = os.path.join(ROOT, "tests", "choice_order.json")
 
 
 def _choices_now():
-    out = {}
-    for path in sorted(glob.glob(os.path.join(ROOT, "lumensynth", "modules", "*", "manifest.json"))):
+    """Each module's newest version's choice lists (an older version kept for pinned patches,
+    modules/mixer_0_1_0, has the lists it had)."""
+    newest = {}
+    for path in glob.glob(os.path.join(ROOT, "lumensynth", "modules", "*", "manifest.json")):
         with open(path, encoding="utf-8") as f:
             m = json.load(f)
+        version = tuple(int(n) for n in m["version"].split("."))
+        if m["id"] not in newest or version > newest[m["id"]][0]:
+            newest[m["id"]] = (version, m)
+    out = {}
+    for module, (_, m) in newest.items():
         for p in m.get("parameters", []):
             if "choices" in p:
-                out.setdefault(m["id"], {})[p["id"]] = list(p["choices"])
+                out.setdefault(module, {})[p["id"]] = list(p["choices"])
     return out
 
 

@@ -14,8 +14,9 @@ there, and the patch is reopened there (settings.Session). Around it:
   the MIDI clock sources (midi.py): rtpMIDI on 5004/5005, and USB MIDI (its first port) when
   python-rtmidi is installed, both on the Host's master clock
   the previews (preview.py), read back at PREVIEW_FPS: a static thumbnail per instance (thumbs.py:
-  read back for a moment after an edit) and, while a full preview window is open, the Output it
-  shows at full resolution (what that Output sends). Viewers (viewer_feed.py) show the pictures
+  read back for a moment after an edit; while an Output is on air only once, for an instance that
+  has none yet, unless File > Settings > Thumbnails says so) and, while a full preview window is open, the Output it shows at full
+  resolution (what that Output sends). Viewers (viewer_feed.py) show the pictures
   in the window itself
   the HTTP server the window's page (page.html) talks to, on 127.0.0.1, port 8775 or the next
   free one of 20 (so it never shares Magic Moire Studio's)
@@ -86,7 +87,9 @@ HTTP API (JSON in and out):
                               (bytes), "kept_by", "text": the status line's, empty while no module
                               keeps history}; a history precision parameter carries "memory", what
                               its module's histories hold or need)
-                              and each instance's "thumb_frame" (the frame its thumbnail is from)
+                              and each instance's "thumb_frame" (the frame its thumbnail is from),
+                              and "thumbs_paused": the thumbnails don't update now (an Output is
+                              on air, File > Settings > Thumbnails)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
@@ -275,11 +278,16 @@ HTTP API (JSON in and out):
                               {"on", "port"}} (settings.read_touchosc: the colours not the rig's,
                               and the layout served to TouchOSC), "touchosc_serve_default",
                               "touchosc_serving": {"running", "port", "error", "clients"}
-                              (touchosc_serve.py) or null before frames run, "touchosc_rig":
+                              (touchosc_serve.py) or null before frames run; "controller": {"on",
+                              "code"} (settings.read_controller: the web controller, #684),
+                              "controller_serving": {"running", "port", "error", "urls", "clients",
+                              "qr": an SVG of the first URL's QR code} (App.controller_status) or
+                              null before frames run; "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes"; "mouse":
                               {"background_drag"} (settings.read_mouse), "background_drags";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
+                              "thumbnails": {"on_air"} (settings.read_thumbnails), "thumbnails_default";
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
                               or null without one}
   POST /api/shaders_folder    {"path", "move"}: keep shaders and plugins in that folder ("": the
@@ -288,12 +296,15 @@ HTTP API (JSON in and out):
                               "left", "shaders_folder"} or {"ok": false, "error"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
-  POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery"}, "frame_rate": {"rate",
+  POST /api/controller/code   {}: the web controller pairs with a fresh code, kept, and closes the
+                              pages paired with the old one; {"ok", "controller", "controller_serving"}
+  POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery", "controller"}, "frame_rate": {"rate",
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "pulse": {"on", "host", "port", "addresses"},
                               "interface": {"size"},
                               "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?},
-                              "input_switches": {"midi"?, "osc"?, "dmx"?}} (any of them):
+                              "input_switches": {"midi"?, "osc"?, "dmx"?}, "thumbnails": {"on_air"},
+                              "controller": {"on"}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -308,8 +319,12 @@ HTTP API (JSON in and out):
                               TouchOSC or stop, at once (settings.write_touchosc, #583), and turn
                               mapped MIDI, OSC and DMX input on or off, at once (View > MIDI input,
                               OSC input and DMX input, #580, #596: settings.write_inputs; a switch
-                              left out stays as it is); {"ok", "ports", "frame_rate", "history", "quality",
-                              "blackout", "pulse", "interface", "mouse", "touchosc", "input_switches"} or {"ok": false, "error",
+                              left out stays as it is), and update the thumbnails while an Output
+                              is on air or not, from the next frame (settings.write_thumbnails),
+                              and serve the web controller or stop, at once (settings.write_controller);
+                              {"ok", "ports", "frame_rate", "history", "quality", "blackout", "pulse",
+                              "interface", "mouse", "touchosc", "input_switches", "thumbnails",
+                              "controller", "controller_serving"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
@@ -359,6 +374,7 @@ from . import mesh as mesh_module
 from . import node_graph
 from . import page_state
 from . import performance_marks
+from . import qr
 from . import quality
 from . import scan as scan_module
 from . import settings
@@ -398,6 +414,8 @@ from .host import BEATS_PER_BAR
 from .host import BLACKOUT_ADDRESS
 from .host import CANVAS_ADDRESS
 from .host import CLOCK_PRIORITY
+from .host import FILTER_ADDRESS
+from .host import FILTER_SET_ADDRESS
 from .host import FULL_SCREEN_TOGGLE
 from .host import LINK_ADDRESS
 from .host import LOOK_ADDRESS
@@ -469,6 +487,7 @@ from .services import FullScreenService
 from .services import NdiService
 from .services import SourceService
 from .shader_thumbs import ShaderThumbs
+from .thumbs import THUMB_SETTLE
 from .thumbs import Thumbnails
 from .touchosc_serve import SERVICE as TOUCHOSC_SERVICE
 from .touchosc_serve import TouchOscServer
@@ -481,6 +500,8 @@ from .viewer_feed import ViewerFeed
 from .viewer_feed import accept_key
 from .viewers import FOLLOWS_LABELS
 from .viewers import is_viewer
+from .web_controller import PORT as CONTROLLER_PORT
+from .web_controller import WebController
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -493,6 +514,8 @@ PORT_TRIES = 20
 PREVIEW_FPS = 15
 COST_KEPT = 600         # seconds the Canvas wizard trusts what a frame cost at another canvas
 THUMB_BOX = (240, 135)          # each instance's thumbnail fits this
+THUMBS_CATCH_UP = 8             # thumbnails a preview frame at most, while an Output is on air, of
+                                # instances that have none yet (a patch opened, a module added)
 OVERLAP_STEP = 64               # an Overlap picture PNG's grey a Mapping (App.overlap_png; the page divides by it)
 PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a paste to compile (a big one, a slow driver)
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
@@ -512,6 +535,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "preset_recall": PRESET_ADDRESS.replace("{action}", "recall"),
     "salvo_save": SALVO_ADDRESS.replace("{action}", "save"),          # a Matrix's: {instance} to fill in
     "salvo_load": SALVO_ADDRESS.replace("{action}", "load"),
+    "filter": FILTER_ADDRESS,                                         # a Matrix's: {instance}, {output}; <n> <1|0>
+    "filter_set": FILTER_SET_ADDRESS,                                 # {instance}, {action}; <name>
     "ptz": PTZ_ADDRESS,                                                   # a PTZ's: {instance}, {action}
     "swap": SWAP_ADDRESS,                                                   # {instance}: a Group; <name>
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>
@@ -678,12 +703,13 @@ class App:
     def __init__(self, folder, size, port=HTTP_PORT, osc_port=OSC_PORT, feedback_port=FEEDBACK_PORT,
                  rtpmidi_port=RTPMIDI_PORT, fps=None, patch=None, draw=True, advertise=True,
                  port_flags=(), window=False, dmx_ports=None, projector_windows=False, oscquery_port=OSCQUERY_PORT,
-                 hold_clock=False):
+                 hold_clock=False, controller_port=CONTROLLER_PORT):
         """folder: the settings folder; size: the canvas of a patch that doesn't set one;
         patch: a patch file to open instead of the last one; draw False (--no-gl): no Host at
         all, as on a computer without GL 3.3, to check the window where drawing can't be;
         advertise False (--no-advertise): don't list the OSC port and OSCQuery on the network
         (advertise.py); oscquery_port: the OSCQuery server's (oscquery.py; 0: any free one);
+        controller_port: the web controller's, while File > Settings has it on (web_controller.py);
         window: the app will open its own window, so a Full Screen restored on that window's
         display starts switched off (Host.guard_full_screens);
         fps: a frame rate for this run, else File > Settings' (settings.read_frame_rate);
@@ -699,6 +725,10 @@ class App:
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.interface = settings.read_interface(folder)    # View > Interface size (#406)
         self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
+        self.thumbnails = settings.read_thumbnails(folder)  # File > Settings > Thumbnails
+        self.thumbs_paused = False      # no thumbnails now: an Output is on air (_preview_sizes)
+        self._thumbs_new = {}           # instance id -> when first seen without a thumbnail, while paused
+        self._thumbs_asked = set()      # the instances read back once while paused (a Viewer gives none)
         self.input_switches = settings.read_inputs(folder)  # View > MIDI input, OSC input (#580)
         keys.current.set(settings.read_keys(folder)["changes"])     # File > Settings > Keys (#454)
         self._keys_lock = threading.Lock()
@@ -711,7 +741,7 @@ class App:
         self.projector_windows = projector_windows
         self.advertiser = Advertiser() if advertise else None
         self.ports = {"http": port, "osc": osc_port, "feedback": feedback_port, "rtpmidi": rtpmidi_port,
-                      "oscquery": oscquery_port}
+                      "oscquery": oscquery_port, "controller": controller_port}
         self.port_flags = set(port_flags)       # the ports the command line gave (File > Settings' are the rest)
         self.stopped = threading.Event()        # set: the app is stopping (the window closes)
         self._ready = threading.Event()
@@ -725,6 +755,7 @@ class App:
         self.session = self.osc = self.feedback = self.rtpmidi = self.usb_midi = self.dmx = self.audio = None
         self.gamepad = None
         self.oscquery = None
+        self.web_controller = None              # the web controller (web_controller.py, #684), once frames run
         self.touchosc_server = None             # the layout served to TouchOSC (touchosc_serve.py), while on
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
@@ -845,11 +876,16 @@ class App:
             self.cost = FrameCost(host.ctx)     # what a frame costs the CPU and the GPU (the Canvas wizard)
             cost_seen = [host.graph, tuple(host.size), _instance_ids(host.graph)]
 
+            def preview_frame(n):               # a frame the previews are read back on
+                return n % max(1, round(self.fps / PREVIEW_FPS)) == 0
+
             def before_frame(n):                # nothing of frame n is drawn yet (#505)
                 self.cost.begin()
                 if host.graph is not None:
                     host.graph.timer = self.cost    # a patch loaded since has a Graph of its own
                 self.viewer_feed.collect(readback, n)
+                if preview_frame(n) and previews.pending:
+                    self._images.update(previews.collect())     # asked for a preview frame ago
 
             def each_frame(n):
                 self.frame = n
@@ -861,8 +897,7 @@ class App:
                 if self.oscquery is not None:
                     self.oscquery.tick()
                 self._viewers(host, readback, n)
-                if n % max(1, round(self.fps / PREVIEW_FPS)) == 0:
-                    self._images.update(previews.collect())
+                if preview_frame(n):
                     previews.request(host.graph, self._preview_sizes(host), n)
                 self.cost.end()
                 if host.graph is not cost_seen[0]:      # a patch loaded, or this one at a new canvas
@@ -910,6 +945,9 @@ class App:
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
         self.touchosc_server = TouchOscServer(self.served_touchosc_layout, self.served_touchosc_signature)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
+        controller = settings.read_controller(self.folder)
+        self.web_controller = WebController(host, self.osc, controller["code"], title=lambda: self.patch_name)
+        self.serve_controller(controller)
         source = rtpmidi_source()
         with host.lock:
             host.clock.add_source(source)
@@ -944,6 +982,9 @@ class App:
         if self.touchosc_server is not None:
             self.touchosc_server.close()
             self.touchosc_server = None     # no frames, no layout: a save serves nothing till they run
+        if self.web_controller is not None:
+            self.web_controller.stop()
+            self.web_controller = None
         for part in (self.advertiser, self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
             if part is not None:
                 part.stop()
@@ -1014,15 +1055,41 @@ class App:
         self.viewer_feed.request(readback, host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
-        due = self.thumbs.due(host)
-        host.refresh([*due, *self.thumbs.waiting])  # an idle instance runs once for its thumbnail, and
-                                                    # while that waits for a source's first frame
+        """{key: (instance id, box)} of the previews to read back now: the thumbnails due and the
+        Outputs in a full preview. While an Output is on air no thumbnail is (unless File >
+        Settings > Thumbnails says so), and which are due isn't even worked out (thumbs.due: 10 ms
+        a time in a 105-module rig): each keeps its last, and catches up on its edits once none is.
+        Only an instance with none yet (a patch opened, a module added) is read back, once
+        (_first_thumbs), so its box isn't blank."""
+        self.thumbs_paused = not self.thumbnails["on_air"] and shader_thumbs_module.on_air(host)
+        if self.thumbs_paused:
+            due = self._first_thumbs(host)
+            host.refresh(due)                   # an idle instance runs once for its thumbnail
+        else:
+            due = self.thumbs.due(host)
+            host.refresh([*due, *self.thumbs.waiting])  # an idle instance runs once for its thumbnail,
+                                                        # and while that waits for a source's first frame
         sizes = {iid: (iid, THUMB_BOX) for iid in due}
         outputs = {o for o, _ in self.outputs(host)}
         for o in self._full_shown():
             if o in outputs:
                 sizes[FULL_KEY + o] = (o, None)
         return sizes
+
+    def _first_thumbs(self, host):
+        """While the thumbnails are paused: the instances to read back now, those without a
+        thumbnail THUMB_SETTLE after they were first seen so (a source's first picture may be
+        later: then it stays black until they update again), THUMBS_CATCH_UP a time at most, each
+        once. A Group swapped in mid-show costs a few small readbacks, not Thumbnails.due."""
+        now, instances = time.monotonic(), host.graph.instances
+        new = {iid: self._thumbs_new.get(iid, now) for iid in instances
+               if iid not in self._images and iid not in self._thumbs_asked}
+        due = [iid for iid, seen in new.items() if now - seen >= THUMB_SETTLE][:THUMBS_CATCH_UP]
+        for iid in due:
+            del new[iid]
+        self._thumbs_new = new
+        self._thumbs_asked = {iid for iid in self._thumbs_asked if iid in instances} | set(due)
+        return due
 
     # ------------------------------------------------------------ what the page asks
     def config(self):
@@ -1120,9 +1187,12 @@ class App:
                 "touchosc": settings.read_touchosc(self.folder), "touchosc_rig": touchosc_palette.rig(),
                 "touchosc_serving": self.touchosc_server.status() if self.touchosc_server else None,
                 "touchosc_serve_default": dict(settings.DEFAULT_TOUCHOSC["serve"]),
+                "controller": settings.read_controller(self.folder),
+                "controller_serving": self.controller_status(),
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS),
                 "input_switches": dict(self.input_switches),
+                "thumbnails": dict(self.thumbnails), "thumbnails_default": dict(settings.DEFAULT_THUMBNAILS),
                 "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
 
     def save_settings(self, body):
@@ -1137,7 +1207,9 @@ class App:
                                  ("blackout", settings.check_blackout), ("pulse", settings.check_pulse),
                                  ("interface", settings.check_interface),
                                  ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc),
-                                 ("input_switches", settings.check_inputs)):
+                                 ("input_switches", settings.check_inputs),
+                                 ("thumbnails", settings.check_thumbnails),
+                                 ("controller", settings.check_controller)):
                 doc = body.get(field)
                 if field == "pulse" and isinstance(doc, dict):      # what it leaves out: as kept
                     kept = settings.read_pulse(self.folder)
@@ -1153,7 +1225,7 @@ class App:
                         doc["serve"] = {**kept["serve"], **doc["serve"]}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs = checked.values()
+            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs, thumbnails, controller = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1184,9 +1256,14 @@ class App:
             if inputs is not None:
                 self.input_switches = out["input_switches"] = settings.write_inputs(self.folder, inputs)
                 self._switch_inputs()           # at once
+            if thumbnails is not None:
+                self.thumbnails = out["thumbnails"] = settings.write_thumbnails(self.folder, thumbnails)
             if tosc is not None:
                 out["touchosc"] = settings.write_touchosc(self.folder, tosc)
                 out["touchosc_serving"] = self.serve_touchosc(out["touchosc"]["serve"])    # at once
+            if controller is not None:
+                out["controller"] = settings.write_controller(self.folder, {"on": controller["on"]})
+                out["controller_serving"] = self.serve_controller(out["controller"])     # at once
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e), **({"field": field} if field else {})}
@@ -1362,6 +1439,7 @@ class App:
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": dict(self.mouse), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
+                "thumbs_paused": self.thumbs_paused,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
@@ -1644,8 +1722,8 @@ class App:
         """File > Import shaders (POST /api/import_shaders): {} lists what the usual other places
         hold ({"ok", "places": shader_import.scan's, "added": the folders added to look in});
         {"places": [ids]} copies those in and offers them ({"ok", "copied", "imported": the module
-        ids brought in, kept as the last import (#479), "warning"? if they couldn't be, "places",
-        "added"});
+        ids brought in, kept as the last import (#479), "warning"? if they couldn't be, "skipped"?
+        why some files couldn't be read and were left out, "places", "added"});
         {"add_folder": path} or {"remove_folder": path} looks in a folder too, or no longer
         (scoobiekw/MagicLumenSynth#263). {"ok": false, "error", "added"} otherwise."""
         body = body or {}
@@ -2056,7 +2134,7 @@ class App:
         with host.lock:
             patch, instances = host.patch(), dict(host.graph.instances)
             title = self.patch_name or "MagicLumenSynth"
-            data, info = touchosc_export.for_patch(patch, instances, title, palette)
+            data, info = touchosc_export.for_patch(patch, instances, title, palette, host.saved_patch())
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):
@@ -2071,7 +2149,7 @@ class App:
                 return None
             patch, instances = host.patch(), dict(host.graph.instances)
             title = self.patch_name or "MagicLumenSynth"
-            xml, _ = touchosc_export.xml_for_patch(patch, instances, title, palette)
+            xml, _ = touchosc_export.xml_for_patch(patch, instances, title, palette, host.saved_patch())
         return xml
 
     def served_touchosc_signature(self):
@@ -2103,6 +2181,44 @@ class App:
             serving = server.status()
             self.advertiser.also(TOUCHOSC_SERVICE, serving["port"] if serving["running"] else None, touchosc_txt())
         return server.status()
+
+    def serve_controller(self, setting):
+        """Serve the web controller, or stop, as `setting` ({"on", "code"}: settings.
+        read_controller) says, on this run's controller port. Returns controller_status()."""
+        wc = self.web_controller
+        if wc is None:                      # no frames running yet: _start_inputs serves it
+            return None
+        if setting["code"] != wc.code:
+            wc.set_code(setting["code"])
+        if setting["on"] and wc.server is None:
+            if wc.start(self.ports["controller"]):
+                print(f"Web controller: on TCP port {wc.port} (File > Settings > Web controller has its QR code)",
+                      flush=True)                # never the link: it carries the pairing code, and logs get shared
+            else:
+                print(wc.error, flush=True)
+        elif not setting["on"]:
+            wc.stop()
+        return self.controller_status()
+
+    def controller_status(self):
+        """File > Settings > Web controller: the server's status (WebController.status) with "qr",
+        an SVG of the first link's QR code (qr.py), or None before frames run."""
+        wc = self.web_controller
+        if wc is None:
+            return None
+        out = wc.status()
+        out["qr"] = qr.svg(out["urls"][0]) if out["urls"] else None
+        return out
+
+    def new_controller_code(self):
+        """File > Settings > Web controller > New code (POST /api/controller/code): pair with a
+        fresh code, kept; the pages paired with the old one are closed and must scan again."""
+        try:
+            kept = settings.write_controller(self.folder, {"on": settings.read_controller(self.folder)["on"],
+                                                           "code": settings.new_controller_code()})
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't keep the settings: {e}"}
+        return {"ok": True, "controller": kept, "controller_serving": self.serve_controller(kept)}
 
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
@@ -2540,6 +2656,8 @@ def _handler(app):
                 return self._json(app.shader_sort(body))
             if path == "/api/shaders_folder":
                 return self._json(app.shaders_folder(body))
+            if path == "/api/controller/code":
+                return self._json(app.new_controller_code())
             if path == "/api/ffgl":
                 return self._json(app.ffgl(body))
             if path == "/api/graph/tidy":

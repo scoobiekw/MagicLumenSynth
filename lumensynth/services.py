@@ -263,11 +263,21 @@ LIGHT_PARAMETERS = {"laser": ("wavelength",), "two_lines": ("wavelength", "wavel
                     "band": ("wavelength", "bandwidth"), "white": ("temperature",)}
 
 
+KEEP_OPEN = "keep_open"     # a source module's toggle: its receiver stays open while it is idle
 OPENINGS = itertools.count(1)   # numbers each time a source opens, in order (SourceService.opened)
 
 
 class Service:
     watched = False         # True: the instance runs every frame, on air or not (on_air.py)
+    still = False           # True: what it gives the pass follows from the instance's parameters, the
+                            # canvas's size and the wires into it alone; it keeps nothing from frame
+                            # to frame, reads no clock and receives nothing, so its instance may keep
+                            # last frame's picture while none of those changed (graph.may_hold)
+
+    def hold_key(self, inst):
+        """For a still service: what it gives inst's pass that the instance's parameters and wires
+        don't say, compared frame to frame (Graph._hold_key): a change draws the pass again."""
+        return None
 
     def uniforms(self, params, unit):
         return {}
@@ -364,6 +374,8 @@ def _full_frame_upstream(graph, inst):
 
 
 class LightService(Service):
+    still = True
+
     def __init__(self, graph):
         self.ctx = graph.ctx
         self.texture = None
@@ -854,14 +866,14 @@ class MappingService(SendService):
         g = float(params["blend_gamma"])
         for name, value in (("blend_curve", (float(params["blend_power"]), float(params["blend_luminance"]))),
                             ("blend_gamma", tuple(g * float(params[f"blend_gamma_{c}"]) for c in "rgb"))):
-            if name in prog:
+            if prog.get(name, None) is not None:
                 prog[name].value = value
         check = BLEND_CHECK[params.get("blend_check", "off")]
         blend = self._blend_map(mapping.get(mapping_module.BLEND_MAP))
         if blend is not None:
             blend.use(1)
         for name, value in (("blend_map", 1), ("blend_mapped", int(blend is not None))):
-            if name in prog:
+            if prog.get(name, None) is not None:
                 prog[name].value = value
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
@@ -878,7 +890,7 @@ class MappingService(SendService):
                                     ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
                                     ("opacity", float(min(opacity, 1.0))), ("meshed", int(mesh_vao is not None)),
                                     ("soft", tuple(float(v) for v in s["soft"]))):
-                    if name in prog:
+                    if prog.get(name, None) is not None:
                         prog[name].value = value
                 if mesh_vao is not None:
                     mesh_vao.render(moderngl.TRIANGLES)
@@ -1218,7 +1230,7 @@ class CombineService(SendService):
         values = {"source": 0, "source_kind": kind, "rect": (float(x), float(gl_y), float(w), float(h)),
                   "exact": int(exact), "highlights": int(highlights)}
         for name, value in values.items():
-            if name in prog:
+            if prog.get(name, None) is not None:
                 prog[name].value = value
         ctx = self.graph.ctx
         self.output_fbo.scissor = (rect[0], size[1] - (rect[1] + rect[3]), rect[2], rect[3])
@@ -1366,6 +1378,7 @@ def _bind(graph, inst, port, unit):
 
 class RouterService(Service):
     """Binds a Bus router's selected inputs (routers.py) for its pass."""
+    still = True
 
     def __init__(self, graph):
         self.graph = graph
@@ -1381,6 +1394,7 @@ class RouterService(Service):
 
 class MatrixService(Service):
     """Binds the input each of a Matrix's output ports shows (routers.py), port by port."""
+    still = True
 
     def __init__(self, graph):
         self.graph = graph
@@ -1393,9 +1407,13 @@ class MatrixService(Service):
 
 class CompositorService(Service):
     """Binds a Compositor's wired layers (compositor.py) in z order for its pass."""
+    still = True
 
     def __init__(self, graph):
         self.graph = graph
+
+    def hold_key(self, inst):
+        return tuple(compositor.order(inst))       # the patch's, not a parameter
 
     def uniforms(self, params, unit):
         inst = next(i for i in self.graph.instances.values() if self in i.services)
@@ -1426,7 +1444,10 @@ class ViewerService(Service):
 
 
 class SourceService(Service):
-    """Receives a source module's picture (receives.py) and binds it for its pass."""
+    """Receives a source module's picture (receives.py) and binds it for its pass. Idle, it keeps
+    its receiver open (Receives.keep), so a cut to it is instant, unless its Keep Open is off:
+    then it lets the receiver go (Receives.rest) and opens it again once it runs on air or as a
+    preview; an inspection (a thumbnail, Graph.inspect) opens none."""
     system = None
     options = ()            # the parameters that open a different receiver
     name = "source"         # the parameter that names the source
@@ -1435,6 +1456,7 @@ class SourceService(Service):
         self.graph = graph
         self.opened = 0         # when a frame last came after none, as an OPENINGS number (Graph.openings)
         self._live = False      # a frame came as of its last run (source_live)
+        self._receiver = None   # the receiver it ran with last: another is a new opening
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -1446,19 +1468,24 @@ class SourceService(Service):
 
     def uniforms(self, params, unit):
         system, name, options = self._receive(params)
-        texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options)
+        opens = params[KEEP_OPEN] or self.graph.on_air
+        texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options, opens)
         (texture or self.graph.empty).use(unit)
-        live = texture is not None
-        if live and not self._live:
+        live, receiver = texture is not None, self.graph.receives.opened(system, name, options)
+        if live and (not self._live or receiver is not self._receiver):
             self.opened = next(OPENINGS)
-        self._live = live
+        self._live, self._receiver = live, receiver
         receiver_top_first = self.graph.receives.top_first(system, name, options)
         return {"source_frame": unit, "source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
                 "source_live": int(texture is not None), "source_top_first": int(receiver_top_first)}
 
     def idle(self, inst):
-        system, name, options = self._receive(self.graph.values(inst))
-        self.graph.receives.keep(system, name, inst.id, options)
+        params = self.graph.values(inst)
+        system, name, options = self._receive(params)
+        if params[KEEP_OPEN] or inst.id in self.graph.ran:     # previewed, between the frames it runs on
+            self.graph.receives.keep(system, name, inst.id, options)
+        else:
+            self.graph.receives.rest(system, name, inst.id, options)
 
 
 class TextureInService(SourceService):
@@ -1819,6 +1846,7 @@ class KaleidoscopeService(Service):
     """Before the pass: the constants, and the edge mode's sampler (linear) bound to the input's
     unit, over the wire's own (nearest) filtering; after it, unbound again, so nothing else that
     reads that unit reads through it."""
+    still = True
 
     def __init__(self, graph):
         self.graph = graph

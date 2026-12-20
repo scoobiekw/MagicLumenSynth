@@ -36,7 +36,8 @@ the same path the rest of the host uses:
     /lumensynth/<group>/swap <name>        a Group's inside becomes the library Group <name> (live)
     /lumensynth/<router>/look <n> <name>   deprecated: swap the Group on input n (or place one there)
     /lumensynth/<router>/look/save <n> <name>   deprecated: save the chain on input n to the Group library
-    /lumensynth/sync                       send every value back (feedback, on 9011)
+    /lumensynth/sync [<instance> ...]      send every value back (feedback, on 9011); with instance
+                                           (or Group) ids, theirs alone: a TouchOSC tab's page
     /lumensynth/<router>/inputs <n>        feedback only: how many inputs the Router offers
     /lumensynth/tap                        a tap on tap tempo (the master clock; a Trigger)
     /lumensynth/halve_tempo, /double_tempo   tap tempo's ÷2 and ×2 (Triggers)
@@ -66,6 +67,10 @@ the same path the rest of the host uses:
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
     /lumensynth/<matrix>/salvo/remove <name> remove it
     /lumensynth/<matrix>/label/<output> <text>   name a Matrix's output ("Deck 1"; 1 to 32 characters)
+    /lumensynth/<matrix>/filter/<output> <input> <1|0>   check or uncheck a Source in an output's
+                                           Filter: an unchecked one isn't offered on its panel (#640)
+    /lumensynth/<matrix>/filter/clear      check every Source again, for every output
+    /lumensynth/<matrix>/filterset/save|load|remove <name>   a named copy of the whole Filter
     /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a Mapping surface's corner pin (0..1, +y down)
     /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     ... a corner of its input region
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        move its whole pin, in output px
@@ -192,6 +197,28 @@ def build_bundle(messages):
     for addr, args in messages:
         m = build_message(addr, *args)
         out += struct.pack(">i", len(m)) + m
+    return out
+
+
+MAX_PACKET = 1400   # bytes: a UDP packet that fits one Ethernet or Wi-Fi frame whole
+
+
+def build_bundles(messages, limit=MAX_PACKET):
+    """build_bundle's messages as bundles of at most `limit` bytes each, in order (a message
+    bigger than that goes alone, in a bundle of its own). One bundle can't carry every value of a
+    big patch: UDP refuses a packet over 65,507 bytes (a sync of 3,733 values is 186 KB, which
+    was never sent), and one bigger than a frame goes in fragments, all of it lost with any one."""
+    head = b"#bundle\0" + struct.pack(">Q", 1)
+    out, current = [], head
+    for addr, args in messages:
+        m = build_message(addr, *args)
+        item = struct.pack(">i", len(m)) + m
+        if len(current) > len(head) and len(current) + len(item) > limit:
+            out.append(current)
+            current = head
+        current += item
+    if len(current) > len(head):
+        out.append(current)
     return out
 
 
@@ -355,10 +382,11 @@ class OscServer:
                 continue
             if address_key(addr) == SYNC:
                 self.host.monitor.record(MONITOR_SOURCE, addr, args, True, "", sender)
+                only = [a.lower() for a in args if isinstance(a, str)] or None    # ids: theirs alone (a button's 1.0 isn't one)
                 if self.feedback and sender:
-                    self.feedback.seen(sender, sync=True)
+                    self.feedback.seen(sender, sync=True, only=only)
                 elif self.feedback:
-                    self.feedback.sync()
+                    self.feedback.sync(only=only)
                 oks.append(True)
                 i += 1
                 continue

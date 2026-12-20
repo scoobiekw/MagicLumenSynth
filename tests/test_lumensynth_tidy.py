@@ -137,6 +137,55 @@ def test_each_chain_has_its_own_band_and_wireless_boxes_come_last():
     assert overlaps(boxes, places) == []
 
 
+def test_a_groups_member_with_no_wires_sits_beside_its_groups_first_wired_member():
+    # MagicLumenSynth#671: an NDI PTZ Group's PTZ head has no picture ports, so no wires; it is
+    # laid out next to the Group's NDI In, not in the last band below every other chain, nor (as
+    # an Output nothing is wired from) in its band's last column
+    boxes = [source("ndi"), box("geo"), box("mix"), output("out"), box("head", inputs=(), outputs=(), category="Outputs"),
+             source("cam"), output("send"), box("lonely")]
+    wires = [wire("ndi", "geo"), wire("geo", "mix"), wire("mix", "out"), wire("cam", "send")]
+    places = node_graph.layout(boxes, wires, [["ndi", "geo", "head"]])
+    bottom = lambda i: rect(boxes, places, i)[3]          # noqa: E731
+    assert max(bottom(i) for i in ("ndi", "geo", "mix", "out", "head")) < min(places["cam"][1], places["send"][1])
+    assert places["head"][0] == places["ndi"][0] + BOX["width"] + BOX["gap_x"] < places["out"][0]
+    assert abs(places["head"][1] - places["ndi"][1]) <= node_graph.box_height(boxes[0]) + BOX["gap_y"]
+    assert bottom("send") < places["lonely"][1]           # a box in no Group: still the last band
+    assert overlaps(boxes, places) == []
+    plain = node_graph.layout(boxes, wires)
+    assert plain["head"][1] == plain["lonely"][1]         # no Groups given: the last band, as before
+
+
+def test_a_tethered_member_lets_its_anchor_move_towards_what_it_feeds():
+    # the head isn't a consumer of its anchor: a source still sits just before its consumer
+    boxes = [source("cam"), box("a"), box("b"), box("mix"), output("out"), box("head", inputs=(), outputs=())]
+    wires = [wire("cam", "mix"), wire("a", "b"), wire("b", "mix"), wire("mix", "out")]
+    grouped = node_graph.layout(boxes, wires, [["cam", "head"]])
+    plain = node_graph.layout(boxes, wires)
+    assert grouped["cam"][0] == plain["cam"][0] == plain["mix"][0] - BOX["width"] - BOX["gap_x"]
+    assert grouped["head"][0] == grouped["cam"][0] + BOX["width"] + BOX["gap_x"]
+    assert overlaps(boxes, grouped) == []
+
+
+def test_a_member_with_no_wires_goes_below_its_groups_placed_members():
+    # MagicLumenSynth#671: its Group's other members have positions (moved, or pinned by a paste)
+    boxes = [dict(source("ndi"), position=[100, 2000]), dict(box("geo"), position=[400, 2000]),
+             box("head", inputs=(), outputs=()), source("cam"), output("out"), dict(box("far"), position=[0, 9000])]
+    wires = [wire("ndi", "geo"), wire("cam", "out")]
+    at = dict(zip([b["id"] for b in boxes], node_graph.places(boxes, wires, [["ndi", "geo", "head"]])))
+    assert at["head"][0] == 100
+    assert 2000 + node_graph.box_height(boxes[0]) < at["head"][1] < 2000 + 2 * node_graph.box_height(boxes[0]) + BOX["gap_y"]
+    assert at["cam"][1] > 9000                            # the rest: below every placed box, as before
+
+
+def test_a_group_with_no_wires_is_a_band_of_its_own():
+    boxes = [box("a", inputs=(), outputs=()), source("cam"), output("out"), box("b", inputs=(), outputs=()),
+             box("lonely")]
+    places = node_graph.layout(boxes, [wire("cam", "out")], [["a", "b"]])
+    assert places["a"][1] == places["b"][1] < places["cam"][1]     # side by side, in a band of their own
+    assert places["lonely"][1] > max(places["a"][1], places["b"][1])
+    assert overlaps(boxes, places) == []
+
+
 def test_a_mixers_input_a_source_sits_above_its_input_b_source():
     boxes = [source("for_b"), source("for_a"), box("mixer", inputs=("a", "b")), output("out")]
     wires = [wire("for_b", "mixer", inp="b"), wire("for_a", "mixer", inp="a"), wire("mixer", "out")]
@@ -198,3 +247,22 @@ def test_a_box_joined_only_by_a_feedback_wire_stays_in_its_chains_band():
     chain = max(rect(boxes, places, i)[3] for i in ("cam", "mix", "out"))
     assert places["echo"][1] < chain + BOX["gap_y"]                 # in the chain's band, not below it
     assert overlaps(boxes, places) == []
+
+
+def test_many_sources_fan_out_above_and_below_the_box_they_feed():
+    # #635: a Matrix fed by 20 sources sat at the top of their column, all 20 hung below it, so a
+    # big patch ran far down past what it feeds; they now fan out above and below it, which sits
+    # in their middle.
+    n = 20
+    inputs = tuple(f"in{k}" for k in range(n))
+    boxes = [source(f"s{k}") for k in range(n)] + [box("m", inputs=inputs), output("out")]
+    wires = [wire(f"s{k}", "m", inp=f"in{k}") for k in range(n)] + [wire("m", "out")]
+    places = node_graph.layout(boxes, wires)
+    assert not overlaps(boxes, places)
+    _, top, _, bottom = rect(boxes, places, "m")
+    above = sum(rect(boxes, places, f"s{k}")[3] <= top for k in range(n))
+    below = sum(rect(boxes, places, f"s{k}")[1] >= bottom for k in range(n))
+    assert above >= n // 4 and below >= n // 4, (above, below)
+    first, last = rect(boxes, places, "s0")[1], rect(boxes, places, f"s{n - 1}")[3]
+    middle = (top + bottom) / 2
+    assert abs(middle - (first + last) / 2) < (last - first) / 8, (middle, first, last)

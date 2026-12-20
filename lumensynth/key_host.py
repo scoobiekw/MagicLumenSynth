@@ -127,7 +127,7 @@ PICK_EVERY = 6      # frames between the small frames read back for pick alone (
 
 def _set(program, **values):
     for name, value in values.items():
-        if name in program:                 # one the GLSL compiler dropped is passed over
+        if program.get(name, None) is not None:     # one the GLSL compiler dropped is passed over (`in` walks them all)
             program[name].value = value
 
 

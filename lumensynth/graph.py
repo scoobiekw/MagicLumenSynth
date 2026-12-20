@@ -100,6 +100,17 @@ and one with when only while its parameters say (manifest.PrePass.runs); skipped
 passes run again whenever the module does (also a second time in a frame, for read()), and aren't
 counted against the history budget. Graph.pre_runs counts their runs.
 
+An instance that may hold (may_hold: no history, no pass reading its own target, a shader that
+reads no clock (time, beat, bpm, beats_per_bar), only services that say they are still
+(Service.still), on no feedback wire) keeps last frame's picture and runs no pass, nor the Python
+that sets its pass up, on a frame where its parameters (Graph.values, field depths, seed) and
+what each of its inputs shows (the output behind bypasses and cuts, and that output's last draw)
+are as they were when it last drew: its pass would draw the same picture again. Anything that
+moves on its own (a receiver, a Feedback, a Delay, MilkDrop, an imported shader, a Modulator's
+parameter, an audio-reactive one) draws every frame, and so then does everything downstream of
+it. The warm-up holds nothing, nor an edit's graph's first frame. Graph.held is the
+instances that held on the last frame.
+
 A module's histories are rings of textures on its instance (Instance.histories, history.Ring),
 made on its first frame that isn't the warm-up and counted against history_budget (bytes, the
 host's: File > Settings). A module they would take the total over gets none: it passes its main
@@ -261,6 +272,7 @@ class Instance:
     sent: tuple | None = None                              # (its values, its field depths) as its pass last had them
     uniforms: list | None = None                           # of its pass and each pass before it: (program, {name:
                                                     # uniform}, {name: the value it last set}) (Graph._claim)
+    drew: tuple | None = None                              # what its pass last drew from (Graph._hold_key), or None
     sampler_names: tuple = ()                       # (port, plug_, kind_, pair_ uniform names) per sampler (_build)
 
     @property
@@ -294,6 +306,28 @@ class Target:
 
 
 TARGET_DTYPES = {"rgba16f": "f2", "rgba32f": "f4"}
+
+_CLOCK = re.compile(r"\b(?:time|beat|bpm|beats_per_bar)\b")     # the host's uniforms that move on their own
+_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+
+
+def _code(fragment):
+    """GLSL `fragment` without its comments."""
+    return _COMMENT.sub(" ", fragment)
+
+
+def may_hold(manifest):
+    """Whether an instance of `manifest` may keep last frame's picture while its parameters and
+    inputs are unchanged (the module docstring): it draws (has outputs), is the host's own module
+    folder's (not an imported shader or plugin, or a missing one's stand-in), keeps no history,
+    none of its passes names the clock's uniforms or reads its own target (which holds what the
+    frame before left in it), and each of its services is still (Service.still)."""
+    m = manifest
+    return (bool(m.outputs) and not m.hosted and m.missing is None and not m.history
+            and not _CLOCK.search(_code(m.fragment))
+            and not any(_CLOCK.search(_code(p.fragment)) or re.search(rf"\bpass_{p.target}\b", _code(p.fragment))
+                        for p in m.prepasses)
+            and all(getattr(SERVICES.get(name), "still", False) for name in m.services))
 
 
 def _still(inst):
@@ -378,6 +412,8 @@ class Graph:
         # the instances a feedback wire comes into or leaves (resting)
         self.looped = {iid for iid, _ in self.feedback} | {self.instances[iid].wires[port][0] for iid, port in self.feedback}
         self._resting = None    # while values are held: instance id -> resting(), worked out once
+        # the instances that may keep last frame's picture (may_hold), off any feedback wire
+        self.holding = {iid for iid, i in self.instances.items() if iid not in self.looped and may_hold(i.manifest)}
         # the outputs something reads, (instance id, output port): wires, the previews, read()
         self.watched = {source for inst in self.instances.values() for source in inst.wires.values()}
         self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()
@@ -398,6 +434,10 @@ class Graph:
         self.timer = None       # times each instance's passes (live.FrameCost: the Canvas wizard), or None
         self.preview_every = 1  # previews (on_air.py) run every n-th frame (the Host's: its Quality)
         self.ran = set()        # the instance ids not idle on the last frame: on air or previewed
+        self.held = set()       # those of them that kept last frame's picture, with no pass (may_hold)
+        self.holds = {}         # instance id -> frames it held so
+        self._draws = 0         # passes drawn, counted: draw numbers (drawn)
+        self.drawn = {}         # instance id -> the number of its pass's last draw (what reads it holds on it)
         self.aired = set()      # those an Output sends (on_air.seen), for the tally (#396)
         self.lit = set()        # those on air or previewed, the warm-up aside: the rest's tally is idle
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
@@ -410,7 +450,7 @@ class Graph:
         self._warming = False   # in the warm-up: modules read no history (none is made yet)
         self._writer = None     # the pass that writes histories (history.Writer), made when first used
         self._frame_values = None   # instance id -> its values (Graph.values), while values_held is open
-        self.frame_reads = None     # instance id -> the ids it reads (on_air.reads), while it is open
+        self.frame_reads = None     # (instance id, output port) -> the wires it reads (on_air._reads), while it is open
         self.no_history = ctx.texture_array((1, 1, 1), 4, dtype="f2")      # what a module without its ring reads
         self._cutting = set()   # the Router outputs (instance id, port) _cut is working out now
         self._read_fbos = {}    # a texture's GL name -> a framebuffer to copy from it (a loop through a bypass)
@@ -511,7 +551,7 @@ class Graph:
                 obj.release()
         self.give_back(inst.program, *(program for program, _ in inst.prepasses))
         inst.fbo = inst.vao = inst.program = None
-        inst.port_fbos, inst.prepasses, inst.uniforms, inst.sent = {}, [], None, None
+        inst.port_fbos, inst.prepasses, inst.uniforms, inst.sent, inst.drew = {}, [], None, None, None
 
     @staticmethod
     def _framebuffers(inst):
@@ -580,8 +620,9 @@ class Graph:
             self.run(time, everything=True)
         finally:
             self.on_air, self._warming = True, False
-        self.ran, self._fresh = set(), set()
+        self.ran, self._fresh, self.held = set(), set(), set()
         for inst in self.order:
+            inst.drew = None                    # its picture is cleared: it draws on the first live frame
             for fbo in self._framebuffers(inst):
                 fbo.clear()
             for t in inst.targets.values():
@@ -611,7 +652,9 @@ class Graph:
                 lit = kept
                 if self.frame % max(1, int(self.preview_every)) == 0:
                     active = kept                   # a frame the previews run on, too
-            self._run_these(active, time)
+            self.held = set()
+            self.ran = kept                     # set before the passes and idle(): a preview between the frames it
+            self._run_these(active, time)       # runs on isn't idle to a source module (SourceService.idle)
             for inst in self.order:
                 if inst.id not in active:
                     for service in inst.services:
@@ -652,21 +695,30 @@ class Graph:
         """Run one instance's passes for the frame, timed by `timer` (live.FrameCost) when set.
         An Output's aren't timed: they draw at their own size, not the canvas's, and a projector
         window still showing an Output's last frame holds up its pass until the screen's refresh,
-        which is waiting, not work."""
-        timer = self.timer
-        if timer is None or OUTPUT_SERVICES & set(inst.manifest.services):
-            return self._run_passes(inst, time)
-        timer.pass_begin()
-        try:
-            return self._run_passes(inst, time)
-        finally:
-            timer.pass_end()
-
-    def _run_passes(self, inst, time):
+        which is waiting, not work. One with no pass this frame isn't timed; one that holds
+        (may_hold: it keeps last frame's picture) counts what its pass took when it last drew."""
         if not inst.manifest.outputs or self.bypassed(inst) or self.resting(inst) or self._cuts(inst):   # no pass
             for service in inst.services:               # (a Viewer, a PTZ, a bypassed instance, an Effect at
                 service.idle(inst)                      # rest, a Router that only cuts): its services'
             return                                      # idle(), as off air
+        key, sources = self._hold_key(inst)
+        timer = self.timer
+        if key is not None and key == inst.drew:        # its pass would draw what it drew last: keep that
+            self.held.add(inst.id)
+            self.holds[inst.id] = self.holds.get(inst.id, 0) + 1
+            if timer is not None:
+                timer.pass_held(inst.id)                # counted at what its pass cost when it drew
+            return
+        if timer is None or OUTPUT_SERVICES & set(inst.manifest.services):
+            return self._run_passes(inst, time, key, sources)
+        timer.pass_begin(inst.id)
+        try:
+            return self._run_passes(inst, time, key, sources)
+        finally:
+            timer.pass_end()
+
+    def _run_passes(self, inst, time, key=None, sources=None):
+        inst.drew = None                        # until its pass has drawn: a pass that raises holds nothing
         if inst.rested and not self._warming and not _still(inst):                 # back from Mix 0: its
             inst.rested = False                                                     # memory starts empty
             for ring in inst.histories.values():
@@ -676,7 +728,7 @@ class Graph:
         if inst.manifest.history:
             self._keep_history(inst)
         try:
-            self._pass(inst, time)
+            self._pass(inst, time, sources)
         except Exception as e:          # a pass that won't run: from now on, pass the main input through
             if inst.error is not None:
                 raise
@@ -686,6 +738,21 @@ class Graph:
             self._pass(inst, time)
         if inst.histories:
             self._write_history(inst, output=True)
+        inst.drew = key
+
+    def _hold_key(self, inst):
+        """(key, sources): what inst's pass draws from this frame, as far as may differ from frame
+        to frame (its parameters, field depths and seed, for each input the output it shows,
+        through(), with that output's last draw, and what its services add: Service.hold_key), and
+        those outputs, input by input, for its pass;
+        (None, None) where it may not hold (may_hold, the warm-up)."""
+        if inst.id not in self.holding or self._warming:
+            return None, None
+        drawn, wires, through = self.drawn, inst.wires, self.through
+        sources = [through(wires[port]) if port in wires else None for port in inst.samplers.values()]
+        inputs = tuple(None if source is None else (source, drawn.get(source[0])) for source in sources)
+        services = tuple(service.hold_key(inst) for service in inst.services) if inst.services else ()
+        return (self.values(inst), dict(inst.values.depths), inst.seed, inputs, services), sources
 
     def _keep_history(self, inst):
         """Before inst's pass: its rings as its parameters want them, within the budget (or none,
@@ -718,6 +785,7 @@ class Graph:
                     self._drop_history(inst)
                     inst.refused = f"{inst.label} couldn't keep its history: {e}"
         if inst.refused != refused and (inst.refused is None or refused is None):
+            self._forget()                      # what reads its main output now reads otherwise (_describe)
             self._build(inst)                   # to its own pass, or to passing its input through
         for ring in inst.histories.values():
             ring.begin(self.frame)
@@ -765,15 +833,20 @@ class Graph:
                 if inst.histories}
         return {"used": sum(held.values()), "budget": self.history_budget, "instances": held}
 
-    def _pass(self, inst, time):
+    def _pass(self, inst, time, sources=None):
+        """Run inst's passes; `sources`: what each of its inputs shows (through()), worked out
+        already (_hold_key), or None."""
         m = inst.manifest
         self._claim(inst)
         set_ = self._set
         instances, feedback = self.instances, self.feedback
-        main_in = m.inputs[0].id if m.mix else None
+        main_in = m.inputs[0].id if m.mix and m.inputs else None
         for unit, (port, plug_name, kind_name, pair_name) in enumerate(inst.sampler_names):
             wired = inst.wires.get(port)
-            source = self.through(wired) if wired else None
+            if sources is not None:
+                source = sources[unit]
+            else:
+                source = self.through(wired) if wired else None
             wire = instances[source[0]].outputs[source[1]] if source else None
             if wire and (inst.id, port) in feedback:
                 self.previous[wired][0].use(unit)
@@ -851,6 +924,8 @@ class Graph:
         for service in inst.services:
             service.after(inst, values, self.on_air)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
+        self._draws += 1
+        self.drawn[inst.id] = self._draws
 
     def _bind_targets(self, inst, unit):
         for k, t in enumerate(inst.manifest.targets):
@@ -1083,6 +1158,12 @@ class Graph:
             inst.wires = {port: moved(source) for port, source in inst.wires.items()}
         self.instances[new].id = new
         self.runs = {(new if k == old else k): v for k, v in self.runs.items()}
+        self.holds = {(new if k == old else k): v for k, v in self.holds.items()}
+        self.drawn = {(new if k == old else k): v for k, v in self.drawn.items()}
+        self.holding = {new if k == old else k for k in self.holding}
+        self.held = {new if k == old else k for k in self.held}
+        for inst in self.instances.values():
+            inst.drew = None                    # it names the old id: each draws once again
         self.ran, self._fresh = ({new if k == old else k for k in ids} for ids in (self.ran, self._fresh))
         self.watched = {moved(k) for k in self.watched}
         self.read_out = {moved(k) for k in self.read_out}
@@ -1123,6 +1204,8 @@ class Graph:
             src = self.ctx.framebuffer(color_attachments=[wire.texture])
             dst = self.ctx.framebuffer(color_attachments=[to.texture])
             self.ctx.copy_framebuffer(dst, src)
+            self._draws += 1                                # a new picture in it: what reads it draws again
+            self.drawn[mine[0]] = self._draws
             src.release()
             dst.release()
         self.time = old.time

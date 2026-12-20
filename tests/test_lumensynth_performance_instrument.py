@@ -16,6 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import matrix  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
 from lumensynth import on_air  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
@@ -82,8 +84,8 @@ def test_the_two_sides_are_copies_of_one_group_design():
 
 
 def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
-    """UVC Camera 1 and 2, NDI PTZ, NDI Phone and NDI Guest: source, two clips, a Bus router, colour
-    and geometry, alike but for the source module (Camera In, NDI In) and NDI PTZ's head."""
+    """UVC Camera 1 and 2, NDI PTZ, NDI Phone and NDI Guest: source, colour and geometry (no Bus
+    router of standby clips: the Source matrix reaches the clips), alike but for the source module (Camera In, NDI In) and NDI PTZ's head."""
     patch = bundled.read(NAME)
     by_id = {i["id"]: i for i in patch["instances"]}
     shapes = []
@@ -96,6 +98,37 @@ def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
         assert [by_id[m]["module"] for m in g["members"]][0] == ("camera_in" if gid.startswith("uvc") else "ndi_in")
     assert all(shape == shapes[0] for shape in shapes)
     assert any(c["param"][0] == "ndi_ptz_head" for c in groups(patch)["ndi_ptz"]["controls"])
+
+
+def test_an_input_group_feeds_its_source_straight_into_its_colour():
+    """The clips submixer is gone: no input Group switches its source for standby clips, since the
+    Source matrix routes any clip into a camera's slot; Clip 1-5 stay its inputs 6-10."""
+    patch = bundled.read(NAME)
+    by_id = {i["id"]: i for i in patch["instances"]}
+    for gid in INPUT_GROUPS:
+        g = groups(patch)[gid]
+        assert [by_id[m]["module"] for m in g["members"] if m != f"{gid}_head"][1:] == ["color", "geometry"]
+        assert not any(c["id"] in ("program", "preview", "take") for c in g["controls"])
+        source = g["members"][0]
+        assert {"from": [source, "picture"], "to": [f"{gid}_color", "picture"]} in patch["wires"]
+
+
+def test_the_ptz_head_is_drawn_beside_the_rest_of_its_group(ctx):
+    """MagicLumenSynth#671: the NDI PTZ Group's head (a PTZ: no picture ports, so no wires) is laid
+    out with its Group's other members, so opening the Group shows it with them, not far below."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        shown = node_graph.describe(h)
+    by_id = {b["id"]: b for b in shown["instances"]}
+    head = by_id["ndi_ptz_head"]
+    assert head["group"] == "ndi_ptz" and head["position"] is None
+    members = next(g for g in shown["groups"] if g["id"] == "ndi_ptz")["members"]
+    rest = [by_id[m] for m in members if m != "ndi_ptz_head"]
+    lowest = max(b["place"][1] + node_graph.box_height(b) for b in rest)
+    assert head["place"][1] <= lowest + 2 * node_graph.BOX["gap_y"]
+    assert min(b["place"][0] for b in rest) <= head["place"][0] <= max(b["place"][0] for b in rest)
+    others = [b for b in shown["instances"] if b["group"] != "ndi_ptz" and b["position"] is None]
+    assert any(b["place"][1] > head["place"][1] for b in others)    # not in the last band, below everything
 
 
 def test_the_source_matrix_routes_every_source_to_the_sides_fixed_slots():
@@ -116,7 +149,6 @@ def test_the_source_matrix_routes_every_source_to_the_sides_fixed_slots():
     for picker in (f"{side}_src{n}" for side in SIDES for n in (1, 2)):
         fed = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == picker}
         assert fed == {f"input{n}": ("sources", f"output{n}") for n in range(1, 8)}
-    assert {"from": ["sources", "output8"], "to": ["fx_loop_preset", "source"]} in patch["wires"]
     m = next(i for i in patch["instances"] if i["id"] == "sources")
     assert [m["labels"][f"output{n}"] for n in range(1, 9)] == list(SLOTS) + ["FX send"]
     assert m["params"]["quantize"] == "immediate"
@@ -133,18 +165,53 @@ def test_the_re_entries_close_their_loops_on_the_matrix_so_nothing_upstream_wait
 
 def test_a_generator_runs_only_while_an_output_routes_it(ctx):
     """The Matrix reads only the inputs its outputs show (on_air.py): a generator no slot shows is
-    idle, and routing it to Deck 1 puts it on air."""
+    idle, and routing it to Deck 1 puts it on air. At load no slot shows a MilkDrop generator
+    (Spiral Bloom, Shader Tide): MilkDrop's preset maths cost a frame too much to run by default."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
         h.set_time(0.1)
         h.run_frame()
-        assert "gen_plasma" not in on_air.live(h.graph) and "gen_spiral_bloom" in on_air.live(h.graph)
-        h.apply_control_message("/lumensynth/sources/output4", [13])     # Plasma on Deck 1
+        live = on_air.live(h.graph)
+        assert "gen_plasma" in live and not {"gen_spiral_bloom", "gen_shader_tide", "gen_circles"} & live
+        h.apply_control_message("/lumensynth/sources/output4", [18])     # Circles on Deck 1
         for k in range(2, 5):
             h.set_time(k / 30)
             h.run_frame()
-        assert "gen_plasma" in on_air.live(h.graph)
-        np.testing.assert_allclose(h.read_output("sources", "output4"), h.read_output("gen_plasma"), atol=1e-6)
+        assert "gen_circles" in on_air.live(h.graph)
+        np.testing.assert_allclose(h.read_output("sources", "output4"), h.read_output("gen_circles"), atol=1e-6)
+
+
+FX_CHAINS = (("fx_loop_fb", "fx_loop_twirl"), ("fx_loop_kaleido", "fx_loop_rgb"),
+             ("fx_loop_edges", "fx_loop_delay"), ("fx_loop_preset",))     # fx_loop_router's inputs 1-4
+
+
+def test_the_fx_return_runs_only_the_chain_on_program_and_a_take_swaps_it(ctx):
+    """The FX return is a slot of chains, each fed by FX send, behind a Bus router whose Preview
+    only selects (Keep Preview off, as every Bus router's in the rig): only the chain on Program
+    runs, the MilkDrop one included, until it is taken."""
+    patch = bundled.read(NAME)
+    assert all(i["params"]["keep_preview"] is False for i in patch["instances"] if i["module"] == "router")
+    for n, chain in enumerate(FX_CHAINS, 1):
+        assert {"from": ["sources", "output8"], "to": [chain[0], "source" if chain[0] == "fx_loop_preset" else "picture"]} in patch["wires"]
+        assert {"from": [chain[-1], "picture"], "to": ["fx_loop_router", f"input{n}"]} in patch["wires"]
+    assert {"from": ["fx_loop_router", "program"], "to": ["fx_loop_color", "picture"]} in patch["wires"]
+    with host(ctx) as h:
+        h.load_patch(patch)
+        h.apply_control_message("/lumensynth/side_a_src1/program", [7])     # slot 7, the FX return, on air
+        for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        ran = set(h.status()["ran"])
+        assert set(FX_CHAINS[0]) <= ran and not (set(FX_CHAINS[1] + FX_CHAINS[2] + FX_CHAINS[3]) & ran)
+        h.apply_control_message("/lumensynth/fx_loop_router/preview", [4])     # MilkDrop lined up: still idle
+        h.set_time(4 / 30)
+        h.run_frame()
+        assert "fx_loop_preset" not in h.status()["ran"]
+        h.apply_control_message("/lumensynth/fx_loop_router/take", [])
+        h.set_time(5 / 30)
+        h.run_frame()
+        ran = set(h.status()["ran"])
+        assert "fx_loop_preset" in ran and not (set(FX_CHAINS[0]) & ran)
 
 
 def test_every_group_control_answers_at_its_groups_address(ctx):
@@ -206,6 +273,113 @@ def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
         assert "view_side_a_src1" in {i["id"] for i in h.patch()["instances"]}
 
 
+DESTINATIONS = ("Projector", "NDI", "Clean", "Record")        # the Destinations' outputs 1-4
+DESTINATION_SOURCES = (("mirrors_mix", "picture"), ("crossfader", "picture"), ("side_a_blur", "picture"),
+                       ("side_b_blur", "picture"), ("logo_geo", "picture"), ("sources", "output1"),
+                       ("sources", "output2"), ("sources", "output3"))     # its inputs 1-8
+
+
+def test_the_destinations_matrix_routes_the_program_chain_to_the_outputs():
+    """#631: a destination router after the processors. Its inputs are the program (after the
+    mirrors), the composition before the logo and the mirrors (the clean feed), each side alone,
+    the logo and the Source matrix's Cam 1, Cam 2 and PTZ; its outputs the Projector, the one
+    Output, and spares for an NDI program feed, a clean feed and a record feed, each kept by a
+    Viewer of its own (a Matrix's outputs grow by their wires). Its Salvos are kept with it, and
+    at load it stands at Show: the patch as it was before it had one. Clean and the Safe ones
+    route the program's destinations, the Projector and NDI; Show all four."""
+    patch = bundled.read(NAME)
+    into = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == "destinations"}
+    assert into == {f"input{n}": src for n, src in enumerate(DESTINATION_SOURCES, 1)}
+    out = {tuple(w["from"]): w["to"][0] for w in patch["wires"] if w["from"][0] == "destinations" and w["to"][0] != "view_out"}
+    assert {"from": ["destinations", "output1"], "to": ["view_out", "picture"]} in patch["wires"]      # Program shows it
+    assert {w["from"][0] for w in patch["wires"] if w["to"][0] == "projector"} == {"destinations"}
+    by_id = {i["id"]: i for i in patch["instances"]}
+    assert [by_id[out[("destinations", f"output{n}")]]["module"] for n in range(1, 5)] == ["fullscreen_out"] + ["viewer"] * 3
+    assert sum(i["module"] in ("fullscreen_out", "video_out") for i in patch["instances"]) == 1    # no NDI device needed
+    m = by_id["destinations"]
+    assert [m["labels"][f"output{n}"] for n in range(1, 5)] == list(DESTINATIONS)
+    assert m["params"]["quantize"] == "immediate"
+    show = {"output1": 1, "output2": 1, "output3": 2, "output4": 1}
+    assert m["salvos"] == {"Show": show, **{name: {"output1": n, "output2": n}
+                                           for name, n in (("Clean", 2), ("Safe: Logo", 5), ("Safe: Cam 1", 6))}}
+    assert {k: m["params"][k] for k in show} == show
+
+
+def test_the_destinations_inputs_read_as_what_feeds_them(ctx):
+    """The grid's and a controller's labels name the sources, not numbers."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        inst = h.graph.instances["destinations"]
+        labels = [matrix.label(inst, f"input{n}", dict(h.graph.instances), h.patch()["groups"]) for n in range(1, 9)]
+    assert labels == ["Mirrors", "Composition", "Side A", "Side B", "Logo", "Cam 1", "Cam 2", "PTZ"]
+
+
+def test_at_show_the_projector_shows_the_program(ctx):
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        program = h.read_output("mirrors_mix")
+        assert program[..., :3].max() > 0.1
+        np.testing.assert_allclose(h.read_output("destinations", "output1"), program, atol=1e-6)
+
+
+def test_the_mirrors_level_at_0_takes_every_mirror_off_air(ctx):
+    """The strip's Mirrors level is the Mirrors mix after all three mirrors: at 0 the program is
+    the composition without them, whatever Mirrors 1-3 are at (Mirror 3 drew on with the level at
+    0 while the level was Mirror 1's own mix), and none of them runs; up, they're back."""
+    patch = bundled.read(NAME)
+    assert {"param": ["mirrors_mix", "crossfade"], "name": "Mirrors"} in patch["perform"]
+    with host(ctx) as h:
+        h.load_patch(patch)
+        for n in (1, 2, 3):
+            assert h.apply_control_message(f"/lumensynth/mirror{n}_mix/crossfade", [1.0])
+        assert h.apply_control_message("/lumensynth/mirrors_mix/crossfade", [0.0])
+        for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        program = h.read_output("mirrors_mix")
+        assert program[..., :3].max() > 0.1
+        np.testing.assert_allclose(program, h.read_output("comp_geo"), atol=1e-6)
+        assert not {"mirror1", "mirror2", "mirror3"} & set(h.status()["ran"])
+        assert h.apply_control_message("/lumensynth/mirrors_mix/crossfade", [1.0])
+        for k in range(4, 7):                       # past the crossfade's glide
+            h.set_time(k / 30)
+            h.run_frame()
+        assert {"mirror1", "mirror2", "mirror3"} <= set(h.status()["ran"])
+        np.testing.assert_allclose(h.read_output("mirrors_mix"), h.read_output("mirror3_mix"), atol=1e-6)
+        assert np.abs(h.read_output("mirrors_mix") - h.read_output("comp_geo")).max() > 0.05
+
+
+STAGES = ("side_a_blend", "side_a_kaleido", "side_a_blur", "side_b_blend", "side_b_kaleido", "side_b_blur",
+          "crossfader", "comp", "comp_geo", "mirrors_mix")   # Mirrors 1-3 idle: the Mirrors level starts at 0
+
+
+def test_a_safe_salvo_puts_a_camera_on_the_projector_and_idles_the_processing_until_show(ctx):
+    """Safe: Cam 1 routes the Source matrix's Cam 1 straight to the Projector: nothing else
+    reaches an Output, so the sides, the composition and the mirrors stop running (on_air.py),
+    roughly halving the frame, though the spares on Viewers still route the program (a Matrix
+    output that reaches no Output keeps nothing on air); Show puts the program back."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.set_time(1 / 30)
+        h.run_frame()
+        assert set(STAGES) <= on_air.live(h.graph)
+        h.apply_control_message("/lumensynth/destinations/salvo/load", ["Safe: Cam 1"])
+        for k in range(2, 5):
+            h.set_time(k / 30)
+            h.run_frame()
+        assert not set(STAGES) & on_air.live(h.graph)
+        ran = set(h.status()["ran"])
+        assert "uvc1_geo" in ran and not set(STAGES) & ran
+        np.testing.assert_allclose(h.read_output("destinations", "output1"), h.read_output("sources", "output1"), atol=1e-6)
+        h.apply_control_message("/lumensynth/destinations/salvo/load", ["Show"])
+        h.set_time(5 / 30)
+        h.run_frame()
+        assert set(STAGES) <= set(h.status()["ran"])
+
+
 def osc_addresses(tosc):
     """The OSC addresses a .tosc layout's controls send to or listen on (its XML, decompressed)."""
     return sorted(set(re.findall(r"/lumensynth/[A-Za-z0-9_/]+", zlib.decompress(tosc).decode("utf-8"))))
@@ -238,3 +412,92 @@ def test_the_patch_takes_live_edits(ctx):
     instances = {i["id"]: i for i in patch["instances"]}
     assert instances["crossfader"]["position"] == [12, 34]
     assert instances["side_a_kaleido"]["name"] == "A kaleidoscope"
+
+
+def test_every_zoom_runs_from_none_to_3x_and_its_geometry_has_a_tenth_of_its_weight(ctx):
+    """The maintainer's Geometry defaults: a Zoom Control (a Geometry's scale) runs from no zoom (1x)
+    at its foot to 3x at its top, and that Geometry's Weight (inertia, 0-5 s) starts at a tenth of
+    its range, 0.5 s."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        patch = h.patch()
+        zooms = [c["param"] for g in patch["groups"] for c in g["controls"] if c["param"][1] == "scale"]
+        assert len(zooms) == 12
+        for iid, _ in zooms:
+            values = h.graph.instances[iid].values
+            scale = h.graph.instances[iid].manifest.parameter("scale")
+            assert tuple(values.range(scale)) == (1.0, 3.0), iid
+            assert values.targets["weight"] == pytest.approx(0.5), iid
+        assert h.apply_control_message("/lumensynth/uvc1_geo/scale/norm", [1.0])
+        assert h.graph.instances["uvc1_geo"].values.targets["scale"] == pytest.approx(3.0)
+
+
+SLOT_KEYS = {"side_a": ("s1", "s2"), "side_b": ("s1", "s2")}       # A1, A2, B1, B2: each slot's Luma key
+
+
+def test_each_slots_luma_key_comes_after_its_colour_and_its_alpha_reaches_its_compositor_layer(ctx):
+    """The maintainer asked for A1, A2, B1 and B2 to key black (or white) to alpha, after the slot's
+    Colour so its Exposure, Levels and Darken set what counts as black. Each slot runs source ->
+    Colour -> Luma key -> Geometry -> its layer of the side's Compositor; the key starts bypassed,
+    so the rig looks as it did until it is turned on. Keyed out wholly (threshold 1), the slot's
+    layer is transparent: the side is as it is with that layer's opacity at 0."""
+    patch = bundled.read(NAME)
+    wires = {(tuple(w["from"]), tuple(w["to"])) for w in patch["wires"]}
+    instances = {i["id"]: i for i in patch["instances"]}
+    for side, slots in SLOT_KEYS.items():
+        for s in slots:
+            key = f"{side}_{s}_key"
+            assert instances[key]["module"] == "luma_key" and instances[key]["params"]["bypass"] is True
+            assert ((f"{side}_{s}_color", "picture"), (key, "picture")) in wires
+            assert ((key, "picture"), (f"{side}_{s}_geo", "picture")) in wires
+            assert [c["param"] for c in groups(patch)[side]["controls"] if c["id"].startswith(f"{s}_")
+                    and c["param"][0] == key] == [[key, "black"], [key, "white"], [key, "threshold"], [key, "softness"]]
+    with host(ctx) as h:
+        h.load_patch(patch)
+        t = 0.0
+
+        def settle():
+            nonlocal t
+            for _ in range(3):
+                t += 10
+                h.set_time(t)
+                h.run_frame()
+
+        for side in SLOT_KEYS:
+            for n in (1, 2):
+                h.apply_control_message(f"/lumensynth/{side}_src{n}/program", [4])     # Deck 1: a picture
+        for side, slots in SLOT_KEYS.items():
+            for n, s in enumerate(slots, start=2):
+                key, layer = f"{side}_{s}_key", f"opacity{n}"
+                settle()
+                assert h.read_output(f"{side}_{s}_geo")[..., 3].max() > 0.5, key        # bypassed: opaque
+                assert h.apply_control_message(f"/lumensynth/{key}/threshold", [1.0])
+                assert h.apply_control_message(f"/lumensynth/{key}/bypass", [0])
+                settle()
+                assert h.read_output(f"{side}_{s}_geo")[..., 3].max() < 1e-4, key       # keyed: see-through
+                keyed = h.read_output(f"{side}_blend")
+                assert h.apply_control_message(f"/lumensynth/{key}/bypass", [1])
+                was = h.graph.instances[f"{side}_blend"].values.targets[layer]
+                assert h.apply_control_message(f"/lumensynth/{side}_blend/{layer}/now", [0.0])
+                h.run_frame()                       # the same moment: the decks' same frame
+                np.testing.assert_allclose(keyed, h.read_output(f"{side}_blend"), atol=1e-4, err_msg=key)
+                assert h.apply_control_message(f"/lumensynth/{side}_blend/{layer}/now", [was])
+
+
+def test_on_the_touchosc_page_each_slots_black_and_white_sit_side_by_side_under_colours_invert(ctx):
+    """The maintainer's layout: the Luma key's Black and White toggles on the row under Colour's
+    Invert, Black under it and White beside Black, so the key's two faders keep their columns."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.set_time(0.1)
+        h.run_frame()
+        tosc, _ = touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Performance instrument")
+    xml = zlib.decompress(tosc).decode("utf-8")
+    frames = {n: tuple(int(float(v)) for v in re.findall(r"<[xywh]>([-0-9.]+)</[xywh]>", f))
+              for n, f in re.findall(r"<key><!\[CDATA\[name\]\]></key><value><!\[CDATA\[(page1_m\d_(?:invert|black|white))\]\]>"
+                                     r"</value></property><property type='r'><key><!\[CDATA\[frame\]\]></key><value>(.*?)</value>", xml)}
+    invert = next(f for n, f in frames.items() if n.endswith("_invert"))
+    black = next(f for n, f in frames.items() if n.endswith("_black"))
+    white = next(f for n, f in frames.items() if n.endswith("_white"))
+    assert black[0] == invert[0] and black[1] > invert[1] + invert[3] - 1     # under Invert
+    assert white[1] == black[1] and white[0] >= black[0] + black[2]          # beside Black

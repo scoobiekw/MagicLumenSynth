@@ -264,6 +264,10 @@ _Avoid_: scene (a cue recalls no saved state), trigger (what a cue fires), marke
 A picture arriving in real time from outside, over NDI, OMT, Spout, Syphon or a webcam, brought into a patch by one of the host's input modules.
 _Avoid_: camera feed, source (ambiguous with Resolume's sources)
 
+**Keep Open**:
+A source module's toggle for its Live input, on by default: while the module is idle its receiver stays open and receiving, so a cut to it is instant (a UVC camera can take seconds to open). Off, an idle module closes its receiver, saving what receiving costs (an NDI receive decodes on the CPU), and opens it again when it comes on air or is previewed, so the cut waits for the open and its first frame (scoobiekw/MagicLumenSynth#639).
+_Avoid_: standby, warm source
+
 **Media**:
 A source module that plays a video, audio or still file, or a folder of numbered images (#218). The host owns its play head, which runs free until a Show's Transport exists for it to follow, at a speed (negative plays backwards) between in and out points, looping, ping-ponging or once. Intra-frame video (Motion JPEG, DXV, HAP, ProRes) plays backwards and scrubs instantly; long-GOP video (H.264) does both slowly. It publishes its total run time and time remaining, in seconds, as Measurements, and plays an audio file to the host's audio device.
 _Avoid_: clip (a span on a Show), player, movie
@@ -404,6 +408,10 @@ _Avoid_: master, final output
 The host's parameter tree served over HTTP on TCP 9012 (`oscquery.py`), for show controllers such as Chataigne: every parameter's OSC address with its type, range and choices, its value streamed over a WebSocket while a client listens, and paths added, removed and renamed as instances come and go. Values are still set over OSC on 9010; it is read-only.
 _Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
 
+**Web controller**:
+The controller page the host serves to tablets and phones on TCP 9013 (`web_controller.py`, MagicLumenSynth#684), opened from the QR code in File > Settings > Web controller: the Perform view, Tap and the PTZ cameras, over a WebSocket. Its link carries a **pairing code**; a page without it is refused. Its control messages go the OSC server's way; its feedback is its own (one sender thread), not OSC feedback.
+_Avoid_: web remote, browser controller
+
 **OSC monitor**:
 The pane (View > OSC monitor) listing the latest control messages from outside the page: OSC messages, and MIDI and game controller controls through their mappings, each marked applied or ignored with the host's reason (`messages.ControlMonitor`, MagicLumenSynth#145). The page's own edits aren't listed. A stream to one address is one line with a count, and the host keeps them only while the pane is open.
 _Avoid_: OSC log (the OSC server's short summary in the status line)
@@ -427,7 +435,7 @@ An instance's own choice of the few parameters it offers to play live, kept per 
 _Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favourite
 
 **On air**, **previewed**, **idle**:
-What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle.
+What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router keeping its Preview running (Keep Preview, on by default) has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle, and a Matrix router keeps on air only the inputs its outputs that reach an Output show.
 _Avoid_: active, live, enabled
 
 **Quality**:
@@ -443,12 +451,16 @@ View > Interface size, 100, 125 or 150 %: the page's text and controls in every 
 _Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Delay, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, RGB shift, Twirl). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Delay, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Twirl). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:
 An Effect that makes part of its picture transparent: by a screen's colour (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
 _Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
+
+**Luma key**:
+An Effect that keys by brightness alone, with few settings: black, white or both made transparent (two toggles), a **Threshold** (how near black, or white, is keyed out wholly) and a **Softness** (how much further is partly kept). It reads brightness as the Key does, and is the simple case of the Key's luma key, for a source laid over others (the performance instrument's A1, A2, B1 and B2).
+_Avoid_: luma keyer, black key
 
 **Matte**:
 A grey picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha (before its Mix).
@@ -526,6 +538,14 @@ _Avoid_: loop crosspoint, video feedback (the picture it makes)
 A named set of 1 to n Crosspoints of one Matrix router, saved with the patch and recalled together: held for Take while the Matrix uses Take, otherwise applied at once.
 _Avoid_: preset (one module's settings), look, scene
 
+**Filter** (a Matrix router's):
+Which inputs each of its outputs offers on that output's own panel (the TouchOSC layout's Nest page): a Source left unchecked for an output isn't drawn there, the rest packed from the first button, so each slot tab offers its own set and 25 buttons serve a bigger Matrix. Kept in the patch; it routes nothing and refuses no Crosspoint. The Matrix pane's Filter mode edits it (scoobiekw/MagicLumenSynth#640).
+_Avoid_: Visible point (the whole grid's, in the app), mask
+
+**Filter set**:
+A named copy of a Matrix router's whole Filter, saved with the patch beside its Salvos and loaded to switch every output's set of Sources at once.
+_Avoid_: Salvo (Crosspoints), layout preset
+
 **Visible point**:
 An input or output a Matrix router shows in its grid. Hidden points still route.
 _Avoid_: enabled, active (a hidden point is still live)
@@ -545,6 +565,10 @@ _Avoid_: deck page, queue
 **Bus**:
 One of a Bus router's two outputs: Program, the input on air, or Preview, the input lined up next.
 _Avoid_: deck, side, channel
+
+**Keep Preview**:
+A Bus router's toggle, on by default: its Preview input runs as a preview even when nothing shows it, so a Take cuts to a picture already moving. Off, the Preview bus only selects: what it lines up runs only while something shows it (a Viewer following Selected) and once a Take puts it on air.
+_Avoid_: warm preview, hot preview
 
 **Look** (retired):
 Formerly a saved chain on a Bus router input: see **Group** and **Swap**. Saved Looks are now Groups in the Group library, the built-in ones (Fringes, Rings, Spirals, Grid) included, and `/lumensynth/<router>/look <n> <name>` is kept only as a deprecated alias that swaps the Group feeding input n.

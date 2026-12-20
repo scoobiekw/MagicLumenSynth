@@ -147,6 +147,79 @@ def test_per_point_code_carries_its_variables_from_point_to_point():
     assert got == [(0.0, 11.0), (0.5, 24.0), (1.0, 39.0)] and v["n"] == 13
 
 
+VECTOR_CASES = [                       # per-point code a whole wave runs at once: every operator and function
+    "x = sample; y = value1 * 2 - value2; r = sample / (value1 - 0.5); g = (value1 * 9) % (value2 * 3 - 1);",
+    "x = sample ^ value1; y = (value1 - 0.5) ^ (1/3); r = 0 ^ (value2 - 0.5); g = pow(-value1, 2) + pow(value1, -2);",
+    "x = sqrt(value1 - 0.5) + sqr(value2 - 0.5) + int(value1 * 4 - 2) + abs(value2 - 0.5) + sign(value1 - 0.5);",
+    "x = min(value1, value2) + max(value1, value2); y = above(value1, value2) + below(value1, 0.5) + equal(value1, value1 + 1e-6);",
+    "x = (value1 * 7 | value2 * 5) + (value1 * 7 & value2 * 5) + bnot(value1 > 0.5) + band(value1, value2 < 0.5) + bor(0, value2);",
+    "x = sin(value1 * 9) + cos(value2) + tan(value1 * 3) + atan(value2) + atan2(value1 - 0.5, value2 - 0.5);",
+    "x = asin(value1 * 3 - 1.5) + acos(value2 * 3 - 1.5) + exp(value1 * 800) + log(value1 - 0.5) + log10(value2 * 100);",
+    "x = invsqrt(value1 - 0.5) + sigmoid(value1 - 0.5, 2000) + floor(value2 * 3 - 1) + ceil(value1 * 3 - 1) + fmod(value1 * 7, value2 - 0.5);",
+    "x = value1 > 0.5 ? value1 : -value1; y = if(value2 < 0.3, 1, if(value2 < 0.6, 2, 3)); r = !(value1 < 0.5) + (value1 == value2) + (value1 != value2);",
+    "x = value1 > 0.3 && value2 < 0.6; y = value1 > 0.3 || value2 < 0.6; r = exec2(value1, value2); g = exec3(1, 2, value1);",
+    "t = sample * 2; t += value1; t *= 3; t -= 1; t /= value2 - 0.5; t %= 5; t ^= 2; x = t; y = -t; r = +t;",
+    "n = n + 1; m = m + sample * 0.5; k += value1; j -= 2; i = value2 + i; x = n + m; y = k - j + i;",
+    "x = q1 + time; y = t1 * sample + b;",                         # read, never set: the same every point
+    "",                                                             # no code: the outputs as they were
+]
+
+
+@pytest.mark.parametrize("text", VECTOR_CASES)
+def test_per_point_code_runs_over_a_whole_wave_at_once_as_point_by_point(text):
+    node = milkdrop_eel.parse(text)
+    out = ("x", "y", "r", "g", "b", "a")
+    vector = milkdrop_eel.vector(node, ("sample", "value1", "value2"), out)
+    assert vector is not None
+    rng = np.random.default_rng(7)
+    n = 300
+    cols = (np.arange(n) / (n - 1), rng.random(n), rng.random(n))
+    cols[1][::17] = 0.5                                             # edges: 0 / 0, 0 ^ -x, log 0 ...
+    cols[2][::13] = 0.5
+    start = {"n": 3.0, "m": -1.0, "k": 0.25, "j": 9.0, "i": 0.0, "q1": 0.5, "time": 2.0, "t1": 4.0, "b": 0.75, "a": 1.0}
+    want_v, got_v = dict(start), dict(start)
+    want = np.array(milkdrop_eel.python_loop(node, out)(want_v, list(zip(*(c.tolist() for c in cols)))))
+    got = vector(got_v, cols, n)
+    assert got.shape == want.shape
+    np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-12)
+    assert got_v.keys() == want_v.keys()
+    np.testing.assert_allclose([got_v[k] for k in want_v], [want_v[k] for k in want_v], rtol=1e-12, atol=1e-12)
+    assert all(type(got_v[k]) is float for k in got_v)
+
+
+@pytest.mark.parametrize("text", [
+    "megabuf(sample * 10) = value1; x = megabuf(3);",               # memory: points read what others wrote
+    "x = rand(10);",                                                # random numbers: drawn point by point
+    "loop(3, x = x + 1);",
+    "x = x * 0.5 + sample;",                                        # carried, and not a running total
+    "y = n; n = n + 1;",                                            # a total read before it is added to
+    "n = n + 1; n = n + 2;",
+    "n = n + n * 0.5;",
+    "y = (z = 2) + 1;",                                             # set inside an expression
+    "x = value1 > 0.5 ? (y = 1) : 0;",
+])
+def test_code_that_reads_what_the_point_before_left_runs_point_by_point(text):
+    assert milkdrop_eel.vector(milkdrop_eel.parse(text), ("sample", "value1", "value2"), ("x", "y")) is None
+
+
+def test_a_shapes_instances_run_at_once_as_one_by_one():
+    node = milkdrop_eel.parse("x = 0.1 + instance * 0.2; ang = ang + instance; total = total + instance; rad = rad * 2 + total;")
+    keys, resets = ("x", "ang", "rad"), {"x", "ang", "rad", "num_inst"}
+    base = {"x": 0.5, "ang": 1.0, "rad": 0.1, "num_inst": 4.0, "total": 10.0}
+    vector = milkdrop_eel.vector(node, ("instance",), keys, resets)
+    got_v = dict(base)
+    got = vector(got_v, (np.arange(4.0),), 4)
+    run, want_v, want = milkdrop_eel.python(node, keys), dict(base), []
+    for n in range(4):
+        want_v.update({k: base[k] for k in resets})                 # as the host sets them back for each instance
+        want_v["instance"] = float(n)
+        run(want_v)
+        want.append([want_v[k] for k in keys])
+    np.testing.assert_allclose(got, want, rtol=1e-12)
+    assert got_v == pytest.approx(want_v, rel=1e-12)
+    assert milkdrop_eel.vector(milkdrop_eel.parse("rad = rad * 2;"), ("instance",), keys, set()) is None   # carried
+
+
 GLSL_CASES = [
     "out = 7 / 0 + 7 % 3 + 2 ^ 3;",
     "a = 2; out = if(above(a, 1), a * 10, -1) + (a > 3 ? 100 : 1);",
@@ -277,6 +350,68 @@ shapecode_0_b2=0.0
 shapecode_0_a2=1.0
 shapecode_0_border_a=0.0
 """
+
+
+BUSY = """[preset00]
+fDecay=0.9
+nMotionVectorsX=24
+nMotionVectorsY=16
+mv_a=0.8
+mv_r=1.0
+mv_dx=0.02
+zoom=1.02
+rot=0.03
+fWaveAlpha=0.0
+shapecode_0_enabled=1
+shapecode_0_sides=5
+shapecode_0_num_inst=40
+shapecode_0_rad=0.05
+shapecode_0_a=0.6
+shapecode_0_g2=1.0
+shapecode_0_a2=0.3
+shapecode_0_border_a=0.7
+shape_0_per_frame1=x = 0.5 + 0.4 * cos(instance * 0.7 + time); y = 0.5 + 0.4 * sin(instance * 1.3);
+shape_0_per_frame2=sides = 3 + instance % 7; additive = instance % 3 == 0; textured = instance % 4 == 1;
+shape_0_per_frame3=thick = instance % 2; a2 = if(above(instance, 30), 0, a2); border_a = instance % 5 * 0.2;
+shape_0_per_frame4=tex_zoom = 1 + instance * 0.1; ang = instance * 0.3; spin = spin + 0.01; tex_ang = spin;
+wavecode_0_enabled=1
+wavecode_0_samples=512
+wavecode_0_sep=20
+wavecode_0_bDrawThick=1
+wavecode_0_scaling=2.0
+wavecode_0_smoothing=0.3
+wavecode_0_a=1.0
+wave_0_per_point1=n = n + 1; x = sample; y = 0.5 + value1 * 0.4 + 0.1 * sin(sample * 30 + time);
+wave_0_per_point2=r = above(value2, 0); g = n / 1000; b = (sample * 7) % 2;
+wavecode_1_enabled=1
+wavecode_1_samples=40
+wavecode_1_bUseDots=1
+wave_1_per_point1=x = sample; y = 0.2 + 0.1 * value2;
+"""
+
+
+def test_whole_waves_and_shapes_at_once_draw_what_point_by_point_draws(ctx, tmp_path, monkeypatch):
+    write(tmp_path / "Busy.milk", BUSY)
+    frames = []
+    for vector in (True, False):
+        if not vector:
+            monkeypatch.setattr(milkdrop_eel, "vector", lambda *a, **k: None)
+        with make_host(ctx, [tmp_path], size=(320, 180)) as host:
+            host.load_patch(one("milkdrop_busy"))
+            store, owner = host.measurements, object()
+            store.offer("audio/low", "audio/low", "unipolar", owner=owner)
+            t = np.arange(2048) / 48000
+            store.publish_samples("audio/wave", 0.7 * np.sin(2 * math.pi * 330 * t), owner=owner)
+            run(host, 12)
+            service = host.service("md", "milkdrop")
+            assert [vec is not None for *_, vec in service.run_waves + service.run_shapes] == [vector] * 3
+            assert not host.graph.errors
+            frames.append((host.read_output("md"), dict(service.shape_vars[0]), dict(service.wave_vars[0])))
+    (a, shape_a, wave_a), (b, shape_b, wave_b) = frames
+    assert a.max() > 0.1
+    assert np.abs(a - b).max() < 1e-6
+    assert shape_a == pytest.approx(shape_b, rel=1e-9) and wave_a == pytest.approx(wave_b, rel=1e-9)
+    assert wave_a["n"] == 12 * 512 and shape_a["spin"] == pytest.approx(12 * 40 * 0.01)
 
 
 def test_borders_gamma_and_where_a_shape_lands(ctx, tmp_path):

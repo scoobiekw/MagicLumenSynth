@@ -3,7 +3,10 @@ displays, and the windows' thread opening, moving and closing windows as the Out
 a stand-in for GLFW."""
 import os
 import sys
+import threading
 import time
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -227,3 +230,62 @@ def test_with_no_app_window_the_startup_check_gives_up_and_opens(monkeypatch):
         assert settle(s, "fs1", lambda st: st["showing"])
     finally:
         s.release()
+
+
+# ---------------------------------------------------------------- the app's own windows (Windows)
+def test_the_apps_display_devices_leave_out_the_windows_asked(monkeypatch):
+    monkeypatch.setattr(screens, "_app_windows", lambda: {1: r"\\.\DISPLAY1", 2: r"\\.\DISPLAY2", 3: r"\\.\DISPLAY1"})
+    assert screens._app_display_devices({2}) == {r"\\.\DISPLAY1"}
+    assert screens._app_display_devices({1, 3}) == {r"\\.\DISPLAY2"}
+
+
+def _own_window():
+    """A visible 1 x 1 top-level window of this process, far off every screen (none shows)."""
+    import ctypes  # noqa: PLC0415 (Windows only)
+    from ctypes import wintypes  # noqa: PLC0415
+    user32 = ctypes.windll.user32
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                       wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    WS_POPUP, WS_VISIBLE, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x80000000, 0x10000000, 0x80, 0x08000000
+    hwnd = user32.CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, "STATIC", "lumensynth test", WS_POPUP | WS_VISIBLE,
+                                  -32000, -32000, 1, 1, None, None, None, None)
+    assert hwnd
+    return hwnd, lambda: user32.DestroyWindow(wintypes.HWND(hwnd))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_the_apps_own_windows_are_found_with_their_display():
+    hwnd, destroy = _own_window()
+    try:
+        found = screens._app_windows()
+        assert found.get(hwnd, "").startswith(r"\\.\DISPLAY")
+        assert screens._app_display_devices({hwnd}) == {d for h, d in found.items() if h != hwnd}
+    finally:
+        destroy()
+    assert hwnd not in screens._app_windows()
+
+
+@pytest.mark.timing
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_listing_the_apps_windows_never_waits_on_a_thread_busy_in_python():
+    # Through ctypes.windll each of the hundreds of calls gave the GIL away and waited up to the
+    # switch interval (5 ms) for it back: with one busy thread a listing took seconds.
+    stop = threading.Event()
+
+    def busy():
+        while not stop.is_set():
+            pass
+    t = threading.Thread(target=busy, daemon=True)
+    t.start()
+    try:
+        times = []
+        for _ in range(5):
+            start = time.perf_counter()
+            screens._app_windows()
+            times.append(time.perf_counter() - start)
+    finally:
+        stop.set()
+        t.join()
+    assert max(times) < 0.1, times

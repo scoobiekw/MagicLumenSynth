@@ -88,6 +88,7 @@ ACTIONS = (
                          "Enter adds the best match", NODE_GRAPH, ("Tab",)),
     Action("graph_leave", "Go back out of the Group open in the node graph", NODE_GRAPH, ("Escape",)),
     Action("graph_fit", "Fit the node graph to every box", NODE_GRAPH, ("F",)),
+    Action("graph_find", "Find a box in the node graph by its name, inside Groups too", NODE_GRAPH, ("Mod+F",)),
     Action("graph_undo", "Undo a node graph edit", NODE_GRAPH, ("Mod+Z",), repeats=True),
     Action("graph_redo", "Redo a node graph edit", NODE_GRAPH, ("Mod+Y", "Mod+Shift+Z"), repeats=True),
     Action("graph_copy", "Copy the node graph's selected boxes", NODE_GRAPH, ("Mod+C",)),

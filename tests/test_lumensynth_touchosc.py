@@ -10,6 +10,7 @@ Every message a control can send must be one the rig answers (apply_control_mess
 every control that follows the host must find its address in what feedback sends (controls()).
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
 import os
+import re
 import shutil
 import sys
 import xml.etree.ElementTree as ET
@@ -26,6 +27,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import groups  # noqa: E402
+from lumensynth import matrix  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
@@ -35,6 +37,7 @@ from lumensynth.window import copy_file  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
+from touchosc_lua import Control  # noqa: E402
 
 LAYOUT = os.path.join(ROOT, "lumensynth", "touchosc", "MagicLumenSynth.tosc")
 W, H = 32, 24
@@ -101,6 +104,7 @@ def rows(blob=None):
             if tag.split()[0] in ("targets", "tabs"):
                 continue
             kind, address, *choices = tag.split()
+            kind = "names" if kind == "grid" else kind                      # a line of a grid of names
             assert kind in ("names", "numbers", "inputs") and "onReceiveOSC" in script, name
             if kind == "inputs":
                 choices = choices[1:]
@@ -262,7 +266,7 @@ def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_grou
     blob, info = patch_layout(host)
     basics = 2 * len(touchosc_export.BUS_BASICS)                        # the rig's two Bus routers
     assert (info["laid_out"], info["left_out"], info["pages"], info["master"], info["setup"]) == \
-        (basics, [], [], ["Perform", "Setup"], ["Routing"])
+        (basics, [], [], ["Setup", "Perform"], ["Routing"])
     named = [n for t, n, _, _, _ in controls(blob) if t in ("BUTTON", "RADIO", "FADER")]
     assert not any(n.startswith("mixer_") for n in named)               # no Mixer unless picked
     iid, pid = picked_for_the_show(host)
@@ -414,26 +418,47 @@ def tab_row(blob, name="tabs"):
     return [(texts[f"{name}_{k + 1}"], page, int(t), int(n)) for k, (page, t, n) in enumerate(steps)]
 
 
+def address_of(message):
+    return "".join(x.findtext("value") or "" for x in message.findall("path/partial"))
+
+
+def own_messages(n):
+    """A control's messages but MEMORY_SCRIPT's, the receive-only ones at the end that its tag lists."""
+    msgs = n.findall("messages/osc")
+    if "Remembered values" not in (prop(n, "script") or ""):
+        return msgs
+    words = (prop(n, "tag") or "").split()
+    listed = sum(1 for w in words[1:] if "=" in w for a in w.split("=", 1)[1].split("|") if a != "-")
+    return msgs[:len(msgs) - listed]
+
+
 def played(page):
     return [n for n in page.findall("children/node")
             if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] != ["targets"]]
 
 
 def paths(n):
-    return ["".join(p.findtext("value") for p in m.findall("path/partial")) for m in n.findall("messages/osc")]
+    """A control's messages' addresses, but MEMORY_SCRIPT's own (own_messages)."""
+    return [address_of(m) for m in own_messages(n)]
 
 
-def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_well_under_the_old_layouts_count(instrument):
+def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measured_budget(instrument):
     blob, info = instrument_layout(instrument)
-    spare = ("sources", "output9")                      # the Source matrix's spare output: nothing to route
-    assert info["laid_out"] == len(everything_picked(instrument) - {spare}) and info["left_out"] == []
+    spares = {("sources", "output9"), ("destinations", "output5")}     # the Matrices' spare outputs: nothing to route
+    assert info["laid_out"] == len(everything_picked(instrument) - spares) and info["left_out"] == []
     assert info["pages"] == ["A1", "A2", "A FX", "A Kaleido", "B1", "B2", "B FX", "B Kaleido", "Logo", "Mirrors",
                              "Composition"]                  # as the rig's Resolume tabs; the master's last
-    assert info["master"] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Perform", "Setup"]
+    assert info["master"] == ["Setup", "Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Dest",
+                              "Perform"]
     assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return", "Routing"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
-    assert info["controls"] == len(list(tree(blob).iter("node"))) < 884    # the hand-made one's count
+    # The budget is measured, not the hand-made rig's 884: on the maintainer's iPad (2026-12-17) this
+    # layout with hidden copies of its Perform pages, up to 2,683 nodes (1,218 scripts, 4,160 OSC
+    # messages, 4,105 of them receiving feedback), opened, switched tabs, followed a fader both ways
+    # and blinked its Takes with no lag. 2,500 keeps a margin under that; past it, measure again
+    # (docs/touchosc-style.md, rule 7).
+    assert info["controls"] == len(list(tree(blob).iter("node"))) < 2500
 
 
 def test_a_control_marked_touchosc_false_is_left_off_the_page_but_still_answers(instrument):
@@ -486,7 +511,7 @@ def test_one_set_of_controls_follows_the_tab_row_across_the_sides_chains(instrum
     page = pages(blob)[0]
     addresses = []
     for n in played(page):
-        msgs = n.findall("messages/osc")
+        msgs = own_messages(n)
         assert len(msgs) % 4 == 0 and "onReceiveNotify" in prop(n, "script"), prop(n, "name")
         quarter = len(msgs) // 4
         tag = prop(n, "tag") or ""                      # one the first tab lacks: all off (layer 2's blend mode)
@@ -517,18 +542,20 @@ def setup_pages(blob):
 
 def nest_page(blob):
     """The Nest page (#548): the master row's Group its slot tabs share."""
-    page = tab_row(blob, "master")[0][1]
+    page = tab_row(blob, "master")[1][1]
     return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == page)
 
 
-def test_the_master_row_is_the_slots_perform_and_setup_as_the_rigs_outer_pager(instrument):
-    """As the rig's Nest One, Nest Two, ..., Resolume: a tab per output of the Source matrix (its
-    label), sharing the Nest page, then Perform, shown at the start, then Setup."""
+def test_the_master_row_is_setup_the_slots_and_perform_with_setup_and_perform_in_the_corners(instrument):
+    """Setup at the left end, then as the rig's Nest One, Nest Two, ...: a tab per output of the Source
+    matrix (its label), sharing the Nest page, then the Destinations Matrix's own page (#632; its short
+    label), then Perform, shown at the start, at the right end: the row runs along the screen's
+    bottom, so each takes a corner, the quickest places to hit (Fitts's law)."""
     blob, _ = instrument_layout(instrument)
     top = tab_row(blob, "master")
     slots = ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
-    assert [text for text, _, _, _ in top] == slots + ["Perform", "Setup"]
-    assert [(t, n) for _, _, t, n in top[:8]] == [(t, 8) for t in range(1, 9)] and len({p for _, p, _, _ in top[:8]}) == 1
+    assert [text for text, _, _, _ in top] == ["Setup"] + slots + ["Dest", "Perform"]
+    assert [(t, n) for _, _, t, n in top[1:9]] == [(t, 8) for t in range(1, 9)] and len({p for _, p, _, _ in top[1:9]}) == 1
     root = tree(blob).find("node")
     radio = next(n for n in root.findall("children/node") if prop(n, "name") == "master")
     shown = int(next(v.findtext("default") for v in radio.findall("values/value") if v.findtext("key") == "x"))
@@ -551,7 +578,8 @@ def test_each_input_has_a_page_of_its_own_under_setup(instrument):
     ptz = by_name[tabs[2][1]]
     assert frame(ptz) == (0, 0, touchosc_export.SIZE[0], touchosc_export.SETUP_PAGE_H)
     addresses = {a for n in played(ptz) for a in paths(n)}
-    assert {"/lumensynth/ndi_ptz_head/pan/norm", "/lumensynth/ndi_ptz_router/program"} <= addresses
+    assert "/lumensynth/ndi_ptz_head/pan_speed" in addresses                 # its joystick (#668)
+    assert any(a.startswith("/lumensynth/ndi_ptz_color/") for a in addresses)   # and its colour
     assert {a.split("/")[2] for a in addresses} <= set(next(g for g in instrument.patch()["groups"]
                                                             if g["id"] == "ndi_ptz")["members"])   # its own alone
     assert all(len(n.findall("messages/osc")) <= 3 for n in played(ptz))       # one target: no blocks (a row of
@@ -582,7 +610,7 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
     listens to every slot tab's crosspoint, the first tab's on, and routes its input through the
     tab picked (NEST_BUTTON_SCRIPT), lit while that output shows it."""
     blob, _ = instrument_layout(instrument)
-    kids, page = nest_kids(blob), tab_row(blob, "master")[0][1]
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
     grid = [kids[f"{page}_in{n}"] for n in range(1, 26)]
     assert [frame(b) for b in grid] == [scaled(f) for f in RIG_GRID]
     labels = {n: text_of(kids[f"{page}_in{n}_label"]) for n in range(1, 20)}
@@ -592,13 +620,14 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
     assert [labels[n] for n in range(1, 20)] == fed[:19]    # the short labels feedback sends (#581): "Rough", not "Rough surface"
     crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
     for n, b in enumerate(grid, 1):
-        if n >= 20:                                     # unwired: nothing to route
-            assert prop(b, "interactive") == "0" and not b.findall("messages/osc") and f"{page}_in{n}_label" not in kids
-            continue
         words = prop(b, "tag").split()
-        assert words[:2] == ["|".join(crosspoints), str(n)] and words[2] == "|".join(["0"] * 8)    # a Source never feeds back
-        assert paths(b) == crosspoints and [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 7
-        assert "onReceiveNotify" in prop(b, "script") and "sendOSC(addresses[active], input)" in prop(b, "script")
+        assert words[:3] == ["|".join(crosspoints), "|".join([str(n)] * 8), "|".join(["0"] * 8)]   # a Source never feeds back
+        assert words[4] == f"{n}:26,27,28,29,30"            # grid place n, packed past the Re-entries (#640)
+        assert paths(b) == (crosspoints + ["/lumensynth/sources/inputs/labels"] + [a + "/loops" for a in crosspoints]
+                            + [a + "/filtered" for a in crosspoints])
+        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 7 + ["1"] * 17
+        assert prop(b, "script") == touchosc_export.NEST_BUTTON_SCRIPT and prop(b, "interactive") == ("1" if n < 20 else "0")
+        assert f"{page}_in{n}_label" in kids                # unwired (20-25): live, dim, unnamed (#651)
     for n in range(1, 20):                              # what a press sends, routed by the host
         assert instrument.apply_control_message("/lumensynth/sources/output4", [n])
         instrument.set_time(0.1 + n / 30)
@@ -607,13 +636,93 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
     assert dict(instrument.controls())["/lumensynth/sources/output4"] == [19.0]      # the feedback that lights it
 
 
+def test_an_empty_nest_place_is_live_and_wakes_when_a_source_is_wired_there(instrument):
+    """An input with nothing wired in at export (#651) still gets a scripted button on the Nest
+    page: dim and untouchable, its label empty but there, listening to every slot tab's crosspoint
+    and to the Matrix's /inputs/labels, its tag carrying the colour it wakes in. Feedback names an
+    unwired input by its number, which the script reads as empty; wire a Source there and feedback
+    names it, as the layout made now does, and a press's message routes it."""
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    b, wired = kids[f"{page}_in20"], kids[f"{page}_in1"]
+    assert prop(b, "interactive") == "0" and colour_of(b) == touchosc_export.NEST_EMPTY
+    assert text_of(kids[f"{page}_in20_label"]) == ""
+    assert paths(b) == paths(wired) and prop(b, "script") == prop(wired, "script")
+    wake = tuple(round(float(c), 2) for c in prop(b, "tag").split()[3].split(","))
+    assert wake == colour_of(wired) != colour_of(b)     # it wakes in the tab's colour
+    script = prop(b, "script")
+    assert "self.interactive = on" in script and "text ~= tostring(input)" in script and "if not wired() then return end" in script
+    assert "if input == nil or input < 1 then return false end" in script      # a tab's input 0: filtered out (#640), empty
+    assert "local given = tonumber(inputs[active] or inputs[1])" in script      # the input this place routes, per slot tab
+    labels = "/lumensynth/sources/inputs/labels"
+    fed = dict(instrument.controls())[labels]
+    assert fed[19] == "20"                              # an unwired input: its number, so the place stays dim
+    instrument.add_wire(("gen_plasma", "picture"), ("sources", "input20"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    fed = dict(instrument.controls())[labels]
+    assert fed[19] not in ("", "20")                    # wired: named, so the place wakes
+    blob, _ = instrument_layout(instrument)
+    kids = nest_kids(blob)
+    assert text_of(kids[f"{page}_in20_label"]) == fed[19] and prop(kids[f"{page}_in20"], "interactive") == "1"
+    assert instrument.apply_control_message("/lumensynth/sources/output4", [20])        # what a press sends
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    assert instrument.graph.instances["sources"].values.targets["output4"] == 20
+
+
+def test_a_nest_place_relabels_from_feedback(instrument):
+    """A Source replaced or renamed in a place relabels its button with no export (#651): the
+    script names it from the Matrix's /inputs/labels feedback, which follows both."""
+    script = touchosc_export.NEST_BUTTON_SCRIPT
+    assert 'string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels"' in script
+    assert "label.values.text = on and known[input]" in script and "local known = names or given_names" in script
+    labels = "/lumensynth/sources/inputs/labels"
+    before = dict(instrument.controls())[labels][5]
+    instrument.add_wire(("gen_plasma", "picture"), ("sources", "input6"))      # replaced
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    replaced = dict(instrument.controls())[labels][5]
+    assert replaced != before and replaced == dict(instrument.controls())[labels][12]     # Plasma's, as input 13's
+    assert instrument.apply_control_message("/lumensynth/gen_plasma/short_label", ["Goo"])  # renamed
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    assert dict(instrument.controls())[labels][5] == "Goo"
+
+
+def test_the_re_entries_row_keeps_live_places_up_to_the_grids_width(instrument):
+    """The Re-entries' row (#651): the inputs after the grid that are wired, and the next ones up
+    to the grid's width, in order, every place live and where the row had them; none wired, a row
+    of empty places that a Re-entry wired later wakes."""
+    blob, _ = instrument_layout(instrument)
+    page = tab_row(blob, "master")[1][1]
+    frames = {n: frame(nest_kids(blob)[f"{page}_in{n}"]) for n in range(26, 31)}
+    for n in (27, 29):
+        instrument.remove_wire(("sources", f"input{n}"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    kids = nest_kids(instrument_layout(instrument)[0])
+    assert {n: frame(kids[f"{page}_in{n}"]) for n in range(26, 31)} == frames and f"{page}_in31" not in kids
+    assert [prop(kids[f"{page}_in{n}"], "interactive") for n in range(26, 31)] == ["1", "0", "1", "0", "1"]
+    assert [text_of(kids[f"{page}_in{n}_label"]) for n in (27, 29)] == ["", ""]
+    for n in (26, 28, 30):
+        instrument.remove_wire(("sources", f"input{n}"))
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]       # fewer pages before it now
+    assert {n: frame(kids[f"{page}_in{n}"]) for n in range(26, 31)} == frames
+    assert all(prop(kids[f"{page}_in{n}"], "script") == touchosc_export.NEST_BUTTON_SCRIPT
+               and prop(kids[f"{page}_in{n}"], "interactive") == "0" for n in range(26, 31))
+
+
 def test_the_re_entries_sit_under_the_grid_and_take_a_hold_where_they_feed_back(instrument):
     """Side A, Side B, Composition, Mirrors and FX return (inputs 26-30) in a row under the grid,
     in its columns, over the faders where the rig has them. Routing one back into what feeds it
     takes a hold (#553), on every slot: each feeds the sides, and FX send may route a side to the
     FX chain later (the export counts any route, matrix.feedback's every_route), so FX return too."""
     blob, _ = instrument_layout(instrument)
-    kids, page = nest_kids(blob), tab_row(blob, "master")[0][1]
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
     row = [kids[f"{page}_in{n}"] for n in range(26, 31)]
     assert [text_of(kids[f"{page}_in{n}_label"]) for n in range(26, 31)] == ["Side A", "Side B", "Composition", "Mirrors",
                                                                              "FX return"]
@@ -627,6 +736,195 @@ def test_the_re_entries_sit_under_the_grid_and_take_a_hold_where_they_feed_back(
     assert instrument.apply_control_message(*touchosc_export.confirmed("/lumensynth/sources/output8", 30))
 
 
+def test_every_nest_place_has_a_ring_and_a_loop_mark_shown_only_where_it_holds(instrument):
+    """#660: a ring and a loop mark for each grid and Re-entries place, hidden where it takes no
+    hold at export, so a place that feeds back later can show them; and the same nodes whether a
+    Re-entry is wired or not, so a served layout changes by updates alone (#651)."""
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    for n in range(1, 31):
+        ring, mark = kids[f"{page}_in{n}_ring"], kids[f"{page}_in{n}_loop"]
+        shown = "1" if n > 25 else "0"                  # the Re-entries feed back; a Source never does
+        assert prop(ring, "visible") == shown and prop(mark, "visible") == shown, n
+        assert prop(ring, "interactive") == "0" and text_of(mark) == touchosc_export.LOOP_MARK
+    names = set(kids)
+    instrument.remove_wire(("sources", "input27"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    kids = nest_kids(instrument_layout(instrument)[0])
+    assert set(kids) == names                           # nothing added or taken away
+    assert prop(kids[f"{page}_in27_ring"], "visible") == "0" and prop(kids[f"{page}_in27_loop"], "visible") == "0"
+    assert prop(kids[f"{page}_in27"], "tag").split()[2] == "|".join(["0"] * 8)
+
+
+def test_feedback_lists_each_crosspoints_feedback_inputs_as_the_wires_change(instrument):
+    """#660: after each Matrix output's crosspoint address, /loops lists the inputs that, routed
+    there, feed back (matrix.feedback, counting any route as the export does), an empty message
+    where none does. Unwire a Re-entry and it leaves every output's list; wire it again and it is
+    back, with no export, so the Nest page's place takes its hold."""
+    crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 10)]
+    loops = matrix.feedback(instrument.graph.instances["sources"], instrument.graph.instances, every_route=True)
+    fed = dict(instrument.controls())
+    assert all(fed[a + "/loops"] == loops.get(f"output{k}", []) for k, a in enumerate(crosspoints, 1))
+    assert fed[crosspoints[0] + "/loops"] == [26, 27, 28, 29, 30]
+    assert all(fed[f"/lumensynth/destinations/output{k}/loops"] == [] for k in range(1, 6))     # nothing feeds back there
+    assert instrument.resolve(crosspoints[0] + "/loops") is None       # feedback only: not a value to set
+    source = tuple(instrument.graph.instances["sources"].wires["input27"])
+    instrument.remove_wire(("sources", "input27"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    fed = dict(instrument.controls())
+    assert all(27 not in fed[a + "/loops"] for a in crosspoints) and 26 in fed[crosspoints[0] + "/loops"]
+    instrument.add_wire(source, ("sources", "input27"))
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    fed = dict(instrument.controls())
+    assert all(27 in fed[a + "/loops"] for a in crosspoints[:8])
+
+
+def test_a_re_entry_wired_after_export_takes_its_hold_from_feedback(instrument):
+    """#660: a Re-entry wired into a place left empty at export: its button listens to each slot
+    tab's /loops, and NEST_BUTTON_SCRIPT takes the hold from it, its input among those listed
+    (HOLD_SECONDS), so it shows its ring and mark and, held, sends the confirmed form the host
+    takes; a tap's plain set is refused. Before that feedback comes, the tag's holds."""
+    source = tuple(instrument.graph.instances["sources"].wires["input27"])
+    instrument.remove_wire(("sources", "input27"))
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    b = kids[f"{page}_in27"]
+    crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
+    assert prop(b, "interactive") == "0" and prop(b, "tag").split()[2] == "|".join(["0"] * 8)    # empty, no hold
+    assert paths(b)[-16:-8] == [a + "/loops" for a in crosspoints]
+    assert all(m.findtext("enabled") == "1" for m in b.findall("messages/osc")[-16:])   # every tab's, whichever is picked
+    script = prop(b, "script")
+    assert f"local HOLD = {touchosc_export.HOLD_SECONDS}" in script
+    assert 'looping[string.lower(a .. "/loops")] = t' in script
+    assert "if fed ~= nil then return fed[input] and HOLD or 0 end" in script     # from feedback, else the tag's
+    assert "loops[t] = fed" in script and "if t == active then show() end" in script
+    instrument.add_wire(source, ("sources", "input27"))
+    instrument.set_time(0.3)
+    instrument.run_frame()
+    fed = dict(instrument.controls())
+    assert all(27 in fed[a + "/loops"] for a in crosspoints)               # what the script takes its hold from
+    assert not instrument.apply_control_message(crosspoints[3], [27])       # a tap's plain set: refused
+    assert instrument.apply_control_message(*touchosc_export.confirmed(crosspoints[3], 27))      # held: routed
+    xy = touchosc_export.XY_SOURCE_SCRIPT           # the Destinations page's sources: the same, punch going back
+    assert xy.count('self.parent:notify("back")') == 2 and "loops[t] = fed" in xy
+
+
+def test_the_ptz_heads_pad_is_a_joystick_with_its_presets_between_the_faders_and_the_pads(instrument):
+    """The NDI PTZ input's pan and tilt (its PTZ head's) play on the Nest page's pad as a joystick
+    (#668, JOYSTICK_SCRIPT): that input's block marks the head's speeds and sends nothing itself,
+    the tag names the speeds and modes the script sends, and the host answers each. The other
+    inputs' X and Y on the same pad stay an ordinary pad's. Between the faders and the pads, preset
+    buttons 1-8 for the input's camera (PRESET_SCRIPT): a tap recalls, a hold stores."""
+    blob, _ = instrument_layout(instrument)
+    kids, page, h = nest_kids(blob), tab_row(blob, "master")[1][1], instrument
+    pads = [n for k, n in kids.items() if re.match(rf"^{page}_xy\d+$", k)]
+    pad = next(p for p in pads if "joystick:" in prop(p, "tag"))
+    assert [p for p in pads if "joystick:" in prop(p, "tag")] == [pad]
+    lines = prop(pad, "tag").split("\n")
+    blocks = [int(line.split("=", 1)[0]) for line in lines[1:] if re.match(r"^\d+=", line)]
+    word = lines[-2]
+    assert word.startswith("joystick:") and lines[-1].startswith("reset:")
+    entries = word[len("joystick:"):].split("|")
+    assert len(entries) == len(blocks)
+    head = "/lumensynth/ndi_ptz_head"
+    ptz = [n for n, e in zip(blocks, entries) if e != "-"]
+    assert len(ptz) == 1
+    assert entries[blocks.index(ptz[0])].split(",") == [f"{head}/pan_speed", f"{head}/tilt_speed",
+                                                        f"{head}/pan_mode", f"{head}/tilt_mode"]
+    resets = lines[-1][len("reset:"):].split("|")
+    assert resets[blocks.index(ptz[0])] == "-"                          # a joystick doesn't double-tap to reset
+    assert any(r != "-" for r in resets)                                # the other inputs' pads still do
+    msgs = pad.findall("messages/osc")
+    stick = msgs[2 * blocks.index(ptz[0]):2 * blocks.index(ptz[0]) + 2]
+    assert [address_of(m) for m in stick] == [f"{head}/pan_speed", f"{head}/tilt_speed"]
+    assert all(m.findtext("send") == "0" and m.findtext("receive") == "0" for m in stick)
+    others = [m for k, m in enumerate(msgs[:2 * len(blocks)]) if k // 2 != blocks.index(ptz[0])]
+    assert others and all(m.findtext("send") == "1" for m in others)
+    script = prop(pad, "script")
+    assert touchosc_export.JOYSTICK_SCRIPT in script and touchosc_export.DOUBLE_TAP_SCRIPT in script
+    assert 'sendOSC(driving[3], "speed")' in script and "self.values.x = 0.5" in script and "drive(0, 0)" in script
+    for address, arg in [(f"{head}/pan_mode", "speed"), (f"{head}/tilt_mode", "speed"),
+                         (f"{head}/pan_speed", 0.5), (f"{head}/tilt_speed", -0.25), (f"{head}/pan_speed", 0.0)]:
+        assert h.apply_control_message(address, [arg]), address
+    assert h.graph.values(h.graph.instances["ndi_ptz_head"])["pan_mode"] == "speed"
+    # the preset buttons
+    buttons = [kids[f"{page}_preset{k}"] for k in range(1, touchosc_export.NEST_PRESETS + 1)]
+    assert f"{page}_preset{touchosc_export.NEST_PRESETS + 1}" not in kids
+    assert all(frames_at(b).keys() == {ptz[0]} for b in buttons)      # where they stand for the PTZ input
+    preset_frames = [frames_at(b)[ptz[0]] for b in buttons]
+    own = [kids[k] for k in kids if re.match(rf"^{page}_fader\d+$", k) and ptz[0] in blocks_of(kids[k])]
+    last_fader = max(x + w for x, _, w, _ in map(frame, own))         # the PTZ input's own last fader
+    first_pad = min(frames_at(p)[ptz[0]][0] for p in pads if ptz[0] in frames_at(p))
+    assert all(last_fader < x and x + w < first_pad for x, _, w, _ in preset_frames)      # just after it
+    assert all(w >= touchosc_export.BUTTON and h_ >= touchosc_export.BUTTON for _, _, w, h_ in preset_frames)
+    assert [text_of(kids[f"{page}_preset{k}_label"]) for k in range(1, 9)] == [str(k) for k in range(1, 9)]
+    for k, b in enumerate(buttons, 1):
+        tag = prop(b, "tag").split("\n")
+        assert tag[-1] == f"preset {k}" and f"{ptz[0]}={head}" in tag[1:-1]
+        assert prop(b, "script") == touchosc_export.PRESET_SCRIPT
+        assert [address_of(m) for m in b.findall("messages/osc")] == [w.split("=")[0] for w in tag[0].split()]
+    script = touchosc_export.PRESET_SCRIPT
+    assert 'sendOSC(camera .. "/recall", preset)' in script and 'sendOSC(camera .. "/store", preset)' in script
+    assert h.apply_control_message(f"{head}/recall", [3.0])             # a tap: preset 3, recalled
+    assert h.graph.values(h.graph.instances["ndi_ptz_head"])["preset"] == 3
+    assert h.apply_control_message(f"{head}/store", [5.0])              # a hold: preset 5, stored
+    assert h.graph.values(h.graph.instances["ndi_ptz_head"])["preset"] == 5
+
+
+def placed(script, tag, enabled, parts):
+    """A Nest control's script run with a frame, and parts (<name><suffix>) with frames of their own."""
+    c = Control(script, tag, enabled)
+    c.lua.execute("self.name = 'c'; self.visible = true; self.frame = {x = 0, y = 0, w = 0, h = 0}; parts = {}")
+    for suffix in parts:
+        c.lua.execute(f"parts['c{suffix}'] = {{visible = true, values = {{}}, frame = {{x = 0, y = 400, w = 0, h = 25}}}}")
+    c.lua.execute("self.parent = {findByName = function(_, n) return parts[n] end}")
+    return c
+
+
+def frame_of(c, name=None):
+    f = c.lua.eval(f"parts['{name}'].frame" if name else "self.frame")
+    return tuple(float(f[k]) for k in "xywh")
+
+
+def route(c, crosspoint, n):
+    c.g.onReceiveOSC(c.lua.eval(f"{{'{crosspoint}', {{{{value = {n}}}}}}}"))
+
+
+def test_the_nest_pads_and_presets_move_to_the_place_of_the_input_routed(instrument):
+    """NEST_FADER_SCRIPT and PRESET_SCRIPT run as TouchOSC runs them: when the first tab's output
+    routes another input, an XY pad moves to that input's frame (its tag's "at" line), its name
+    under it, and a preset button to its PTZ camera's, its ring centred on it and its label on it."""
+    pytest.importorskip("lupa.lua51")
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    cam1 = "/lumensynth/sources/output1"
+    pad = kids[f"{page}_xy1"]
+    at = frames_at(pad)
+    assert len(set(at.values())) > 2                                    # it moves: inputs' faders differ
+    c = placed(prop(pad, "script"), prop(pad, "tag"), [m.findtext("enabled") == "1" for m in pad.findall("messages/osc")],
+               ["_name"])
+    for n in sorted(at, key=lambda n: at[n][0]):
+        route(c, cam1, n)
+        assert frame_of(c) == at[n] and c.self.visible
+        x, _, w, _ = at[n]
+        assert frame_of(c, "c_name") == (x, 400.0, w, 25.0)
+    preset = kids[f"{page}_preset1"]
+    (ptz, f), = frames_at(preset).items()
+    c = placed(touchosc_export.PRESET_SCRIPT, prop(preset, "tag"), [True] * 8, ["_ring", "_label"])
+    route(c, cam1, 1)
+    assert not c.self.visible
+    route(c, cam1, ptz)
+    assert c.self.visible and frame_of(c) == f and frame_of(c, "c_label") == f
+    x, y, w, h = f
+    side = max(8, min(w, h) - 8)
+    assert frame_of(c, "c_ring") == (x + (w - side) // 2, y + (h - side) // 2, side, side)
+
+
 def test_the_faders_follow_what_the_output_routes(instrument):
     """Under the grid the rig's faders and, at their right, an XY pad per X and Y pair (#568), each
     one block per Matrix input: that input's parameter (a pad's X and Y) in its place among those
@@ -634,7 +932,7 @@ def test_the_faders_follow_what_the_output_routes(instrument):
     output shows is on; the crosspoint's feedback switches it (NEST_FADER_SCRIPT), and every block's
     address is one the patch answers."""
     blob, _ = instrument_layout(instrument)
-    kids, page = nest_kids(blob), tab_row(blob, "master")[0][1]
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
     fed, h = dict(instrument.controls()), instrument
     bloom_inst = h.graph.instances["gen_spiral_bloom"]                       # on Deck 1 (input 11)
     marked = [(bloom_inst.manifest.parameter(pid).name, (bloom_inst, bloom_inst.manifest.parameter(pid)))
@@ -647,15 +945,18 @@ def test_the_faders_follow_what_the_output_routes(instrument):
     assert (n_faders, n_pads) == (12, 2)                # Side A's 12 faders and 2 pads (the rig's 14, a pad one), the most any input plays
     faders = [kids[f"{page}_fader{k}"] for k in range(1, n_faders + 1)]
     pads = [kids[f"{page}_xy{k}"] for k in range(1, n_pads + 1)]
-    _, _, fader_frames, _, pad_frames, _ = touchosc_export.nest_frames(5, n_faders, n_pads)
-    assert [frame(f) for f in faders + pads] == [tuple(map(float, f)) for f in fader_frames + pad_frames]
+    _, _, fader_frames, _, _, _, _ = touchosc_export.nest_frames(5, n_faders, n_pads, presets=touchosc_export.NEST_PRESETS)
+    assert [frame(f) for f in faders] == [tuple(map(float, f)) for f in fader_frames]
+    assert all(frame(p) == frames_at(p)[1] for p in pads if 1 in frames_at(p))     # where Cam 1's output puts them
     crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 9)]
     routed = {k: int(h.graph.instances["sources"].values.targets[f"output{k}"]) for k in range(1, 9)}
     for k, f in enumerate(faders + pads):
         per = 2 if f.get("type") == "XY" else 1
         lines = prop(f, "tag").split("\n")
         assert lines[0].split()[k == 0:] == [f"{a}={routed[t]}" for t, a in enumerate(crosspoints, 1)]
-        blocks = [(int(n), text) for n, text in (line.split("=", 1) for line in lines[1:])]
+        assert lines[-1].startswith("reset:")              # DOUBLE_TAP_SCRIPT's, last (#652)
+        blocks = [(int(n), text) for n, text in (line.split("=", 1) for line in lines[1:-1]
+                                                 if re.match(r"^\d+=", line))]   # not a joystick's (#668) or at's
         msgs = f.findall("messages/osc")
         assert len(msgs) == per * len(blocks) + 8 and paths(f)[per * len(blocks):] == crosspoints
         on = [n for (n, _), m in zip(blocks, msgs[::per]) if m.findtext("enabled") == "1"]
@@ -666,7 +967,7 @@ def test_the_faders_follow_what_the_output_routes(instrument):
         if per == 1 and k < len(bloom_faders):
             text, (_, p) = bloom_faders[k]
             assert dict(blocks)[11] == text and f"/lumensynth/gen_spiral_bloom/{p.id}/norm" in paths(f)
-    assert dict(line.split("=", 1) for line in prop(pads[0], "tag").split("\n")[1:])["11"] == "Move x / Move y"
+    assert dict(line.split("=", 1) for line in prop(pads[0], "tag").split("\n")[1:-1])["11"] == "Move x / Move y"
     names = [text_of(kids[f"{page}_fader{k}_name"]) for k in range(1, n_faders + 1)]
     cam = [c["name"] for c in next(g for g in h.patch()["groups"] if g["id"] == "uvc1")["controls"]
            if c["param"][1] in h.performance_marked(c["param"][0])
@@ -679,6 +980,195 @@ def test_the_faders_follow_what_the_output_routes(instrument):
     assert "local per = " in prop(pads[0], "script")    # a pad's block: its X and its Y, switched together
 
 
+# --- Salvo buttons and the Destinations page (scoobiekw/MagicLumenSynth#632)
+
+def destinations_page(blob):
+    """The Destinations Matrix's own page: the master row's tab before Perform."""
+    page = tab_row(blob, "master")[-2][1]
+    return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == page)
+
+
+def salvo_buttons(page):
+    """A page's Salvo buttons in order: {name as loaded: node}, read from each one's tag."""
+    out = {}
+    for n in page.findall("children/node"):
+        if n.get("type") == "BUTTON" and "Salvo's button" in (prop(n, "script") or ""):
+            out[prop(n, "tag").split("\n", 1)[1]] = n
+    return out
+
+
+def test_the_destinations_page_loads_its_salvos_the_safe_ones_set_apart_and_held(instrument):
+    """The patch's Salvos in its order along the top, two touch targets tall: Show and Clean from
+    the left, Safe: Logo and Safe: Cam 1 at the right end, more than a target's room between, red,
+    held for HOLD_SECONDS (a ring each) and named without their "Safe" under a "Safe: hold to load"
+    heading. Each sends /lumensynth/destinations/salvo/load <name> (SALVO_SCRIPT) and lights on the
+    feedback naming the Salvo loaded last, which the host answers and sends."""
+    blob, _ = instrument_layout(instrument)
+    page = destinations_page(blob)
+    kids = {prop(n, "name"): n for n in page.findall("children/node")}
+    buttons = salvo_buttons(page)
+    assert list(buttons) == ["Show", "Clean", "Safe: Logo", "Safe: Cam 1"]
+    frames = {s: frame(b) for s, b in buttons.items()}
+    assert all(w >= 2 * touchosc_export.BUTTON - 1 and h >= 2 * touchosc_export.BUTTON for _, _, w, h in frames.values())
+    assert frames["Show"][0] < frames["Clean"][0] < frames["Safe: Logo"][0] < frames["Safe: Cam 1"][0]
+    assert frames["Safe: Logo"][0] - (frames["Clean"][0] + frames["Clean"][2]) >= touchosc_export.SAFE_GAP
+    assert frames["Safe: Cam 1"][0] + frames["Safe: Cam 1"][2] == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    for s, b in buttons.items():
+        load, loaded, hold = prop(b, "tag").split("\n")[0].split()
+        assert (load, loaded) == ("/lumensynth/destinations/salvo/load", "/lumensynth/destinations/salvo/loaded")
+        assert paths(b) == [loaded] and b.find("messages/osc").findtext("send") == "0"      # the script sends
+        safe = s.startswith("Safe")
+        assert float(hold) == (touchosc_export.HOLD_SECONDS if safe else 0) and (prop(b, "name") + "_ring" in kids) == safe
+        assert near(colour_of(b), touchosc_export.SAFE_COLOUR) == safe
+    texts = [text_of(kids[prop(b, "name") + "_label"]) for b in buttons.values()]
+    assert texts == ["Show", "Clean", "Logo", "Cam 1"]
+    assert {text_of(n) for n in kids.values() if n.get("type") == "LABEL"} >= {"Salvos", "Safe: hold to load"}
+    for s in buttons:                                   # what a press sends: the host loads it and says so
+        assert instrument.apply_control_message("/lumensynth/destinations/salvo/load", [s])
+        assert dict(instrument.controls())["/lumensynth/destinations/salvo/loaded"] == [s]
+
+
+def group_kids(page, name):
+    group = next(n for n in page.findall("children/node") if prop(n, "name") == name)
+    return group, {prop(n, "name"): n for n in group.findall("children/node")}
+
+
+def test_the_destinations_page_is_a_modal_xy_router_panel(instrument):
+    """Under the Salvos, as a modal XY router panel (the maintainer's ask, to clear the clutter):
+    at first only the Destinations (Projector, NDI, Clean, Record: the outputs in use, by label, the
+    spare output5 left out), each showing the source routed there (XY_SHOWS_SCRIPT, from the
+    crosspoint's feedback and the inputs' labels). A press picks one (XY_DEST_SCRIPT: notify "pick"),
+    and in their place come its Sources (the wired inputs, by label; XY_PANEL_SCRIPT points them at
+    it), the one it shows lit; a source's punch routes it there and goes back to the Destinations,
+    as Back does without routing. Then Take, Use take and Quantize, under it. Buttons two touch
+    targets tall; none of it on Routing."""
+    blob, _ = instrument_layout(instrument)
+    page = destinations_page(blob)
+    name = prop(page, "name")
+    dests, d = group_kids(page, f"{name}_destinations")
+    sources, s_ = group_kids(page, f"{name}_sources")
+    assert prop(dests, "visible") != "0" and prop(sources, "visible") == "0" and frame(dests) == frame(sources)
+    crosspoints = [f"/lumensynth/destinations/output{k}" for k in range(1, 5)]
+    buttons = [d[f"{name}_destination{k}"] for k in range(1, 5)]
+    assert f"{name}_destination5" not in d
+    assert [text_of(d[f"{name}_destination{k}_label"]) for k in range(1, 5)] == ["Projector", "NDI", "Clean", "Record"]
+    assert [prop(b, "tag") for b in buttons] == [f"{k} 4 {name}_sources" for k in range(1, 5)]
+    assert all('notify("pick"' in prop(b, "script") for b in buttons)
+    for k, a in enumerate(crosspoints, 1):
+        shows = d[f"{name}_destination{k}_shows"]
+        assert prop(shows, "tag") == f"{a} /lumensynth/destinations/inputs/labels"
+        assert paths(shows) == [a, "/lumensynth/destinations/inputs/labels"]
+    assert prop(sources, "tag").split("\n") == [f"destinations {name}_destinations", "Projector", "NDI", "Clean", "Record"]
+    script = prop(sources, "script")
+    assert 'notify("target", value)' in script and 'sendOSC("/lumensynth/sync", id)' in script
+    inst = instrument.graph.instances["destinations"]
+    wired = [p.number for p in inst.manifest.inputs if p.id in inst.wires]
+    srcs = [n for k, n in s_.items() if k.startswith(f"{name}_in") and n.get("type") == "BUTTON"]
+    assert [int(prop(b, "tag").split()[1]) for b in srcs] == wired
+    fed = dict(instrument.controls())["/lumensynth/destinations/inputs/labels"]
+    assert [text_of(s_[prop(b, "name") + "_label"]) for b in srcs] == [fed[n - 1] for n in wired]
+    for b in srcs:
+        assert prop(b, "tag").split()[0] == "|".join(crosspoints) and paths(b) == crosspoints
+        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1", "0", "0", "0"]
+        assert prop(b, "script").count('self.parent:notify("back")') == 2          # a punch, held or not: back
+    assert 'notify("back")' in prop(s_[f"{name}_sources_back"], "script")
+    assert all(frame(n)[3] >= 2 * touchosc_export.BUTTON for n in buttons + srcs)
+    assert all(frame(n)[3] >= touchosc_export.BUTTON for n in (s_[f"{name}_sources_back"],))
+    salvo_bottom = max(frame(b)[1] + frame(b)[3] for b in salvo_buttons(page).values())
+    kids = {prop(n, "name"): n for n in page.findall("children/node")}
+    assert salvo_bottom < frame(dests)[1]
+    assert all(frame(kids[k])[1] >= frame(dests)[1] + frame(dests)[3] for k in ("destinations_take", "destinations_quantize"))
+    on_setup = {a for p in setup_pages(blob) for n in played(p) for a in paths(n)} | \
+        {prop(n, "tag").split()[1] for p in setup_pages(blob) for n in played(p) if n.get("type") == "RADIO"}
+    assert not [a for a in on_setup if "/lumensynth/destinations/" in a]
+    assert instrument.apply_control_message(crosspoints[1], [wired[-1]])      # what a source's punch sends
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    assert dict(instrument.controls())[crosspoints[1]] == [float(wired[-1])]   # the feedback that lights it
+
+
+def test_a_matrix_without_salvos_stays_on_routing(instrument):
+    """Only a Matrix with Salvos gets a page of its own: without them the Destinations' basics stay on
+    Setup's Routing page, as before #632, and the master row has no tab for it."""
+    patch = instrument.patch()
+    next(i for i in patch["instances"] if i["id"] == "destinations").pop("salvos")
+    instrument.load_patch(patch)
+    blob, info = instrument_layout(instrument)
+    assert "Dest" not in info["master"]
+    routing = {prop(p, "name"): p for p in setup_pages(blob)}[tab_row(blob, "setup_tabs")[-1][1]]
+    assert "/lumensynth/destinations/take" in {a for n in played(routing) for a in paths(n)}
+
+
+def test_the_nest_page_has_a_row_of_the_source_matrixs_salvos_over_the_faders(instrument):
+    """With Salvos on the Source matrix, the Nest page has a row of them under the Re-entries, a
+    touch target tall, in the grid's columns where they fit (the Safe one in the last, a column
+    free before it); the faders start under it, their bottoms where the rig has them. A press loads
+    the Salvo over OSC."""
+    inst = instrument.graph.instances["sources"]
+    inst.extra["salvos"] = {"Cams": {"output1": 1, "output2": 2}, "Decks": {"output4": 6}, "Safe: Wide": {"output1": 3}}
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    buttons = salvo_buttons(nest_page(blob))
+    assert list(buttons) == ["Cams", "Decks", "Safe: Wide"]
+    columns = [frame(kids[f"{page}_in{n}"]) for n in range(1, 6)]
+    assert [frame(b)[0] for b in buttons.values()] == [columns[0][0], columns[1][0], columns[4][0]]
+    assert all(frame(b)[2] == columns[0][2] and frame(b)[3] == touchosc_export.BUTTON for b in buttons.values())
+    re_entry = frame(kids[f"{page}_in26"])
+    fader = frame(kids[f"{page}_fader1"])
+    y = frame(buttons["Cams"])[1]
+    assert re_entry[1] + re_entry[3] < y and y + touchosc_export.BUTTON < fader[1]
+    rig_bottom = scaled(RIG_FADERS[0])
+    assert abs(fader[1] + fader[3] - (rig_bottom[1] + rig_bottom[3])) <= 1
+    assert prop(buttons["Safe: Wide"], "tag").split("\n")[0].split()[2] == str(touchosc_export.HOLD_SECONDS)
+    assert instrument.apply_control_message("/lumensynth/sources/salvo/load", ["Decks"])
+    assert dict(instrument.controls())["/lumensynth/sources/salvo/loaded"] == ["Decks"]
+    del inst.extra["salvos"]                            # none: no row, the rig's faders
+    blob, _ = instrument_layout(instrument)
+    assert not salvo_buttons(nest_page(blob)) and frame(nest_kids(blob)[f"{page}_fader1"])[1] == scaled(RIG_FADERS[0])[1]
+
+
+def test_salvo_buttons_narrow_to_a_touch_target_and_keep_the_safe_ones_apart():
+    """Many Salvos share the row's width out, none under BUTTON wide; the Safe ones stay at the
+    right end with SAFE_GAP before them; without columns' room they fall back to that."""
+    names = [f"S{k}" for k in range(8)] + ["Safe: A", "SAFE B"]
+    frames = touchosc_export.salvo_frames(names, (8, 0, 1008, 44))
+    assert all(w >= touchosc_export.BUTTON for _, _, w, _ in frames.values())
+    assert frames["SAFE B"][0] + frames["SAFE B"][2] <= 1016 and frames["Safe: A"][0] - (frames["S7"][0] + frames["S7"][2]) >= \
+        touchosc_export.SAFE_GAP
+    assert not touchosc_export.is_safe("Safety net") and touchosc_export.is_safe(" safe-cam")
+    columns = [(10 + 100 * k, 90) for k in range(5)]
+    five = touchosc_export.salvo_frames(["a", "b", "c", "d", "Safe"], (10, 0, 490, 44), columns)
+    assert [f[0] for f in five.values()] != [c[0] for c in columns]                # no column free: the row's way
+
+
+def test_every_script_s_strings_close_on_their_line(instrument):
+    """A Python "\\n" written as "\\n" inside a script's Lua string literal becomes a line break,
+    which Lua refuses ("unfinished string"), and the control's script never runs: so in every
+    script of the layout, each line's quotes pair up (its comment aside)."""
+    blob, _ = instrument_layout(instrument)
+    scripts = {prop(n, "script") for n in tree(blob).iter("node") if prop(n, "script")}
+    assert touchosc_export.XY_PANEL_SCRIPT in scripts and touchosc_export.SALVO_SCRIPT in scripts
+    for script in scripts:
+        for line in script.splitlines():
+            code = line.split("--", 1)[0]
+            assert code.count('"') % 2 == 0, line
+
+
+def test_a_crowded_salvo_row_takes_lines_and_keeps_the_safe_ones_apart():
+    """More Salvos than a line holds at BUTTON wide: lines of cells, none overlapping, the Safe
+    ones from the bottom right, two cells free before them."""
+    names = [f"S{k}" for k in range(20)] + ["Safe: A", "Safe: B"]
+    frames = touchosc_export.salvo_frames(names, (8, 0, 1008, 88))
+    boxes = list(frames.values())
+    for i, a in enumerate(boxes):
+        assert a[0] >= 8 and a[0] + a[2] <= 1016 and a[1] >= 0 and a[1] + a[3] <= 88
+        for b in boxes[i + 1:]:
+            assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
+    last, first_safe = frames["S19"], frames["Safe: A"]
+    assert first_safe[1] > last[1] or first_safe[0] - (last[0] + last[2]) >= touchosc_export.SAFE_GAP
+    assert frames["Safe: B"][0] + frames["Safe: B"][2] >= 1016 - touchosc_export.GAP and frames["Safe: B"][1] > 0
+
+
 def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
     blob, _ = instrument_layout(instrument)
     texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
@@ -688,8 +1178,9 @@ def test_a_router_row_names_each_input_after_what_feeds_it(instrument):
 
 def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     """As on the rig's Resolume page: under each tab its level (a side's layer 1 and 2 opacities,
-    its FX and kaleidoscope mixes, the logo, the mirrors), the Master tall at the right under the
-    composition's tab, the crossfader along the bottom by Tap, ÷2, ×2 and Resync on its right."""
+    its FX and kaleidoscope mixes, the logo, the mirrors), the Master at the right under the
+    composition's tab, as tall as the others, all down to the crossfader's row (the looks' bars gone,
+    as the maintainer asked), the crossfader along the bottom by Tap, ÷2, ×2 and Resync on its right."""
     blob, _ = instrument_layout(instrument)
     root = perform_group(blob)
     nodes = {prop(n, "name"): n for n in root.findall("children/node")}
@@ -698,22 +1189,23 @@ def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     levels = {"A1": "side_a_blend_opacity2", "A2": "side_a_blend_opacity3", "A FX": "side_a_fx_crossfade",
               "A Kaleido": "side_a_kaleido_mix", "B1": "side_b_blend_opacity2", "B2": "side_b_blend_opacity3",
               "B FX": "side_b_fx_crossfade", "B Kaleido": "side_b_kaleido_mix", "Logo": "comp_opacity2",
-              "Mirrors": "mirror1_mix_crossfade"}
+              "Mirrors": "mirrors_mix_crossfade"}
     for text, name in levels.items():
         x, _, w, _ = tab_x[text]
         fx, fy, fw, _ = frame(nodes[name])
         assert x <= fx and fx + fw <= x + w and fy > tab_x[text][1], (text, name)
     mx, _, mw, mh = frame(nodes["comp_opacity1"])                      # the Master: under Composition, the last
     x, _, w, _ = tab_x["Composition"]
-    assert x <= mx and mx + mw <= x + w and mh > 200 and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    assert x <= mx and mx + mw <= x + w and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    assert (mw, mh) == frame(nodes["side_a_blend_opacity2"])[2:]                    # the Master as the others
     assert frame(root) == (0, 0, touchosc_export.SIZE[0], touchosc_export.BODY_H)
     assert strip(blob)[-6:] == ["comp_opacity1", "tap", "crossfader_crossfade", *TEMPO]   # the crossfader's blend:
     comp_page = next(page for text, page, _, _ in tab_row(blob) if text == "Composition")
     comp = next(p for p in pages(blob) if prop(p, "name") == comp_page)                 # on Composition's page
     assert "crossfader_mode" not in nodes and any(prop(n, "name") == "crossfader_mode" for n in comp.iter("node"))
-    assert frame(nodes["side_a_blend_opacity2"])[3] > touchosc_export.LEVEL_H          # the levels take its line
-    reserved = [n for n in nodes if n.startswith("reserved")]
-    assert len(reserved) == 2                                           # looks A, B (#528)
+    _, ly, _, lh = frame(nodes["side_a_blend_opacity2"])               # no line of rows: the levels take it
+    assert ly + lh == touchosc_export.BOTTOM_Y - touchosc_export.GAP
+    assert not [n for n in nodes if n.startswith("reserved")]
     for n in root.findall("children/node"):
         if n.get("type") == "GROUP":
             assert frame(n) == (0, 0, touchosc_export.SIZE[0], touchosc_export.PAGE_H), prop(n, "name")
@@ -754,6 +1246,217 @@ def test_layer_2s_blend_mode_sits_with_layer_2_as_the_rigs(instrument):
     assert [t for t, *_ in tab_row(blob)][:4] == ["A1", "A2", "A FX", "A Kaleido"]
 
 
+def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(instrument):
+    """As the maintainer asked: A2's and B2's blend mode, alone on its line, is a grid of two steps
+    a line at the page's right, under the source row, the Colour and Geometry groups taking the
+    height it freed; each line of it a row on the one address, showing the mode only on the line
+    that holds it (CHOICE_SCRIPT selects none, -1, on the others, and each starts so)."""
+    blob, _ = instrument_layout(instrument)
+    chains = next(p for p in pages(blob) if prop(p, "name") == "page1")
+    kids = {prop(n, "name"): n for n in chains.findall("children/node")}
+    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 5)]
+    assert "page1_into_mode_line5" not in kids
+    assert [len(prop(n, "tag").split()) - 2 for n in lines] == [2] * 4                 # BLEND_STEPS: 8, 2 a line
+    assert {prop(n, "tag").split()[1] for n in lines} == {"-|/lumensynth/side_a_blend/mode3|-|/lumensynth/side_b_blend/mode3"}
+    boxes = [frame(n) for n in lines]
+    assert len({(x, w) for x, _, w, _ in boxes}) == 1 and all(a[1] + a[3] < b[1] for a, b in zip(boxes, boxes[1:]))
+    x, y, w, h = boxes[0]
+    _, py, _, ph = frame(kids["page1_m0_preview"])
+    assert x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN and y > py + ph and h >= 40
+    assert boxes[-1][1] + boxes[-1][3] == touchosc_export.PAGE_H - touchosc_export.MARGIN
+    assert all(frame(n)[0] + frame(n)[2] < x for n in chains.findall("children/node")    # the groups left of it
+               if n.get("type") != "LABEL" and frame(n)[1] > py + ph and n not in lines)
+    assert all(prop(n, "tag").split()[0] == "grid" for n in lines)                     # CHOICE_SCRIPT: none, -1,
+    assert "if picked == nil and grid then picked = -1 end" in prop(lines[0], "script")  # on the lines without it
+
+
+def page_with(blob, name):
+    """The Perform page holding the control named `name`."""
+    return next(p for p in pages(blob) if any(prop(n, "name") == name for n in p.findall("children/node")))
+
+
+def test_the_logo_blend_is_on_the_logo_page_and_the_composition_page_has_hue_rotate_and_saturation(instrument):
+    """MagicLumenSynth#654: the Composition's Logo blend (comp's mode2, "touchosc_page": "logo") is
+    a grid at the Logo page's right, after the logo's own controls, which keep their places; it
+    stays the Composition's Control, answering at /lumensynth/composition/logo_mode. In its place
+    the Composition page has Hue rotate and Saturation for the whole composition, its colour
+    between its Feedback and its Pan and zoom, as the signal runs."""
+    blob, _ = instrument_layout(instrument)
+    logo = page_with(blob, "logo_color_brightness")
+    kids = {prop(n, "name"): n for n in logo.findall("children/node")}
+    lines = [kids["comp_mode2"]] + [kids[f"comp_mode2_line{k}"] for k in range(2, 5)]
+    assert {prop(n, "tag").split()[1] for n in lines} == {"/lumensynth/comp/mode2"}
+    x, y, w, h = frame(lines[0])
+    assert x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
+    assert all(frame(n)[0] + frame(n)[2] < x for n in logo.findall("children/node")      # the logo's, left of it
+               if n.get("type") != "LABEL" and frame(n)[1] >= y and n not in lines)
+    comp = page_with(blob, "comp_geo_position_x")
+    assert prop(comp, "name") != prop(logo, "name")
+    assert not [n for n in comp.iter("node") if "/lumensynth/comp/mode2" in (prop(n, "tag") or "")]
+    sent_to = {a for n in played(comp) for a in paths(n)}
+    assert {"/lumensynth/comp_color/hue_shift/norm", "/lumensynth/comp_color/saturation/norm"} <= sent_to
+    heads = [text_of(n) for n in comp.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
+    assert heads.index("Feedback") < heads.index("Colour") < heads.index("Pan and zoom")
+    assert instrument.apply_control_message("/lumensynth/composition/logo_mode", ["add"])
+    assert instrument.graph.instances["comp"].values.targets["mode2"] == "add"
+
+
+def test_a_control_placed_on_a_page_that_isnt_a_groups_stays_on_its_own(instrument):
+    """A "touchosc_page" naming no Group (MagicLumenSynth#654) leaves the Control on its own Group's page."""
+    patch = instrument.patch()
+    blend = next(c for g in patch["groups"] for c in g["controls"] if c["param"] == ["comp", "mode2"])
+    blend["touchosc_page"] = "nowhere"
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Performance instrument")
+    assert info["left_out"] == []
+    assert prop(page_with(blob, "comp_mode2"), "name") == prop(page_with(blob, "comp_geo_position_x"), "name")
+
+
+def test_a_control_placed_on_one_copy_of_a_design_keeps_the_copies_one_design(instrument):
+    """A Control placed on side A's page (MagicLumenSynth#654) doesn't split the sides' design: A1,
+    A2, B1 and B2 still share one page and the Nest page stays."""
+    patch = instrument.patch()
+    fold = next(c for g in patch["groups"] for c in g["controls"] if c["param"] == ["mirror1", "mirror"])
+    fold["touchosc_page"] = "side_a"
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Performance instrument")
+    assert info["left_out"] == [] and "Cam 1" in info["master"]
+    shared = {text: page for text, page, _, _ in tab_row(blob) if text in ("A1", "A2", "B1", "B2")}
+    assert len(shared) == 4 and set(shared.values()) == {"page1"}
+
+
+def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(instrument):
+    """The host sends no value back to the controller that set it, so a grid's line can't wait
+    for the feedback to clear: a pick on one line notifies its other lines "clear" (CHOICE_SCRIPT),
+    which find each other by name, <row> and <row>_line2.., in their page, a blend mode's and
+    Mirror's alike."""
+    blob, _ = instrument_layout(instrument)
+    script = touchosc_export.CHOICE_SCRIPT % {"max": touchosc_export.MAX_INPUTS}
+    assert "if grid then\n    clear_lines()" in script and 'if key == "clear" then' in script
+    assert 'string.gsub(self.name, "_line%d+$", "")' in script
+    grids = 0
+    for page in pages(blob):
+        kids = [n for n in page.findall("children/node") if (prop(n, "tag") or "").startswith("grid ")]
+        names = {prop(n, "name") for n in kids}
+        for n in kids:
+            row = re.sub(r"_line\d+$", "", prop(n, "name"))
+            found = {row if k == 1 else f"{row}_line{k}" for k in range(1, touchosc_export.MAX_INPUTS + 1)}
+            same_address = {prop(m, "name") for m in kids if prop(m, "tag").split()[1] == prop(n, "tag").split()[1]}
+            assert same_address <= found & names, (prop(n, "name"), same_address - found)
+            grids += 1
+    assert grids >= 7                                   # the blend modes' five lines, Mirror's two
+
+
+def test_mirrors_off_is_a_bypass_beside_its_name_over_three_pairs(instrument_export):
+    """On A1, A2, B1 and B2 (the maintainer's ask) Geometry's Mirror offers no Off step: its six
+    folds are three lines of two, as tall together as the group's faders, and Off is a Bypass in
+    the group's name row, beside Mirror's name, over the grid's second column, as tall as the
+    other Bypasses."""
+    blob, _ = instrument_export
+    kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
+    row = "page1_m3_mirror"
+    lines = [kids[row], kids[row + "_line2"], kids[row + "_line3"]]
+    assert row + "_line4" not in kids and row + "_off" not in kids
+    assert [prop(n, "tag").split()[2:] for n in lines] == [["left_to_right", "right_to_left"], ["top_to_bottom", "bottom_to_top"],
+                                                           ["quad", "quad_flipped"]]
+    assert [text_of(kids[f"{row}_left_to_right"]), text_of(kids[f"{row}_line3_quad_flipped"])] == ["L→R", "Quad flip"]
+    bypass, name = kids[row + "_bypass"], kids[row + "_name"]
+    assert bypass.get("type") == "BUTTON" and prop(bypass, "buttonType") == "2" and text_of(kids[row + "_bypass_label"]) == "Bypass"
+    assert prop(bypass, "tag").split()[0] == "off" and prop(bypass, "tag").split()[2:] == [row, "left_to_right"]
+    geo = frame(kids["page1_side_a_s1_geo_bypass"])
+    b, nm, zoom = frame(bypass), frame(name), frame(kids["page1_m3_scale"])
+    first, last = frame(lines[0]), frame(lines[-1])
+    assert (b[1], b[3]) == (geo[1], geo[3]) == (nm[1], nm[3]) and nm[0] == first[0] and nm[0] + nm[2] < b[0]
+    assert b[0] + b[2] == first[0] + first[2] and b[2] == pytest.approx(first[2] / 2, abs=1)    # over its second column
+    assert first[1] == zoom[1] and last[1] + last[3] == zoom[1] + zoom[3]
+    assert all(frame(n)[0] == first[0] and frame(n)[2] == first[2] and frame(n)[3] >= touchosc_export.LINE_H for n in lines)
+
+
+class LuaPage:
+    """Some of a page's controls, each its script running in Lua 5.1 as TouchOSC runs it, finding
+    the others by name (self.parent:findByName) and notifying them; what they sent, in order."""
+
+    def __init__(self, nodes):
+        lua51 = pytest.importorskip("lupa.lua51")
+        self.sent, self.controls = [], {}
+        page = self
+
+        class Parent:
+            def findByName(self, name):         # lupa drops the object a Lua colon call passes
+                return page.controls.get(name)
+
+        class Lua:
+            def __init__(self, n):
+                self.rt, self.name = lua51.LuaRuntime(), prop(n, "name")
+                g = self.rt.globals()
+                g.sendOSC = lambda path, *args: page.sent.append((path, list(args)))
+                self.rt.execute("self = {values = {x = 0}, messages = {OSC = {}}, visible = true}")
+                g.self.tag, g.self.name, g.self.parent = prop(n, "tag"), prop(n, "name"), Parent()
+                for k, m in enumerate(n.findall("messages/osc"), 1):
+                    g.self.messages.OSC[k] = self.rt.table(enabled=m.findtext("enabled") == "1")
+                self.rt.execute(prop(n, "script"))
+                self.rt.execute("function deliver(path, v) return onReceiveOSC({path, {{value = v}}}) end")
+                self.g = g
+                if g.init is not None:
+                    g.init()
+
+            def notify(self, key, value=None):
+                self.g.onReceiveNotify(key, value)
+
+            def x(self):
+                return self.g.self["values"]["x"]          # .values: a lupa table's own method
+
+            def move(self, x):
+                self.g.self["values"]["x"] = x
+                self.g.onValueChanged("x")
+
+        for n in nodes:
+            self.controls[prop(n, "name")] = Lua(n)
+
+    def feedback(self, path, v):
+        for c in self.controls.values():
+            c.g.deliver(path, v)
+
+    def target(self, t, n):
+        for c in self.controls.values():
+            c.notify("target", c.rt.table(t, n))
+
+
+def test_mirrors_bypass_sends_off_and_puts_the_fold_back(instrument_export):
+    """The Bypass (OFF_SCRIPT) is lit while the host's Mirror is off. Pressed, it sends "off" and
+    clears the grid; released, it sends the fold last heard or picked for that Group, the first if
+    none, and the grid shows it, as the host sends nothing back to the controller that set it. A
+    pick on the grid while bypassed puts the Mirror on air, so the Bypass goes out."""
+    blob, _ = instrument_export
+    kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
+    row = "page1_m3_mirror"
+    page = LuaPage([kids[n] for n in (row, row + "_line2", row + "_line3", row + "_bypass")])
+    lines = [page.controls[n] for n in (row, row + "_line2", row + "_line3")]
+    bypass = page.controls[row + "_bypass"]
+    a = "/lumensynth/side_a_s1_geo/mirror"
+    page.feedback(a, "quad")
+    assert [c.x() for c in lines] == [-1, -1, 0] and bypass.x() == 0
+    bypass.move(1)
+    assert page.sent == [(a, ["off"])] and [c.x() for c in lines] == [-1, -1, -1]
+    bypass.move(0)
+    assert page.sent[1:] == [(a, ["quad"])] and [c.x() for c in lines] == [-1, -1, 0]
+    page.feedback(a, "off")                                 # the host (another controller) turned it off
+    assert bypass.x() == 1 and [c.x() for c in lines] == [-1, -1, -1]
+    lines[1].move(1)                                        # B→T picked
+    assert page.sent[2:] == [(a, ["bottom_to_top"])] and bypass.x() == 0 and [c.x() for c in lines] == [-1, 1, -1]
+    bypass.move(1)
+    bypass.move(0)
+    assert page.sent[3:] == [(a, ["off"]), (a, ["bottom_to_top"])]
+    page.target(3, 4)                                       # B1: its own fold, none heard yet
+    del page.sent[:]
+    bypass.move(1)
+    bypass.move(0)
+    assert page.sent == [("/lumensynth/side_b_s1_geo/mirror", ["off"]), ("/lumensynth/side_b_s1_geo/mirror", ["left_to_right"])]
+    page.target(1, 4)                                       # back on A1: its fold kept
+    del page.sent[:]
+    bypass.move(1)
+    bypass.move(0)
+    assert page.sent == [(a, ["off"]), (a, ["bottom_to_top"])]
+
+
 def test_an_effects_bypass_a_group_already_shows_is_not_made_again(instrument):
     """A Group whose Controls hold an effect's Bypass: one Bypass button for it, not two."""
     patch = instrument.patch()
@@ -790,9 +1493,9 @@ def test_two_matrices_feeding_the_pickers_have_their_slot_tabs_in_patch_order(in
     instrument.load_patch(patch)
     blob, _ = instrument_layout(instrument)
     texts = [t for t, _, _, _ in tab_row(blob, "master")]
-    assert texts[:8] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
-    assert texts[8].endswith("Output 1") and texts[9:] == ["Perform", "Setup"]
-    assert len({p for _, p, _, _ in tab_row(blob, "master")[:9]}) == 2
+    assert texts[0] == "Setup" and texts[1:9] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
+    assert texts[9].endswith("Output 1") and texts[10:] == ["Dest", "Perform"]
+    assert len({p for _, p, _, _ in tab_row(blob, "master")[1:10]}) == 2
 
 
 def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instrument):
@@ -806,9 +1509,10 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 294                      # 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 305                      # 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
+                                                        # the FX return's chains behind a Bus router, for MilkDrop's controls
 
 
 def test_a_re_entry_played_on_the_perform_view_keeps_its_page_there_and_an_input_keeps_setup(instrument):
@@ -821,12 +1525,21 @@ def test_a_re_entry_played_on_the_perform_view_keeps_its_page_there_and_an_input
     assert "UVC Camera 1" in setup and "Composition" not in setup and "Mirrors" not in setup
 
 
-def test_a_blend_row_shows_the_mask_modes_short(instrument):
-    """#530's mask modes fit a 40 px step as the others do: Mask, IMask, Luma, ILuma."""
+def test_a_blend_mode_shows_eight_modes_short_each_50_right_of_its_full(instrument):
+    """The maintainer's eight (BLEND_STEPS), short to fit a step: the Mixer's crossfader has no 50
+    modes, so its row shows the five of them it has; a Compositor's grid shows all eight, two a line,
+    Alpha beside Mask, then each Resolume mode with its 50 to its right. The app keeps every mode."""
     blob, _ = instrument_layout(instrument)
     texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
-    assert [texts[f"crossfader_mode_{c}"] for c in ("mask", "mask_inverted", "luma_mask", "luma_mask_inverted")] == \
-        ["Mask", "IMask", "Luma", "ILuma"]
+    row = next(n for n in tree(blob).iter("node") if prop(n, "name") == "crossfader_mode")
+    assert prop(row, "tag").split()[2:] == ["alpha", "mask", "add", "difference", "difference_inverted"]
+    assert [texts[f"crossfader_mode_{c}"] for c in ("alpha", "mask", "add", "difference", "difference_inverted")] == \
+        ["Alpha", "Mask", "Add", "Diff", "IDiff"]
+    chains = next(p for p in pages(blob) if prop(p, "name") == "page1")
+    kids = {prop(n, "name"): n for n in chains.findall("children/node")}
+    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 5)]
+    assert [prop(n, "tag").split()[2:] for n in lines] == [["alpha", "mask"], ["add", "add_50"], ["difference", "difference_50"],
+                                                            ["difference_inverted", "difference_inverted_50"]]
 
 
 def test_an_input_named_like_the_routing_stays_with_the_inputs(instrument):
@@ -844,7 +1557,10 @@ def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instr
     colour as its own, so no amber sticks."""
     blob, _ = instrument_layout(instrument)
     both = [prop(n, "script") for n in tree(blob).iter("node")
-            if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")]
+            if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")
+            and "Remembered values" not in prop(n, "script")]
+    assert not any("Remembered values" in s and "armed" in s for s in
+                   (prop(n, "script") or "" for n in tree(blob).iter("node")))  # both define retargeted()
     assert both
     for script in both:
         notify = script.split("function onReceiveNotify")[1].split("\nend\n")[0]
@@ -870,29 +1586,44 @@ def test_a_routers_preview_sits_under_its_program_half_height_and_unnamed(instru
 
 
 def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrument):
-    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips, and its Mirror row
-    over them) is one cluster, so the colour faders beside it stand taller than if Mirror took a
-    line across the page; and a page's groups run left to right as the signal does (#590): a
-    source's Colour, then its Geometry; the Composition's Feedback before its Pan and zoom."""
+    """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips and its Mirror) is one
+    cluster, so the colour faders beside it stand taller than if Mirror took a line across the
+    page; Mirror is a grid at its right, between the Flips and the blend grid (the maintainer's
+    choice), so its XY pad and faders run the cluster's height, as tall as the colour faders (a
+    fader's name inside its foot, the maintainer's choice; the pad's under it); its
+    Bypass sits right after its name; and a page's groups run left to right as the signal does
+    (#590): a source's Colour, then its Geometry; the Composition's Feedback before its Pan and zoom."""
     blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
-    xy, mirror, hue = (frame(kids[n]) for n in ("page1_m2_position_x", "page1_m2_mirror", "page1_m1_hue_shift"))
-    assert hue[0] + hue[2] < xy[0] <= mirror[0] and mirror[1] < xy[1]
-    assert hue[1] < xy[1] and hue[3] > xy[3]
+    xy, mirror, hue, zoom, flip, blend = (frame(kids[n]) for n in (
+        "page1_m3_position_x", "page1_m3_mirror", "page1_m1_hue_shift", "page1_m3_scale", "page1_m3_flip_h", "page1_into_mode"))
+    assert hue[0] + hue[2] < xy[0] < zoom[0] < flip[0] < flip[0] + flip[2] <= mirror[0] < mirror[0] + mirror[2] < blend[0]
+    under = touchosc_export.LABEL_H                 # a fader's name inside its foot, an XY pad's under it
+    assert (xy[1], xy[1] + xy[3] + under) == (hue[1], hue[1] + hue[3]) == (zoom[1], zoom[1] + zoom[3]) and xy[2] == xy[3]
+    hue_name = frame(kids["page1_m1_hue_shift_name"])
+    assert hue[1] < hue_name[1] and hue_name[1] + hue_name[3] == hue[1] + hue[3]
+    assert mirror[3] >= touchosc_export.LINE_H and mirror[2] >= 2 * touchosc_export.BUTTON
+    name = next(frame(n) for n in kids.values() if (prop(n, "name") or "").endswith("_group") and text_of(n) == "Geometry")
+    bypass = frame(kids["page1_side_a_s1_geo_bypass"])
+    assert bypass[0] == name[0] + name[2] + touchosc_export.GAP and bypass[1] == name[1]
     comp = next(p for p in pages(blob) if any(prop(n, "name") == "comp_geo_position_x" for n in p.iter("node")))
     heads = [text_of(n) for n in comp.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
     assert heads.index("Feedback") < heads.index("Pan and zoom")
 
 
 def test_a_page_spreads_over_its_width_and_height(instrument):
-    """#590: as the rig's pages, a page's groups spread across it, their faders wider than the
-    narrowest columns where there is room (the FX page's run to its right edge), and a Setup
+    """#590: as the rig's pages, a page's groups spread across it (the FX page's run to its right
+    edge), each fader half its column, up to PAGE_FADER_MAX, as much room between as the rig's
+    effect pages have (the maintainer: narrower, more space between), and a Setup
     page in as few bands as hold it, its faders taller (UVC Camera 1's take its height)."""
     blob, _ = instrument_layout(instrument)
     fx = next(p for p in pages(blob) if prop(p, "name") == "page2")         # A FX and B FX
     faders = [frame(n) for n in fx.findall("children/node") if n.get("type") == "FADER"]
     assert max(x + w for x, _, w, _ in faders) > touchosc_export.SIZE[0] - 120
-    assert min(w for _, _, w, _ in faders) > touchosc_export.FADER_W
+    assert max(w for _, _, w, _ in faders) <= touchosc_export.PAGE_FADER_MAX
+    for top in {y for _, y, _, _ in faders}:        # each band's (or cluster's) faders, left to right
+        xs = sorted(f for f in faders if f[1] == top)
+        assert all(b[0] - (a[0] + a[2]) >= a[2] for a, b in zip(xs, xs[1:]))
     uvc = next(p for p in setup_pages(blob) if any(prop(n, "name") == "uvc1_color_saturation" for n in p.iter("node")))
     sat = next(frame(n) for n in uvc.iter("node") if prop(n, "name") == "uvc1_color_saturation")
     assert sat[3] > touchosc_export.SETUP_PAGE_H * 2 // 3
@@ -923,6 +1654,17 @@ def frame(n):
     return tuple(float(v.findtext(k)) for k in "xywh")
 
 
+def frames_at(n):
+    """A Nest control's frame for each input it moves for, from its tag's "at" lines (frame_line)."""
+    return {int(m[1]): tuple(float(v) for v in m[2].split())
+            for m in re.finditer(r"^at (\d+)=(.*)$", prop(n, "tag") or "", re.M)}
+
+
+def blocks_of(n):
+    """The inputs a Nest fader or pad plays, from its tag's "<input>=<name>" lines."""
+    return [int(m[1]) for m in re.finditer(r"^(\d+)=", prop(n, "tag") or "", re.M)]
+
+
 TOUCHED = ("FADER", "BUTTON", "RADIO", "XY")
 
 
@@ -933,19 +1675,36 @@ def parents(blob):
     return ([(root, touchosc_export.SIZE), (perform_group(blob), (w, touchosc_export.BODY_H))]
             + [(p, (w, touchosc_export.PAGE_H)) for p in pages(blob)]
             + [(p, (w, touchosc_export.BODY_H)) for p in top_pages(blob)]
+            + [(g, frame(g)[2:]) for p in top_pages(blob) for g in p.findall("children/node")     # an XY panel's (#632)
+               if g.get("type") == "GROUP"]
             + [(p, (w, touchosc_export.SETUP_PAGE_H)) for p in setup_pages(blob)])
 
 
+def per_input(n):
+    """A Nest fader, pad or preset button: shown, and placed (frames_at), per input routed."""
+    script = prop(n, "script") or ""
+    return script.startswith(touchosc_export.NEST_FADER_SCRIPT) or script == touchosc_export.PRESET_SCRIPT
+
+
 def test_no_control_overlaps_another_or_leaves_its_page(instrument):
-    """docs/touchosc-style.md rule 4."""
+    """docs/touchosc-style.md rule 4; on the Nest page, for each input the output may route, the
+    controls it shows where they stand for it."""
     blob, _ = instrument_layout(instrument)
+    seen = 0
     for parent, (pw, ph) in parents(blob):
-        boxes = [frame(n) for n in parent.findall("children/node") if n.get("type") in TOUCHED]
-        for x, y, bw, bh in boxes:
-            assert 0 <= x and x + bw <= pw and 0 <= y and y + bh <= ph
-        for i, a in enumerate(boxes):
-            for b in boxes[i + 1:]:
-                assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
+        kids = [n for n in parent.findall("children/node") if n.get("type") in TOUCHED]
+        fixed = [frame(n) for n in kids if not per_input(n)]
+        moving = [n for n in kids if per_input(n)]
+        inputs = sorted({k for n in moving for k in blocks_of(n)})
+        for boxes in [fixed] + [fixed + [frames_at(n).get(k, frame(n)) for n in moving if k in blocks_of(n)]
+                                for k in inputs]:
+            for x, y, bw, bh in boxes:
+                assert 0 <= x and x + bw <= pw and 0 <= y and y + bh <= ph
+            for i, a in enumerate(boxes):
+                for b in boxes[i + 1:]:
+                    assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
+        seen += len(inputs)
+    assert seen > 20                                    # the Nest page's inputs
 
 
 # --- The rig's style, docs/touchosc-style.md (scoobiekw/MagicLumenSynth#568)
@@ -1007,7 +1766,7 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument):
     assert float(box.find("properties/property[key='color']/value").findtext("a")) == touchosc_export.TAB_OFF
     assert near(colour_of(nodes["tabs"]), perform[0])             # the picked tab: full
     levels = {"A1": "side_a_blend_opacity2", "B1": "side_b_blend_opacity2", "Logo": "comp_opacity2",
-              "Mirrors": "mirror1_mix_crossfade", "Composition": "comp_opacity1"}
+              "Mirrors": "mirrors_mix_crossfade", "Composition": "comp_opacity1"}
     for k, (text, page, t, n) in enumerate(tabs):
         if text in levels:
             assert near(colour_of(nodes[levels[text]]), perform[k]), text
@@ -1020,15 +1779,18 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument):
 
 
 def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(instrument):
-    """Rule 2 on the master row (the slot tabs in the rig's outer pager's colours, Perform its
-    teal) and Setup's tab row: the Nest page in its first slot tab's colour, each input's page in
-    its tab's."""
+    """Rule 2 on the master row (Setup grey, the slot tabs and the Destinations' in the rig's outer
+    pager's colours, Perform its teal) and Setup's tab row: the Nest page in its first slot tab's colour,
+    the Destinations' page and each input's page in its tab's (a Safe Salvo red)."""
     blob, _ = instrument_layout(instrument)
     master = [box for box, _ in tab_colours_of(blob, "master")]
-    assert [near(c, e) for c, e in zip(master, touchosc_palette.SLOT_COLOURS[:8])] == [True] * 8
-    assert near(master[8], touchosc_palette.PERFORM_COLOUR) and near(master[9], touchosc_palette.SETUP_COLOUR)
+    assert [near(c, e) for c, e in zip(master[1:10], touchosc_palette.SLOT_COLOURS[:9])] == [True] * 9
+    assert near(master[10], touchosc_palette.PERFORM_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
+    dest = [n for n in destinations_page(blob).findall("children/node") if n.get("type") in TOUCHED]
+    assert dest and all(near(colour_of(n), touchosc_export.SAFE_COLOUR if "Safe" in (prop(n, "tag") or "") else master[9])
+                        for n in dest)
     nest = [n for n in nest_page(blob).findall("children/node") if n.get("type") in TOUCHED and prop(n, "interactive") != "0"]
-    assert nest and all(near(colour_of(n), master[0]) for n in nest)
+    assert nest and all(near(colour_of(n), master[1]) for n in nest)
     setup = [box for box, _ in tab_colours_of(blob, "setup_tabs")]
     by_name = {prop(p, "name"): p for p in setup_pages(blob)}
     for (text, page, _, _), c in zip(tab_row(blob, "setup_tabs"), setup):
@@ -1076,7 +1838,7 @@ def test_a_palette_replaces_the_rigs_colours(instrument):
                                         {"layers": [red], "perform": (0.2, 0.2, 0.2)})
     perform = [box for box, _ in tab_colours_of(blob, "tabs")]
     assert all(near(c, red) for c in perform[:-1]) and near(perform[-1], touchosc_palette.MASTER_COLOUR)
-    assert near(tab_colours_of(blob, "master")[8][0], (0.2, 0.2, 0.2))
+    assert near(tab_colours_of(blob, "master")[-1][0], (0.2, 0.2, 0.2))       # Perform, last
 
 
 def norm_param(address):
@@ -1103,8 +1865,8 @@ def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument):
         assert variables == ["x", "y"] * (len(msgs) // 2), prop(n, "name")
         enabled = [m.findtext("enabled") for m in msgs]
         assert enabled[::2] == enabled[1::2], prop(n, "name")
-    pan = [n for n in pads if "/lumensynth/ndi_ptz_head/pan/norm" in paths(n)]
-    assert len(pan) == 2 and all("/lumensynth/ndi_ptz_head/tilt/norm" in paths(n) for n in pan)
+    pan = [n for n in pads if "/lumensynth/ndi_ptz_head/pan_speed" in paths(n)]       # as a joystick (#668)
+    assert len(pan) == 2 and all("/lumensynth/ndi_ptz_head/tilt_speed" in paths(n) for n in pan)
     fed = dict(instrument.controls())
     for n in pads:
         for a in paths(n):
@@ -1112,19 +1874,60 @@ def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument):
                 assert a in fed and instrument.apply_control_message(a, [0.25]), a
 
 
-def test_the_nest_pads_stand_square_at_the_right_of_the_faders():
-    """Rule 3 on the Nest page: with pads the faders close up to the rig's layer pages' pitch, the
-    pads square at the row's right end, its bottom theirs; none overlap or leave the page."""
-    _, _, faders, names, pads, pad_names = touchosc_export.nest_frames(5, 10, 2)
-    w = touchosc_export.SIZE[0]
-    assert faders[1][0] - faders[0][0] == round(touchosc_export.NEST_PITCH_MIN * touchosc_export.NEST_SCALE)
-    assert all(pw == ph for _, _, pw, ph in pads) and pads[-1][0] + pads[-1][2] <= w - 20
-    assert all(y + ph == faders[0][1] + faders[0][3] for _, y, _, ph in pads)
-    boxes = faders + pads
-    for i, a in enumerate(boxes):
-        for b in boxes[i + 1:]:
-            assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0], (a, b)
-    assert touchosc_export.nest_frames(5, 14, 0)[2:4] == touchosc_export.nest_frames()[2:4]   # no pads: the rig's
+def overlap(a, b):
+    return not (a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1])
+
+
+def test_the_nest_pads_stand_as_tall_as_the_faders_just_after_each_inputs_own():
+    """Rule 3 on the Nest page: each input's preset buttons, then its XY pads, just after its own
+    last fader, so an input with fewer faders gives its pads their room; the pads as tall as the
+    faders, square where they fit. The faders close up (to the rig's layer pages' pitch at most)
+    for the input that needs it, and only that input's pads narrow, never below a touch target.
+    None of an input's overlap or leave the page."""
+    te = touchosc_export
+    shapes = [(12, 2, 0), (6, 2, te.NEST_PRESETS), (5, 1, 0), (3, 0, 0), (1, 1, 0)]     # the instrument's
+    _, _, faders, _, pads, _, presets = te.nest_frames(5, 12, 2, presets=te.NEST_PRESETS, shapes=shapes)
+    w = te.SIZE[0]
+    assert len(faders) == 12 and faders[1][0] - faders[0][0] == round(te.NEST_PITCH_MIN * te.NEST_SCALE)
+    _, fy, _, fh = faders[0]
+    for (f, p, q), own_pads, own_presets in zip(shapes, pads, presets):
+        assert (len(own_pads), len(own_presets)) == (p, q)
+        assert all(y == fy and ph == fh and pw >= 44 for _, y, pw, ph in own_pads)       # as tall as the faders
+        boxes = faders[:f] + own_presets + own_pads
+        assert all(x + bw <= w - 20 for x, _, bw, _ in boxes)
+        assert not any(overlap(a, b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+        if f and own_presets + own_pads:                                 # just after its own last fader
+            assert min(x for x, _, _, _ in own_presets + own_pads) < faders[f - 1][0] + 80
+    assert [pw for _, _, pw, _ in pads[1] + pads[2] + pads[4]] == [fh] * 4   # square where they fit: PTZ, Cam 1
+    assert all(pw < fh for _, _, pw, _ in pads[0])                     # Side A's re-entry: 12 faders, narrower
+    _, _, faders, _, pads, _, _ = te.nest_frames(5, 8, 2)
+    assert faders[1][0] - faders[0][0] > round(te.NEST_PITCH_MIN * te.NEST_SCALE)       # closed up only as needed
+    assert [(pw, ph) for _, _, pw, ph in pads[0]] == [(faders[0][3], faders[0][3])] * 2
+    assert te.nest_frames(5, 14, 0)[2:4] == te.nest_frames()[2:4]   # no pads: the rig's
+
+
+def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument):
+    """Rule 5, as the maintainer asked ("Buttons, scaled for standard iPad"): on Perform and Setup
+    every button, Bypass and Take, and each step of a row of choices (a grid's lines too), is at
+    least 44 px either way, Apple's 44 pt on a 1024 x 768 pt iPad, the tab rows' steps too (the
+    master row's, below); a Preview under its Program (half height, as the rig's) aside."""
+    blob, _ = instrument_layout(instrument)
+    seen = 0
+    for root in (perform_group(blob), setup_group(blob)):
+        for n in root.iter("node"):
+            name = prop(n, "name") or ""
+            if n.get("type") not in ("BUTTON", "RADIO") or prop(n, "interactive") == "0":
+                continue
+            if name.endswith("_preview"):
+                continue
+            _, _, w, h = frame(n)
+            if n.get("type") == "RADIO":
+                w /= int(prop(n, "steps"))
+            assert w >= 44 and h >= 44, (name, w, h)
+            seen += 1
+    assert seen > 80
+    master = next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == "master")
+    assert frame(master)[3] >= 44 and frame(master)[2] / int(prop(master, "steps")) >= 44
 
 
 def test_every_touch_target_is_at_least_20_px_either_way(instrument):
@@ -1139,19 +1942,19 @@ def test_every_touch_target_is_at_least_20_px_either_way(instrument):
 
 
 def test_edges_line_up(instrument):
-    """Rule 6: faders that start together end together (bar the master level, which runs down
-    past the levels' names); the levels share their top and bottom; a tab row's steps abut."""
+    """Rule 6: faders that start together end together; the levels, the Master's too, share their
+    top and bottom; a tab row's steps abut."""
     blob, _ = instrument_layout(instrument)
     for parent, _ in parents(blob):
         ends = {}
         for n in parent.findall("children/node"):
-            if n.get("type") == "FADER" and prop(n, "orientation") == "0" and prop(n, "name") != "comp_opacity1":
+            if n.get("type") == "FADER" and prop(n, "orientation") == "0":
                 x, y, w, h = frame(n)
                 ends.setdefault(y, set()).add(y + h)
         assert all(len(e) == 1 for e in ends.values()), (prop(parent, "name"), ends)
     levels = [frame(n) for n in perform_group(blob).findall("children/node")
-              if n.get("type") == "FADER" and prop(n, "orientation") == "0" and prop(n, "name") != "comp_opacity1"]
-    assert len(levels) == 10 and len({(y, h) for _, y, _, h in levels}) == 1
+              if n.get("type") == "FADER" and prop(n, "orientation") == "0"]
+    assert len(levels) == 11 and len({(y, w, h) for _, y, w, h in levels}) == 1
     for name, parent in (("tabs", perform_group(blob)), ("setup_tabs", setup_group(blob)), ("master", tree(blob).find("node"))):
         boxes = sorted(frame(n) for n in parent.findall("children/node") if (prop(n, "name") or "").startswith(name + "_")
                        and n.get("type") == "BOX")
@@ -1198,6 +2001,23 @@ def names_fed(h):
 
 
 LABEL_SUFFIX = "/label"
+
+
+def test_the_tab_rows_note_their_steps_in_a_label_of_the_roots_own(instrument_export):
+    """#659: a served layout sent whole again shows the layout's pages, and TouchOSC keeps the
+    values of the root's own controls only, not a tab row's inside Perform or Setup: each row notes
+    its step in the root's hidden memory label (TAB_SCRIPT's MEMORY, "<row>:<step> ...") and, once
+    started, takes it back and shows its page."""
+    blob, _ = instrument_export
+    top = tree(blob).find("node")
+    memory = [n for n in top.findall("children/node") if prop(n, "name") == touchosc_export.TAB_MEMORY]
+    assert len(memory) == 1 and memory[0].get("type") == "LABEL" and prop(memory[0], "visible") == "0"
+    assert f'local MEMORY = "{touchosc_export.TAB_MEMORY}"' in touchosc_export.TAB_SCRIPT
+    rows = [prop(n, "name") for n in tree(blob).iter("node") if prop(n, "script") == touchosc_export.TAB_SCRIPT]
+    assert {"master", "tabs", "setup_tabs"} <= set(rows)
+    assert len(set(rows)) == len(rows) and all(re.fullmatch(r"[^\s:]+", r) for r in rows)   # one key each
+    for part in ("function update()", "self.values.x = step", "if not reshow then note(math.floor(self.values.x)) end"):
+        assert part in touchosc_export.TAB_SCRIPT
 
 
 def test_every_address_the_instrument_layout_listens_on_is_in_feedback(instrument_export):
@@ -1495,3 +2315,293 @@ def test_the_served_layout_and_the_tosc_describe_the_same_tree(instrument_export
             same(k, c)
     same(ET.fromstring(xml).find("node"), served[2])
     assert count[0] == xml.count(b"<node ") > 500
+
+
+def test_a_pages_tag_lists_each_tabs_instances_for_its_tab_row_to_sync(instrument):
+    """Picking a tab asks the host for the values of the instances that tab shows alone (TAB_SCRIPT:
+    /lumensynth/sync <id> ...), as every value of a big patch is more than one packet holds: a page's
+    tag lists them per tab, "|" between, each id a control plays for tab t in tab t's part."""
+    blob, _ = instrument_layout(instrument)
+    shared = [p for p in pages(blob) if "|" in (prop(p, "tag") or "")]
+    assert shared
+    for page in pages(blob):
+        parts = [part.split() for part in (prop(page, "tag") or "").split("|")]
+        assert all(parts)
+        for n in played(page):
+            msgs = own_messages(n)
+            has = prop(n, "tag") if len(parts) > 1 else "1"
+            per = len(msgs) // len(parts)
+            for t, part in enumerate(parts):
+                if has[t] != "1":
+                    continue
+                for m in msgs[t * per:(t + 1) * per]:
+                    address = "".join(x.findtext("value") or "" for x in m.findall("path/partial"))
+                    if address.count("/") > 2:
+                        assert address.split("/")[2] in part, (prop(page, "name"), t, address)
+
+
+def test_labels_have_no_outline(instrument):
+    """TouchOSC draws a label's outline as corner marks unless told not to: no label has one."""
+    blob, _ = instrument_layout(instrument)
+    labels = [n for n in tree(blob).iter("node") if n.get("type") == "LABEL"]
+    assert labels and all(prop(n, "outline") == "0" for n in labels)
+
+
+def test_shared_faders_and_toggles_remember_each_targets_values(instrument):
+    """A shared page's faders, toggles and XY pads hear every target's feedback and keep it
+    (MEMORY_SCRIPT), so picking a tab shows its values at once: their tag gives each value's
+    address for each target, the addresses the control's messages use."""
+    blob, _ = instrument_layout(instrument)
+    kinds = set()
+    for page in pages(blob):
+        for n in played(page):
+            words = (prop(n, "tag") or "").split()
+            if not words or set(words[0]) - {"0", "1"} or len(words[0]) < 2:
+                continue
+            kept = dict(w.split("=", 1) for w in words[1:] if not w.startswith("reset:"))    # DOUBLE_TAP_SCRIPT's
+            toggle = n.get("type") == "BUTTON" and prop(n, "buttonType") == "2"
+            if n.get("type") in ("FADER", "XY") or toggle:
+                kinds.add(n.get("type"))
+                script = prop(n, "script")
+                assert script.index("onReceiveNotify") < script.index("Remembered values")      # after TARGET_SCRIPT
+                assert set(kept) == ({"x", "y"} if n.get("type") == "XY" else {"x"})
+                listed = [a for addrs in kept.values() for a in addrs.split("|") if a != "-"]
+                assert all(len(addrs.split("|")) == len(words[0]) for addrs in kept.values())
+                msgs = n.findall("messages/osc")
+                tail = msgs[len(msgs) - len(listed):]               # one receive-only message each, always on
+                assert [address_of(m) for m in tail] == listed
+                assert all(m.findtext("enabled") == "1" and m.findtext("send") == "0" and m.findtext("receive") == "1"
+                           and not m.findall("arguments/partial") for m in tail)
+                assert set(listed) <= {address_of(m) for m in own_messages(n)}
+            else:
+                assert not kept and "Remembered values" not in (prop(n, "script") or "")
+    assert {"FADER", "BUTTON"} <= kinds
+
+
+def test_a_side_grid_that_doesnt_fit_goes_on_rather_than_lost(instrument, monkeypatch):
+    """A group's own grid (Mirror) too wide to sit beside its columns goes on to the next band or
+    page with the rest of the group, never lost and never over the page's blend grid."""
+    monkeypatch.setattr(touchosc_export, "GRID_W", 700)
+    blob, info = instrument_layout(instrument)
+    assert not [s for s in info["left_out"] if "mirror" in str(s)]
+    for page in pages(blob):
+        frames = {prop(n, "name"): frame(n) for n in page.findall("children/node")}
+        mirror = next((f for n, f in frames.items() if n.endswith("_m3_mirror")), None)
+        blend = next((f for n, f in frames.items() if n.endswith("_into_mode")), None)
+        if mirror and blend:
+            assert mirror[0] + mirror[2] <= blend[0] or blend[1] + blend[3] <= mirror[1]
+    assert any((prop(n, "name") or "").endswith("_m3_mirror") for p in pages(blob) for n in p.iter("node"))
+
+
+# --- Double-tap to reset (scoobiekw/MagicLumenSynth#652)
+
+def test_a_joystick_sets_speed_mode_drives_past_its_dead_zone_and_stops_when_let_go(instrument):
+    """JOYSTICK_SCRIPT run as TouchOSC runs it (#668), on the PTZ head's pad on its Setup page: a
+    touch sets both modes to speed; the speeds follow the pad's distance from its centre, 0 inside
+    the dead zone and squared past it, so a small push is slow; let go, the pad springs back to the
+    middle and sends 0. The host takes each message, and the camera's speeds go back to 0."""
+    pytest.importorskip("lupa.lua51")
+    blob, _ = instrument_layout(instrument)
+    head = "/lumensynth/ndi_ptz_head"
+    pad = next(n for n in tree(blob).iter("node") if n.get("type") == "XY"
+               and f"{head}/pan_speed" in paths(n) and len(n.findall("messages/osc")) == 2)     # its Setup page's
+    assert default_of(pad, "x") == default_of(pad, "y") == 0.5
+    enabled = [m.findtext("enabled") == "1" for m in pad.findall("messages/osc")]
+    c = Control(prop(pad, "script"), prop(pad, "tag"), enabled)
+    c.self["values"]["x"], c.self["values"]["y"] = 0.5, 0.5
+    c.at(0).touch(True)
+    assert c.sent[:2] == [(f"{head}/pan_mode", ["speed"]), (f"{head}/tilt_mode", ["speed"])]
+    assert c.sent[2:] == [(f"{head}/pan_speed", [0]), (f"{head}/tilt_speed", [0])]
+    for path, args in c.sent:
+        assert instrument.apply_control_message(path, args), path
+    c.sent.clear()
+    c.at(20).move(x=0.5 + touchosc_export.STICK_DEAD / 2 * 0.9)          # inside the dead zone: still
+    assert [v for _, (v,) in c.sent] == [0, 0]
+    c.sent.clear()
+    c.at(40).move(x=1.0, y=0.25)                                        # full right, half down
+    (_, (pan,)), (_, (tilt,)) = c.sent[-2:]
+    dead = touchosc_export.STICK_DEAD
+    assert pan == pytest.approx(1.0) and tilt == pytest.approx(-((0.5 - dead) / (1 - dead)) ** 2)
+    for path, args in c.sent:
+        assert instrument.apply_control_message(path, args), path
+    values = instrument.graph.values(instrument.graph.instances["ndi_ptz_head"])
+    assert values["pan_mode"] == "speed" and values["pan_speed"] == pytest.approx(1.0)
+    c.sent.clear()
+    c.at(60).touch(False)
+    assert c.self["values"]["x"] == 0.5 and c.self["values"]["y"] == 0.5
+    assert c.sent == [(f"{head}/pan_speed", [0]), (f"{head}/tilt_speed", [0])]
+    for path, args in c.sent:
+        assert instrument.apply_control_message(path, args), path
+    values = instrument.graph.values(instrument.graph.instances["ndi_ptz_head"])
+    assert values["pan_speed"] == 0 and values["tilt_speed"] == 0
+    c.sent.clear()
+    c.at(80).move(x=0.9)                                                # not touched: nothing
+    assert c.sent == []
+    c.at(100).touch(True).move(x=1.0)                                   # the tab changes mid-touch: the
+    for m in c.self["messages"]["OSC"].values():                         # stop still goes to this camera
+        m["enabled"] = False
+    c.sent.clear()
+    c.at(120).touch(False)
+    assert c.sent == [(f"{head}/pan_speed", [0]), (f"{head}/tilt_speed", [0])]
+
+
+def default_of(n, key):
+    return float(next(v.findtext("default") for v in n.findall("values/value") if v.findtext("key") == key))
+
+
+def resets_of(n):
+    """A fader's or XY pad's reset entries, from its tag's "reset:" word (reset_word): for each block
+    of its messages, its parameters' addresses ([] for a block that plays nothing)."""
+    word = next(w for w in (prop(n, "tag") or "").split() if w.startswith("reset:"))
+    return [[] if e == "-" else e.split(",") for e in word[len("reset:"):].split("|")]
+
+
+def test_every_fader_and_xy_pad_double_taps_to_its_parameters_reset(instrument):
+    """Each fader and XY pad (pages, strip, Nest) runs DOUBLE_TAP_SCRIPT after its own and lists in
+    its tag the parameter each block of its messages plays; a double-tap sends the reset of the
+    block enabled (the tab picked, the input routed), which the host answers."""
+    pytest.importorskip("lupa.lua51")
+    blob, _ = instrument_layout(instrument)
+    kinds, sent = set(), set()
+    for n in tree(blob).iter("node"):
+        if n.get("type") not in ("FADER", "XY"):
+            continue
+        kinds.add(n.get("type"))
+        script, per = prop(n, "script"), 2 if n.get("type") == "XY" else 1
+        assert script.endswith(touchosc_export.DOUBLE_TAP_SCRIPT)
+        entries, msgs = resets_of(n), n.findall("messages/osc")
+        assert len(msgs) >= per * len(entries)
+        for k, addresses in enumerate(entries):
+            if addresses:
+                assert [address_of(m) for m in msgs[k * per:(k + 1) * per]] == [a + "/norm" for a in addresses]
+        enabled = [m.findtext("enabled") == "1" for m in msgs]
+        c = Control(script, prop(n, "tag"), enabled)
+        for start in (0, 150):
+            c.at(start).touch(True).at(start + 60).touch(False)
+        played = next((a for k, a in enumerate(entries) if a and enabled[k * per]), [])
+        resets = [(p, v) for p, v in c.sent if p.endswith("/reset") or p in played]    # a joystick also drives (#668)
+        assert [p for p, _ in resets] == [a + "/reset" for a in played]
+        for path, _ in resets:
+            assert instrument.apply_control_message(path, []), path
+            sent.add(path)
+    assert kinds == {"FADER", "XY"} and len(sent) > 20
+
+
+def test_a_faders_touchosc_default_is_its_value_in_the_patch_as_saved(instrument):
+    """The editor's own reset, and the value a control starts at, agree with the host's reset: the
+    patch as saved's value, normalized as /norm takes it, not where it is now (#652)."""
+    blob, _ = instrument_layout(instrument)
+    strip = [n for n in perform_group(blob).iter("node") if n.get("type") == "FADER" and resets_of(n)[0]]
+    n = strip[0]
+    address = resets_of(n)[0][0]
+    _, iid, pid = address.rsplit("/", 2)
+    inst = instrument.graph.instances[iid]
+    p = inst.manifest.parameter(pid)
+    saved = touchosc_export.to_norm(p, instrument.saved_value(iid, pid), inst.values.range(p))
+    instrument.apply_control_message(address + "/norm", [0.9 if saved < 0.5 else 0.1])
+    data, _ = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig",
+                                        saved=instrument.saved_patch())
+    moved = next(m for m in tree(data).iter("node") if prop(m, "name") == prop(n, "name"))
+    assert default_of(moved, "x") == pytest.approx(saved, abs=1e-6)
+    now, _ = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig")
+    here = next(m for m in tree(now).iter("node") if prop(m, "name") == prop(n, "name"))
+    assert default_of(here, "x") == pytest.approx(0.9 if saved < 0.5 else 0.1, abs=1e-6)     # without it: as now
+    pads = [m for m in tree(data).iter("node") if m.get("type") == "XY"]
+    assert pads and all(0 <= default_of(m, k) <= 1 for m in pads for k in ("x", "y"))
+
+
+# --- The Source matrix's Filter on the Nest page (#640)
+
+NEST_LUA_PRELUDE = ("Color = function(r, g, b) return {r, g, b} end\n"
+                    "self.parent = {findByName = function(_, name) return nil end}\n")
+
+
+def nest_button(lua_tag):
+    """NEST_BUTTON_SCRIPT running in Lua with the tag given, two slot tabs (/m/output1, /m/output2)."""
+    pytest.importorskip("lupa.lua51")
+    c = Control(NEST_LUA_PRELUDE + touchosc_export.NEST_BUTTON_SCRIPT, lua_tag, (True, False))
+    c.g.init()
+    return c
+
+
+def receive(c, path, *args):
+    return c.g.onReceiveOSC(c.lua.table(path, c.lua.table(*[c.lua.table(value=a) for a in args])))
+
+
+def press(c):
+    c.sent.clear()
+    c.move(x=1)
+    c.move(x=0)
+    return c.sent
+
+
+LABELS = ["Cam 1", "Cam 2", "PTZ", "Deck", "5", "Clip"] + [str(n) for n in range(7, 26)] + ["Side A", "Side B", "Clip 2"]
+
+
+def test_a_nest_grid_place_packs_the_tabs_checked_sources_from_feedback():
+    """Grid place 3 (row: inputs 26 and 27): with no Filter on a tab it routes input 3, as the
+    rig's; with one, the tab's third checked, wired input outside the row, so inputs left off and
+    unwired ones close up, and an input past 25 that isn't the row's (28) fills in; each tab its own."""
+    c = nest_button("/m/output1|/m/output2 3 0 0.5,0.5,0.5 3:26,27")
+    receive(c, "/m/inputs/labels", *LABELS)
+    assert press(c) == [("/m/output1", [3])]                       # no Filter feedback yet: the tag's
+    receive(c, "/m/output1/filtered")
+    assert press(c) == [("/m/output1", [3])]                       # none unchecked: input 3 in place 3
+    receive(c, "/m/output1/filtered", 2)
+    assert press(c) == [("/m/output1", [4])]                       # 1, 3, 4 (5 unwired)
+    receive(c, "/m/output2/filtered", *range(1, 26))               # tab 2 offers only what's past 25
+    c.g.onReceiveNotify("target", c.lua.table(2, 2))
+    assert press(c) == []                                          # 28 alone: place 3 is empty there
+    receive(c, "/m/output2/filtered", *range(3, 26))
+    assert press(c) == [("/m/output2", [28])]                      # 1, 2, then 28 (26, 27: the row's)
+    c.g.onReceiveNotify("target", c.lua.table(1, 2))
+    assert press(c) == [("/m/output1", [4])]
+
+
+def test_a_re_entry_place_is_empty_on_a_tab_that_unchecks_it():
+    c = nest_button("/m/output1|/m/output2 26 0 0.5,0.5,0.5 row:26")
+    receive(c, "/m/inputs/labels", *LABELS)
+    receive(c, "/m/output1/filtered", 26)
+    assert press(c) == []
+    assert c.self.interactive is False
+    receive(c, "/m/output1/filtered")
+    assert press(c) == [("/m/output1", [26])]
+
+
+def test_the_export_packs_each_tabs_filtered_sources_into_its_grid(instrument):
+    """The layout exported with a Filter starts as the feedback will pack it: Cam 1's tab offers
+    UVC Camera 1 and the clips first, Deck 1's the generators, each its own list in the tags."""
+    m = "/lumensynth/sources/filter"
+    for n in range(2, 6):
+        assert instrument.apply_control_message(f"{m}/output1", [n, 0])         # Cam 1: no other camera
+    for n in range(1, 11):
+        assert instrument.apply_control_message(f"{m}/output4", [n, 0])         # Deck 1: generators alone
+    assert instrument.apply_control_message("/lumensynth/sources/filterset/save", ["Split"])
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    tabs = [prop(kids[f"{page}_in{n}"], "tag").split()[1].split("|") for n in range(1, 4)]
+    assert [t[0] for t in tabs] == ["1", "6", "7"]                 # Cam 1: UVC Camera 1, Clip 1, Clip 2
+    assert [t[3] for t in tabs] == ["11", "12", "13"]              # Deck 1: Spiral Bloom, Shader Tide, Plasma
+    assert [t[1] for t in tabs] == ["1", "2", "3"]                 # Cam 2: no Filter, the rig's places
+    assert text_of(kids[f"{page}_in2_label"]) == "Clip 1"
+    sets = [n for n in kids if n.startswith(f"{page}_filterset")]
+    assert sets and text_of(kids[f"{page}_filterset1_label"]) == "Split"
+    assert dict(instrument.controls())["/lumensynth/sources/output1/filtered"] == [2, 3, 4, 5]
+
+
+def test_a_packed_nest_place_names_each_tabs_source_before_feedback():
+    """Until the host's labels feedback comes, a place names and wakes per tab from its tag's lines
+    ("<input>=<label>"): the first tab's packed Source isn't shown on a tab without a Filter."""
+    pytest.importorskip("lupa.lua51")
+    prelude = ("Color = function(r, g, b) return {r, g, b} end\n"
+               "LABEL = {values = {text = ''}}\n"
+               "self.parent = {findByName = function(_, name) if string.find(name, '_label$') then return LABEL end end}\n"
+               "self.name = 'p_in2'\n")
+    c = Control(prelude + touchosc_export.NEST_BUTTON_SCRIPT,
+                "/m/output1|/m/output2 6|0 0|0 0.5,0.5,0.5 2:26,27\n6=Clip 1", (True, False))
+    c.g.init()
+    c.g.onReceiveNotify("target", c.lua.table(1, 2))
+    assert c.g.LABEL["values"]["text"] == "Clip 1" and c.self.interactive is True
+    c.g.onReceiveNotify("target", c.lua.table(2, 2))
+    assert c.g.LABEL["values"]["text"] == "" and c.self.interactive is False
+    assert press(c) == []

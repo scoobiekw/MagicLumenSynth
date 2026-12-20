@@ -249,16 +249,27 @@ standby clips, Color, Geometry), five Clips and nine generators (two MilkDrop pr
 two Shadertoy shaders carried in the patch's `shaders`, three Patterns) are the Sources of
 `sources`, a Matrix (#548), with the sides, the composition, the mirrors and the FX return
 re-entering after them. Its outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip and FX (labels, #551)
-are every source picker's inputs 1-7; FX send feeds the FX chain's preset `source` (`fx_loop`).
+are every source picker's inputs 1-7; FX send feeds the FX return (`fx_loop`): four chains
+(Feedback and Twirl, Kaleidoscope and RGB shift, Edges and Delay, a MilkDrop preset) on a Bus
+router's inputs, only the one on Program running. No slot starts on a MilkDrop generator, and every
+Bus router's Preview only selects (Keep Preview off).
 Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
 routers (`side_a_src1`, `side_a_src2`: Program, Preview on a Viewer, Take) just outside it, since a
 Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer, Edges, Delay RGB,
 Feedback, Twirl, RGB shift and a Kaleidoscope. Then `composition`
 (the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, pan and
 zoom) and `mirrors` (two Geometry mirrors and a Kaleidoscope, each over a Mixer in Add).
+Last, `destinations`, a Matrix router after the processors (#631): its inputs are the program (the
+mirrors), the crossfader (before the logo, the composition's effects and the mirrors), each side alone, the logo and the Source
+matrix's Cam 1, Cam 2 and PTZ; its Output labels Projector (the one Output, Full Screen), NDI
+(an NDI program feed), Clean (a clean feed) and Record (spares, each on a Viewer). Its Salvos are Show (the routing at
+load: the program on the Projector), Clean, Safe: Logo and Safe: Cam 1, these three switching the
+Projector and NDI; a Safe one idles the sides, the composition and the mirrors, since a
+Matrix output that reaches no Output (a spare on its Viewer) keeps nothing on air.
 `tests/test_lumensynth_performance_instrument.py` checks the sides and the input Groups are one
 design each, the Matrix's wiring and that its Re-entries close their loops on it, that a generator
-runs only while routed, every Group Control answers at `/lumensynth/<group>/<control>`, and that
+runs only while routed, the Destinations' routing, labels and Salvos and that Safe: Cam 1 idles the
+processing, every Group Control answers at `/lumensynth/<group>/<control>`, and that
 the crossfader in Difference is black when both sides pick the same sources. The generated TouchOSC layout is `performance_instrument.tosc`
 beside it (#534): a tab row with each tab's level under it, the Master at the right under the
 Composition tab, Tap and the crossfader; one page the four chains share (A1, A2, B1, B2), one each

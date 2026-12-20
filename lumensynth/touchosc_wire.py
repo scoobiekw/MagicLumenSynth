@@ -72,7 +72,7 @@ DEFAULTS = {
                ("i", "gridSteps", 20), ("b", "interactive", None), ("b", "inverted", False), ("b", "locked", False),
                ("s", "name", None), ("i", "orientation", 0), ("b", "outline", True), ("i", "outlineStyle", 0),
                ("i", "pointerPriority", 0), ("i", "response", 0), ("i", "responseFactor", 100), ("s", "script", ""),
-               ("i", "shape", 2), ("s", "tag", ""), ("b", "visible", None)),
+               ("i", "shape", 2), ("s", "tag", ""), ("b", "visible", True)),
     "RADIO": (("b", "background", True), ("c", "color", None), ("f", "cornerRadius", 1.0), ("r", "frame", None),
               ("b", "grabFocus", True), ("b", "interactive", True), ("b", "locked", False), ("s", "name", None),
               ("i", "orientation", None), ("b", "outline", True), ("i", "outlineStyle", 1), ("i", "pointerPriority", 0),
@@ -403,3 +403,48 @@ def changed(old, new):
             walk(x, y)
     walk(old, new)
     return out
+
+
+# ------------------------------------------------------------ a label's text
+# TouchOSC keeps a control's values by its id, over a "u" of it, a whole layout and a connection
+# made again (checked with TouchOSC for Windows, 2026-12-18, #659): a label's "text" sent in a
+# layout shows only on a label new to it. A script's init() runs whenever a "u" or a whole layout
+# brings it, so a label whose text changed gets one that sets it (retext).
+def _prop(n, key):
+    return next((p for p in n[2] if p[1] == key), None)
+
+
+def texts(root):
+    """{id: text} of the tree's labels without a script of their own: those whose text only the
+    layout sets."""
+    out = {}
+
+    def walk(n):
+        if n[1] == TYPES["LABEL"]:
+            script, text = _prop(n, "script"), next((v for v in n[3] if v[0] == "text"), None)
+            if text is not None and (script is None or script[2] == ""):
+                out[n[0]] = text[3]
+        for c in n[5]:
+            walk(c)
+    walk(root)
+    return out
+
+
+def text_script(text):
+    """A label's script that shows `text` as it starts."""
+    eq = "="
+    while f"]{eq}]" in text + "]":                  # the text, then its closing bracket
+        eq += "="
+    return f"function init()\n  self.values.text = [{eq}[{text}]{eq}]\nend\n"
+
+
+def retext(root, ids):
+    """`root` with each label of `ids` (texts(root)'s) given text_script of its text, in place."""
+    def walk(n):
+        if n[0] in ids:
+            text = next(v for v in n[3] if v[0] == "text")[3]
+            _prop(n, "script")[2] = text_script(text)
+        for c in n[5]:
+            walk(c)
+    walk(root)
+    return root

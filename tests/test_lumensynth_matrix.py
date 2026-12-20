@@ -23,6 +23,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import on_air  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
@@ -196,10 +197,10 @@ def test_the_host_reports_the_grid(host):
                                  "hidden": False}
     assert grid["outputs"][1] == {"id": "output2", "number": 2, "label": "Output 2", "named": False,
                                   "feeds": ["View 2"], "wired": True, "hidden": False, "live": 2, "pending": 3,
-                                  "held": None, "feedback": []}
+                                  "held": None, "feedback": [], "filtered": []}
     assert grid["outputs"][3] == {"id": "output4", "number": 4, "label": "Output 4", "named": False, "feeds": [],
                                   "wired": False, "hidden": False, "live": 0, "pending": None, "held": None,
-                                  "feedback": []}
+                                  "feedback": [], "filtered": []}
     shown(host, 2.05)
     assert host.matrix("matrix1")["outputs"][1]["pending"] is None
 
@@ -326,6 +327,24 @@ def test_the_matrix_runs_only_the_inputs_it_shows(ctx):
         host.run_frame()
         assert "flat2" in host.status()["ran"]
         assert "flat1" not in host.status()["ran"]
+
+
+def test_only_a_matrix_output_that_reaches_an_output_keeps_its_input_on_air(ctx):
+    """MagicLumenSynth#631: on air follows the port a wire leaves from. Output 1 goes to a Full
+    Screen and keeps Flat 1 running; output 2, on a Viewer alone, keeps nothing on air, so Flat 2
+    is idle until the Viewer is shown (and then only previewed)."""
+    patch = rig(params={"output1": 1, "output2": 2})
+    patch["instances"].append({"id": "out", "module": "fullscreen_out", "name": "Out", "params": {"display": "none"}})
+    patch["wires"].append({"from": ["matrix1", "output1"], "to": ["out", "picture"]})
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        live = on_air.live(host.graph)
+        assert {"flat1", "matrix1", "out"} <= live and not {"flat2", "flat3"} & live
+        assert "flat2" not in host.status()["ran"]
+        host.watch(["view2"])
+        host.run_frame()
+        assert "flat2" in on_air.previewed(host.graph, ["view2"]) and "flat2" not in on_air.live(host.graph)
 
 
 def test_the_matrix_and_the_bus_router_are_in_the_module_list(host):
@@ -581,6 +600,33 @@ def test_a_salvo_survives_a_live_edit_and_skips_outputs_that_have_gone(host):
     assert ports(host, "outputs") == ["output1", "output2", "output3", "output4"]
 
 
+def test_feedback_names_the_salvo_loaded_last_for_a_controllers_light(host):
+    """/lumensynth/<matrix>/salvo/loaded (feedback only, #632): "" till one loads, then its name,
+    held for Take or not; removing it puts the light out."""
+    def loaded():
+        return dict(host.controls())["/lumensynth/matrix1/salvo/loaded"]
+    salvo(host, "save", "Show")
+    salvo(host, "save", "Safe: Logo")
+    assert loaded() == [""]
+    salvo(host, "load", " Show ")
+    assert loaded() == ["Show"]
+    use_take(host)
+    salvo(host, "load", "Safe: Logo")                   # held for Take: still the one loaded last
+    assert loaded() == ["Safe: Logo"]
+    salvo(host, "remove", "Show")
+    assert loaded() == ["Safe: Logo"]
+    salvo(host, "remove", "Safe: Logo")
+    assert loaded() == [""]
+
+
+def test_the_salvo_loaded_last_stays_lit_across_a_live_edit(host):
+    """A live edit makes new instances (the graph's swap): the Salvo loaded last goes with them."""
+    salvo(host, "save", "Show")
+    salvo(host, "load", "Show")
+    assert host.apply_control_message("/lumensynth/instance/add", ["flat", "flat9"])
+    assert dict(host.controls())["/lumensynth/matrix1/salvo/loaded"] == ["Show"]
+
+
 @pytest.mark.parametrize("action, name", [("load", "nothing"), ("remove", "nothing"), ("save", ""), ("save", "x" * 65)])
 def test_bad_salvo_messages_are_refused(host, action, name):
     salvo(host, action, name, ok=False)
@@ -708,3 +754,91 @@ def test_selecting_a_matrix_shows_its_pane_tab_and_the_config_names_the_pane(tmp
         assert group()["active"] == "parameters"
     finally:
         a.close()
+
+
+def test_a_bus_router_keeping_its_preview_from_a_matrix_output_keeps_only_that_input_running(ctx):
+    """MagicLumenSynth#631: a Bus router's Preview kept running (keep_preview on) reads the one
+    Matrix output it is wired from, not every input the Matrix's other outputs show."""
+    patch = rig(params={"output1": 1, "output2": 2})
+    patch["instances"].append({"id": "bus", "module": "router", "name": "Bus", "params": {"program": 2, "preview": 1}})
+    patch["wires"] += [{"from": ["matrix1", "output1"], "to": ["bus", "input1"]},
+                       {"from": ["flat3", "picture"], "to": ["bus", "input2"]}]
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        kept = on_air.previewed(host.graph)
+        assert {"matrix1", "flat1"} <= kept and "flat2" not in kept
+
+
+# --- The Filter (#640): which Sources each output's own panel offers
+
+def check(host, port, n, checked):
+    return host.apply_control_message(f"/lumensynth/matrix1/filter/{port}", [n, 1 if checked else 0])
+
+
+def filtered(host):
+    return {o["id"]: o["filtered"] for o in host.matrix("matrix1")["outputs"] if o["filtered"]}
+
+
+def test_an_unchecked_source_is_kept_in_the_patch_and_routes_nothing_differently(host, ctx):
+    """Unchecking a Source for an output only says its panel leaves it out: routing is untouched,
+    and a crosspoint to it still lands. Checking it again takes it out of the Filter."""
+    assert check(host, "output1", 2, False) and check(host, "output1", 3, False) and check(host, "output2", 1, False)
+    assert filtered(host) == {"output1": [2, 3], "output2": [1]}
+    assert shown(host) == [1, 2, 3]
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+    cut(host, 1, 2)                                     # not refused
+    assert shown(host) == [2, 2, 3]
+    saved = host.patch()
+    assert next(i for i in saved["instances"] if i["id"] == "matrix1")["filter"] == {"output1": [2, 3], "output2": [1]}
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as again:
+        again.load_patch(saved)
+        assert filtered(again) == {"output1": [2, 3], "output2": [1]}
+    assert check(host, "output2", 1, True)
+    assert filtered(host) == {"output1": [2, 3]}
+    assert host.apply_control_message("/lumensynth/matrix1/filter/clear", [])
+    assert filtered(host) == {}
+    assert "filter" not in next(i for i in host.patch()["instances"] if i["id"] == "matrix1")
+
+
+def test_a_filter_message_for_an_input_or_output_it_lacks_is_refused(host):
+    assert not check(host, "output9", 1, False)
+    assert not check(host, "output1", 9, False)
+    assert not host.apply_control_message("/lumensynth/matrix1/filter/output1", ["two", 0])
+    assert filtered(host) == {}
+
+
+def test_feedback_sends_each_outputs_unchecked_sources(host):
+    check(host, "output3", 1, False)
+    sent = dict(host.controls())
+    assert sent["/lumensynth/matrix1/output3/filtered"] == [1]
+    assert sent["/lumensynth/matrix1/output1/filtered"] == []
+
+
+def test_filter_sets_are_named_copies_of_the_whole_filter_loaded_and_removed(host, ctx):
+    """A Filter set (like a Salvo) keeps the whole Filter under a name in the patch; loading one
+    replaces the Filter, outputs it doesn't name offering everything again; feedback names the one
+    loaded (or saved) last."""
+    def loaded():
+        return dict(host.controls())["/lumensynth/matrix1/filterset/loaded"]
+    assert loaded() == [""]
+    check(host, "output1", 3, False)
+    assert host.apply_control_message("/lumensynth/matrix1/filterset/save", ["Cameras"])
+    host.apply_control_message("/lumensynth/matrix1/filter/clear", [])
+    check(host, "output2", 1, False)
+    assert host.apply_control_message("/lumensynth/matrix1/filterset/save", [" Decks "])
+    assert host.matrix("matrix1")["filter_sets"] == ["Cameras", "Decks"]
+    assert loaded() == ["Decks"]
+    assert host.apply_control_message("/lumensynth/matrix1/filterset/load", ["Cameras"])
+    assert filtered(host) == {"output1": [3]} and loaded() == ["Cameras"]
+    assert not host.apply_control_message("/lumensynth/matrix1/filterset/load", ["Nope"])
+    saved = host.patch()
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as again:
+        again.load_patch(saved)
+        assert again.matrix("matrix1")["filter_sets"] == ["Cameras", "Decks"]
+        assert again.apply_control_message("/lumensynth/matrix1/filterset/load", ["Decks"])
+        assert {o["id"]: o["filtered"] for o in again.matrix("matrix1")["outputs"] if o["filtered"]} == {"output2": [1]}
+    assert host.apply_control_message("/lumensynth/matrix1/filterset/remove", ["Cameras"])
+    assert loaded() == [""]
+    host.apply_control_message("/lumensynth/matrix1/filterset/remove", ["Decks"])
+    assert "filter_sets" not in next(i for i in host.patch()["instances"] if i["id"] == "matrix1")

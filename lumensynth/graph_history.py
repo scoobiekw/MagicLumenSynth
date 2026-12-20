@@ -13,6 +13,11 @@ not rolled back (restore). An instance the step removed comes back with everythi
 Undo and Redo apply only to the graph the step left (or found): if the patch's structure has
 changed since in a way the history never saw, they fail and change nothing.
 
+A reset (Host.reset, #652: parameters back to the patch as saved) is a step of its own that keeps
+the values it changed, each parameter's before and after: Undo sets them back as they were, Redo
+as the reset left them, as a hand move would (gliding, waiting for a quantize). It takes no graph,
+so the steps around it still check theirs.
+
 The history is the Host's, bounded (LIMIT steps), not saved in the patch, and emptied when a patch
 loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_history, mapping.History).
 """
@@ -140,7 +145,8 @@ def label(before, edits, after=None):
 
 
 class History:
-    """The steps: each {"label", "before", "after"} (a patch's instances and wires), newest last."""
+    """The steps: each {"label", "before", "after"} (a patch's instances and wires), or a reset's
+    {"label", "values"} (record_values), newest last."""
 
     def __init__(self):
         self.undo, self.redo = [], []
@@ -161,6 +167,22 @@ class History:
         self.undo.append({"label": label, "before": _graph(before), "after": _graph(after)})
         del self.undo[:-LIMIT]
         self.redo = []
+
+    def record_values(self, label, changes):
+        """Keep a reset as a step: `changes`, [(instance id, parameter id, value before, value
+        after)] (Host.reset's values: real units, or None for one following a host-wide value).
+        A new step clears the redo steps."""
+        self.undo.append({"label": label, "values": [tuple(c) for c in changes]})
+        del self.undo[:-LIMIT]
+        self.redo = []
+
+    def values(self, back):
+        """What Undo (back) or Redo sets when its step is a reset's: [(instance id, parameter id,
+        value)]; None when its step is the graph's, or there is none (target says so)."""
+        steps = self.undo if back else self.redo
+        if not steps or "values" not in steps[-1]:
+            return None
+        return [(i, p, before if back else after) for i, p, before, after in steps[-1]["values"]]
 
     def target(self, current, back):
         """The patch Undo (back) or Redo swaps in for `current`, and the step's label. Raises

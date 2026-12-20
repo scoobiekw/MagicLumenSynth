@@ -15,6 +15,7 @@ sys.path.insert(0, ROOT)
 
 from lumensynth import advertise  # noqa: E402
 from lumensynth import settings  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_serve as serve  # noqa: E402
 from lumensynth import touchosc_wire as wire  # noqa: E402
 from lumensynth.app import App as InProcess  # noqa: E402
@@ -130,6 +131,70 @@ def test_a_control_added_sends_the_whole_layout_again(served):
     got = ask(conn)
     assert [b[:1] for b in got] == [b"s", b"h"]
     assert [c[0] for c in wire.unpack(got[0][1:])[2][5]] == ["a", "b", "c"]
+
+
+def group(ident, *children):
+    return (f"<node ID='{ident}' type='GROUP'><properties>"
+            f"<property type='s'><key>name</key><value>{ident}</value></property>"
+            "<property type='r'><key>frame</key><value><x>0</x><y>0</y><w>50</w><h>50</h></value></property>"
+            "<property type='b'><key>background</key><value>0</value></property></properties>"
+            f"<values/><messages/><children>{''.join(children)}</children></node>")
+
+
+def test_a_change_in_shape_inside_a_page_sends_the_whole_layout_not_an_update_of_the_page(served):
+    """#659: TouchOSC's editor sends "s" for a control added anywhere, and a "u" of a group neither
+    adds nor removes its children (TouchOSC for Windows kept the page as it was): the whole layout
+    again, with the control in its page."""
+    server, lay = served
+    lay.set(layout(group("page", label("a", "One")), label("b", "Two")))
+    conn = ipad(server)
+    assert [b[:1] for b in ask(conn)] == [b"s", b"h"]
+    for kids in (("a", "c"), ("c",)):                # one added, then one gone
+        lay.set(layout(group("page", *(label(k, k) for k in kids)), label("b", "Two")))
+        assert until(lambda: [c[0] for c in server.root[5][0][5]] == list(kids))
+        got = ask(conn)
+        assert [b[:1] for b in got] == [b"s", b"h"]
+        page = wire.unpack(got[0][1:])[2][5][0]
+        assert page[0] == "page" and [c[0] for c in page[5]] == list(kids)
+        assert ask(conn) == [b"h"]
+
+
+def script_of(n):
+    return next(p[2] for p in n[2] if p[1] == "script")
+
+
+def test_a_label_renamed_carries_a_script_that_shows_its_text_from_then_on(served):
+    """#659: TouchOSC keeps a control's values over a "u" of it (and a whole layout), so a label's new
+    text shows only through a script, which starts again when a "u" brings it: the label's "u" sets
+    its text as it starts, and the layouts after it keep that script."""
+    server, lay = served
+    conn = ipad(server)
+    ask(conn)
+    lay.set(layout(label("a", "One"), label("b", "Deux ]] ]=]")))
+    assert until(lambda: server.updates)
+    got = ask(conn)
+    n = wire.unpack(got[0][1:])
+    assert n[0] == "b" and script_of(n) == wire.text_script("Deux ]] ]=]")
+    assert script_of(n) == "function init()\n  self.values.text = [==[Deux ]] ]=]]==]\nend\n"
+    lay.set(layout(label("a", "One"), label("b", "Deux ]] ]=]"), label("c", "Three")))
+    assert until(lambda: server.generation == 2)
+    a, b, c = wire.unpack(ask(conn)[0][1:])[2][5]
+    assert script_of(b) == wire.text_script("Deux ]] ]=]")         # kept in the whole layout
+    assert script_of(a) == script_of(c) == ""                        # labels whose text never changed
+
+
+def test_a_label_with_a_script_of_its_own_keeps_it():
+    """A label that follows the host's names has its own script (LABEL_SCRIPT): that one shows its
+    text, and isn't replaced."""
+    own = label("a", "One").replace("<property type='i'>", "<property type='s'><key>script</key><value>-- mine</value></property><property type='i'>")
+    lay = Layout(layout(own, label("b", "Two")))
+    server = serve.TouchOscServer(lay.make, lambda: lay.sig)
+    server.refresh()
+    lay.set(layout(own.replace("One", "Uno"), label("b", "Dos")))
+    server.refresh()
+    a, b = server.root[5]
+    assert script_of(a) == "-- mine" and script_of(b) == wire.text_script("Dos")
+    assert server.retexted == {"b"}
 
 
 def test_the_layout_is_made_again_only_when_the_signature_changes(served):
@@ -321,3 +386,30 @@ def _free_port():
     port = s.getsockname()[1]
     s.close()
     return port
+
+
+def test_a_layout_that_fails_is_made_again_only_once_the_patch_changes_or_later(monkeypatch):
+    """Making a layout that fails (a node the wire format can't send) logged and returned, and the
+    watch made it again at every poll while an iPad was connected: enough to slow the frames."""
+    lay = Layout("<lexml version='3'><node ID='root' type='NOPE'/></lexml>")
+    server = serve.TouchOscServer(lay.make, lambda: lay.sig)
+    server.refresh()
+    server.refresh()
+    assert lay.made == 1 and server.error
+    server.refresh(force=True)                      # an iPad's request: no more than the watch
+    assert lay.made == 1
+    later = time.monotonic() + serve.RETRY + 1
+    monkeypatch.setattr(serve.time, "monotonic", lambda: later)
+    server.refresh()                                # later: tried again
+    assert lay.made == 2
+    lay.set(layout(label("a", "One")))
+    server.refresh()
+    assert lay.made == 3 and not server.error and server.root is not None
+
+
+def test_a_feedback_crosspoints_ring_is_sent_as_the_wire_format_knows_it():
+    """A Matrix's Feedback crosspoint has a hold ring (a RADIAL): every property its wire format
+    needs, so a layout with one is served (0.3.05-rc.1 failed on its 'visible', at every poll)."""
+    nodes = touchosc_export.crosspoint_button("m_3", "3", "/lumensynth/m/output1", 3, (0, 0, 60, 40), (1, 0, 0), hold=True)
+    assert any("RADIAL" in n for n in nodes)
+    assert wire.tree(layout(*nodes)) is not None

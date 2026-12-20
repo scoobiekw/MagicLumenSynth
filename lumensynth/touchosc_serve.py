@@ -15,6 +15,17 @@ The protocol, as captured between TouchOSC's editor and an iPad (2026-12-16; see
   the whole layout (touchosc_wire.document) the first time, "u" and one control
   (touchosc_wire.node) for each that changed since, then "h" (nothing new).
 
+What TouchOSC does with them (TouchOSC for Windows as the client, 2026-12-18, #659):
+
+- A change in shape (a control added or gone, anywhere) goes as the whole layout again: the editor
+  itself sends "s" for one, and a "u" of a group neither adds nor removes its children.
+- TouchOSC keeps each control's values by its id over a "u", a whole layout and a connection made
+  again, and starts every script again on a whole layout (a "u" starts the script of the control
+  it brings). The pages shown are properties, which a whole layout sets: the tab rows show their
+  kept step's page again once started (touchosc_export.TAB_SCRIPT).
+- A label's text is a value, so the layout's new text doesn't show: a label whose text changed
+  while served gets a script that sets it (touchosc_wire.retext), kept from then on.
+
 The editor advertises itself over Bonjour as _lxeditor._tcp with TXT NPV=17 and IID (an id of
 its own); the app advertises this server likewise (advertise.py), so TouchOSC lists it.
 
@@ -26,6 +37,7 @@ import logging
 import socket
 import struct
 import threading
+import time
 import uuid
 
 from . import touchosc_wire
@@ -86,6 +98,9 @@ def message(*parts):
     """A ZMTP message: its frames, MORE on all but the last."""
     return b"".join(frame(p, more=k < len(parts) - 1) for k, p in enumerate(parts))
 
+
+FAILED = object()       # no signature: a layout that failed, or none failed
+RETRY = 15.0            # seconds before a layout that failed is made again, its signature the same
 
 class Connection:
     """One ZMTP peer on a connected socket: handshake, then frames in and messages out."""
@@ -193,7 +208,10 @@ class TouchOscServer:
         self.whole = None                   # its "s" message body
         self.generation = 0                 # counts the whole layouts served
         self.updates = []                   # "u" bodies since the generation's layout
+        self.texts = None                   # the layout's labels' texts (touchosc_wire.texts), as made
+        self.retexted = set()               # labels whose text changed while served: retext keeps them
         self.served_signature = object()    # signature() when the layout was made
+        self.failed = (FAILED, 0.0)         # (signature(), time.monotonic()) when making it last failed
         self.sock = None
         self.port = None
         self.error = ""
@@ -243,6 +261,7 @@ class TouchOscServer:
         self.threads = []
         self.port = None
         self.error = ""                     # not serving: nothing to say went wrong
+        self.failed = (FAILED, 0.0)         # started again: tried again
 
     close = stop
 
@@ -256,18 +275,32 @@ class TouchOscServer:
         """Make the layout again if signature() changed (or `force`): updates of the controls
         that changed when only those did, else a whole layout for every iPad. Never raises."""
         with self.build_lock:
+            sig = FAILED
             try:
                 sig = self.signature()
                 if not force and self.root is not None and sig == self.served_signature:
                     return
+                failed_sig, failed_at = self.failed
+                if sig == failed_sig and time.monotonic() - failed_at < RETRY:
+                    return                          # it failed as it is: again once that changes, or later
                 xml = self.make_layout()
                 if xml is None:
                     return
                 root = touchosc_wire.tree(xml)
             except Exception as e:
+                # remembered, or the watch (and every iPad's request) makes the whole layout again,
+                # and fails, at every poll: enough to slow the frames (a Feedback crosspoint's
+                # ring, 0.3.05-rc.1)
+                self.failed = (sig, time.monotonic())
                 log.exception("the TouchOSC layout to serve")
                 self.error = f"Can't make the TouchOSC layout: {e}"
                 return
+            self.failed = (FAILED, 0.0)
+            texts = touchosc_wire.texts(root)
+            if self.texts is not None:
+                self.retexted |= {i for i, t in texts.items() if self.texts.get(i, t) != t}
+            self.texts = texts
+            touchosc_wire.retext(root, self.retexted & texts.keys())
             whole = WHOLE + touchosc_wire.document(root)
             with self.lock:
                 changed = None if self.root is None else touchosc_wire.changed(self.root, root)

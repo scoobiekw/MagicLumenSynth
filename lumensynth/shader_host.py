@@ -469,7 +469,7 @@ class ShaderService:
                 tex = self._channel_texture(inst, ch, params)
                 if ch.uniform.startswith("iChannel") and ch.uniform[8:].isdigit():
                     resolutions[int(ch.uniform[8:])] = (float(tex.size[0]), float(tex.size[1]), 1.0)
-                if ch.uniform in prog:
+                if prog.get(ch.uniform, None) is not None:
                     tex.use(used)
                     self._sampler(ch.filter, ch.wrap).use(used)
                     prog[ch.uniform].value = used
@@ -477,7 +477,7 @@ class ShaderService:
                     self.bound = max(self.bound, used)
             values["iChannelResolution"] = resolutions
             for name, v in values.items():
-                if name in prog:
+                if prog.get(name, None) is not None:
                     set_uniform(prog, name, v)
             fbo = target.fbos[1]
             fbo.use()

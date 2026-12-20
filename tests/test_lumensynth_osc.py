@@ -17,8 +17,10 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import feedback as feedback_module  # noqa: E402
 from lumensynth.feedback import FEEDBACK_PORT  # noqa: E402
 from lumensynth.feedback import OscFeedback  # noqa: E402
+from lumensynth.osc import MAX_PACKET  # noqa: E402
 from lumensynth.osc import OSC_PORT  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
+from lumensynth.osc import build_bundles  # noqa: E402
 from lumensynth.osc import build_message  # noqa: E402
 from lumensynth.osc import parse_packet  # noqa: E402
 
@@ -147,6 +149,69 @@ def test_sync_resends_every_value(rig, ctl):
     assert got["/lumensynth/pattern1/spin/norm"] == [pytest.approx(0.5)]
 
 
+def test_bundles_split_at_the_packet_size_and_keep_every_message_in_order():
+    msgs = [(f"/lumensynth/i{n}/weight/norm", [n / 1000]) for n in range(500)] + [("/lumensynth/x/label", ["y" * 3000])]
+    bundles = build_bundles(msgs)
+    assert len(bundles) > 1 and all(len(b) <= MAX_PACKET for b in bundles[:-1])
+    assert len(bundles[-1]) > MAX_PACKET                      # a message bigger than a packet goes alone
+    assert [a for b in bundles for a, _ in parse_packet(b)] == [a for a, _ in msgs]
+    assert build_bundles([]) == []
+
+
+def test_a_sync_of_a_patch_too_big_for_one_packet_arrives_whole(ctx, ctl):
+    """A shared TouchOSC page asks for every value on each tab picked: with a big patch (3,733 values,
+    186 KB) one bundle was more than UDP carries, nothing was sent, and the page kept the last tab's
+    values. It goes as many bundles, each within a packet."""
+    instances = [{"id": f"pattern{n}", "module": "pattern"} for n in range(60)]
+    with Host((8, 6), ctx=ctx) as h:
+        h.load_patch({"format": 1, "instances": instances})
+        ctl.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)     # this test reads after the burst
+        fb = OscFeedback(h, port=ctl.port)
+        try:
+            server = OscServer(h, fb)
+            server.handle("/lumensynth/sync", [], sender="127.0.0.1")
+            packets = []
+            ctl.sock.settimeout(0.5)
+            while True:
+                try:
+                    packets.append(ctl.sock.recvfrom(65536)[0])
+                except socket.timeout:
+                    break
+        finally:
+            fb.close()
+        everything = h.controls()
+    assert len(packets) > 1 and all(len(p) <= MAX_PACKET for p in packets)
+    got = values(m for p in packets for m in parse_packet(p))
+    assert set(got) == {a for a, _ in everything} and got["/lumensynth/pattern59/pattern"] == ["lines"]
+
+
+def test_a_sync_naming_instances_sends_theirs_alone_in_the_order_asked(ctx, ctl):
+    """A TouchOSC tab asks for the instances it shows (/lumensynth/sync <id> ...): their values
+    alone, the first id's first, so the section on screen fills from the first packet; a
+    controller's first contact still gets every value."""
+    instances = [{"id": f"pattern{n}", "module": "pattern"} for n in range(3)]
+    with Host((8, 6), ctx=ctx) as h:
+        h.load_patch({"format": 1, "instances": instances})
+        fb = OscFeedback(h, port=ctl.port)
+        try:
+            server = OscServer(h, fb)
+            server.handle("/lumensynth/sync", ["pattern2", "pattern0"], sender="127.0.0.1")
+            first = ctl.received()                  # first contact: everything
+            server.handle("/lumensynth/sync", ["pattern2", "pattern0"], sender="127.0.0.1")
+            later = ctl.received()
+            server.handle("/lumensynth/sync", [1.0], sender="127.0.0.1")       # a button's press: no id
+            pressed = ctl.received()
+            server.handle("/lumensynth/sync", ["nothing_here"], sender="127.0.0.1")
+            unknown = ctl.received()
+        finally:
+            fb.close()
+    assert any(a.startswith("/lumensynth/pattern1/") for a, _ in first)
+    assert any(a.startswith("/lumensynth/pattern1/") for a, _ in pressed)     # every value, as before
+    assert any(a.startswith("/lumensynth/pattern1/") for a, _ in unknown)
+    named = [a.split("/")[2] for a, _ in later]
+    assert set(named) == {"pattern2", "pattern0"} and named == sorted(named, key=["pattern2", "pattern0"].index)
+
+
 def test_renaming_an_instance_moves_its_feedback_address(rig, host, ctl):
     _, fb = rig
     fb.configure(host="127.0.0.1")
@@ -245,21 +310,73 @@ def test_feedback_goes_to_every_recent_controller_not_only_the_last(host):
     # scoobiekw/MagicLumenSynth#398: TouchOSC and Chataigne at once both follow the host
     fb = OscFeedback(host)
     sent = []
-    fb._send = fb.throttle.send = lambda ip, msgs: sent.append((ip, dict(msgs)))      # instead of UDP
+    fb._deliver = lambda ips, msgs: sent.extend((ip, dict(msgs)) for ip in ips)      # instead of UDP
     try:
         fb.seen("10.0.0.2")                                   # a tablet, then a laptop
         fb.seen("10.0.0.3")
         assert fb.targets() == ["10.0.0.2", "10.0.0.3"]
+        assert fb.wait_sent()
         sent.clear()
         host.apply_control_message("/lumensynth/pattern1/angle", [33.0])
-        time.sleep(0.2)                                       # each target's next slot (MIN_INTERVAL)
+        assert fb.wait_sent()
         got = {ip for ip, msgs in sent if msgs.get("/lumensynth/pattern1/angle") == [33.0]}
         assert got == {"10.0.0.2", "10.0.0.3"}
         for n in range(10, 10 + feedback_module.MAX_SENDERS):  # more controllers than it keeps
             fb.seen(f"10.0.1.{n}")
         assert "10.0.0.2" not in fb.targets() and len(fb.targets()) == feedback_module.MAX_SENDERS
+        assert fb.wait_sent()
         sent.clear()
         fb.seen("10.0.0.2")                                   # back: every value again
+        assert fb.wait_sent()
         assert sent and sent[-1][0] == "10.0.0.2" and "/lumensynth/pattern1/angle" in sent[-1][1]
     finally:
         fb.close()
+
+
+def test_moving_controls_are_the_controls_that_move_with_no_edit(host):
+    """Host.moving_controls: a modulated parameter's entries, the tallies and the tempo, with
+    their values as controls() has them; an unmodulated parameter isn't among them."""
+    host.apply_control_message("/lumensynth/pattern1/angle/mod/depth", [0.5])
+    host.set_time(0.3)
+    everything, moving = dict(host.controls()), dict(host.moving_controls())
+    assert all(everything[a] == v for a, v in moving.items())
+    assert {"/lumensynth/pattern1/angle", "/lumensynth/pattern1/angle/norm", "/lumensynth/pattern1/angle/mod/depth",
+            "/lumensynth/pattern1/tally", "/lumensynth/bpm"} <= set(moving)
+    assert "/lumensynth/pattern1/spacing" in everything and "/lumensynth/pattern1/spacing" not in moving
+    assert len(moving) < len(everything) / 2
+
+
+def test_a_tick_lists_only_the_moving_values_but_every_value_each_second(rig, host, ctl, monkeypatch):
+    """Listing every value at each tick cost a big patch's frames several ms, 30 times a second,
+    while a controller was connected: a tick lists Host.moving_controls, and every value only
+    once each FULL_EVERY (what changes with no edit and isn't among them still goes out)."""
+    _, fb = rig
+    fb.configure(host="127.0.0.1")
+    fb.sync()
+    ctl.received()
+    calls = []
+    real = host.controls
+    monkeypatch.setattr(host, "controls", lambda **kw: calls.append(1) or real(**kw))
+    now = [time.monotonic() + 10]
+    monkeypatch.setattr(feedback_module.time, "monotonic", lambda: now[0])
+    for _ in range(30):                                         # a second's ticks
+        now[0] += 1 / 30
+        fb.tick()
+        assert fb.wait_sent()
+    assert len(calls) == 1                                      # the first: every value, once
+    now[0] += feedback_module.FULL_EVERY
+    fb.tick()
+    assert fb.wait_sent()
+    assert len(calls) == 2
+    ctl.received()
+    host.apply_control_message("/lumensynth/pattern1/angle/mod/depth", [0.5])      # a sine on the beat
+    assert fb.wait_sent()
+    ctl.received()
+    for n in range(1, 6):                                       # the ticks between: the moving values go
+        host.set_time(n / 4)
+        now[0] += 1 / 30
+        fb.tick()
+        assert fb.wait_sent()
+    assert len(calls) == 3                                      # (the edit listed everything)
+    angles = [v for a, v in ctl.received() if a == "/lumensynth/pattern1/angle"]
+    assert len(angles) >= 4

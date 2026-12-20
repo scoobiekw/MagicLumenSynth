@@ -395,3 +395,71 @@ def test_shaders_imported_into_a_shaders_folder_set_are_found_after_it_moves(ctx
         assert host.registry.folder("milkdrop_wave") == ()                    # loose in its kind's folder
         assert any(i.get("module") == "milkdrop_wave"
                    for i in submenu(node_graph.describe(host)["menu"], "Shaders", "MilkDrop"))
+
+
+def unreadable(monkeypatch, part):
+    """Files whose path holds `part` open but can't be read, as an online-only file in OneDrive
+    can't while OneDrive isn't running (it fails at the first read, not at open)."""
+    real = open
+
+    class Online:
+        def __init__(self, f):
+            self.f = f
+
+        def read(self, n=-1):
+            raise OSError(22, "Invalid argument")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.f.close()
+
+    def fake(path, mode="r", *a, **kw):
+        f = real(path, mode, *a, **kw)
+        return Online(f) if part in str(path) and "r" in mode else f
+    monkeypatch.setattr(shader_import, "open", fake, raising=False)
+
+
+def test_files_that_cant_be_read_are_skipped_and_the_rest_copied_in(ctx, places, tmp_path, monkeypatch):
+    settings = tmp_path / "settings"
+    with make_host(ctx, settings) as host:
+        offered = {(p["kind"], p["name"]): p["id"] for p in host.import_shaders()}
+        unreadable(monkeypatch, "notes")
+        out = host.import_shaders([offered[("ISF", "ISF")]])
+        assert out["copied"] == 1 and out["imported"] == ["isf_blur"]
+        assert "1 file couldn't be read" in out["skipped"] and "notes.txt" in out["skipped"]
+    isf = shader_folders.folders(settings)["ISF"] / "ISF" / "Stock"
+    assert sorted(p.name for p in isf.iterdir()) == ["Blur.fs"]            # no empty or half-copied file
+
+
+def test_a_skipped_file_in_onedrive_says_to_start_it(tmp_path):
+    e = shader_import.Unreadable("[Errno 22] Invalid argument")
+    msg = shader_import.skipped_message([(tmp_path / "OneDrive" / "Documents" / "a.fs", e)] * 3)
+    assert msg.startswith("3 files couldn't be read") and "start OneDrive" in msg
+    assert "OneDrive" not in shader_import.skipped_message([(tmp_path / "a.fs", e)]).replace(str(tmp_path), "")
+
+
+def test_a_file_unreadable_partway_leaves_nothing_behind(tmp_path, monkeypatch):
+    src, dst = tmp_path / "big.fs", tmp_path / "in" / "big.fs"
+    src.write_bytes(b"x" * (shader_import.CHUNK + 5))
+    real = open
+    reads = []
+
+    def fake(path, mode="r", *a, **kw):
+        f = real(path, mode, *a, **kw)
+        if path != src:
+            return f
+        read = f.read
+
+        def flaky(n=-1):
+            reads.append(n)
+            if len(reads) > 1:
+                raise OSError(22, "Invalid argument")
+            return read(n)
+        f.read = flaky
+        return f
+    monkeypatch.setattr(shader_import, "open", fake, raising=False)
+    with pytest.raises(shader_import.Unreadable):
+        shader_import._copy_in(src, dst)
+    assert not dst.exists()

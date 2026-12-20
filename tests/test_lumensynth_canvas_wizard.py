@@ -164,6 +164,41 @@ def test_frame_cost_times_the_gpu_without_waiting_for_it():
         ctx.release()
 
 
+def test_frame_cost_counts_a_held_instance_at_what_its_pass_took_when_it_drew():
+    class Query:
+        def __init__(self, ns):
+            self.elapsed = ns
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class Ctx:
+        took = iter([3_000_000, 1_000_000] + [1_000_000] * 20)     # a: 3 ms when it draws; b: 1 ms, every frame
+
+        def query(self, time):
+            return Query(next(self.took))
+
+    cost = live.FrameCost(Ctx(), frames=4, lag=1)
+    cost.begin()
+    for key in ("a", "b"):
+        cost.pass_begin(key)
+        cost.pass_end()
+    cost.end()
+    for _ in range(4):                          # a holds its picture (graph.may_hold) from now on
+        cost.begin()
+        cost.pass_held("a")
+        cost.pass_begin("b")
+        cost.pass_end()
+        cost.end()
+    cost.begin()
+    assert cost.status()["gpu_ms"] == pytest.approx(4.0)      # 3 + 1 a frame, held or drawn
+    cost.reset()
+    assert cost._last == {}
+
+
 def test_frame_cost_without_gl_measures_the_cpu_alone():
     cost = live.FrameCost(None, frames=4)
     for _ in range(4):

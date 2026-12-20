@@ -109,7 +109,7 @@ def test_unplugged_a_mixed_effect_is_transparent_black(ctx):
 
 def test_the_effects_are_mixed_and_nothing_else_is():
     mixed = {m for m in Registry().ids() if Registry().get(m).mix}
-    assert mixed == {"color", "delay", "edges", "feedback", "geometry", "kaleidoscope", "key", "rgb_shift", "twirl", "drop_shadow", "blur"}
+    assert mixed == {"color", "delay", "edges", "feedback", "geometry", "kaleidoscope", "key", "rgb_shift", "twirl", "drop_shadow", "blur", "luma_key"}
     assert Registry().get("color").parameter("amount") is MIX       # its old name
 
 

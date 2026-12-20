@@ -38,6 +38,11 @@ class Fades:
         beats = float(inst.values.targets[length])
         self._running[(id(inst.values), pid)] = Fade(inst.values, pid, value, end, beat, beats)
 
+    def moving(self):
+        """The parameters fades are moving: {(id(instance's Values), parameter id)} (feedback
+        lists them each tick: Host.moving_controls)."""
+        return set(self._running)
+
     def stop(self, inst, pid=None):
         """The parameter (None: every one of the instance's, as a Preset recall sets) was set
         by hand: its fade (if any) stops where it is."""

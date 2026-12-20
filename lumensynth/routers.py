@@ -4,8 +4,9 @@ A Router sends pictures from its inputs to its outputs. Its inputs are a growing
 input2, ... (manifest "grows"), and each of its outputs has a whole-number parameter of the same
 name holding the number of the input it shows (0, or one past the last: nothing). Two kinds share
 that rule, each a module here that says what is its own:
-  bus_router.py  the Bus router: two outputs, its buses `program` and `preview`, whose inputs
-                 stay on air even when nothing watches the Bus router
+  bus_router.py  the Bus router: two outputs, its buses `program` and `preview`; its Preview
+                 input keeps running as a preview even when nothing watches the Bus router,
+                 unless its keep_preview is off
   matrix.py      the Matrix router: a growing row of outputs, and its grid's Visible points
 
 A Router's input has a label (#551, input_label): the name of what is wired into it (source_name),
@@ -122,19 +123,51 @@ def selected(inst, values=None):
     return out
 
 
-def reads(inst, values, chosen=None):
-    """The ids of the instances a Router instance reads this frame: what its selected inputs are
-    wired to, and any wire into something other than an input (a field-driven parameter).
-    `chosen`: selected(inst, values), where the caller has it already."""
-    shown = set((selected(inst, values) if chosen is None else chosen).values())
+def read_wires(inst, values):
+    """The (instance id, output port) wires a Router instance reads this frame: those into its
+    selected inputs, and any into something other than an input (a field-driven parameter). A Bus
+    router with keep_preview off doesn't read its Preview input for itself: what reads its Preview
+    bus does (behind)."""
+    chosen = selected(inst, values)
+    shown = {port for out, port in chosen.items() if out not in _selects_only(inst, values)}
     inputs = inst.manifest.input_ids
-    return {src for port, (src, _) in inst.wires.items() if port in shown or port not in inputs}
+    return [tuple(w) for port, w in inst.wires.items() if port in shown or port not in inputs]
 
 
-def kept_previewed(inst, values, chosen=None):
+def reads(inst, values):
+    """The ids of the instances a Router instance reads this frame (read_wires)."""
+    return {src for src, _ in read_wires(inst, values)}
+
+
+def _selects_only(inst, values):
+    """The outputs of a Router instance that only select (bus_router.KEEP off: its Preview bus):
+    their inputs run for what reads that output, not for the Router."""
+    if not values.get(bus_router.KEEP, True):
+        return of(inst).KEPT_PREVIEWED
+    return ()
+
+
+def behind(inst, port, values):
+    """The (instance id, output port) wired to the input that a Router instance's output `port`
+    shows, where that output only selects (_selects_only), else None: what reads that output reads
+    it too, so it runs only while something reads that output (on_air.py)."""
+    if port not in _selects_only(inst, values):
+        return None
+    wired = inst.wires.get(selected(inst, values).get(port))
+    return tuple(wired) if wired else None
+
+
+def kept_previewed(inst, values):
     """The ids of the instances wired to the inputs a Router instance keeps running as previews
-    (on_air.py) whether or not anything shows it: a Bus router's Preview input (bus_router.py),
-    nothing for a Matrix. `chosen`: selected(inst, values), where the caller has it already."""
-    shown = selected(inst, values) if chosen is None else chosen
+    (on_air.py) whether or not anything shows it: a Bus router's Preview input while its
+    keep_preview is on (bus_router.py), nothing for a Matrix."""
+    return {src for src, _ in kept_previewed_wires(inst, values)}
+
+
+def kept_previewed_wires(inst, values):
+    """kept_previewed's wires, {(instance id, output port)}: the port each leaves from."""
+    if not values.get(bus_router.KEEP, True):
+        return set()
+    shown = selected(inst, values)
     kept = {shown.get(bus) for bus in of(inst).KEPT_PREVIEWED} - {None}
-    return {src for port, (src, _) in inst.wires.items() if port in kept}
+    return {tuple(w) for port, w in inst.wires.items() if port in kept}

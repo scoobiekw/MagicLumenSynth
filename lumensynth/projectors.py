@@ -40,13 +40,14 @@ Windows only for now (the GL contexts share through WGL), and only where the app
 """
 import ctypes
 import sys
+import threading
 import time
 from collections import namedtuple
 
 import moderngl
 
 from .screens import GLFW_LOCK
-from .screens import _app_display_devices
+from .screens import _app_windows
 from .screens import named
 from .screens import placement
 
@@ -135,7 +136,9 @@ def scaled(size, monitor):
 
 
 class Projectors:
-    """The host's projector windows, kept across patches, all on the frame thread. Each frame
+    """The host's projector windows, kept across patches, all on the frame thread (but the
+    listing of the screens and the app's own windows, _Lister's, made on a thread of its own with
+    GLFW, `background`, so it never stalls a frame; it is asked for every LIST_EVERY). Each frame
     the Mappings say what they show (show), then end_frame() opens, moves, draws and closes the
     windows, and present(), once Host.lock is free, swaps the ones it drew. status (written in
     end_frame only, so under Host.lock): per Mapping, {screen, showing, warning, error, rate, fit}; fit:
@@ -144,9 +147,14 @@ class Projectors:
     enabled: the app has screens to put windows on (not headless). on_closed(owner): a window's
     Esc (or its close box) closed it; the host forgets the screen."""
 
-    def __init__(self, platform=None, backend=None, enabled=False, clock=time.monotonic):
+    def __init__(self, platform=None, backend=None, enabled=False, clock=time.monotonic, background=None):
         self.platform = platform or sys.platform
         self.backend = backend
+        self.background = background    # list the screens on a thread of their own (_Lister); None: with GLFW's own backend
+        self._lister = None
+        self._app_windows = {}          # handle -> the monitor's name, of every window of the app's own (_Lister)
+        self._open = set()              # the handles of the windows open here (projectors, Identify's numbers)
+        self._gone = {}                 # handle -> _Lister.asked when its window was seen closed: a listing may still have it
         self.enabled = enabled
         self.clock = clock
         self.on_closed = lambda owner: None
@@ -194,6 +202,10 @@ class Projectors:
     def _start(self):
         if self.backend is None:
             self.backend = _Glfw()
+            if self.background is None:
+                self.background = True
+        if self._lister is None:
+            self._lister = _Lister(self.backend, bool(self.background))
         return self.backend
 
     def end_frame(self, owners):
@@ -215,10 +227,17 @@ class Projectors:
             backend = self._start()
             now = self.clock()
             backend.poll()
-            if self._listed is None or now - self._listed >= LIST_EVERY:
-                self.monitors = [Monitor(*m) for m in backend.monitors()]
-                self.app_screens = set(backend.app_screens([w.window for w in self._windows.values()]))
+            if self._listed is None:            # the first: here, so the first frame knows the screens
+                self._lister.list_now()
                 self._listed = now
+            elif now - self._listed >= LIST_EVERY:
+                self._lister.request()          # ready by a later frame (inline: now)
+                self._listed = now
+            listed = self._lister.take()
+            if listed is not None:
+                listed_at, monitors, self._app_windows = listed
+                self.monitors = [Monitor(*m) for m in monitors]
+                self._gone = {h: n for h, n in self._gone.items() if n >= listed_at}
         except Exception as e:                  # no GLFW, or it won't start
             self._error = f"Projector windows can't start: {e}"
             for owner in asking:
@@ -227,6 +246,7 @@ class Projectors:
         self._failed = {o: f for o, f in self._failed.items() if o in asking}
         for owner in [o for o in self._windows if o not in asking or o in self._closed]:
             _quietly(self._windows.pop(owner).close)
+        self.app_screens = self._app_screens()
         drawn = []
         live = {o: s for o, s in asking.items() if o not in self._closed}
         placed = place(self.monitors, live, self.app_screens)
@@ -320,6 +340,17 @@ class Projectors:
         for w in self._numbers:
             _quietly(w.draw, None)
 
+    def _app_screens(self):
+        """The names of the monitors the app's own windows are on, as the newest listing has them,
+        but for the windows opened here: those open now, and those closed since that listing was
+        asked for (it may still have them)."""
+        is_open = {w.window.handle for w in self._windows.values()} | {w.handle for w in self._numbers}
+        for h in self._open - is_open:
+            self._gone[h] = self._lister.asked
+        self._open = is_open
+        ours = is_open | set(self._gone)
+        return {name for handle, name in self._app_windows.items() if handle not in ours}
+
     def _close_numbers(self):
         for w in self._numbers:
             _quietly(w.close)
@@ -334,6 +365,10 @@ class Projectors:
 
     def release(self):
         self._close_all()
+        if self._lister is not None:
+            self._lister.stop()
+            self._lister = None
+        self._listed, self._app_windows, self._open, self._gone = None, {}, set(), {}
 
 
 def _quietly(fn, *args):
@@ -342,6 +377,69 @@ def _quietly(fn, *args):
         fn(*args)
     except Exception:
         pass
+
+
+class _Lister:
+    """Lists the screens (backend.monitors()) and the app's own windows (backend.app_windows():
+    {handle: the monitor's name}) for Projectors, off the frame thread when `threaded`: request()
+    asks for a listing, which a thread of its own makes, and take() is the newest listing done that
+    take() hasn't given yet, or None. Both listings call into Windows, and each call can wait for the
+    GIL behind any other thread busy in Python (screens._user32), so made on the frame thread they
+    stalled a frame once a second, by up to tens of ms with cameras and the page busy.
+    A listing that fails is raised by take(). With `threaded` False (tests) request() lists at once."""
+
+    def __init__(self, backend, threaded):
+        self.backend, self.threaded = backend, threaded
+        self._done = None               # the newest listing not yet taken: (asked, monitors, app windows) or the exception
+        self._lock = threading.Lock()
+        self.asked = 0                  # listings asked for so far: a listing carries the count it was made after
+        self._wake = threading.Event()
+        self._running = True
+        self._thread = None
+
+    def _list(self):
+        asked = self.asked
+        try:
+            done = (asked, self.backend.monitors(), dict(self.backend.app_windows()))
+        except Exception as e:
+            done = e
+        with self._lock:
+            self._done = done
+
+    def list_now(self):
+        self.asked += 1
+        self._list()
+
+    def request(self):
+        self.asked += 1
+        if not self.threaded:
+            self._list()
+            return
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, name="projector screens", daemon=True)
+            self._thread.start()
+        self._wake.set()
+
+    def take(self):
+        with self._lock:
+            done, self._done = self._done, None
+        if isinstance(done, Exception):
+            raise done
+        return done
+
+    def _run(self):
+        while True:
+            self._wake.wait()
+            self._wake.clear()
+            if not self._running:
+                return
+            self._list()
+
+    def stop(self):
+        self._running = False
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2)
 
 
 class _Shown:
@@ -402,8 +500,13 @@ class _Glfw:
                 raise RuntimeError("GLFW didn't start")
 
     def poll(self):
-        with self.lock:
-            self.glfw.poll_events()
+        # Not while another thread holds GLFW (_Lister's listing, Full Screen's thread): their
+        # calls can wait for the GIL, and the events keep for the next frame's poll.
+        if self.lock.acquire(blocking=False):
+            try:
+                self.glfw.poll_events()
+            finally:
+                self.lock.release()
 
     def monitors(self):
         g, out = self.glfw, []
@@ -416,9 +519,10 @@ class _Glfw:
                 out.append((name, m, x, y, mode.size.width, mode.size.height, mode.refresh_rate))
         return [(d.name, d.x, d.y, d.width, d.height) for d in named(out)]
 
-    def app_screens(self, windows):
-        """The names (as monitors() gives them) of the monitors this process's own visible
-        windows are on, other than the projector `windows`."""
+    def app_windows(self):
+        """{handle: the name (as monitors() gives it) of the monitor it is on} of this process's
+        own visible windows, the projector windows among them (Projectors leaves those out).
+        Any thread (_Lister's)."""
         g, out = self.glfw, []
         with self.lock:
             for m in g.get_monitors() or []:
@@ -427,8 +531,8 @@ class _Glfw:
                 device = g.get_win32_adapter(m)
                 device = device.decode() if isinstance(device, bytes) else device
                 out.append((name, device, 0, 0, 0, 0, 0))
-        devices = _app_display_devices({g.get_win32_window(w.win) for w in windows})
-        return [d.name for d in named(out) if d.device in devices]
+        names = {d.device: d.name for d in named(out)}
+        return {h: names[device] for h, device in _app_windows().items() if device in names}
 
     def _handle(self, monitor):
         g = self.glfw
@@ -498,6 +602,7 @@ class _GlWindow:
                 self.win = g.create_window(size[0], size[1], title, handle, None)
             if not self.win:
                 raise RuntimeError("GLFW couldn't make the window")
+            self.handle = g.get_win32_window(self.win)     # Windows' handle: not among the app's own windows
             try:
                 if shared:
                     wgl = ctypes.windll.opengl32

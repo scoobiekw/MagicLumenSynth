@@ -283,6 +283,14 @@ little here and more on a laptop GPU and its fan.
   does. **Confidence**: medium: the count is measured, the saving is inferred, not built.
 - **Cost**: medium, and risk of stale pictures: Feedback, Delay, receivers, Shaders that read
   time and Modulators must all count as "changed".
+- **Built** (2026-12-17, ticket 12's first half: `graph.may_hold`, `Graph._hold_key`). Measured
+  on the Zephyrus (i7-10875H, RTX 2070 Super Max-Q) at 1920x1080 in one process, holding on
+  and off in alternate blocks: the starter rig holds 10 of its 12 running instances, frame-thread
+  CPU 2.2–2.6 → 1.7–2.1 ms, GPU 2.9 → 0.3 ms. The performance instrument holds 2 of 69: nearly
+  everything there is downstream of a Media, Camera In, NDI In or MilkDrop instance, and those
+  draw every frame even with no file or no signal, so its CPU and GPU time are unchanged (24.3
+  vs 24.5 ms CPU). To hold there, a receiver would have to say when it has no new frame, and a
+  Router would have to key only on the inputs it shows.
 
 ### 8. Half-size and half-rate modules
 
@@ -383,6 +391,163 @@ only when another thread wants a lot of Python: finding 4.
 lacks (fence sync; mapping a pixel buffer on another thread with the GIL released). No
 compiler, no new build step.
 
+The answer above came from the dev PC and a small patch. The addendum below measures the
+question again on the show laptop with the performance rig.
+
+## Addendum, 2026-12-17: compiled code on the Zephyrus
+
+**The question again.** On the show laptop (Zephyrus, i7-10875H, RTX 2070 Super Max-Q) the
+performance rig (`patches/performance_instrument.json`, 105 instances, 69 running) is a much
+bigger frame than the starter rig. py-spy on the performer's running copy put the graph walk
+(`graph.py`, `params.py`, `routers.py`, `on_air.py`) at about 30–38 % of the frame thread, and
+MilkDrop at about a third. So compiled code was prototyped and measured, not estimated.
+
+**The short answer.** Compiling the graph walk saves about **0.9 ms a frame** on the rig (9 % of
+its frame thread) on top of plain-Python trimming, which saves **1.5 ms** (15 %) by itself. On the
+starter rig each saves under 0.1 ms. Cython and mypyc save the same; Cython costs far less to live
+with. **Recommendation: ship the plain-Python trims; don't ship compiled code now.** Revisit
+compiling only if the rig is still over budget after the cheaper fixes, and then use Cython,
+built only by the release scripts. MilkDrop costs the rig 3–5 times what compiling would save:
+taking it off the rig's default path (#626) is the larger gain.
+
+### How it was measured
+
+- **Computer**: the Zephyrus. NVIDIA driver 621.24, Windows 11, Python 3.12.10, moderngl 5.13.0.
+  Compilers: Visual Studio 2022 Build Tools (C++ workload, installed for this), Cython 3.3.2,
+  mypy/mypyc 2.5.0.
+- **Four trees** side by side, as git worktrees: `origin/main`; the plain-Python trims; the
+  trims compiled with mypyc; the trims compiled with Cython. Each ran
+  `tools/frame_profile.py --passes paced --seconds 20`, the four interleaved, round after round,
+  so that each round's four runs saw the same load.
+- **Load**: other sessions' test suites and benchmarks shared the laptop, as did the performer's
+  own copy, which held part of the GPU. With CPU load at 85–100 %, the same patch read 28–35 ms
+  instead of 10 ms, so only interleaved comparisons are reported. Rounds taken while that load
+  was 26–29 % are the ones below. One round with a load spike in the middle is left out, and
+  noted where it changes the picture.
+- **The measure**: the frame thread's CPU time per frame (`QueryThreadCycleTime`), median over
+  about 1,200 frames per run. This is the frame thread's own time: the GPU's time is separate.
+
+### Results
+
+Performance rig, 1920×1080, 60 fps, Quality medium. Frame-thread CPU, the median of each run, in
+ms; six rounds:
+
+| Round | `origin/main` | Trimmed | Trimmed + mypyc | Trimmed + Cython |
+| --- | --- | --- | --- | --- |
+| 1 | 9.62 | 7.59 | 6.99 | 6.79 |
+| 2 | 9.78 | 8.78 | 8.71 | 9.35 |
+| 3 | 12.85 | 10.00 | 7.68 | 8.76 |
+| 4 | 9.53 | 8.55 | 7.36 | 7.26 |
+| 5 | 9.91 | 7.83 | 7.10 | 7.27 |
+| 6 | 9.11 | 7.75 | 7.35 | 7.20 |
+| **Median** | **9.70** | **8.19** | **7.35** | **7.27** |
+
+The round left out (a load spike) read 16.8 / 21.4 / 12.4 / 8.4. Each compiled tree was faster
+than the trimmed one in every round but round 2, where Cython read 0.6 ms slower.
+
+Starter rig, same settings, four rounds (Cython three: one of its runs died without output):
+`origin/main` 0.76–0.93 ms (median 0.88), trimmed 0.75–0.93 (0.80), mypyc 0.70–0.76 (0.72), Cython 0.71–0.79 (0.77). Here the walk is a few
+instances; Spout's send and the GL calls dominate, so compiling saves well under 0.1 ms.
+
+Earlier the same day, under some load, the rig's baseline read 14.7 ms, and the performer's
+copy (with the page and its Viewers) read 14.6 ms by py-spy. The quiet 9.7 ms is the frame
+thread with less competing for it. Under heavy load the trims saved about 9 % in three
+interleaved rounds, against 15 % here.
+
+**What MilkDrop costs, for scale.** The rig with its three MilkDrop instances bypassed, run
+interleaved with the rig as it is (two rounds, under heavy load): MilkDrop was 30–47 % of the
+frame thread, about 3–4.5 ms of the quiet 9.7 ms. PR #622 cut MilkDrop's service time a frame
+from 12.8 to 9.2 ms (the `name in prog` lookups below), measured under heavy load, so not on the
+quiet scale above, and #626 takes MilkDrop off the
+rig's default path, where it now runs only while selected.
+
+### The plain-Python trims (1.5 ms)
+
+On branch `claude/compiled-graph`: commit `1e72359` and the `pass_count` lookup in `7d72145`.
+That branch also holds the changes only mypyc needs (the annotations in `7d72145` and `8eff831`,
+`2cb6be1`, `cb3f9b8`), which must be left out when the trims ship. The trims change what the
+walk works out more than once a frame, not what it decides:
+
+- `through`, `_describe`, `bypassed` and a Router's selection (`Graph.selected`), memoized while
+  the frame's values are held (`values_held`), as `values()` and `on_air.reads` already were. A
+  failed pass or a newly read output clears them (`Graph._forget`).
+- `routers.of` by the manifest's services tuple, a Router's input ids and a manifest's following
+  and resting parameters as cached properties, input port names from a table.
+- The uniforms every pass sets alike (resolution, time, beat, bpm, beats per bar) built once a
+  frame; each sampler's `plug_`/`kind_`/`pair_` names built once per build, not per frame.
+- `program.get(name)` instead of `name in program`: moderngl's `Program` has no `__contains__`,
+  so `in` walks every uniform name. On the rig this was 8,558 walks a frame, almost all MilkDrop's
+  (fixed in #622); `Graph._prepasses` had two of its own.
+
+The full suite and the timing tests pass with them in plain Python (3,981 and 24 tests), and
+the full suite passes with them in both compiled forms. #627 (holding unchanged instances)
+rewrites the same part of `Graph._pass`, so they need rebasing onto it before a PR.
+
+### What compiling cost, measured
+
+| | mypyc | Cython (pure-Python mode) |
+| --- | --- | --- |
+| Changes to the source | Annotations mypyc enforces at run time (`str \| None` for four `Instance` fields, property return types, `manifest: Any`); `Graph.ptz_profiles` declared in `__init__` (a native class takes no attribute it wasn't given there: 1,560 tests failed until then); `@mypyc_attr(weakrefs=True)` on `Graph` (app.py's state cache holds a weak reference to it: 120 tests failed until then), with a no-op stand-in where `mypy_extensions` isn't installed | None |
+| Full suite against the build | Passes after those three fixes | Passes (one test, a "builds well inside a frame" timing check, failed under load) |
+| Build time on the laptop | under a minute | about 80 s |
+| What it builds | four 11 KB stubs and a 603 KB shared `<hash>__mypyc.pyd` at the top level, its name a hash of the module set | four modules, 106–539 KB |
+| Patching at run time | Replacing a `Graph` method raises nothing, but calls from compiled code never see the replacement: under `frame_profile.py --passes stages` the timers on `_run_these` and `_pass` recorded nothing, while those on methods also called from plain Python (`_set`, `through`, `values`) still counted those calls. A test that patches a method can silently test nothing | Classes stay ordinary Python classes: patching works |
+| Tracebacks and debuggers | Line numbers kept; no stepping in a debugger | The same |
+
+**Costs that weren't measured, read from the build scripts and CI:**
+
+- **A compiler for everyone who builds.** Windows: Visual Studio Build Tools, C++ workload
+  (3.3 GB on this laptop). The self-hosted CI runner and the dev PC already have it for the FFGL
+  test plugins (`tools/build_ffgl.py`), so CI's Windows job needs no new install, only a build
+  step. Linux CI: GitHub's runner has gcc. macOS: Xcode's command-line tools, which the Mac
+  tester would need to install before running `build_lumensynth_mac.sh`, building for the Mac it
+  runs on (Apple Silicon or Intel), as that script does now.
+- **One binary per Python version and platform.** `cp312-win_amd64` here. The app is held at 3.12
+  by python-rtmidi, so for now that means one binary per platform, but each Python upgrade then
+  needs a rebuild. Cython 3 can build, with limits, for the stable ABI (one binary from a
+  minimum 3.x up; not tried here); mypyc cannot. A compiled module also leaves out whatever a newer interpreter speeds up: 3.15's
+  tail-calling interpreter, 15–20 % faster on pyperformance, speeds up plain Python for free.
+- **PyInstaller** (`build_lumensynth.bat`, `build_lumensynth_mac.sh`). Collects a `.pyd` as it
+  collects any module, and `--collect-submodules lumensynth` would find Cython's. mypyc's shared
+  module is imported from C, where PyInstaller's analysis can't see it, so it would need a
+  `--hidden-import` under its hash name. Not tried.
+- **The real hazard: a stale build.** Python imports a `.pyd` before the `.py` beside it, so a
+  contributor who edits `graph.py` with an old build in the tree runs the old code, and nothing
+  says so. Compiled modules should therefore never be built into the working tree. The release
+  scripts would compile into the build's staging folder; development and tests would run plain
+  Python; CI would run the suite once more against the compiled build. That rules out a
+  development setup that needs a compiler, at the price of one more CI job.
+- **The test suite.** Running the suite on the compiled build in CI adds one suite run (about
+  2½ minutes on the dev PC). Coverage still comes from the plain-Python run.
+
+### What skip-unchanged (#627) changes
+
+#627 lets an instance keep last frame's texture when nothing it draws from has changed, skipping
+its pass and the Python that sets the pass up. On the starter rig it holds 10 of 12 instances,
+so there the walk's Python mostly goes, and compiling it would save next to nothing. On the
+performance rig it holds 2 of 69, so far: nearly everything there is downstream of Media,
+Camera In, NDI In or MilkDrop, which draw every frame. #627 names two follow-ups, receivers that
+say when no new frame came and Routers keyed only on what they show; as those land and the rig
+holds more, the walk's own cost falls and the case for compiling it weakens further. #627 also
+adds a per-instance hold key every frame (`Graph._hold_key`): that is the kind of dictionary work
+compiling helps, so a future measurement should compile it too.
+
+### Recommendation
+
+1. **Rebase the plain-Python trims onto #627 and ship them** (about 1.5 ms on the rig, no new
+   tools). Measure again after.
+2. **Don't ship compiled code now.** About 0.9 ms more on the rig, and next to nothing on the
+   starter rig, against a compiler in every build, a binary per platform and Python version, a
+   Mac build step for the tester, and the stale-build hazard.
+3. **If the rig is still over budget** after MilkDrop leaves its default path (#626), #622, the
+   other fixes in this report and #627's follow-ups, compile with **Cython in pure-Python mode**,
+   built only by the release scripts and tested by one more CI job. Not mypyc: the same gain, but
+   it changes what the code does at run time (declared attributes, weak references, silent patch
+   bypass), so every later change to `graph.py` has to remember it.
+
+The prototype, and `tools/compiled/build.py` to rebuild it (`mypyc`, `cython` or `clean`), stay on
+branch `claude/compiled-graph`.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.
@@ -425,7 +590,8 @@ Not filed. Each is a title and two lines.
     driver's cache. Time its parts; warm up off-screen if it is first use.
 12. **Hold instances whose inputs have not changed, and draw identical sources once.**
     All 14 passes of the starter rig as opened redraw an identical picture. Keep the texture
-    when uniforms, inputs and size are unchanged and the module has no history or clock.
+    when uniforms, inputs and size are unchanged and the module has no history or clock
+    (built: finding 7; still open: receivers with no new frame, Routers' unshown inputs).
     The same test across instances: two source modules (Camera In, NDI In, Texture In) on the
     same receiver with the same parameter values draw the same picture, so the second can use
     the first's texture and skip its pass. The receiver is shared already; this saves only the

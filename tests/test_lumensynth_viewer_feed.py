@@ -22,6 +22,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import live  # noqa: E402
+from lumensynth import preview  # noqa: E402
 from lumensynth.live import to_srgb8  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.viewer_feed import GpuReadback  # noqa: E402
@@ -265,6 +266,41 @@ def test_the_gpu_readback_is_the_pictures_rows_bottom_row_first_a_frame_later():
             got = np.frombuffer(data, np.uint8).reshape(8, 16, 3)
             assert (key, size, frame) == ("v", (16, 8), 1)
             assert np.abs(got.astype(int) - want).max() <= 1
+    finally:
+        ctx.release()
+
+
+def test_readbacks_reuse_their_pixel_buffers_and_keep_a_few_of_each_size():
+    """A pixel buffer once read is used again for the next readback of its size (no ctx.buffer
+    per readback), and only a few of a few sizes are kept: a pane being resized asks for a new
+    size each frame."""
+    ctx = standalone_context(330)
+    modules = [MODULES_DIR, os.path.join(ROOT, "tests", "lumensynth_modules")]
+    try:
+        with Host((16, 8), ctx=ctx, module_dirs=modules) as host:
+            host.load_patch({"instances": [{"id": "speckle1", "module": "speckle"}], "wires": []})
+            host.watch(["speckle1"])
+            host.set_time(0.0)
+            host.run_frame()
+            reader = GpuReadback(ctx)
+            sizes = {"v": ("speckle1", (16, 8), "picture")}
+            reader.request(host.graph, sizes, 1)
+            first = reader.pending[0][2]
+            [(_, _, was, _)] = reader.ready(2)
+            reader.request(host.graph, sizes, 2)
+            assert reader.pending[0][2] is first            # the same buffer, read, used again
+            [(_, _, data, _)] = reader.ready(3)
+            assert data == was                              # whole again: no frame ran between
+            previews = reader.previews
+            made = [previews._buffer(64) for _ in range(preview.SPARE + 2)]
+            for buf in made:
+                previews.give_back(buf)
+            assert len(previews.spare[64]) == preview.SPARE   # the rest released
+            for n in range(preview.SPARE_SIZES):
+                previews.give_back(previews._buffer(100 + n))
+            assert len(previews.spare) == preview.SPARE_SIZES and 64 not in previews.spare   # oldest size gone
+            reader.release()
+            assert previews.spare == {}
     finally:
         ctx.release()
 

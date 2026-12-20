@@ -98,7 +98,7 @@ class GpuReadback:
                 keep.append((key, size, buf, asked))
                 continue
             out.append((key, size, buf.read(), asked))
-            buf.release()
+            self.previews.give_back(buf)            # for the next readback of its size
         self.pending = keep
         return out
 

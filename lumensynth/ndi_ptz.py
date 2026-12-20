@@ -3,7 +3,7 @@
 parameters. PTZ over NDI is part of NDI's spec, so it lives in NDI In; the PTZ module (ptz.py)
 moves cameras over VISCA. The controls are named as the PTZ module's, so Presets, OSC addresses
 and controllers carry across: pan and tilt (-1..1, left to right and down to up) and zoom (0..1,
-wide to tele), each in position or speed mode; focus, exposure, white balance; a preset number
+wide to tele), each in speed mode (the default) or position mode; focus, exposure, white balance; a preset number
 with Recall and Store Triggers; max_speed, Stop and command_rate.
 
 NDI In shows the PTZ controls only while its source says it takes PTZ (Receiver.is_ptz_supported,
@@ -33,8 +33,12 @@ What the Tongveo's NDI|HX source does (checked by hand on #338, against its VISC
 speed commands work (one keeps going until a stop, so REPEAT is only for cameras that want them
 repeated), pan +1 left and tilt +1 up as NDI says; set_pan_and_tilt_values moves it only for
 (0, 0), to its home, and set_zoom_level not at all, though both are answered true. So on that
-camera use speed mode, or the PTZ module over VISCA, for positions. Studio Monitor showing a PTZ
-camera says it takes PTZ too, and passes the commands on.
+camera use speed mode, or the PTZ module over VISCA, for positions. Checked again on
+scoobiekw/MagicLumenSynth#668 with VISCA readback: set_pan_and_tilt_values (0.3, 0), (0.3, 0.2),
+(-0.3, -0.1) and (0.5, 0) left it where it was, (0, 0) sent it home and zoomed it out. So pan,
+tilt and zoom default to speed mode; position mode is for cameras that take NDI's absolute moves.
+A TouchOSC layout drives pan and tilt as a joystick (touchosc_export.JOYSTICK_SCRIPT), setting speed
+mode itself. Studio Monitor showing a PTZ camera says it takes PTZ too, and passes the commands on.
 
 All calls go out on the Worker's thread, coalesced (one slot per kind of command, the newest value
 wins) and at most `command_rate` a second, so a frame never waits on the network. Control turns

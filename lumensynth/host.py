@@ -105,6 +105,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            change, a rename, a patch load and /lumensynth/sync
     /lumensynth/<router>/inputs/labels     feedback only: a Router's inputs' labels, in order
                                            (what feeds each, without the Router's Group's name)
+    /lumensynth/<matrix>/<output>/loops    feedback only: the numbers of the Matrix inputs that,
+                                           routed into that output, feed back (a Feedback crosspoint,
+                                           counting any route, matrix.feedback's every_route), none
+                                           an empty message: a layout's hold follows the wires (#660)
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
     /lumensynth/<group>/swap <name>        Swap (swap.py): the Group's inside becomes the library
                                            Group <name>; it keeps its id, name and the wires on its
@@ -195,6 +199,18 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its
                                                  module (presets.py), replacing one of that name
     /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it
+    /lumensynth/<instance>/<param>/reset   put the parameter back to its value in the patch as last
+                                           opened or saved (the show's home; not its module's
+                                           default); a Group's Control's address resets its
+                                           parameter (#652)
+    /lumensynth/<instance>/reset           every parameter of the instance back so; a Group's
+                                           address resets its members'. Each reset is one step
+                                           of Undo, glides and waits for its quantize as a hand
+                                           move does, and leaves a Matrix's crosspoints and Use
+                                           take as they are (route them); a 0 (a button's release)
+                                           does nothing. One of a parameter called reset (Feedback's
+                                           Trigger) is that parameter's. An instance added since
+                                           the patch was saved has nothing to go back to: unchanged
     /lumensynth/instance/add <module> [<id>]   live edits (edits.py, apply_edits): compiled off
     /lumensynth/instance/remove <id>           air and swapped in on a frame boundary; from
     /lumensynth/instance/rename <id> <new id>  another thread, checked at once and applied at
@@ -222,8 +238,18 @@ confirmed, "confirm" after its value: /lumensynth/<matrix>/output4 26 confirm. A
                                                else every output's routing; kept in the patch
     /lumensynth/<matrix>/salvo/load <name>     held for Take with use_take on, else applied now
     /lumensynth/<matrix>/salvo/remove <name>
+    /lumensynth/<matrix>/salvo/loaded <name>   feedback only: the Salvo loaded last ("" none
+                                               since the patch opened), for a controller's light
     /lumensynth/<matrix>/label/<output> <text> name an output (matrix.py's labels): the label edit,
                                                a step of Undo; 1 to matrix.MAX_LABEL characters
+    /lumensynth/<matrix>/filter/<output> <n> <1|0>  check (1) or uncheck (0) input n in the output's
+                                               Filter (matrix.py, #640): which Sources its panel offers
+    /lumensynth/<matrix>/filter/clear          check every input for every output again
+    /lumensynth/<matrix>/<output>/filtered <n> ...  feedback only: the inputs its Filter unchecks
+    /lumensynth/<matrix>/filterset/save <name> keep the whole Filter as a Filter set, in the patch
+    /lumensynth/<matrix>/filterset/load <name> make the Filter that set's
+    /lumensynth/<matrix>/filterset/remove <name>
+    /lumensynth/<matrix>/filterset/loaded <name>  feedback only: the Filter set loaded last ("" none)
 A PTZ's (ptz.py) profile and Learn:
     /lumensynth/<ptz>/ptz/learn sweep|cancel   the automatic sweep (ptz_learn.py)
     /lumensynth/<ptz>/ptz/mark left|right|down|up|wide|tele    jog and mark: the camera is at that end
@@ -395,6 +421,11 @@ def _crosspoint(inst, p):
     return p.port is not None and p.port[0] == matrix_module.CROSSPOINT and matrix_module.is_matrix(inst)
 
 
+def _routes(inst, p):
+    """Whether a reset leaves p alone as routing a Matrix: a crosspoint, or its use_take (#652)."""
+    return _crosspoint(inst, p) or (p.id == matrix_module.USE_TAKE and matrix_module.is_matrix(inst))
+
+
 def _confirm(arg):
     """Whether a control message's argument is a crosspoint set's "confirm" (any case)."""
     return isinstance(arg, str) and arg.lower() == matrix_module.CONFIRM
@@ -405,6 +436,8 @@ UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
 NORM_SUFFIXES = ("norm", "norm/now")            # a value as 0..1 through its curve
 VALUE_SUFFIXES = ("",) + NOW_SUFFIXES + NORM_SUFFIXES   # those that set a parameter's value
+BREATHE_MOST = 0.05                             # seconds a long listing waits at most for a frame to take the lock (Host.breathe)
+FEEDBACK_KEPT = 50000                           # parameters' controls() entries kept (Host._param_feedback) at most
 PARAM_ADDRESS = PREFIX + "/{instance}/{param}"  # an instance's parameter
 NAME_SUFFIX = "/name"                           # /lumensynth/<instance>/name <text>: its display name
 TAP = PREFIX + "/tap"                           # host-level addresses: two parts, so they never
@@ -419,6 +452,7 @@ CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
 ROUTER_LABELS = ROUTER_INPUTS + "/labels"       # feedback only: its inputs' labels, in order (#526)
 LABEL = "/label"                                # feedback only, after a parameter's address: its label (#526)
+LOOPS = "/loops"                                # feedback only, after a Matrix crosspoint's: its Feedback inputs (#660)
 SHORT_LABEL = PREFIX + "/{instance}" + short_labels.SUFFIX     # an instance's or Group's short label (#581)
 PENDING = "/pending"                            # feedback only, after a Take's address: 1 while it waits
 TALLY_ADDRESS = PREFIX + "/{instance}/tally"    # feedback only: "on_air", "previewed" or "idle" (#396)
@@ -445,9 +479,18 @@ NOT_IN_OSC = re.compile(r"[ #*,?\[\]{}]")       # characters an OSC address can'
 PATCH_LOAD = PREFIX + "/patch/load"             # three parts, matched before instances' parameters
 PRESET_ADDRESS = PREFIX + "/{instance}/preset/{action}"    # action: save or recall; matched before
 PRESET_ACTIONS = ("save", "recall")                        # instances' parameters
+RESET = "reset"                     # /lumensynth/<instance>[/<param>]/reset: back to the patch as saved (#652)
+RESET_SUFFIX = "/" + RESET
+FOLLOWS = None                      # a reset's value for a parameter that follows a host-wide one (the Stage white)
 SALVO_ADDRESS = PREFIX + "/{instance}/salvo/{action}"     # a Matrix's Salvos (matrix.py)
 SALVO_ACTIONS = ("save", "load", "remove")
+SALVO_LOADED = PREFIX + "/{instance}/salvo/loaded"        # feedback only: the Salvo loaded last
 LABEL_ADDRESS = PREFIX + "/{instance}/label/{output}"     # a Matrix output's label (matrix.py)
+FILTER_ADDRESS = PREFIX + "/{instance}/filter/{output}"   # a Matrix output's Filter: <input> <1|0> (#640)
+FILTER_CLEAR = "clear"                                    # .../filter/clear: every input checked again
+FILTERED = "/filtered"                                    # feedback only, after a crosspoint's: its unchecked inputs
+FILTER_SET_ADDRESS = PREFIX + "/{instance}/filterset/{action}"   # a Matrix's Filter sets
+FILTER_SET_LOADED = PREFIX + "/{instance}/filterset/loaded"     # feedback only: the one loaded last
 PTZ_ADDRESS = PREFIX + "/{instance}/ptz/{action}"           # a PTZ's profile and Learn (ptz.py)
 PTZ_ACTIONS = ("learn", "mark", "edit", "save", "use", "degrees")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name>: the deprecated alias (swap.py)
@@ -688,15 +731,22 @@ class Host:
                                             # quantized parameter, its new value or None)]
         self._held = {}                     # a Matrix's changes held for Take (matrix.py):
                                             # {id(instance): (instance, {crosspoint: value})}
+        self._salvo_loaded = {}             # a Matrix's Salvo loaded last: {id(instance): (instance, name)}
+        self._filter_set_loaded = {}        # and its Filter set loaded last, the same way
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
+        self._feedback_kept = {}            # (instance id, parameter id) -> (p, what it shows, its controls() entries)
+        self.control_listeners = []         # called after a control change with the {(instance id, parameter id)}
+                                            # a batch of plain value messages set, or None: anything may have
+                                            # changed (feedback: a fader's stream lists its own values, #669)
         self.revision = 0                   # counts the changes the listeners were told of, and saves (page_state.py)
         self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
         self.monitor = ControlMonitor()     # the OSC monitor pane's latest messages from outside (#145)
         self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
         self._jobs_lock = threading.Lock()
         self._frame_at = None               # (time.monotonic(), thread id) of the last frame's start
+        self.frame_due = False              # run_live waits for the lock to run a frame (breathe)
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
                                             # on the frame thread before the frame runs
         self.resolume_poll = ResolumePoll(self, self.resolume, resolume_sender)
@@ -848,6 +898,7 @@ class Host:
             return {"renderer": self.renderer, "gpu_warning": self.gpu_warning,
                     "errors": g.errors if g is not None else {}, "compiles": g.compiles if g is not None else 0,
                     "runs": dict(g.runs) if g is not None else {}, "ran": sorted(g.ran) if g is not None else [],
+                    "holds": dict(g.holds) if g is not None else {},
                     "on_air": sorted(g.aired) if g is not None else [],
                     "tally": {i: self._tally(i) for i in g.instances} if g is not None else {},
                     "clock": self.clock.status(self.time),
@@ -999,6 +1050,8 @@ class Host:
                 self.graph.release()
             self.programs.age()
             self.graph, self.size = graph, size
+            self._salvo_loaded = {}             # a patch opened: none loaded yet
+            self._filter_set_loaded = {}
             self._standins = {i for i, inst in instances.items() if inst.manifest.missing}   # (#430)
             self._map_history = {}
             self._map_selected.clear()
@@ -1266,21 +1319,25 @@ class Host:
         files copied in, sorted]}. Those are kept as the last import (shader_folders.set_last_import,
         #479) when there are any; if they can't be, {"warning": why} too. A file copied in whose
         module id another file has already (Shadowed) isn't one of them; a Mac plugin (a .bundle
-        folder) is, by a file copied into it. Raises ManifestError without a settings folder,
-        OSError if a file can't be copied (what was copied before it is offered and kept as the
-        last import all the same)."""
+        folder) is, by a file copied into it. Files that can't be read where they are (an
+        online-only file while OneDrive isn't running) are skipped, the rest copied, and
+        {"skipped": why} said too. Raises ManifestError without a settings folder, OSError if a
+        file can't be written into the Shaders folder (what was copied before it is offered and
+        kept as the last import all the same)."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep shaders in")
         if ids is None:
             return shader_import.scan(self.folder)
-        kept = []
+        kept, skipped = [], []
         try:
-            copied = shader_import.bring_in(self.folder, set(ids), kept)
+            copied = shader_import.bring_in(self.folder, set(ids), kept, skipped)
         finally:                                # a copy failed: what came in before it is still in
             self.rescan_plugins()
             imported = self._brought_in(kept)
             warning = self._keep_last_import(imported)
         out = {"copied": copied, "imported": imported}
+        if skipped:
+            out["skipped"] = shader_import.skipped_message(skipped)
         if warning:
             out["warning"] = warning
         return out
@@ -1525,10 +1582,11 @@ class Host:
         source: where it came from from outside the page ("OSC", "MIDI", "Controller"), and sender
         who sent it, for the OSC monitor (self.monitor); None (the page's own, the host's) leaves
         it out of the monitor."""
+        touched = []
         with self.lock:
-            ok = self._control_message(address, args, source, sender)
+            ok = self._control_message(address, args, source, sender, touched)
         if ok:
-            self._changed()
+            self._changed(set(touched) or None)
         return ok
 
     def apply_control_messages(self, messages, source=None, sender=None):
@@ -1537,14 +1595,19 @@ class Host:
         so a timeline's stream of hundreds a second costs one diff per batch, not one per
         message (#329). A list of whether each changed something. source, sender: as
         apply_control_message's."""
+        touched = []
         with self.lock:
-            oks = [self._control_message(address, args, source, sender) for address, args in messages]
+            oks = [self._control_message(address, args, source, sender, touched) for address, args in messages]
         if any(oks):
-            self._changed()
+            self._changed(set(touched) if len(touched) == sum(oks) else None)
         return oks
 
-    def _control_message(self, address, args, source=None, sender=None):
-        """apply_control_message's work, under the lock, without telling the listeners."""
+    def _control_message(self, address, args, source=None, sender=None, touched=None):
+        """apply_control_message's work, under the lock, without telling the listeners. A message
+        that set a parameter's value or depth and nothing else (not a Trigger, not held for a Take
+        or queued for its point, not a Matrix's routing) adds (instance id, parameter id) to `touched`: the
+        listeners hear of those alone (control_listeners), where listing every value of a big
+        patch for each message of a fader's stream cost the frames several ms each (#669)."""
         given = args
         done = self._host_message(address, args)
         found = self.resolve(address) if done is None else None
@@ -1575,24 +1638,174 @@ class Host:
             elif suffix.startswith("mod/"):
                 setting = suffix.split("/")[1]
                 ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
-            elif p.quantize and suffix != "depth" and matrix_module.holds(inst, p):
-                ok = self._hold_value(inst, p, args, norm=suffix in NORM_SUFFIXES)     # waits for Take
-            elif p.quantize and suffix != "depth":       # a change that waits (a Router's cut)
-                ok = self._queue_value(inst, p, args, norm=suffix in NORM_SUFFIXES)
             elif suffix == "depth":
                 ok = inst.values.set_depth(p.id, args)
             else:
-                ok = inst.values.set(p.id, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
-                if ok:
-                    self._stop_fade(inst, p.id)         # a hand on it stops an Auto
-                if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
-                    self._release_held(set(map(id, self.graph.instances.values())))
+                ok = self._hand_value(inst, p, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
+            if ok and touched is not None and (suffix == "depth" or suffix in VALUE_SUFFIXES) \
+                    and not (p.type == "trigger" or p.quantize or _routes(inst, p)):
+                touched.append((inst.id, p.id))
             why = NOT_A_VALUE
         if not ok:
             self._ignored.warn(address, given, why)
         if source is not None:
             self.monitor.record(source, address, given, ok, why, sender)
         return bool(ok)
+
+    def _hand_value(self, inst, p, args, norm=False, now=False):
+        """Set parameter p's value from a control message's arguments, as a hand on it does
+        (host locked): a quantized one waits for its point (a Router's cut) or, held for a
+        Matrix's Take, for the Take; any other glides (not `now`) and stops an Auto on it."""
+        if p.quantize and matrix_module.holds(inst, p):
+            return self._hold_value(inst, p, args, norm=norm)      # waits for Take
+        if p.quantize:
+            return self._queue_value(inst, p, args, norm=norm)
+        ok = inst.values.set(p.id, args, norm=norm, now=now)
+        if ok:
+            self._stop_fade(inst, p.id)         # a hand on it stops an Auto
+        if ok and p.id == matrix_module.USE_TAKE:    # off: what was held goes on now
+            self._release_held(set(map(id, self.graph.instances.values())))
+        return ok
+
+    # ------------------------------------------------------------ Reset (#652)
+    def saved_patch(self):
+        """The patch as last opened or saved (what unsaved() compares with), a copy; None with
+        no patch loaded."""
+        with self.lock:
+            return copy.deepcopy(self._saved) if self.graph is not None else None
+
+    def saved_value(self, instance_id, param_id):
+        """Parameter param_id of instance instance_id as it is in the patch as last opened or
+        saved, in real units: the value a reset puts back. FOLLOWS (None) for one that follows a
+        host-wide value there (the Stage white), its module's default for one the patch as saved
+        has no value for (a row grown since). Raises KeyError for an instance or parameter that
+        patch hasn't (added since) or the running one hasn't."""
+        with self.lock:
+            inst = self._instance(str(instance_id))
+            p = inst.manifest.parameter(str(param_id)) if inst is not None else None
+            if p is None:
+                raise KeyError(f"no parameter {instance_id}/{param_id} in the patch")
+            raw = next((i for i in (self._saved or {}).get("instances", []) if i.get("id") == inst.id), None)
+            if raw is None:
+                raise KeyError(f"{inst.name} isn't in the patch as saved")
+            params = inst.manifest.current_ids(raw.get("params"))
+            if p.id in params:
+                return copy.deepcopy(params[p.id])
+            return FOLLOWS if p.follows else p.default
+
+    def _resettable(self, inst):
+        """An instance's parameters a reset puts back: all but Triggers and what routes a Matrix (its
+        crosspoints, and its use_take, which turned off lands what is held for Take)."""
+        return [p for p in inst.manifest.parameters if p.type != "trigger" and not _routes(inst, p)]
+
+    def _now_value(self, inst, p):
+        """Where parameter p is set, as a reset compares it (host locked): the last change waiting
+        for its quantize or held for Take, else its target; FOLLOWS while it follows the host."""
+        waiting = [value for _, q, pid, value in self._queued if q is inst and pid == p.id]
+        held = self._held.get(id(inst), (inst, {}))[1]
+        if p.id in held:
+            return held[p.id]
+        if waiting:
+            return waiting[-1]
+        if p.follows and p.id not in inst.values.overrides:
+            return FOLLOWS
+        return inst.values.targets[p.id]
+
+    def _put_value(self, inst, p, v):
+        """Set p to v (FOLLOWS: following the host-wide value again) as a hand move (host locked)."""
+        if v is FOLLOWS:
+            inst.values.overrides.discard(p.id)
+            return True
+        return self._hand_value(inst, p, [v])
+
+    def reset(self, target, param_id=None):
+        """Put parameters back to their values in the patch as last opened or saved (saved_value),
+        as /lumensynth/<target>[/<param>]/reset does: one parameter of instance `target`, or with
+        no param_id every parameter of it, or of each member of Group `target`; a Group's Control's
+        id as param_id is its parameter. One step of Undo ("Reset Pattern 3"), none when nothing
+        changes; values glide and wait for their quantize as a hand move's, and a Matrix's
+        crosspoints and Triggers are left as they are. Returns how many parameters it changed.
+        Raises ValueError: no such instance, Group or parameter, a Trigger or crosspoint named, or
+        an instance the patch as saved hasn't (added since)."""
+        with self.lock:
+            if self.graph is None:
+                raise ValueError("no patch loaded")
+            found = self._reset_targets(str(target), param_id)
+            changes = self._reset(*found)
+        if changes:
+            self._changed()
+        return changes
+
+    def _reset_targets(self, target, param_id):
+        """([(instance, parameter)], label) a reset of `target` (and param_id) puts back (host
+        locked). Raises ValueError as reset does."""
+        group = groups_module.find(self.fields, target) if self._instance(target) is None else None
+        if param_id is not None:
+            inner = groups_module.target(self.fields, target, str(param_id)) if group is not None else None
+            iid, pid = inner if inner is not None else (target, str(param_id))
+            inst = self._known_instance(iid)
+            p = inst.manifest.parameter(pid)
+            if p is None:
+                raise ValueError(f"{inst.name} has no parameter {pid!r}")
+            if p.type == "trigger":
+                raise ValueError(f"{inst.name}'s {p.name or p.id} is a Trigger: it has no value to reset")
+            if _routes(inst, p):
+                raise ValueError(f"{inst.name}'s {p.name or p.id} routes the Matrix: a reset doesn't route it")
+            return [(inst, p)], f"Reset {inst.name} {p.name or groups_module.readable(p.id)}"
+        if group is not None:
+            members = [self._instance(m) for m in group.get("members", [])]
+            return ([(inst, p) for inst in members if inst is not None for p in self._resettable(inst)],
+                    f"Reset {group.get('name') or group['id']}")
+        inst = self._known_instance(target)
+        return [(inst, p) for p in self._resettable(inst)], f"Reset {inst.name}"
+
+    def _reset(self, params, label):
+        """reset's work (host locked): how many of `params` it changed, recorded as one step."""
+        changes, missing = [], set()
+        for inst, p in params:
+            try:
+                saved = self.saved_value(inst.id, p.id)
+            except KeyError:
+                missing.add(inst.name)          # added since: nothing to go back to
+                continue
+            was = self._now_value(inst, p)
+            if saved is not FOLLOWS and was is not FOLLOWS:
+                v = inst.values.coerce(p, [saved])
+                if v is None or v == inst.values.coerce(p, [was]):
+                    continue
+            elif saved is was:
+                continue
+            if self._put_value(inst, p, saved):
+                changes.append((inst.id, p.id, was, saved))
+        if params and len(missing) == len({inst.id for inst, _ in params}):
+            raise ValueError(f"{', '.join(sorted(missing))} isn't in the patch as saved: nothing to reset it to")
+        if changes:
+            self._graph_history.record_values(label, changes)
+        return len(changes)
+
+    def _reset_message(self, name, args):
+        """/lumensynth/<instance>/<param>/reset, /lumensynth/<instance or Group>/reset (reset),
+        else None: a parameter called reset keeps its address (Feedback's Trigger)."""
+        parts = name.split("/")[1:]
+        if len(parts) not in (3, 4) or "/" + parts[0] != PREFIX or parts[-1] != RESET:
+            return None
+        if len(parts) == 3:
+            inst = self._instance(parts[1])
+            if inst is not None and inst.manifest.parameter(RESET) is not None:
+                return None
+            if inst is None and (groups_module.find(self.fields, parts[1]) is None
+                                 or groups_module.target(self.fields, parts[1], RESET) is not None):
+                return None
+        elif self.resolve(PREFIX + "/" + "/".join(parts[1:3])) is None:
+            return None
+        if args and (args[0] is False or first_number(args) == 0):
+            return True, ""                     # a button's release
+        try:
+            found = self._reset_targets(parts[1], parts[2] if len(parts) == 4 else None)
+            self._reset(*found)
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
 
     def _unconfirmed(self, inst, p, suffix, args):
         """Whether a control message sets a Matrix's crosspoint to a Feedback crosspoint
@@ -1625,6 +1838,9 @@ class Host:
         labelled = self._label_message(name, args)
         if labelled is not None:
             return labelled
+        filtering = self._filter_message(name, args)
+        if filtering is not None:
+            return filtering
         ptz = self._ptz_message(name, args)
         if ptz is not None:
             return ptz
@@ -1640,6 +1856,9 @@ class Host:
         mapped = self._mapping_message(name, args)
         if mapped is not None:
             return mapped
+        reset = self._reset_message(name, args)
+        if reset is not None:
+            return reset
         if name in edits_module.ADDRESSES:
             return self._edit_message(name, args)
         if name in (group_library_module.PLACE_ADDRESS, group_library_module.SAVE_ADDRESS):
@@ -2106,6 +2325,119 @@ class Host:
             return False, str(e)
         return True, ""
 
+    def _filter_message(self, name, args):
+        """/lumensynth/<matrix>/filter/<output> <n> <1|0>, .../filter/clear and
+        /lumensynth/<matrix>/filterset/save|load|remove <name> (#640), else None."""
+        parts = name.strip("/").split("/")
+        if len(parts) != 4 or parts[0] != PREFIX.strip("/") or parts[2] not in ("filter", "filterset"):
+            return None
+        with self.lock:
+            inst = self._instance(parts[1])
+            if inst is None or not matrix_module.is_matrix(inst):
+                return None
+        try:
+            if parts[2] == "filterset":
+                if parts[3] not in SALVO_ACTIONS:
+                    return None
+                if len(args) != 1 or not isinstance(args[0], str):
+                    return False, "not a Filter set's name"
+                {"save": self.save_filter_set, "load": self.load_filter_set,
+                 "remove": self.remove_filter_set}[parts[3]](parts[1], args[0], notify=False)
+            elif parts[3] == FILTER_CLEAR:
+                self.set_filter(parts[1], None, notify=False)
+            elif matrix_module.is_output(parts[3]):
+                ok = (len(args) == 2 and all(isinstance(a, (int, float)) and not isinstance(a, bool) for a in args)
+                      and math.isfinite(args[0]))
+                if not ok:
+                    return False, "a Filter's message is <input number> <1 checked | 0 unchecked>"
+                self.check_input(parts[1], parts[3], int(round(args[0])), bool(args[1]), notify=False)
+            else:
+                return None
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
+
+    def check_input(self, instance_id, port, n, checked, notify=True):
+        """Check or uncheck input number n in a Matrix's output `port` Filter (matrix.py): an
+        unchecked input isn't offered on that output's own panel. Raises ValueError: not a Matrix,
+        no such output, or no such input."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            if not any(p.id == port for p in inst.manifest.outputs):
+                raise ValueError(f"{inst.name} has no output {port!r}")
+            if not any(p.number == n for p in inst.manifest.inputs):
+                raise ValueError(f"{inst.name} has no input {n}")
+            kept = matrix_module.filtered(inst)
+            off = set(kept.get(port, ())) - {n} if checked else set(kept.get(port, ())) | {n}
+            kept[port] = sorted(off)
+            self._keep_filter(inst, kept)
+        if notify:
+            self._changed()
+
+    def set_filter(self, instance_id, kept, notify=True):
+        """Make a Matrix's whole Filter `kept` ({output port: [unchecked input numbers]}; None or {}:
+        every input checked). Raises ValueError: not a Matrix."""
+        with self.lock:
+            self._keep_filter(self._matrix(instance_id), matrix_module._filter_of(kept or {}))
+        if notify:
+            self._changed()
+
+    def _keep_filter(self, inst, kept):
+        kept = {port: ns for port, ns in kept.items() if ns}
+        if kept:
+            inst.extra[matrix_module.FILTER] = kept
+        else:
+            inst.extra.pop(matrix_module.FILTER, None)
+
+    def save_filter_set(self, instance_id, name, notify=True):
+        """Keep a Matrix's Filter as its Filter set `name`, replacing one of that name. Raises
+        ValueError: not a Matrix, or not a name (as a Salvo's)."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            name = matrix_module.salvo_name(name)
+            kept = matrix_module.filter_sets(inst)
+            kept[name] = matrix_module.filtered(inst)
+            inst.extra[matrix_module.FILTER_SETS] = kept
+            self._filter_set_loaded[id(inst)] = (inst, name)        # what the Filter is now
+        if notify:
+            self._changed()
+
+    def load_filter_set(self, instance_id, name, notify=True):
+        """Make a Matrix's Filter its Filter set `name`'s. Raises ValueError: not a Matrix, or no
+        Filter set of that name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            name = name.strip() if isinstance(name, str) else name
+            kept = matrix_module.filter_sets(inst).get(name)
+            if kept is None:
+                raise ValueError(f"{inst.name} has no Filter set {name!r}")
+            self._keep_filter(inst, kept)
+            self._filter_set_loaded[id(inst)] = (inst, name)
+        if notify:
+            self._changed()
+
+    def filter_set_loaded(self, inst):
+        """The name of the Filter set a Matrix instance loaded (or saved) last, "" for none. Host locked."""
+        was, name = self._filter_set_loaded.get(id(inst), (None, ""))
+        return name if was is inst else ""
+
+    def remove_filter_set(self, instance_id, name, notify=True):
+        """Remove a Matrix's Filter set. Raises ValueError: not a Matrix, or no Filter set of that name."""
+        with self.lock:
+            inst = self._matrix(instance_id)
+            kept = matrix_module.filter_sets(inst)
+            name = name.strip() if isinstance(name, str) else name
+            if kept.pop(name, None) is None:
+                raise ValueError(f"{inst.name} has no Filter set {name!r}")
+            if self._filter_set_loaded.get(id(inst), (None, None))[1] == name:
+                del self._filter_set_loaded[id(inst)]
+            if kept:
+                inst.extra[matrix_module.FILTER_SETS] = kept
+            else:
+                inst.extra.pop(matrix_module.FILTER_SETS, None)
+        if notify:
+            self._changed()
+
     def _ptz_message(self, name, args):
         """/lumensynth/<ptz>/ptz/<action> ...: PtzService.action, else None."""
         parts = name.strip("/").split("/")
@@ -2165,16 +2497,26 @@ class Host:
                 else:
                     self._queued = [q for q in self._queued if not (q[1] is inst and q[2] == pid)]
                     inst.values.set(pid, [n])
+            self._salvo_loaded[id(inst)] = (inst, name.strip())  # its light (controls), held or applied
         if notify:
             self._changed()
+
+    def salvo_loaded(self, inst):
+        """The name of the Salvo a Matrix instance loaded last, "" for none since it was made (a patch
+        opened). Host locked."""
+        was, name = self._salvo_loaded.get(id(inst), (None, ""))
+        return name if was is inst else ""
 
     def remove_salvo(self, instance_id, name, notify=True):
         """Remove a Matrix's Salvo. Raises ValueError: not a Matrix, or no Salvo of that name."""
         with self.lock:
             inst = self._matrix(instance_id)
             kept = matrix_module.salvos(inst)
-            if kept.pop(name.strip() if isinstance(name, str) else name, None) is None:
+            name = name.strip() if isinstance(name, str) else name
+            if kept.pop(name, None) is None:
                 raise ValueError(f"{inst.name} has no Salvo {name!r}")
+            if self._salvo_loaded.get(id(inst), (None, None))[1] == name:
+                del self._salvo_loaded[id(inst)]       # its light goes out
             if kept:
                 inst.extra[matrix_module.SALVOS] = kept
             else:
@@ -3185,13 +3527,21 @@ class Host:
         A batch that changes the graph's structure or layout is one step of the node graph's
         history (graph_history.py), named `label` (else graph_history.label says what it did);
         [{"op": "undo"}] and [{"op": "redo"}], a batch of their own, take one back or again
-        (undo, redo)."""
+        (undo, redo); a reset's step (reset) sets its values back, or again, compiling nothing."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             before = self.patch()
             back = self._history_op(edits)
-            if back is not None:
+            wanted = self._graph_history.values(back) if back is not None else None
+            if wanted is not None:                  # a reset's step: its values put back as they were
+                for iid, pid, v in wanted:
+                    inst = self.graph.instances.get(iid)
+                    p = inst.manifest.parameter(pid) if inst is not None else None
+                    if p is not None:
+                        self._put_value(inst, p, v)
+                self._graph_history.moved(back)
+            elif back is not None:
                 edited, _ = self._graph_history.target(before, back)    # raises: nothing changes
                 if not self._apply_edited(before, edited, edits, label, in_place=self._same_graph(before, edited)):
                     return
@@ -3647,6 +3997,12 @@ class Host:
                         if graph.instances.get(q.id) is not None]     # the edit keeps
         self._held = {id(graph.instances[q.id]): (graph.instances[q.id], ports)  # and so do held
                       for q, ports in self._held.values() if graph.instances.get(q.id) is not None}
+        self._salvo_loaded = {id(graph.instances[q.id]): (graph.instances[q.id], name)     # and the Salvo
+                              for q, name in self._salvo_loaded.values()                  # each loaded last
+                              if graph.instances.get(q.id) is not None}
+        self._filter_set_loaded = {id(graph.instances[q.id]): (graph.instances[q.id], name)   # and Filter set
+                                   for q, name in self._filter_set_loaded.values()
+                                   if graph.instances.get(q.id) is not None}
         old.release()
         self.programs.age()         # what only `old` drew with is spare for a few edits, then released
         return True
@@ -3732,7 +4088,23 @@ class Host:
             return False, f"can't apply the edit: {e}"
         return True, ""
 
-    def controls(self):
+    def breathe(self):
+        """Between the steps of a long job that holds the lock once, on a thread other than the
+        frame thread (a full listing for feedback or OSCQuery, 8-20 ms on a big patch): when a frame
+        waits for the lock (run_live), let it go until the frame has it, then wait for it back. What
+        the job reads after may be a frame newer than what it read before (#683)."""
+        if not self.frame_due or self.lock._recursion_count() != 1:    # held again: letting go
+            time.sleep(0)                   # once frees nothing; the GIL, to a frame thread waking up
+            return
+        self.lock.release()
+        try:
+            until = time.monotonic() + BREATHE_MOST
+            while self.frame_due and time.monotonic() < until:
+                time.sleep(0)               # the frame thread takes the lock
+        finally:
+            self.lock.acquire()
+
+    def controls(self, breathe=False):
         """Every parameter's set value as [(address, [args])], in patch and manifest order and
         real units, with /norm for floats and /depth for field-driven ones: what feedback sends.
         A gliding float reports where it is going. A modulated parameter reports its value as
@@ -3745,45 +4117,45 @@ class Host:
         (/lumensynth/bpm, text to one decimal, feedback only). Each Router also reports how many inputs it offers
         (/lumensynth/<router>/inputs <n>, routers.inputs_in_use) and their labels
         (/lumensynth/<router>/inputs/labels <text> ..., routers.shown_input_labels), feedback only;
+        each Matrix the Salvo it loaded last (/lumensynth/<matrix>/salvo/loaded <name>, "" none)
+        and, after each output's crosspoint address, the inputs that routed there feed back
+        (/lumensynth/<matrix>/<output>/loops <n> ..., matrix.feedback with every_route, #660), the
+        inputs its Filter unchecks (/lumensynth/<matrix>/<output>/filtered <n> ..., #640) and the
+        Filter set loaded last (/lumensynth/<matrix>/filterset/loaded <name>);
         each parameter's label (_labels: a Control's name, a Matrix output's label) at its address
         + /label, feedback only (#526), and each instance's and Group's short label
         (/lumensynth/<id>/short_label, #581). Then each
         Measurement switched on to go out over OSC that something offers, as of the last frame
         (/lumensynth/measure/<name> <value>, measure_address), feedback only. Each instance's
         tally comes first among its values (/lumensynth/<instance>/tally on_air|previewed|idle,
-        feedback only, #396), and each Take's /pending (1 while it waits for its point, #395)."""
+        feedback only, #396), and each Take's /pending (1 while it waits for its point, #395).
+        `breathe`: let a frame have the lock between instances (breathe; the caller mustn't hold it)."""
         out = []
         with self.lock:
-            waiting = self._waiting()
-            for inst in (self.graph.instances.values() if self.graph else ()):
+            waiting, graph = self._waiting(), self.graph
+            for inst in (list(graph.instances.values()) if graph else ()):
+                if breathe:
+                    self.breathe()
+                    if self.graph is not graph:     # another patch loaded meanwhile: list that one
+                        break
                 if not is_viewer(inst):
                     out.append((TALLY_ADDRESS.format(instance=inst.id), [self._tally(inst.id)]))
                 for p in inst.manifest.parameters:
-                    if p.type == "trigger":
-                        if armable(inst, p):            # a Take: armed while it waits for its point
-                            out.append((PARAM_ADDRESS.format(instance=inst.id, param=p.id) + PENDING,
-                                        [int((id(inst), p.id) in waiting)]))
-                        continue
-                    addr, v = PARAM_ADDRESS.format(instance=inst.id, param=p.id), inst.values.targets[p.id]
-                    mod = inst.values.mods.get(p.id)
-                    if mod is not None:
-                        v = inst.values.modulated(p)
-                    if p.type == "float":
-                        out += [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, inst.values.range(p)))])]
-                    elif p.type == "toggle":
-                        out.append((addr, [int(v)]))
-                    else:
-                        out.append((addr, [v]))
-                    if p.field:
-                        out.append((addr + "/depth", [float(inst.values.depths[p.id])]))
-                    if mod is not None:
-                        out += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v])
-                                for k, v in mod.shown().items()]
+                    self._param_feedback(inst, p, waiting, out)
                 if routers.of(inst) is not None:    # how many inputs a controller's row offers, and their labels
                     out.append((ROUTER_INPUTS.format(instance=inst.id), [routers.inputs_in_use(inst)]))
                     out.append((ROUTER_LABELS.format(instance=inst.id),
                                 routers.shown_input_labels(inst, self.graph.instances, groups_module.of(self.fields),
                                                           self.fields.get("name"))))
+                if matrix_module.is_matrix(inst):   # the Salvo it loaded last, for a controller's light
+                    out.append((SALVO_LOADED.format(instance=inst.id), [self.salvo_loaded(inst)]))
+                    loops = matrix_module.feedback(inst, self.graph.instances, every_route=True)
+                    out += [(PARAM_ADDRESS.format(instance=inst.id, param=p.id) + LOOPS, loops.get(p.id, []))
+                            for p in inst.manifest.outputs]     # where a layout's button takes a hold (#660)
+                    off = matrix_module.filtered(inst)          # what each output's panel leaves out (#640)
+                    out += [(PARAM_ADDRESS.format(instance=inst.id, param=p.id) + FILTERED, off.get(p.id, []))
+                            for p in inst.manifest.outputs]
+                    out.append((FILTER_SET_LOADED.format(instance=inst.id), [self.filter_set_loaded(inst)]))
                 if mapping_module.is_mapping(inst):     # its surfaces' corners and mesh points
                     for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
                         for word, which in WHICH_ADDRESS.items():
@@ -3812,6 +4184,98 @@ class Host:
             out += [(measure_address(n), [float(self.measured.value(n))])
                     for n in self.measures_out if n in self.measured]
             out += self._labels()
+            out += self._control_feedback(out)
+            again = self.graph is not graph
+        return self.controls(breathe) if again else out
+
+    def _param_feedback(self, inst, p, waiting, out):
+        """A parameter's entries in controls() (host locked), added to `out`: a Take's /pending,
+        else its value (as modulated now), /norm for a float, /depth for a field-driven one and
+        its modulator's settings (/mod/<setting>)."""
+        if p.type == "trigger":
+            if armable(inst, p):            # a Take: armed while it waits for its point
+                out.append((PARAM_ADDRESS.format(instance=inst.id, param=p.id) + PENDING,
+                            [int((id(inst), p.id) in waiting)]))
+            return
+        values = inst.values
+        v, mod = values.targets[p.id], values.mods.get(p.id)
+        key = seen = None
+        if mod is None:                     # its entries kept while what they show stays (#669: a full
+            seen = (v, values.range(p) if p.type == "float" else None,     # listing of a big patch
+                    values.depths[p.id] if p.field else None)               # formatted thousands)
+            key = (inst.id, p.id)
+            kept = self._feedback_kept.get(key)
+            if kept is not None and kept[0] is p and kept[1] == seen:
+                out += kept[2]
+                return
+        else:
+            v = values.modulated(p)
+        addr = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
+        if p.type == "float":
+            mine = [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, values.range(p)))])]
+        elif p.type == "toggle":
+            mine = [(addr, [int(v)])]
+        else:
+            mine = [(addr, [v])]
+        if p.field:
+            mine.append((addr + "/depth", [float(values.depths[p.id])]))
+        if mod is not None:
+            mine += [(f"{addr}/mod/{k}", [int(v) if isinstance(v, bool) else v]) for k, v in mod.shown().items()]
+        elif key is not None:
+            if len(self._feedback_kept) > FEEDBACK_KEPT:
+                self._feedback_kept.clear()
+            self._feedback_kept[key] = (p, seen, mine)
+        out += mine
+
+    def controls_of(self, params):
+        """controls()' entries for the parameters `params` ({(instance id, parameter id)}), and the
+        Group Controls that show them: what a batch of value messages changed (control_listeners),
+        so a fader's stream doesn't list every value of the patch for each message (#669). Their
+        instances' tallies, which a value can change (a Mixer at an end stops reading a side), go
+        with moving_controls."""
+        out = []
+        with self.lock:
+            waiting = self._waiting()
+            instances = self.graph.instances if self.graph else {}
+            for iid, pid in sorted(params):
+                inst = instances.get(iid)
+                p = inst.manifest.parameter(pid) if inst is not None else None
+                if p is not None:
+                    self._param_feedback(inst, p, waiting, out)
+            out += self._control_feedback(out)
+        return out
+
+    def moving_params(self):
+        """{(instance id, parameter id)} of the parameters that move with no edit: modulated, or
+        faded by an Auto (fades.py). OSCQuery streams these each tick (oscquery.values_of)."""
+        with self.lock:
+            fading = self.fades.moving()
+            return {(inst.id, p.id) for inst in (self.graph.instances.values() if self.graph else ())
+                    for p in inst.manifest.parameters
+                    if p.type != "trigger" and (p.id in inst.values.mods or (id(inst.values), p.id) in fading)}
+
+    def moving_controls(self):
+        """The part of controls() that moves with no edit, from frame to frame: each instance's
+        tally, each Take's /pending, each modulated parameter's and each fading one's (an Auto,
+        fades.py) entries, the show position, the
+        frame rate readout, the tempo and the Measurements; and the Group Controls that show
+        those. Feedback lists these at its capped rate while a controller is connected
+        (OscFeedback.tick), where listing every value (thousands, with labels) cost the frames
+        several ms each time; an edit lists everything, a value message only its own (Host.control_listeners)."""
+        out = []
+        with self.lock:
+            waiting, fading = self._waiting(), self.fades.moving()
+            for inst in (self.graph.instances.values() if self.graph else ()):
+                if not is_viewer(inst):
+                    out.append((TALLY_ADDRESS.format(instance=inst.id), [self._tally(inst.id)]))
+                for p in inst.manifest.parameters:
+                    if (p.id in inst.values.mods or (id(inst.values), p.id) in fading
+                            or (p.type == "trigger" and armable(inst, p))):
+                        self._param_feedback(inst, p, waiting, out)
+            out += self.transport.controls()
+            out += [(FPS_ADDRESS, [self.fps_readout]), (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]
+            out += [(measure_address(n), [float(self.measured.value(n))])
+                    for n in self.measures_out if n in self.measured]
             out += self._control_feedback(out)
         return out
 
@@ -3846,16 +4310,22 @@ class Host:
     def _control_feedback(self, sent):
         """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner
         parameter's address and those below it, at the Control's own."""
-        out, below = [], None
-        for g in groups_module.of(self.fields):
-            for c in g.get("controls", []):
-                if below is None:           # a parameter's address -> what `sent` has at and below it, in
-                    below, depth = {}, PARAM_ADDRESS.count("/") + 1     # order: looked through once, not
-                    for a, v in sent:                                   # once per Control
-                        below.setdefault("/".join(a.split("/", depth)[:depth]), []).append((a, v))
-                inner = PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1])
-                own = PARAM_ADDRESS.format(instance=g["id"], param=c["id"])
-                out += [(own + a[len(inner):], v) for a, v in below.get(inner, ())]
+        groups = groups_module.of(self.fields)
+        if not groups or not sent:
+            return []
+        below = {}                          # (instance id, parameter id) -> what `sent` has at and below its
+        for a, v in sent:                   # address, in order: looked through once, not once per Control
+            parts = a.split("/", 4)         # "", "lumensynth", instance, parameter, the rest
+            if len(parts) >= 4:
+                below.setdefault((parts[2], parts[3]), []).append((a, v))
+        out = []
+        for g in groups:                    # an address made only for a Control whose parameter `sent` has:
+            for c in g.get("controls", []):     # a fader's batch has one, a big patch hundreds of Controls,
+                found = below.get((c["param"][0], c["param"][1]))   # whose addresses cost 0.8 ms (#683)
+                if found:
+                    cut = len(PARAM_ADDRESS.format(instance=c["param"][0], param=c["param"][1]))
+                    own = PARAM_ADDRESS.format(instance=g["id"], param=c["id"])
+                    out += [(own + a[cut:], v) for a, v in found]
         return out
 
     # ------------------------------------------------------------ Ableton Link (link_clock.py)
@@ -3920,10 +4390,13 @@ class Host:
         self._changed()
         return doc
 
-    def _changed(self):
+    def _changed(self, params=None):
+        """Tell the listeners of a control change; `params`: control_listeners'."""
         self.revision += 1
         for fn in list(self.listeners):
             fn()
+        for fn in list(self.control_listeners):
+            fn(params)
 
     def inputs(self, instance_id):
         """An instance's input ports, in order: its module's, with a growing row (a Router's)

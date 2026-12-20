@@ -74,6 +74,8 @@
   dialog input.swatch { width: 26px; height: 22px; padding: 1px; margin: 1px; border: 1px solid var(--line); background: none; vertical-align: middle; }
   dialog .settings-tab.active { color: var(--text); background: #22262d; border-color: var(--line); }
   dialog .settings-panel { min-width: 640px; }
+  dialog .qr svg { display: block; width: 180px; height: 180px; }           /* File > Settings > Web controller */
+  dialog .selectable { user-select: text; font-family: monospace; }
   #keysDialog { max-height: 85vh; overflow: auto; min-width: 620px; }
   #keysDialog .dim { color: var(--dim); font-size: 12px; }
   #keysDialog .keys-table td { vertical-align: top; padding: 2px 6px; }
@@ -190,6 +192,11 @@
   .matrix td.loop { color: var(--warn); font-size: 10px; line-height: 1; text-align: center; } .matrix td.loop::before { content: "↻"; }
   .matrix .unwired { opacity: .45; }
   .matrix th.spare { outline: 1px dashed var(--dim); outline-offset: -1px; } .matrix td.spare { border-style: dashed; }
+  /* the Filter mode (#640): a cell is a check box, ticked where the output's panel offers that Source */
+  .matrix.filtering td.checked { background: #2e5d3a; } .matrix.filtering td.checked::after { content: "✓"; color: #cfe8d4; }
+  .matrix.filtering td { text-align: center; font-size: 11px; line-height: 1; }
+  .matrix.filtering td.live { box-shadow: inset 0 0 0 2px var(--accent); }
+  .matrix-head label.filter-mode { color: var(--text); }
   .matrix th button.small { margin-left: 3px; padding: 0 3px; font-size: 10px; color: var(--dim); }
   .matrix .hidden { font-style: italic; opacity: .35; }
   .matrix-head { display: flex; gap: 8px; align-items: center; } .matrix-head h3 { margin-right: auto; }
@@ -371,6 +378,12 @@
   #graph .graph-view { flex: 1; min-height: 0; overflow: hidden; position: relative; background: #0e1013; outline: none; }
   #graph .graph-view.panning { cursor: grabbing; }
   #graph .graph-view:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+  /* its scrollbars: every box and a margin round them, and wherever the view is (#635) */
+  #graph .graph-scroll { position: absolute; z-index: 1; background: #ffffff0d; }
+  #graph .graph-scroll.h { left: 0; right: 10px; bottom: 0; height: 10px; }
+  #graph .graph-scroll.v { top: 0; bottom: 10px; right: 0; width: 10px; }
+  #graph .graph-scroll .thumb { position: absolute; inset: 2px; border-radius: 3px; background: #ffffff38; }
+  #graph .graph-scroll .thumb:hover, #graph .graph-scroll .thumb.held { background: #ffffff66; }
   #graph .rename { position: absolute; z-index: 2; font-size: 11px; padding: 0 6px; border-color: var(--accent); }
   #graph .rename.short-label { font-style: normal; color: inherit; }
   #graph svg { display: block; user-select: none; }
@@ -380,6 +393,9 @@
   #graph .node .badge { fill: #9aa3ad; }
   #graph .graph-bar .crumb { font-size: 12px; margin-left: 6px; }
   #graph .graph-bar .crumb button { padding: 0 6px; }
+  #graph .graph-bar .graph-find { width: 150px; font-size: 12px; padding: 1px 6px; margin-left: 6px; }
+  .menu.graph-find-list { max-height: 60vh; overflow-y: auto; }    /* the find box's matches (#670) */
+  .menu.graph-find-list li[role=menuitem] { padding-left: 12px; }
   #graph .node.on-air .frame { stroke: #e04a4f; stroke-width: 2; }       /* the tally (#396); selection and errors win */
   #graph .node.previewed .frame { stroke: #4cc364; stroke-width: 2; }
   #graph .node.selected .frame { stroke: var(--text); stroke-width: 2; }
@@ -1448,6 +1464,35 @@ function salvoRow(inst) {
   };
   return {el, update};
 }
+// A Matrix's Filter sets (#640: named copies of its whole Filter, kept in the patch), shown in its
+// Filter mode or once it has one: Save keeps the Filter as it is under the name typed, Load makes
+// the Filter the chosen set's, Remove takes the set away.
+function filterSetRow(inst) {
+  const el = Object.assign(document.createElement("div"), {className: "salvos", hidden: true});
+  const name = Object.assign(document.createElement("input"), {type: "text", placeholder: "filter set name", maxLength: CFG.matrix.max_salvo_name});
+  const button = (text, title, onclick) => Object.assign(document.createElement("button"), {className: "small", textContent: text, title, onclick});
+  const addr = action => CFG.control.filter_set.replace("{instance}", inst.id).replace("{action}", action);
+  const pick = document.createElement("select");
+  const save = button("Save filter set", "Keep which Sources each output offers under this name", () => {
+    if (name.value.trim()) send(addr("save"), name.value.trim());
+  });
+  const load = button("Load", "Make the Filter this set's", () => { if (pick.value) send(addr("load"), pick.value); });
+  const remove = button("Remove", "Remove this Filter set (the Filter stays as it is)", () => { if (pick.value) send(addr("remove"), pick.value); });
+  name.onkeydown = e => { if (e.key === "Enter") save.onclick(); };
+  el.append("Filter set", name, save, pick, load, remove);
+  let seen = "";
+  const update = (m, editing) => {
+    setHidden(el, !editing && !m.filter_sets.length);
+    const sig = JSON.stringify(m.filter_sets);
+    if (sig === seen) return;
+    seen = sig;
+    const was = pick.value;
+    pick.replaceChildren(...m.filter_sets.map(n => new Option(n)));
+    if (m.filter_sets.includes(was)) pick.value = was;
+    load.disabled = remove.disabled = !m.filter_sets.length;
+  };
+  return {el, update};
+}
 // A PTZ's profile and Learn (ptz.py, ptz_learn.py), through CFG.control.ptz's addresses: a patch
 // copy that differs from settings' asks which to keep; Learn sweeps the camera to its end stops,
 // or Mark records where it was jogged to; the profile's ranges are edited here, and pan and tilt
@@ -1634,8 +1679,8 @@ function matrixWarn(w, m) {                     // nothing on air out of sight u
 // The cells grow with the pane, from 20 px up to CFG.matrix.max_cell, so the grid fills it.
 const matrixPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
-  let box, nameEl, pick, summary, warn, showAll, dock, salvoSlot, scroll, midi, none;
-  let mid = null, seen = null, salvos = null, sig = "", midiSig = "", pickSig = "", state = null;
+  let box, nameEl, pick, summary, warn, showAll, filterBox, dock, salvoSlot, filterSlot, scroll, midi, none;
+  let mid = null, seen = null, salvos = null, filterSets = null, sig = "", midiSig = "", pickSig = "", state = null;
   let naming = false, latest = null;        // an output's name being typed: no redraw till it closes, then the latest
   function build() {
     box = el("div", {className: "box", id: "matrix"});
@@ -1650,14 +1695,22 @@ const matrixPane = (() => {
     const all = el("label", {title: "Show the hidden inputs and outputs too"});
     all.append(showAll, " show all");
     showAll.onchange = () => { sig = ""; if (state) update(state); };
+    // Filter (#640): the grid edits which Sources each output's own panel offers, a click checking
+    // or unchecking a cell instead of routing; the Filter applies whether or not this is ticked
+    filterBox = el("input", {type: "checkbox"});
+    const filt = el("label", {className: "filter-mode",
+                              title: "Edit the Filter: untick a Source to leave it off that output's own panel (the TouchOSC Nest page); it still routes"});
+    filt.append(filterBox, " filter");
+    filterBox.onchange = () => { sig = ""; if (state) update(state); };
     dock = el("button", {className: "small"});
     dock.onclick = () => api("/api/layout", dockOp());
-    head.append(nameEl, pick, summary, warn, all, dock);
+    head.append(nameEl, pick, summary, warn, filt, all, dock);
     salvoSlot = el("div");
+    filterSlot = el("div");
     scroll = el("div", {className: "matrix"});
     midi = el("div", {className: "matrix-midi midi-buttons"});
     none = el("div", {className: "none", textContent: "No Matrix in this patch"});
-    box.append(head, salvoSlot, scroll, midi, none);
+    box.append(head, salvoSlot, filterSlot, scroll, midi, none);
     new ResizeObserver(fit).observe(scroll);
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -1695,7 +1748,7 @@ const matrixPane = (() => {
     state = s;
     const inst = follow(s);
     none.hidden = !!inst;
-    for (const e of [summary, warn, showAll.parentNode, salvoSlot, scroll, midi]) e.hidden = !inst;
+    for (const e of [summary, warn, showAll.parentNode, filterBox.parentNode, salvoSlot, filterSlot, scroll, midi]) e.hidden = !inst;
     const home = windowOf(layoutOf(s), "matrix") === "main";
     dock.textContent = home ? "Pop out" : "Dock";
     dock.title = home ? "Open the grid in a window of its own" : "Bring the grid back into the main window";
@@ -1709,12 +1762,18 @@ const matrixPane = (() => {
       salvoSlot.replaceChildren(salvos.el);
     }
     salvos.update(m);
+    if (!filterSets || filterSets.id !== inst.id) {
+      filterSets = {id: inst.id, ...filterSetRow(inst)};
+      filterSlot.replaceChildren(filterSets.el);
+    }
+    filterSets.update(m, filterBox.checked);
     draw(inst, m);
   }
   function draw(inst, m) {
     latest = [inst, m];
     if (naming) return;
-    const now = JSON.stringify([inst.id, m, showAll.checked]);
+    const filtering = filterBox.checked;
+    const now = JSON.stringify([inst.id, m, showAll.checked, filtering]);
     if (now === sig) return;
     sig = now;
     const addr = id => CFG.control.param.replace("{instance}", inst.id).replace("{param}", id);
@@ -1785,6 +1844,14 @@ const matrixPane = (() => {
         const loop = o.feedback.includes(i.number);
         if (loop) td.classList.add("loop");
         td.title = `${inName(i)} → ${outName(o)} (${state})` + (loop ? ": feeds back into itself, so it asks first" : "");
+        if (filtering) {                    // a check box: is this Source on the output's panel?
+          const checked = !o.filtered.includes(i.number);
+          td.classList.toggle("checked", checked);
+          td.classList.remove("loop");
+          td.title = `${inName(i)} on ${o.label}'s panel: ${checked ? "shown (click to leave it off)" : "left off (click to show it)"}`;
+          td.onclick = () => send(CFG.control.filter.replace("{instance}", inst.id).replace("{output}", o.id), i.number, checked ? 0 : 1);
+          return;
+        }
         td.onclick = () => {
           if (to === i.number) return send(addr(o.id), 0);
           const ask = () => menubar.dialog("Feedback", el("p", {textContent: `Route ${inName(i)} into ${outName(o)}? It feeds back into itself (one frame behind).`}),
@@ -1795,6 +1862,7 @@ const matrixPane = (() => {
       });
     });
     scroll.replaceChildren(table);
+    scroll.classList.toggle("filtering", filtering);
     fit();
     const ids = inst.id + ":" + m.outputs.map(o => o.id + "=" + o.label).join(",");
     if (ids !== midiSig) {                  // MIDI learn per output: a CC or pads switch it
@@ -2513,10 +2581,11 @@ const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !==
 // File > Settings' tabs (scoobiekw/MagicLumenSynth#494): each section of the dialog is in one of them.
 function settingsTabs() {
   return [{name: "Connections", sections: ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"]},
-          {name: "Rendering", sections: ["Frame rate", "Quality"]},
+          {name: "Rendering", sections: ["Frame rate", "Quality", "Thumbnails"]},
           {name: "Performing", sections: ["Blackout", "Keys"]},
           {name: "Files and memory", sections: ["Shaders folder", "History memory"]},
-          {name: "TouchOSC", sections: ["Colour palette", "Serve to TouchOSC"]}];
+          {name: "TouchOSC", sections: ["Colour palette", "Serve to TouchOSC"]},
+          {name: "Web controller", sections: ["Web controller"]}];
 }
 // The tab File > Settings opens at: the one holding `section` when that names one (a place that
 // points at it: File > Settings > Clock sources), else `kept`, the one opened last, while it is
@@ -2573,8 +2642,10 @@ function renderLink(l) {
 
 // ---------------------------------------------------------------- state
 // An idle instance (nothing on air or watched reads it, so it doesn't run) shows its thumbnail dimmed.
+// While an Output is on air the thumbnails don't update (state's thumbs_paused): each says so.
+const THUMBS_PAUSED = "Thumbnail paused while an Output is on air (File > Settings > Thumbnails)";
 const idleThumbs = new Map();               // instance id -> its tile's thumbnail, found once
-function dimIdle(inst) {
+function dimIdle(inst, paused) {
   let thumb = idleThumbs.get(inst.id);
   if (!thumb || !thumb.isConnected) {        // a selector over the whole page per instance per poll was ~35 ms
     thumb = document.querySelector(`.instance[data-id="${CSS.escape(inst.id)}"] .thumb`);
@@ -2582,7 +2653,7 @@ function dimIdle(inst) {
   }
   if (!thumb) return;
   thumb.classList.toggle("idle", !!inst.idle);
-  const title = inst.idle ? "Idle: not on air, not running" : "";
+  const title = [inst.idle ? "Idle: not on air, not running" : "", paused ? THUMBS_PAUSED : ""].filter(Boolean).join(". ");
   if (thumb.title !== title) thumb.title = title;
 }
 
@@ -2666,6 +2737,7 @@ function drawInstance(inst, s, u, shared) {
       + (r && r.dropped ? ` · ${r.dropped} dropped` : "")
       + (r && r.via ? ` · ${r.via}` : "");
     sendsText = !r ? `${inst.receives_over}: not receiving`
+      : r.resting ? `${inst.receives_over}: closed while idle (Keep Open is off)`
       : r.error ? `${inst.receives_over}: ${r.error}`
       : `${r.receiving ? "Receiving" : "Connected to"} ${inst.receives_over} "${r.source}"${size}`
         + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
@@ -2733,7 +2805,7 @@ function drawInstance(inst, s, u, shared) {
     u.presets.update(inst.presets || []);
     u.measures.update((s.measures || []).filter(m => m.group === inst.name));
   }
-  dimIdle(inst);
+  dimIdle(inst, !!s.thumbs_paused);
   showTally(u, inst);
 }
 // Work that reads layout (sizes, whether a pane is on screen), run in the next frame, after
@@ -3559,6 +3631,7 @@ const menubar = (() => {
     if (r.error) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.error}));
     if (r.copied !== undefined) box.append(Object.assign(document.createElement("p"), {textContent:
       `Copied ${r.copied} file${r.copied === 1 ? "" : "s"} in: they are in the node graph's add menu, under Shaders.`}));
+    if (r.skipped) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.skipped}));
     if (r.warning) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.warning}));
     // #479: what this import brought in, to cull in the Shader manager (its Last import filter)
     const imported = (r.imported || []).length;
@@ -3759,9 +3832,10 @@ const menubar = (() => {
       panels[tab.name].append(Object.assign(document.createElement("h3"), {textContent: title}), ...nodes);
     };
     const labels = {http: "Page (HTTP)", osc: "OSC in", feedback: "OSC feedback out", rtpmidi: "rtpMIDI",
-                    oscquery: "OSCQuery (TCP)"};
+                    oscquery: "OSCQuery (TCP)", controller: "Web controller (TCP)"};
     const notes = {http: "the next free of 20 if it's taken", rtpmidi: "and the port after it",
-                   oscquery: "the parameter tree for Chataigne and other OSCQuery clients"};
+                   oscquery: "the parameter tree for Chataigne and other OSCQuery clients",
+                   controller: "the tablet page, while File > Settings > Web controller is on"};
     const t = document.createElement("table"), inputs = {};
     for (const key of Object.keys(labels)) {
       const tr = t.insertRow();
@@ -3866,6 +3940,15 @@ const menubar = (() => {
     section("Quality", qt, Object.assign(document.createElement("p"), {textContent:
       "Lower is faster. Changing how the wires are kept loads the patch again as it is: its feedback and delays start empty. "
       + `Default: ${st.quality_levels.find(q => q.id === st.quality_default.level).name}.`}));
+    const thumbsOnAir = Object.assign(document.createElement("input"), {type: "checkbox", id: "thumbsOnAir",
+      checked: st.thumbnails.on_air});
+    const thl = document.createElement("label");
+    thl.append(thumbsOnAir, " Update the modules' thumbnails while an Output is on air");
+    section("Thumbnails", thl, Object.assign(document.createElement("p"), {textContent:
+      "Off, each thumbnail keeps its last picture while an Output is on air, and catches up once none is "
+      + "(a module that has none yet still gets one): "
+      + "working them out and reading them back costs every few frames time a large patch needs. Viewers stay live. "
+      + `Default: ${st.thumbnails_default.on_air ? "on" : "off"}.`}));
     const [bklo, bkhi] = st.blackout_range;
     const blackoutBeats = Object.assign(document.createElement("input"), {type: "number", min: bklo, max: bkhi, step: 1,
       value: st.blackout.beats, id: "blackoutBeats"});
@@ -3952,6 +4035,42 @@ const menubar = (() => {
         + "pick this computer (listed as MagicLumenSynth) or type its address and this port. Names and colours changed "
         + "here follow on it at once; a control added or removed sends it the whole layout again. "
         + `Default: off, port ${serveDefault.port}.`}));
+    // The web controller (#684, web_controller.py): served on every network or not, at once; its
+    // link, with the pairing code, as a QR code and as text (st.controller_serving: the host's,
+    // null before frames run); New code pairs afresh, closing the pages paired with the old one.
+    const wcKept = st.controller, wcBox = Object.assign(document.createElement("div"), {id: "controllerNow"});
+    const wcOn = Object.assign(document.createElement("input"), {type: "checkbox", id: "controllerOn", checked: wcKept.on});
+    const wcTable = document.createElement("table");
+    tr = wcTable.insertRow();
+    tr.insertCell().textContent = "Serve";
+    tr.insertCell().append(wcOn);
+    tr.insertCell().textContent = "a controller page for tablets and phones on this computer's networks, beside TouchOSC";
+    const sayController = wc => {
+      wcBox.textContent = "";
+      const line = text => wcBox.append(Object.assign(document.createElement("p"), {textContent: text}));
+      if (!wc) return line("Not serving: no patch is running.");
+      if (wc.error) return line(wc.error);
+      if (!wc.running) return line(`Not serving. Its pairing code is ${wcKept.code}.`);
+      if (wc.qr) wcBox.append(Object.assign(document.createElement("div"), {className: "qr", id: "controllerQr", innerHTML: wc.qr}));
+      wc.urls.forEach((url, k) => wcBox.append(Object.assign(document.createElement("p"), {className: "selectable",
+        textContent: url + (k === 0 && wc.urls.length > 1 ? "  (the QR code's)" : ""), ...(k === 0 ? {id: "controllerUrl"} : {})})));
+      line(wc.clients.length ? "Connected: " + wc.clients.map(c => c.peer.split(":")[0]
+             + (c.rtt_ms !== null ? ` (${Math.round(c.rtt_ms)} ms)` : "")).join(", ")
+           : "No controller connected yet.");
+    };
+    sayController(st.controller_serving);
+    const wcNew = Object.assign(document.createElement("button"), {textContent: "New code", id: "controllerNewCode",
+      title: "Pair with a fresh code: tablets paired with the old one must scan the QR code again"});
+    wcNew.onclick = async () => {
+      const r = await api("/api/controller/code", {});
+      if (!r.ok) { error.textContent = r.error; return; }
+      wcKept.code = r.controller.code;
+      sayController(r.controller_serving);
+    };
+    section("Web controller", wcTable, wcBox, wcNew, Object.assign(document.createElement("p"), {textContent:
+      "Scan the QR code with the tablet's camera, or type the link into its browser (Safari: Share > Add to Home Screen, "
+      + "for the page full screen). The tablet must be on the same network as this computer. The link carries a pairing "
+      + "code; a page without it is refused. Its port is under Connections > Ports. Default: off."}));
     const palette = () => Object.fromEntries(PALETTE_ROWS.map(([key]) =>
       [key, Array.isArray(rigPalette[key]) ? swatches[key].map(el => el.value) : swatches[key][0].value]));
     box.append(error);                              // under the tabs: seen whichever is open
@@ -3963,17 +4082,20 @@ const menubar = (() => {
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value},    // "" is refused, not 0
+                                            thumbnails: {on_air: thumbsOnAir.checked},
                                             pulse: {on: pulseOn.checked, host: pulseHost.value, port: pulsePort.value,
                                                     addresses: Object.fromEntries(Object.entries(pulseAddresses).map(([k, el]) => [k, el.value]))},
-                                            touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}}});
+                                            touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}},
+                                            controller: {on: wcOn.checked}});
       const serveError = r.touchosc_serving && r.touchosc_serving.error ? ` But: ${r.touchosc_serving.error}.` : "";
-      const saved = "Saved. The frame rate, Viewers' fps, quality, Blackout fade, Pulse, history budget and TouchOSC serving are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError;
+      const wcError = r.controller_serving && r.controller_serving.error ? ` But: ${r.controller_serving.error}.` : "";
+      const saved = "Saved. The frame rate, Viewers' fps, quality, thumbnails, Blackout fade, Pulse, history budget, TouchOSC serving and the web controller are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError + wcError;
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
-      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality",
-                  blackout: "Blackout", pulse: "Pulse", touchosc: "Colour palette"}[r.field];
+      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality", thumbnails: "Thumbnails",
+                  blackout: "Blackout", pulse: "Pulse", touchosc: "Colour palette", controller: "Web controller"}[r.field];
       if (at) openTab(settingsTabAt(at));           // at the tab of the setting at fault
       show();
     };
@@ -3991,9 +4113,11 @@ const menubar = (() => {
       for (const k in pulseAddresses) pulseAddresses[k].value = pd.addresses[k];
       quality.value = st.quality_default.level;
       sayQuality();
+      thumbsOnAir.checked = st.thumbnails_default.on_air;
       rigColours();
       serveOn.checked = serveDefault.on;
       servePort.value = serveDefault.port;
+      wcOn.checked = false;
       if (sf) shaders.input.value = sf.default;
       show();
     };
@@ -4209,6 +4333,7 @@ const menubar = (() => {
     },
     group_export: a => exportGroupFile(a.name).then(done),
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
+    graph_find: () => { if (window.graphFind) window.graphFind(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
     graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
     graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
@@ -7691,11 +7816,40 @@ function marqueePick(mode, was, hit) {
   if (mode === "remove") return [...was].filter(id => !hit.includes(id));
   return [...hit];
 }
+// The node graph's find box (#670): the boxes whose name, or module's id or name, has `query` in it
+// (any case), and the Groups whose name has, each with the Group it is in (group: its id, or null at
+// the top level; group_name). Names that start with it come first, then names that have it, then
+// modules'; by name within each; at most `most`.
+function findBoxes(graph, query, most = 30) {
+  const q = (query || "").trim().toLowerCase();
+  if (!q || !graph) return [];
+  const groups = graph.groups || [], inside = {};
+  for (const g of groups) for (const m of g.members) inside[m] = g;
+  const moduleNames = Object.fromEntries((graph.modules || []).map(m => [m.id, m.name]));
+  const has = s => String(s || "").toLowerCase().includes(q);
+  const rank = (name, modules) => {
+    const n = String(name || "").toLowerCase();
+    return n.startsWith(q) ? 0 : n.includes(q) ? 1 : modules.some(has) ? 2 : -1;
+  };
+  const found = [];
+  for (const g of groups) {
+    const r = rank(g.name, []);
+    if (r >= 0) found.push({id: g.id, name: g.name, module: "Group", group: null, group_name: "", rank: r});
+  }
+  for (const b of graph.instances || []) {
+    const g = inside[b.id], r = rank(b.name, [b.module, moduleNames[b.module]]);
+    if (r >= 0) found.push({id: b.id, name: b.name || b.id, module: moduleNames[b.module] || b.module,
+                            group: g ? g.id : null, group_name: g ? g.name : "", rank: r});
+  }
+  found.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  return found.slice(0, most).map(({rank, ...f}) => f);
+}
 const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
   let root = null, hint, fitBtn, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
+  let findInput, findList = null, findAt = 0, findHits = [];  // the find box (#670): its matches, the one marked
   let fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
   // selected: the selected boxes' ids, or the selected wire's "instance/input" (wire); pending: the
@@ -7717,8 +7871,13 @@ const graphPane = (() => {
     if (!r.ok) msg.textContent = r.error || "That edit can't apply";
     return r;
   }
-  // the view (this window's own, not saved): the graph's coordinates shown at zoom k, shifted by (tx, ty)
-  const ZOOM = [0.25, 3];
+  // the view (this window's own, not saved): the graph's coordinates shown at zoom k, shifted by (tx, ty).
+  // Zoomed out no further than ZOOM[0], or than Fit needs to show every box (#635), never past ZOOM_FLOOR.
+  const ZOOM = [0.25, 3], ZOOM_FLOOR = 0.02;
+  // the scrollbars (#635): every box (bounds, graph units, or null) with MARGIN screen px round it,
+  // and the view (size: its CSS px, kept by its ResizeObserver and Fit, so a zoom reads no layout)
+  const MARGIN = 40, BAR = 10, THUMB = 24;
+  let bounds = null, size = {w: 0, h: 0}, bars = null;
   // a box's name: NAME_SIZE graph units, and never under NAME_PX on screen (#406; times the
   // Interface size, as the whole page is)
   const NAME_SIZE = 11, NAME_PX = 10;
@@ -7739,18 +7898,101 @@ const graphPane = (() => {
     }
     return best;
   }
+  function boxBounds() {                    // every box drawn, in graph units: {x0, y0, x1, y1}, or null
+    if (!shown.boxes.length) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of shown.boxes) {
+      const p = places[b.id];
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + W); y1 = Math.max(y1, p.y + height(b));
+    }
+    return {x0, y0, x1, y1};
+  }
+  // the zoom that fits every box in a vw × vh view, PAD round them (ZOOM[0] in a view too small for PAD)
+  const fitZoom = (b, vw, vh) => vw <= 2 * PAD || vh <= 2 * PAD ? ZOOM[0]
+    : Math.min((vw - 2 * PAD) / Math.max(1, b.x1 - b.x0), (vh - 2 * PAD) / Math.max(1, b.y1 - b.y0));
+  function minZoom() {                      // ZOOM[0], or less when Fit needs less to show every box
+    if (!bounds || !size.w || !size.h) return ZOOM[0];
+    return Math.max(ZOOM_FLOOR, Math.min(ZOOM[0], fitZoom(bounds, size.w, size.h)));
+  }
+  // k within the zooms allowed, which always take in the current one: a pan or a scroll keeps the
+  // zoom even when fewer boxes, or a bigger view, would need less zooming out now
+  const zoomed = k => Math.min(ZOOM[1], Math.max(Math.min(minZoom(), cam.k), k));
+  // One scrollbar's reach along an axis of the view (length v): from the boxes' near edge (lo, at
+  // the current camera, screen px) to their far edge, MARGIN past each, and the view wherever it is.
+  // {a, b, span, track, thumb, at}: null when every box shows.
+  function reach(lo, hi, v) {
+    const track = v - BAR;
+    if ((lo >= 0 && hi <= v) || track < THUMB) return null;     // every box shows, or no room for a bar
+    const a = Math.min(0, lo - MARGIN), b = Math.max(v, hi + MARGIN), span = b - a;
+    if (span <= v + 0.5) return null;
+    const thumb = Math.min(track, Math.max(THUMB, track * v / span));
+    return {a, b, span, track, thumb, at: (track - thumb) * -a / (span - v)};
+  }
+  function showBars() {                     // writes only: a zoom's frame reads no layout
+    if (!bars) return;
+    const k = cam.k, b = bounds;
+    const x = b && size.w ? reach(b.x0 * k + cam.tx, b.x1 * k + cam.tx, size.w) : null;
+    const y = b && size.h ? reach(b.y0 * k + cam.ty, b.y1 * k + cam.ty, size.h) : null;
+    bars.x = x; bars.y = y;
+    bars.h.hidden = !x; bars.v.hidden = !y;
+    if (x) Object.assign(bars.h.firstChild.style, {left: x.at + 2 + "px", width: x.thumb - 4 + "px", right: "auto"});
+    if (y) Object.assign(bars.v.firstChild.style, {top: y.at + 2 + "px", height: y.thumb - 4 + "px", bottom: "auto"});
+  }
+  function boundsChanged() { bounds = boxBounds(); showBars(); }
+  // a scrollbar (axis "x" or "y"): its thumb dragged moves the view along the boxes; a press on its
+  // track pages the view that way; the wheel over it scrolls it
+  function makeBar(axis) {
+    const bar = el("div", {className: `graph-scroll ${axis === "x" ? "h" : "v"}`, hidden: true,
+                           title: "Scroll to the rest of the patch (the wheel zooms over the graph and scrolls here)"});
+    const thumb = el("div", {className: "thumb"});
+    bar.append(thumb);
+    const along = axis === "x" ? "clientX" : "clientY", t = axis === "x" ? "tx" : "ty";
+    const moveTo = v => look(cam.k, axis === "x" ? v : cam.tx, axis === "y" ? v : cam.ty);
+    // how far the camera may go: the boxes' far edge to their near one, MARGIN past each, or where it is
+    const limits = r => [cam[t] - (r.b - (axis === "x" ? size.w : size.h)), cam[t] - r.a];
+    const scrollBy = d => {                // d screen px of the view, toward the far edge
+      const r = bars[axis];
+      if (!r) return;
+      const [lo, hi] = limits(r);
+      moveTo(Math.min(hi, Math.max(lo, cam[t] - d)));
+    };
+    bar.addEventListener("mousedown", e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = bars[axis];
+      if (!r) return;
+      if (e.target !== thumb) {             // the track: a view's length that way
+        const box = thumb.getBoundingClientRect(), before = e[along] < (axis === "x" ? box.left : box.top);
+        return scrollBy((before ? -1 : 1) * (axis === "x" ? size.w : size.h) * 0.9);
+      }
+      const start = {at: e[along], cam: cam[t]}, [lo, hi] = limits(r);
+      const per = (r.span - (axis === "x" ? size.w : size.h)) / Math.max(1, r.track - r.thumb);   // camera px a thumb px
+      thumb.classList.add("held");
+      const move = m => moveTo(Math.min(hi, Math.max(lo, start.cam - unzoom(m[along] - start.at) * per)));
+      const up = () => { thumb.classList.remove("held"); removeEventListener("mousemove", move); removeEventListener("mouseup", up); };
+      addEventListener("mousemove", move); addEventListener("mouseup", up);
+    });
+    bar.addEventListener("wheel", e => {
+      if (e.ctrlKey) return;                // a trackpad's pinch: the view's zoom
+      e.preventDefault(); e.stopPropagation();
+      scrollBy(e.deltaY || e.deltaX);
+    }, {passive: false});
+    bar.addEventListener("contextmenu", e => e.stopPropagation());
+    return bar;
+  }
   function look(k, tx, ty) {
     const was = cam.k;
-    cam = {k: Math.min(ZOOM[1], Math.max(ZOOM[0], k)), tx, ty};
+    cam = {k: zoomed(k), tx, ty};
     world.setAttribute("transform", `translate(${cam.tx},${cam.ty}) scale(${cam.k})`);
     const name = Math.max(NAME_SIZE, NAME_PX / cam.k);       // graph units
     svg.style.setProperty("--name-size", name + "px");
     svg.classList.toggle("far", name > NAME_SIZE);
     if (cam.k !== was && boxesG) for (const h of boxesG.querySelectorAll(".port-hit")) h.setAttribute("r", hitRadius());
     if (renaming) renaming.place();
+    showBars();
   }
   function zoomAt(e, factor) {              // zoom about the pointer: what is under it stays there
-    const at = point(e), on = point(e, svg), k = Math.min(ZOOM[1], Math.max(ZOOM[0], cam.k * factor));
+    const at = point(e), on = point(e, svg), k = zoomed(cam.k * factor);
     look(k, on.x - at.x * k, on.y - at.y * k);
   }
   // where a new box of height h goes so its centre is at p (#436): its top-left, in graph units
@@ -7763,16 +8005,12 @@ const graphPane = (() => {
     if (!graph || !shown.boxes.length || !vw || !vh) return;      // hidden, or nothing to show
     if (!anyInView(shown.boxes.map(b => ({...places[b.id], h: height(b)})), vw, vh)) fitAll();
   }
-  function fitAll() {                       // every box in view (no closer than 1:1)
+  function fitAll() {                       // every box in view (no closer than 1:1), however many (#635)
     if (!graph || !shown.boxes.length) return look(1, 0, 0);
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const b of shown.boxes) {
-      const p = places[b.id];
-      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + W); y1 = Math.max(y1, p.y + height(b));
-    }
-    const vw = view.clientWidth, vh = view.clientHeight;
-    const k = Math.min(1, (vw - 2 * PAD) / (x1 - x0), (vh - 2 * PAD) / (y1 - y0));
-    const kk = Math.min(ZOOM[1], Math.max(ZOOM[0], k));
+    bounds = boxBounds();
+    const {x0, y0, x1, y1} = bounds, vw = view.clientWidth, vh = view.clientHeight;
+    size = {w: vw, h: vh};
+    const kk = zoomed(Math.min(1, fitZoom(bounds, vw, vh)));
     look(kk, (vw - (x1 - x0) * kk) / 2 - x0 * kk, (vh - (y1 - y0) * kk) / 2 - y0 * kk);
   }
   function pan(e) {                         // a drag pans; a left click on the background selects nothing
@@ -7891,15 +8129,27 @@ const graphPane = (() => {
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
     crumb = el("span", {className: "crumb breadcrumb", hidden: true});
-    bar.append(crumb, removeBtn, fitBtn, tidyBtn, hint, legend, msg);
+    findInput = el("input", {type: "search", className: "graph-find", placeholder: "Find a box…",
+                             title: "Find a box by its name or its module's, inside Groups too: pick one to open its Group "
+                                    + "and bring it into view (↑ ↓ and Enter pick)"});
+    findInput.addEventListener("input", showFound);
+    findInput.addEventListener("focus", showFound);
+    findInput.addEventListener("blur", () => setTimeout(closeFound, 150));    // a click on a match lands first
+    findInput.addEventListener("keydown", findKey);
+    bar.append(crumb, removeBtn, fitBtn, tidyBtn, findInput, hint, legend, msg);
     view = el("div", {className: "graph-view", tabIndex: 0});
     svg = node("svg", {width: "100%", height: "100%"});
     world = node("g", {});
     wiresG = node("g", {}); boxesG = node("g", {});
     world.append(wiresG, boxesG);
     svg.append(world);
-    view.append(svg);
-    new ResizeObserver(fitIfLost).observe(view);    // moved to another tile or window, or resized
+    bars = {h: makeBar("x"), v: makeBar("y"), x: null, y: null};
+    view.append(svg, bars.h, bars.v);
+    new ResizeObserver(entries => {                 // moved to another tile or window, or resized
+      const r = entries[entries.length - 1].contentRect;
+      size = {w: r.width, h: r.height};
+      fitIfLost(); showBars();
+    }).observe(view);
     // A wheel or trackpad sends many events a frame: they gather into one zoom a frame, since each
     // zoom reads the pointer's place (layout), which on a big patch's page costs a relayout.
     let wheel = null;
@@ -7953,7 +8203,7 @@ const graphPane = (() => {
     // a drag (#260): middle or Alt pans anywhere, so it's caught before the box, port or wire under
     // it, which leave a press this took (defaultPrevented); it goes on up, so an open menu closes
     view.addEventListener("mousedown", e => {
-      if (e.target === view.querySelector(".rename")) return;
+      if (e.target === view.querySelector(".rename") || e.target.closest(".graph-scroll")) return;   // a scrollbar's own
       const how = graphDrag(e, e.target === svg, bgDrag);
       if (!how) return;
       e.preventDefault();
@@ -7987,6 +8237,7 @@ const graphPane = (() => {
     });
     keyBindings.on("graph_leave", e => { if (!inView(e) || !opened) return false; openGroup(null); });
     keyBindings.on("graph_fit", e => { if (!inView(e)) return false; fitAll(); });
+    keyBindings.on("graph_find", () => { findInput.focus(); findInput.select(); });
     keyBindings.on("graph_undo", () => { undo(); });       // the pane's own (a Mapping's are its pane's)
     keyBindings.on("graph_redo", () => { redo(); });
     keyBindings.on("delete_selected", () => { if (!selected.size && !wire) return false; removeSelected(); });
@@ -8223,6 +8474,64 @@ const graphPane = (() => {
     top.onclick = () => openGroup(null);
     crumb.append(top, ` › ${g.name}`);
   }
+  // The find box (#670): its matches listed under it, as a menu's items: name, then the Group it is in
+  function showFound() {
+    findHits = findBoxes(graph, findInput.value);
+    findAt = 0;
+    if (!findHits.length) return closeFound();
+    if (!findList) {
+      findList = el("ul", {className: "menu graph-find-list", role: "menu"});
+      findList.addEventListener("mousedown", e => e.preventDefault());       // the input keeps the focus
+      document.body.append(findList);
+    }
+    findList.textContent = "";
+    findHits.forEach((f, i) => {
+      const li = el("li", {role: "menuitem", title: `${f.name} (${f.module}, ${f.id})`});
+      li.append(el("span", {className: "label", textContent: f.name}),
+                el("span", {className: "key", textContent: f.group ? `in ${f.group_name}` : f.module === "Group" ? "Group" : "Patch"}));
+      li.onmouseenter = () => markFound(i);
+      li.onclick = () => pickFound(f);
+      findList.append(li);
+    });
+    const r = findInput.getBoundingClientRect();
+    Object.assign(findList.style, {left: r.left + "px", top: r.bottom + 2 + "px"});
+    markFound(0);
+  }
+  function markFound(i) {
+    findAt = i;
+    if (!findList) return;
+    [...findList.children].forEach((li, j) => li.classList.toggle("active", j === i));
+    const li = findList.children[i];
+    if (li) li.scrollIntoView({block: "nearest"});
+  }
+  function closeFound() { if (findList) { findList.remove(); findList = null; } findHits = []; }
+  function findKey(e) {
+    e.stopPropagation();                    // the graph's keys (Delete, B, F...) stay out of the box
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (findHits.length) markFound((findAt + (e.key === "ArrowDown" ? 1 : findHits.length - 1)) % findHits.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (findHits[findAt]) pickFound(findHits[findAt]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      findInput.value = ""; closeFound(); view.focus({preventScroll: true});
+    }
+  }
+  // a match picked: its Group opened (or the top level), the box chosen as a click would and brought
+  // to the middle of the view, near enough to read
+  function pickFound(f) {
+    closeFound();
+    say("");
+    if (!graph) return;
+    if (opened !== f.group) openGroup(f.group);
+    if (!places[f.id]) return say(`${f.name} isn't drawn on the graph`);
+    choose(f.id);
+    const q = places[f.id], b = shown.boxes.find(b => b.id === f.id), h = b ? height(b) : HEAD;
+    const vw = view.clientWidth, vh = view.clientHeight, k = zoomed(Math.max(cam.k, 1));
+    look(k, vw / 2 - (q.x + W / 2) * k, vh / 2 - (q.y + h / 2) * k);
+    view.focus({preventScroll: true});
+  }
   function openGroup(id) {                  // a Group's inside, or (null) the top level, fitted
     opened = id && groupById(id) ? id : null;
     selected = new Set(); wire = null; sig = ""; added = null;
@@ -8305,6 +8614,7 @@ const graphPane = (() => {
     boxesG.textContent = "";
     for (const b of shown.boxes) drawBox(b);
     drawWires();
+    boundsChanged();
     if (grouping) {                         // the Group just made: selected
       const g = (graph.groups || []).find(g => grouping.every(id => g.members.includes(id)));
       if (g) { selected = new Set([g.id]); grouping = null; }
@@ -8403,7 +8713,7 @@ const graphPane = (() => {
         places[id] = {x: from[id].x + dx, y: from[id].y + dy};     // anywhere: the canvas pans every way
         if (gs[id]) gs[id].setAttribute("transform", `translate(${places[id].x},${places[id].y})`);
       }
-      drawWires();
+      drawWires(); boundsChanged();
     };
     const up = () => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
@@ -8478,6 +8788,7 @@ const graphPane = (() => {
     }
     removeBtn.disabled = !(selected.size || wire);
     [hint.textContent, hint.title] = graphHint(bgDrag);
+    if (s.thumbs_paused) { hint.textContent += " · Thumbnails paused: an Output is on air"; hint.title += ". Thumbnails don't update while an Output is on air (File > Settings > Thumbnails)"; }
     fitBtn.title = `Every box in view (F); middle-drag or Alt+drag pans, the wheel zooms, a drag on the background ${bgDrag === "pan" ? "pans" : "selects"}`;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
@@ -8548,6 +8859,19 @@ const graphPane = (() => {
   };
   window.graphSaveGroup = id => saveGroup(id || [...selected].find(groupById));
   window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
+  // Edit > Find in node graph: the pane shown first if it's hidden or behind another tab (in its own
+  // window, if that is where it was: that window's Ctrl+F finds there), then its find box focused
+  const graphShown = () => !!root && !$("parked").contains(root) && root.getClientRects().length > 0;
+  window.graphFind = async () => {
+    if (!root) return;
+    if (!graphShown()) {
+      await api("/api/layout", {op: "show", pane: "graph"});
+      for (let i = 0; i < 30 && !graphShown(); i++) await new Promise(r => setTimeout(r, 100));
+    }
+    if (graphShown()) { findInput.focus(); findInput.select(); }
+  };
+  window.graphFound = text => { findInput.value = text; showFound(); return findHits; };     // the find box typed into
+  window.graphPickFound = i => { if (findHits[i]) pickFound(findHits[i]); };              // and a match picked
   window.graphRedo = () => redo();
   window.graphExercise = () => {            // click the first box with an output, as a performer would
     const b = graph && shown.boxes.find(b => b.outputs.length && !b.members && b.id !== IN && b.id !== OUT);

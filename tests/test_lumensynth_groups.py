@@ -163,6 +163,18 @@ def test_a_control_kept_off_the_touchosc_page_keeps_its_flag_through_a_group_op(
     assert "touchosc" not in hue and groups.on_touchosc(hue)
 
 
+def test_a_control_laid_out_on_another_groups_page_keeps_its_placement_through_a_group_op():
+    """"touchosc_page" (MagicLumenSynth#654) rides a grouping (a library or a paste) when it names
+    something, and is dropped when it doesn't."""
+    patch = grouped(controls=[{"param": ["key1", "tolerance"], "touchosc_page": "logo"},
+                              {"param": ["color1", "hue_shift"], "touchosc_page": ""},
+                              {"param": ["color1", "saturation"], "touchosc_page": 3}])
+    tolerance, hue, saturation = patch["groups"][0]["controls"]
+    assert tolerance["touchosc_page"] == "logo" and groups.touchosc_page(tolerance) == "logo"
+    assert "touchosc_page" not in hue and "touchosc_page" not in saturation
+    assert groups.touchosc_page(hue) is None and groups.touchosc_page({"touchosc_page": 3}) is None
+
+
 def test_two_controls_of_the_same_parameter_name_get_ids_told_apart():
     patch = chain()
     patch["instances"].append({"id": "key2", "module": "key"})

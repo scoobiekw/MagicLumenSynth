@@ -7,6 +7,9 @@ Spout, Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
+**Download:** [the latest release](https://github.com/scoobiekw/MagicLumenSynth/releases/latest)
+(Windows and Mac builds, with its notes).
+
 Releases are on this repo's Releases page, tagged `magiclumensynth-vX.Y.Z`; up to 0.3.01 they
 were all prereleases. Releases up to 0.1.7 were published from scoobiekw/MagicMoireStudio, which held both products
 until the split.
@@ -73,9 +76,9 @@ instead (the tests' real-library checks use it). Linux has no libomt release.
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
 development). The page is on http://127.0.0.1:8775 (or the next free port); OSC comes in on 9010,
 feedback goes out on 9011, rtpMIDI listens on 5004 and 5005, and OSCQuery serves the parameter tree
-on TCP 9012. **File > Settings…** changes these ports for the next start (kept in the settings
-folder's `ports.json`); `--port`, `--osc-port`, `--feedback-port`, `--rtpmidi-port` and
-`--oscquery-port` override them for one run. When an update installs itself
+on TCP 9012, and the web controller (while it is on) on TCP 9013. **File > Settings…** changes these
+ports for the next start (kept in the settings folder's `ports.json`); `--port`, `--osc-port`,
+`--feedback-port`, `--rtpmidi-port`, `--oscquery-port` and `--controller-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
 
 **Canvas wizard.** File > Canvas wizard… (also in Edit > Canvas size) sets up a projection
@@ -255,13 +258,38 @@ status line at the bottom of the page says what it is listed as.
 MagicLumenSynth sends feedback to every device that has sent it OSC lately (the 8 most recent, so a
 tablet running TouchOSC and a computer running Chataigne both follow it; File > Settings lists
 them), and a device gets every value the first time it does, so press anything once (or send `/lumensynth/sync`) and the layout
-catches up.
+catches up. `/lumensynth/sync <id> ...` sends those instances' values alone, in that order: the
+exported layout's tab rows ask for the instances the picked tab shows, as every value of a big
+patch is a lot to send at each tab. Feedback goes in packets of at most 1,400 bytes, so a large
+sync arrives whole.
+
+**Reset.** `/lumensynth/<instance>/<param>/reset` puts a parameter back to its value in the patch as
+last opened or saved (the show's home, not the module's default), and `/lumensynth/<instance>/reset`
+every parameter of an instance; a Group's address resets its members, and a Group's Control's
+address its parameter. Any OSC sender (Chataigne, a MIDI mapping's OSC, a button of your own) can
+send them; a 0 argument (a button's release) does nothing. Each reset is one step of Undo (Edit >
+Undo, `/lumensynth/undo`), glides and waits for its quantize as a hand move does, and leaves a
+Matrix's crosspoints and Use take alone. An instance with a parameter called `reset` (Feedback's Trigger) keeps
+that address for it. In an exported layout, **double-tap** a fader or an XY pad to send its reset:
+two quick taps that barely move it, the second within about 0.3 s of the first (a drag or a quick
+move doesn't count); on a shared page it resets the Group its tab picked. Each fader's TouchOSC
+default is its saved value too.
 
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
 radios driven by a short Lua script: their tag holds the address and the choice for each step.
 `python tools/touchosc_layout.py` rebuilds the file from the rig's modules;
 `tests/test_lumensynth_touchosc.py` checks that every control addresses something the rig
 answers and follows its feedback.
+
+## Web controller
+
+A tablet or phone can play the patch from its browser, beside TouchOSC or instead of it, with no app
+to buy (scoobiekw/MagicLumenSynth#681). Turn it on in **File > Settings > Web controller** and scan the
+QR code there with the tablet's camera (in Safari, Share > Add to Home Screen opens it full screen).
+The page shows the Perform view's faders and choices, the crossfader, Tap, and a joystick, zoom rocker
+and presets for each PTZ camera. It is served on TCP 9013 on every network, apart from the app's own
+page, and serves the controller alone; its link carries a pairing code, and a page without it is
+refused (New code there closes the old link). At most four pages at once.
 
 ## Chataigne and other OSCQuery clients
 
@@ -357,10 +385,12 @@ frames resume (`lumensynth/stall.py`).
 | `lumensynth/touchosc_wire.py` / `lumensynth/touchosc_serve.py` | That layout as TouchOSC's editor sends it (MessagePack), and the server that sends it to TouchOSC (File > Settings > TouchOSC > Serve to TouchOSC) |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
+| `tools/touchosc_budget_variants.py` | Bigger copies of a TouchOSC layout, to measure how many nodes a tablet handles smoothly |
 | `tools/list_displays.py` | Pre-flight for projectors: the displays as the projector windows number them, with size, refresh and scaling, and what would get in the way of a blend |
 | `tools/dmx_send.py` | Stands in for a lighting console: sends Art-Net or sACN (a fader, or a pixel map for DMX In), to check DMX in by hand |
 | `tools/merge_order.py` | Trial-merges the open PRs with main and with each other: which files conflict, and an order to merge them in |
 | `tools/frame_profile.py` | Where a frame's time goes: times the frame thread, the GL calls and the GPU on a patch, in a copy of its own (`docs/research/render-performance.md`); `tools/profile_patches/` holds the patches it is run on that aren't bundled |
+| `tools/feedback_load.py` | What controllers' feedback costs the frames: a Host renders a patch at 60 fps while a process of its own plays tablets (each fed back) and OSCQuery clients, scenario by scenario (#683) |
 | `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's licence |
 | `THIRD_PARTY_NOTICES.md` | The licences of the libraries the builds bundle |
 | `docs/projector-test-plan.md` | The run sheet for a session with real projectors: setup, the three-projector blend, Keystone and Bend, what to capture, fallbacks |
