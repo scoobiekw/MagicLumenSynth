@@ -86,6 +86,14 @@ surface of any shape: it asks the surface's shape and what feeds it (blended pro
 controller's input), measures what a frame costs this computer, and gives the canvas to draw at the
 frame rate below, with how much each Output scales it up or down (`docs/canvas-wizard.md`).
 
+**Laptops with two GPUs.** On a laptop with integrated and discrete graphics (NVIDIA Optimus,
+AMD switchable), Windows may start the app on the integrated GPU, which drops frames. Assign it
+to the discrete one once: Windows Settings > System > Display > Graphics, add
+`MagicLumenSynth.exe` (or `python.exe`, running from source), Options > **High performance**,
+then restart the app. The NVIDIA Control Panel's Manage 3D settings > Program Settings does the
+same. The page's status line says "GPU: drawing on …" while it draws on an integrated or software
+renderer, and the log names the renderer at every start (`GL renderer: …`).
+
 **Frame rate.** File > Settings… also sets the frame rate, 60, 50, 30 or 25 fps or **Automatic**
 (the fastest whose frame the render fits in within the **headroom**, 90% of a frame as it comes),
 at once; it is kept in `frame_rate.json`. The status line shows the fps it runs at against its
