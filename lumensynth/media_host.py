@@ -27,6 +27,11 @@ upload waits until it runs) it:
 - asks its Player (media.Player) for the frame at the play head, in the direction it is heading,
   and uploads the nearest one decoded when it has changed. An audio file plays out through
   AudioOut at `volume`.
+
+It is still (services.Service.still, graph.may_hold): it does that frame's work in hold_key,
+before the graph decides whether its pass runs, and the key changes only when another frame was
+uploaded, or it starts or stops showing one. So paused, on a still image, or on a video slower
+than the show (a 30 fps clip at 60), its instance and what reads it keep last frame's picture.
 """
 import moderngl
 
@@ -44,6 +49,7 @@ MAX_STEP = 0.5          # seconds: a longer gap between frames (a stall) moves t
 
 class MediaService:
     watched = False
+    still = True
     audio_factory = None        # sounddevice.OutputStream's stand-in (tests); None: sounddevice's
 
     def __init__(self, graph):
@@ -62,6 +68,8 @@ class MediaService:
         self._scrub = None          # scrub as last seen
         self._time = None           # the frame time last stepped to
         self._handed = False        # take_over gave its player to a new service
+        self._pictures = 0          # counts the frames uploaded: hold_key's
+        self._got = None            # (Graph.frame, texture or None) hold_key's frame showed
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -181,8 +189,8 @@ class MediaService:
         self.graph.measurements.publish(values)
 
     # ---------------------------------------------------------------- the service
-    def uniforms(self, params, unit):
-        inst = self._owner()
+    def _frame(self, inst, params):
+        """This frame's work (_tick) and its picture: the uploaded texture, or None for none."""
         self._tick(inst, params)
         frame = None
         m, t = self.media, self.transport
@@ -195,12 +203,22 @@ class MediaService:
         if frame is not None and self.uploaded != (m, frame[0]):
             self.pixels.write(self.graph.ctx, frame[1])
             self.uploaded = (m, frame[0])
+            self._pictures += 1
         texture = self.pixels.texture
-        live = frame is not None and texture is not None
-        (texture if live else self.graph.empty).use(unit)
-        size = texture.size if live else (1, 1)
+        return texture if frame is not None and texture is not None else None
+
+    def hold_key(self, inst):
+        texture = self._frame(inst, self.graph.values(inst))
+        self._got = (self.graph.frame, texture)
+        return self._pictures, None if texture is None else texture.size
+
+    def uniforms(self, params, unit):
+        got, self._got = self._got, None
+        texture = got[1] if got is not None and got[0] == self.graph.frame else self._frame(self._owner(), params)
+        (texture or self.graph.empty).use(unit)
+        size = texture.size if texture is not None else (1, 1)
         return {"source_frame": unit, "source_size": (float(size[0]), float(size[1])),
-                "source_live": int(live), "source_top_first": 1}
+                "source_live": int(texture is not None), "source_top_first": 1}
 
     def port_uniforms(self, inst, params, unit, index):
         return {}

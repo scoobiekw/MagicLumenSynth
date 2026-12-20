@@ -270,13 +270,15 @@ OPENINGS = itertools.count(1)   # numbers each time a source opens, in order (So
 class Service:
     watched = False         # True: the instance runs every frame, on air or not (on_air.py)
     still = False           # True: what it gives the pass follows from the instance's parameters, the
-                            # canvas's size and the wires into it alone; it keeps nothing from frame
-                            # to frame, reads no clock and receives nothing, so its instance may keep
-                            # last frame's picture while none of those changed (graph.may_hold)
+                            # canvas's size, the wires into it and its hold_key alone; it keeps
+                            # nothing else from frame to frame and reads no clock, so its instance may
+                            # keep last frame's picture while none of those changed (graph.may_hold)
 
     def hold_key(self, inst):
         """For a still service: what it gives inst's pass that the instance's parameters and wires
-        don't say, compared frame to frame (Graph._hold_key): a change draws the pass again."""
+        don't say, compared frame to frame (Graph._hold_key): a change draws the pass again.
+        Called once a frame the instance runs, before its pass or instead of it (a receiver
+        receives here: SourceService, media_host.MediaService)."""
         return None
 
     def uniforms(self, params, unit):
@@ -1447,7 +1449,14 @@ class SourceService(Service):
     """Receives a source module's picture (receives.py) and binds it for its pass. Idle, it keeps
     its receiver open (Receives.keep), so a cut to it is instant, unless its Keep Open is off:
     then it lets the receiver go (Receives.rest) and opens it again once it runs on air or as a
-    preview; an inspection (a thumbnail, Graph.inspect) opens none."""
+    preview; an inspection (a thumbnail, Graph.inspect) opens none.
+
+    It is still (Service.still): it receives in hold_key, before the graph decides whether its
+    pass runs, and the key changes only when a new frame came (Receiver.frames), from another
+    receiver, or it starts or stops receiving; so on a frame with nothing new (a camera slower
+    than the show, a paused NDI source, one not there) its instance, and what reads it, keep last
+    frame's picture. The pass on that frame binds what was received there (_frame)."""
+    still = True
     system = None
     options = ()            # the parameters that open a different receiver
     name = "source"         # the parameter that names the source
@@ -1457,6 +1466,9 @@ class SourceService(Service):
         self.opened = 0         # when a frame last came after none, as an OPENINGS number (Graph.openings)
         self._live = False      # a frame came as of its last run (source_live)
         self._receiver = None   # the receiver it ran with last: another is a new opening
+        self._seen = None       # (receiver, its frames count) as last received
+        self._pictures = 0      # counts the new pictures received: hold_key's
+        self._got = None        # (Graph.frame, texture, uniforms but source_frame) received by hold_key
 
     def _owner(self):
         return next(i for i in self.graph.instances.values() if self in i.services)
@@ -1466,18 +1478,35 @@ class SourceService(Service):
         system = receives.texture_system if self.system is None else self.system
         return system, params[self.name], {o: params[o] for o in self.options}
 
-    def uniforms(self, params, unit):
+    def _frame(self, params):
+        """Receive this frame's picture: (texture or None, the uniforms but source_frame)."""
         system, name, options = self._receive(params)
         opens = params[KEEP_OPEN] or self.graph.on_air
-        texture = self.graph.receives.receive(self.graph.ctx, system, name, self._owner().id, options, opens)
-        (texture or self.graph.empty).use(unit)
-        live, receiver = texture is not None, self.graph.receives.opened(system, name, options)
+        receives = self.graph.receives
+        texture = receives.receive(self.graph.ctx, system, name, self._owner().id, options, opens)
+        live, receiver = texture is not None, receives.opened(system, name, options)
         if live and (not self._live or receiver is not self._receiver):
             self.opened = next(OPENINGS)
         self._live, self._receiver = live, receiver
-        receiver_top_first = self.graph.receives.top_first(system, name, options)
-        return {"source_frame": unit, "source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
-                "source_live": int(texture is not None), "source_top_first": int(receiver_top_first)}
+        frames = getattr(receiver, "frames", None)
+        if receiver is not None and (frames is None or self._seen is None or receiver is not self._seen[0]
+                                     or frames != self._seen[1]):
+            self._pictures += 1                 # a new picture (or a receiver that can't say: as new)
+        self._seen = (receiver, frames)
+        receiver_top_first = receives.top_first(system, name, options)
+        return texture, {"source_size": tuple(float(v) for v in (texture.size if texture else (1, 1))),
+                         "source_live": int(live), "source_top_first": int(receiver_top_first)}
+
+    def hold_key(self, inst):
+        texture, uniforms = self._frame(self.graph.values(inst))
+        self._got = (self.graph.frame, texture, uniforms)
+        return self._pictures, uniforms["source_live"], uniforms["source_size"], uniforms["source_top_first"]
+
+    def uniforms(self, params, unit):
+        got, self._got = self._got, None
+        texture, uniforms = got[1:] if got is not None and got[0] == self.graph.frame else self._frame(params)
+        (texture or self.graph.empty).use(unit)
+        return {"source_frame": unit, **uniforms}
 
     def idle(self, inst):
         params = self.graph.values(inst)
@@ -1494,7 +1523,7 @@ class TextureInService(SourceService):
 
 class NdiService(SourceService):
     """NDI In: receives its source, and moves it where the source takes PTZ (ndi_ptz.py), each
-    frame on air, running or idle (never in a warm-up: that copy is thrown away)."""
+    frame on air, running, holding or idle (never in a warm-up: that copy is thrown away)."""
     system = "ndi"
     options = ("bandwidth",)
 
@@ -1508,8 +1537,10 @@ class NdiService(SourceService):
             system, name, options = self._receive(params)
             self.ptz.tick(inst, params, self.graph.receives.opened(system, name, options), self.graph.frame_time)
 
-    def after(self, inst, params, on_air):
-        self._ptz(inst, params)
+    def _frame(self, params):
+        found = super()._frame(params)          # once a frame it runs or holds (SourceService.hold_key)
+        self._ptz(self._owner(), params)
+        return found
 
     def idle(self, inst):
         super().idle(inst)
