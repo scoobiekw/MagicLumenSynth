@@ -1709,6 +1709,77 @@ def test_no_control_overlaps_another_or_leaves_its_page(instrument):
 
 # --- The rig's style, docs/touchosc-style.md (scoobiekw/MagicLumenSynth#568)
 
+# The web controller draws touchosc_wire.tree of the layout TouchOSC is served (#685): the rules
+# below run against both, the tree read back as the XML these helpers read.
+def _value_xml(kind, v, el):
+    if kind in ("r", "c"):
+        for k, x in zip("xywh" if kind == "r" else "rgba", v):
+            ET.SubElement(el, k).text = f"{float(x):.7g}"           # float32s, as sent
+    elif kind == "b":
+        el.text = "1" if v else "0"
+    elif kind == "f":
+        el.text = f"{float(v):.7g}"
+    else:
+        el.text = str(v)
+
+
+def _node_xml(n, parent):
+    types = {v: k for k, v in touchosc_wire.TYPES.items()}
+    el = ET.SubElement(parent, "node", ID=n[0], type=types[n[1]])
+    props = ET.SubElement(el, "properties")
+    for kind, key, value in n[2]:
+        p = ET.SubElement(props, "property", type=kind)
+        ET.SubElement(p, "key").text = key
+        _value_xml(kind, value, ET.SubElement(p, "value"))
+    values = ET.SubElement(el, "values")
+    for key, locked, ldc, default, _, pull in n[3]:
+        v = ET.SubElement(values, "value")
+        for tag, text in (("key", key), ("locked", int(locked)), ("lockedDefaultCurrent", int(ldc)),
+                          ("default", default), ("defaultPull", pull)):
+            ET.SubElement(v, tag).text = str(text)
+    messages = ET.SubElement(el, "messages")
+    partials = {v: k for k, v in touchosc_wire.PARTIALS.items()}
+    conversions = {v: k for k, v in touchosc_wire.CONVERSIONS.items()}
+    conditions = {v: k for k, v in touchosc_wire.CONDITIONS.items()}
+    for enabled, send, receive, feedback, _, connections, triggers, path, args in n[4][1]:
+        m = ET.SubElement(messages, "osc")
+        for tag, flag in (("enabled", enabled), ("send", send), ("receive", receive), ("feedback", feedback)):
+            ET.SubElement(m, tag).text = "1" if flag else "0"
+        ET.SubElement(m, "connections").text = connections
+        ts = ET.SubElement(m, "triggers")
+        for var, condition in triggers:
+            t = ET.SubElement(ts, "trigger")
+            ET.SubElement(t, "var").text = var
+            ET.SubElement(t, "condition").text = conditions[condition]
+        for tag, parts in (("path", path), ("arguments", args)):
+            holder = ET.SubElement(m, tag)
+            for type_, conversion, value, lo, hi in parts:
+                q = ET.SubElement(holder, "partial")
+                for k, text in (("type", partials[type_]), ("conversion", conversions[conversion]),
+                                ("value", value), ("scaleMin", f"{float(lo):.7g}"), ("scaleMax", f"{float(hi):.7g}")):
+                    ET.SubElement(q, k).text = text
+    children = ET.SubElement(el, "children")
+    for c in n[5]:
+        _node_xml(c, children)
+
+
+def served(blob):
+    """`blob` (a .tosc's bytes) as the web controller draws it: touchosc_wire.tree of its XML,
+    read back into a .tosc's bytes."""
+    root = ET.Element("lexml", version="5")
+    _node_xml(touchosc_wire.tree(zlib.decompress(blob)), root)
+    return zlib.compress(ET.tostring(root))
+
+
+@pytest.fixture(params=["tosc", "page"])
+def styled(request):
+    """The instrument's layout as a rule below reads it: the .tosc's, or the page's (served)."""
+    def layout(h):
+        blob, rest = instrument_layout(h)
+        return (blob if request.param == "tosc" else served(blob)), rest
+    return layout
+
+
 def colour_of(n):
     v = n.find("properties/property[key='color']/value")
     return tuple(round(float(v.findtext(k)), 2) for k in "rgb")
@@ -1727,11 +1798,11 @@ def near(a, b):
     return all(abs(x - y) <= 0.01 for x, y in zip(a, b))
 
 
-def test_tab_rows_sit_under_what_they_pick(instrument):
+def test_tab_rows_sit_under_what_they_pick(instrument, styled):
     """Rule 1, as the rig's pagers: the master row along the screen's bottom, everything else over
     it; Perform's tab row under its pages; Setup's at Setup's bottom, over the master row. Each
     spans the margins."""
-    blob, _ = instrument_layout(instrument)
+    blob, _ = styled(instrument)
     w, h = touchosc_export.SIZE
     root = tree(blob).find("node")
     kids = {prop(n, "name"): n for n in root.findall("children/node")}
@@ -1748,11 +1819,11 @@ def test_tab_rows_sit_under_what_they_pick(instrument):
         assert (x, rw) == (touchosc_export.MARGIN, w - 2 * touchosc_export.MARGIN)
 
 
-def test_a_tab_its_level_and_its_page_share_a_colour(instrument):
+def test_a_tab_its_level_and_its_page_share_a_colour(instrument, styled):
     """Rule 2: each Perform tab in the rig's colours, in order (the Master's Composition its
     magenta), dim behind and full when picked; the level under it and its page's controls in the
     same colour; a page several tabs share carries each tab's colour to its controls."""
-    blob, _ = instrument_layout(instrument)
+    blob, _ = styled(instrument)
     tabs = tab_row(blob)
     colours = tab_colours_of(blob, "tabs")
     assert all(near(box, tag) for box, tag in colours)
@@ -1778,11 +1849,11 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument):
     assert "self.color = Color(c[1], c[2], c[3])" in prop(nodes["tabs"], "script")
 
 
-def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(instrument):
+def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(instrument, styled):
     """Rule 2 on the master row (Setup grey, the slot tabs and the Destinations' in the rig's outer
     pager's colours, Perform its teal) and Setup's tab row: the Nest page in its first slot tab's colour,
     the Destinations' page and each input's page in its tab's (a Safe Salvo red)."""
-    blob, _ = instrument_layout(instrument)
+    blob, _ = styled(instrument)
     master = [box for box, _ in tab_colours_of(blob, "master")]
     assert [near(c, e) for c, e in zip(master[1:10], touchosc_palette.SLOT_COLOURS[:9])] == [True] * 9
     assert near(master[10], touchosc_palette.PERFORM_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
@@ -1847,12 +1918,12 @@ def norm_param(address):
     return parts[2], parts[3]
 
 
-def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument):
+def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument, styled):
     """Rule 3: no page holds an X fader beside its Y fader (position_x and position_y, dx and dy,
     a PTZ head's pan and tilt...); each pad sends and follows both addresses, x then y, a block per
     tab or routed input; the PTZ head's pan and tilt are one pad on its Setup page and on the
     Nest page (its routed input's)."""
-    blob, _ = instrument_layout(instrument)
+    blob, _ = styled(instrument)
     faders = {norm_param(a) for n in tree(blob).iter("node") if n.get("type") == "FADER"
               for a in paths(n) if a.endswith("/norm")}
     for iid, pid in faders:
@@ -1906,12 +1977,12 @@ def test_the_nest_pads_stand_as_tall_as_the_faders_just_after_each_inputs_own():
     assert te.nest_frames(5, 14, 0)[2:4] == te.nest_frames()[2:4]   # no pads: the rig's
 
 
-def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument):
+def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument, styled):
     """Rule 5, as the maintainer asked ("Buttons, scaled for standard iPad"): on Perform and Setup
     every button, Bypass and Take, and each step of a row of choices (a grid's lines too), is at
     least 44 px either way, Apple's 44 pt on a 1024 x 768 pt iPad, the tab rows' steps too (the
     master row's, below); a Preview under its Program (half height, as the rig's) aside."""
-    blob, _ = instrument_layout(instrument)
+    blob, _ = styled(instrument)
     seen = 0
     for root in (perform_group(blob), setup_group(blob)):
         for n in root.iter("node"):
@@ -1930,9 +2001,9 @@ def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument)
     assert frame(master)[3] >= 44 and frame(master)[2] / int(prop(master, "steps")) >= 44
 
 
-def test_every_touch_target_is_at_least_20_px_either_way(instrument):
+def test_every_touch_target_is_at_least_20_px_either_way(instrument, styled):
     """Rule 5 (the rig's smallest, 17 x 20, scaled): a row's each step, too."""
-    blob, _ = instrument_layout(instrument)
+    blob, _ = styled(instrument)
     for n in tree(blob).iter("node"):
         if n.get("type") in TOUCHED and prop(n, "interactive") != "0":
             _, _, w, h = frame(n)
@@ -1941,10 +2012,10 @@ def test_every_touch_target_is_at_least_20_px_either_way(instrument):
             assert w >= 20 and h >= 20, prop(n, "name")
 
 
-def test_edges_line_up(instrument):
+def test_edges_line_up(instrument, styled):
     """Rule 6: faders that start together end together; the levels, the Master's too, share their
     top and bottom; a tab row's steps abut."""
-    blob, _ = instrument_layout(instrument)
+    blob, _ = styled(instrument)
     for parent, _ in parents(blob):
         ends = {}
         for n in parent.findall("children/node"):

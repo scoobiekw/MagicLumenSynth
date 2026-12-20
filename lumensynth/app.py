@@ -946,7 +946,8 @@ class App:
         self.touchosc_server = TouchOscServer(self.served_touchosc_layout, self.served_touchosc_signature)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
-        self.web_controller = WebController(host, self.osc, controller["code"], title=lambda: self.patch_name)
+        self.web_controller = WebController(host, self.osc, controller["code"], self.served_touchosc_layout,
+                                            self.served_touchosc_signature, title=lambda: self.patch_name)
         self.serve_controller(controller)
         source = rtpmidi_source()
         with host.lock:
