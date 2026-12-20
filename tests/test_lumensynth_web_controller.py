@@ -6,12 +6,14 @@ Performance instrument holding the frame rate."""
 import base64
 import json
 import os
+import re
 import socket
 import struct
 import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,6 +26,8 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import qr  # noqa: E402
 from lumensynth import settings  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
+from lumensynth import touchosc_wire  # noqa: E402
 from lumensynth import web_controller  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
@@ -192,7 +196,7 @@ class Page:
         """The next frame: ("text", message) or ("close", code); None if none comes in time."""
         self.sock.settimeout(timeout)
         try:
-            opcode, payload = read_frame(self._recv)
+            opcode, payload = read_frame(self._recv, most=1 << 26)     # a layout is a megabyte or so
         except (socket.timeout, TimeoutError, ConnectionError):
             return None
         if opcode == OPCODE_TEXT:
@@ -266,30 +270,52 @@ def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monke
     assert wc.paired("10.0.0.9", CODE)
 
 
-def test_hello_gives_the_layout_from_the_perform_view_and_the_ptz_cameras(page):
+def synced(page, have=None):
+    """hello, then the page's sync: the layout and every value it listens on. (layout, values)"""
     hello = page.until(lambda m: "hello" in m)["hello"]
     assert hello["protocol"] == web_controller.PROTOCOL
-    lay = hello["layout"]
-    assert lay["title"] == "Show" and lay["tap"] == "/lumensynth/tap" and lay["presets"] == web_controller.PRESETS
-    assert lay["controls"][0] == {"label": "Fade", "address": FADE, "kind": "fader", "norm": FADE + "/norm"}
-    assert lay["controls"][1]["kind"] == "choice" and lay["controls"][1]["address"] == MODE
-    assert "difference" in lay["controls"][1]["choices"]
-    assert lay["controls"][2]["kind"] == "trigger"
-    assert lay["cameras"] == [{"id": "ptz1", "name": "Stage cam", "address": "/lumensynth/ptz1"}]
-
-
-def test_subscribing_sends_those_values_alone_then_what_changes(page, host):
-    page.until(lambda m: "hello" in m)
-    page.send({"subscribe": [FADE + "/norm", MODE, "/lumensynth/nobody/here", 5]})
+    page.send({"sync": True, "have": have, "epoch": hello["epoch"]})
+    lay = page.until(lambda m: "layout" in m) if have is None else None
     full = page.until(lambda m: m.get("full"))
-    assert set(full["values"]) == {FADE + "/norm", MODE}
+    return (lay["layout"] if lay else None), full["values"]
+
+
+def nodes(root):
+    yield root
+    for c in root[5]:
+        yield from nodes(c)
+
+
+def named(root, name):
+    return next(n for n in nodes(root) if dict((p[1], p[2]) for p in n[2]).get("name") == name)
+
+
+def test_the_layout_is_the_touchosc_layout_tree_with_its_scripts_once_each(page, host):
+    lay, values = synced(page)
+    assert lay["title"] == "Show" and lay["size"] == [1024, 768]
+    xml = web_controller.patch_layout(host, "Show")
+    root = touchosc_wire.tree(xml)
+    unpacked = json.loads(json.dumps(lay["root"]))
+    for n in nodes(unpacked):                  # each script an index into "scripts"
+        for p in n[2]:
+            if p[1] == "script" and isinstance(p[2], int):
+                p[2] = lay["scripts"][p[2]]
+    assert unpacked == json.loads(json.dumps(root))     # the tree TouchOSC is served
+    assert len(lay["scripts"]) == len(set(lay["scripts"]))
+    listened = web_controller.listened(root)
+    assert FADE + "/norm" in {a for a in values} and set(values) <= set(listened.values())
+    assert values[FADE + "/norm"] == [pytest.approx(0.5)]
+
+
+def test_feedback_sends_what_changes_among_what_the_layout_listens_on(page, host):
+    synced(page)
     assert host.apply_control_message(MODE, ["add"])
-    changed = page.until(lambda m: "values" in m and not m.get("full"))
-    assert changed["values"] == {MODE: ["add"]}
+    changed = page.until(lambda m: "values" in m and MODE in m["values"] and not m.get("full"))
+    assert changed["values"][MODE] == ["add"]
 
 
 def test_a_pages_messages_reach_the_host_as_osc_does(page, host, osc):
-    page.until(lambda m: "hello" in m)
+    synced(page)
     page.send({"osc": [[FADE + "/norm", [0.25]], [MODE, ["difference"]]]})
     end = time.monotonic() + 3
     while value(host, "mode") != "difference" and time.monotonic() < end:
@@ -303,13 +329,27 @@ def test_a_pages_messages_reach_the_host_as_osc_does(page, host, osc):
     assert value(host, "mode") == "difference"
 
 
-def test_sync_sends_the_layout_and_every_subscribed_value_again(page):
-    page.until(lambda m: "hello" in m)
-    page.send({"subscribe": [MODE]})
-    page.until(lambda m: m.get("full"))
-    page.send({"sync": True})
-    assert page.until(lambda m: "layout" in m)["layout"]["title"] == "Show"
-    assert page.until(lambda m: m.get("full"))["values"] == {MODE: ["alpha"]}
+def test_a_sync_of_a_page_that_has_the_layout_sends_the_values_alone(wc, page):
+    lay, _ = synced(page)
+    again = Page(wc.port)
+    try:
+        hello = again.until(lambda m: "hello" in m)["hello"]
+        assert (hello["version"], hello["epoch"]) == (lay["version"], lay["epoch"])
+        again.send({"sync": True, "have": lay["version"], "epoch": "another run's"})
+        assert "layout" in again.until(lambda m: "layout" in m or m.get("full"))
+        again.until(lambda m: m.get("full"))
+        again.send({"sync": True, "have": lay["version"], "epoch": lay["epoch"]})
+        first = again.until(lambda m: "layout" in m or m.get("full"))
+        assert "layout" not in first and FADE + "/norm" in first["values"]
+    finally:
+        again.close()
+
+
+def test_a_tab_rows_sync_sends_its_instances_values_alone(page):
+    synced(page)
+    page.send({"sync": ["Mixer1"]})
+    full = page.until(lambda m: m.get("full"))
+    assert full["values"] and all(a.lower().startswith("/lumensynth/mixer1/") for a in full["values"])
 
 
 def test_ping_is_answered_and_the_round_trip_shows_in_the_status(page, wc):
@@ -325,15 +365,68 @@ def test_ping_is_answered_and_the_round_trip_shows_in_the_status(page, wc):
     assert all(u.endswith(f"/?k={CODE}") for u in status["urls"])
 
 
-def test_a_layout_change_is_sent_to_every_page(page, host):
-    page.until(lambda m: "hello" in m)
-    host.apply_edits([{"op": "remove_from_perform", "param": ["mixer1", "auto"]}])
+def test_a_layout_change_is_sent_to_every_page(host, osc):
+    """As touchosc_serve's: a label renamed is an update of that label alone, its text set by a
+    script (TouchOSC keeps a control's values by its id, and so does the page); a label added, the
+    whole layout again; and every page connected gets them."""
+    lay = Layout(layout(label("a", "One"), label("b", "Two")))
+    controller = web_controller.WebController(host, osc, CODE, lay.make, lambda: lay.sig)
+    assert controller.start(0, bind="127.0.0.1"), controller.error
+    pages = [Page(controller.port), Page(controller.port)]
+    try:
+        for p in pages:
+            first, _ = synced(p)
+            assert [n[0] for n in first["root"][5]] == ["a", "b"]
+        lay.set(layout(label("a", "One"), label("b", "Deux")))
+        for p in pages:
+            update = p.until(lambda m: "update" in m, timeout=5)
+            assert update is not None, "no update was pushed"
+            (node,) = update["update"]["nodes"]
+            assert node[0] == "b" and update["update"]["version"] > first["version"]
+            script = next(v for k, key, v in node[2] if key == "script")
+            assert "Deux" in update["update"]["scripts"][script]          # touchosc_wire.retext
+        lay.set(layout(label("a", "One"), label("b", "Deux"), label("c", "Trois")))
+        for p in pages:
+            whole = p.until(lambda m: "layout" in m, timeout=5)
+            assert whole is not None, "no whole layout was pushed"
+            assert [n[0] for n in whole["layout"]["root"][5]] == ["a", "b", "c"]
+    finally:
+        for p in pages:
+            p.close()
+        controller.stop()
 
-    def without_auto(m):                    # the page's own first layout may still come after hello
-        return "layout" in m and len(m["layout"]["controls"]) == 2
-    lay = page.until(without_auto)
-    assert lay is not None, "no layout without Auto was pushed"
-    assert [c["address"] for c in lay["layout"]["controls"]] == [FADE, MODE]
+
+def label(ident, text):
+    return (f"<node ID='{ident}' type='LABEL'><properties>"
+            f"<property type='s'><key>name</key><value>{ident}</value></property>"
+            "<property type='r'><key>frame</key><value><x>0</x><y>0</y><w>10</w><h>10</h></value></property>"
+            "<property type='b'><key>background</key><value>0</value></property>"
+            "<property type='c'><key>color</key><value><r>1</r><g>1</g><b>1</b><a>1</a></value></property>"
+            "<property type='b'><key>interactive</key><value>0</value></property>"
+            "<property type='i'><key>textSize</key><value>14</value></property></properties>"
+            f"<values><value><key>text</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent>"
+            f"<default>{text}</default><defaultPull>0</defaultPull></value></values><messages/></node>")
+
+
+def layout(*labels):
+    return ("<lexml version='3'><node ID='root' type='GROUP'><properties>"
+            "<property type='s'><key>name</key><value>root</value></property>"
+            "<property type='r'><key>frame</key><value><x>0</x><y>0</y><w>100</w><h>100</h></value></property>"
+            "<property type='b'><key>background</key><value>1</value></property></properties>"
+            f"<values/><messages/><children>{''.join(labels)}</children></node></lexml>")
+
+
+class Layout:
+    """What the controller serves: `xml`, made again as `sig` changes."""
+
+    def __init__(self, xml):
+        self.xml, self.sig = xml, 0
+
+    def make(self):
+        return self.xml
+
+    def set(self, xml):
+        self.xml, self.sig = xml, self.sig + 1
 
 
 def test_at_most_max_clients_pages(wc):
@@ -395,7 +488,7 @@ def test_a_port_taken_says_so(host, osc):
 @pytest.mark.timing
 def test_two_controllers_at_60_messages_a_second_hold_the_frame_rate(ctx):
     """A main tablet and a backup, each sending 60 messages a second over its WebSocket (the
-    crossfader and a fader) with the Perform view's values fed back, on the Performance
+    crossfader and a fader) with every value their layout listens on fed back, on the Performance
     instrument running at 60 fps: no more frames late than without them (P0, #682, measured no
     measurable frame work on a real canvas at 1080p60)."""
     def no_senders(system, name):
@@ -414,8 +507,7 @@ def test_two_controllers_at_60_messages_a_second_hold_the_frame_rate(ctx):
         frames = Frames(host)
         try:
             for p in pages:
-                p.until(lambda m: "hello" in m)
-                p.send({"subscribe": [fade + "/norm", fade]})
+                synced(p)
             time.sleep(1.0)                               # settle, then a quiet spell to compare with
             t0 = time.perf_counter()
             time.sleep(2.0)
@@ -439,3 +531,20 @@ def test_two_controllers_at_60_messages_a_second_hold_the_frame_rate(ctx):
     counted = len([t for t in frames.starts if t1 <= t <= t2]) / (t2 - t1)
     assert counted >= 55, f"{counted:.1f} fps with two controllers playing"
     assert fed > 30                                   # feedback went out the while
+
+
+def test_every_lua_script_of_the_touchosc_layout_has_its_port_on_the_page():
+
+    html = (Path(web_controller.__file__).parent / "web_controller.html").read_text(encoding="utf-8")
+    table = html[html.index("const MARKERS = ["):]
+    table = table[:table.index("];")]
+    markers = {name: json.loads(f'"{mark}"') for name, mark in re.findall(r'\["(\w+)", "((?:[^"\\]|\\.)*)"\]', table)}
+    ported = set(re.findall(r"^B\.(\w+) =", html, re.M))
+    scripts = {n[:-len("_SCRIPT")]: v for n, v in vars(touchosc_export).items()
+               if n.endswith("_SCRIPT") and isinstance(v, str)}
+    assert scripts
+    for name, text in scripts.items():
+        assert name in ported, f"no port of {name}_SCRIPT"
+        if name != "XY_SOURCE":                         # NEST_BUTTON's, told apart by its Back
+            assert name in markers and markers[name] in text, f"no marker of {name}_SCRIPT"
+    assert markers["TEXT"] in touchosc_wire.text_script("x")

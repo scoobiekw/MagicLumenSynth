@@ -14,7 +14,7 @@ rem --windowed: no console. The page, the modules' manifests and GLSL, the share
 rem the TouchOSC layout, the bundled patches (patches/*.json) and their clips (patches/media), the licence and the third-party notices travel inside the exe, where lumensynth/ finds them beside its code.
 rem The spec is written first, so tools/leave_out_ndi_runtime.py can take the NDI runtime out of it.
 %PYTHON% -m PyInstaller.utils.cliutils.makespec --onefile --windowed --name MagicLumenSynth --icon icon.ico ^
- --add-data "lumensynth/page.html;lumensynth" --add-data "lumensynth/modules;lumensynth/modules" --add-data "lumensynth/touchosc;lumensynth/touchosc" ^
+ --add-data "lumensynth/page.html;lumensynth" --add-data "lumensynth/web_controller.html;lumensynth" --add-data "lumensynth/modules;lumensynth/modules" --add-data "lumensynth/touchosc;lumensynth/touchosc" ^
  --add-data "shaders/MoireField.glsl;shaders" --add-data "shaders/LumenSource.glsl;shaders" --add-data "shaders/LumenLight.glsl;shaders" --add-data "shaders/LumenKey.glsl;shaders" --add-data "shaders/LumenMask.glsl;shaders" --add-data "THIRD_PARTY_NOTICES.md;." --add-data "LICENSE;." --add-data "patches/*.json;patches" --add-data "patches/media/*.mp4;patches/media" ^
  --collect-submodules lumensynth ^
  --collect-all SpoutGL --collect-all glfw --collect-all cyndilib --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all av --collect-all webview --collect-all glcontext --collect-all moderngl --collect-all rtmidi --collect-all sounddevice --collect-all soundcard --collect-all link --hidden-import _link ^

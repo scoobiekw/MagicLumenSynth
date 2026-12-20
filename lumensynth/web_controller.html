@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- MagicLumenSynth's web controller (web_controller.py, scoobiekw/MagicLumenSynth#684): the patch's Perform
-     view, Tap, PTZ cameras and their presets, over a WebSocket (the protocol is in web_controller.py's
-     docstring). What it draws comes from the host's layout (web_controller.layout), as data. -->
+<!-- MagicLumenSynth's web controller (web_controller.py; scoobiekw/MagicLumenSynth#684, #685): the patch's
+     TouchOSC layout, drawn from the tree the TouchOSC server serves (touchosc_wire.tree), at 1024 x 768
+     scaled to the screen, its controls' Lua scripts (touchosc_export.py) run as the JavaScript ports
+     below (BEHAVIOURS), over a WebSocket (the protocol is in web_controller.py's docstring). -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -16,259 +17,1456 @@
 <link rel="manifest" href="/manifest.json?k=__CODE__">
 <title>MagicLumenSynth controller</title>
 <style>
-:root{--bg:#101010;--panel:#1b1b1b;--line:#333;--ink:#f2f2f2;--mut:#9a9a9a;--fade:#ff8a1f;--lvl:#19b8a6;--cam:#e6b422;--on:#fff;--bad:#e0115f}
+:root{--bad:#e0115f}
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:14px/1.2 system-ui,-apple-system,sans-serif;touch-action:none;overscroll-behavior:none}
-body{display:grid;grid-template-rows:44px minmax(0,1fr) 64px;gap:8px;padding:max(8px,env(safe-area-inset-top),var(--bar,0px)) max(10px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
-body.off main,body.off footer,body.off #tap{opacity:.35;pointer-events:none}
-header{display:flex;gap:8px;align-items:center;min-width:0}
-header h1{font-size:16px;margin:0 6px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
-.badge{display:flex;align-items:center;gap:6px;color:var(--mut);white-space:nowrap}
-.badge i{width:12px;height:12px;border-radius:50%;background:var(--bad)}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none;overscroll-behavior:none}
+#screen{position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:max(env(safe-area-inset-top),var(--bar,0px));bottom:env(safe-area-inset-bottom)}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#000}
+body.off #stage{opacity:.35;pointer-events:none}
+.n{position:absolute;pointer-events:none}
+.n.i{pointer-events:auto;touch-action:none}
+.n.h{display:none}
+.n>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+.n>.t{position:absolute;inset:0;display:flex;white-space:pre;overflow:hidden;line-height:1.1}
+.badge{position:fixed;right:max(6px,env(safe-area-inset-right));top:max(4px,env(safe-area-inset-top),var(--bar,0px));display:flex;align-items:center;gap:5px;
+  color:#aaa;font-size:11px;background:#000a;padding:2px 7px;border-radius:9px;pointer-events:none;z-index:5}
+.badge i{width:9px;height:9px;border-radius:50%;background:var(--bad)}
 body.on .badge i{background:#2bd67b}
-button{font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--line);border-radius:8px;min-width:44px;min-height:44px;padding:0 12px;touch-action:none}
-button.lit{background:var(--on);color:#000;border-color:var(--on)}
-.tabs{display:flex;gap:6px}
-.tabs button{border-color:var(--cam);color:var(--cam);background:transparent}
-.tabs button.lit{background:var(--cam);color:#000}
-main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;min-height:0}
-#strip{display:flex;flex-direction:column;gap:8px;min-height:0}
-#faders{display:flex;gap:6px;flex:1;min-height:0}
-.col{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0;align-items:stretch}
-.fader em{overflow-wrap:anywhere;padding:0 2px}
-.col span{font-size:12px;text-align:center;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fader{position:relative;flex:1;background:var(--panel);border:2px solid var(--lvl);border-radius:8px;overflow:hidden;touch-action:none}
-.fader b{position:absolute;inset:0;background:var(--lvl);transform-origin:bottom;transform:scaleY(0);will-change:transform;opacity:.85}
-.fader.h{flex:none;height:56px;border-color:var(--fade)}
-.fader.h b{background:var(--fade);transform-origin:left;transform:scaleX(0)}
-.fader em{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-style:normal;font-weight:700;font-size:13px;color:#fff;pointer-events:none;text-shadow:0 1px 2px #000}
-.fader.h em{bottom:auto;top:50%;transform:translateY(-50%)}
-.row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
-.row button{border-color:var(--fade);font-size:12px;padding:0 4px;line-height:1.1;overflow-wrap:anywhere}
-#cam{display:grid;grid-template-columns:minmax(0,1fr) 64px;grid-template-rows:minmax(0,1fr) auto;gap:10px;min-height:0;align-items:center}
-#stick{position:relative;background:radial-gradient(circle,#2a2614 0 14%,var(--panel) 14.5%);border:2px solid var(--cam);border-radius:16px;touch-action:none;aspect-ratio:1;width:100%;max-height:100%;justify-self:center}
-#stick::before,#stick::after{content:"";position:absolute;background:var(--line)}
-#stick::before{left:50%;top:8%;bottom:8%;width:1px}#stick::after{top:50%;left:8%;right:8%;height:1px}
-#knob{position:absolute;left:50%;top:50%;width:22%;aspect-ratio:1;margin:-11% 0 0 -11%;border-radius:50%;background:var(--cam);box-shadow:0 2px 10px #000;will-change:transform;pointer-events:none;z-index:1}
-#zoom{position:relative;align-self:stretch;background:var(--panel);border:2px solid var(--cam);border-radius:12px;touch-action:none}
-#zoom b{position:absolute;left:8%;right:8%;top:50%;height:16%;margin-top:-8%;border-radius:8px;background:var(--cam);will-change:transform;pointer-events:none}
-#zoom span{position:absolute;left:0;right:0;text-align:center;font-size:12px;color:var(--mut)}
-#presets{grid-column:1/-1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
-#presets button{position:relative;overflow:hidden;border-color:var(--cam);padding:0}
-#presets button s{position:absolute;inset:auto 0 0 0;height:100%;background:var(--on);opacity:.85;transform:scaleY(0);transform-origin:bottom;text-decoration:none}
-#presets button span{position:relative;z-index:1;mix-blend-mode:difference}
-footer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:stretch}
-#note{position:fixed;left:50%;top:56px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:6px 12px;border-radius:8px;display:none;z-index:3}
+body.on .badge span{display:none}
+#note{position:fixed;left:50%;top:40%;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 14px;border-radius:8px;display:none;z-index:6;font-size:16px}
 body.off #note{display:block}
-#faders:empty{display:none}
-#empty{color:var(--mut);text-align:center;padding:12px;margin:auto 0}
 /* opened from the Home Screen: room for the status bar (24 pt on an iPad; a notch's inset is larger and wins) */
 @media (display-mode: standalone){:root{--bar:28px}}
 </style>
 </head>
 <body class="off">
-<header>
-  <h1 id="title">MagicLumenSynth</h1>
-  <div class="tabs" id="cams"></div>
-  <button id="tap">Tap</button>
-  <div class="badge"><i></i><span id="conn">Connecting…</span></div>
-</header>
+<div id="screen"><div id="stage"></div></div>
+<div class="badge"><i></i><span id="conn">Connecting…</span></div>
 <div id="note">Not connected: reconnecting…</div>
-<main>
-  <section id="strip"><div id="faders"></div><div class="row" id="rows"></div>
-    <p id="empty" hidden>Nothing in the Perform view: in MagicLumenSynth, right-click a parameter &gt; Show in Perform view.</p></section>
-  <section id="cam">
-    <div id="stick"><div id="knob"></div></div>
-    <div id="zoom"><span style="top:6px">Tele</span><b></b><span style="bottom:6px">Wide</span></div>
-    <div id="presets"></div>
-  </section>
-</main>
-<footer><div id="xfade"></div><div></div></footer>
 
 <script>
+"use strict";
 {
-const DEAD = 0.12, HOLD = 600, QUIET = 350;          // joystick dead zone (TouchOSC's), preset hold ms, feedback ignored ms after a touch
+const QUIET = 350;                  // ms: the host's echo of a value this page just sent is not shown (TouchOSC gets none)
+const SYNC = "/lumensynth/sync";
 const $ = id => document.getElementById(id);
 if (navigator.standalone) document.documentElement.style.setProperty("--bar", "28px");     // older iPadOS: no display-mode query
 const CODE = new URLSearchParams(location.search).get("k") || "";
-let ws = null, layout = null, backoff = 250, camera = null, online = false, paired = true;
-const values = {};                                     // address -> args, as the host last said
-const views = {};                                      // address -> [fn(args)] that show it
-const touched = {};                                    // address -> time the hand last moved it (Infinity while held)
+const getMillis = () => performance.now();
 
-// ---- sending: continuous values coalesced per animation frame, events in order; nothing while offline
-const latest = new Map(), events = [];
-function set(address, args) { latest.set(address, args); }
-function fire(address, args) { events.push([address, args]); }
-function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+// ------------------------------------------------------------ Lua's ways, for the ports
+function tonum(v) {                 // Lua's tonumber: a number, or null (nil)
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "boolean" || v === null || v === undefined) return null;
+  const s = String(v).trim();
+  if (s === "") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+function tostr(v) {                 // Lua's tostring (5.1: 3.0 is "3")
+  if (v === null || v === undefined) return "nil";
+  if (typeof v === "boolean") return v ? "true" : "false";
+  return String(v);
+}
+const lower = s => String(s).toLowerCase();
+const words = s => String(s || "").split(/\s+/).filter(Boolean);          // gmatch "%S+"
+const split = s => String(s || "").split("|").filter(Boolean);            // gmatch "[^|]+"
+const lines = s => String(s || "").split("\n").filter(Boolean);           // gmatch "[^\n]+"
+const round = v => Math.floor(v + 0.5);
+function Color(r, g, b, a) { return {r: +r, g: +g, b: +b, a: a === undefined ? 1 : +a}; }
+const param = (text, re, fallback) => { const m = re.exec(text); return m ? m[1] : fallback; };
+
+// ------------------------------------------------------------ the layout's nodes, as TouchOSC's scripts see them
+const TYPES = {0: "BOX", 1: "BUTTON", 2: "LABEL", 3: "TEXT", 4: "FADER", 5: "XY", 6: "RADIAL", 7: "ENCODER", 8: "RADAR",
+               9: "RADIO", 100: "GROUP", 101: "PAGER", 102: "GRID"};
+const PARTIAL_CONSTANT = 0, PARTIAL_VALUE = 1, CONVERSION_FLOAT = 2, CONVERSION_STRING = 3;
+const RISE = 1;
+let root = null, scripts = [], version = null, epoch = null, title = "MagicLumenSynth";
+let byId = new Map();               // node id -> Node
+let listeners = new Map();          // lower-case address -> [Node] whose messages receive it
+let updating = [];                  // Nodes whose script has update()
+
+class Node {
+  constructor(raw, parent) {
+    this.parent = parent;
+    this.id = raw[0];
+    this.type = TYPES[raw[1]] || "BOX";
+    this.props = {};
+    this.children = [];
+    this.vals = {};
+    this.el = null;
+    this.env = null;
+    this.load(raw, true);
+    this.children = raw[5].map(c => new Node(c, this));
+  }
+  load(raw, fresh) {                // properties, values' defaults and messages from the tree (a "u" keeps the values)
+    this.props = {};
+    for (const [kind, key, v] of raw[2]) {
+      this.props[key] = key === "script" && typeof v === "number" ? (scripts[v] || "")
+                      : kind === "c" ? Color(v[0], v[1], v[2], v[3])
+                      : kind === "r" ? {x: v[0], y: v[1], w: v[2], h: v[3]} : v;
+    }
+    this.frameObj = null;
+    for (const [key, , , def] of raw[3]) {
+      if (fresh || !(key in this.vals)) this.vals[key] = key === "touch" ? false : key === "text" ? String(def) : (tonum(def) ?? 0);
+    }
+    this.messages = {OSC: raw[4][1].map(m => ({
+      enabled: !!m[0], send: !!m[1], receive: !!m[2], triggers: m[6] || [],
+      path: m[7] || [], args: m[8] || [],
+      get address() { return this.path.map(p => p[0] === PARTIAL_CONSTANT ? String(p[2]) : "").join(""); },
+    }))};
+  }
+  // TouchOSC's properties
+  get name() { return this.props.name || ""; }
+  get tag() { return this.props.tag || ""; }
+  set tag(v) { this.props.tag = String(v); }
+  get visible() { return this.props.visible !== false; }
+  set visible(v) { if (this.props.visible !== !!v) { this.props.visible = !!v; redraw(this); } }
+  get interactive() { return !!this.props.interactive; }
+  set interactive(v) { if (this.props.interactive !== !!v) { this.props.interactive = !!v; redraw(this); } }
+  get color() { const c = this.props.color || Color(1, 1, 1); return Color(c.r, c.g, c.b, c.a); }
+  set color(c) { this.props.color = Color(c.r, c.g, c.b, c.a); redraw(this); }
+  get steps() { return this.props.steps || 1; }
+  set steps(n) { this.props.steps = n; redraw(this); }
+  get textSize() { return this.props.textSize; }
+  set textSize(n) { this.props.textSize = n; redraw(this); }
+  get frame() {                     // self.frame.x = ... moves it
+    if (!this.frameObj) {
+      const node = this, f = this.props.frame || {x: 0, y: 0, w: 0, h: 0};
+      this.frameObj = new Proxy(f, {set(t, k, v) { t[k] = +v; redraw(node); return true; }});
+    }
+    return this.frameObj;
+  }
+  get values() {
+    const node = this;
+    return new Proxy(this.vals, {
+      get: (t, k) => t[k],
+      set(t, k, v) { node.set(k, v, "script"); return true; },
+    });
+  }
+  findByName(name, recursive) {
+    for (const c of this.children) if (c.name === name) return c;
+    if (recursive) for (const c of this.children) { const f = c.findByName(name, true); if (f) return f; }
+    return null;
+  }
+  notify(key, value) { if (this.env && this.env.onReceiveNotify) this.env.onReceiveNotify(key, value); }
+
+  // a value changed: by the hand ("touch"), a script ("script") or the host ("osc"). Its messages
+  // that trigger on it send (not on the host's: TouchOSC sends none back), then the script hears of it.
+  set(key, v, source) {
+    const old = this.vals[key];
+    if (key === "touch") v = !!v;
+    else if (key === "text") v = tostr(v);
+    else {
+      v = tonum(v); if (v === null) return;
+      if (this.type === "RADIO") v = Math.max(-1, Math.min(this.steps - 1, Math.floor(v)));
+      else v = Math.max(0, Math.min(1, v));
+    }
+    if (old === v) return;
+    this.vals[key] = v;
+    redraw(this);
+    if (source !== "osc") {
+      for (const m of this.messages.OSC) {
+        if (!m.enabled || !m.send) continue;
+        if (!m.triggers.some(([tv, cond]) => tv === key && (cond !== RISE || (+v > +old)))) continue;
+        sendMessage(m, this);
+      }
+    }
+    if (this.env && this.env.onValueChanged) this.env.onValueChanged(key);
+  }
+}
+
+function argOf(p, node) {           // an OSC message's partial as a value
+  if (p[0] === PARTIAL_CONSTANT) return p[1] === CONVERSION_STRING ? String(p[2]) : (tonum(p[2]) ?? String(p[2]));
+  const v = node.vals[p[2]];
+  if (p[1] === CONVERSION_STRING) return tostr(v);
+  return p[3] + (+v || 0) * (p[4] - p[3]);
+}
+function sendMessage(m, node) { put(m.address, m.args.map(p => argOf(p, node)), m.args.some(p => p[0] === PARTIAL_VALUE)); }
+
+// ------------------------------------------------------------ the host's values, to the controls that listen
+function receive(address, args) {
+  const nodes = listeners.get(lower(address));
+  if (!nodes) return;
+  const key = lower(address);
+  const message = [address, args.map(v => ({type: typeof v === "string" ? "s" : "f", value: v}))];
+  for (const node of nodes) {
+    const ms = node.messages.OSC.filter(m => m.enabled && m.receive && lower(m.address) === key);
+    if (!ms.length) continue;
+    if (node.env && node.env.onReceiveOSC && node.env.onReceiveOSC(message) === true) continue;
+    for (const m of ms) m.args.forEach((p, i) => {
+      if (p[0] !== PARTIAL_VALUE || i >= args.length) return;
+      const v = args[i];
+      if (p[1] === CONVERSION_STRING) node.set(p[2], tostr(v), "osc");
+      else if (tonum(v) !== null) node.set(p[2], p[4] === p[3] ? 0 : (tonum(v) - p[3]) / (p[4] - p[3]), "osc");
+    });
+  }
+}
+
+// ------------------------------------------------------------ the scripts: touchosc_export.py's Lua, ported
+// Each port installs a script's global functions on the control's env, as the Lua chunk defines
+// them, in the order its parts come in the control's script (a later part's function replaces an
+// earlier one's, or chains it); `target` and the like are the chunk's globals, shared there too.
+const B = {};
+
+B.CHOICE = (self, env, text) => {
+  const MAX = +param(text, /local MAX = (\d+)/, 16);
+  let kind = null, address = null, count = null, choices = [], addresses = [], counts = [], active = 1;
+  let quiet = false, current = null, grid = false;
+  const heard = {};
+  function parse() {
+    const w = words(self.tag);
+    kind = w[0]; choices = [];
+    if (kind === "grid") { kind = "names"; grid = true; }
+    addresses = split(w[1]); counts = [];
+    let first = 2;
+    if (kind === "inputs") { counts = split(w[2]); first = 3; }
+    for (let i = first; i < w.length; i++) choices.push(w[i]);
+    address = addresses[active - 1] ?? null; count = counts[active - 1] ?? null;
+    if (address === "-") address = null;
+  }
+  function select(value) {
+    let picked = null;
+    choices.forEach((choice, i) => {
+      const same = kind === "names" ? lower(choice) === lower(tostr(value)) : tonum(choice) === tonum(value);
+      if (same) picked = i;
+    });
+    if (picked === null && grid) picked = -1;
+    if (picked === null) return;
+    quiet = true; self.values.x = picked; quiet = false;
+  }
+  function resize(n) {
+    n = Math.max(1, Math.min(MAX, Math.floor(n)));
+    choices = [];
+    for (let i = 1; i <= n; i++) choices.push(String(i));
+    quiet = true; self.steps = n; quiet = false;
+    const x = self.frame.x, w = self.frame.w / n;
+    for (let i = 1; i <= MAX; i++) {
+      const label = self.parent.findByName(self.name + "_" + i);
+      if (label) {
+        label.visible = i <= n;
+        if (i <= n) { label.frame.x = Math.floor(x + (i - 1) * w + 0.5); label.frame.w = Math.floor(w + 0.5); }
+      }
+    }
+    if (current !== null) select(current);
+  }
+  function relabel() {
+    if (count === null) return;
+    const got = heard[lower(count) + "/labels"];
+    if (got === undefined && addresses.length < 2) return;
+    for (let i = 1; i <= MAX; i++) {
+      const label = self.parent.findByName(self.name + "_" + i);
+      if (label) label.values.text = got !== undefined && got[i - 1] !== undefined ? got[i - 1] : String(i);
+    }
+  }
+  function show(on) {
+    self.visible = on;
+    const l = self.parent.findByName(self.name + "_name");
+    if (l) l.visible = on;
+    const n = kind === "inputs" ? MAX : choices.length;
+    for (let i = 1; i <= n; i++) {
+      const key = kind === "inputs" ? String(i) : choices[i - 1];
+      const s = self.parent.findByName(self.name + "_" + key);
+      if (s) s.visible = on && (kind !== "inputs" || i <= choices.length);
+    }
+  }
+  env.init = () => parse();
+  function clearLines() {
+    const row = self.name.replace(/_line\d+$/, "");
+    for (let k = 1; k <= MAX; k++) {
+      const line = self.parent.findByName(k === 1 ? row : row + "_line" + k);
+      if (line && line.name !== self.name) line.notify("clear");
+    }
+  }
+  env.onReceiveNotify = (key, value) => {
+    if (key === "pick") { current = value; select(value); return; }
+    if (key === "clear") { if (grid) { quiet = true; self.values.x = -1; quiet = false; } return; }
+    if (key !== "target") return;
+    const t = value[0], n = value[1];
+    const msgs = self.messages.OSC, per = msgs.length / n;
+    active = t;
+    if (value[2] !== undefined) self.color = Color(value[2], value[3], value[4]);
+    parse();
+    msgs.forEach((m, i) => {
+      const labels = kind === "inputs" && per === 3 && i % per === 2;
+      m.enabled = labels || (address !== null && Math.floor(i / per) + 1 === t);
+    });
+    current = null;
+    show(address !== null);
+    relabel();
+  };
+  env.onValueChanged = key => {
+    if (key !== "x" || quiet) return;
+    if (address === null) parse();
+    if (address === null) return;
+    const choice = choices[Math.floor(self.values.x)];
+    if (choice === undefined) return;
+    if (kind === "names") sendOSC(address, choice); else sendOSC(address, tonum(choice));
+    if (grid) {
+      clearLines();
+      const bypass = self.parent.findByName(self.name.replace(/_line\d+$/, "") + "_bypass");
+      if (bypass) bypass.notify("picked", choice);
+    }
+  };
+  env.onReceiveOSC = message => {
+    if (address === null) parse();
+    const path = lower(message[0]), arg = message[1][0];
+    if (count !== null && path === lower(count)) {
+      if (arg !== undefined && tonum(arg.value) !== null) resize(tonum(arg.value));
+      return true;
+    }
+    if (path.endsWith("/labels")) {
+      heard[path] = message[1].map(a => tostr(a.value));
+      relabel();
+      return true;
+    }
+    if (address === null || path !== lower(address)) return false;
+    if (arg === undefined) return true;
+    current = arg.value;
+    select(current);
+    return true;
+  };
+};
+
+B.OFF = (self, env) => {
+  let addresses = [], active = 1, address = null, row = null, first = null, quiet = false;
+  const last = {};
+  function parse() {
+    const w = words(self.tag);
+    addresses = split(w[1]);
+    row = w[2] ?? null; first = w[3] ?? null;
+    address = addresses[active - 1] ?? null;
+    if (address === "-") address = null;
+  }
+  function lit(on) { quiet = true; self.values.x = on ? 1 : 0; quiet = false; }
+  function eachLine(key, value) {
+    for (let k = 1; k <= 16; k++) {
+      const line = self.parent.findByName(k === 1 ? row : row + "_line" + k);
+      if (line) line.notify(key, value);
+    }
+  }
+  env.init = () => parse();
+  env.onReceiveNotify = (key, value) => {
+    if (row === null) parse();
+    if (key === "picked") { if (address !== null) last[lower(address)] = value; lit(false); return; }
+    if (key !== "target") return;
+    const t = value[0], n = value[1], msgs = self.messages.OSC, per = msgs.length / n;
+    active = t;
+    if (value[2] !== undefined) self.color = Color(value[2], value[3], value[4]);
+    parse();
+    msgs.forEach((m, i) => { m.enabled = address !== null && Math.floor(i / per) + 1 === t; });
+    self.visible = address !== null;
+    const l = self.parent.findByName(self.name + "_label");
+    if (l) l.visible = address !== null;
+  };
+  env.onReceiveOSC = message => {
+    if (row === null) parse();
+    const path = lower(message[0]), arg = message[1][0];
+    if (arg === undefined) return true;
+    const v = tostr(arg.value), off = lower(v) === "off";
+    if (!off) last[path] = v;
+    if (address !== null && path === lower(address)) lit(off);
+    return true;
+  };
+  env.onValueChanged = key => {
+    if (key !== "x" || quiet) return;
+    if (row === null) parse();
+    if (address === null) return;
+    if (self.values.x > 0.5) { sendOSC(address, "off"); eachLine("clear"); }
+    else { const v = last[lower(address)] ?? first; sendOSC(address, v); eachLine("pick", v); }
+  };
+};
+
+B.TARGET = (self, env) => {
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    const t = value[0], n = value[1], msgs = self.messages.OSC;
+    let own = msgs.length;
+    if (env.remembered) own -= env.remembered();
+    const per = own / n, has = self.tag.charAt(t - 1) === "1";
+    for (let i = 0; i < own; i++) msgs[i].enabled = has && Math.floor(i / per) + 1 === t;
+    if (value[2] !== undefined) self.color = Color(value[2], value[3], value[4]);
+    env.target = t;
+    self.visible = has;
+    for (const suffix of ["_name", "_label"]) {
+      const l = self.parent.findByName(self.name + suffix);
+      if (l) l.visible = has;
+    }
+    if (env.retargeted) env.retargeted();
+  };
+};
+
+B.MEMORY = (self, env) => {
+  const memory = {};
+  let where = null, listed = 0, resume = null;
+  function learn() {
+    where = {}; listed = 0;
+    for (const word of words(self.tag)) {
+      const m = /^(\w+)=(.+)$/.exec(word);
+      if (!m) continue;
+      let t = 0;
+      for (const a of split(m[2])) {
+        t++;
+        if (a !== "-") { where[lower(a)] = [m[1], t]; listed++; }
+      }
+    }
+  }
+  env.remembered = () => { if (where === null) learn(); return listed; };
+  const keep = (t, v, value) => { (memory[t] = memory[t] || {})[v] = value; };
+  env.onReceiveOSC = message => {
+    if (where === null) learn();
+    const w = where[lower(message[0])];
+    if (w === undefined) return false;
+    const arg = message[1][0];
+    if (arg !== undefined) keep(w[1], w[0], arg.value);
+    return w[1] !== (env.target || 1);
+  };
+  env.onValueChanged = key => {
+    if (resume === null && (key === "x" || key === "y")) keep(env.target || 1, key, self.values[key]);
+  };
+  env.retargeted = () => {
+    const kept = memory[env.target || 1];
+    if (kept === undefined) return;
+    const msgs = self.messages.OSC, own = msgs.length - env.remembered();
+    resume = [];
+    for (let i = 0; i < own; i++) resume.push(msgs[i].enabled);
+    for (let i = 0; i < own; i++) msgs[i].enabled = false;
+    for (const v in kept) self.values[v] = kept[v];
+  };
+  env.update = () => {
+    if (resume === null) return;
+    const msgs = self.messages.OSC;
+    resume.forEach((on, i) => { msgs[i].enabled = on; });
+    resume = null;
+  };
+};
+
+B.DOUBLE_TAP = (self, env, text) => {
+  const m = /local TAP, GAP, STILL = (\S+), (\S+), (\S+)/.exec(text) || [0, 250, 300, 0.03];
+  const TAP = +m[1], GAP = +m[2], STILL = +m[3];
+  let resets = null, vars = ["x"], down = null, tapped = null, landed = {}, moved = false;
+  let rest = {}, prior = {}, restAt = -1000, before = {};
+  function parse() {
+    resets = [];
+    const list = /reset:(\S+)/.exec(self.tag || "");
+    if (!list) return;
+    for (const entry of split(list[1])) {
+      const addresses = entry === "-" ? [] : entry.split(",").filter(Boolean);
+      if (addresses.length > 1) vars = ["x", "y"];
+      resets.push(addresses);
+    }
+  }
+  function reset() {
+    if (resets === null) parse();
+    const msgs = self.messages.OSC;
+    for (let i = 0; i < resets.length; i++) {
+      const addresses = resets[i], first = msgs[i * vars.length];
+      if (addresses.length > 0 && first !== undefined && first.enabled) {
+        addresses.forEach((address, j) => { if (before[vars[j]] !== undefined) sendOSC(address + "/norm", before[vars[j]]); });
+        for (const address of addresses) sendOSC(address + "/reset");
+        return;
+      }
+    }
+  }
+  function touched(on) {
+    const now = getMillis();
+    if (on) {
+      if (tapped === null || now - tapped > GAP) {
+        tapped = null;
+        const was = now - restAt < 40 ? prior : rest;
+        before = Object.assign({}, was);
+      }
+      down = now; landed = {}; moved = false;
+      return;
+    }
+    const tap = down !== null && now - down <= TAP && !moved;
+    down = null;
+    for (const k of vars) rest[k] = self.values[k];
+    restAt = -1000;
+    if (!tap) tapped = null;
+    else if (tapped === null) tapped = now;
+    else { tapped = null; reset(); }
+  }
+  const chained = env.onValueChanged;
+  env.onValueChanged = key => {
+    if (chained) chained(key);
+    if (resets === null) parse();
+    if (key === "touch") touched(self.values.touch);
+    else if (key === "x" || key === "y") {
+      const v = self.values[key];
+      if (down !== null) {
+        if (landed[key] === undefined) landed[key] = v;
+        else if (Math.abs(v - landed[key]) > STILL) moved = true;
+      } else { prior[key] = rest[key]; rest[key] = v; restAt = getMillis(); }
+    }
+  };
+};
+
+B.TAB = (self, env) => {
+  const MEMORY = "tab_memory";
+  let tabs = [], reshow = false;
+  function parse() {
+    tabs = [];
+    for (const word of words(self.tag)) {
+      const m = /^([^:]+):(\d+):(\d+):([0-9a-fA-F]{6})$/.exec(word);
+      if (!m) continue;
+      const c = [0, 1, 2].map(i => parseInt(m[4].substr(2 * i, 2), 16) / 255);
+      tabs.push([m[1], +m[2], +m[3], c]);
+    }
+  }
+  env.init = () => { parse(); reshow = true; };
+  function noted() {
+    const mem = root.findByName(MEMORY);
+    if (!mem) return null;
+    for (const m of String(mem.values.text).matchAll(/(\S+):(\d+)/g)) if (m[1] === self.name) return +m[2];
+    return null;
+  }
+  function note(step) {
+    const mem = root.findByName(MEMORY);
+    if (!mem) return;
+    const kept = [];
+    for (const m of String(mem.values.text).matchAll(/(\S+):(\d+)/g)) if (m[1] !== self.name) kept.push(m[1] + ":" + m[2]);
+    kept.push(self.name + ":" + step);
+    mem.values.text = kept.join(" ");
+  }
+  env.update = () => {
+    if (!reshow) return;
+    reshow = false;
+    if (!tabs.length) parse();
+    const step = noted();
+    if (step !== null && step < tabs.length && step !== Math.floor(self.values.x)) self.values.x = step;
+    else env.onValueChanged("x");
+  };
+  env.onReceiveNotify = key => { if (key === "resync") env.onValueChanged("x"); };
+  env.onValueChanged = key => {
+    if (key !== "x") return;
+    if (!tabs.length) parse();
+    const tab = tabs[Math.floor(self.values.x)];
+    if (tab === undefined) return;
+    if (!reshow) note(Math.floor(self.values.x));
+    const c = tab[3];
+    self.color = Color(c[0], c[1], c[2]);
+    const shown = new Map();
+    for (const t of tabs) shown.set(t[0], false);
+    shown.set(tab[0], true);
+    for (const [name, on] of shown) { const page = root.findByName(name, true); if (page) page.visible = on; }
+    const page = root.findByName(tab[0], true);
+    if (page && (page.tag || "") === "") {
+      const inner = page.findByName("tabs") || page.findByName("setup_tabs");
+      if (inner) { inner.notify("resync"); return; }
+    }
+    if (tab[2] > 1 && page) for (const child of page.children) child.notify("target", [tab[1], tab[2], c[0], c[1], c[2]]);
+    const parts = page ? split(page.tag || "") : [];
+    const part = parts[Math.min(tab[1], parts.length) - 1] || "";
+    sendOSC(SYNC, ...(part.match(/[\w]+/g) || []));
+  };
+};
+
+B.ROOT = (self, env) => {
+  let opened = 0, asked = false;
+  env.init = () => { opened = getMillis(); sendOSC(SYNC); };
+  env.update = () => { if (!asked && getMillis() - opened > 1000) { asked = true; sendOSC(SYNC); } };
+};
+
+B.ARMED = (self, env) => {
+  let base = null, armed = false;
+  env.init = () => { base = self.color; };
+  env.onReceiveOSC = message => {
+    const path = message[0], args = message[1];
+    if (path.endsWith("/pending")) {
+      armed = args[0] !== undefined && tonum(args[0].value) === 1;
+      if (!armed) self.color = base;
+      return true;
+    }
+  };
+  env.update = () => {
+    if (armed) self.color = Math.floor(getMillis() / 300) % 2 === 0 ? Color(1, 1, 1) : base;
+  };
+  env.retargeted = () => { armed = false; base = self.color; };
+};
+
+B.LABEL = (self, env) => {
+  let rows = null, active = 1, exported = null;
+  const names = {};
+  const parse = () => { rows = String(self.tag).split("\n").map(line => line.split("\t")); };
+  function shorten(text, cut) {
+    const n = cut.length;
+    if (n > 0 && text.length > n && lower(text.substr(0, n)) === lower(cut)) {
+      text = text.substr(n);
+      return text.charAt(0).toUpperCase() + text.substr(1);
+    }
+    return text;
+  }
+  function show() {
+    if (rows === null) parse();
+    const f = rows[active - 1];
+    if (f === undefined || f.length < 5) { if (exported !== null) self.values.text = exported; return; }
+    const parts = [];
+    for (let i = 1; i <= f.length - 4; i += 4) {
+      const now = names[lower(f[i])];
+      parts.push(now === undefined || now === f[i + 1] ? f[i + 3] : shorten(now, f[i + 2]));
+    }
+    self.values.text = f[0] + parts.join(" / ");
+  }
+  env.init = () => { parse(); exported = self.values.text; };
+  env.onReceiveNotify = (key, value) => { if (key !== "target") return; active = value[0]; show(); };
+  env.onReceiveOSC = message => {
+    const arg = message[1][0];
+    if (arg !== undefined) { names[lower(message[0])] = tostr(arg.value); show(); }
+    return true;
+  };
+};
+
+B.LIT = (self, env) => {
+  let base = null;
+  env.init = () => { base = self.color; };
+  env.onReceiveOSC = message => {
+    const path = message[0], args = message[1];
+    if (path !== "/lumensynth/blackout") return;
+    self.color = args[0] !== undefined && tonum(args[0].value) === 1 ? Color(0.85, 0.12, 0.12) : base;
+    return true;
+  };
+};
+
+// a hold: its ring (<button>_ring) fills, then it sends; let go sooner and it sends nothing
+function holding(self, env, hold, sendIt) {
+  let ring = null, pressed = null, sent = false;
+  const fill = v => { if (ring) ring.values.x = v; };
+  return {
+    start() { ring = self.parent.findByName(self.name + "_ring"); fill(0); },
+    press() { pressed = getMillis(); sent = false; },
+    release() { pressed = null; fill(0); },
+    update() {
+      if (pressed === null || sent) return;
+      const t = (getMillis() - pressed) / (hold() * 1000);
+      if (t >= 1) { sent = true; fill(1); sendIt(); } else fill(t);
+    },
+  };
+}
+
+B.CROSSPOINT = (self, env, text) => {
+  const CONFIRM = param(text, /sendOSC\(address, input, "([^"]+)"\)/, "confirm");
+  let address = null, input = null, hold = 0, base = null;
+  const parse = () => { const w = words(self.tag); address = w[0] ?? null; input = tonum(w[1]); hold = tonum(w[2]) || 0; };
+  const h = holding(self, env, () => hold, () => sendOSC(address, input, CONFIRM));
+  env.init = () => { parse(); base = self.color; h.start(); };
+  env.onValueChanged = key => {
+    if (key !== "x") return;
+    if (address === null) parse();
+    if (self.values.x > 0) { if (hold <= 0) sendOSC(address, input); else h.press(); }
+    else h.release();
+  };
+  env.update = () => h.update();
+  env.onReceiveOSC = message => {
+    if (address === null) parse();
+    const path = lower(message[0]);
+    if (path === lower(address.replace(/\/[^/]*$/, "") + "/inputs/labels")) {
+      const arg = message[1][input - 1], label = self.parent.findByName(self.name + "_label");
+      if (arg !== undefined && label) label.values.text = tostr(arg.value);
+      return true;
+    }
+    if (path !== lower(address)) return false;
+    const arg = message[1][0];
+    self.color = arg !== undefined && tonum(arg.value) === input ? Color(1, 1, 1) : base;
+    return true;
+  };
+};
+
+B.SALVO = (self, env) => {
+  let load = null, loaded = null, hold = 0, name = null, base = null;
+  function parse() {
+    const at = self.tag.indexOf("\n");
+    const first = at < 0 ? null : self.tag.slice(0, at), rest = at < 0 ? null : self.tag.slice(at + 1);
+    const w = words(first || "");
+    load = w[0] ?? null; loaded = w[1] ?? null; hold = tonum(w[2]) || 0; name = rest ?? "";
+  }
+  const h = holding(self, env, () => hold, () => sendOSC(load, name));
+  env.init = () => { parse(); base = self.color; h.start(); };
+  env.onValueChanged = key => {
+    if (key !== "x") return;
+    if (load === null) parse();
+    if (self.values.x > 0) { if (hold <= 0) sendOSC(load, name); else h.press(); }
+    else h.release();
+  };
+  env.update = () => h.update();
+  env.onReceiveOSC = message => {
+    if (load === null) parse();
+    if (lower(message[0]) !== lower(loaded)) return false;
+    const arg = message[1][0];
+    self.color = arg !== undefined && tostr(arg.value) === name ? Color(1, 1, 1) : base;
+    return true;
+  };
+};
+
+function nestButton(back) {
+  return (self, env, text) => {
+    const CONFIRM = param(text, /sendOSC\(addresses\[active\], input, "([^"]+)"\)/, "confirm");
+    const rgb = param(text, /local EMPTY = Color\(([^)]*)\)/, "0.22, 0.22, 0.24").split(",").map(Number);
+    const EMPTY = Color(rgb[0], rgb[1], rgb[2]);
+    const HOLD = +param(text, /local HOLD = (\S+)/, 0.6);
+    let addresses = [], inputs = [], holds = [], input = null;
+    const loops = {}, filters = {};
+    let looping = {}, filtering = {}, place = null, own = null, row = {}, givenNames = {};
+    let active = 1, base = null, ring = null, mark = null, pressed = null, sent = false;
+    let labels = null, names = null, exported = true, routed = null;
+    function current() {
+      const given = tonum(inputs[active - 1] ?? inputs[0]);
+      const off = filters[active];
+      if (off === undefined) return given;
+      if (place === null) {
+        if (own === null) return given;
+        if (off[own]) return 0;
+        return own;
+      }
+      if (Object.keys(off).length === 0) return place;
+      if (names === null) return given;
+      let count = 0;
+      for (let n = 1; n <= names.length; n++) {
+        if (!row[n] && !off[n] && names[n - 1] !== String(n)) {
+          count++;
+          if (count === place) return n;
+        }
+      }
+      return 0;
+    }
+    function parse() {
+      const at = self.tag.indexOf("\n");
+      const first = at < 0 ? self.tag : self.tag.slice(0, at), rest = at < 0 ? "" : self.tag.slice(at + 1);
+      const w = words(first);
+      addresses = split(w[0]); inputs = split(w[1]); holds = split(w[2]);
+      givenNames = {};
+      for (const m of rest.matchAll(/(\d+)=([^\n]*)/g)) givenNames[+m[1]] = m[2];
+      const c = /^([^,]+),([^,]+),([^,]+)$/.exec(w[3] || "");
+      if (c) base = Color(tonum(c[1]), tonum(c[2]), tonum(c[3]));
+      if (addresses[0] !== undefined) labels = lower(addresses[0].replace(/\/[^/]*$/, "") + "/inputs/labels");
+      looping = {}; filtering = {};
+      addresses.forEach((a, i) => { looping[lower(a + "/loops")] = i + 1; filtering[lower(a + "/filtered")] = i + 1; });
+      place = null; row = {};
+      const r = /^row:(\d+)$/.exec(w[4] || "");
+      own = r ? +r[1] : null;
+      const k = /^(\d+):([\d,]*)$/.exec(w[4] || "");
+      if (k) { place = +k[1]; for (const n of k[2].match(/\d+/g) || []) row[+n] = true; }
+      input = current();
+    }
+    function wired() {
+      if (input === null || input < 1) return false;
+      if (names === null) {
+        if (Object.keys(givenNames).length === 0) return exported;
+        return givenNames[input] !== undefined;
+      }
+      const t = names[input - 1];
+      return t !== undefined && t !== String(input);
+    }
+    function hold() {
+      if (!wired()) return 0;
+      const fed = loops[active];
+      if (fed !== undefined) return fed[input] ? HOLD : 0;
+      return tonum(holds[active - 1] ?? holds[0]) || 0;
+    }
+    const fill = v => { if (ring) ring.values.x = v; };
+    function marked() {
+      const on = hold() > 0;
+      if (ring) ring.visible = on;
+      if (mark) mark.visible = on;
+    }
+    function show() {
+      const on = wired();
+      self.interactive = on;
+      if (!on) { pressed = null; fill(0); self.color = EMPTY; }
+      else self.color = routed === input ? Color(1, 1, 1) : base;
+      const label = self.parent.findByName(self.name + "_label");
+      const known = names !== null ? names : givenNames;
+      if (label && Object.keys(known).length) {
+        const t = names !== null ? names[input - 1] : givenNames[input];
+        label.values.text = on && t !== undefined ? t : "";
+      }
+      marked();
+    }
+    env.init = () => {
+      exported = self.interactive !== false;
+      base = self.color;
+      parse();
+      ring = self.parent.findByName(self.name + "_ring");
+      mark = self.parent.findByName(self.name + "_loop");
+      fill(0);
+      marked();
+    };
+    env.onReceiveNotify = (key, value) => {
+      if (key !== "target") return;
+      if (input === null) parse();
+      active = value[0];
+      input = current();
+      const msgs = self.messages.OSC;
+      for (let i = 0; i < Math.min(addresses.length, msgs.length); i++) msgs[i].enabled = i + 1 === active;
+      pressed = null; routed = null;
+      fill(0);
+      if (value[2] !== undefined) base = Color(value[2], value[3], value[4]);
+      show();
+    };
+    env.onValueChanged = key => {
+      if (key !== "x") return;
+      if (input === null) parse();
+      if (!wired()) return;
+      if (self.values.x > 0) {
+        if (hold() <= 0) { sendOSC(addresses[active - 1], input); if (back) self.parent.notify("back"); }
+        else { pressed = getMillis(); sent = false; }
+      } else { pressed = null; fill(0); }
+    };
+    env.update = () => {
+      if (pressed === null || sent) return;
+      const t = (getMillis() - pressed) / (hold() * 1000);
+      if (t >= 1) {
+        sent = true; fill(1);
+        sendOSC(addresses[active - 1], input, CONFIRM);
+        if (back) self.parent.notify("back");
+      } else fill(t);
+    };
+    const numbers = args => { const out = {}; for (const a of args) { const n = tonum(a.value); if (n !== null) out[round(n)] = true; } return out; };
+    env.onReceiveOSC = message => {
+      if (input === null) parse();
+      const path = lower(message[0]);
+      if (path === labels) {
+        names = message[1].map(a => tostr(a.value));
+        input = current(); show();
+        return true;
+      }
+      const f = filtering[path];
+      if (f !== undefined) {
+        filters[f] = numbers(message[1]);
+        if (f === active) { input = current(); show(); }
+        return true;
+      }
+      const t = looping[path];
+      if (t !== undefined) {
+        loops[t] = numbers(message[1]);
+        if (t === active) show();
+        return true;
+      }
+      const address = addresses[active - 1];
+      if (address === undefined || path !== lower(address)) return false;
+      const arg = message[1][0];
+      routed = arg !== undefined && tonum(arg.value) !== null ? round(tonum(arg.value)) : null;
+      show();
+      return true;
+    };
+  };
+}
+B.NEST_BUTTON = nestButton(false);
+B.XY_SOURCE = nestButton(true);
+
+B.NEST_FADER = (self, env) => {
+  let crosspoints = [], inputs = [], names = {}, frames = {}, active = 1, asks = false;
+  const routed = {};
+  function parse() {
+    crosspoints = []; inputs = []; names = {}; frames = {};
+    lines(self.tag).forEach((line, k) => {
+      if (k === 0) {
+        const w = words(line);
+        if (w[0] === "sync") { asks = true; w.shift(); }
+        w.forEach((word, i) => {
+          const m = /^(.*?)=(\d+)$/.exec(word);
+          if (m) { word = m[1]; routed[i + 1] = +m[2]; }
+          crosspoints[i] = word;
+        });
+      } else {
+        const m = /^(\d+)=(.*)$/.exec(line);
+        if (m) { inputs.push(+m[1]); names[+m[1]] = m[2]; }
+        const a = /^at (\d+)=(\S+) (\S+) (\S+) (\S+)$/.exec(line);
+        if (a) frames[+a[1]] = [+a[2], +a[3], +a[4], +a[5]];
+      }
+    });
+  }
+  const nameSize = n => n <= 6 ? 15 : n <= 9 ? 12 : n <= 12 ? 10 : 9;
+  function show(n) {
+    const msgs = self.messages.OSC, per = Math.floor((msgs.length - crosspoints.length) / Math.max(1, inputs.length));
+    let at = null;
+    inputs.forEach((input, i) => {
+      for (let j = 0; j < per; j++) msgs[i * per + j].enabled = input === n;
+      if (input === n) at = i;
+    });
+    self.visible = at !== null;
+    const f = frames[n];
+    if (f) { self.frame.x = f[0]; self.frame.y = f[1]; self.frame.w = f[2]; self.frame.h = f[3]; }
+    const l = self.parent.findByName(self.name + "_name");
+    if (l) {
+      l.visible = at !== null;
+      if (f) { l.frame.x = f[0]; l.frame.w = f[2]; }
+      if (at !== null) { l.values.text = names[n]; l.textSize = nameSize([...names[n]].length); }
+    }
+  }
+  env.init = () => parse();
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    if (!crosspoints.length) parse();
+    active = value[0];
+    if (value[2] !== undefined) self.color = Color(value[2], value[3], value[4]);
+    show(routed[active]);
+  };
+  env.onReceiveOSC = message => {
+    if (!crosspoints.length) parse();
+    const path = lower(message[0]);
+    for (let t = 1; t <= crosspoints.length; t++) {
+      if (path !== lower(crosspoints[t - 1])) continue;
+      const arg = message[1][0];
+      if (arg !== undefined && tonum(arg.value) !== null) {
+        const n = round(tonum(arg.value)), was = routed[t];
+        routed[t] = n;
+        if (t === active && n !== was) { show(n); if (asks) sendOSC(SYNC); }
+      }
+      return true;
+    }
+    return false;
+  };
+};
+
+B.PRESET = (self, env, text) => {
+  const HOLD = +param(text, /local HOLD = (\S+)/, 0.6);
+  let crosspoints = [], cameras = {}, frames = {}, active = 1, preset = 1, camera = null, pressed = null, sent = false;
+  const routed = {};
+  function parse() {
+    crosspoints = []; cameras = {}; frames = {};
+    lines(self.tag).forEach((line, k) => {
+      if (k === 0) {
+        for (const w of words(line)) {
+          const m = /^(.*?)=(\d+)$/.exec(w);
+          if (m) { crosspoints.push(m[1]); routed[crosspoints.length] = +m[2]; }
+        }
+      } else {
+        const c = /^(\d+)=(\S+)$/.exec(line);
+        if (c) cameras[+c[1]] = c[2];
+        const a = /^at (\d+)=(\S+) (\S+) (\S+) (\S+)$/.exec(line);
+        if (a) frames[+a[1]] = [+a[2], +a[3], +a[4], +a[5]];
+        const p = /^preset (\d+)$/.exec(line);
+        if (p) preset = +p[1];
+      }
+    });
+  }
+  const part = suffix => self.parent.findByName(self.name + suffix);
+  const fill = v => { const ring = part("_ring"); if (ring) ring.values.x = v; };
+  const place = (c, x, y, w, h) => { c.frame.x = x; c.frame.y = y; c.frame.w = w; c.frame.h = h; };
+  function show() {
+    const r = routed[active] ?? -1;
+    camera = cameras[r] ?? null;
+    self.visible = camera !== null;
+    const f = frames[r];
+    if (f) place(self, ...f);
+    for (const suffix of ["_ring", "_label"]) {
+      const p = part(suffix);
+      if (!p) continue;
+      p.visible = camera !== null;
+      if (f && suffix === "_label") place(p, ...f);
+      if (f && suffix === "_ring") {
+        const side = Math.max(8, Math.min(f[2], f[3]) - 8);
+        place(p, f[0] + Math.floor((f[2] - side) / 2), f[1] + Math.floor((f[3] - side) / 2), side, side);
+      }
+    }
+  }
+  env.init = () => { parse(); fill(0); };
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    if (!crosspoints.length) parse();
+    active = value[0];
+    if (value[2] !== undefined) self.color = Color(value[2], value[3], value[4]);
+    show();
+  };
+  env.onReceiveOSC = message => {
+    if (!crosspoints.length) parse();
+    const path = lower(message[0]);
+    for (let t = 1; t <= crosspoints.length; t++) {
+      if (path !== lower(crosspoints[t - 1])) continue;
+      const arg = message[1][0];
+      if (arg !== undefined && tonum(arg.value) !== null) { routed[t] = round(tonum(arg.value)); if (t === active) show(); }
+      return true;
+    }
+    return false;
+  };
+  env.onValueChanged = key => {
+    if (key !== "x") return;
+    if (!crosspoints.length) parse();
+    if (self.values.x > 0) { pressed = getMillis(); sent = false; }
+    else {
+      if (pressed !== null && !sent && camera !== null) sendOSC(camera + "/recall", preset);
+      pressed = null; fill(0);
+    }
+  };
+  env.update = () => {
+    if (pressed === null || sent) return;
+    const t = (getMillis() - pressed) / (HOLD * 1000);
+    if (t >= 1) { sent = true; fill(1); if (camera !== null) sendOSC(camera + "/store", preset); } else fill(t);
+  };
+};
+
+B.JOYSTICK = (self, env, text) => {
+  const DEAD = +param(text, /local DEAD = (\S+)/, 0.12);
+  let sticks = null, held = false, driving = null;
+  function parseSticks() {
+    sticks = [];
+    const list = /joystick:(\S+)/.exec(self.tag || "");
+    if (!list) return;
+    for (const entry of split(list[1])) sticks.push(entry === "-" ? [] : entry.split(",").filter(Boolean));
+  }
+  function stick() {
+    if (sticks === null) parseSticks();
+    const msgs = self.messages.OSC;
+    for (let i = 0; i < sticks.length; i++) {
+      const m = msgs[i * 2];
+      if (sticks[i].length === 4 && m !== undefined && m.enabled) return sticks[i];
+    }
+    return null;
+  }
+  function shaped(v) {
+    const s = v * 2 - 1;
+    let m = Math.abs(s);
+    if (m <= DEAD) return 0;
+    m = (m - DEAD) / (1 - DEAD);
+    m = Math.min(m * m, 1);
+    return s < 0 ? -m : m;
+  }
+  const drive = (x, y) => { if (driving === null) return; sendOSC(driving[0], x); sendOSC(driving[1], y); };
+  const chained = env.onValueChanged;
+  env.onValueChanged = key => {
+    if (chained) chained(key);
+    if (key === "touch") {
+      if (self.values.touch) {
+        driving = stick();
+        held = driving !== null;
+        if (held) {
+          sendOSC(driving[2], "speed"); sendOSC(driving[3], "speed");
+          drive(shaped(self.values.x), shaped(self.values.y));
+        }
+      } else if (held) {
+        held = false;
+        self.values.x = 0.5; self.values.y = 0.5;
+        drive(0, 0);
+        driving = null;
+      }
+    } else if ((key === "x" || key === "y") && held) drive(shaped(self.values.x), shaped(self.values.y));
+  };
+};
+
+B.XY_PANEL = (self, env) => {
+  let id = null, dests = null, names = [];
+  function parse() {
+    names = [];
+    lines(self.tag).forEach((line, k) => {
+      if (k === 0) { const m = /^(\S+)\s+(\S+)/.exec(line); if (m) { id = m[1]; dests = m[2]; } }
+      else names.push(line);
+    });
+  }
+  env.init = () => parse();
+  env.onReceiveNotify = (key, value) => {
+    if (id === null) parse();
+    const panel = self.parent.findByName(dests);
+    if (key === "pick") {
+      for (const child of self.children) child.notify("target", value);
+      const heading = self.findByName(self.name + "_heading");
+      const named = panel && panel.findByName(dests.replace(/s$/, "") + value[0] + "_label");
+      const text = named ? named.values.text : names[value[0] - 1] || "";
+      if (heading) heading.values.text = text + ": pick a source";
+      self.visible = true;
+      if (panel) panel.visible = false;
+      sendOSC(SYNC, id);
+    } else if (key === "back") {
+      self.visible = false;
+      if (panel) panel.visible = true;
+    }
+  };
+};
+
+B.XY_DEST = (self, env) => {
+  env.onValueChanged = key => {
+    if (key !== "x" || self.values.x <= 0) return;
+    const w = words(self.tag);
+    const sources = self.parent.parent.findByName(w[2]);
+    const c = self.color;
+    if (sources) sources.notify("pick", [tonum(w[0]), tonum(w[1]), c.r, c.g, c.b]);
+  };
+};
+
+B.XY_BACK = (self, env) => {
+  env.onValueChanged = key => { if (key === "x" && self.values.x > 0) self.parent.notify("back"); };
+};
+
+B.XY_SHOWS = (self, env) => {
+  let address = null, labels = null, routed = 0, names = [];
+  const show = () => { self.values.text = names[routed - 1] ?? ""; };
+  env.onReceiveOSC = message => {
+    if (address === null) { const m = /^(\S+)\s+(\S+)/.exec(self.tag); if (m) { address = m[1]; labels = m[2]; } }
+    const path = lower(message[0]);
+    if (address !== null && path === lower(address)) {
+      const arg = message[1][0];
+      routed = arg !== undefined && tonum(arg.value) !== null ? round(tonum(arg.value)) : 0;
+    } else if (labels !== null && path === lower(labels)) names = message[1].map(a => tostr(a.value));
+    else return false;
+    show();
+    return true;
+  };
+};
+
+B.TEXT = (self, env, text) => {      // touchosc_wire.text_script: a label renamed while served
+  const m = /self\.values\.text = \[(=*)\[([\s\S]*?)\]\1\]/.exec(text);
+  env.init = () => { if (m) self.values.text = m[2]; };
+};
+
+// Each Lua script's first line, which marks it in a control's script (a test checks them against
+// touchosc_export.py's *_SCRIPT, and that each has a port above).
+const MARKERS = [
+  ["CHOICE", "-- A row of choices for MagicLumenSynth."],
+  ["OFF", "-- A grid's Bypass for MagicLumenSynth:"],
+  ["TARGET", "-- A control on a page shared by several Groups"],
+  ["MEMORY", "-- Remembered values (after TARGET_SCRIPT)"],
+  ["DOUBLE_TAP", "-- Double-tap to reset"],
+  ["TAB", "-- A tab row (MagicLumenSynth#534)"],
+  ["ROOT", "-- MagicLumenSynth's layout: ask the host for every value"],
+  ["ARMED", "-- A Take for MagicLumenSynth:"],
+  ["LABEL", "-- A label that follows MagicLumenSynth's names"],
+  ["LIT", "-- MagicLumenSynth's Blackout:"],
+  ["CROSSPOINT", "-- A Matrix crosspoint's button for MagicLumenSynth."],
+  ["SALVO", "-- A Salvo's button for MagicLumenSynth"],
+  ["NEST_BUTTON", "-- A Nest page's button for MagicLumenSynth"],
+  ["NEST_FADER", "-- A Nest page's fader for MagicLumenSynth"],
+  ["PRESET", "-- A Nest page's PTZ preset button for MagicLumenSynth"],
+  ["JOYSTICK", "-- A PTZ head's XY pad as a joystick for MagicLumenSynth"],
+  ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
+  ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],
+  ["XY_BACK", "-- A modal XY router panel's Back"],
+  ["XY_SHOWS", "-- What a destination shows, on its button"],
+  ["TEXT", "function init()\n  self.values.text = ["],
+];
+const BACK = 'self.parent:notify("back")';          // XY_SOURCE_SCRIPT: NEST_BUTTON_SCRIPT's, back to the destinations
+function parts(text) {                                // [[behaviour, its text from its marker on]], in the script's order
+  const found = [];
+  for (const [name, mark] of MARKERS) {
+    const at = text.indexOf(mark);
+    if (at < 0) continue;
+    found.push([at, name === "NEST_BUTTON" && text.includes(BACK) ? "XY_SOURCE" : name]);
+  }
+  found.sort((a, b) => a[0] - b[0]);
+  return found.map(([at, name], i) => [name, text.slice(at, i + 1 < found.length ? found[i + 1][0] : undefined)]);
+}
+const unknown = new Set();
+function attach(node) {             // the control's script, as its ports: a fresh env (TouchOSC starts it again)
+  const text = node.props.script || "";
+  node.env = null;
+  if (!text) return;
+  const env = {};
+  const found = parts(text);
+  if (!found.length && !unknown.has(text)) { unknown.add(text); console.warn("no port of a script:", text.slice(0, 120)); }
+  for (const [name, part] of found) B[name](node, env, part);
+  for (const k in env) {            // a script's error stops that call alone, as TouchOSC's does
+    const fn = env[k];
+    if (typeof fn === "function") env[k] = (...a) => { try { return fn(...a); } catch (e) { console.error(node.name, k, e); } };
+  }
+  node.env = env;
+}
+window.__lumen = {B, MARKERS, parts, get root() { return root; }, receive: (a, v) => receive(a, v)};    // tests
+
+// ------------------------------------------------------------ drawing: TouchOSC's look, as DOM
+const stage = $("stage");
+let W = 1024, H = 768;
+const rgba = (c, a = 1) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${(c.a ?? 1) * a})`;
+const DIM = 0.25;                   // a control's background: its colour this opaque (TouchOSC's)
+const BAR = 0.5;                    // a fader's bar
+const dirty = new Set();
+function redraw(node) { if (node.el) dirty.add(node); }
+function svg(node, inner) {
+  return `<svg viewBox="0 0 ${Math.max(1, node.frame.w)} ${Math.max(1, node.frame.h)}" preserveAspectRatio="none">${inner}</svg>`;
+}
+function rect(x, y, w, h, fill, r) {
+  return `<rect x="${x}" y="${y}" width="${Math.max(0, w)}" height="${Math.max(0, h)}" rx="${r}" fill="${fill}"/>`;
+}
+// TouchOSC's outline: its outlineStyle 1 (the default) brackets the corners, 0 and 2 run round the frame
+function edge(x, y, w, h, colour, style) {
+  if (style === 1) {
+    const k = Math.min(7, w / 3, h / 3), x1 = x + w - 0.5, y1 = y + h - 0.5, x0 = x + 0.5, y0 = y + 0.5;
+    return `<path d="M${x0} ${y0 + k}V${y0}H${x0 + k}M${x1 - k} ${y0}H${x1}V${y0 + k}M${x1} ${y1 - k}V${y1}H${x1 - k}M${x0 + k} ${y1}H${x0}V${y1 - k}" fill="none" stroke="${colour}" stroke-width="1.5"/>`;
+  }
+  return `<rect x="${x + 0.5}" y="${y + 0.5}" width="${Math.max(0, w - 1)}" height="${Math.max(0, h - 1)}" fill="none" stroke="${colour}" stroke-width="1"/>`;
+}
+const ROUND = 3;                    // corners (TouchOSC's cornerRadius 1)
+function draw(node) {
+  const el = node.el, p = node.props, f = p.frame || {x: 0, y: 0, w: 0, h: 0};
+  el.style.left = f.x + "px"; el.style.top = f.y + "px"; el.style.width = f.w + "px"; el.style.height = f.h + "px";
+  el.classList.toggle("h", !node.visible);
+  el.classList.toggle("i", node.interactive && node.visible && INTERACTIVE.has(node.type));
+  const c = p.color || Color(1, 1, 1), w = f.w, h = f.h, bg = p.background !== false;
+  const r = (p.cornerRadius ?? 1) * ROUND, style = p.outlineStyle ?? 1;
+  const outline = p.outline ? edge(0, 0, w, h, rgba(c), style) : "";
+  const back = bg ? rect(0, 0, w, h, rgba(c, DIM), r) : "";
+  const v = node.vals;
+  switch (node.type) {
+    case "GROUP":
+      el.style.background = bg ? rgba(c) : "transparent";
+      return;
+    case "BOX":
+      el.firstChild.innerHTML = svg(node, (bg ? rect(0, 0, w, h, rgba(c), p.shape === 2 ? Math.min(w, h) / 2 : r) : "") + outline);
+      return;
+    case "LABEL": {
+      const t = el.firstChild;
+      t.textContent = v.text ?? "";
+      const tc = p.textColor || Color(1, 1, 1);
+      t.style.color = rgba(tc);
+      t.style.fontSize = (p.textSize || 14) + "px";
+      t.style.justifyContent = ["", "flex-start", "center", "flex-end"][p.textAlignH ?? 2] || "center";
+      t.style.alignItems = ["", "flex-start", "center", "flex-end"][p.textAlignV ?? 2] || "center";
+      t.style.background = bg ? rgba(c, DIM) : "transparent";
+      return;
+    }
+    case "BUTTON": {
+      const on = (v.x || 0) > 0;
+      el.firstChild.innerHTML = svg(node, (on ? rect(0, 0, w, h, rgba(c), r) : back) + outline);
+      return;
+    }
+    case "FADER": {                 // a track, the bar up to its value, and a square handle on it
+      const x = Math.max(0, Math.min(1, v.x || 0)), o = p.orientation ?? 0;
+      const vertical = o === 0 || o === 2, flip = o === 2 || o === 3;
+      const long = vertical ? h : w, thick = vertical ? w : h;
+      const knob = p.cursor !== false ? Math.min(thick * 1.15, long / 3) : 0;
+      const at = (knob / 2) + (long - knob) * (flip ? 1 - x : x);       // the handle's middle, from the start
+      let s = back;
+      if (p.grid !== false && (p.gridSteps ?? 13) > 1) {
+        const gc = rgba(p.gridColor || Color(0, 0, 0, 0.25)), n = p.gridSteps ?? 13, tick = thick * 0.3;
+        for (let k = 1; k < n; k++) {
+          const g = long * k / n;
+          s += vertical ? `<line x1="0" x2="${tick}" y1="${g}" y2="${g}" stroke="${gc}"/><line x1="${w - tick}" x2="${w}" y1="${g}" y2="${g}" stroke="${gc}"/>`
+                        : `<line y1="0" y2="${tick}" x1="${g}" x2="${g}" stroke="${gc}"/><line y1="${h - tick}" y2="${h}" x1="${g}" x2="${g}" stroke="${gc}"/>`;
+        }
+      }
+      if (p.bar !== false) {
+        const mid = p.centered ? long / 2 : (flip ? long : 0);
+        const a = Math.min(mid, at), b = Math.max(mid, at);
+        s += vertical ? rect(0, h - b, w, b - a, rgba(c, BAR), r) : rect(a, 0, b - a, h, rgba(c, BAR), r);
+      }
+      if (knob) {
+        s += vertical ? rect(0, h - at - knob / 2, w, knob, rgba(c), r) + rect(0, h - at - 1, w, 2, "rgba(255,255,255,.35)", 0)
+                      : rect(at - knob / 2, 0, knob, h, rgba(c), r) + rect(at - 1, 0, 2, h, "rgba(255,255,255,.35)", 0);
+      }
+      el.firstChild.innerHTML = svg(node, s + outline);
+      return;
+    }
+    case "XY": {
+      const k = Math.min(26, Math.min(w, h) / 4);
+      const x = v.x ?? 0.5, y = v.y ?? 0.5, px = k / 2 + (w - k) * x, py = k / 2 + (h - k) * (1 - y);
+      let s = back;
+      const gc = rgba(p.gridColor || Color(0, 0, 0, 0.25)), nx = p.gridStepsX ?? 10, ny = p.gridStepsY ?? 10;
+      if (p.gridX !== false) for (let i = 1; i < nx; i++) s += `<line y1="0" y2="${h}" x1="${w * i / nx}" x2="${w * i / nx}" stroke="${gc}"/>`;
+      if (p.gridY !== false) for (let i = 1; i < ny; i++) s += `<line x1="0" x2="${w}" y1="${h * i / ny}" y2="${h * i / ny}" stroke="${gc}"/>`;
+      if (p.lines !== false) s += `<line x1="${px}" x2="${px}" y1="0" y2="${h}" stroke="${rgba(c)}"/><line y1="${py}" y2="${py}" x1="0" x2="${w}" stroke="${rgba(c)}"/>`;
+      if (p.cursor !== false) s += rect(px - k / 2, py - k / 2, k, k, rgba(c), r);
+      el.firstChild.innerHTML = svg(node, s + outline);
+      return;
+    }
+    case "RADIAL": {                // a ring filling clockwise from the top (a hold's)
+      const x = Math.max(0, Math.min(1, v.x || 0)), cx = w / 2, cy = h / 2, rr = Math.max(1, Math.min(w, h) / 2 - 2);
+      let s = bg ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="${rgba(c, DIM)}" stroke-width="2"/>` : "";
+      if (x > 0) {
+        const a0 = -Math.PI / 2, a1 = a0 + Math.min(x, 0.9999) * 2 * Math.PI;
+        s += `<path d="M ${cx + rr * Math.cos(a0)} ${cy + rr * Math.sin(a0)} A ${rr} ${rr} 0 ${x > 0.5 ? 1 : 0} 1 ${cx + rr * Math.cos(a1)} ${cy + rr * Math.sin(a1)}" fill="none" stroke="${rgba(c)}" stroke-width="2"/>`;
+      }
+      el.firstChild.innerHTML = svg(node, s);
+      return;
+    }
+    case "RADIO": {                 // its steps, the one picked in its colour
+      const n = Math.max(1, node.steps), o = p.orientation ?? 1, across = o === 1 || o === 3;
+      const pick = Math.floor(v.x ?? 0);
+      let s = "";
+      for (let k = 0; k < n; k++) {
+        const at = (o === 2 || o === 3) ? n - 1 - k : k;
+        const [bx, by, bw, bh] = across ? [w * at / n + 1, 0, w / n - 2, h] : [0, h * at / n + 1, w, h / n - 2];
+        if (k === pick) s += rect(bx, by, bw, bh, rgba(c), r) + (p.outline ? edge(bx, by, bw, bh, rgba(c), style) : "");
+        else if (bg) s += rect(bx, by, bw, bh, rgba(c, DIM), r) + (p.outline ? edge(bx, by, bw, bh, rgba(c), style) : "");
+      }
+      el.firstChild.innerHTML = svg(node, s);
+      return;
+    }
+    default:
+      el.firstChild.innerHTML = svg(node, back + outline);
+  }
+}
+const INTERACTIVE = new Set(["BUTTON", "FADER", "XY", "RADIO", "RADIAL", "ENCODER"]);
+
+function build(node, into) {
+  const el = document.createElement("div");
+  el.className = "n";
+  node.el = el;
+  el.__node = node;
+  if (node.type !== "GROUP") {
+    const inner = document.createElement("div");
+    if (node.type === "LABEL") inner.className = "t";
+    else inner.style.cssText = "position:absolute;inset:0";
+    el.append(inner);
+  }
+  draw(node);
+  into.append(el);
+  for (const c of node.children) build(c, el);
+  if (INTERACTIVE.has(node.type)) touchable(node);
+}
+
+// ------------------------------------------------------------ touch: as TouchOSC's controls take it
+function touchable(node) {
+  const el = node.el;
+  let id = null;
+  const at = e => {                 // the touch, 0..1 across the control's frame
+    const r = el.getBoundingClientRect();
+    return [(e.clientX - r.left) / Math.max(1, r.width), (e.clientY - r.top) / Math.max(1, r.height)];
+  };
+  const play = (e, first) => {
+    const [u, w] = at(e), p = node.props;
+    if (node.type === "FADER") {
+      const o = p.orientation ?? 0;
+      node.set("x", o === 0 ? 1 - w : o === 1 ? u : o === 2 ? w : 1 - u, "touch");
+    } else if (node.type === "XY") {
+      if (!p.lockX) node.set("x", u, "touch");
+      if (!p.lockY) node.set("y", 1 - w, "touch");
+    } else if (node.type === "RADIO") {
+      const n = Math.max(1, node.steps), o = p.orientation ?? 1;
+      let k = Math.floor((o === 1 || o === 3 ? u : w) * n);
+      if (o === 2 || o === 3) k = n - 1 - k;
+      node.set("x", Math.max(0, Math.min(n - 1, k)), "touch");
+    } else if (node.type === "BUTTON" && first) {
+      const t = p.buttonType ?? 0;
+      if (t === 0) node.set("x", 1, "touch");
+      else if (t === 2) node.set("x", (node.vals.x || 0) > 0 ? 0 : 1, "touch");
+    }
+  };
+  el.addEventListener("pointerdown", e => {
+    if (id !== null || !node.interactive) return;
+    id = e.pointerId;
+    try { el.setPointerCapture(id); } catch (err) { /* gone already */ }
+    node.set("touch", true, "touch");
+    play(e, true);
+    e.preventDefault();
+  });
+  el.addEventListener("pointermove", e => { if (e.pointerId === id && node.type !== "BUTTON") play(e, false); });
+  const up = e => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (node.type === "BUTTON") {
+      const t = node.props.buttonType ?? 0;
+      if (t === 0) node.set("x", 0, "touch");
+      else if (t === 1) node.set("x", (node.vals.x || 0) > 0 ? 0 : 1, "touch");
+    }
+    node.set("touch", false, "touch");
+  };
+  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
+}
+
+// ------------------------------------------------------------ the layout: whole, or a node's update
+function index(node) {
+  byId.set(node.id, node);
+  for (const m of node.messages.OSC) {
+    if (!m.receive) continue;
+    const key = lower(m.address);
+    const list = listeners.get(key) || [];
+    if (!list.includes(node)) list.push(node);
+    listeners.set(key, list);
+  }
+  for (const c of node.children) index(c);
+}
+function each(node, fn) { fn(node); for (const c of node.children) each(c, fn); }
+function start(nodes) {             // their scripts, init() each, in the tree's order
+  for (const n of nodes) attach(n);
+  for (const n of nodes) if (n.env && n.env.init) n.env.init();
+  updating = [];
+  each(root, n => { if (n.env && n.env.update) updating.push(n); });
+}
+function layout(l) {
+  scripts = l.scripts || [];
+  const kept = new Map();           // TouchOSC keeps each control's values by its id
+  if (root) each(root, n => kept.set(n.id, n.vals));
+  const fresh = new Node(l.root, null);
+  each(fresh, n => {
+    const was = kept.get(n.id);
+    if (was) for (const k in n.vals) if (k in was && k !== "touch") n.vals[k] = was[k];
+  });
+  root = fresh; version = l.version; epoch = l.epoch; title = l.title || title;
+  document.title = title + " · controller";
+  [W, H] = l.size || [1024, 768];
+  stage.innerHTML = "";
+  stage.style.width = W + "px"; stage.style.height = H + "px";
+  byId = new Map(); listeners = new Map(); dirty.clear();
+  index(root);
+  build(root, stage);
+  const all = []; each(root, n => all.push(n));
+  start(all);
+  fit();
+}
+function update(u) {
+  scripts = u.scripts || [];
+  const changed = [];
+  for (const raw of u.nodes) {      // a node's own properties and messages; its children come as nodes of their own
+    const node = byId.get(raw[0]);
+    if (!node) continue;
+    node.load(raw, false);
+    changed.push(node);
+    redraw(node);
+  }
+  listeners = new Map(); index(root);
+  version = u.version;
+  start(changed);
+}
+function fit() {
+  const s = $("screen"), k = Math.min(s.clientWidth / W, s.clientHeight / H);
+  stage.style.transform = `translate(${(s.clientWidth - W * k) / 2}px,${(s.clientHeight - H * k) / 2}px) scale(${k})`;
+}
+window.addEventListener("resize", fit);
+
+// ------------------------------------------------------------ sending: in order, a continuous value coalesced
+// with its own last one per animation frame; nothing while offline
+let queue = [];                     // [[address, args]]
+const pending = new Map();          // address -> its entry in queue, while a later value may replace it
+const sentAt = new Map();           // lower-case address -> when this page last sent it (QUIET)
+const held = new Map();             // lower-case address -> [address, args]: a value heard inside QUIET, shown after it
+function put(address, args, continuous) {
+  const entry = pending.get(address);
+  if (continuous && entry) { entry[1] = args; return; }
+  const e = [address, args];
+  queue.push(e);
+  if (continuous) pending.set(address, e); else pending.delete(address);
+}
+function sendOSC(address, ...args) {
+  if (lower(address) === SYNC) { askSync(args.length ? args.map(String) : true); return; }
+  if (address.endsWith("/reset")) {                     // the host's feedback moves the control: show it
+    const base = lower(address.slice(0, -6));
+    sentAt.delete(base); sentAt.delete(base + "/norm");
+  }
+  put(address, args, false);
+}
 function flush() {
-  if (online && (latest.size || events.length)) {
-    const out = events.splice(0);
-    for (const [a, v] of latest) out.push([a, v]);
-    latest.clear();
+  if (online && queue.length) {
+    const out = queue; queue = []; pending.clear();
+    const now = getMillis();
+    for (const [a] of out) if (!a.endsWith("/reset")) { sentAt.set(lower(a), now); held.delete(lower(a)); }
     send({osc: out});
-  } else if (!online) { latest.clear(); events.length = 0; }
+  } else if (!online) { queue = []; pending.clear(); }
+  if (held.size) {                  // the host's value of what the hand sent: it stands once the hand is quiet
+    const now = getMillis();
+    for (const [k, [a, v]] of held) if (now - (sentAt.get(k) ?? 0) >= QUIET) { held.delete(k); receive(a, v); }
+  }
+  for (const n of updating) n.env.update();
+  for (const n of dirty) draw(n);
+  dirty.clear();
   requestAnimationFrame(flush);
 }
 requestAnimationFrame(flush);
 
-// ---- feedback
-function show(address) { (views[address] || []).forEach(f => f(values[address])); }
+// ------------------------------------------------------------ the host's feedback
 function heard(vals, full) {
-  const now = performance.now();
+  const now = getMillis();
   for (const a in vals) {
-    values[a] = vals[a];
-    const t = touched[a];
-    if (t === Infinity || (!full && t !== undefined && t + QUIET > now)) continue;    // the hand has it: don't fight it
-    if (full) delete touched[a];                                   // a resync: the Host's value wins
-    show(a);
-  }
-}
-function view(address, fn) { (views[address] = views[address] || []).push(fn); if (address in values) fn(values[address]); }
-
-// ---- a fader: absolute, double-tap resets (as TouchOSC's, Host.reset)
-function fader(el, c, horizontal) {
-  const bar = el.querySelector("b"), addr = c.norm;
-  const draw = v => bar.style.transform = (horizontal ? "scaleX(" : "scaleY(") + Math.max(0, Math.min(1, v)) + ")";
-  // TouchOSC's DOUBLE_TAP_SCRIPT: taps of at most TAP ms, the second starting within GAP ms of the first's
-  // end; the fader goes back to where it was before the first tap (so Undo takes the reset there), then /reset
-  const TAP = 250, GAP = 300;
-  let tapEnd = -1e9, downAt = 0, moved = false, x0 = 0, y0 = 0, before = null, second = false;
-  const at = e => { const r = el.getBoundingClientRect();
-    return horizontal ? (e.clientX - r.left) / r.width : 1 - (e.clientY - r.top) / r.height; };
-  const move = e => { const v = Math.max(0, Math.min(1, at(e))); draw(v); set(addr, [v]); };
-  el.addEventListener("pointerdown", e => {
-    el.setPointerCapture(e.pointerId); touched[addr] = Infinity;
-    downAt = performance.now(); moved = false; x0 = e.clientX; y0 = e.clientY;
-    second = downAt - tapEnd < GAP;
-    if (!second) before = values[addr] ? +values[addr][0] : null;
-    move(e);
-  });
-  el.addEventListener("pointermove", e => {
-    if (!el.hasPointerCapture(e.pointerId)) return;
-    if (Math.hypot(e.clientX - x0, e.clientY - y0) > 10) moved = true;
-    move(e);
-  });
-  const up = e => {
-    if (!el.hasPointerCapture(e.pointerId)) return;
-    const now = performance.now(); touched[addr] = now;
-    const tap = !moved && now - downAt <= TAP;
-    if (tap && second) {
-      latest.delete(addr);
-      if (before !== null) fire(addr, [before]);
-      fire(c.address + "/reset", []); touched[addr] = 0; tapEnd = -1e9;
-    } else tapEnd = tap ? now : -1e9;
-  };
-  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
-  view(addr, v => v && draw(+v[0]));
-}
-
-// ---- the joystick: speeds, squared past a dead zone; springs back and stops the camera it began on
-function shaped(s) {
-  const m = Math.abs(s); if (m <= DEAD) return 0;
-  const k = Math.min(((m - DEAD) / (1 - DEAD)) ** 2, 1); return s < 0 ? -k : k;
-}
-function stick() {
-  const el = $("stick"), knob = $("knob"); let driving = null, id = null;
-  const put = (x, y) => knob.style.transform = `translate(${x * el.clientWidth / 2 * 0.78}px,${-y * el.clientHeight / 2 * 0.78}px)`;
-  const at = e => { const r = el.getBoundingClientRect();
-    let x = (e.clientX - r.left) / r.width * 2 - 1, y = 1 - (e.clientY - r.top) / r.height * 2;
-    const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } return [x, y]; };
-  const drive = e => { const [x, y] = at(e); put(x, y);
-    set(driving + "/pan_speed", [shaped(x)]); set(driving + "/tilt_speed", [shaped(y)]); };
-  el.addEventListener("pointerdown", e => {
-    if (id !== null || !camera) return;
-    id = e.pointerId; el.setPointerCapture(id); driving = camera.address;
-    fire(driving + "/pan_mode", ["speed"]); fire(driving + "/tilt_mode", ["speed"]); drive(e);
-  });
-  el.addEventListener("pointermove", e => { if (e.pointerId === id) drive(e); });
-  const up = e => { if (e.pointerId !== id) return; id = null; put(0, 0);
-    latest.delete(driving + "/pan_speed"); latest.delete(driving + "/tilt_speed");
-    fire(driving + "/pan_speed", [0]); fire(driving + "/tilt_speed", [0]); driving = null; };
-  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
-}
-function rocker() {
-  const el = $("zoom"), knob = el.querySelector("b"); let driving = null, id = null;
-  const at = e => { const r = el.getBoundingClientRect(); return Math.max(-1, Math.min(1, 1 - (e.clientY - r.top) / r.height * 2)); };
-  const drive = e => { const z = at(e); knob.style.transform = `translateY(${-z * el.clientHeight * 0.4}px)`; set(driving + "/zoom_speed", [shaped(z)]); };
-  el.addEventListener("pointerdown", e => { if (id !== null || !camera) return; id = e.pointerId; el.setPointerCapture(id);
-    driving = camera.address; fire(driving + "/zoom_mode", ["speed"]); drive(e); });
-  el.addEventListener("pointermove", e => { if (e.pointerId === id) drive(e); });
-  const up = e => { if (e.pointerId !== id) return; id = null; knob.style.transform = "";
-    latest.delete(driving + "/zoom_speed"); fire(driving + "/zoom_speed", [0]); driving = null; };
-  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
-}
-
-// ---- presets: a tap recalls, a hold stores (its ring fills)
-function presets(n) {
-  const box = $("presets"); box.innerHTML = "";
-  for (let k = 1; k <= n; k++) {
-    const b = document.createElement("button"); b.innerHTML = `<s></s><span>${k}</span>`; box.append(b);
-    const ring = b.querySelector("s"); let t0 = null, stored = false, raf = 0, id = null;
-    const tick = () => { if (t0 === null) return; const f = (performance.now() - t0) / HOLD;
-      if (f >= 1 && !stored) { stored = true; ring.style.transform = "scaleY(1)"; if (camera) fire(camera.address + "/store", [k]); }
-      else if (!stored) { ring.style.transform = `scaleY(${f})`; raf = requestAnimationFrame(tick); } };
-    b.addEventListener("pointerdown", e => { id = e.pointerId; b.setPointerCapture(id); t0 = performance.now(); stored = false; raf = requestAnimationFrame(tick); });
-    const end = (recall) => e => { if (e.pointerId !== id) return; id = null; cancelAnimationFrame(raf);
-      if (recall && !stored && camera) fire(camera.address + "/recall", [k]);
-      t0 = null; setTimeout(() => ring.style.transform = "scaleY(0)", stored ? 300 : 0); };
-    b.addEventListener("pointerup", end(true)); b.addEventListener("pointercancel", end(false));
+    const k = lower(a), t = sentAt.get(k);
+    if (!full && t !== undefined && now - t < QUIET) { held.set(k, [a, vals[a]]); continue; }  // the echo of what the hand just sent
+    held.delete(k);
+    receive(a, vals[a]);
   }
 }
 
-// ---- the page, from the layout
-function build(l) {
-  layout = l; $("title").textContent = l.title;
-  const faders = $("faders"), rows = $("rows"), xf = $("xfade");
-  faders.innerHTML = rows.innerHTML = xf.innerHTML = "";
-  for (const k in views) delete views[k];
-  for (const c of l.controls) {
-    if (c.kind === "fader") {
-      const horizontal = /cross\s*fade/i.test(c.label);
-      const el = document.createElement("div"); el.className = "fader" + (horizontal ? " h" : "");
-      el.innerHTML = `<b></b><em></em>`; el.querySelector("em").textContent = c.label;
-      if (horizontal) xf.append(el);
-      else { const col = document.createElement("div"); col.className = "col"; col.append(el); faders.append(col); }
-      fader(el, c, horizontal);
-    } else if (c.kind === "choice") {
-      for (const ch of c.choices) {
-        const b = document.createElement("button"); b.textContent = ch.replace(/_/g, " "); rows.append(b);
-        b.addEventListener("pointerdown", () => { fire(c.address, [ch]); touched[c.address] = performance.now(); light(); });
-        const light = () => rows.querySelectorAll("button").forEach(x => x.dataset.a === c.address && x.classList.toggle("lit", x === b));
-        b.dataset.a = c.address;
-        view(c.address, v => b.classList.toggle("lit", !!v && String(v[0]) === ch));
-      }
-    } else {
-      const b = document.createElement("button"); b.textContent = c.label; rows.append(b);
-      b.addEventListener("pointerdown", () => c.kind === "trigger" ? fire(c.address, [1])
-        : fire(c.address, [values[c.address] && +values[c.address][0] ? 0 : 1]));
-      if (c.kind === "toggle") view(c.address, v => b.classList.toggle("lit", !!v && !!+v[0]));
-    }
-  }
-  const cams = $("cams"); cams.innerHTML = "";
-  if (!l.cameras.some(c => camera && c.id === camera.id)) camera = l.cameras[0] || null;
-  for (const c of l.cameras) {
-    const b = document.createElement("button"); b.textContent = c.name; cams.append(b);
-    b.classList.toggle("lit", camera && c.id === camera.id);
-    b.addEventListener("pointerdown", () => { camera = c; cams.querySelectorAll("button").forEach(x => x.classList.toggle("lit", x === b)); });
-  }
-  $("cam").style.display = l.cameras.length ? "" : "none";
-  presets(l.presets);
-  $("empty").hidden = l.controls.length > 0;
-  for (const a in values) show(a);
-  subscribe();
-}
-// the addresses this layout shows: the host feeds back these alone
-function subscribe() {
-  if (!layout) return;
-  const subs = [];
-  for (const c of layout.controls) subs.push(c.kind === "fader" ? c.norm : c.address);
-  send({subscribe: subs});
-}
-
-// ---- the connection: reconnect with backoff, the layout and a full set of values on each connect,
-// a ping every 2 s for the round trip (and to notice a silent drop: Wi-Fi gone)
-let pingTimer = 0, lastPong = 0, retry = 0;
+// ------------------------------------------------------------ the connection: reconnect with backoff, the layout
+// (only when it changed) and every value on each connect; a ping every 2 s (and to notice a silent drop)
+let ws = null, backoff = 250, online = false, paired = true, pingTimer = 0, lastPong = 0, retry = 0;
+function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function send(obj) { wsSend(obj); }
+function askSync(ids) { wsSend({sync: ids}); }
 function badge(text) { $("conn").textContent = text; }
 function offline(text) {
   online = false; document.body.className = "off"; badge(text);
@@ -281,22 +1479,23 @@ function connect() {
   ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(CODE)}`);
   const me = ws;
   me.onopen = () => {
-    backoff = 250; online = true; document.body.className = "on"; badge("Connected");
-    lastPong = performance.now();
+    backoff = 250; lastPong = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => { if (me.readyState !== 1) return;
       if (performance.now() - lastPong > 6000) { me.close(); return; }
-      send({ping: performance.now()}); }, 2000);
+      wsSend({ping: performance.now()}); }, 2000);
   };
   me.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.pong !== undefined) { lastPong = performance.now(); const rtt = lastPong - m.pong;
-      badge(`Connected · ${Math.round(rtt)} ms`); send({rtt}); return; }
-    const l = m.hello ? m.hello.layout : m.layout;
-    if (l) {
-      if (JSON.stringify(l) !== JSON.stringify(layout)) build(l);       // build subscribes
-      else if (m.hello) subscribe();                                    // a reconnect: same page, values again
+      badge(`${Math.round(rtt)} ms`); wsSend({rtt}); return; }
+    if (m.hello) {
+      online = true; document.body.className = "on"; badge("Connected");
+      wsSend({sync: true, have: version, epoch});
+      return;
     }
+    if (m.layout) layout(m.layout);
+    if (m.update) update(m.update);
     if (m.values) heard(m.values, !!m.full);
   };
   me.onclose = e => {
@@ -313,17 +1512,18 @@ window.addEventListener("online", () => { backoff = 250; connect(); });
 
 // ---- the iPad: no zoom, no callout, the screen kept awake, back from the background
 let lock = null;
-async function awake() { try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; } } catch (e) {} }
+async function awake() { try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; } } catch (e) { /* not offered */ } }
 document.addEventListener("pointerdown", awake, true);
 // back from the background: the connection may have died unseen; the Host's values win either way
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") {
   awake(); backoff = 250;
-  if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) send({sync: true}); } });
+  if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) wsSend({sync: true, have: version, epoch}); } });
 for (const t of ["gesturestart", "gesturechange", "contextmenu", "dblclick"]) document.addEventListener(t, e => e.preventDefault(), {passive: false});
-$("tap").addEventListener("pointerdown", () => fire(layout ? layout.tap : "/lumensynth/tap", [1]));
 
-stick(); rocker();
-connect();
+fit();
+if (!/[?&]offline\b/.test(location.search)) connect();
+window.__lumen.layout = layout; window.__lumen.heard = heard;
+window.__lumen.sent = () => queue.slice();
 }
 </script>
 </body>
