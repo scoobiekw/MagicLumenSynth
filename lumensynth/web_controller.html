@@ -1347,6 +1347,7 @@ function touchable(node) {
       else if (t === 1) node.set("x", (node.vals.x || 0) > 0 ? 0 : 1, "touch");
     }
     node.set("touch", false, "touch");
+    settle(node);
   };
   el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
 }
@@ -1416,7 +1417,6 @@ window.addEventListener("resize", fit);
 let queue = [];                     // [[address, args]]
 const pending = new Map();          // address -> its entry in queue, while a later value may replace it
 const sentAt = new Map();           // lower-case address -> when this page last sent it (QUIET)
-const held = new Map();             // lower-case address -> [address, args]: a value heard inside QUIET, shown after it
 function put(address, args, continuous) {
   const entry = pending.get(address);
   if (continuous && entry) { entry[1] = args; return; }
@@ -1436,13 +1436,9 @@ function flush() {
   if (online && queue.length) {
     const out = queue; queue = []; pending.clear();
     const now = getMillis();
-    for (const [a] of out) if (!a.endsWith("/reset")) { sentAt.set(lower(a), now); held.delete(lower(a)); }
+    for (const [a] of out) if (!a.endsWith("/reset")) sentAt.set(lower(a), now);
     send({osc: out});
   } else if (!online) { queue = []; pending.clear(); }
-  if (held.size) {                  // the host's value of what the hand sent: it stands once the hand is quiet
-    const now = getMillis();
-    for (const [k, [a, v]] of held) if (now - (sentAt.get(k) ?? 0) >= QUIET) { held.delete(k); receive(a, v); }
-  }
   for (const n of updating) n.env.update();
   for (const n of dirty) draw(n);
   dirty.clear();
@@ -1451,12 +1447,26 @@ function flush() {
 requestAnimationFrame(flush);
 
 // ------------------------------------------------------------ the host's feedback
+function touched(k) { const l = listeners.get(k); return !!l && l.some(n => n.vals.touch); }
+// After a release, once the echoes have passed, the host's own value of the control's instances
+// (a full sync of them): it settles there in one step, never back through older echoes
+const settling = new Map();         // owner id -> timer
+function settle(node) {
+  for (const m of node.messages.OSC) {
+    const parts = lower(m.address || "").split("/");
+    if (parts.length < 4 || parts[1] !== "lumensynth") continue;
+    const id = parts[2];
+    clearTimeout(settling.get(id));
+    settling.set(id, setTimeout(() => { settling.delete(id); if (online) askSync([id]); }, QUIET));
+  }
+}
+window.__lumen.touched = touched; window.__lumen.settle = settle;
 function heard(vals, full) {
   const now = getMillis();
   for (const a in vals) {
     const k = lower(a), t = sentAt.get(k);
-    if (!full && t !== undefined && now - t < QUIET) { held.set(k, [a, vals[a]]); continue; }  // the echo of what the hand just sent
-    held.delete(k);
+    if (touched(k)) continue;                                        // a finger on it: the hand wins, as in TouchOSC
+    if (!full && t !== undefined && now - t < QUIET) continue;       // a late echo of what the hand sent
     receive(a, vals[a]);
   }
 }
