@@ -255,9 +255,9 @@ class Instance:
     wire_extra: dict = field(default_factory=dict)  # port in wires -> its wire's unread fields
     outputs: dict = field(default_factory=dict)     # output port -> Wire
     services: list = field(default_factory=list)    # host services (services.py)
-    program: moderngl.Program = None
-    vao: moderngl.VertexArray = None
-    fbo: moderngl.Framebuffer = None
+    program: moderngl.Program | None = None
+    vao: moderngl.VertexArray | None = None
+    fbo: moderngl.Framebuffer | None = None
     port_fbos: dict = field(default_factory=dict)   # a per-port pass's: output port -> its framebuffer
     error: str | None = None                               # why its pass failed (it passes its main input through)
     kept: dict = field(default_factory=dict)        # an FFGL plugin's saved values its module has no
