@@ -168,6 +168,9 @@ def ci_note(before, after):
 def wait_idle(poll=60):
     while True:
         s = ci_state()
+        if s["roger"] is None:
+            raise SystemExit(f"can't read {RUNNER}'s state from GitHub (is gh installed and signed in?): "
+                             "check CI by hand and run without --wait-idle")
         if quiet(s):
             print(f"CI quiet here: {describe(s)}", flush=True)
             return
@@ -201,13 +204,15 @@ def read_samples(path):
 
 
 # ---------------------------------------------------------------- running a case
-def profile(python, patch_dict, size, seconds, folder, tag):
+def profile(python, patch_dict, size, seconds, folder, tag, passes=("gpu", "gpu-inst")):
+    """One frame_profile run of `patch_dict`: each pass is `seconds` long, so a case takes
+    len(passes) x seconds, plus starting up."""
     path = os.path.join(folder, f"{tag}.json")
     out = os.path.join(folder, f"{tag}-result.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(patch_dict, f)
     cmd = [python, os.path.join(ROOT, "tools", "frame_profile.py"), "--patch", path, "--size", "x".join(map(str, size)),
-           "--passes", "gpu,gpu-inst", "--seconds", str(seconds), "--fps", str(FPS), "--json", out]
+           "--passes", ",".join(passes), "--seconds", str(seconds), "--fps", str(FPS), "--json", out]
     p = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
     if p.returncode != 0 or not os.path.exists(out):
         raise RuntimeError(f"{tag}: frame_profile failed\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}")
@@ -215,14 +220,14 @@ def profile(python, patch_dict, size, seconds, folder, tag):
         r = json.load(f)
     if r.get("errors"):
         raise RuntimeError(f"{tag}: the patch reported errors: {r['errors']}")
-    inst = r["passes"]["gpu-inst"]["gpu_by_instance_ms"]
+    inst = r["passes"].get("gpu-inst", {}).get("gpu_by_instance_ms", {})
     return {"frame_gpu_ms": r["passes"]["gpu"]["gpu_ms"], "lens_ms": inst.get("lens", {}).get("ms"),
             "instances_ms": {k: v["ms"] for k, v in inst.items()}, "late": r["passes"]["gpu"]["late"],
             "frames": r["passes"]["gpu"]["frames"], "machine": r["machine"]}
 
 
-def run_cases(args, folder):
-    rows = []
+def run_cases(args, folder, rows):
+    """Each case, its row appended to `rows` as soon as it's measured (a failure keeps the rest)."""
     for n, c in enumerate(cases(args.only, args.rays)):
         tag = f"{n:02d}-{c['kind']}-{c['chain']}-{c['size']}" + (f"-{c['params']['rays']}" if "rays" in c.get("params", {}) else "")
         before = ci_state()
@@ -231,10 +236,9 @@ def run_cases(args, folder):
         row = {**{k: v for k, v in c.items() if k != "params"}, "rays": c.get("params", {}).get("rays"),
                **{k: v for k, v in r.items() if k != "machine"}, "ci": ci_note(before, after)}
         rows.append(row)
-        print(f"{tag:34s} frame GPU {row['frame_gpu_ms']['median']:7.3f} ms (median)   Lens query {row['lens_ms']:7.3f} ms"
+        print(f"{tag:34s} frame GPU {row['frame_gpu_ms']['median']:7.3f} ms (median)   Lens query {row['lens_ms'] or 0:7.3f} ms"
               + (f"   CI: {row['ci']}" if row["ci"] else ""), flush=True)
         args.machine = r["machine"]
-    return rows
 
 
 def soak(args, folder):
@@ -245,7 +249,8 @@ def soak(args, folder):
     try:
         for m in range(args.soak):
             before = ci_state()
-            r = profile(args.python, patch(SIZES["4K"], "stacked", {"rays": 32}), SIZES["4K"], 60, folder, f"soak-{m:02d}")
+            r = profile(args.python, patch(SIZES["4K"], "stacked", {"rays": 32}), SIZES["4K"], 60, folder, f"soak-{m:02d}",
+                        passes=("gpu",))
             runs.append({"minute": m + 1, "lens_ms": r["lens_ms"], "frame_gpu_ms": r["frame_gpu_ms"],
                          "ci": ci_note(before, ci_state())})
             print(f"soak minute {m + 1:2d}: frame GPU {r['frame_gpu_ms']['median']:.3f} ms (median)"
@@ -323,7 +328,7 @@ def report(result):
     rows = result.get("cases", [])
     base = {(r["chain"], r["size"]): r["frame_gpu_ms"]["median"] for r in rows if r["kind"] == "baseline"}
     lines = [f"Machine: {result.get('machine', {}).get('renderer')} ({result.get('started')}); "
-             f"{result.get('seconds')} s a case at {FPS:g} fps; Quality {result.get('machine', {}).get('quality')}.", ""]
+             f"two passes of {result.get('seconds')} s a case (gpu, gpu-inst) at {FPS:g} fps; Quality {result.get('machine', {}).get('quality')}.", ""]
     if base:
         lines.append("The baseline (the chain with a one-read ISF shader in the Lens's place), frame GPU ms (median): "
                      + ", ".join(f"{c} {s} {v:.2f}" for (c, s), v in base.items()))
@@ -394,14 +399,15 @@ def main(argv=None):
     result = {"started": time.strftime("%Y-%m-%d %H:%M"), "seconds": args.seconds, "ci_at_start": ci_state()}
     folder = tempfile.mkdtemp(prefix="lens-gather-")
     try:
-        result["cases"] = run_cases(args, folder)
-        result["machine"] = args.machine
+        result["cases"] = []
+        run_cases(args, folder, result["cases"])
         if args.soak:
             result["soak"] = soak(args, folder)
         if not args.no_texrate:
             result["texrate"] = texrate()
         result["ci_at_end"] = ci_state()
     finally:
+        result["machine"] = args.machine
         if args.json:
             with open(args.json, "w", encoding="utf-8") as f:
                 json.dump(result, f, indent=1)
