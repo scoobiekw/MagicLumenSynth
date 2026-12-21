@@ -1665,13 +1665,15 @@ function connect() {
   ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(CODE)}`);
   const me = ws;
   me.onopen = () => {
+    if (me !== ws) return;
     backoff = 250; lastPong = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => { if (me.readyState !== 1) return;
-      if (performance.now() - lastPong > 6000) { me.close(); return; }
+      if (performance.now() - lastPong > 6000) { me.close(); lost(me, 1006); return; }   // a dead link's close never comes
       wsSend({ping: performance.now()}); }, 2000);
   };
   me.onmessage = e => {
+    if (me !== ws) return;                                         // a socket given up for dead
     const m = JSON.parse(e.data);
     if (m.pong !== undefined) { lastPong = performance.now(); const rtt = lastPong - m.pong;
       badge(`${Math.round(rtt)} ms`); wsSend({rtt}); return; }
@@ -1684,26 +1686,39 @@ function connect() {
     if (m.update) update(m.update);
     if (m.values) heard(m.values, !!m.full);
   };
-  me.onclose = e => {
-    if (me !== ws) return;
-    clearInterval(pingTimer);
-    if (e.code === 4001) { paired = false; offline("Paired with an old code: scan the QR code in File > Settings again"); return; }
-    offline(e.code === 1013 ? "Too many controllers: retrying…" : "Offline, reconnecting…");
-    const wait = backoff * (0.75 + Math.random() / 2);           // jittered, so two tablets don't knock in step
-    backoff = Math.min(backoff * 2, 4000);
-    retry = setTimeout(connect, wait);
-  };
+  me.onclose = e => lost(me, e.code);
+}
+// The socket gone (closed, or silent past the pings' 6 s: on a Wi-Fi drop its close may take a minute
+// to come, if ever): offline, and a new one after a jittered backoff; a socket already given up is ignored
+function lost(me, code) {
+  if (me !== ws) return;
+  ws = null; clearInterval(pingTimer);
+  if (code === 4001) { paired = false; offline("Paired with an old code: scan the QR code in File > Settings again"); return; }
+  offline(code === 1013 ? "Too many controllers: retrying…" : "Offline, reconnecting…");
+  const wait = backoff * (0.75 + Math.random() / 2);             // jittered, so two tablets don't knock in step
+  backoff = Math.min(backoff * 2, 4000);
+  clearTimeout(retry); retry = setTimeout(connect, wait);
 }
 window.addEventListener("online", () => { backoff = 250; connect(); });
 
 // ---- the iPad (Safari and Chrome): no zoom, no callout, no pull to refresh, the screen kept awake, back from the background
-let lock = null;
-async function awake() { try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; } } catch (e) { /* not offered */ } }
+// Screen Wake Lock (#686): wants a touch first, and iPadOS lets it go whenever the page is hidden, so it is
+// asked on each touch while not held (once at a time) and on coming back; Home Screen apps have it from iPadOS 18.4
+let lock = null, locking = false;
+async function awake() {
+  if (lock || locking || !navigator.wakeLock) return;
+  locking = true;
+  try { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; }
+  catch (e) { /* not offered, or refused: Auto-Lock "Never" keeps it awake (README) */ }
+  finally { locking = false; }
+}
 document.addEventListener("pointerdown", awake, true);
 // back from the background: the connection may have died unseen; the Host's values win either way
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") {
   awake(); backoff = 250;
-  if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) wsSend({sync: true, have: version, epoch}); } });
+  if (!ws || ws.readyState > 1) { connect(); return; }
+  if (ws.readyState === 1) {      // its pings were paused while hidden: six seconds from now to answer one
+    lastPong = performance.now(); wsSend({ping: lastPong}); wsSend({sync: true, have: version, epoch}); } } });
 for (const t of ["gesturestart", "gesturechange", "contextmenu", "dblclick"]) document.addEventListener(t, e => e.preventDefault(), {passive: false});
 // Chrome on the iPad pulls to refresh, and the page scrolls under its toolbar, on a drag that WebKit
 // leaves to the browser: nothing on the page scrolls, so no drag is the browser's (controls take

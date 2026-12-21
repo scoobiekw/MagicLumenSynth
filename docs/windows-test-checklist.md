@@ -73,6 +73,11 @@ If something fails, attach the log: **Help > Show the log folder** opens it.
       the layout draws; faders, XY pads and buttons work. Drag the crossfader and lift your finger:
       it stays where you left it, with no jump back and forth. Turn the iPad round and back: the
       layout still fits.
+- [ ] **Web controller on a show's iPad** (#686): added to the Home Screen and left alone with
+      Auto-Lock on, the screen stays awake. Send it to the background for a minute and back, and
+      walk out of Wi-Fi reach and back: the dot turns red, then green within seconds, and the
+      faders show the app's values. On the show network, run `tools/controller_latency.py` and
+      note its numbers on #681.
 - [ ] **Web controller Viewers:** on the iPad, tap **Viewers**: Side A, Side B and Selected move live;
       pick another source in a tile, reload the page: it is kept. Tap a tile for it larger. Turn
       Wi-Fi off and on, and send the page to the background and back: the pictures come back.

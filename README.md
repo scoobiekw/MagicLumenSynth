@@ -350,7 +350,14 @@ running.
   controls clear of the bottom edge, where iPadOS's own gesture sits.
 - **Wi-Fi:** use a dedicated access point for the laptop and tablets rather than the venue's
   network. After a drop or a trip to the background, the page reconnects and takes the app's
-  values; the dot at the top right turns red while it is offline.
+  values; the dot at the top right turns red while it is offline. A drop that closes nothing
+  (out of the access point's reach) is noticed within 6 seconds, when the page's pings go
+  unanswered. Up to four tablets can play at once, and each sees what the others play.
+- **Latency:** at soundcheck, on the show network, run
+  `python tools/controller_latency.py "<the QR code's link>"` on a laptop beside the tablets. Never
+  run it mid-set: it moves a control back and forth. It reports the round trip and the time from a
+  control message to its feedback, and estimates touch to Output. In the app, a message reaches the
+  Output within two frames.
 
 ## Chataigne and other OSCQuery clients
 
