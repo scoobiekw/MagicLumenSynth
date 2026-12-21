@@ -53,12 +53,13 @@ class Receivers:
     and `opens_in` how long opening it takes (off the frame thread: Receives)."""
 
     def __init__(self, after, opens_in=0.0):
-        self.after, self.opens_in, self.opened = after, opens_in, []
+        self.after, self.opens_in, self.opened, self.cameras = after, opens_in, [], []
 
     def __call__(self, system, name, options, receives):
         self.opened.append(options)
         time.sleep(self.opens_in)
-        return Late(self.after)
+        self.cameras.append(Late(self.after))
+        return self.cameras[-1]
 
 
 def rig(**params):
@@ -89,10 +90,12 @@ def test_a_source_whose_first_frame_comes_after_the_settle_still_gets_a_thumbnai
         if watched:
             host.watch(["in1"])
         thumbs = Thumbnails(settle=HOLD, wait=WAIT)
-        began = time.monotonic()
         shown = thumbnails(host, thumbs, WAIT + 0.5)
         assert [seen for _, seen in shown] == [True], "one thumbnail, once it has a picture"
-        assert 3 * HOLD <= shown[0][0] - began <= 4 * HOLD + 0.3    # not at once (black), nor when the wait is up
+        # timed from when the camera opened, in load_patch, not from after it: a slow load_patch
+        # on a busy runner would otherwise make the thumbnail look early (#742)
+        opened = receivers.cameras[0].ready - receivers.after
+        assert 3 * HOLD <= shown[0][0] - opened <= 4 * HOLD + 0.3   # not at once (black), nor when the wait is up
 
 
 def test_a_source_whose_open_takes_most_of_the_wait_still_gets_a_thumbnail(ctx):

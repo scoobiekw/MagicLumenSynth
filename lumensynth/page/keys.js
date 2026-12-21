@@ -7,6 +7,23 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
 function isTyping(t) {      // a field the key types into: no pane's or Performing key acts there
   return !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
 }
+// Right-click (#718): whether the web view's own menu (Cut, Copy, Paste) shows: on a field text is
+// typed into, the Paste Shadertoy shader dialog's among them, and on selected text. In the app
+// window nowhere else, where it would offer Back, Reload and Save as (window.native_context_menus
+// switches it on); a browser keeps its own menu everywhere.
+function nativeMenu(t, selected) {
+  if (selected) return true;
+  if (!t) return false;
+  if (t.isContentEditable || t.tagName === "TEXTAREA") return true;
+  return t.tagName === "INPUT" && /^(|text|search|url|email|password|number|tel)$/.test((t.type || "").toLowerCase());
+}
+function selectedAt(t) {    // the selected text, if the right-click is on it (not a selection elsewhere)
+  const s = window.getSelection();
+  return s && !s.isCollapsed && t && s.containsNode(t, true) ? String(s) : "";
+}
+document.addEventListener("contextmenu", e => {     // after the page's own menus, which prevent it
+  if (window.pywebview && !e.defaultPrevented && !nativeMenu(e.target, selectedAt(e.target))) e.preventDefault();
+});
 // Whether a keydown is `binding` (keys.py: "Mod+Shift+S"): exactly its modifiers held (Mod: Cmd
 // on a Mac, else Ctrl); a letter by the character, a digit by the key (top row or number pad),
 // a named key by e.code. A letter goes by its place (e.code) only on a layout whose key isn't a
