@@ -222,6 +222,14 @@ _Avoid_: event, cue (a point on a Show that fires Triggers), bang
 One instance's saved parameter values, recalled onto that instance or another of the same module. Every module also has the built-in Default Preset: its starting values. File > Export presets… and Import presets… move them all between computers as one presets file; importing renames a name in use ("Red spiral (2)") and overwrites nothing.
 _Avoid_: look (a whole chain), patch, scene
 
+**Copy values to** / **Swap values with**:
+One instance's parameter values, modulators, field depths and per-beat rates given to another instance of the same module, or traded with it, as one undo step (`/lumensynth/<instance>/copy_to <other>`, `.../swap_with <other>`). Never wires, names, Ranges, glide times or Bypass. Named apart from a Group's **Swap**, which replaces the Group's inside with a library Group.
+_Avoid_: swap (a Group's), copy (Ctrl+C copies boxes), duplicate, paste values
+
+**Reset to defaults**:
+An instance made as a new one of its module starts: every parameter its default, modulators and field depths removed, and its Ranges and glide times back to its module's, as one undo step (`/lumensynth/<instance>/defaults`). Not a reset (`/lumensynth/<instance>/reset`, #652), which puts it back to the patch as saved, the show's home; that address was there first, so this one has its own word and address.
+_Avoid_: reset (the patch as saved), clear, init, recall Default (the Default Preset sets the same values but isn't a step of Undo)
+
 ## Light
 
 **Light**:

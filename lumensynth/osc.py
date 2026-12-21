@@ -61,6 +61,12 @@ the same path the rest of the host uses:
     /lumensynth/patch/load <path>          open a patch file (on this computer), at the next frame
     /lumensynth/<instance>/preset/save <name>    save the instance's values as a Preset of its module
     /lumensynth/<instance>/preset/recall <name>  recall a Preset of its module onto it (values glide)
+    /lumensynth/<instance>/copy_to <other>     Copy values to: another instance of its module takes its
+                                           values, modulators and field depths (one undo step, #144)
+    /lumensynth/<instance>/swap_with <other>   Swap values with: the two swap them (one undo step)
+    /lumensynth/<instance>/defaults        Reset to defaults: as a new one of its module starts
+                                           (Ranges and glide times included)
+    /lumensynth/<instance>/reset           back to the patch as saved (/<param>/reset: one parameter)
     /lumensynth/<matrix>/output<n> <input> [confirm]   route an input into a Matrix's output (0:
                                            nothing); a Feedback crosspoint needs "confirm" after it
     /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all

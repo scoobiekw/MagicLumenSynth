@@ -237,6 +237,16 @@ def version_key(version):
     return tuple(int(p) for p in version.split("."))
 
 
+def _same_text(versions, version):
+    """A shader module's version whose PATCH (the crc32 of its text) and MAJOR are `version`'s and
+    whose MINOR is later, the latest such: the same text with controls the host added since
+    (milkdrop_sources.version), whose defaults change nothing. None where there is none."""
+    major, minor, patch = version_key(version)
+    later = [v for v, m in versions.items() if m.shader is not None and _VERSION.match(v)
+             and version_key(v)[0] == major and version_key(v)[2] == patch and version_key(v)[1] > minor]
+    return max(later, key=version_key) if later else None
+
+
 @dataclass(frozen=True)
 class Port:
     id: str
@@ -1126,7 +1136,8 @@ class Registry:
 
     def get(self, module_id, version=None):
         """The module, at `version` if given (a patch's pin), else the newest. A replaced
-        module's id (RENAMED), at any version, gives the module that replaced it."""
+        module's id (RENAMED), at any version, gives the module that replaced it. A shader's pin to
+        an earlier MINOR of the same text gives it at the later one (_same_text)."""
         if module_id in RENAMED:
             module_id, version = RENAMED[module_id]
         versions = self._modules.get(module_id)
@@ -1134,6 +1145,10 @@ class Registry:
             raise ManifestError(f"unknown module {module_id!r}")
         if version is None:
             return versions[self._current.get(module_id) or max(versions, key=version_key)]
+        if version not in versions and _VERSION.match(str(version)):
+            newer = _same_text(versions, version)
+            if newer is not None:
+                return versions[newer]
         if version not in versions and module_id in self._current:
             raise ManifestError(f"this patch needs the shader {module_id} as it was at {version}, and doesn't "
                                 f"carry its text")

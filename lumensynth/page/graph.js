@@ -691,12 +691,13 @@ const graphPane = (() => {
     if (!edge) head.addEventListener("dblclick", e => { e.stopPropagation(); rename(b.id); });
     if (b.members) g.addEventListener("dblclick", e => { if (!e.target.classList.contains("port-hit")) openGroup(b.id); });
     if (b.members) g.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); groupMenu(e, b); });
-    else if (!edge) g.addEventListener("contextmenu", e => {      // a pasted shader's box: Edit code… (#404)
-      const inst = (state && state.instances || []).find(i => i.id === b.id);
-      if (!inst || !inst.pasted) return;
+    else if (!edge) g.addEventListener("contextmenu", e => {      // an instance's box: its values (#144),
+      const inst = (state && state.instances || []).find(i => i.id === b.id);   // a pasted shader's Edit code… (#404)
+      if (!inst) return;
       e.preventDefault(); e.stopPropagation();
-      menubar.popup([{label: "Edit code…", title: "Open its code in the Paste Shadertoy shader dialog",
-                      fn: () => menubar.editShaderCode(b.id)}], e.clientX, e.clientY);
+      menubar.popup([...valuesItems(inst, r => say(r && r.ok === false ? r.error : "")),
+                     ...(inst.pasted ? [{separator: true}, {label: "Edit code…", title: "Open its code in the Paste Shadertoy shader dialog",
+                                         fn: () => menubar.editShaderCode(b.id)}] : [])], e.clientX, e.clientY);
     });
     g.append(head, module, img, badge, clip);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;

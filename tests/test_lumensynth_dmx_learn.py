@@ -6,6 +6,7 @@ one DMX channel. View > DMX input turns DMX mappings and DMX learn off, not Foll
 
 Most tests hand MidiMap.dmx a universe's channels as dmx.DmxIn does; the loopback tests send real
 Art-Net and sACN packets to a DmxIn on ephemeral ports, and the App test runs the app."""
+import itertools
 import json
 import os
 import socket
@@ -478,14 +479,49 @@ def test_the_app_drives_a_mapping_over_art_net_keeps_it_and_switches_dmx_off(tmp
     with open(folder / "last_patch.json", "w", encoding="utf-8") as f:
         json.dump({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}]}, f)
     spacing = "/lumensynth/pattern1/spacing"            # 0.001 .. 0.5
+    marks = itertools.count()
 
     def value(app):
         inst = next(i for i in app.json("/api/state")["instances"] if i["id"] == "pattern1")
         return next(p["value"] for p in inst["params"] if p["id"] == "spacing")
 
-    def send(port, v):
+    def listening(app):
+        """The port the app hears Art-Net on, once its listener is up: it restarts on a thread of
+        its own, after a mapping is typed or, at start, once the kept ones are read (#613)."""
+        end = time.monotonic() + 20
+        while not (status := app.json("/api/dmx")["status"])["listening"].get("artnet") and time.monotonic() < end:
+            time.sleep(0.05)
+        assert status["listening"].get("artnet"), f"not listening for Art-Net: {status}"
+        return status["listening"]["artnet"]
+
+    def taken(app, port, v):
+        """Send channel 3 = v, with a mark of its own on channel 5, and wait until the app's monitor
+        shows the mark: the packet was taken (#613)."""
+        mark = next(marks) % 255 + 1
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.sendto(artdmx(net=0, subuni=7, data=[0, 0, v]), ("127.0.0.1", port))
+            s.sendto(artdmx(net=0, subuni=7, data=[0, 0, v, 0, mark, 0]), ("127.0.0.1", port))
+            sent = time.monotonic()
+        seen = settle(lambda: app.json("/api/dmx?protocol=artnet&universe=7")["monitor"]["channels"][4], mark, 20)
+        assert seen == mark, "the app never took the packet"
+        return sent
+
+    def heard(app, port, v):
+        """Send channel 3 = v, and wait until the mappings have had it: they run on the receiving
+        thread after the packet is taken, so before the next packet is."""
+        taken(app, port, v)
+        return taken(app, port, v)
+
+    def drive(app, port, base, v):
+        """Channel 3 from base to v, the change a mapping applies. A sender quiet for longer than
+        dmx.QUIET between the two (a loaded runner) is back from quiet, so its v is only recorded:
+        then, and only then, try again."""
+        for _ in range(5):
+            base_sent = heard(app, port, base)
+            before = value(app)
+            heard(app, port, v)
+            if value(app) != pytest.approx(before) or time.monotonic() - base_sent <= dmx.QUIET:
+                break
+        return value(app)
 
     # Port 0: the app binds a free port itself and says which (#613). A port picked here and handed
     # over could be taken in between by another worker's process (a headless Edge's sockets on
@@ -494,36 +530,27 @@ def test_the_app_drives_a_mapping_over_art_net_keeps_it_and_switches_dmx_off(tmp
     try:
         assert a.json("/api/dmx")["status"]["listening"] == {}              # nothing watched, nothing mapped
         assert a.post("/api/midi/dmx", {"address": spacing, "protocol": "artnet", "universe": 7, "channel": 3}) == {"ok": True}
-        end = time.monotonic() + 10                     # the listener restarts on a thread of its own
-        while not (status := a.json("/api/dmx")["status"])["listening"].get("artnet") and time.monotonic() < end:
-            time.sleep(0.05)
-        port = status["listening"].get("artnet")
-        assert port, f"not listening for Art-Net: {status}"
+        port = listening(a)
         assert a.post("/api/midi/dmx", {"address": spacing, "channel": 0})["ok"] is False
-        send(port, 0)                                   # the first value: recorded
-        time.sleep(0.3)
+        heard(a, port, 0)                               # the first value: recorded
         assert value(a) == pytest.approx(0.02)
-        send(port, 255)
-        assert settle(lambda: value(a), 0.5, 5) == pytest.approx(0.5)
+        assert drive(a, port, 0, 255) == pytest.approx(0.5)
         line = next(m for m in a.json("/api/state")["midi"]["mappings"] if m["message"] == "dmx")
         assert (line["port"], line["universe"], line["channel"]) == ("artnet", 7, 3)
         assert a.post("/api/settings", {"input_switches": {"dmx": False}})["input_switches"]["dmx"] is False
-        send(port, 0)
-        time.sleep(0.5)
+        heard(a, port, 0)
         assert value(a) == pytest.approx(0.5)           # off: nothing moved
     finally:
         a.close()
-    b = App(folder, None, "--artnet-port", str(port))
+    b = App(folder, None, "--artnet-port", "0")
     try:
         assert b.json("/api/state")["input_switches"]["dmx"] is False
-        assert b.json("/api/dmx")["status"]["listening"].get("artnet") == port      # the kept mapping's universe
+        port = listening(b)                             # the kept mapping's universe
         assert b.post("/api/settings", {"input_switches": {"dmx": True}})["ok"]
-        send(port, 255)                                 # first heard since the start: recorded
-        time.sleep(0.3)
-        send(port, 0)
-        assert settle(lambda: value(b), 0.001, 5) == pytest.approx(0.001)
+        heard(b, port, 255)                             # first heard since the start: recorded
+        assert drive(b, port, 255, 0) == pytest.approx(0.001)
         assert b.post("/api/midi/clear", {"address": spacing, "kind": "dmx"}) == {"ok": True}
-        assert settle(lambda: b.json("/api/dmx")["status"]["listening"], {}) == {}
+        assert settle(lambda: b.json("/api/dmx")["status"]["listening"], {}, 20) == {}
     finally:
         b.close()
 

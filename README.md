@@ -151,7 +151,10 @@ plugins with `tools/build_ffgl.py` (CMake and Visual Studio's C++ tools).
 play; MilkDrop 3's `.milk2` as its first preset) run as modules, drawn by the host itself
 (docs/adr/0006): their per-frame and per-pixel equations, warp mesh, custom waves and shapes,
 and their HLSL warp and composite shaders, translated to GLSL. Their base values (zoom, rotation,
-warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**; `bass`, `mid`
+warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**, and NestDrop's
+deck controls: **Speeds** (how fast the preset's own zoom, rotation, warp, motion and stretch run),
+**Bass**, **Mid** and **Treble gain**, and a **Wave mode** (picking presets is the Group library's
+Swap: each preset saved as a library Group); `bass`, `mid`
 and `treb` and the waves come from the audio input (File > Settings, Audio). A picture wired to
 **Picture in** is drawn into the preset's feedback, as NestDrop's sprites are. They live in the
 Shaders folder's `MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the
@@ -289,6 +292,18 @@ that address for it. In an exported layout, **double-tap** a fader or an XY pad 
 two quick taps that barely move it, the second within about 0.3 s of the first (a drag or a quick
 move doesn't count); on a shared page it resets the Group its tab picked. Each fader's TouchOSC
 default is its saved value too.
+
+**Copy, swap and reset to defaults.** An instance's panel (its **Values…** button, beside Preset) and
+its box's right-click menu in the node graph have **Copy values to** and **Swap values with**, which
+list the patch's other instances of the same module, and **Reset to defaults**. A copy gives the
+other instance this one's parameter values, modulators, field depths and per-beat rates; a swap
+trades them; Reset to defaults makes the instance as a new one of its module starts, every
+parameter its default with no modulators or field depths, and its Ranges (Min/Max) and glide times
+back to its module's. Copy and swap leave Ranges and glide times alone, and none of them touches
+wires, names, Bypass or a Matrix's routing. Each is one step of Undo, and values glide as a
+hand move's do. Over OSC: `/lumensynth/<instance>/copy_to <other>`, `/lumensynth/<instance>/swap_with
+<other>` and `/lumensynth/<instance>/defaults` (a 0, a button's release, does nothing). Reset to
+defaults is not `/reset` above, which goes back to the patch as saved.
 
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
 radios driven by a short Lua script: their tag holds the address and the choice for each step.
