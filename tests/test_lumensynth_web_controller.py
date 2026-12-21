@@ -950,11 +950,83 @@ def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):
         assert b.evaluate("window.__held.length") >= 1, "the page never asked for the host's value"
         b.evaluate(f"window.__lumen.heard({{'{FADE}/norm': [0.3]}}, false)")      # a late echo
         assert b.evaluate(x) == pytest.approx(0.7, abs=0.01)
+        time.sleep(2.2)                     # Wi-Fi can hold an echo for seconds: no short timer gives up
+        b.evaluate(f"window.__lumen.heard({{'{FADE}/norm': [0.35]}}, false)")
+        assert b.evaluate(x) == pytest.approx(0.7, abs=0.01)
         b.evaluate("window.__flush()")
         end = time.monotonic() + 5
         while b.evaluate(x) != pytest.approx(0.7, abs=0.01) or b.evaluate(f"window.__lumen.heard({{'{FADE}/norm': [0.4]}}, false), {x}") != pytest.approx(0.4, abs=0.01):
             assert time.monotonic() < end, f"feedback never moved it after the host's answer: {b.evaluate(x)}"
             time.sleep(0.05)
+
+
+# Inbound socket messages held, in order, while window.__holdUntil (performance.now()) is ahead: Wi-Fi
+# holding the host's feedback back (TCP delays, never reorders)
+HOLD_INBOUND = """(() => { const W = window.WebSocket;
+  window.WebSocket = function (url) {
+    const ws = new W(url);
+    let q = Promise.resolve();
+    return new Proxy(ws, {
+      set(t, k, v) {
+        if (k !== "onmessage") { t[k] = v; return true; }
+        t.onmessage = e => { const data = e.data, until = window.__holdUntil || 0;
+          if (performance.now() >= until) { q = q.then(() => v({data})); return; }
+          q = q.then(() => new Promise(r => setTimeout(r, until - performance.now()))).then(() => v({data})); };
+        return true; },
+      get(t, k) { const v = t[k]; return typeof v === "function" ? v.bind(t) : v; } }); };
+  window.WebSocket.prototype = W.prototype; })()"""
+
+
+def webkit():
+    """Playwright and its WebKit (requirements/dev.txt, then `python -m playwright install webkit`),
+    or skip."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    pw = sync_api.sync_playwright().start()
+    try:
+        return pw, pw.webkit.launch()
+    except Exception as e:
+        pw.stop()
+        pytest.skip(f"no Playwright WebKit: {str(e).splitlines()[0]}")
+
+
+def test_in_webkit_a_released_fader_never_goes_back_however_long_wifi_holds_its_echoes(wc, host):
+    """#686, in Safari's engine: a crossfader dragged up with a touch screen's viewport, the host's
+    feedback held back by Wi-Fi for longer than a short timer waits (2.6 s) from just before the
+    release. Released, the fader never moves back to an echo of an earlier value, then forward."""
+    pw, browser = webkit()
+    try:
+        context = browser.new_context(viewport={"width": 1024, "height": 768}, has_touch=True)
+        p = context.new_page()
+        p.add_init_script(HOLD_INBOUND)
+        p.goto(f"http://127.0.0.1:{wc.port}/?k={CODE}")
+        p.wait_for_function(f"!!{FADER} && document.body.className === 'on'", timeout=30000)
+        p.evaluate(f"""(() => {{ const f = {FADER}; window.__after = null; const set = f.set.bind(f);
+            f.set = (k, v, s) => {{ set(k, v, s);
+                if (k === "touch" && !f.vals.touch) window.__after = [];
+                else if (k === "x" && window.__after) window.__after.push(f.vals.x); }}; }})()""")
+        r = p.evaluate(f"(() => {{ const r = {FADER}.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+        cy, x0, x1 = r[1] + r[3] / 2, r[0] + r[2] * 0.2, r[0] + r[2] * 0.8
+        p.mouse.move(x0, cy)
+        p.mouse.down()
+        for k in range(1, 41):
+            if k == 36:
+                p.evaluate("window.__holdUntil = performance.now() + 2600")
+            p.mouse.move(x0 + (x1 - x0) * k / 40, cy)
+            time.sleep(0.016)
+        time.sleep(0.05)
+        p.mouse.up()
+        released = p.evaluate(f"{FADER}.values.x")
+        assert released == pytest.approx(0.8, abs=0.02)
+        time.sleep(3.6)                                         # the hold and its burst of echoes
+        assert p.evaluate("window.__holdUntil < performance.now()")
+        moves = p.evaluate("window.__after")
+        assert moves is not None, "the release never reached the page"
+        assert all(v == pytest.approx(released, abs=0.002) for v in moves), f"moved after release: {moves}"
+        assert p.evaluate(f"{FADER}.values.x") == pytest.approx(released, abs=0.002)
+        assert value(host, "crossfade") == pytest.approx(released, abs=0.002)
+    finally:
+        browser.close()
+        pw.stop()
 
 
 FADER = f"""(() => {{ const L = window.__lumen; let f = null;
