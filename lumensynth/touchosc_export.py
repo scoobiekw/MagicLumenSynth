@@ -661,6 +661,160 @@ function onValueChanged(key)
 end
 """
 
+CARD_SCRIPT = """\
+-- A module's card for MagicLumenSynth (#727) on a page several Groups share: the tab row's notify
+-- "target" {t, n, r, g, b} recolours it in tab t's colour, as opaque as it was (BYPASS_SCRIPT's).
+function onReceiveNotify(key, value)
+  if key ~= "target" or value[3] == nil then return end
+  self.color = Color(value[3], value[4], value[5], self.color.a)
+end
+"""
+
+BYPASS_SCRIPT = """\
+-- A module's Bypass for MagicLumenSynth (#727), shown by more than colour while it is on (the
+-- host's feedback): the button's fill goes and its label (<name>_label) reads "Bypassed" in a white
+-- outline; its card dims (<name>_card, <name>_card_edge) and a shade (<name>_card_shade) dims its
+-- controls. After any other script of the button: theirs run first.
+local CARD = {{"_card", %(fill)s, %(dim_fill)s}, {"_card_edge", %(edge)s, %(dim_edge)s}}
+local before_changed, before_retargeted = onValueChanged, retargeted
+
+local function show()
+  local on = self.values.x > 0.5
+  local c = self.color
+  if on then self.color = Color(c.r, c.g, c.b, 0) else self.color = Color(c.r, c.g, c.b, 1) end
+  local l = self.parent:findByName(self.name .. "_label")
+  if l ~= nil then
+    if on then l.values.text = "Bypassed" else l.values.text = "Bypass" end
+    l.outline = on
+  end
+  for i = 1, #CARD do
+    local b = self.parent:findByName(self.name .. CARD[i][1])
+    if b ~= nil then
+      local k = b.color
+      if on then b.color = Color(k.r, k.g, k.b, CARD[i][3]) else b.color = Color(k.r, k.g, k.b, CARD[i][2]) end
+    end
+  end
+  local shade = self.parent:findByName(self.name .. "_card_shade")
+  if shade ~= nil then shade.visible = on end
+end
+
+function init()
+  show()
+end
+
+function onValueChanged(key)
+  if before_changed ~= nil then before_changed(key) end
+  if key == "x" then show() end
+end
+
+function retargeted()
+  if before_retargeted ~= nil then before_retargeted() end
+  show()
+end
+""" % {"fill": 0.13, "dim_fill": 0.05, "edge": 0.5, "dim_edge": 0.25}
+
+MENU_SCRIPT = """\
+-- A top bar's button or a menu's tile for MagicLumenSynth (#727). Its tag says what a press does:
+-- "open:<menu>" shows that menu (a hidden GROUP of the root's, "menu_..."), or hides it if shown;
+-- "go:<step>[:<row>:<step>]" picks a step of the master pager (the hidden tab row "master",
+-- TAB_SCRIPT), first that of a tab row inside its page (Setup's); "close", nothing more. Any press
+-- closes the menus. The bar's own tab (BAR_SCRIPT) has its "go" set as a page is shown.
+local function close(except)
+  local kids = root.children
+  for i = 1, #kids do
+    local c = kids[i]
+    if string.sub(c.name, 1, 5) == "menu_" and c.name ~= except then c.visible = false end
+  end
+end
+
+function onValueChanged(key)
+  if key ~= "x" or self.values.x < 0.5 then return end
+  local open = string.match(self.tag, "open:(%S+)")
+  if open ~= nil then
+    close(open)
+    local m = root:findByName(open)
+    if m ~= nil then m.visible = not m.visible end
+    return
+  end
+  close(nil)
+  local step, rest = string.match(self.tag, "go:(%d+)(%S*)")
+  if step == nil then return end
+  local row, at = string.match(rest, "^:([^:]+):(%d+)$")
+  if row ~= nil then
+    local inner = root:findByName(row, true)
+    if inner ~= nil then inner.values.x = tonumber(at) end
+  end
+  local master = root:findByName("master")
+  if master ~= nil then master.values.x = tonumber(step) end
+end
+"""
+
+BAR_SCRIPT = """\
+-- MagicLumenSynth's top bar (#727): lights the item whose page the master pager shows (its BOX,
+-- bar_<item>_box, full; the others dim), and while a menu's page is shown puts that page's own tab
+-- in the bar (bar_tab: its colour, its text, MENU_SCRIPT's "go"), kept there after, so going back
+-- is one tap. Its tag: a line per page, "<go> <item> <rrggbb> <text>", <go> the master's step, or
+-- "<step>:<row>:<its step>" for a page of a tab row inside it (Setup's).
+local pages, master, shown = {}, nil, nil
+local DIM = %(dim)s
+
+local function parse()
+  pages = {}
+  for line in string.gmatch(self.tag, "[^\\n]+") do
+    local go, item, hex, text = string.match(line, "^(%%S+) (%%S+) (%%x%%x%%x%%x%%x%%x) (.*)$")
+    if go ~= nil then
+      local c = {}
+      for i = 1, 3 do c[i] = tonumber(string.sub(hex, 2 * i - 1, 2 * i), 16) / 255 end
+      pages[#pages + 1] = {go, item, c, text}
+    end
+  end
+end
+
+local function current()
+  local step = tostring(math.floor(master.values.x))
+  for i = 1, #pages do
+    local go = pages[i][1]
+    local row = string.match(go, "^" .. step .. ":([^:]+):")
+    if go == step then return pages[i] end
+    if row ~= nil then
+      local inner = root:findByName(row, true)
+      if inner ~= nil and go == step .. ":" .. row .. ":" .. math.floor(inner.values.x) then return pages[i] end
+    end
+  end
+  return nil
+end
+
+function init()
+  parse()
+end
+
+function update()
+  if master == nil then master = root:findByName("master") end
+  if master == nil then return end
+  local page = current()
+  if page == nil or page == shown then return end
+  shown = page
+  local kids = self.children
+  for i = 1, #kids do
+    local name = kids[i].name
+    local item = string.match(name, "^bar_(.+)_box$")
+    if item ~= nil and item ~= "tab" then
+      local c = kids[i].color
+      if item == page[2] then kids[i].color = Color(c.r, c.g, c.b, 1) else kids[i].color = Color(c.r, c.g, c.b, DIM) end
+    end
+  end
+  if page[2] == "perform" then return end
+  local box, button, label = self:findByName("bar_tab_box"), self:findByName("bar_tab"), self:findByName("bar_tab_label")
+  if box == nil or button == nil or label == nil then return end
+  box.color = Color(page[3][1], page[3][2], page[3][3], 1)
+  label.values.text = page[4]
+  button.tag = "go:" .. page[1]
+  box.visible, button.visible, label.visible = true, true, true
+end
+""" % {"dim": 0.45}
+
+SHADE = (0.0, 0.0, 0.0, 0.55)           # a bypassed card's shade over its controls (#727)
+
 ROOT_SCRIPT = """\
 -- MagicLumenSynth's layout: ask the host for every value as it opens (/lumensynth/sync), so the
 -- Routers, the Mixer and the clock show where they are before anything is touched; then once
@@ -2106,24 +2260,29 @@ STRIP_COLOUR = (0.85, 0.50, 0.15)      # the strip's own controls (the crossfade
 TAB_OFF = 0.45                          # a tab not picked: its colour, this opaque (the rig's tabColorOff, about half)
 
 MARGIN, GAP = 8, 6
-ROW_H = 50                              # a tab row under what it picks: the master row (the slots, Perform,
-BODY_H = SIZE[1] - ROW_H                # Setup) along the screen's bottom, as the rig's master pager; over it:
-MASTER_Y = BODY_H + 4                   # (the master row's frame: 4 over it, 2 under)
-PAGE_H = 340                            # in Perform, the pages, over the tab row
-SETUP_PAGE_H = BODY_H - ROW_H           # a Setup page: over Setup's own tab row
-TAB_Y, TAB_H = 344, 44                  # the tab row (a tab row's steps: 44, a standard iPad's touch target)
+TOP_H = 56                              # the top bar (#727): Perform, Inputs ▾, Routing ▾, Setup ▾, its items
+BAR_Y, BAR_ITEM_H = 6, 44               # 44 tall (a standard iPad's touch target), as iPadOS puts its tab bar
+CLEAR = 20                              # the screen's bottom kept clear for the Home indicator (#686): nothing under
+BODY_H = SIZE[1] - TOP_H - CLEAR        # a page under the bar (a Matrix's, Setup's), over that margin
+NEST_H = 718                            # the Nest page: the rig's positions scaled, its grid's top clear of the bar
+NEST_Y = SIZE[1] - CLEAR - NEST_H - 4   # (its names' foot in the margin's top: text, nothing to touch)
+PAGE_H = 324                            # in Perform, the pages, under the bar, over the tab row
+SETUP_PAGE_H = BODY_H                   # a Setup page: Setup's tabs are its menu's (the bar's Setup ▾)
+TAB_Y, TAB_H = TOP_H + PAGE_H + 4, 44   # the tab row (a tab row's steps: 44, a standard iPad's touch target)
 LEVEL_Y = TAB_Y + TAB_H + 8             # the levels, each under its tab, down to the crossfader's row
-BOTTOM_H = 52                           # the crossfader's row, 8 over the master row (the room the looks'
-BOTTOM_Y = BODY_H - 8 - BOTTOM_H        # bars held went to the levels and the tab rows, as the maintainer asked)
+BOTTOM_H = 52                           # the crossfader's row: the lowest control, the margin (CLEAR) under it
+BOTTOM_Y = SIZE[1] - CLEAR - BOTTOM_H
 LINE_H, NAME_W, STEP_MIN = 44, 84, 44   # a row of choices: its height, its name's width, its narrowest step
 LINES_Y = BOTTOM_Y - GAP - LINE_H       # a line over the crossfader's row: the Perform view's rows, when it has any
 LEVEL_H = LINES_Y - GAP - LEVEL_Y       # the levels over that line
-PAIR_H = LINE_H + 3 + LINE_H // 2       # a Router's Program with its Preview under it, half height, as the rig's
+PAIR_H = LINE_H + 3 + LINE_H * 2 // 3   # a Router's Program with its Preview under it, 2/3 as tall (the maintainer, #727)
 TAKE_W = 72                             # a Router's Take beside them
 TAKE_MAX = 144                          # a Take's widest, where its line has room for its name
 INNER_STEP = 44                         # the narrowest step of a row inside its group's cluster (Mirror)
 XY_MIN = 150                            # an XY pad's least width, counting a cluster's room
-FULL_STEPS = 9                          # a source picker of this many inputs or more takes a whole line
+FULL_STEPS = 11                         # a source picker of this many inputs or more takes a whole line (10 share
+                                        # it with a Bus's Quantize and Take, #727)
+QUANTIZE_STEP = 48                      # a Quantize's steps on a line, unnamed: Now, Beat, Bar explain themselves (#727)
 PITCH, LABEL_H = 48, 20                 # a vertical fader's narrowest column, a name's row (under a pad or a button)
 NAME_OVER = 10                          # how far a fader's name inside its foot may run past its edges (the levels')
 BUTTON = 44                             # a button: a standard iPad's touch target (44 pt, layout px)
@@ -2135,6 +2294,8 @@ STEP_MAX = 80                           # a row's widest step, where its line ha
 BAND_MIN = 280                          # a page this tall or more holds groups in bands, one under another
 BYPASS_W, NAME_MIN = 72, 60                # an effect's Bypass beside its name, the least room left for the name
 HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's controls), the room between groups
+CARD_PAD = 3                            # a card's edge round its instance's controls: cards 8 apart (#727)
+CARD_FILL, CARD_EDGE = 0.13, 0.5        # a card: its Group's colour this opaque, its outline this (#727)
 MIN_BODY = 150                          # the least height left for faders under a page's rows
 GRID_COLUMNS, GRID_MOST = 2, 16         # a row of choices alone on its line: a grid at the page's right,
 GRID_W, GRID_GAP = 150, 2               # 2 steps a line, up to 8 lines (a blend mode's), this wide, its lines
@@ -2568,13 +2729,20 @@ def _blend_mode(slot):
     return slot.kind == "choice" and bool(slot.present) and "luma_mask" in slot.present[0][1].choices
 
 
-def _row_width(slot, full):
+def _quantize(slot):
+    """Whether a row of choices is a Router's or a Matrix's Quantize: on a line, unnamed and narrow (#727)."""
+    return slot.kind == "choice" and bool(slot.present) and slot.present[0][1].id == "quantize"
+
+
+def _row_width(slot, full, named=True):
     steps = len(_steps(slot))
+    if _quantize(slot):                             # Now, Beat, Bar: no name, its steps a touch target each
+        return min(full, steps * QUANTIZE_STEP)
     if _blend_mode(slot):                           # as wide as when it showed all ten modes, so pages
         steps = max(steps, BLEND_ROOM)              # keep their places (a grid where it was one)
     if slot.kind == "inputs" and steps >= FULL_STEPS:
         return full
-    return min(full, NAME_W + steps * STEP_MIN)
+    return min(full, NAME_W * named + steps * STEP_MIN)
 
 
 def _items(slots):
@@ -2693,14 +2861,16 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     for it in rows:
         if id(it) in paired:
             continue
-        line_items.append((it, _row_width(it[1], width), PAIR_H if id(it) in under else LINE_H))
+        line_items.append((it, _row_width(it[1], width, id(it) not in under), PAIR_H if id(it) in under else LINE_H))
         for t in takes:                             # its Take beside it
             if _member(t[1]) == _member(it[1]) and t not in [x[0] for x in line_items]:
                 if not any(_member(r[1]) == _member(it[1]) for r in rows[rows.index(it) + 1:] if id(r) not in paired):
                     line_items.append((t, TAKE_W, LINE_H))
     lines, placed, rest = [], [], []
     for it, w, h in line_items:
-        line = next((ln for ln in lines if ln["x"] + w <= width), None)
+        line = next((ln for ln in lines if ln["x"] + w <= width          # a Bus's line its own (its Program,
+                     and (id(ln["items"][0][0]) not in under                  # Quantize, Take), as before #727
+                          or _member(ln["items"][0][0][1]) == _member(it[1]))), None)
         if line is None:
             if sum(ln["h"] + GAP for ln in lines) + h + GAP > height - MIN_BODY * bool(body):
                 rest += [it] + ([under[id(it)]] if id(it) in under else [])
@@ -2718,7 +2888,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         lines.remove(grid)                          # groups beside it taking the height its line had
     for ln in lines:                                # a line's spare width: its rows' steps wider, up to STEP_MAX,
         spare = width - ln["x"] + GAP               # and a Take as wide as its name needs, up to TAKE_MAX
-        grow = [max(0, NAME_W + len(_steps(it[1])) * STEP_MAX - w) if it[0] == "row" and w < width
+        grow = [0 if it[0] == "row" and _quantize(it[1])
+                else max(0, NAME_W * (id(it) not in under) + len(_steps(it[1])) * STEP_MAX - w) if it[0] == "row" and w < width
                 else max(0, min(TAKE_MAX, _fits(it[1].text) + GAP) - w) if it[0] == "button" else 0
                 for it, _, w, _ in ln["items"]]
         if spare > 0 and sum(grow):
@@ -2735,10 +2906,12 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
             if it[0] == "button":
                 placed.append((("take", it[1]), (MARGIN + x, y, w, LINE_H)))
                 continue
-            placed.append((it, (MARGIN + x, y, w, LINE_H)))
-            if id(it) in under:
-                placed.append((("preview", under[id(it)][1]), (MARGIN + x + NAME_W, y + LINE_H + GAP // 2,
-                                                                w - NAME_W, PAIR_H - LINE_H - GAP // 2)))
+            if id(it) in under:                     # unnamed: full height over its Preview's 2/3 says which (#727)
+                placed.append((("program", it[1]), (MARGIN + x, y, w, LINE_H)))
+                placed.append((("preview", under[id(it)][1]), (MARGIN + x, y + LINE_H + GAP // 2,
+                                                                w, PAIR_H - LINE_H - GAP // 2)))
+            else:
+                placed.append((("quantize", it[1]) if _quantize(it[1]) else it, (MARGIN + x, y, w, LINE_H)))
         y += ln["h"] + GAP
     top = y
     if grid is not None:
@@ -2761,23 +2934,17 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     bands = max(1, room // BAND_MIN)                # a full-height page: bands, as the rig's Blow page
     if bands_wanted:
         bands = min(bands, bands_wanted)
-    while bands > 1 and room // bands - head_h - below - GAP < MIN_BODY:
+    while bands > 1 and room // bands - head_h - below - GROUP_GAP < MIN_BODY:
         bands -= 1                                  # each band's faders still long
     band = room // bands
-    body_h = band - head_h - below - GAP * (bands > 1)
+    body_h = band - head_h - below - GROUP_GAP * (bands > 1)      # cards apart (#727)
     end = MARGIN + width - (GRID_W + GAP if grid is not None else 0)
     b, x = 0, MARGIN
     n = short = 0
-    spill = None                                    # the button column the group before left open: [x, used, top, most, band]
     while n < len(groups):
         group, bypass = groups[n][1], bypasses[n]
         inner = [it for it in group if it[0] == "row"]         # its own rows, stacked over it in its cluster
         group = [it for it in group if it[0] != "row"]
-        spilled = []                                # its leading buttons on that column's free rows, under the
-        if spill is not None and spill[4] == b and spill[1] < spill[3] and group and group[-1][0] != "button":
-            while group and group[0][0] == "button":    # group before's last button, those past its rows beside
-                spilled.append(group.pop(0))            # them in its own columns (the maintainer's: the Luma
-                                                        # key's Black and White under Colour's Invert)
         side = (inner[0] if len(inner) == 1 and group and _grids(inner[0][1], body_h + HEAD_H, _offable(inner[0][1]))
                 else None)
         if side is not None:                        # its one choice row a grid at its right end, the
@@ -2785,13 +2952,6 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         head_y = top + b * band
         body_top = head_y + head_h + below
         x0, column, mine = x, None, []
-        if spilled:
-            free = spill[3] - spill[1]
-            for i, it in enumerate(spilled):
-                c, r = divmod(i, free)
-                mine.append((it, (spill[0] if c == 0 else x + (c - 1) * pitch,
-                                  spill[2] + (spill[1] + r) * (BUTTON + LABEL_H + GAP), pitch, BUTTON + LABEL_H)))
-            x += (len(spilled) - 1) // free * pitch
         rows_h = len(inner) * (LINE_H + GAP)
         gb = body_h - rows_h
         body_top += rows_h
@@ -2848,8 +3008,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         if k < len(group) and x0 > MARGIN:          # doesn't fit beside the others: the next band, or the next page
             if b + 1 < bands:
                 b, x = b + 1, MARGIN
-                groups[n] = (groups[n][0], inner + ([side] if side is not None else []) + spilled + group)
-                spill = None
+                groups[n] = (groups[n][0], inner + ([side] if side is not None else []) + group)
                 continue
             rest += [it for _, g in groups[n:] for it in g]
             break
@@ -2857,15 +3016,15 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         bar = (x0, head_y, max(BUTTON, (x if grid_x is None else grid_x) - x0 - GAP), head_h)   # clear of its grid's name
         name = (("head", (inner + group or [side])[0][1]), bar)
         if bypass is None:
-            placed += mine + [name]
+            own = mine + [name]
         elif bar[2] >= BYPASS_W + GAP + NAME_MIN:   # its name, its Bypass beside it at the row's right end
-            placed += mine + [(name[0], (x0, head_y, bar[2] - BYPASS_W - GAP, head_h)),
-                              (("bypass", bypass), (x0 + bar[2] - BYPASS_W, head_y, BYPASS_W, head_h))]
+            own = mine + [(name[0], (x0, head_y, bar[2] - BYPASS_W - GAP, head_h)),
+                          (("bypass", bypass), (x0 + bar[2] - BYPASS_W, head_y, BYPASS_W, head_h))]
         else:                                       # too narrow for both: the Bypass its name bar, the name over it
-            placed += mine + [(("name_bar", bypass), bar), name]
+            own = mine + [(("name_bar", bypass), bar), name]
+        placed += [_card(own, bypass)] + own        # its card first: behind its controls (#727)
         short += missed
         x += GROUP_GAP
-        spill = None if column is None else [column[0], column[1], body_top, (gb + GAP) // (BUTTON + LABEL_H + GAP), b]
         if k < len(group) or going_on:              # wider than a band: the rest of it goes on, its Bypass placed
             groups[n] = (groups[n][0], going_on + group[k:])
             bypasses[n] = None
@@ -2878,6 +3037,16 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     order = {id(s): i for i, s in enumerate(slots)}
     left = sorted({id(s): s for it in rest for s in it[1:]}.values(), key=lambda s: order[id(s)])
     return placed, left, b + 1, short
+
+
+def _card(own, bypass):
+    """An instance's card (#727): ("card", its name's slot[, its Bypass]) round its items
+    `own` [(item, frame)], CARD_PAD out, so cards GROUP_GAP apart stand 8 or more apart."""
+    xs = [f[0] for _, f in own] + [f[0] + f[2] for _, f in own]
+    ys = [f[1] for _, f in own] + [f[1] + f[3] for _, f in own]
+    head = next(it[1] for it, _ in own if it[0] == "head")
+    return ("card", head) + ((bypass,) if bypass is not None else ()), (min(xs) - CARD_PAD, min(ys) - CARD_PAD,
+                                    max(xs) - min(xs) + 2 * CARD_PAD, max(ys) - min(ys) + 2 * CARD_PAD)
 
 
 def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset(), rank=None):
@@ -3275,7 +3444,7 @@ def _fits(text):
     return 8 * len(text) + 8
 
 
-def _button_nodes(name, slot, frame, colour, text_inside=False):
+def _button_nodes(name, slot, frame, colour, text_inside=False, extra=""):
     inst, p = slot.present[0]
     toggle_ = slot.kind == "toggle"
     pending = not toggle_ and armable(inst, p)
@@ -3288,7 +3457,7 @@ def _button_nodes(name, slot, frame, colour, text_inside=False):
     remember = [("x", addrs)] if toggle_ and len(slot.params) > 1 else []
     msgs += _remembering(remember)
     out = [node("BUTTON", name, frame, _shared_props(slot, colour, remember=remember) + [prop("buttonType", "i", 2 if toggle_ else 0)]
-                + _script(slot, ARMED_SCRIPT if pending else "", remember=toggle_),
+                + _script(slot, (ARMED_SCRIPT if pending else "") + extra, remember=toggle_),
                 values=value("x", 0) + value("touch", "false"), messages=msgs)]
     if text_inside:                                 # smaller where it would be cut off ("Bypas")
         size = 14 if frame[2] >= _fits(slot.text) else 11
@@ -3443,7 +3612,7 @@ def _item_nodes(pp, page, item, frame, colour):
     """An item's nodes; on a shared page, those of a control the first tab lacks start hidden
     (TARGET_SCRIPT and CHOICE_SCRIPT show them on a tab that has it)."""
     nodes = _drawn(pp, page, item, frame, colour)
-    if len(item[1].params) > 1 and item[1].params[0] is None and item[0] not in ("head", "bypass", "name_bar"):
+    if len(item[1].params) > 1 and item[1].params[0] is None and item[0] not in ("head", "bypass", "name_bar", "card"):
         nodes = [n.replace(prop("visible", "b", True), prop("visible", "b", False)) for n in nodes]
     return nodes
 
@@ -3459,6 +3628,10 @@ def _drawn(pp, page, item, frame, colour):
         return _grid_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, bypassed=True)
     if kind == "preview":                           # under its Program: what each step is, the row above says
         return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, named=False, labelled=False)
+    if kind in ("program", "quantize"):             # unnamed (#727): its Preview under it, or Now, Beat, Bar
+        return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, named=False)
+    if kind == "card":
+        return _card_nodes(page, item, frame, colour)
     slot = item[1]
     name = _slot_name(page, slot)
     if kind == "take":
@@ -3469,9 +3642,11 @@ def _drawn(pp, page, item, frame, colour):
         ends = all(n is None or n[1].lower().endswith(text.lower()) for n in names)    # ("S1 colour": "Colour")
         return [label(f"{name}_group", text, frame, 12, follow=followed([names], [text]) if ends else None)]
     if kind == "bypass":                            # beside its group's name, its page's colour, as the rig's
-        return _button_nodes(name, slot, frame, colour, text_inside=True)
+        nodes = _button_nodes(name, slot, frame, colour, text_inside=True, extra=BYPASS_SCRIPT)
+        return nodes[:1] + [n.replace(prop("outline", "b", False), prop("outline", "b", False) + prop("outlineStyle", "i", 0))
+                            for n in nodes[1:]]     # "Bypassed" in a white box, while on (BYPASS_SCRIPT)
     if kind == "name_bar":                          # a narrow group's: its name drawn over it (head)
-        return _button_nodes(name, slot, frame, colour)
+        return _button_nodes(name, slot, frame, colour, extra=BYPASS_SCRIPT)
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')
@@ -3488,6 +3663,35 @@ def _drawn(pp, page, item, frame, colour):
     bw = BUTTON                                     # a square, no more (the maintainer: "a lot of interior padding")
     return _button_nodes(name, slot, (x + (w - bw) // 2, y, bw, BUTTON), colour) + [
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
+
+
+def _card_name(page, item):
+    """A card's BOX: <its Bypass>_card (BYPASS_SCRIPT finds it so), else <page>_<instance>_card."""
+    if len(item) > 2:
+        return _slot_name(page, item[2]) + "_card"
+    return (f"{page}_" if len(item[1].params) > 1 else "") + f"{_member(item[1])}_card"
+
+
+def _card_nodes(page, item, frame, colour):
+    """An instance's card (#727), behind its controls: its fill (<card>, CARD_FILL) and its outline
+    (<card>_edge, CARD_EDGE) in its Group's colour, following the tab on a shared page (CARD_SCRIPT)."""
+    name = _card_name(page, item)
+    script = [prop("script", "s", CARD_SCRIPT)] if len(item[1].params) > 1 else []
+    common = [prop("interactive", "b", False)]
+    return [node("BOX", name, frame, [prop("color", "c", (*colour[:3], CARD_FILL)), prop("background", "b", True),
+                                      prop("outline", "b", False)] + common + script),
+            node("BOX", name + "_edge", frame, [prop("color", "c", (*colour[:3], CARD_EDGE)), prop("background", "b", False),
+                                                prop("outline", "b", True), prop("outlineStyle", "i", 0)] + common + script)]
+
+
+def _card_shade(page, item, frame):
+    """A bypassed card's shade over its controls, under its name row, hidden till its Bypass is on
+    (BYPASS_SCRIPT, <card>_shade): drawn after the page's controls, touches passing through it."""
+    x, y, w, h = frame
+    top = CARD_PAD + BYPASS_H
+    return node("BOX", _card_name(page, item) + "_shade", (x, y + top, w, h - top),
+                [prop("color", "c", SHADE), prop("background", "b", True), prop("outline", "b", False),
+                 prop("interactive", "b", False), prop("visible", "b", False)])
 
 
 def _holds(pages, tabs, placed=frozenset()):
@@ -3640,13 +3844,20 @@ def tab_memory():
     return label(TAB_MEMORY, "", (0, 0, 1, 1), visible=False)
 
 
-def _tab_radio(name, steps, frame, colours, shown=0):
+def _tab_radio(name, steps, frame, colours, shown=0, hidden=False):
     """A tab row (TAB_SCRIPT) of `steps` [(text, page name, t, n)], its step `shown` picked, as the
     rig's pagers: each step in its colour of `colours`, dim (TAB_OFF) behind it (a BOX each,
-    <name>_<k>_tab), the picked one full (the RADIO takes its colour)."""
+    <name>_<k>_tab), the picked one full (the RADIO takes its colour). `hidden`: the RADIO alone,
+    unseen, a pager the top bar's menus switch by script (MENU_SCRIPT, #727)."""
     x, y, w, h = frame
     step = w / len(steps)
     tag = " ".join(["tabs"] + [f"{page}:{t}:{n}:{_hex(c)}" for (_, page, t, n), c in zip(steps, colours)])
+    if hidden:
+        return [node("RADIO", name, frame, [prop("color", "c", colours[shown]), prop("background", "b", False),
+                                            prop("steps", "i", len(steps)), prop("orientation", "i", 1),
+                                            prop("visible", "b", False), prop("interactive", "b", False),
+                                            prop("tag", "s", tag), prop("script", "s", TAB_SCRIPT)],
+                     values=value("x", shown) + value("touch", "false"))]
     boxes = [node("BOX", f"{name}_{k + 1}_tab", (round(x + k * step) + 1, y, round(step) - 2, h),
                   [prop("color", "c", (*c[:3], TAB_OFF)), prop("interactive", "b", False), prop("background", "b", True)])
              for k, c in enumerate(colours)]
@@ -3917,6 +4128,104 @@ def _master_steps(top, names, pages, palette=PALETTE):
     return steps, colours
 
 
+MENU_ITEMS = (("inputs", "Inputs"), ("routing", "Routing"), ("setup", "Setup"))   # the bar's menus (#727)
+MENU_KINDS = {"slot": "inputs", "matrix": "routing"}    # a master step's kind: the menu holding its page
+BAR_W = 130                             # a bar item's width (the bar's own tab's: BAR_TAB_W)
+BAR_TAB_W = 160
+TILE_W, TILE_H, TILE_COLUMNS = 124, 58, 3               # a menu's tiles: a page each, in its tab's colour
+TILE_GAP = 8
+PANEL_COLOUR = (0.12, 0.12, 0.14)
+
+
+def _bar_item(name, text, frame, colour, tag, visible=True):
+    """A top bar's item: a BOX in its colour (bar_<name>_box, dim till its page shows: BAR_SCRIPT),
+    a button over it (MENU_SCRIPT) and its text."""
+    shown = [] if visible else [prop("visible", "b", False)]
+    return [node("BOX", f"bar_{name}_box", frame, [prop("color", "c", (*colour[:3], TAB_OFF)), prop("interactive", "b", False),
+                                                   prop("background", "b", True), prop("outline", "b", False)] + shown),
+            node("BUTTON", f"bar_{name}", frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
+                                                  prop("background", "b", False), prop("outline", "b", False),
+                                                  prop("tag", "s", tag), prop("script", "s", MENU_SCRIPT)] + shown,
+                 values=value("x", 0) + value("touch", "false")),
+            label(f"bar_{name}_label", text, frame, 15, visible=visible)]
+
+
+def _tile(name, text, frame, colour, tag):
+    """A menu's tile: <name>_tab, its BOX in its page's colour; <name>_go, its button; <name>, its text."""
+    return [node("BOX", f"{name}_tab", frame, [prop("color", "c", (*colour[:3], 0.8)), prop("interactive", "b", False),
+                                               prop("background", "b", True), prop("outline", "b", False)]),
+            node("BUTTON", f"{name}_go", frame, [prop("color", "c", (1.0, 1.0, 1.0)), prop("buttonType", "i", 0),
+                                                 prop("background", "b", False), prop("outline", "b", False),
+                                                 prop("tag", "s", tag), prop("script", "s", MENU_SCRIPT)],
+                 values=value("x", 0) + value("touch", "false")),
+            label(name, text, frame, big_text_size(str(text), TILE_W), follow=followed([[text.follow]], [str(text)])
+                  if isinstance(text, _Followed) else None)]
+
+
+def _menu(item, x, tiles):
+    """A bar item's menu (#727): menu_<item>, a GROUP of the root's shown by its button, holding a
+    shade over the screen under the bar (a press there closes it) and a panel of `tiles`
+    [(name, text, colour, tag)] under the item, TILE_COLUMNS a line."""
+    lines = -(-len(tiles) // TILE_COLUMNS)
+    columns = min(TILE_COLUMNS, len(tiles))
+    w = columns * (TILE_W + TILE_GAP) + TILE_GAP
+    h = lines * (TILE_H + TILE_GAP) + TILE_GAP
+    x = max(MARGIN, min(x, SIZE[0] - MARGIN - w))
+    y = TOP_H
+    under = (0, TOP_H, SIZE[0], SIZE[1] - TOP_H)
+    kids = [node("BOX", f"menu_{item}_shade", under, [prop("color", "c", SHADE), prop("interactive", "b", False),
+                                                      prop("background", "b", True), prop("outline", "b", False)]),
+            node("BUTTON", f"menu_{item}_close", under, [prop("color", "c", SHADE), prop("buttonType", "i", 0),
+                                                         prop("background", "b", False), prop("outline", "b", False),
+                                                         prop("tag", "s", "close"), prop("script", "s", MENU_SCRIPT)],
+                 values=value("x", 0) + value("touch", "false")),
+            node("BOX", f"menu_{item}_panel", (x, y, w, h), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
+                                                             prop("background", "b", True), prop("outline", "b", False)])]
+    for k, (name, text, colour, tag) in enumerate(tiles):
+        r, c = divmod(k, TILE_COLUMNS)
+        kids += _tile(name, text, (x + TILE_GAP + c * (TILE_W + TILE_GAP), y + TILE_GAP + r * (TILE_H + TILE_GAP),
+                                   TILE_W, TILE_H), colour, tag)
+    return node("GROUP", f"menu_{item}", (0, 0, *SIZE), [prop("background", "b", False), prop("interactive", "b", True),
+                                                         prop("visible", "b", False)], children=kids)
+
+
+def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
+    """The top bar (#727), in place of the rig's master row along the bottom, as iPadOS puts its tab
+    bar: Perform at its left, one tap; Inputs ▾ (the slot tabs' pages), Routing ▾ (each Matrix's own
+    page) and Setup ▾ (Setup's tabs), at its right, each a menu of tiles; and, hidden till one of those
+    pages shows, that page's own tab, kept after (BAR_SCRIPT). `steps`, `colours`, `kinds`: the master
+    pager's steps, their colours and kinds ("perform", "setup", "slot", "matrix"). (bar, [menus])."""
+    perform = kinds.index("perform")
+    setup = kinds.index("setup") if "setup" in kinds else None
+    lines = [f"{perform} perform {_hex(colours[perform])} Perform"]
+    tiles = {item: [] for item, _ in MENU_ITEMS}
+    for k, ((text, _, _, _), colour, kind) in enumerate(zip(steps, colours, kinds)):
+        if kind in MENU_KINDS:
+            tiles[MENU_KINDS[kind]].append((f"master_{k + 1}", text, colour, f"go:{k}"))
+            lines.append(f"{k} {MENU_KINDS[kind]} {_hex(colour)} {text}")
+    for j, ((text, _, _, _), colour) in enumerate(zip(setup_tabs, setup_colours)):
+        go = f"{setup}:setup_tabs:{j}"
+        tiles["setup"].append((f"setup_tabs_{j + 1}", text, colour, f"go:{go}"))
+        lines.append(f"{go} setup {_hex(colour)} {text}")
+    y, h = BAR_Y, BAR_ITEM_H
+    kids = _bar_item("perform", "Perform", (MARGIN, y, BAR_W, h), colours[perform], f"go:{perform}")
+    menus, x = [], MARGIN + BAR_W + MARGIN
+    for item, text in MENU_ITEMS:
+        if not tiles[item]:
+            continue
+        at = SIZE[0] - MARGIN - BAR_W if item == "setup" else x
+        colour = colours[setup] if item == "setup" else tiles[item][0][2]
+        kids += _bar_item(item, text + " \u25be", (at, y, BAR_W, h), colour, f"open:menu_{item}")
+        menus.append(_menu(item, at, tiles[item]))
+        if item != "setup":
+            x += BAR_W + MARGIN
+    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), colours[perform], "close", visible=False)
+    bar = node("GROUP", "bar", (0, 0, SIZE[0], TOP_H), [prop("background", "b", False), prop("interactive", "b", True),
+                                                        prop("tag", "s", "\n".join(lines)), prop("script", "s", BAR_SCRIPT)],
+               children=kids)
+    return bar, menus
+
+
 def for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=None):
     """A .tosc layout (bytes) of `patch` for one iPad (landscape), drawn as the maintainer's rig
     is (see plan), and what it holds: (bytes, {"laid_out": n, "left_out": [(instance, parameter),
@@ -3978,34 +4287,44 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
             mid, own_slots = page["matrix"]
             children = _matrix_page_nodes(pp, names[n], instances[mid], own_slots, colour)
             laid |= {(ip[0].id, ip[1].id) for s in own_slots for ip in s.present}
+        shades = []
         for item, frame in _beside_names(pp, page["items"]):
             children += _item_nodes(pp, names[n], item, frame, colour)
-            if item[0] not in ("bypass", "name_bar"):              # an effect's Bypass made for its group: not a Control laid out
+            if item[0] == "card" and len(item) > 2:
+                shades.append(_card_shade(names[n], item, frame))
+            if item[0] not in ("bypass", "name_bar", "card"):      # an effect's Bypass made for its group: not a Control laid out
                 laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
+        children += shades                          # over the controls: a bypassed card's (#727)
         setup = page["top"] and "nest" not in page and "matrix" not in page
-        if not page["top"]:
-            frame, shown = (0, 0, SIZE[0], PAGE_H), n == first
+        if not page["top"]:                         # under the top bar (#727)
+            frame, shown = (0, TOP_H, SIZE[0], PAGE_H), n == first
         elif setup:
             frame, shown = (0, 0, SIZE[0], SETUP_PAGE_H), names[n] == setup_tabs[0][1]
+        elif "nest" in page:
+            frame, shown = (0, NEST_Y, SIZE[0], NEST_H), False
         else:
-            frame, shown = (0, 0, SIZE[0], BODY_H), False
+            frame, shown = (0, TOP_H, SIZE[0], BODY_H), False
         group = node("GROUP", names[n], frame, [prop("background", "b", False), prop("interactive", "b", True),
                                                 prop("visible", "b", shown), prop("tag", "s", _page_ids(page, children))],
                      children=children)
         (setup_nodes if setup else top_nodes if page["top"] else page_nodes).append(group)
     laid |= {(ip[0].id, ip[1].id) for s in drawn for ip in s.present}
-    perform_node = node("GROUP", "perform", (0, 0, SIZE[0], BODY_H),
+    perform_node = node("GROUP", "perform", (0, 0, *SIZE),
                         [prop("background", "b", False), prop("interactive", "b", True)], children=page_nodes + strip_nodes)
-    if setup_tabs:                                  # the inputs' pages and Routing, under a tab row of their own
-        top_nodes.append(node("GROUP", "setup", (0, 0, SIZE[0], BODY_H),
+    if setup_tabs:                                  # the inputs' pages and Routing: Setup ▾'s menu picks one
+        top_nodes.append(node("GROUP", "setup", (0, TOP_H, SIZE[0], SETUP_PAGE_H),
                               [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", False)],
-                              children=setup_nodes + _tab_radio("setup_tabs", setup_tabs, (MARGIN, SETUP_PAGE_H + 4, SIZE[0] - 2 * MARGIN,
-                                                                                          ROW_H - 6), setup_colours)))
-    master_row = _tab_radio("master", master_steps, (MARGIN, MASTER_Y, SIZE[0] - 2 * MARGIN, ROW_H - 6), master_colours,
-                            [s[1] for s in master_steps].index("perform"))
+                              children=setup_nodes + _tab_radio("setup_tabs", setup_tabs, (0, 0, SIZE[0], BAR_ITEM_H),
+                                                                setup_colours, hidden=True)))
+    kinds = ([kind for _, _, kind, _ in top if kind in MASTER_KINDS] + ["perform"])
+    if master_steps[0][1] == "setup":
+        kinds.insert(0, "setup")
+    master_row = _tab_radio("master", master_steps, (0, 0, SIZE[0], BAR_ITEM_H), master_colours,
+                            [s[1] for s in master_steps].index("perform"), hidden=True)
+    bar, menus = _top_bar(master_steps, master_colours, kinds, setup_tabs, setup_colours)
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
-                children=[perform_node] + top_nodes + master_row + [tab_memory()])
+                children=[perform_node] + top_nodes + master_row + [bar] + menus + [tab_memory()])
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
     return xml, {"laid_out": len(laid), "left_out": left_out,
                  "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],
