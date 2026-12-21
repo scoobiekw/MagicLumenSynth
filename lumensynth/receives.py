@@ -111,11 +111,14 @@ class Receiver:
     `rate` is the new frames it gave in the last RATE_OVER seconds, a second; `dropped` the frames
     the source sent that never showed (None where the receiver can't tell); `via` how it
     receives, where there is more than one way. `lost` says why its source went away for good
-    (a camera unplugged, #716), else None: Receives then closes it and opens it again later."""
+    (a camera unplugged, #716), else None: Receives then closes it and opens it again later.
+    `closes_slowly`: its close() waits on a device (a camera's reader), so Receives closes it on a
+    thread of its own, after letting go of its textures on the frame thread (#701)."""
     top_first = True
     swizzle = "RGBA"
     via = None
     lost = None
+    closes_slowly = False
 
     def __init__(self):
         self.source = None              # the source it receives from, once found
@@ -519,6 +522,7 @@ class CameraReceiver(CpuReceiver):
     """Reads a camera on a thread of its own, keeping only the newest frame (BGR, opaque)."""
     swizzle = "BGR1"
     via = "OpenCV"
+    closes_slowly = True        # close() joins its reader: about 230 ms (#701)
     LOOK_EVERY = 0.5        # s: reads failing this long, it looks whether the camera is still listed
     STALE_AFTER = 5.0       # s: reads failing this long, it is lost though the camera is listed (its
                             # capture is stale: unplugged and plugged back in between two looks)
@@ -855,6 +859,7 @@ class PyavCameraReceiver(Receiver):
     frame goes up as YUV and becomes RGB on the GPU (YuvUpload). Raises where PyAV is missing or
     the camera doesn't send MJPG at `size`; Camera In then reads it with OpenCV."""
     top_first = True
+    closes_slowly = True        # close() joins its decoders
 
     def __init__(self, name, size, fps="auto", decoder="auto", format="auto", workers=DECODERS):
         try:
@@ -1002,17 +1007,23 @@ class Opening:
     stops nothing else. Once `done` is set, `receiver` is the receiver or `error` why not. A
     receiver nothing wants any more is abandoned: closed now if it has opened, else as soon as it
     does, on its own thread (it has given no texture, so it holds nothing of the GL context's). A
-    hung open is never waited for: its thread is a daemon and goes with the app."""
+    hung open is never waited for: its thread is a daemon and goes with the app. `after`: threads
+    closing a receiver of the same source (Receives._close), waited for first, up to CLOSE_WAIT,
+    so the device is free before it opens again."""
 
-    def __init__(self, open_receiver, system, name, options, receives):
+    CLOSE_WAIT = 2.0
+
+    def __init__(self, open_receiver, system, name, options, receives, after=()):
         self.receiver = self.error = None
         self.done = threading.Event()
         self._lock, self._abandoned = threading.Lock(), False
-        threading.Thread(target=self._open, args=(open_receiver, system, name, options, receives),
+        threading.Thread(target=self._open, args=(open_receiver, system, name, options, receives, after),
                          name=f"open {system} {name}", daemon=True).start()
 
-    def _open(self, open_receiver, system, name, options, receives):
+    def _open(self, open_receiver, system, name, options, receives, after=()):
         receiver = None
+        for closing in after:
+            closing.join(self.CLOSE_WAIT)
         try:
             receiver = open_receiver(system, name, options, receives)
         except Exception as e:
@@ -1054,6 +1065,7 @@ class Receives:
         self.opening = {}           # key -> Opening: a receiver opening on a thread of its own
         self._abandoned = {}        # key -> Opening let go while it opened: asked for again, it is
                                     # revived, not opened twice (a hung open holds its device)
+        self._closing = {}          # key -> the thread closing its receiver (closes_slowly, #701)
         self._released = False
         self.unavailable = {}       # system -> why (asked once)
         self.failed = {}            # key -> (time.monotonic() it failed, why): tried again later
@@ -1111,7 +1123,9 @@ class Receives:
                 if old is not None and old.revive():
                     opening = self.opening[key] = old
             if opening is None:
-                opening = self.opening[key] = Opening(self.open_receiver, system, name, dict(options), self)
+                self._closing = {k: t for k, t in self._closing.items() if t.is_alive()}
+                after = [t for k, t in self._closing.items() if k[:2] == key[:2]]    # the same source
+                opening = self.opening[key] = Opening(self.open_receiver, system, name, dict(options), self, after)
                 opening.done.wait(OPEN_GRACE)
             if not opening.done.is_set():
                 status["error"] = f"opening {SYSTEMS.get(system, system)} {name!r}…"
@@ -1250,8 +1264,18 @@ class Receives:
         self.keys = {k: v for k, v in self.keys.items() if k in owners}
         self.last_frames = {k: v for k, v in self.last_frames.items() if k in owners}
 
-    def _close(self, key):
-        close_receiver(self.receivers.pop(key))
+    def _close(self, key, wait=False):
+        """Close the receiver of `key`. One that closes slowly (Receiver.closes_slowly) lets go of
+        its textures now, on the frame thread, and closes on a thread of its own, unless `wait`:
+        the patch it served is gone, and the frame mustn't wait for its device (#701)."""
+        receiver = self.receivers.pop(key)
+        if wait or not getattr(receiver, "closes_slowly", False):
+            close_receiver(receiver)
+            return
+        receiver.release()
+        closing = self._closing[key] = threading.Thread(target=close_receiver, args=(receiver,),
+                                                        name=f"close {key[0]} {key[1]}", daemon=True)
+        closing.start()
 
     def _lose(self, key):
         """Let go of a receiver whose source went away (Receiver.lost): its textures now, on the
@@ -1270,7 +1294,10 @@ class Receives:
 
     def release(self):
         for key in list(self.receivers):
-            self._close(key)
+            self._close(key, wait=True)
+        for closing in self._closing.values():      # the app is closing: its devices are let go first
+            closing.join(Opening.CLOSE_WAIT)
+        self._closing = {}
         for key in list(self.opening):
             self.opening.pop(key).abandon()
         self._abandoned = {}

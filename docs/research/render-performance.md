@@ -145,6 +145,42 @@ The first frame after a load takes about a quarter of a second whatever was comp
 report did not find out why (first use of each program and texture, or the Spout senders
 starting, are the candidates).
 
+**The first frame after a load, found (#701, 2026-12-21).** Timed by part (`time.perf_counter`
+around the frame's stages, headless Host at 1080p, real Spout), the passes cost what any frame's
+do; the rest was what the patch before left behind and the Outputs' senders:
+
+| Part of the first frame | Before | After |
+| --- | --- | --- |
+| Closing the old patch's camera (OpenCV: `close()` joins its reader) | 215–240 ms | ~0 on the frame: closed on a thread of its own |
+| A Spout sender's first send (it opens its own DirectX device and GL interop) | 50–500 ms; 130–190 typical | ~1 ms: a released sender, renamed |
+| Releasing the old patch's senders | 12–27 ms | as the patch loads, not in the frame |
+
+A Spout sender that has sent once keeps its DirectX device after `releaseSender()`: given a new
+name it sends its first frame in about a millisecond (measured: 470 ms fresh, 1.4 ms renamed).
+So `Sends` keeps up to two released Spout senders as spares, the warm-up only reserves an
+Output's sender name, a patch load releases what only the old patch sent before the new one's
+first frame, and the new patch's senders open from those spares. Slow-closing receivers
+(cameras) let go of their textures on the frame thread and close on a thread; opening the same
+source again waits for that close on its opening thread.
+
+Before and after, interleaved (unmodified checkout, then this branch, three runs each), loading
+the Performance instrument and the starter rig in turn, 18 loads of each per tree after the
+first; first frame with `ctx.finish()`. The PC was fully loaded (both CI runners busy on it or
+beside it, CPU at 100%): the starter's steady frame was 16–23 ms against about 3 ms idle, so
+read the ratios, not the milliseconds:
+
+| First frame after loading | Before: median / worst | After: median / worst |
+| --- | --- | --- |
+| the starter rig (after the instrument) | 357 / 1,719 ms | 78 / 416 ms |
+| the Performance instrument (after the starter) | 741 / 2,049 ms | 123 / 686 ms |
+
+What is left in the first frame is its own draws: the first frame draws every pass, and later
+frames hold what hasn't changed (finding 7), so on a loaded GPU it stays several frames long.
+Still open: the `load_patch` call itself (building the graph, its framebuffers and Milkdrop
+set-up, and opening services: about 70–160 ms for the starter and 500 ms for the instrument
+idle) runs on the frame thread in the app too, so a load still costs more than one late frame;
+and the very first Spout sender a new name needs, with no spare, still pays its 50–500 ms.
+
 ## Findings, ranked by milliseconds saved per unit of effort and risk
 
 ### 1. Collect readbacks before the frame's draws, not after
@@ -630,9 +666,9 @@ Not filed. Each is a title and two lines.
 10. **Keep compiled shader programs across node-graph edits.**
     Adding one module recompiles all 18–20 programs: a 100–320 ms stall on stage. Cache
     programs by source for the life of the context.
-11. **Find the quarter-second first frame after a patch loads.**
-    The first frame after `load_patch` takes 250–320 ms even when every program came from the
-    driver's cache. Time its parts; warm up off-screen if it is first use.
+11. **Find the quarter-second first frame after a patch loads.** Done (#701): old receivers
+    close off the frame thread, Spout senders are renamed spares; the `load_patch` call itself
+    remains (see "The first frame after a load, found").
 12. **Hold instances whose inputs have not changed, and draw identical sources once.**
     All 14 passes of the starter rig as opened redraw an identical picture. Keep the texture
     when uniforms, inputs and size are unchanged and the module has no history or clock
