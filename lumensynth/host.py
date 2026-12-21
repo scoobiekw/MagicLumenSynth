@@ -1089,6 +1089,7 @@ class Host:
         with self.lock:
             if self.graph is not None:
                 self.graph.release()
+            self.sends.release_unused()     # what only the old patch sent: the new one's senders open from these (#701)
             self.programs.age()
             self.pool.age()
             self.graph, self.size = graph, size

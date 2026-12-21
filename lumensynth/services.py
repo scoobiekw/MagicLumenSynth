@@ -576,8 +576,11 @@ class FullScreenService(SendService):
     def after(self, inst, params, on_air):
         self._encode(inst, params)
         sends = self.graph.sends
-        if on_air and params["on"]:
+        if params["on"]:
             name = screens.sender_name(inst.id)
+            if not on_air:                      # the warm-up: its sender stays, or opens at its first send
+                sends.open("spout", name, inst.id)
+                return
             sends.send("spout", name, self.texture, inst.id)
             sends.screens.show(inst.id, params["display"], params["scaling"], name)
 
