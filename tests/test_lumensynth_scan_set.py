@@ -13,6 +13,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
+import scan_frames  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
@@ -23,7 +24,6 @@ from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.receives import CpuReceiver  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
-from test_lumensynth_scan_host import FrameTimed  # noqa: E402
 
 SIZE = (125, 9)
 OVERLAP = 25
@@ -69,20 +69,9 @@ def patch(*mappings):
         {"id": "ptz1", "module": "ptz", "params": {"address": "none", "exposure": "shutter_priority"}}]}
 
 
-
-def frame_timed(monkeypatch):
-    """Scans and sets timed by camera frames (test_lumensynth_scan_host.FrameTimed), not wall-clock
-    seconds, which a loaded runner draws few frames in: 3 frames' settle, a latency of up to 9, a
-    flash of 6."""
-    monkeypatch.setattr(scanner, "FrameTap", FrameTimed)
-    monkeypatch.setattr(scanner, "SETTLE", 3 / FrameTimed.FPS)
-    monkeypatch.setattr(scanner, "LATENCY_MOST", 9 / FrameTimed.FPS)
-    monkeypatch.setattr(scanner, "FLASH", 6 / FrameTimed.FPS)
-
-
 @pytest.fixture
 def make(ctx, tmp_path, monkeypatch):
-    frame_timed(monkeypatch)
+    scan_frames.frame_timed(monkeypatch)          # not the wall clock (#748)
     hosts = []
 
     def make(both=True):

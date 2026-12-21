@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 pytest.importorskip("moderngl")
+import scan_frames  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import scanner  # noqa: E402
@@ -20,7 +21,6 @@ from lumensynth.receives import CpuReceiver  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
 from test_lumensynth_scan_set import SIZE as MAP_SIZE  # noqa: E402
-from test_lumensynth_scan_set import frame_timed  # noqa: E402
 from test_lumensynth_scan_set import lit  # noqa: E402
 from test_lumensynth_scan_set import mapping  # noqa: E402
 from test_lumensynth_scan_set import patch  # noqa: E402
@@ -50,7 +50,7 @@ class Wall3(CpuReceiver):
 
 def test_the_host_scans_projectors_apart_together(tmp_path, monkeypatch):
     ctx = standalone_context(330)
-    frame_timed(monkeypatch)
+    scan_frames.frame_timed(monkeypatch)      # not the wall clock (#749)
     holder = {}
     host = holder["host"] = Host((64, 64), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=Senders(),
                                  receivers=lambda *a: Wall3(holder["host"]), folder=str(tmp_path))
