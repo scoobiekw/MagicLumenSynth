@@ -337,7 +337,7 @@ on the Mac (Apple Silicon or Intel, macOS 14 or later, which the app needs too).
 page, the modules, the TouchOSC layout, the shared shaders (`shaders/*.glsl`) and
 `THIRD_PARTY_NOTICES.md`.
 Both compile the graph walk (`graph.py`, `params.py`, `routers.py`, `on_air.py`) with Cython first
-(`tools/compile_graph.py`, about 0.4 ms less a frame on a big patch), in a staging copy under
+(`tools/compile_graph.py`; 0.3–1 ms less a frame on the performance rig, docs/research/render-performance.md), in a staging copy under
 `build\compiled`, never in the tree, and build the app from that copy. That needs a C compiler:
 Visual Studio's C++ build tools on Windows, Xcode's command-line tools on macOS. Without one the
 build says so and goes on in plain Python. `--self-test` reports which form the app runs

@@ -593,6 +593,65 @@ compiling the graph doesn't touch.
 
 The prototype stays on branch `claude/compiled-graph`, with main merged in as of this addendum.
 
+## Addendum, 2026-12-21: Cython in the release builds (#699)
+
+**What changed.** #699 ships what the 2026-12-19 addendum held back: the release builds compile
+`graph.py`, `params.py`, `routers.py` and `on_air.py` with Cython 3.3.2 in pure-Python mode, with
+no source changes (`tools/compile_graph.py`, run by `build_lumensynth.bat` and
+`build_lumensynth_mac.sh`). It builds in a staging copy, `build/compiled`, never in the tree, and
+PyInstaller builds from that copy's `lumensynth_app.py`. On Windows it runs as `python -P -m
+PyInstaller`, because `python -m` puts the current folder first on `sys.path`, so without `-P` the
+tree's plain `lumensynth/` was found before the staging copy, and the first trial build bundled
+plain Python. With no compiler the copy stays plain Python, and the build says why. `--self-test`
+writes `"graph_walk": "compiled"` or `"python"` to `self-test.json`, and `release.ps1` prints it.
+Both forms were built and self-tested here: with MSVC (Visual Studio 2022 Build Tools) the exe
+reports `compiled`; with setuptools pointed at an SDK environment that has no `cl.exe` the build
+prints "plain Python, not compiled: the compile failed" and the exe reports `python`. Both pass
+the self-test. Compiling takes about 1–2 minutes of the build under load. The Mac script change
+wasn't tried on a Mac; `host-release.yml`'s Mac jobs now run on changes to the compile step, so
+the bundle's pull request builds and self-tests it on GitHub's Mac runners.
+
+**Measured.** The Zephyrus (`ROGER`), `tools/frame_profile.py --passes paced --seconds 20` at
+1920×1080, 60 fps, Quality medium, in-process with the graph walk's modules taken from a staging
+folder (as CI's compiled run does, `tests/compiled_build.py`). Three forms of one tree: plain,
+compiled, and compiled for the stable ABI (`Py_LIMITED_API` 3.12, `abi3`), on the performance rig
+(54 of 107 instances running) and the performer's `goo.json` (44 of 113), the six runs of a round
+interleaved, five rounds. **Under heavy load**: both CI runners were running jobs and other
+sessions' suites shared the laptop all through, so the rig's frame thread read 7.4–11.1 ms
+against 4.0 ms on 2026-12-19. The measure is the frame thread's CPU time per frame
+(`QueryThreadCycleTime`), the mean over each run, in ms:
+
+| Round | Rig, plain | Rig, Cython | Rig, abi3 | Goo, plain | Goo, Cython | Goo, abi3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 8.55 | 7.56 | 7.44 | 4.90 | 6.36 | 7.69 |
+| 2 | 10.33 | 10.38 | 10.93 | 9.12 | 8.73 | 8.43 |
+| 3 | 11.06 | 7.58 | 7.35 | 6.70 | 6.54 | 7.98 |
+| 4 | 9.01 | 8.56 | 9.34 | 8.63 | 8.21 | 9.93 |
+| 5 | 10.91 | 9.41 | 10.02 | 7.33 | 7.35 | 7.66 |
+| **Median** | **10.33** | **8.56** | **9.34** | **7.33** | **7.35** | **7.98** |
+
+Each round's Cython run against its plain run: the rig −0.99, +0.05, −3.48, −0.45, −1.49 ms
+(median **−1.0 ms**), goo +1.47, −0.39, −0.16, −0.42, +0.03 (median **−0.2 ms**). The load
+swung by more than the difference being measured, so these say only that Cython isn't slower
+and saves something on the rig; the quiet figures of 2026-12-19 (0.34 ms on the rig, 0.40 ms on
+goo, mypyc, which saved the same as Cython in the first addendum) remain the better estimate of
+the size. A quiet re-measure, with the runners idle, would settle it.
+
+**The stable ABI: not used.** The `abi3` build compiles and passes the compiled-form tests, but
+ran slower than the ordinary build in most rounds (median 9.34 against 8.56 ms on the rig, 7.98
+against 7.35 on goo): Cython's limited-API mode gives up direct access to CPython's internals.
+What it would buy, one binary across Python versions, buys little here: the app is held at 3.12
+by python-rtmidi, and each build compiles afresh for the Python it runs on anyway.
+
+**CI.** `tests.yml` runs the suite (not the timing tests) against the compiled modules: a new
+job on GitHub's Linux runner (`compiled-linux`, gcc, every run, beside `gl-linux`), and on
+Windows as steps at the end of the self-hosted job, not a job of its own, so the one-deep queue
+gets no second checkout, install and FFGL build, and only when a change touches the compiled
+modules, their build or the test hook, and on every push to main. Tests pick the build up through
+`LUMENSYNTH_COMPILED` (an import hook in `tests/conftest.py`), so nothing compiled lands in the
+tree. Cython is a build tool only: its licence says the C it writes carries no licence terms of
+its own, and nothing of Cython ships in the app, so THIRD_PARTY_NOTICES.md needs no section for it.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.

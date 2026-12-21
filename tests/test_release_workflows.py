@@ -192,8 +192,11 @@ def test_a_pull_request_that_changes_the_mac_build_builds_the_mac_app():
     read = {"build_lumensynth_mac.sh", ".github/workflows/host-release.yml"}
     read |= set(re.findall(r"-r (requirements/\S+)", build))      # what it installs
     read |= set(re.findall(r"--icon (\S+)", build))
-    read |= set(re.findall(r"^\s*(\w+\.py)\s*$", build, re.M))    # PyInstaller's entry point
+    # PyInstaller's entry point, a staging copy of the tree's (tools/compile_graph.py makes it)
+    read |= {os.path.basename(p) for p in re.findall(r"^\s*(build/compiled/\w+\.py)\s*$", build, re.M)}
+    read |= set(re.findall(r"^\s*python (tools/\S+\.py)", build, re.M))   # the tools it runs
     assert "requirements/app-macos.txt" in read and "lumensynth_app.py" in read
+    assert "tools/compile_graph.py" in read
     assert read <= set(paths), sorted(read - set(paths))
     for path in paths:
         assert os.path.exists(os.path.join(ROOT, path)), path
