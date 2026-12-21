@@ -1,8 +1,8 @@
 """Swap (scoobiekw/MagicLumenSynth#246): a Trigger on every Group, /lumensynth/<group>/swap <name>,
 that replaces the Group's inside with a Group from the Group library. The Group keeps its id, name,
-position and the wires on its Group ports (matched by port id), so its Controls' addresses and MIDI
-maps learned on them keep working; Controls take the library Group's values. Looks are retired into
-it: /lumensynth/<router>/look <n> <name> stays as a deprecated alias that swaps the Group feeding
+position and the wires on its Group ports (matched by port id, else in order: #719), so its
+Controls' addresses and MIDI maps learned on them keep working; Controls take the library Group's
+values. Looks are retired into it: /lumensynth/<router>/look <n> <name> stays as a deprecated alias that swaps the Group feeding
 input n, or places one there.
 
 The edit-level tests need no GL; the Host ones skip without an OpenGL 3.3 context."""
@@ -104,6 +104,70 @@ def test_a_group_port_the_library_group_lacks_loses_its_wire():
     assert [p["dir"] for p in g["ports"]] == ["out"] and g["controls"] == []
     assert not any(w[0] == ("media1", "picture") for w in wires(after))     # the input port went with its wire
     assert any(w[1] == ("compositor1", "layer2") and w[0][0] in g["members"] for w in wires(after))
+
+
+def send_return():
+    """An FX send and return (#719): send1 (a Flat) -> [FX: color1 -> geometry1] -> router1/input1."""
+    patch = {"format": 5, "instances": [
+        {"id": "send1", "module": "flat", "position": [0, 0]},
+        {"id": "color1", "module": "color", "version": "0.1.0", "position": [200, 0]},
+        {"id": "geometry1", "module": "geometry", "version": "0.1.0", "position": [400, 0]},
+        {"id": "router1", "module": "router", "position": [600, 0]}],
+        "wires": [{"from": ["send1", "picture"], "to": ["color1", "picture"]},
+                  {"from": ["color1", "picture"], "to": ["geometry1", "picture"]},
+                  {"from": ["geometry1", "picture"], "to": ["router1", "input1"]}]}
+    return edits.apply(patch, [{"op": "group", "ids": ["color1", "geometry1"], "id": "fx", "name": "FX"}])
+
+
+def library_group(instances, wires_, ports):
+    return {"format": group_library.FORMAT, "name": "Lib", "instances": instances, "wires": wires_,
+            "group": {"ports": ports, "controls": []}}
+
+
+def test_a_swap_keeps_the_send_and_return_when_the_library_groups_ports_are_named_otherwise():
+    """#719: the library Group's input is a Mixer's "a", not "picture": the FX send still feeds
+    it, and its output still returns, so a chain swaps in mid-show without rewiring."""
+    doc = library_group([{"id": "mix", "module": "mixer"}, {"id": "glow", "module": "color", "version": "0.1.0"}],
+                        [{"from": ["mix", "picture"], "to": ["glow", "picture"]}],
+                        [{"id": "a", "dir": "in", "port": ["mix", "a"]},
+                         {"id": "out", "dir": "out", "port": ["glow", "picture"]}])
+    after = swapped(send_return(), "fx", doc, "Lib")
+    g = groups.find(after, "fx")
+    ins = [p["port"] for p in g["ports"] if p["dir"] == "in"]
+    outs = [p["port"] for p in g["ports"] if p["dir"] == "out"]
+    assert (("send1", "picture"), tuple(ins[0])) in wires(after)
+    assert (tuple(outs[0]), ("router1", "input1")) in wires(after)
+
+
+def test_a_send_feeding_every_input_of_the_group_feeds_every_input_of_the_one_swapped_in():
+    """#719: one FX send shared by several effects inside the Group swapped in (a Mixer's a and b)."""
+    doc = library_group([{"id": "mix", "module": "mixer"}], [],
+                        [{"id": "a", "dir": "in", "port": ["mix", "a"]},
+                         {"id": "b", "dir": "in", "port": ["mix", "b"]},
+                         {"id": "picture", "dir": "out", "port": ["mix", "picture"]}])
+    after = swapped(send_return(), "fx", doc, "Lib")
+    g = groups.find(after, "fx")
+    for p in (p for p in g["ports"] if p["dir"] == "in"):
+        assert (("send1", "picture"), tuple(p["port"])) in wires(after)
+    assert any(w[1] == ("router1", "input1") for w in wires(after))
+
+
+def test_inputs_fed_from_different_places_pair_in_order_and_dont_fill_the_extra_inputs():
+    """Only a Group fed by one picture passes it to inputs it didn't have: two feeds pair in order."""
+    patch = {"format": 5, "instances": [{"id": "flat1", "module": "flat"}, {"id": "flat2", "module": "flat"},
+                                        {"id": "mixer1", "module": "mixer"}],
+             "wires": [{"from": ["flat1", "picture"], "to": ["mixer1", "a"]},
+                       {"from": ["flat2", "picture"], "to": ["mixer1", "b"]}]}
+    patch = edits.apply(patch, [{"op": "group", "ids": ["mixer1"], "id": "fx", "name": "FX"}])
+    doc = library_group([{"id": "mix", "module": "mixer"}, {"id": "comp", "module": "compositor"}], [],
+                        [{"id": "x", "dir": "in", "port": ["mix", "a"]},
+                         {"id": "y", "dir": "in", "port": ["mix", "b"]},
+                         {"id": "z", "dir": "in", "port": ["comp", "layer1"]},
+                         {"id": "picture", "dir": "out", "port": ["mix", "picture"]}])
+    after = swapped(patch, "fx", doc, "Lib")
+    fed = {p["id"]: [w[0] for w in wires(after) if w[1] == tuple(p["port"])]
+           for p in groups.find(after, "fx")["ports"] if p["dir"] == "in"}
+    assert fed == {"x": [("flat1", "picture")], "y": [("flat2", "picture")], "z": []}
 
 
 def test_swapping_a_group_the_patch_hasnt_is_refused():

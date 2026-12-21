@@ -183,6 +183,18 @@ things:
 
 The ticket measures a swap at 1080p and 4K (`tools/frame_profile.py`) and applies the gate in 3.2.
 
+**Measured, #719** (1080p, this PC's GPU, two-module chains): a Swap compiles the new chain on the
+next frame, so that frame takes about 32 ms (median of 20 swaps, against 3.6 ms steady), and the
+first swap to a chain about 400 ms while its programs compile: one or two frames dropped at 60 fps
+each time. Switching between chains that are already in the patch, an FX send Matrix feeding every
+chain and an FX return Matrix choosing which one comes back, costs one crosspoint (0.3 ms) and no
+slower frame; only the chain the return shows runs (on air), so the idle chains cost nothing. Until
+pre-warm lands, a mid-show change of chain is smoothest as a route (the two Matrices, or a Bus
+router as the performance instrument's FX return has), and Swap is for changing what a slot holds
+between songs. A Swap now keeps a send and return wired even when the library Group's ports are
+named otherwise than the Group's (by order, and a single send feeds every input), so it no longer
+loses its input and output mapping.
+
 ### 4.3 Control slots and label feedback
 
 A Group slot declares its slots (kinds and count). A chain saved for that slot maps its Controls to
