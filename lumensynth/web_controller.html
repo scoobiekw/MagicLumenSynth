@@ -21,7 +21,7 @@
 :root{--bad:#e0115f}
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none;overscroll-behavior:none}
-#screen{position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:max(env(safe-area-inset-top),var(--bar,0px));bottom:env(safe-area-inset-bottom)}
+#screen{position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:max(env(safe-area-inset-top),var(--bar,0px));bottom:max(env(safe-area-inset-bottom),var(--edge,0px))}
 #stage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#000}
 body.off #stage{opacity:.35;pointer-events:none}
 .n{position:absolute;pointer-events:none}
@@ -38,6 +38,9 @@ body.on .badge span{display:none}
 body.off #note{display:block}
 /* opened from the Home Screen: room for the status bar (24 pt on an iPad; a notch's inset is larger and wins) */
 @media (display-mode: standalone){:root{--bar:28px}}
+/* a touch screen: the lowest controls clear of the bottom edge, where iPadOS's own gesture (Home, the
+   Dock) starts; an iPad with a Home button reports no inset for it (#686) */
+@media (pointer: coarse){:root{--edge:20px}}
 </style>
 <style id="viewers-css">
 /* the Viewer pop-out (controller_feed.py, scoobiekw/MagicLumenSynth#767): controller chrome, over the layout */
@@ -1598,13 +1601,29 @@ function sendOSC(address, ...args) {
   }
   put(address, args, false);
 }
+// A latency probe, at most every PROBE_EVERY ms: a batch carries "t", when the touch that sent it
+// came; the host answers once the frame it landed in has gone to Output ("shown", web_controller.py)
+const PROBE_EVERY = 500;
+let touchAt = null, probe = null, probedAt = -Infinity;
+document.addEventListener("pointerdown", e => { if (touchAt === null) touchAt = e.timeStamp; }, true);
+document.addEventListener("pointermove", e => { if (touchAt === null && e.buttons) touchAt = e.timeStamp; }, true);
+function shown(m) {                 // the probe's answer: touch to Output, the network's way back taken off
+  if (!probe || probe.t !== m.shown) return;
+  const now = getMillis(), net = Math.max(0, now - probe.sent - m.wait);
+  wsSend({touch: (probe.sent - probe.t) + net / 2 + m.wait});
+  probe = null;
+}
 function flush() {
   if (online && queue.length) {
     const out = queue; queue = []; pending.clear();
     const now = getMillis();
     for (const [a] of out) if (!a.endsWith("/reset")) sentAt.set(lower(a), now);
-    send({osc: out});
+    if (touchAt !== null && touchAt <= now && now - probedAt >= PROBE_EVERY) {
+      probe = {t: touchAt, sent: now}; probedAt = now;
+      send({osc: out, t: touchAt});
+    } else send({osc: out});
   } else if (!online) { queue = []; pending.clear(); asking.clear(); settling.clear(); }
+  touchAt = null;
   if (online && asking.size) { askSync([...asking]); asking.clear(); }
   for (const n of updating) n.env.update();
   for (const n of dirty) draw(n);
@@ -1650,6 +1669,8 @@ function heard(vals, full) {
 // ------------------------------------------------------------ the connection: reconnect with backoff, the layout
 // (only when it changed) and every value on each connect; a ping every 2 s (and to notice a silent drop)
 let ws = null, backoff = 250, online = false, paired = true, pingTimer = 0, lastPong = 0, retry = 0;
+const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its new socket replaces its old one
+const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
 function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function send(obj) { wsSend(obj); }
 function askSync(ids) { wsSend({sync: ids}); }
@@ -1658,23 +1679,37 @@ function offline(text) {
   online = false; document.body.className = "off"; badge(text);
   $("note").textContent = paired ? "Not connected: reconnecting…" : text;
 }
+function lost(why) {                // the socket is gone: offline, and a new one after a jittered wait
+  clearInterval(pingTimer);
+  offline(why);
+  const wait = backoff * (0.75 + Math.random() / 2);           // jittered, so two tablets don't knock in step
+  backoff = Math.min(backoff * 2, 4000);
+  clearTimeout(retry);
+  retry = setTimeout(connect, wait);
+}
+function abandon() {                // give up on the socket now, without waiting for the browser's close
+  const me = ws;
+  ws = null;
+  if (me) { me.onclose = me.onmessage = null; try { me.close(); } catch (e) { /* closed */ } }
+}
 function connect() {
   clearTimeout(retry);
   if (!paired || (ws && ws.readyState <= 1)) return;
   badge("Connecting…");
-  ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(CODE)}`);
+  ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(CODE)}&c=${PAGE}`);
   const me = ws;
   me.onopen = () => {
     backoff = 250; lastPong = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => { if (me.readyState !== 1) return;
-      if (performance.now() - lastPong > 6000) { me.close(); return; }
+      if (performance.now() - lastPong > STALE) { abandon(); backoff = 250; lost("Offline, reconnecting…"); return; }
       wsSend({ping: performance.now()}); }, 2000);
   };
   me.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.pong !== undefined) { lastPong = performance.now(); const rtt = lastPong - m.pong;
-      badge(`${Math.round(rtt)} ms`); wsSend({rtt}); return; }
+      badge(`${Math.round(rtt)} ms`); wsSend({rtt, awake: !!lock}); return; }
+    if (m.shown !== undefined) { shown(m); return; }
     if (m.hello) {
       online = true; document.body.className = "on"; badge("Connected");
       wsSend({sync: true, have: version, epoch});
@@ -1688,10 +1723,7 @@ function connect() {
     if (me !== ws) return;
     clearInterval(pingTimer);
     if (e.code === 4001) { paired = false; offline("Paired with an old code: scan the QR code in File > Settings again"); return; }
-    offline(e.code === 1013 ? "Too many controllers: retrying…" : "Offline, reconnecting…");
-    const wait = backoff * (0.75 + Math.random() / 2);           // jittered, so two tablets don't knock in step
-    backoff = Math.min(backoff * 2, 4000);
-    retry = setTimeout(connect, wait);
+    lost(e.code === 1013 ? "Too many controllers: retrying…" : "Offline, reconnecting…");
   };
 }
 window.addEventListener("online", () => { backoff = 250; connect(); });
@@ -1700,10 +1732,24 @@ window.addEventListener("online", () => { backoff = 250; connect(); });
 let lock = null;
 async function awake() { try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; } } catch (e) { /* not offered */ } }
 document.addEventListener("pointerdown", awake, true);
-// back from the background: the connection may have died unseen; the Host's values win either way
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") {
-  awake(); backoff = 250;
-  if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) wsSend({sync: true, have: version, epoch}); } });
+// back from the background: the Host's values win either way. After more than AWAY ms the socket may
+// well have died unseen (iPadOS freezes a page in the background and its Wi-Fi may sleep): a fresh one
+// at once rather than STALE ms of a dead one (the host closes the old, the same page's, #686)
+const AWAY = 3000;
+let hiddenAt = null;
+function back(fresh) {
+  awake();
+  if (!paired) return;              // an old code: its note says to scan the QR code again
+  backoff = 250;
+  if (fresh && ws) { abandon(); offline("Reconnecting…"); }
+  if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) wsSend({sync: true, have: version, epoch});
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") { hiddenAt = performance.now(); return; }
+  back(hiddenAt !== null && performance.now() - hiddenAt > AWAY);
+  hiddenAt = null;
+});
+window.addEventListener("pageshow", e => { if (e.persisted) back(true); });     // restored from Safari's page cache
 for (const t of ["gesturestart", "gesturechange", "contextmenu", "dblclick"]) document.addEventListener(t, e => e.preventDefault(), {passive: false});
 // Chrome on the iPad pulls to refresh, and the page scrolls under its toolbar, on a drag that WebKit
 // leaves to the browser: nothing on the page scrolls, so no drag is the browser's (controls take
@@ -1714,6 +1760,7 @@ fit();
 if (!/[?&]offline\b/.test(location.search)) connect();
 window.__lumen.layout = layout; window.__lumen.heard = heard;
 window.__lumen.sent = () => queue.slice();
+window.__lumen.page = PAGE;
 }
 </script>
 <script>
