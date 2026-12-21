@@ -33,6 +33,8 @@ from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
 from lumensynth import touchosc_wire  # noqa: E402
+from lumensynth.served_layout import for_touchosc  # noqa: E402
+from lumensynth.served_layout import thumbs_of  # noqa: E402
 from lumensynth.window import WindowApi  # noqa: E402
 from lumensynth.window import copy_file  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
@@ -653,6 +655,58 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
         instrument.run_frame()
         assert instrument.graph.instances["sources"].values.targets["output4"] == n
     assert dict(instrument.controls())["/lumensynth/sources/output4"] == [19.0]      # the feedback that lights it
+
+
+def test_the_served_nest_grid_names_each_sources_picture_and_touchosc_never_gets_it(instrument):
+    """The served layout's Nest buttons (#768) carry a THUMB property: each wired input's feeding
+    instance, whose thumbnail the web controller draws on the button showing it (a Re-entry, fed by
+    a Matrix output, has none). TouchOSC is served the layout without it, exactly the layout it had,
+    and a .tosc never has it."""
+    h = instrument
+    args = (h.patch(), dict(h.graph.instances), "Performance instrument")
+    served = touchosc_wire.tree(touchosc_export.xml_for_patch(*args, thumbs=True)[0])
+    plain = touchosc_wire.tree(touchosc_export.xml_for_patch(*args)[0])
+    assert for_touchosc(served) == plain
+    assert for_touchosc(plain) is plain                 # nothing to drop: nothing copied
+    assert b"<key><![CDATA[thumb]]>" not in zlib.decompress(instrument_layout(h)[0])
+    sources = h.graph.instances["sources"]
+    expected = {p.number: sources.wires[p.id][0] for p in sources.manifest.inputs
+                if p.id in sources.wires and not matrix.is_matrix(h.graph.instances[sources.wires[p.id][0]])}
+    assert len(expected) >= 19
+    found = thumbs_of(served)
+    page = tab_row(instrument_layout(h)[0], "master")[1][1]
+    buttons = {n[0] for n in (find_named(served, f"{page}_in{k}") for k in range(1, 31))}
+    assert buttons <= set(found)                        # every grid place and Re-entry
+    assert all(found[b] == [expected] for b in buttons)
+    rows = [n for n in nodes_of(served) if n[0] in found and n[0] not in buttons]
+    assert rows                                         # a Bus router's row of inputs: each tab's own
+    for row in rows:
+        tag = next(p[2] for p in row[2] if p[1] == "tag").split()
+        assert row[1] == touchosc_wire.TYPES["RADIO"] and tag[0] == "inputs"
+        routers = [None if a == "-" else a.split("/")[2] for a in tag[1].split("|")]
+        assert len(found[row[0]]) == len(routers)
+        for pictures, rid in zip(found[row[0]], routers):
+            inst = h.graph.instances.get(rid)
+            want = {} if inst is None else {
+                p.number: inst.wires[p.id][0] for p in inst.manifest.inputs
+                if p.id in inst.wires and not matrix.is_matrix(h.graph.instances[inst.wires[p.id][0]])}
+            assert pictures == want, rid
+
+
+def nodes_of(root):
+    yield root
+    for c in root[5]:
+        yield from nodes_of(c)
+
+
+def find_named(root, name):
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        if any(p[1] == "name" and p[2] == name for p in n[2]):
+            return n
+        stack += n[5]
+    raise KeyError(name)
 
 
 def test_an_empty_nest_place_is_live_and_wakes_when_a_source_is_wired_there(instrument):

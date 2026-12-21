@@ -980,7 +980,8 @@ class App:
         self.touchosc_server = TouchOscServer(layout)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
-        self.web_controller = WebController(host, self.osc, controller["code"], layout, title=lambda: self.patch_name)
+        self.web_controller = WebController(host, self.osc, controller["code"], layout, title=lambda: self.patch_name,
+                                            thumb=lambda iid: self._images.get(iid))     # thumbs.py's pictures (#768)
         self.serve_controller(controller)
         source = rtpmidi_source()
         host.add_clock_source(source)
@@ -2224,7 +2225,7 @@ class App:
             if host.graph is None:          # closed since
                 return None
             return touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), title, palette,
-                                                 host.saved_patch())[0]
+                                                 host.saved_patch(), thumbs=True)[0]   # TouchOSC gets no THUMB
         return host.read(layout)
 
     def served_touchosc_signature(self):

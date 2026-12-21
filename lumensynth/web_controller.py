@@ -14,6 +14,10 @@ for a while (FAILS within FAIL_WINDOW s).
     GET /?k=CODE               the controller page (web_controller.html)
     GET /manifest.json?k=CODE  for Add to Home Screen: standalone, landscape, starting at the link
     GET /ws?k=CODE             a WebSocket (RFC 6455; the framing is viewer_feed.py's)
+    GET /thumb/<id>?k=CODE&v=<n>   instance <id>'s static thumbnail (thumbs.py) as a JPEG (#768), for a
+                               button whose THUMB property names it (served_layout.py); `v` is its version
+                               (the "thumbs" message's), so it is cached for good: a new picture is a new URL.
+                               Encoded here, on the request's thread, once a version (never the frame thread's).
 
 The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
 
@@ -41,6 +45,9 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
       {"values": {address: [args]}, "full"?: true}   what changed among the addresses the layout
                     listens on (its OSC messages that receive), at most FEEDBACK_HZ a second; all of
                     them when "full".
+      {"thumbs": {id: n}}   the version of each thumbnail the layout's buttons show (THUMB), when
+                    one changed (a Source routed or edited: thumbs.py reads it back again) and with a
+                    full sync; an id with no picture yet is left out. The page fetches /thumb/<id>?v=<n>.
       {"pong": t}
 
 Feedback never runs on the frame thread. Which values are due is control_feedback.py's, as OSC
@@ -51,6 +58,7 @@ for every page at once, lists the Host once a tick, diffs for each page and send
 most MAX_CLIENTS pages at once (the maintainer expects two: a main tablet and a backup).
 """
 import hmac
+import io
 import json
 import logging
 import os
@@ -61,7 +69,10 @@ from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs
 from urllib.parse import quote
+from urllib.parse import unquote
 from urllib.parse import urlsplit
+
+from PIL import Image
 
 from . import touchosc_export
 from . import touchosc_wire
@@ -76,6 +87,7 @@ from .osc import SYNC
 from .osc import address_key
 from .served_layout import ServedLayout
 from .served_layout import Whole
+from .served_layout import thumbs_of
 from .viewer_feed import OPCODE_CLOSE
 from .viewer_feed import OPCODE_PING
 from .viewer_feed import OPCODE_PONG
@@ -105,6 +117,8 @@ REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'
                 "<p>Open this controller from the QR code in MagicLumenSynth's File &gt; Settings &gt; Web controller. "
                 "Its link carries the pairing code; a link without it, or with an old one, is refused.</p>")
 SCRIPT = "script"
+THUMB_QUALITY = 80              # a thumbnail's JPEG quality: 240 x 135 in a few kB, over the venue's Wi-Fi
+THUMB_CACHE = "private, max-age=31536000, immutable"    # a thumbnail's URL changes with its picture (v)
 
 
 def controller_url(host, port, code):
@@ -129,7 +143,7 @@ def patch_layout(host, title=None):
         if host.graph is None:
             return None
         xml, _ = touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), title or "MagicLumenSynth",
-                                               None, host.saved_patch())
+                                               None, host.saved_patch(), thumbs=True)
     return xml
 
 
@@ -216,6 +230,7 @@ class Client:
         self.closed = False
         self.received = 0               # control messages taken
         self.rtt = None                 # ms: the page's last ping round trip
+        self.thumbs = None              # the thumbnails' versions last sent ({id: n})
 
     def send(self, obj):
         data = json.dumps(obj, separators=(",", ":")).encode()
@@ -243,10 +258,12 @@ class WebController:
     page's messages go its way. `layout`: the served layout (served_layout.ServedLayout, the app's
     shared with the TouchOSC server; by default one of patch_layout's own); this is its adapter,
     encoding what each page is due as JSON. `title()`: the running patch's name, for the page.
-    start() returns False with `error` set if the port can't be had; stop() ends it and every page."""
+    `thumb(id)`: an instance's static thumbnail (thumbs.py), (RGB uint8 array, the frame it is
+    from) or None; the frame is its version. start() returns False with `error` set if the port
+    can't be had; stop() ends it and every page."""
 
-    def __init__(self, host, osc, code, layout=None, title=lambda: None):
-        self.host, self.osc, self.code, self.title = host, osc, code, title
+    def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None):
+        self.host, self.osc, self.code, self.title, self.thumb = host, osc, code, title, thumb
         self.layout = layout or ServedLayout(lambda: patch_layout(host, title()))
         self.clients = []
         self.lock = threading.Lock()
@@ -262,6 +279,9 @@ class WebController:
         self.followed = None            # the layout version subs and params are of
         self.subs = {}                  # lower-case address -> spelling: what the layout listens on
         self.params = set()             # {(instance id, parameter id)} of those
+        self.thumb_ids = frozenset()    # the instances whose thumbnails its buttons show (THUMB)
+        self._jpegs = {}                # instance id -> (version, JPEG bytes)
+        self._jpeg_lock = threading.Lock()
         self._whole = None              # the {"layout"} message of the version it names, once made
         self._layout_due = threading.Event()    # a new version for the feedback thread to push
         # feedback: what the frame thread noted (control_listeners), listed by the feedback thread
@@ -407,7 +427,8 @@ class WebController:
                     found = self.host.resolve(a)
                     if found is not None:
                         params.add((found[0].id, found[1].id))
-            self.subs, self.params, self.followed = subs, params, version
+            thumb_ids = frozenset(iid for blocks in thumbs_of(root).values() for pictures in blocks for iid in pictures.values())
+            self.subs, self.params, self.thumb_ids, self.followed = subs, params, thumb_ids, version
 
     def whole(self, due=None):
         """The {"layout"} message of a Whole (`due`; by default the layout as it is now), or None
@@ -557,6 +578,9 @@ class WebController:
             with client.lock:
                 client.last.update(values)
             client.send({"values": {subs.get(a, a): v for a, v in values.items()}, "full": True})
+            with client.lock:
+                client.thumbs = None        # and the thumbnails' versions again, with the next pass
+        self.thumbs_once([client])
 
     def feedback_once(self, every=False):
         """Send each page what changed among the values the layout listens on since it was last
@@ -577,6 +601,53 @@ class WebController:
                     c.send({"values": {subs.get(a, a): v for a, v in diff}})
                     self.feedback_frames += 1
 
+    # ------------------------------------------------------------ thumbnails (#768)
+    def thumb_versions(self):
+        """{instance id: its thumbnail's version} of those the layout's buttons show that have one."""
+        out = {}
+        for iid in self.thumb_ids:
+            found = self.thumb(iid)
+            if found is not None:
+                out[iid] = found[1]
+        return out
+
+    def thumbs_once(self, clients=None):
+        """Send each page (`clients`; by default every one) the thumbnails' versions if they
+        changed since it was last sent them."""
+        if clients is None:
+            with self.lock:
+                clients = [c for c in self.clients if not c.closed]
+        if not clients or (not self.thumb_ids and all(c.thumbs in (None, {}) for c in clients)):
+            return
+        versions = self.thumb_versions()
+        for c in clients:
+            with c.lock:
+                if c.thumbs == versions:
+                    continue
+                c.thumbs = versions
+            c.send({"thumbs": versions})
+
+    def thumb_jpeg(self, iid):
+        """Instance `iid`'s thumbnail as a JPEG, or None (none yet, or no button shows it): encoded
+        once a version, on the asking request's thread."""
+        if iid not in self.thumb_ids:
+            return None
+        found = self.thumb(iid)
+        if found is None:
+            return None
+        pixels, version = found
+        with self._jpeg_lock:
+            cached = self._jpegs.get(iid)
+        if cached is not None and cached[0] == version:
+            return cached[1]
+        buf = io.BytesIO()
+        Image.fromarray(pixels, "RGB").save(buf, "JPEG", quality=THUMB_QUALITY)
+        data = buf.getvalue()
+        with self._jpeg_lock:
+            self._jpegs = {k: v for k, v in self._jpegs.items() if k in self.thumb_ids}
+            self._jpegs[iid] = (version, data)
+        return data
+
     def _feedback_loop(self, stop):
         period, looked = 1.0 / FEEDBACK_HZ, 0.0
         while not stop.wait(period):
@@ -594,6 +665,7 @@ class WebController:
                     self._layout_due.clear()
                     self.push_layout()
                 self.feedback_once(self.pace.tick())
+                self.thumbs_once()
             except Exception:           # the patch went mid-look, say: never the thread
                 log.exception("web controller feedback")
 
@@ -606,11 +678,11 @@ def _handler(controller):
         def log_message(self, fmt, *args):      # quiet
             pass
 
-        def _send(self, status, body, kind):
+        def _send(self, status, body, kind, cache="no-store"):
             self.send_response(status)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
             self.wfile.write(body)
@@ -622,7 +694,8 @@ def _handler(controller):
                 # as a wrong guess against the tablet (paired), and it tells nothing about the patch
                 with open(ICON, "rb") as f:
                     return self._send(200, f.read(), "image/png")
-            if url.path not in ("/", "/manifest.json", "/ws"):
+            thumb = url.path.startswith("/thumb/")
+            if url.path not in ("/", "/manifest.json", "/ws") and not thumb:
                 return self._send(404, b"not found", "text/plain")
             code = (parse_qs(url.query).get("k") or [""])[0]
             if url.path == "/ws" and controller.is_old(code):
@@ -632,6 +705,11 @@ def _handler(controller):
                 return self._send(403, REFUSED_PAGE.encode(), "text/html; charset=utf-8")
             if url.path == "/ws":
                 return self._socket(code.upper())
+            if thumb:
+                data = controller.thumb_jpeg(unquote(url.path[len("/thumb/"):]))
+                if data is None:
+                    return self._send(404, b"no thumbnail", "text/plain")
+                return self._send(200, data, "image/jpeg", THUMB_CACHE)
             if url.path == "/":
                 with open(PAGE, "rb") as f:         # its manifest link carries the code (a known-good one)
                     page = f.read().replace(b"__CODE__", quote(controller.code).encode())
