@@ -1,9 +1,9 @@
-"""Setting up the Shaders folder (shader_folders.py, docs/adr/0005) and File > Import shaders.
+"""Setting up the Shaders folder (shader_folders.py, docs/adr/0005) and File > Scan and Import.
 
 prepare() makes each kind's folder and moves the host's old ones in (Shaders/*.fs and *.json,
 FFGL Plugins, and plugin files picked by hand). relocate() sets the Shaders folder somewhere else
 (File > Settings, scoobiekw/MagicLumenSynth#266), moving what the kinds' folders hold there or not. The host reads nothing elsewhere (but the
-folders of FFGL plugins added by hand: ffgl_sources): File > Import shaders (scan, bring_in) offers what is in the usual other places (the standard ISF folders,
+folders of FFGL plugins added by hand: ffgl_sources): File > Scan and Import (scan, bring_in) offers what is in the usual other places (the standard ISF folders,
 Resolume's Extra Effects, NestDrop's, Winamp's and projectM's MilkDrop presets, with the
 textures folder beside them, the Downloads folder, and the folders the user added to look in:
 settings.read_folders "import", scoobiekw/MagicLumenSynth#263) and copies what the user picks in, each into a
@@ -123,7 +123,7 @@ def relocate(settings, new, move=True):
     joined with any the new one has; without one each folder keeps its own. The setting is kept before anything moves, so a move cut short leaves each file
     where the setting finds it or where it was. Returns {"root": the new one, "moved": {old path:
     new path}, "left": [paths]}. Raises ValueError for a folder that is a file, or inside the old
-    one, or one File > Import shaders looks in (or holding one: its copies would be found again by
+    one, or one File > Scan and Import looks in (or holding one: its copies would be found again by
     the next look), or OSError if it can't be made."""
     settings = Path(settings)
     old = shader_folders.root(settings)
@@ -139,7 +139,7 @@ def relocate(settings, new, move=True):
         raise ValueError(f"{new} is inside the Shaders folder it would move from ({old}): pick a folder outside it")
     for looked in [Path(f) for f in read_folders(settings, "import")] + [p[2] for p in places()]:
         if _same(new, looked) or _inside(new, looked) or _inside(looked, new):
-            raise ValueError(f"File > Import shaders looks in {looked}: pick a Shaders folder outside it, "
+            raise ValueError(f"File > Scan and Import looks in {looked}: pick a Shaders folder outside it, "
                              "and not holding it, or its copies would be found again")
     for k in shader_folders.KINDS:
         (new / k).mkdir(parents=True, exist_ok=True)
@@ -233,7 +233,7 @@ def _adopt_plugins(settings, ffgl_root):
     os.replace(tmp, cache_path)
 
 
-# ------------------------------------------------------------------------- Import shaders
+# ------------------------------------------------------------------------ Scan and Import
 def downloads_folder():
     """The user's Downloads folder (Windows: its known folder, as it may be moved), or None."""
     if sys.platform == "win32":
@@ -438,7 +438,7 @@ def _files(k, folder, everything, walked=None):
 
 
 def scan(settings):
-    """File > Import shaders: what each place (places) has to bring in, for those that hold any:
+    """File > Scan and Import: what each place (places) has to bring in, for those that hold any:
     [{"id", "kind", "name", "folder", "files": [names], "new": how many aren't in yet, "into"}]."""
     where, out, walked = shader_folders.folders(settings), [], {}
     for k, name, folder, everything in _all_places(settings):

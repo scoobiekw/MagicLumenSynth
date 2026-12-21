@@ -7,7 +7,7 @@ the folders added by hand in File > FFGL plugins (kept in settings: settings.rea
 where they are, each a root of that tree too (scoobiekw/MagicLumenSynth#263). A plugin file
 picked by hand is copied in. Resolume's Extra Effects folders (for Arena and Avenue,
 under the Documents folder Windows gives: its known folder, as it is often redirected to
-OneDrive) are offered by File > Import shaders, not read where they are.
+OneDrive) are offered by File > Scan and Import, not read where they are.
 
 Reading a plugin's info means loading its DLL into this process, so the scan:
   - keeps a cache (ffgl.json in the settings folder) of what each file reported, keyed by its

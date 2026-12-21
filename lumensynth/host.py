@@ -1236,7 +1236,7 @@ class Host:
         self.rescan_plugins()
 
     def import_folder(self, path, add=True):
-        """File > Import shaders: look in a folder too (add), or stop looking in one added
+        """File > Scan and Import: look in a folder too (add), or stop looking in one added
         (settings.add_folder, remove_folder "import"). Raises ManifestError without a settings
         folder, ValueError for a path that isn't a folder, or one in the Shaders folder or holding
         it (whose copies would be found again by the next look)."""
@@ -1327,7 +1327,7 @@ class Host:
             raise shader_sort.SortError(f"no folder change {op!r}: new, rename or remove")
 
     def import_folders(self):
-        """The folders added by hand for File > Import shaders to look in: [str]."""
+        """The folders added by hand for File > Scan and Import to look in: [str]."""
         return settings_module.read_folders(self.folder, "import")
 
     def retry_plugin(self, path):
@@ -1354,7 +1354,7 @@ class Host:
         return [dict(e) for e in self.plugins.found]
 
     def import_shaders(self, ids=None):
-        """File > Import shaders: with `ids` None, what the usual other places hold to bring in
+        """File > Scan and Import: with `ids` None, what the usual other places hold to bring in
         (shader_import.scan); else copy those places' shaders and plugins in (bring_in) and offer
         them (rescan_plugins), returning {"copied": n, "imported": [the module ids read from the
         files copied in, sorted]}. Those are kept as the last import (shader_folders.set_last_import,

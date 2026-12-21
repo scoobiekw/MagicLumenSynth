@@ -22,12 +22,12 @@ for an id no file has is kept. Hidden modules are left out of the add menu (menu
 else: a patch still runs them. Favourites also get a ★ Favourites submenu first.
 
 The last import (scoobiekw/MagicLumenSynth#479) is kept there too, as "last_import": [module ids],
-the modules File > Import shaders last brought in (set_last_import): the Shader manager's Last
+the modules File > Scan and Import last brought in (set_last_import): the Shader manager's Last
 import filter. The next import that brings any in replaces it.
 
 The host reads nothing elsewhere but the folders of FFGL plugins added by hand in File > FFGL
 plugins (ffgl_sources.Plugins.dirs, scoobiekw/MagicLumenSynth#263): shader_import.py moves its old folders in and copies in what
-the user picks from the usual other places (File > Import shaders).
+the user picks from the usual other places (File > Scan and Import).
 """
 import json
 import os
@@ -232,7 +232,7 @@ def menu(entries, where=None, marks=None):
             sub = [{"label": "All hidden", "enabled": False,
                     "title": f"Every one of the {WHAT[k]} is hidden: the Shader manager's Show hidden lists them"}]
         elif not sub:
-            put = f"put them in {where[k]}, or use File > Import shaders" if where else "none found"
+            put = f"put them in {where[k]}, or use File > Scan and Import" if where else "none found"
             sub = [{"label": f"No {WHAT[k]} yet", "enabled": False, "title": f"No {WHAT[k]}: {put}"}]
         items.append({"label": k, "items": sub})
     items += [{"label": k, "enabled": False, "title": PLANNED_TIP} for k in PLANNED]

@@ -216,7 +216,7 @@ const menubar = (() => {
     span.append(input, " ", browse);
     return {input, browse, span};
   }
-  // The folders added by hand to a list (File > FFGL plugins', File > Import shaders'), each with
+  // The folders added by hand to a list (File > FFGL plugins', File > Scan and Import's), each with
   // Remove, which calls remove(folder).
   function addedFolders(folders, remove) {
     const t = document.createElement("table");
@@ -403,7 +403,7 @@ const menubar = (() => {
     const box = document.createElement("div");
     if (r.error) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.error}));
     if (r.folders) box.append(Object.assign(document.createElement("p"), {textContent:
-      "Plugins are found in " + r.folders.join("; ") + " (subfolders are submenus); File > Import shaders brings them in from Resolume's folders."}));
+      "Plugins are found in " + r.folders.join("; ") + " (subfolders are submenus); File > Scan and Import brings them in from Resolume's folders."}));
     const t = document.createElement("table");
     for (const f of r.found || []) {
       const tr = t.insertRow();
@@ -436,12 +436,12 @@ const menubar = (() => {
       ["Add", async () => pluginsDialog(await api("/api/ffgl", {action: "pick", path: path.value}))],
       ["Rescan", async () => pluginsDialog(await api("/api/ffgl", {action: "rescan"}))], ["Close", null]]);
   }
-  // File > Import shaders (shader_folders.py): the usual other places that hold shaders or plugins
+  // File > Scan and Import (shader_folders.py): the usual other places that hold shaders or plugins
   // (the standard ISF folders, Resolume's Extra Effects, Downloads and the zips in it), each with what it has and how
   // much of it isn't in yet; those ticked are copied into the Shaders folder.
   async function importDialog(r) {
     if (!r) {
-      dialog("Import shaders", "Looking in the usual places…");
+      dialog("Scan and Import", "Looking in the usual places…");
       r = await api("/api/import_shaders", {});
       $("dialog").close();
     }
@@ -479,7 +479,7 @@ const menubar = (() => {
     const look = Object.assign(document.createElement("button"), {className: "small", textContent: "Look here too",
       title: "Look in this folder too, now and each time (nothing in it is changed)"});
     const again = async body => {
-      dialog("Import shaders", "Looking…");
+      dialog("Scan and Import", "Looking…");
       const done = await api("/api/import_shaders", body);
       $("dialog").close();
       importDialog(done);
@@ -488,10 +488,10 @@ const menubar = (() => {
     const more = document.createElement("p"); more.append("Look in another folder too: ", folder.span, " ", look);
     box.append(more);
     if ((r.added || []).length) box.append(addedFolders(r.added, f => again({remove_folder: f})));
-    dialog("Import shaders", box, [...review, ...(places.length ? [
+    dialog("Scan and Import", box, [...review, ...(places.length ? [
       ["Import", async () => {
         const picked = ticks.filter(c => c.checked).map(c => c.dataset.place);
-        dialog("Import shaders", "Copying them in…");
+        dialog("Scan and Import", "Copying them in…");
         const done = await api("/api/import_shaders", {places: picked});
         $("dialog").close();
         importDialog(done);
@@ -797,7 +797,7 @@ const menubar = (() => {
     if (sf) {
       section("Shaders folder", shaders.span,
         Object.assign(document.createElement("p"), {textContent:
-          "Where shaders and plugins are kept, a folder per kind in it (ISF, Shadertoy, FFGL, MilkDrop): File > Import shaders "
+          "Where shaders and plugins are kept, a folder per kind in it (ISF, Shadertoy, FFGL, MilkDrop): File > Scan and Import "
           + `and File > Add shader copy into it. Changing it offers to move what is in the old one. Default: ${sf.default}.`}));
     }
     // The exported TouchOSC layout's colours (#568, touchosc_palette.py): a picker per tab colour,
