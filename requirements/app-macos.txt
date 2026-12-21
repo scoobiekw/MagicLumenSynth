@@ -13,3 +13,4 @@ pywebview
 python-rtmidi
 sounddevice                 # audio in (PortAudio, bundled in its wheel)
 LinkPython-extern==1.3.0
+send2trash                  # the Shader manager's Delete, to the recycle bin

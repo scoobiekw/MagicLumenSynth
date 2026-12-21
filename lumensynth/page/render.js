@@ -259,7 +259,7 @@ function render(s) {
     for (const [id, t] of idleThumbs) if (!t.isConnected) idleThumbs.delete(id);
   STATE = s;
   if (performance.now() > uiHeld) interfaceSize(s.interface);
-  if (performance.now() > bgDragHeld) backgroundDrag(s.mouse);
+  if (performance.now() > mouseNavHeld) mouseNavigation(s.mouse);
   $("hostError").textContent = s.host_error || "";
   inputBadges(s.input_switches);
   if (s.host_error) return tiles.update(s);

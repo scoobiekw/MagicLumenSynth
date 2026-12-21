@@ -1408,7 +1408,8 @@ class LuaPage:
                 self.rt, self.name = lua51.LuaRuntime(), prop(n, "name")
                 g = self.rt.globals()
                 g.sendOSC = lambda path, *args: page.sent.append((path, list(args)))
-                self.rt.execute("self = {values = {x = 0}, messages = {OSC = {}}, visible = true}")
+                self.rt.execute("function Color(r, g, b, a) return {r = r, g = g, b = b, a = a} end "
+                                "self = {values = {x = 0}, messages = {OSC = {}}, visible = true, color = Color(1, 0, 0, 1)}")
                 g.self.tag, g.self.name, g.self.parent = prop(n, "tag"), prop(n, "name"), Parent()
                 for k, m in enumerate(n.findall("messages/osc"), 1):
                     g.self.messages.OSC[k] = self.rt.table(enabled=m.findtext("enabled") == "1")
@@ -1460,6 +1461,8 @@ def test_mirrors_bypass_sends_off_and_puts_the_fold_back(instrument_export):
     assert page.sent[1:] == [(a, ["quad"])] and [c.x() for c in lines] == [-1, -1, 0]
     page.feedback(a, "off")                                 # the host (another controller) turned it off
     assert bypass.x() == 1 and [c.x() for c in lines] == [-1, -1, -1]
+    page.target(1, 4)                                       # a tab's colour: still the Bypass look (#736)
+    assert bypass.g.self.color.a == 0 and bypass.x() == 1
     lines[1].move(1)                                        # B→T picked
     assert page.sent[2:] == [(a, ["bottom_to_top"])] and bypass.x() == 0 and [c.x() for c in lines] == [-1, 1, -1]
     bypass.move(1)
@@ -1578,7 +1581,7 @@ def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instr
     blob, _ = instrument_layout(instrument)
     both = [prop(n, "script") for n in tree(blob).iter("node")
             if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")
-            and "Remembered values" not in prop(n, "script")]
+            and "Remembered values" not in prop(n, "script") and "A grid's Bypass" not in prop(n, "script")]
     assert not any("Remembered values" in s and "armed" in s for s in
                    (prop(n, "script") or "" for n in tree(blob).iter("node")))  # both define retargeted()
     assert both
@@ -2873,18 +2876,75 @@ def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
       card = make("b_card", page, {{color = Color(1, 0, 0, {te.CARD_FILL})}})
       edge = make("b_card_edge", page, {{color = Color(1, 0, 0, {te.CARD_EDGE})}})
       b = make("b", page); l = make("b_label", page, {{values = {{text = "Bypass"}}, outline = false}})
-      shade = make("b_card_shade", page, {{visible = false}})
+      shade = make("b_card_shade", page, {{visible = false}}); hatch = make("b_card_hatch", page, {{visible = false}})
     """)
     g = lua.globals()
     env = lua.eval("run")(te.TARGET_SCRIPT + te.BYPASS_SCRIPT, g.b)
     g.b["values"]["x"] = 1
     env.onValueChanged("x")
-    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible) == (0, "Bypassed", True, True)
+    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible, g.hatch.visible) == (0, "Bypassed", True, True, True)
     assert (g.card.color.a, g.edge.color.a) == (0.05, 0.25)
     g.b["values"]["x"] = 0
     env.onValueChanged("x")
-    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible) == (1, "Bypass", False, False)
+    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible, g.hatch.visible) == (1, "Bypass", False, False, False)
     assert (g.card.color.a, g.edge.color.a) == (te.CARD_FILL, te.CARD_EDGE)
     card = lua.eval("run")(te.CARD_SCRIPT, g.card)
     card.onReceiveNotify("target", lua.table(2, 2, 0.0, 1.0, 0.0))
     assert (g.card.color.g, g.card.color.a) == (1.0, te.CARD_FILL)
+
+
+def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(instrument_export):
+    """#736: each card with a Bypass has a hatch, rows of faint slashes over the whole card,
+    hidden till the Bypass is on (BYPASS_SCRIPT), drawn over the controls, touches passing through.
+    Mirror's Off-as-Bypass is a Bypass as the others: the Bypass look in its script, "Bypassed" in an
+    outline box, and while on, a shade and a hatch over its grid's lines (Mirror stands in
+    Geometry's card, which its own Bypass dims)."""
+    blob, _ = instrument_export
+    kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
+    hatches = [n for name, n in kids.items() if name.endswith("_card_hatch") and name[:-len("_hatch")] in kids]
+    assert len(hatches) == 3                                                    # Colour, Luma key, Geometry
+    for h in hatches:
+        card = kids[prop(h, "name")[:-len("_hatch")]]
+        assert (h.get("type"), prop(h, "visible"), prop(h, "interactive")) == ("GROUP", "0", "0")
+        rows = h.findall("children/node")                       # a label a row: TouchOSC draws one line
+        assert frame(h) == frame(card) and len(rows) > 5
+        assert all(prop(r, "textClip") == "1" and "/ /" in r.find("values/value/default").text for r in rows)
+        assert sum(frame(r)[3] for r in rows) == frame(h)[3]                   # the rows fill it, clipped
+    order = list(kids)
+    row = "page1_m3_mirror_bypass"                                              # inside Geometry's card:
+    assert "page1_m3_mirror_bypass_card" not in kids                             # its lines dim, not the card
+    for part in ("_card_shade", "_card_hatch"):
+        assert prop(kids[row + part], "visible") == "0"
+        assert order.index(row + part) > order.index("page1_m3_mirror_line3"), part     # over its lines
+    assert "-- A module's Bypass for MagicLumenSynth" in prop(kids[row], "script")
+    assert prop(kids[row + "_label"], "outlineStyle") == "0"
+
+
+def test_a_picked_tab_s_label_is_dark_on_a_light_colour_in_lua():
+    """#736: white fails on the light palette entries (yellow, light green, light blue). TAB_SCRIPT
+    makes the picked step's label dark where that reads better (luminance over 0.179), white on a
+    dark colour, and every unpicked step's white on its dim colour, for any palette."""
+    te = touchosc_export
+    lua = lua_tree()
+    lua.execute("""
+      root = make("root"); make("tab_memory", root, {values = {text = ""}})
+      bar = make("bar", root)
+      p1 = make("p1", root); p2 = make("p2", root); p3 = make("p3", root)
+      row = make("tabs", bar, {tag = "tabs p1:1:1:ffff00 p2:1:1:0000ff p3:1:1:00a8ad"})
+      for k = 1, 3 do make("tabs_" .. k, bar, {values = {text = "T" .. k}}) end
+      function sendOSC() end
+    """)
+    g = lua.globals()
+    env = lua.eval("run")(te.TAB_SCRIPT, g.row)
+
+    def ink(k):                                                          # tabs_k's text colour
+        return round(g.bar.children[k + 1].textColor.r, 2)
+
+    env.onValueChanged("x")                                              # yellow picked: dark
+    assert [ink(k) for k in (1, 2, 3)] == [0.08, 1, 1]
+    g.row["values"]["x"] = 1
+    env.onValueChanged("x")                                              # blue picked: white
+    assert [ink(k) for k in (1, 2, 3)] == [1, 1, 1]
+    g.row["values"]["x"] = 2
+    env.onValueChanged("x")                                              # the rig's teal: dark
+    assert [ink(k) for k in (1, 2, 3)] == [1, 1, 0.08]

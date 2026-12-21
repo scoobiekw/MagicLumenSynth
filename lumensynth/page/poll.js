@@ -80,7 +80,7 @@ function firstRunNote(note) {
 async function boot() {
   CFG = await api("/api/config");
   interfaceSize(CFG.interface);
-  backgroundDrag(CFG.mouse);
+  mouseNavigation(CFG.mouse);
   document.title = WINDOW === "main" ? CFG.title : `${CFG.title} - ${WINDOW.replace("window", "window ")}`;
   document.body.classList.toggle("pane-window", WINDOW !== "main");
   Object.assign($("stageWhite"), {min: CFG.stage_white_range[0], max: CFG.stage_white_range[1]});

@@ -560,8 +560,9 @@ class Plugins:
 
     def modules(self):
         """A module for each plugin found that can be used (the first of each id and version);
-        `found` says what became of every file."""
-        out, found, ids, dirs = [], [], set(), self.dirs     # the folders read once for the whole scan
+        `found` says what became of every file (one whose id and version a file found before it
+        has: "by", that file's path, the Shader manager's Shadowed, #475)."""
+        out, found, ids, dirs = [], [], {}, self.dirs     # the folders read once for the whole scan
         for path in self.files(dirs):
             entry = {"path": path, "name": Path(path).stem, "module": None, "error": None}
             try:
@@ -572,8 +573,9 @@ class Plugins:
                 entry["name"] = m.name
                 if (m.id, m.version) in ids:
                     entry["error"] = f"another plugin file has its id ({m.id} {m.version})"
+                    entry["by"] = ids[(m.id, m.version)]
                 else:
-                    ids.add((m.id, m.version))
+                    ids[(m.id, m.version)] = path
                     entry["module"] = m.id
                     out.append(m)
             except (ffgl.PluginError, ValueError) as e:

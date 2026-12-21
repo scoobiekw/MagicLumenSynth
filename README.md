@@ -110,6 +110,13 @@ Saving a patch saves its layout, opening a patch restores it, and opening someon
 brings their layout; **Window > Reset layout** goes back to the default. There are no layouts kept
 apart from patches (docs/adr/0008).
 
+**Presets to another computer.** Presets are kept per module in the settings folder's `presets`.
+**File > Export presets…** writes every one as a single `.json` file (the app window asks where;
+a browser downloads it), and **File > Import presets…** adds the Presets in such a file: a name
+already in use comes in renamed ("Red spiral (2)"), so nothing is overwritten. A file that isn't a
+presets file is refused with nothing changed, and Presets of a module this copy doesn't have are
+skipped and listed.
+
 **Shaders.** ISF shaders (`.fs`, from the [ISF library](https://editor.isf.video/shaders), VDMX,
 Resolume...) and Shadertoy shaders run as modules, their text unchanged: their inputs become
 ports and parameters (so OSC, MIDI learn, Modulators and Presets reach them), and a patch carries
@@ -301,10 +308,24 @@ refused (New code there closes the old link). At most four pages at once.
 
 The camera opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work
 (every iPad browser draws with Safari's engine): a drag on a control never scrolls, zooms or
-reloads the page, and the layout shrinks to fit while Chrome's toolbar is showing. To have it full
-screen, add it to the Home Screen: in Safari, Share > Add to Home Screen; in Chrome, the Share
-button in the address bar > Add to Home Screen. Opened from there, it starts at the controller with
-its pairing code.
+reloads the page, and the layout shrinks to fit while Chrome's toolbar is showing.
+
+**On an iPad for a show** (scoobiekw/MagicLumenSynth#686):
+
+- **Home Screen:** in Safari, Share > **Add to Home Screen** (in Chrome, the Share button in the
+  address bar > Add to Home Screen). It opens full screen with no browser bars, under its own
+  icon, and keeps the pairing code.
+- **Screen awake:** the page keeps the screen on while it is open, from the first touch and again
+  after it comes back from the background. iPadOS before 18.4 doesn't allow that from a Home
+  Screen app: set **Settings > Display & Brightness > Auto-Lock** to **Never** for the show.
+- **No stray gestures:** turn on **Guided Access** (**Settings > Accessibility > Guided
+  Access**), open the controller, then triple-click the top (or Home) button and tap **Start**.
+  The Home Screen gesture, the Control Center and notifications then can't take the page away
+  mid-set; triple-click again and enter the passcode to leave. The layout keeps its lowest
+  controls clear of the bottom edge, where iPadOS's own gesture sits.
+- **Wi-Fi:** use a dedicated access point for the laptop and tablets rather than the venue's
+  network. After a drop or a trip to the background, the page reconnects and takes the app's
+  values; the dot at the top right turns red while it is offline.
 
 ## Chataigne and other OSCQuery clients
 

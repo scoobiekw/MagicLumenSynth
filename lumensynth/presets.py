@@ -18,15 +18,32 @@ Output's sender) keeps its value, and one that follows a host-wide value follows
 
 The host's Bypass (manifest.BYPASS) isn't a Preset's: it says what the instance does in the patch,
 not how it looks, so a Preset neither keeps it nor changes it (the Default included).
+
+File > Export presets… and Import presets… (#146) move them between computers as one file, a
+presets file (export_doc / import_doc):
+    {"kind": "magiclumensynth-presets", "format": 1,
+     "presets": {"pattern": {"Red spiral": {...a Preset, as kept...}, ...}, ...}}
+Importing adds every Preset in it and overwrites nothing: a name the module's Presets already
+have (or "Default") comes in renamed, "Red spiral (2)". A file that isn't a presets file, from a
+newer build, or with a Preset that isn't one is refused before anything is written; Presets of a
+module this copy doesn't have are skipped and listed.
 """
+import json
 import os
+import re
 
 from .manifest import BYPASS
+from .store import MAX_NAME
 from .store import Library
+from .store import check_name
 
 PRESETS = "presets"             # the folder in the settings folder
 PRESET_FORMAT = 1
 DEFAULT = "Default"             # the built-in Preset: the module's defaults
+FILE_KIND = "magiclumensynth-presets"    # a presets file's "kind" (Export presets…)
+FILE_FORMAT = 1
+FILE_NAME = "MagicLumenSynth presets.json"
+_MODULE_ID = re.compile(r"^[a-z][a-z0-9_]*$")     # manifest.py's ids: also a safe folder name
 
 
 class Presets:
@@ -72,6 +89,105 @@ class Presets:
         if preset.get("module", m.id) != m.id:
             raise ValueError(f'"{name}" is a Preset of {preset.get("module")}, not {m.id}')
         apply(inst.values, preset)
+
+    def modules(self):
+        """The module ids that have saved Presets, sorted."""
+        if self.folder is None:
+            return []
+        try:
+            entries = os.listdir(os.path.join(self.folder, PRESETS))
+        except OSError:
+            return []
+        return sorted(e for e in entries if os.path.isdir(os.path.join(self.folder, PRESETS, e)))
+
+    def export_doc(self):
+        """Every saved Preset, as a presets file (Export presets…). One that can't be read is
+        left out."""
+        out = {}
+        for mid in self.modules():
+            library = self.library(mid)
+            kept = {}
+            for name in library.names():
+                try:
+                    kept[name] = library.read(name)
+                except (KeyError, ValueError, OSError):
+                    continue
+            if kept:
+                out[mid] = kept
+        return {"kind": FILE_KIND, "format": FILE_FORMAT, "presets": out}
+
+    def export_text(self):
+        """(the presets file's text, a file name for it)."""
+        return json.dumps(self.export_doc(), indent=1), FILE_NAME
+
+    def import_doc(self, doc, modules):
+        """Add the Presets in a presets file (Import presets…) to those of the modules in
+        `modules` (the ids this copy has); overwrites nothing. Returns {"imported": [{"module",
+        "name", "as"}], "skipped": [{"module", "presets": how many}]}. Raises ValueError, with
+        nothing written, for a file that isn't a presets file this build reads; OSError."""
+        presets = check_file(doc)
+        known = set(modules)
+        imported, skipped = [], []
+        for mid in sorted(presets):
+            if mid not in known:
+                skipped.append({"module": mid, "presets": len(presets[mid])})
+                continue
+            library = self.library(mid)
+            taken = {n.lower() for n in library.names()} | {DEFAULT.lower()}
+            for name, preset in presets[mid]:
+                kept = library.write(free_name(name, taken), dict(preset, module=mid))
+                taken.add(kept.lower())
+                imported.append({"module": mid, "name": name, "as": kept})
+        return {"imported": imported, "skipped": skipped}
+
+    def import_text(self, text, modules):
+        """import_doc of a presets file's text."""
+        try:
+            doc = json.loads(text)
+        except (TypeError, ValueError):
+            raise ValueError("this isn't a presets file: it isn't JSON") from None
+        return self.import_doc(doc, modules)
+
+
+def check_file(doc):
+    """A presets file's {module: [(name, Preset)]}, names as they will be kept (store.check_name).
+    Raises ValueError for one that isn't a presets file, is from a newer build, or holds a
+    Preset that isn't one."""
+    if not isinstance(doc, dict) or doc.get("kind") != FILE_KIND:
+        raise ValueError("this isn't a presets file (File > Export presets… makes one)")
+    fmt = doc.get("format")
+    if not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1:
+        raise ValueError("this presets file has no format version")
+    if fmt > FILE_FORMAT:
+        raise ValueError(f"this presets file is format {fmt}, from a newer MagicLumenSynth; update it to import it")
+    presets = doc.get("presets")
+    if not isinstance(presets, dict):
+        raise ValueError('this presets file has no "presets"')
+    out = {}
+    for mid, named in presets.items():
+        if not isinstance(named, dict) or not isinstance(mid, str) or not _MODULE_ID.match(mid):
+            raise ValueError(f"this presets file's {mid!r} isn't a module's Presets")
+        out[mid] = []
+        for name, preset in named.items():
+            name = check_name(name)
+            if not isinstance(preset, dict) or not isinstance(preset.get("params", {}), dict) \
+                    or preset.get("module", mid) != mid:
+                raise ValueError(f'"{name}" in this presets file isn\'t a Preset of {mid}')
+            out[mid].append((name, preset))
+    return out
+
+
+def free_name(name, taken):
+    """`name`, or "name (2)", "name (3)"... : the first whose lowercase isn't in `taken`."""
+    if name.lower() not in taken:
+        return name
+    n = 2
+    while True:
+        tail = f" ({n})"
+        candidate = name[:MAX_NAME - len(tail)].rstrip() + tail
+        if candidate.lower() not in taken:
+            return candidate
+        n += 1
 
 
 def _is_default(name):

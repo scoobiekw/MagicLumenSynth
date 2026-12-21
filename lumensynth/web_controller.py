@@ -99,6 +99,7 @@ FAILS, FAIL_WINDOW = 10, 60.0   # wrong pairing codes from one address before it
 CLOSE_GOING, CLOSE_FULL, CLOSE_CODE = 1001, 1013, 4001      # WebSocket close codes: stopping, too many, new code
 ROUTE_PROBE = "10.255.255.255"  # an address no packet goes to: asks which network the default route takes
 PAGE = os.path.join(os.path.dirname(__file__), "web_controller.html")
+ICON = os.path.join(os.path.dirname(__file__), "web_controller_icon.png")   # the Home Screen's icon (180 x 180)
 REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'><title>MagicLumenSynth controller</title>"
                 "<body style='font:18px system-ui;background:#101010;color:#eee;padding:2em'><h1>Not paired</h1>"
                 "<p>Open this controller from the QR code in MagicLumenSynth's File &gt; Settings &gt; Web controller. "
@@ -116,7 +117,8 @@ def manifest(code):
     storage of its own, so the code can't come from the browser's)."""
     return {"name": "MagicLumenSynth controller", "short_name": "Lumen", "display": "standalone",
             "orientation": "landscape", "background_color": "#101010", "theme_color": "#101010",
-            "start_url": f"/?k={quote(code)}", "scope": "/"}
+            "start_url": f"/?k={quote(code)}", "scope": "/",
+            "icons": [{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}]}
 
 
 def patch_layout(host, title=None):
@@ -264,6 +266,9 @@ class WebController:
         self._layout_due = threading.Event()    # a new version for the feedback thread to push
         # feedback: what the frame thread noted (control_listeners), listed by the feedback thread
         self.noted = Noted()
+        # a full sync and a feedback pass, one at a time: a pass that read the values before a full
+        # sync and diffed them after would send the older values last (a fader bounced, #686)
+        self.feed_lock = threading.Lock()
         self.pace = Pace(0.0)           # the thread's own period paces what moves; every value each FULL_EVERY
         self._listener = None
 
@@ -544,13 +549,14 @@ class WebController:
     def send_full(self, client, only=None):
         """Every value the layout listens on, "full"; with `only` (lower-case ids), those under
         them (/lumensynth/<id>/...) alone."""
-        values = self._listed(self.host.controls(breathe=True))
-        if only is not None:
-            values = {a: v for a, v in values.items() if _owner(a) in only}
-        subs = self.subs
-        with client.lock:
-            client.last.update(values)
-        client.send({"values": {subs.get(a, a): v for a, v in values.items()}, "full": True})
+        with self.feed_lock:
+            values = self._listed(self.host.controls(breathe=True))
+            if only is not None:
+                values = {a: v for a, v in values.items() if _owner(a) in only}
+            subs = self.subs
+            with client.lock:
+                client.last.update(values)
+            client.send({"values": {subs.get(a, a): v for a, v in values.items()}, "full": True})
 
     def feedback_once(self, every=False):
         """Send each page what changed among the values the layout listens on since it was last
@@ -560,15 +566,16 @@ class WebController:
             clients = [c for c in self.clients if not c.closed]
         if not clients or not self.subs:
             return
-        params, edited = self.noted.take()
-        values = list(self._listed(listing(self.host, params & self.params, every or edited, moving=True)).items())
-        subs = self.subs
-        for c in clients:
-            with c.lock:
-                diff = changed(c.last, values)
-            if diff:
-                c.send({"values": {subs.get(a, a): v for a, v in diff}})
-                self.feedback_frames += 1
+        with self.feed_lock:
+            params, edited = self.noted.take()
+            values = list(self._listed(listing(self.host, params & self.params, every or edited, moving=True)).items())
+            subs = self.subs
+            for c in clients:
+                with c.lock:
+                    diff = changed(c.last, values)
+                if diff:
+                    c.send({"values": {subs.get(a, a): v for a, v in diff}})
+                    self.feedback_frames += 1
 
     def _feedback_loop(self, stop):
         period, looked = 1.0 / FEEDBACK_HZ, 0.0
@@ -610,6 +617,11 @@ def _handler(controller):
 
         def do_GET(self):
             url = urlsplit(self.path)
+            if url.path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
+                # the Home Screen's icon: Safari asks for it without the code, which must not count
+                # as a wrong guess against the tablet (paired), and it tells nothing about the patch
+                with open(ICON, "rb") as f:
+                    return self._send(200, f.read(), "image/png")
             if url.path not in ("/", "/manifest.json", "/ws"):
                 return self._send(404, b"not found", "text/plain")
             code = (parse_qs(url.query).get("k") or [""])[0]

@@ -263,6 +263,25 @@ def test_the_page_its_manifest_and_socket_need_the_pairing_code(wc):
     refused.close()
 
 
+def test_the_home_screens_icon_needs_no_code_and_is_no_guess(wc):
+    """Safari asks for the Home Screen's icon without the link's code (#686): it is served, and
+    asking for it many times never locks the tablet out."""
+    for _ in range(web_controller.FAILS + 1):
+        for path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
+            status, body, kind = get(wc, path)
+            assert status == 200 and kind == "image/png" and body.startswith(b"\x89PNG"), path
+    assert get(wc, f"/?k={CODE}")[0] == 200
+    status, body, _ = get(wc, f"/?k={CODE}")
+    assert b'rel="apple-touch-icon" href="/icon.png"' in body
+    assert web_controller.manifest(CODE)["icons"][0]["src"] == "/icon.png"
+
+
+@pytest.mark.parametrize("script, sep", [("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")])
+def test_the_builds_bundle_the_home_screens_icon(script, sep):
+    text = (Path(web_controller.__file__).parent.parent / script).read_text(encoding="utf-8")
+    assert f'--add-data "lumensynth/web_controller_icon.png{sep}lumensynth"' in text
+
+
 def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(web_controller.time, "monotonic", lambda: clock[0])
@@ -703,3 +722,44 @@ def test_the_layout_fits_after_the_tablet_turns_and_turns_back(wc, page):
                    screenOrientation={"type": kind, "angle": 0 if kind.startswith("landscape") else 90})
             top, bottom, left, right, vh, vw = stage_fits(b)
             assert (vw, vh) == (w, h)
+
+
+@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):
+    """A fader released in Safari went back, then forward (#686): an echo of an earlier value, held
+    back by Wi-Fi, came after the release. Until the host answers the page's sync, no other feedback
+    of the control's instance moves it; the answer does."""
+    synced(page)
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        fader = f"""(() => {{ const L = window.__lumen; let f = null;
+            const walk = n => {{ if (!f && n.type === "FADER" && n.messages.OSC.some(m => m.receive
+                                     && m.address.toLowerCase().startsWith("{FADE}"))) f = n;
+                                n.children.forEach(walk); }};
+            if (L && L.root) walk(L.root); return f; }})()"""
+        x = f"{fader}.values.x"
+        deadline = time.monotonic() + 30
+        while not b.evaluate(f"!!{fader} && document.body.className === 'on'"):
+            assert time.monotonic() < deadline, "the page never drew the layout"
+            time.sleep(0.2)
+        # the page's syncs held back, as a slow network would
+        b.evaluate("""(() => { const send = WebSocket.prototype.send; window.__held = [];
+            WebSocket.prototype.send = function (d) {
+              if (!window.__release && String(d).includes('"sync"')) { window.__held.push([this, d]); return; }
+              send.call(this, d); };
+            window.__flush = () => { window.__release = true; for (const [w, d] of window.__held) send.call(w, d); }; })()""")
+        b.evaluate(f"{fader}.set('touch', true, 'touch')")
+        b.evaluate(f"{fader}.set('x', 0.7, 'touch')")
+        end = time.monotonic() + 3
+        while value(host, "crossfade") != pytest.approx(0.7, abs=0.01) and time.monotonic() < end:
+            time.sleep(0.01)
+        b.evaluate(f"(() => {{ const f = {fader}; f.set('touch', false, 'touch'); window.__lumen.settle(f); }})()")
+        time.sleep(0.5)                                          # past QUIET
+        assert b.evaluate("window.__held.length") >= 1, "the page never asked for the host's value"
+        b.evaluate(f"window.__lumen.heard({{'{FADE}/norm': [0.3]}}, false)")      # a late echo
+        assert b.evaluate(x) == pytest.approx(0.7, abs=0.01)
+        b.evaluate("window.__flush()")
+        end = time.monotonic() + 5
+        while b.evaluate(x) != pytest.approx(0.7, abs=0.01) or b.evaluate(f"window.__lumen.heard({{'{FADE}/norm': [0.4]}}, false), {x}") != pytest.approx(0.4, abs=0.01):
+            assert time.monotonic() < end, f"feedback never moved it after the host's answer: {b.evaluate(x)}"
+            time.sleep(0.05)

@@ -229,7 +229,11 @@ def test_zoom_scales_the_pattern(host):
 
 @pytest.mark.parametrize("curl, bend", [(CLOCKWISE, -1.0), (COUNTERCLOCKWISE, 1.0)])
 def test_fixed_curl_bends_the_arms_that_way(host, curl, bend):
-    assert np.abs(spiral_on_black(host, Curl=curl, Spin=-20) - spiral(bend)).mean() < 0.01
+    # a counterclockwise spin, which a following curl would trail (bend 1), too slow to turn the
+    # spiral: the first frame turns it by the spin times the wall-clock time since the instance was
+    # made, and at -20 deg/s a loaded machine's 0.1 s was 0.017 off (#692). Measured: 0.0001 at
+    # any delay, against 0.50 for the other curl.
+    assert np.abs(spiral_on_black(host, Curl=curl, Spin=-0.001) - spiral(bend)).mean() < 0.01
 
 
 # Following the spin the arms trail half a turn at the frame's edge, as the app's do: the

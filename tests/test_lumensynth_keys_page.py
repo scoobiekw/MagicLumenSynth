@@ -239,10 +239,10 @@ def test_a_conflict_inherited_shows_on_both_rows_and_the_change_wins():
 
 def test_settings_keep_only_the_changes_from_the_profile(tmp_path):
     folder = str(tmp_path)
-    assert settings.read_keys(folder) == {"profile": "LumenSynth", "changes": {}}
+    assert settings.read_keys(folder) == {"profile": "LumenSynth", "changes": {}, "mouse": {}}
     kept = settings.write_keys(folder, {"profile": "LumenSynth",
                                         "changes": {"graph_group": ["Mod+K"], "save": ["Mod+S"]}})
-    assert kept == {"profile": "LumenSynth", "changes": {"graph_group": ["Mod+K"]}}     # Save's is its default
+    assert kept == {"profile": "LumenSynth", "changes": {"graph_group": ["Mod+K"]}, "mouse": {}}     # Save's is its default
     with open(os.path.join(folder, settings.KEYS), encoding="utf-8") as f:
         assert json.load(f) == kept
     assert settings.read_keys(folder) == kept
@@ -253,10 +253,10 @@ def test_settings_keep_only_the_changes_from_the_profile(tmp_path):
     # an Action a newer release had, or a damaged file: the rest still holds, or the defaults
     with open(os.path.join(folder, settings.KEYS), "w", encoding="utf-8") as f:
         json.dump({"profile": "Someone's", "changes": {"from_the_future": ["F5"], "graph_fit": ["F6"]}}, f)
-    assert settings.read_keys(folder) == {"profile": "LumenSynth", "changes": {"graph_fit": ["F6"]}}
+    assert settings.read_keys(folder) == {"profile": "LumenSynth", "changes": {"graph_fit": ["F6"]}, "mouse": {}}
     with open(os.path.join(folder, settings.KEYS), "w", encoding="utf-8") as f:
         f.write("{not json")
-    assert settings.read_keys(folder) == {"profile": "LumenSynth", "changes": {}}
+    assert settings.read_keys(folder) == {"profile": "LumenSynth", "changes": {}, "mouse": {}}
 
 
 # --- The host: every window follows at once, the Full Screen ones too; a patch changes no key

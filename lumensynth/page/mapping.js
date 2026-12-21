@@ -4,7 +4,8 @@
 // Output view: the Mapping's output (its wire's picture, cut to its own size) with each surface's
 // corner pin. Input view: the picture wired into the current surface's input, with the input
 // region of each surface that shows it. Drag a corner, or a surface's inside to move all four;
-// Shift-click adds to the selection; drag the background to select in a box. Arrows nudge the
+// Shift-click adds to the selection (the add modifier Mouse navigation's Selection modifiers say,
+// #455: mappingPick); drag the background to select in a box. Arrows nudge the
 // Soft edges (#70) are shaded in both views: in the input region's own space, so in the Output
 // view through the corner pin, flips and turn as the shader takes them. The blend helper sets the
 // checked Mappings' input regions and soft edges for a row or grid (map_blend).
@@ -32,6 +33,20 @@
 // nudge as corners do; a rounded point's bezier handles show on the current mask and drag too.
 // The Masks list turns each on and off, picks one, reorders them (drag, ↑ ↓); its fields set the
 // name, feather (output px), invert, and round or sharp points.
+// What a press on the Mapping stage does to its selection `sel` (#455): [the selection, the drag's
+// kind]. `ks`: the point's key ([k]), or a surface's or mask's (whole), or null (the background,
+// where a box drag starts). `mode` is selectMode's: "add" (Shift, or as Mouse navigation's
+// Selection modifiers say) adds or, on a selected point, takes out; "remove" takes out; null picks.
+function mappingPick(mode, sel, ks, whole = false) {
+  const now = new Set(sel);
+  if (!ks) return [mode === "add" ? now : new Set(), "box"];
+  if (mode === "remove" || (mode === "add" && !whole && now.has(ks[0]))) {
+    ks.forEach(k => now.delete(k));
+    return [now, "none"];
+  }
+  if (mode === "add") { ks.forEach(k => now.add(k)); return [now, "points"]; }
+  return [ks.every(k => now.has(k)) ? now : new Set(ks), "points"];
+}
 const mappingPane = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
@@ -1296,21 +1311,19 @@ const mappingPane = (() => {
       svg.setPointerCapture(e.pointerId);
       return;
     }
+    // Shift-click adds a point or surface, or takes it out: the modifiers Mouse navigation's
+    // Selection modifiers say (#455: selectMode), as in the node graph
+    const pick = mappingPick(selectMode(e, mouseNav), sel, t.dataset.key ? [t.dataset.key] : null);
     if (t.dataset.key) {
       const k = t.dataset.key, id = parse(k)[0];
       if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; lastMesh = k; }
-      kind = "points";
-      if (e.shiftKey && sel.has(k)) { sel.delete(k); kind = "none"; }
-      else if (e.shiftKey) sel.add(k);
-      else if (!sel.has(k)) sel = new Set([k]);
+      [sel, kind] = pick;
     } else if (t.dataset.sid || t.dataset.mid) {
       const m = t.dataset.mid && mask(t.dataset.mid);
       const ks = m ? maskKeys(m) : [1, 2, 3, 4].map(n => key(t.dataset.sid, n));
       if (m) { curMask = m.id; focus = "mask"; } else { current = t.dataset.sid; focus = "surface"; }
-      kind = "points";
-      if (e.shiftKey) ks.forEach(k => sel.add(k));
-      else if (!ks.every(k => sel.has(k))) sel = new Set(ks);
-    } else if (!e.shiftKey) sel = new Set();
+      [sel, kind] = mappingPick(selectMode(e, mouseNav), sel, ks, true);
+    } else [sel] = pick;
     const from = {};
     for (const k of sel) {
       const [id, n] = parse(k), s = surface(id);

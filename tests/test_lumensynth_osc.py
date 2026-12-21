@@ -229,12 +229,12 @@ def test_rapid_changes_coalesce_and_the_latest_wins(rig, host, ctl):
     fb.configure(host="127.0.0.1")
     fb.sync()
     ctl.received()
-    for v in (0.1, 0.2, 0.3, 0.4):
-        host.apply_control_message("/lumensynth/pattern1/weight", [v])
-    time.sleep(0.1)
+    with fb.worker.held():              # four changes faster than one batch's turn, however busy the
+        for v in (0.1, 0.2, 0.3, 0.4):  # machine: unheld, a loaded runner's worker woke between
+            host.apply_control_message("/lumensynth/pattern1/weight", [v])     # them (#644)
     got = ctl.received()
     weights = [v[0] for a, v in got if a == "/lumensynth/pattern1/weight"]
-    assert len(weights) <= 2 and weights[-1] == pytest.approx(0.4)
+    assert weights == [pytest.approx(0.4)]          # merged into one value: the latest
 
 
 def test_modulated_values_go_out_as_they_move_at_most_about_30_times_a_second(rig, host, ctl):
