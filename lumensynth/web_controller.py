@@ -13,7 +13,9 @@ for a while (FAILS within FAIL_WINDOW s).
 
     GET /?k=CODE               the controller page (web_controller.html)
     GET /manifest.json?k=CODE  for Add to Home Screen: standalone, landscape, starting at the link
-    GET /ws?k=CODE             a WebSocket (RFC 6455; the framing is viewer_feed.py's)
+    GET /ws?k=CODE&c=PAGE      a WebSocket (RFC 6455; the framing is viewer_feed.py's). PAGE: the page's
+                               own id, made once each time it loads: its new socket replaces an old
+                               one of its own the host hasn't seen go yet (Wi-Fi dropped, #686)
     GET /viewers?k=CODE        a WebSocket of live pictures for the page's Viewer pop-out, JPEG
                                (controller_feed.py, #767: its messages are there)
     GET /thumb/<id>?k=CODE&v=<n>   instance <id>'s static thumbnail (thumbs.py) as a JPEG (#768), for a
@@ -26,18 +28,24 @@ for a while (FAILS within FAIL_WINDOW s).
 The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
 
     page -> host
-      {"osc": [[address, [args]], ...]}   control messages, OSC's vocabulary (the layout's own
+      {"osc": [[address, [args]], ...], "t"?: ms}   control messages, OSC's vocabulary (the layout's own
                     addresses, as TouchOSC sends them). They go the OSC server's way, on the frame
                     thread at the start of the next frame (Host.at_next_frame, OscServer.handle_many),
                     so they act exactly as OSC does, the OSC input switch included.
                     /lumensynth/sync is the OSC tablets' own and is dropped: send "sync".
+                    With "t" (the page's clock at the touch that sent them, at most PROBE_EVERY), a
+                    latency probe: answered with {"shown": t, "wait": ms} once the frame they landed
+                    in has gone to Output, `wait` ms after they arrived.
       {"sync": true | [id, ...], "have"?: version, "epoch"?: epoch}   the values the layout listens on again, "full"
                     (a page back from the background: the Host's value wins); with ids (a tab row's
                     /lumensynth/sync <id> ...) those at /lumensynth/<id>/... alone. With "have", the
                     layout too unless the page has that version of this run's layouts, "epoch" (a layout is
                     megabytes; versions count again from 0 when the app starts again).
       {"ping": t}       answered at once with {"pong": t}, so the page can time the round trip;
-      {"rtt": ms}       the round trip it measured, shown in File > Settings.
+      {"rtt": ms, "awake"?: bool}   the round trip it measured, and whether it holds a Screen Wake
+                    Lock, shown in File > Settings.
+      {"touch": ms}     touch to Output, from a probe's answer: shown in File > Settings (the median
+                    of the last TOUCH_KEPT).
     host -> page
       {"hello": {"protocol", "version", "epoch"}}   on connect; the page answers with a sync and "have".
       {"layout": {"version", "epoch", "title", "size", "root", "scripts"}}   the whole layout: the root node
@@ -53,6 +61,7 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     one changed (a Source routed or edited: thumbs.py reads it back again) and with a
                     full sync; an id with no picture yet is left out. The page fetches /thumb/<id>?v=<n>.
       {"pong": t}
+      {"shown": t, "wait": ms}
 
 Feedback never runs on the frame thread. Which values are due is control_feedback.py's, as OSC
 feedback's is (feedback.py): the parameters a batch of messages set, what moves with no edit at
@@ -110,9 +119,11 @@ FEEDBACK_HZ = 30
 LAYOUT_EVERY = 0.5              # s between looks at whether the layout changed (touchosc_serve.POLL's)
 MAX_BATCH = 256                 # control messages in one frame from a page
 IDLE = 20.0                     # s a page may say nothing before it counts as gone (it pings every 2 s)
+TOUCH_KEPT = 20                 # touch-to-Output samples a page's median is of
 SEND_WAIT = 5.0                 # s a send may block (a page whose Wi-Fi went) before that page is dropped
 FAILS, FAIL_WINDOW = 10, 60.0   # wrong pairing codes from one address before it is refused for a while
-CLOSE_GOING, CLOSE_FULL, CLOSE_CODE = 1001, 1013, 4001      # WebSocket close codes: stopping, too many, new code
+CLOSE_GOING, CLOSE_FULL, CLOSE_CODE, CLOSE_REPLACED = 1001, 1013, 4001, 4002
+#                               WebSocket close codes: stopping, too many, new code, the page's new socket
 ROUTE_PROBE = "10.255.255.255"  # an address no packet goes to: asks which network the default route takes
 PAGE = os.path.join(os.path.dirname(__file__), "web_controller.html")
 ICON = os.path.join(os.path.dirname(__file__), "web_controller_icon.png")   # the Home Screen's icon (180 x 180)
@@ -215,6 +226,22 @@ def messages_of(raw):
     return out
 
 
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _median(samples):
+    if not samples:
+        return None
+    s = sorted(samples)
+    return s[len(s) // 2]
+
+
+def _close(client, why):
+    client.send_raw(close_frame(why))
+    client.drop()
+
+
 def _owner(address):
     """The id an address is under (/lumensynth/<id>/...), lower case, or None."""
     parts = address.lower().split("/")
@@ -224,8 +251,8 @@ def _owner(address):
 class Client:
     """One page's WebSocket: what it was last sent, and a lock for writing."""
 
-    def __init__(self, sock, peer, code):
-        self.sock, self.peer, self.code = sock, peer, code
+    def __init__(self, sock, peer, code, page=""):
+        self.sock, self.peer, self.code, self.page = sock, peer, code, page
         self.last = {}                  # lower-case address -> args last sent
         self.version = None             # the layout version it has
         self.lock = threading.Lock()    # last and version: the feedback thread reads them
@@ -235,6 +262,8 @@ class Client:
         self.received = 0               # control messages taken
         self.rtt = None                 # ms: the page's last ping round trip
         self.thumbs = None              # the thumbnails' versions last sent ({id: n})
+        self.awake = None               # whether the page holds a Screen Wake Lock (None: not told)
+        self.touches = []               # ms: its last TOUCH_KEPT touch-to-Output samples
 
     def send(self, obj):
         data = json.dumps(obj, separators=(",", ":")).encode()
@@ -373,10 +402,12 @@ class WebController:
         return [controller_url(ip, self.port, self.code) for ip in ips or ["127.0.0.1"]]
 
     def status(self):
-        """{"running", "port", "error", "urls", "clients": [{"peer", "rtt_ms", "messages"}]}, and with a
-        feed "viewers": the Viewer pop-outs open (ControllerFeed.status)."""
+        """{"running", "port", "error", "urls", "clients": [{"peer", "rtt_ms", "touch_ms", "awake",
+        "messages"}]}, and with a feed "viewers": the Viewer pop-outs open (ControllerFeed.status);
+        touch_ms: the median of the page's last touch-to-Output samples, or None."""
         with self.lock:
-            clients = [{"peer": c.peer, "rtt_ms": c.rtt, "messages": c.received} for c in self.clients]
+            clients = [{"peer": c.peer, "rtt_ms": c.rtt, "touch_ms": _median(c.touches), "awake": c.awake,
+                        "messages": c.received} for c in self.clients]
         running = self.server is not None
         out = {"running": running, "port": self.port if running else None, "error": self.error,
                "urls": self.urls() if running else [], "clients": clients}
@@ -480,18 +511,26 @@ class WebController:
                 client.send({"update": {"version": v, "nodes": nodes, "scripts": scripts}})
 
     # ------------------------------------------------------------ a page's WebSocket
-    def full(self):
+    def full(self, page=""):
+        """Whether another page can't connect (`page`'s own old sockets don't count: it replaces them)."""
         with self.lock:
-            return len(self.clients) >= MAX_CLIENTS
+            return len([c for c in self.clients if not (page and c.page == page)]) >= MAX_CLIENTS
 
-    def attach(self, sock, peer, code):
-        """Serve one page's WebSocket (after the handshake) until it closes. False: too many."""
-        client = Client(sock, peer, code)
+    def attach(self, sock, peer, code, page=""):
+        """Serve one page's WebSocket (after the handshake) until it closes. False: too many. A
+        socket of the same `page` before it is closed: the page lost it (its Wi-Fi went, it slept)
+        and the host never heard it go, and it would hold a place for IDLE s."""
+        client = Client(sock, peer, code, page)
         with self.lock:
+            old = [c for c in self.clients if page and c.page == page]
+            self.clients = [c for c in self.clients if c not in old]
             if len(self.clients) >= MAX_CLIENTS or self.server is None:
+                self.clients += old
                 client.send_raw(close_frame(CLOSE_FULL))
                 return False
             self.clients.append(client)
+        for c in old:       # on a thread of its own: a dead socket's send may block SEND_WAIT s, and hello waits
+            threading.Thread(target=_close, args=(c, CLOSE_REPLACED), daemon=True, name="web controller close").start()
         log.info("web controller: %s connected", peer)
         try:
             sock.settimeout(SEND_WAIT)
@@ -554,8 +593,12 @@ class WebController:
         """One message from a page (see the module docstring)."""
         if "ping" in msg:
             client.send({"pong": msg["ping"]})
-        if isinstance(msg.get("rtt"), (int, float)) and not isinstance(msg["rtt"], bool):
+        if _number(msg.get("rtt")):
             client.rtt = round(float(msg["rtt"]), 1)
+        if isinstance(msg.get("awake"), bool):
+            client.awake = msg["awake"]
+        if _number(msg.get("touch")) and 0 <= msg["touch"] < 60000:
+            client.touches = client.touches[-(TOUCH_KEPT - 1):] + [round(float(msg["touch"]), 1)]
         sync = msg.get("sync")
         if sync:
             if "have" in msg:
@@ -570,10 +613,25 @@ class WebController:
         messages = messages_of(msg.get("osc"))
         if messages:
             client.received += len(messages)
+            came = time.monotonic()
             try:                            # the OSC server's way: on the frame thread, as one batch
                 self.host.at_next_frame(lambda: self.osc.handle_many(messages))
             except Exception:
                 log.exception("web controller: a page's messages")
+                return
+            if _number(msg.get("t")):
+                threading.Thread(target=self._probe, args=(client, msg["t"], came), daemon=True,
+                                 name="web controller probe").start()
+
+    def _probe(self, client, t, came):
+        """Answer a latency probe once the frame its messages landed in has gone to Output: the next
+        frame starts after that one is drawn and presented (Host.run_frame, Host.present), so a job
+        for it runs then. On its own thread, so the page's later messages never wait a frame for it."""
+        try:
+            self.host.at_next_frame(lambda: None)
+        except Exception:
+            return
+        client.send({"shown": t, "wait": round((time.monotonic() - came) * 1000.0, 1)})
 
     # ------------------------------------------------------------ feedback
     def _listed(self, values):
@@ -744,7 +802,8 @@ def _handler(controller):
             key = self.headers.get("Sec-WebSocket-Key")
             if not key or "websocket" not in (self.headers.get("Upgrade") or "").lower():
                 return self._send(400, b"a WebSocket", "text/plain")
-            if controller.full():
+            page = (parse_qs(urlsplit(self.path).query).get("c") or [""])[0][:32]
+            if controller.full(page):
                 return self._send(503, b"too many controllers", "text/plain")
             self.send_response(101)
             self.send_header("Upgrade", "websocket")
@@ -758,7 +817,7 @@ def _handler(controller):
                 self.wfile.write(close_frame(CLOSE_CODE))
                 return
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code)
+            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page)
             self.close_connection = True
 
         def _viewers(self, code):
