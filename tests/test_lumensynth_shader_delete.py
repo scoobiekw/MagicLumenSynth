@@ -196,7 +196,7 @@ def test_the_app_says_what_would_go_with_used_by_and_refuses_with_the_reason(tmp
     app = App(settings)
     try:
         r = app.post("/api/shader_delete", {"ids": ["isf_glow"], "dry": True})
-        assert r["ok"] is True and r["goes"] == [str(where["ISF"] / "Glow")]
+        assert r["ok"] is True and r["goes"] == [str(where["ISF"] / "Glow")] and r["bin"] is True
         [used] = r["used"]
         assert used["id"] == "isf_glow" and "1 patch (Show)" in used["text"]
         assert "still open: they carry the shader" in used["warning"]
@@ -216,3 +216,10 @@ def test_the_pane_has_delete_with_one_confirmation_listing_what_goes():
     assert 'textContent: "Delete"' in p
     assert '"/api/shader_delete"' in p and "dry: true" in p
     assert "confirm(" in p and "recycle bin" in p
+    assert "asked.bin === false" in p and "deletes for good" in p          # a drive with no bin says so
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows has drives without a recycle bin to tell apart")
+def test_a_network_share_has_no_recycle_bin(tmp_path):
+    assert shader_delete.has_bin(tmp_path) is True
+    assert shader_delete.has_bin(r"\\nas\share\Shaders\ISF\Glow.fs") is False

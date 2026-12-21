@@ -19,6 +19,7 @@ plugins, #263, can only be hidden), a file that isn't there any more, and a plug
 (`running`: its module ids). Marks in library.json stay (ADR 0012: they apply again if the file
 comes back). The caller rescans.
 """
+import ctypes
 import os
 from pathlib import Path
 
@@ -44,6 +45,17 @@ def send_to_trash(path):
     if send2trash is None:
         raise OSError("Delete needs send2trash (pip install send2trash)")
     send2trash(str(path))
+
+
+def has_bin(path):
+    """Whether the drive `path` is on keeps a recycle bin: on Windows, a fixed local drive (a network
+    share's or a USB stick's deletes are for good, and send2trash doesn't ask); elsewhere, yes."""
+    if os.name != "nt":
+        return True
+    drive = os.path.splitdrive(os.path.abspath(path))[0]
+    if not drive or drive.startswith("\\\\"):
+        return False                    # a UNC path: a network share
+    return ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 3   # DRIVE_FIXED
 
 
 def _own_folder(f, base, kind):

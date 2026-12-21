@@ -149,7 +149,9 @@ const shaderManagerPanel = (() => {
     if (asked.goes.length > SHOWN) goes.push(`  … and ${asked.goes.length - SHOWN} more`);
     const used = asked.used.map(u => `${name(u.id)}: ${u.warning || u.text}`);
     const text = `Delete ${these.length > 1 ? `these ${these.length}` : name(ids[0])} to the recycle bin?\n\n`
-      + `Goes:\n${goes.join("\n")}\n\n${used.join("\n")}\n\nRestore in the recycle bin brings ${these.length > 1 ? "them" : "it"} back.`;
+      + `Goes:\n${goes.join("\n")}\n\n${used.join("\n")}\n\n` + (asked.bin === false
+        ? "The Shaders folder is on a drive with no recycle bin (a network share): this deletes for good."
+        : `Restore in the recycle bin brings ${these.length > 1 ? "them" : "it"} back.`);
     if (!confirm(text)) return;
     const r = await post({ids});
     msg.textContent = r.ok ? "" : r.error || "Couldn't delete";

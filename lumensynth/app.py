@@ -216,7 +216,8 @@ HTTP API (JSON in and out):
                               "folder": [names], "name"? (rename's)}; {"ok"} or {"ok": false, "error"}
   POST /api/shader_delete     Delete (shader_delete.py, #477): {"ids", "dry"?: true}: to the recycle
                               bin with their companions, then rescan; dry: what would go and Used
-                              by of each; {"ok", "goes": [paths], "used"? (dry's)} or {"ok": false, "error"}
+                              by of each, and "bin": whether the drive keeps a recycle bin (a network
+                              share's doesn't); {"ok", "goes": [paths], "used"?, "bin"? (dry's)} or {"ok": false, "error"}
   POST /api/shader_thumbs     {"ids"}: the Shader manager's rows shown now, whose thumbnails to render
                               (shader_thumbs.py, #474): {"ok", "thumbs": {id: {"key"} | {"error"} |
                               {} (not yet) | {"none": true}}, "paused": an Output is on air, so
@@ -382,6 +383,7 @@ from . import qr
 from . import quality
 from . import scan as scan_module
 from . import settings
+from . import shader_delete
 from . import shader_folders
 from . import shader_manager
 from . import shader_sort
@@ -1733,7 +1735,8 @@ class App:
         if not dry:
             return {"ok": True, "goes": goes}
         used = [{"id": i, "text": u["text"], "warning": u["warning"]} for i, u in zip(ids, self._used(host, ids))]
-        return {"ok": True, "goes": goes, "used": used}
+        return {"ok": True, "goes": goes, "used": used,
+                "bin": shader_delete.has_bin(goes[0]) if goes else True}
 
     @needs_host
     def shader_marks(self, host, body):
