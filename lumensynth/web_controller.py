@@ -70,6 +70,8 @@ from .advertise import route_to
 from .messages import PREFIX
 from .osc import SYNC
 from .osc import address_key
+from .served_layout import ServedLayout
+from .served_layout import Whole
 from .viewer_feed import OPCODE_CLOSE
 from .viewer_feed import OPCODE_PING
 from .viewer_feed import OPCODE_PONG
@@ -87,8 +89,6 @@ MAX_CLIENTS = 4                 # a main and a backup, with room to spare
 FEEDBACK_HZ = 30
 LIST_EVERY = 1.0                # s between listings of every value (feedback.FULL_EVERY's)
 LAYOUT_EVERY = 0.5              # s between looks at whether the layout changed (touchosc_serve.POLL's)
-RETRY = 15.0                    # s before a layout that failed is made again, its signature the same
-MAX_UPDATES = 64                # more nodes changed than this: the whole layout instead (touchosc_serve's)
 MAX_BATCH = 256                 # control messages in one frame from a page
 IDLE = 20.0                     # s a page may say nothing before it counts as gone (it pings every 2 s)
 SEND_WAIT = 5.0                 # s a send may block (a page whose Wi-Fi went) before that page is dropped
@@ -235,16 +235,14 @@ class Client:
 
 class WebController:
     """The web controller's server and its feedback thread. `osc` is the app's OscServer: the
-    page's messages go its way. `make_layout()`: the TouchOSC layout's XML, or None while there is
-    none (App.served_touchosc_layout; patch_layout by default); `signature()` something cheap that
-    changes when the layout would (it is made again only then, as touchosc_serve's). `title()`:
-    the running patch's name, for the page. start() returns False with `error` set if the port
-    can't be had; stop() ends it and every page."""
+    page's messages go its way. `layout`: the served layout (served_layout.ServedLayout, the app's
+    shared with the TouchOSC server; by default one of patch_layout's own); this is its adapter,
+    encoding what each page is due as JSON. `title()`: the running patch's name, for the page.
+    start() returns False with `error` set if the port can't be had; stop() ends it and every page."""
 
-    def __init__(self, host, osc, code, make_layout=None, signature=lambda: None, title=lambda: None):
+    def __init__(self, host, osc, code, layout=None, title=lambda: None):
         self.host, self.osc, self.code, self.title = host, osc, code, title
-        self.make_layout = make_layout or (lambda: patch_layout(host, title()))
-        self.signature = signature
+        self.layout = layout or ServedLayout(lambda: patch_layout(host, title()))
         self.clients = []
         self.lock = threading.Lock()
         self.server = None
@@ -254,20 +252,13 @@ class WebController:
         self._fails = {}                # ip -> [times of wrong codes]
         self.old_code = None            # the code before New code: refused, but never counted as a guess
         self.feedback_frames = 0
-        # the layout, as served (touchosc_serve.TouchOscServer.refresh's, for the page)
-        self.layout_lock = threading.Lock()
-        self.root = None                # touchosc_wire.tree of the layout
-        self.version = 0                # counts the layouts and updates made
-        self.epoch = os.urandom(6).hex()  # this run's: a page's version from another run is no use
-        self.base = None                # the version of the last whole layout
-        self.updates = []               # [(version, {"update"} message)] since it
-        self._whole = None              # the {"layout"} message of the version it names, once made
+        # what the layout's version listens on, and its {"layout"} message once made
+        self.follow_lock = threading.Lock()
+        self.followed = None            # the layout version subs and params are of
         self.subs = {}                  # lower-case address -> spelling: what the layout listens on
         self.params = set()             # {(instance id, parameter id)} of those
-        self._texts = None              # touchosc_wire.texts of the layout, as made
-        self._retexted = set()
-        self._signature = object()
-        self._failed = (object(), 0.0)
+        self._whole = None              # the {"layout"} message of the version it names, once made
+        self._layout_due = threading.Event()    # a new version for the feedback thread to push
         # feedback: what the frame thread noted (control_listeners), listed by the feedback thread
         self._set_lock = threading.Lock()
         self._set = set()
@@ -289,6 +280,7 @@ class WebController:
         self._stop = threading.Event()
         self._listener = self._on_set
         self.host.control_listeners.append(self._listener)
+        self.layout.listeners.append(self._on_layout)
         threading.Thread(target=server.serve_forever, daemon=True, name="web controller").start()
         threading.Thread(target=self._feedback_loop, args=(self._stop,), daemon=True,
                          name="web controller feedback").start()
@@ -305,6 +297,10 @@ class WebController:
             except ValueError:
                 pass
             self._listener = None
+        try:
+            self.layout.listeners.remove(self._on_layout)
+        except ValueError:
+            pass
         server, self.server = self.server, None
         self._close_clients(CLOSE_GOING)
         if server is not None:
@@ -376,38 +372,26 @@ class WebController:
                                                                                        self.old_code.encode())
 
     # ------------------------------------------------------------ the layout
-    def refresh(self, force=False):
-        """Make the layout again if signature() changed (or `force`, or there is none yet): the
-        nodes that changed as an update when only those did, else a whole layout, sent to every
-        page. Never raises. As touchosc_serve.TouchOscServer.refresh, labels whose text changed
-        while served keep a script that sets it (touchosc_wire.retext), so the page acts as
-        TouchOSC does: it keeps a control's values by its id."""
-        with self.layout_lock:
-            sig = None
-            try:
-                sig = self.signature()
-                if not force and self.root is not None and sig == self._signature:
-                    return
-                if sig == self._failed[0] and time.monotonic() - self._failed[1] < RETRY:
-                    return
-                xml = self.make_layout()
-                if xml is None:
-                    return
-                root = touchosc_wire.tree(xml)
-            except Exception:
-                self._failed = (sig, time.monotonic())
-                log.exception("the web controller's layout")
-                return
-            self._failed = (object(), 0.0)
-            texts = touchosc_wire.texts(root)
-            if self._texts is not None:
-                self._retexted |= {i for i, t in texts.items() if self._texts.get(i, t) != t}
-            self._texts = texts
-            touchosc_wire.retext(root, self._retexted & texts.keys())
-            changed = None if self.root is None else touchosc_wire.changed(self.root, root)
-            self._signature = sig
-            if changed == []:
-                self.root = root
+    def _on_layout(self, version):
+        """ServedLayout.listeners: a new version, which the feedback thread brings to every page (the
+        version may be made on TouchOSC's threads, which a page's slow sends mustn't hold up)."""
+        self._layout_due.set()
+
+    def push_layout(self):
+        """Bring every page that has a layout to the version now."""
+        self.follow()
+        with self.lock:
+            clients = [c for c in self.clients if not c.closed and c.version is not None]
+        for c in clients:
+            self._send_layout(c)
+
+    def follow(self):
+        """The addresses (and the parameters) the layout listens on, as of its version now."""
+        with self.follow_lock:
+            layout = self.layout
+            with layout.lock:
+                root, version = layout.root, layout.version
+            if root is None or version == self.followed:
                 return
             subs = listened(root)
             params = set()
@@ -416,49 +400,42 @@ class WebController:
                     found = self.host.resolve(a)
                     if found is not None:
                         params.add((found[0].id, found[1].id))
-            self.version += 1
-            if changed is None or len(changed) > MAX_UPDATES:
-                self.base, self.updates = self.version, []
-            else:
-                nodes, scripts = packed(changed)
-                self.updates.append((self.version, {"update": {"version": self.version, "nodes": nodes,
-                                                               "scripts": scripts}}))
-            self.root, self.subs, self.params, self._whole = root, subs, params, None
-        with self.lock:
-            clients = [c for c in self.clients if not c.closed and c.version is not None]
-        for c in clients:
-            self._send_layout(c)
+            self.subs, self.params, self.followed = subs, params, version
 
-    def whole(self):
-        """The {"layout"} message of the layout as it is now (None before there is one)."""
-        with self.layout_lock:
-            if self.root is None:
-                return None
-            if self._whole is None or self._whole["layout"]["version"] != self.version:
-                nodes, scripts = packed([self.root])
-                self._whole = {"layout": {"version": self.version, "epoch": self.epoch, "title": self.title() or "MagicLumenSynth",
-                                          "size": list(touchosc_export.SIZE), "root": nodes[0], "scripts": scripts}}
-            return self._whole
+    def whole(self, due=None):
+        """The {"layout"} message of a Whole (`due`; by default the layout as it is now), or None
+        before there is one."""
+        due = due or self.layout.since(None)
+        if due is None:
+            return None
+        made = self._whole
+        if made is None or made["layout"]["version"] != due.version:
+            nodes, scripts = packed([due.root])
+            made = {"layout": {"version": due.version, "epoch": self.layout.epoch, "title": self.title() or "MagicLumenSynth",
+                               "size": list(touchosc_export.SIZE), "root": nodes[0], "scripts": scripts}}
+            self._whole = made
+        return made
 
     def _send_layout(self, client, have=None):
         """Bring `client` to the layout's version (`have`: the one it says it has, else the one it
         was last sent): the updates since, if it has the whole layout they follow, else the whole."""
         with client.llock:              # the socket's thread and the feedback thread both bring it
-            with self.layout_lock:
-                base, updates, version = self.base, list(self.updates), self.version
-            if base is None:
-                return
             with client.lock:
                 has = client.version if have is None else have
-                client.version = version
-            if has == version:
+            due = self.layout.since(has)
+            if due is None:
+                if self.layout.base is not None:
+                    with client.lock:
+                        client.version = has        # up to date
                 return
-            if isinstance(has, int) and has >= base:
-                for v, m in updates:
-                    if v > has:
-                        client.send(m)
-            else:
-                client.send(self.whole())
+            with client.lock:
+                client.version = due.version
+            if isinstance(due, Whole):
+                client.send(self.whole(due))
+                return
+            for v, changed in due.changes:
+                nodes, scripts = packed(changed)
+                client.send({"update": {"version": v, "nodes": nodes, "scripts": scripts}})
 
     # ------------------------------------------------------------ a page's WebSocket
     def full(self):
@@ -476,7 +453,7 @@ class WebController:
         log.info("web controller: %s connected", peer)
         try:
             sock.settimeout(SEND_WAIT)
-            client.send({"hello": {"protocol": PROTOCOL, "version": self.version, "epoch": self.epoch}})
+            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch}})
             self._serve(client)
         finally:
             with self.lock:
@@ -540,10 +517,11 @@ class WebController:
         sync = msg.get("sync")
         if sync:
             if "have" in msg:
-                if self.root is None:
-                    self.refresh(force=True)
+                if self.layout.root is None:
+                    self.layout.refresh(force=True)
+                self.follow()
                 have = msg["have"]
-                ok = isinstance(have, int) and not isinstance(have, bool) and msg.get("epoch") == self.epoch
+                ok = isinstance(have, int) and not isinstance(have, bool) and msg.get("epoch") == self.layout.epoch
                 self._send_layout(client, have if ok else -1)
             only = {str(i).lower() for i in sync} if isinstance(sync, list) else None
             self.send_full(client, only)
@@ -623,7 +601,10 @@ class WebController:
                 now = time.monotonic()
                 if now - looked >= LAYOUT_EVERY:
                     looked = now
-                    self.refresh()
+                    self.layout.refresh()
+                if self._layout_due.is_set():
+                    self._layout_due.clear()
+                    self.push_layout()
                 every = now - listed >= LIST_EVERY
                 if every:
                     listed = now

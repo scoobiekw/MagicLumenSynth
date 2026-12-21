@@ -483,6 +483,7 @@ from .preview import Previews
 from .ptz import PtzService
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
+from .served_layout import ServedLayout
 from .services import FullScreenService
 from .services import NdiService
 from .services import SourceService
@@ -943,11 +944,12 @@ class App:
             print(self.osc.error, flush=True)
         elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"], self.oscquery.port):
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
-        self.touchosc_server = TouchOscServer(self.served_touchosc_layout, self.served_touchosc_signature)
+        # one layout served to both TouchOSC and the web controller: made once, the same version (#721)
+        layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature)
+        self.touchosc_server = TouchOscServer(layout)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
-        self.web_controller = WebController(host, self.osc, controller["code"], self.served_touchosc_layout,
-                                            self.served_touchosc_signature, title=lambda: self.patch_name)
+        self.web_controller = WebController(host, self.osc, controller["code"], layout, title=lambda: self.patch_name)
         self.serve_controller(controller)
         source = rtpmidi_source()
         with host.lock:

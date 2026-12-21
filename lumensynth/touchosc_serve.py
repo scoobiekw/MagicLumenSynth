@@ -37,10 +37,10 @@ import logging
 import socket
 import struct
 import threading
-import time
 import uuid
 
 from . import touchosc_wire
+from .served_layout import Whole
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +51,6 @@ APP = b"lx"
 WHOLE, UPDATE, NOTHING = b"s", b"u", b"h"
 IDLE = 10.0                                 # seconds without a request before a connection is dropped
 POLL = 0.5                                  # seconds between looks at whether the layout changed
-MAX_UPDATES = 64                            # more controls changed than this: the whole layout instead
 
 MORE, LONG, COMMAND = 1, 2, 4               # a ZMTP frame's flags
 SIGNATURE = b"\xff" + bytes(8) + b"\x7f"
@@ -98,9 +97,6 @@ def message(*parts):
     """A ZMTP message: its frames, MORE on all but the last."""
     return b"".join(frame(p, more=k < len(parts) - 1) for k, p in enumerate(parts))
 
-
-FAILED = object()       # no signature: a layout that failed, or none failed
-RETRY = 15.0            # seconds before a layout that failed is made again, its signature the same
 
 class Connection:
     """One ZMTP peer on a connected socket: handshake, then frames in and messages out."""
@@ -188,33 +184,24 @@ def patch_signature(patch):
 class _Peer:
     def __init__(self, conn, address):
         self.conn, self.address = conn, address
-        self.generation = None              # the whole layout it has (TouchOscServer.generation)
-        self.sent = 0                       # how many of that layout's updates it has
+        self.version = None                 # the served layout's version it has (ServedLayout.version)
 
 
 class TouchOscServer:
-    """Serves a layout, as TouchOSC's editor does (see the module docstring). `make_layout()`
-    returns the layout's XML (touchosc_export.xml_for_patch's), or None while there is none;
-    `signature()` something cheap that changes when the layout would (the server rebuilds the
-    layout only then, at most every POLL seconds while TouchOSC is connected)."""
+    """Serves a layout, as TouchOSC's editor does (see the module docstring): an adapter of the
+    served layout (served_layout.ServedLayout, shared with the web controller) that encodes what each
+    iPad is due as the wire format and sends it. The layout is looked at every POLL seconds while
+    TouchOSC is connected (made again only when its signature changes)."""
 
-    def __init__(self, make_layout, signature=lambda: None, poll=POLL, idle=IDLE):
-        self.make_layout, self.signature = make_layout, signature
+    def __init__(self, layout, poll=POLL, idle=IDLE):
+        self.layout = layout
         self.poll, self.idle = poll, idle
         self.lock = threading.RLock()
-        self.build_lock = threading.Lock()
         self.peers = []
-        self.root = None                    # the layout as served (touchosc_wire.tree)
-        self.whole = None                   # its "s" message body
-        self.generation = 0                 # counts the whole layouts served
-        self.updates = []                   # "u" bodies since the generation's layout
-        self.texts = None                   # the layout's labels' texts (touchosc_wire.texts), as made
-        self.retexted = set()               # labels whose text changed while served: retext keeps them
-        self.served_signature = object()    # signature() when the layout was made
-        self.failed = (FAILED, 0.0)         # (signature(), time.monotonic()) when making it last failed
+        self._whole = (None, None)          # (version, its "s" body): encoded once for every iPad
         self.sock = None
         self.port = None
-        self.error = ""
+        self.error = ""                     # why it can't serve on its port
         self.stopping = threading.Event()
         self.threads = []
 
@@ -261,63 +248,31 @@ class TouchOscServer:
         self.threads = []
         self.port = None
         self.error = ""                     # not serving: nothing to say went wrong
-        self.failed = (FAILED, 0.0)         # started again: tried again
+        self.layout.retry_now()             # started again: tried again
 
     close = stop
 
     def status(self):
         with self.lock:
-            return {"running": self.sock is not None, "port": self.port, "error": self.error,
+            running = self.sock is not None
+            return {"running": running, "port": self.port,
+                    "error": self.error or (self.layout.error if running else ""),
                     "clients": [p.address for p in self.peers]}
 
     # ------------------------------------------------------------ the layout
-    def refresh(self, force=False):
-        """Make the layout again if signature() changed (or `force`): updates of the controls
-        that changed when only those did, else a whole layout for every iPad. Never raises."""
-        with self.build_lock:
-            sig = FAILED
-            try:
-                sig = self.signature()
-                if not force and self.root is not None and sig == self.served_signature:
-                    return
-                failed_sig, failed_at = self.failed
-                if sig == failed_sig and time.monotonic() - failed_at < RETRY:
-                    return                          # it failed as it is: again once that changes, or later
-                xml = self.make_layout()
-                if xml is None:
-                    return
-                root = touchosc_wire.tree(xml)
-            except Exception as e:
-                # remembered, or the watch (and every iPad's request) makes the whole layout again,
-                # and fails, at every poll: enough to slow the frames (a Feedback crosspoint's
-                # ring, 0.3.05-rc.1)
-                self.failed = (sig, time.monotonic())
-                log.exception("the TouchOSC layout to serve")
-                self.error = f"Can't make the TouchOSC layout: {e}"
-                return
-            self.failed = (FAILED, 0.0)
-            texts = touchosc_wire.texts(root)
-            if self.texts is not None:
-                self.retexted |= {i for i, t in texts.items() if self.texts.get(i, t) != t}
-            self.texts = texts
-            touchosc_wire.retext(root, self.retexted & texts.keys())
-            whole = WHOLE + touchosc_wire.document(root)
-            with self.lock:
-                changed = None if self.root is None else touchosc_wire.changed(self.root, root)
-                if changed is None or len(changed) > MAX_UPDATES or any(n[5] for n in changed):
-                    self.generation += 1            # a node came or went, or a group changed: all again
-                    self.updates = []
-                else:
-                    self.updates += [UPDATE + touchosc_wire.node(n) for n in changed]
-                self.root, self.whole, self.served_signature = root, whole, sig
-                self.error = ""
-
     def _watch(self, stopping):
         while not stopping.wait(self.poll):
             with self.lock:
                 wanted = bool(self.peers)
             if wanted:
-                self.refresh()
+                self.layout.refresh()
+
+    def _whole_body(self, due):
+        version, body = self._whole
+        if version != due.version:
+            body = WHOLE + touchosc_wire.document(due.root)
+            self._whole = (due.version, body)
+        return body
 
     # ------------------------------------------------------------ peers
     def _accept(self, s, stopping):
@@ -358,16 +313,18 @@ class TouchOscServer:
     def answer(self, peer):
         """Answer a request: the whole layout if the peer hasn't this one, else the updates it
         hasn't had; then "h"."""
-        if self.root is None or peer.generation is None:
-            self.refresh(force=self.root is None)      # new to it: the layout as it is now, not as last made
-        with self.lock:
-            if self.whole is None:
-                bodies = []
-            elif peer.generation != self.generation:
-                bodies = [self.whole]
-            else:
-                bodies = self.updates[peer.sent:]
-            peer.generation, peer.sent = self.generation, len(self.updates)
+        layout = self.layout
+        if layout.root is None or peer.version is None:
+            layout.refresh(force=layout.root is None)  # new to it: the layout as it is now, not as last made
+        due = layout.since(peer.version)
+        if due is None:
+            bodies = []
+        elif isinstance(due, Whole):
+            bodies = [self._whole_body(due)]
+        else:
+            bodies = [UPDATE + touchosc_wire.node(n) for _, nodes in due.changes for n in nodes]
+        if due is not None:
+            peer.version = due.version
         for body in bodies + [NOTHING]:
             peer.conn.send(APP, PROTOCOL, body)
 
