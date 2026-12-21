@@ -99,6 +99,7 @@ FAILS, FAIL_WINDOW = 10, 60.0   # wrong pairing codes from one address before it
 CLOSE_GOING, CLOSE_FULL, CLOSE_CODE = 1001, 1013, 4001      # WebSocket close codes: stopping, too many, new code
 ROUTE_PROBE = "10.255.255.255"  # an address no packet goes to: asks which network the default route takes
 PAGE = os.path.join(os.path.dirname(__file__), "web_controller.html")
+ICON = os.path.join(os.path.dirname(__file__), "web_controller_icon.png")   # the Home Screen's icon (180 x 180)
 REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'><title>MagicLumenSynth controller</title>"
                 "<body style='font:18px system-ui;background:#101010;color:#eee;padding:2em'><h1>Not paired</h1>"
                 "<p>Open this controller from the QR code in MagicLumenSynth's File &gt; Settings &gt; Web controller. "
@@ -116,7 +117,8 @@ def manifest(code):
     storage of its own, so the code can't come from the browser's)."""
     return {"name": "MagicLumenSynth controller", "short_name": "Lumen", "display": "standalone",
             "orientation": "landscape", "background_color": "#101010", "theme_color": "#101010",
-            "start_url": f"/?k={quote(code)}", "scope": "/"}
+            "start_url": f"/?k={quote(code)}", "scope": "/",
+            "icons": [{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}]}
 
 
 def patch_layout(host, title=None):
@@ -615,6 +617,11 @@ def _handler(controller):
 
         def do_GET(self):
             url = urlsplit(self.path)
+            if url.path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
+                # the Home Screen's icon: Safari asks for it without the code, which must not count
+                # as a wrong guess against the tablet (paired), and it tells nothing about the patch
+                with open(ICON, "rb") as f:
+                    return self._send(200, f.read(), "image/png")
             if url.path not in ("/", "/manifest.json", "/ws"):
                 return self._send(404, b"not found", "text/plain")
             code = (parse_qs(url.query).get("k") or [""])[0]

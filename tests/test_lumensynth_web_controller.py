@@ -263,6 +263,25 @@ def test_the_page_its_manifest_and_socket_need_the_pairing_code(wc):
     refused.close()
 
 
+def test_the_home_screens_icon_needs_no_code_and_is_no_guess(wc):
+    """Safari asks for the Home Screen's icon without the link's code (#686): it is served, and
+    asking for it many times never locks the tablet out."""
+    for _ in range(web_controller.FAILS + 1):
+        for path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
+            status, body, kind = get(wc, path)
+            assert status == 200 and kind == "image/png" and body.startswith(b"\x89PNG"), path
+    assert get(wc, f"/?k={CODE}")[0] == 200
+    status, body, _ = get(wc, f"/?k={CODE}")
+    assert b'rel="apple-touch-icon" href="/icon.png"' in body
+    assert web_controller.manifest(CODE)["icons"][0]["src"] == "/icon.png"
+
+
+@pytest.mark.parametrize("script, sep", [("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")])
+def test_the_builds_bundle_the_home_screens_icon(script, sep):
+    text = (Path(web_controller.__file__).parent.parent / script).read_text(encoding="utf-8")
+    assert f'--add-data "lumensynth/web_controller_icon.png{sep}lumensynth"' in text
+
+
 def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(web_controller.time, "monotonic", lambda: clock[0])
