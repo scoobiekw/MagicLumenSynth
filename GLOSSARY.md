@@ -141,7 +141,7 @@ Several instances shown as one box in the node graph (Ctrl+G), with the Group po
 _Avoid_: module group (a Group has no manifest), subpatch, macro, block, category (the add menu's headings)
 
 **Swap**:
-A Trigger on every Group, `/lumensynth/<group>/swap <name>`, that replaces the Group's inside with a Group from the Group library (or drag one onto it), as one live edit and one undo step. The Group keeps its id, name, position and the wires on its Group ports, so its Controls' addresses and MIDI maps keep working; Controls take the library Group's values.
+A Trigger on every Group, `/lumensynth/<group>/swap <name>`, that replaces the Group's inside with a Group from the Group library (or drag one onto it), as one live edit and one undo step. The Group keeps its id, name, position and the wires on its Group ports (by port id, else in order, so an FX send and return stay wired whatever the library Group's ports are called), so its Controls' addresses and MIDI maps keep working; Controls take the library Group's values.
 _Avoid_: load (what Looks did: it renamed every instance), replace, recall (a Preset's)
 
 **Group port**:

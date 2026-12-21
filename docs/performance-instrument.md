@@ -184,6 +184,15 @@ things:
 
 The ticket measures a swap at 1080p and 4K (`tools/frame_profile.py`) and applies the gate in 3.2.
 
+**Measured, #719** (1080p, this PC's GPU, two-module chains): a Swap compiles the new chain on the
+next frame, so that frame takes about 32 ms (median of 20 swaps, against 3.6 ms steady), and the
+first swap to a chain about 400 ms while its programs compile: one or two frames dropped at 60 fps
+each time. Switching between chains that are already in the patch, an FX send Matrix feeding every
+chain and an FX return Matrix choosing which one comes back, costs one crosspoint (0.3 ms) and no
+slower frame; only the chain the return shows runs (on air), so the idle chains cost nothing.
+Most of the 32 ms was the live edit itself (building the new graph and its framebuffers, running
+it once off air, the undo history), not compiling: #735, below.
+
 **Measured, #735** (`tools/swap_bench.py --cold`, 1080p, this PC's GPU, two-module chains, each
 switch sent from another thread; measured while CI ran on the PC, so steady frames were about
 9–10 ms, p95 about 22 ms). A Swap's graph now takes its textures and framebuffers from a pool
@@ -196,6 +205,9 @@ the built-in and four saved Groups). A Swap's own work on those frames, timed ap
 is now about 2 ms and 1 ms. Under that load even the two-Matrix route went over 16.7 ms on a third
 of its switches, so whether a warm Swap stays under 16.7 ms on an idle GPU is to be checked with
 the same tool; a route through Matrices (0.3 ms) is still the lightest change of chain.
+
+A Swap keeps a send and return wired even when the library Group's ports are named otherwise than
+the Group's (#719): see Swap in GLOSSARY.md.
 
 ### 4.3 Control slots and label feedback
 
