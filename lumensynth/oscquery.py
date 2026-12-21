@@ -218,7 +218,7 @@ def namespace(host, libs, breathe=False):
             if inst.manifest.parameter(instance_values.DEFAULTS) is None:
                 flat[f"{base}/{instance_values.DEFAULTS}"] = {
                     "FULL_PATH": f"{base}/{instance_values.DEFAULTS}", "TYPE": "I", "ACCESS": WRITE_ONLY,
-                    "DESCRIPTION": "Reset to defaults: every parameter its default, no modulators or field depths"}
+                    "DESCRIPTION": "Reset to defaults: as a new one starts (defaults, no modulators, depths, Ranges or glides)"}
         for g in groups_module.of(host.fields):
             gid = g.get("id")
             if not isinstance(gid, str) or f"{top}/{gid}" in flat:
