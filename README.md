@@ -325,6 +325,16 @@ The camera opens the link in the tablet's default browser. On an iPad, Safari an
 (every iPad browser draws with Safari's engine): a drag on a control never scrolls, zooms or
 reloads the page, and the layout shrinks to fit while Chrome's toolbar is showing.
 
+**Viewers on the tablet** (scoobiekw/MagicLumenSynth#767): **Viewers**, beside the dot at the top
+right, opens a strip of three live pictures, by default **Side A**, **Side B** and **Selected** (the
+last Preview, as a Viewer following Selected shows). Each tile's menu picks any Group's output or
+any instance instead, and the tablet remembers the choice; tap a tile for it larger, tap again to go
+back. The rate (8 fps by default, up to 15) is in the strip's corner. Three tiles at 8 fps take about
+2.3 Mbit/s of Wi-Fi. Pictures are sent only while the strip is open and the page is in front, and
+cost the app's frames about 0.1 ms each while it is; closed, nothing. What a tile shows runs while it
+is shown, as with a Viewer in the window: a tile showing Selected keeps what Selected points at
+running.
+
 **On an iPad for a show** (scoobiekw/MagicLumenSynth#686):
 
 - **Home Screen:** in Safari, Share > **Add to Home Screen** (in Chrome, the Share button in the
