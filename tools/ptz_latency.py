@@ -37,7 +37,7 @@ HOLD = 1.0          # seconds a drive is held
 SETTLE = 1.0        # seconds after a stop, and before a drive, for the head to be still
 ASK = 0.005         # seconds between looks at whether another readback inquiry may go
 IN_FLIGHT = 2       # inquiries awaiting their answer, at most: more and they queue in the camera, late
-VISCA_SPEED = 8     # the Tongveo's speed byte 8: ~1550 counts a second (docs/ptz-calibration.md)
+VISCA_SPEED = 8     # the Tongveo's pan speed byte 8: ~2790 counts a second (measured on #676)
 
 
 class Observer:

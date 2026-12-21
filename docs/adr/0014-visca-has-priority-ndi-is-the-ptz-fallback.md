@@ -64,7 +64,7 @@ within the spread. Responsiveness doesn't choose between them.
   makes them use VISCA, with no change to the patch or to the TouchOSC layout.
 - An NDI In used on its own (not in a Group with a PTZ head) is unchanged.
 - Over NDI, a joystick's small pushes multiplied by `max_speed` (0.25) fall below 0.02, where the
-  Tongveo doesn't move. This is a feel issue for NDI In's speed scaling, left for a follow-up.
+  Tongveo doesn't move. This is a feel issue for NDI In's speed scaling, taken up in #729.
 - The Tongveo profile's drive table (byte 1 → 110, byte 24 → 2850 counts/s) is well below what the
-  camera measured here (536 and 5358), so VISCA drives run faster than `max_speed` says. Also a
-  follow-up: re-measure with Learn and update the built-in profile.
+  camera measured here (536 and 5358), so VISCA drives run faster than `max_speed` says: re-measured
+  and updated in #731.
