@@ -28,6 +28,8 @@ body.off #stage{opacity:.35;pointer-events:none}
 .n.i{pointer-events:auto;touch-action:none}
 .n.h{display:none}
 .n>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+.n>img{position:absolute;inset:0;z-index:0;width:100%;height:100%;object-fit:cover;opacity:.75}
+.n>.t{text-shadow:0 0 3px #000,0 0 2px #000}
 .n>.t{position:absolute;inset:0;display:flex;white-space:pre;overflow:hidden;line-height:1.1}
 .badge{position:fixed;right:max(6px,env(safe-area-inset-right));top:max(4px,env(safe-area-inset-top),var(--bar,0px));display:flex;align-items:center;gap:5px;
   color:#aaa;font-size:11px;background:#000a;padding:2px 7px;border-radius:9px;pointer-events:none;z-index:5}
@@ -114,6 +116,7 @@ let root = null, scripts = [], version = null, epoch = null, title = "MagicLumen
 let byId = new Map();               // node id -> Node
 let listeners = new Map();          // lower-case address -> [Node] whose messages receive it
 let updating = [];                  // Nodes whose script has update()
+let thumbs = {};                    // instance id -> its thumbnail's version (the host's "thumbs", #768)
 
 class Node {
   constructor(raw, parent) {
@@ -125,6 +128,9 @@ class Node {
     this.vals = {};
     this.el = null;
     this.env = null;
+    this.pictureId = null;          // the instance whose thumbnail it shows (a script picks it from its THUMB)
+    this.stepPictures = [];         // a RADIO's: each step's, or null
+    this.failedSrc = null;          // a picture's URL that didn't load: not asked for again
     this.load(raw, true);
     this.children = raw[5].map(c => new Node(c, this));
   }
@@ -157,6 +163,14 @@ class Node {
   set interactive(v) { if (this.props.interactive !== !!v) { this.props.interactive = !!v; redraw(this); } }
   get color() { const c = this.props.color || Color(1, 1, 1); return Color(c.r, c.g, c.b, c.a); }
   set color(c) { this.props.color = Color(c.r, c.g, c.b, c.a); redraw(this); }
+  // not TouchOSC's: the instance whose thumbnail the button shows (#768), or null
+  get picture() { return this.pictureId; }
+  set picture(id) { id = id || null; if (this.pictureId !== id) { this.pictureId = id; redraw(this); } }
+  get pictures() { return this.stepPictures.slice(); }
+  set pictures(ids) {
+    ids = (ids || []).map(id => id || null);
+    if (ids.join("\n") !== this.stepPictures.join("\n") || ids.length !== this.stepPictures.length) { this.stepPictures = ids; redraw(this); }
+  }
   get steps() { return this.props.steps || 1; }
   set steps(n) { this.props.steps = n; redraw(this); }
   get textSize() { return this.props.textSize; }
@@ -247,6 +261,12 @@ B.CHOICE = (self, env, text) => {
   let kind = null, address = null, count = null, choices = [], addresses = [], counts = [], active = 1;
   let quiet = false, current = null, grid = false;
   const heard = {};
+  function pictured() {             // a Bus router's inputs: each step's picture, the tab's block of THUMB (#768)
+    if (kind !== "inputs") return;
+    const block = String(self.props.thumb || "").split("|")[active - 1] || "", pics = {};
+    for (const m of block.matchAll(/(\d+)=(\S+)/g)) pics[+m[1]] = m[2];
+    self.pictures = choices.map(c => pics[tonum(c)]);
+  }
   function parse() {
     const w = words(self.tag);
     kind = w[0]; choices = [];
@@ -257,6 +277,7 @@ B.CHOICE = (self, env, text) => {
     for (let i = first; i < w.length; i++) choices.push(w[i]);
     address = addresses[active - 1] ?? null; count = counts[active - 1] ?? null;
     if (address === "-") address = null;
+    pictured();
   }
   function select(value) {
     let picked = null;
@@ -273,6 +294,7 @@ B.CHOICE = (self, env, text) => {
     choices = [];
     for (let i = 1; i <= n; i++) choices.push(String(i));
     quiet = true; self.steps = n; quiet = false;
+    pictured();
     const x = self.frame.x, w = self.frame.w / n;
     for (let i = 1; i <= MAX; i++) {
       const label = self.parent.findByName(self.name + "_" + i);
@@ -850,7 +872,7 @@ function nestButton(back) {
     const loops = {}, filters = {};
     let looping = {}, filtering = {}, place = null, own = null, row = {}, givenNames = {};
     let active = 1, base = null, ring = null, mark = null, pressed = null, sent = false;
-    let labels = null, names = null, exported = true, routed = null;
+    let labels = null, names = null, exported = true, routed = null, pictures = {};
     function current() {
       const given = tonum(inputs[active - 1] ?? inputs[0]);
       const off = filters[active];
@@ -888,6 +910,8 @@ function nestButton(back) {
       own = r ? +r[1] : null;
       const k = /^(\d+):([\d,]*)$/.exec(w[4] || "");
       if (k) { place = +k[1]; for (const n of k[2].match(/\d+/g) || []) row[+n] = true; }
+      pictures = {};                // THUMB (served_layout.py): "<input>=<instance id> ..."
+      for (const m of String(self.props.thumb || "").matchAll(/(\d+)=(\S+)/g)) pictures[+m[1]] = m[2];
       input = current();
     }
     function wired() {
@@ -916,6 +940,7 @@ function nestButton(back) {
       self.interactive = on;
       if (!on) { pressed = null; fill(0); self.color = EMPTY; }
       else self.color = routed === input ? Color(1, 1, 1) : base;
+      self.picture = on ? pictures[input] : null;
       const label = self.parent.findByName(self.name + "_label");
       const known = names !== null ? names : givenNames;
       if (label && Object.keys(known).length) {
@@ -1360,8 +1385,11 @@ function draw(node) {
       return;
     }
     case "BUTTON": {
-      const on = (v.x || 0) > 0;
-      el.firstChild.innerHTML = svg(node, (on ? rect(0, 0, w, h, rgba(c), r) : back) + outline);
+      const on = (v.x || 0) > 0, shown = picture(node);
+      if (shown) {                  // its picture under a frame in its colour (white: the one routed), lit while pressed
+        el.firstChild.innerHTML = svg(node, (on ? rect(0, 0, w, h, rgba(c, 0.55), r) : "") +
+          `<rect x="1.5" y="1.5" width="${Math.max(0, w - 3)}" height="${Math.max(0, h - 3)}" rx="${r}" fill="none" stroke="${rgba(c)}" stroke-width="3"/>`);
+      } else el.firstChild.innerHTML = svg(node, (on ? rect(0, 0, w, h, rgba(c), r) : back) + outline);
       return;
     }
     case "FADER": {                 // a track, the bar up to its value, and a square handle on it
@@ -1420,7 +1448,12 @@ function draw(node) {
       for (let k = 0; k < n; k++) {
         const at = (o === 2 || o === 3) ? n - 1 - k : k;
         const [bx, by, bw, bh] = across ? [w * at / n + 1, 0, w / n - 2, h] : [0, h * at / n + 1, w, h / n - 2];
-        if (k === pick) s += rect(bx, by, bw, bh, rgba(c), r) + (p.outline ? edge(bx, by, bw, bh, rgba(c), style) : "");
+        const url = thumbUrl(node.stepPictures[k]);
+        if (url) {                  // its picture (#768) over its dim fill, framed in its colour where picked
+          if (bg) s += rect(bx, by, bw, bh, rgba(c, DIM), r);
+          s += `<image href="${url.replace(/&/g, "&amp;")}" x="${bx}" y="${by}" width="${Math.max(0, bw)}" height="${Math.max(0, bh)}" preserveAspectRatio="xMidYMid slice" opacity=".75"/>`;
+          if (k === pick) s += `<rect x="${bx + 1.5}" y="${by + 1.5}" width="${Math.max(0, bw - 3)}" height="${Math.max(0, bh - 3)}" rx="${r}" fill="none" stroke="${rgba(c)}" stroke-width="3"/>`;
+        } else if (k === pick) s += rect(bx, by, bw, bh, rgba(c), r) + (p.outline ? edge(bx, by, bw, bh, rgba(c), style) : "");
         else if (bg) s += rect(bx, by, bw, bh, rgba(c, DIM), r) + (p.outline ? edge(bx, by, bw, bh, rgba(c), style) : "");
       }
       el.firstChild.innerHTML = svg(node, s);
@@ -1431,6 +1464,36 @@ function draw(node) {
   }
 }
 const INTERACTIVE = new Set(["BUTTON", "FADER", "XY", "RADIO", "RADIAL", "ENCODER"]);
+// a button's thumbnail (#768): an <img> under its drawing, its URL changed with the picture's version
+// (cached for good by the browser); none until the host has a picture for it
+function thumbUrl(id) {            // its picture's URL, or null while the host has none
+  const v = id ? thumbs[id] : undefined;
+  return v === undefined ? null : `/thumb/${encodeURIComponent(id)}?k=${encodeURIComponent(CODE)}&v=${encodeURIComponent(v)}`;
+}
+function picture(node) {
+  const src = thumbUrl(node.pictureId);
+  let img = node.el.querySelector(":scope>img");
+  if (src === null || src === node.failedSrc) { if (img) img.remove(); return false; }
+  if (!img) {
+    img = document.createElement("img");
+    img.alt = ""; img.draggable = false; img.decoding = "async";
+    img.onerror = () => {                       // gone meanwhile: the plain button, till the next version
+      node.failedSrc = img.getAttribute("src");
+      img.remove(); redraw(node);
+    };
+    node.el.style.isolation = "isolate";        // its drawing over the picture, under the nodes after it
+    node.el.firstChild.style.zIndex = "1";
+    node.el.append(img);
+  }
+  if (img.getAttribute("src") !== src) img.setAttribute("src", src);
+  return true;
+}
+function thumbsHeard(t) {
+  const old = thumbs;
+  thumbs = t || {};
+  const moved = id => id && old[id] !== thumbs[id];
+  if (root) each(root, n => { if (moved(n.pictureId) || n.stepPictures.some(moved)) redraw(n); });
+}
 
 function build(node, into) {
   const el = document.createElement("div");
@@ -1720,6 +1783,7 @@ function connect() {
     if (m.layout) layout(m.layout);
     if (m.update) update(m.update);
     if (m.values) heard(m.values, !!m.full);
+    if (m.thumbs) thumbsHeard(m.thumbs);
   };
   me.onclose = e => {
     if (me !== ws) return;
