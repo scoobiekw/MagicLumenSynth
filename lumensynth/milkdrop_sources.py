@@ -17,13 +17,15 @@ A preset is `key=value` lines under a `[preset00]` heading:
 
 A preset's module:
   id         milkdrop_<name> (lowercase, other characters as _)
-  version    1.0.<crc32 of its text>: a patch pins and carries the text (embedded / from_embedded)
+  version    1.<CONTROLS_VERSION>.<crc32 of its text>: a patch pins and carries the text (embedded /
+             from_embedded); a pin to an earlier MINOR of the same text opens at this one (version)
   name       its file name ("Author - Title", as presets are named)
   parameters the base values its per-frame equations start from each frame (PARAMETERS: zoom,
              rot, warp, the centre and translation, stretch, decay, gamma, echo), through
              declared_inputs.py; its time's speed (`speed`, a rate, as ISF's TIME); how strongly
-             it answers the audio (`audio`); and how strongly the picture wired to its `source`
-             input is drawn into its feedback (`source_mix`, as NestDrop's sprites)
+             it answers the audio (`audio`); how strongly the picture wired to its `source`
+             input is drawn into its feedback (`source_mix`, as NestDrop's sprites); and NestDrop's
+             deck controls (CONTROLS: milkdrop_controls.py): speeds, band gains, wave mode
              Marked for performance by default (PERFORM, performance_marks.py): Zoom, Rotation,
              Warp, Move x/y, Stretch x/y, Decay, Time speed and Audio response, the base values
              a NestDrop rig plays live.
@@ -40,6 +42,7 @@ from dataclasses import field
 from dataclasses import replace
 from pathlib import Path
 
+from . import milkdrop_controls as controls
 from . import milkdrop_eel
 from . import milkdrop_hlsl
 from . import shader_folders
@@ -63,6 +66,7 @@ OUTPUT = Port("picture", "picture", "Picture")
 SOURCE = Port("source", "picture", "Picture in")
 WAVES = SHAPES = 4
 LARGEST = 1 << 20               # bytes: a preset bigger than this isn't one
+CONTROLS_VERSION = 1            # a module's MINOR (version): 0 before NestDrop's controls (#535)
 
 # ini key (lowercase) -> (the per-frame variable it sets, MilkDrop 2's default)
 KEYS = {
@@ -131,6 +135,21 @@ AUDIO_IN = Parameter("audio_in", "text", "", group="Audio", name="Audio In",
 SOURCE_MIX = Parameter("source_mix", "float", 0.25, range=(0.0, 1.0), group="Picture in", glide=DEFAULT_GLIDE,
                        name="Picture in", tip=("How strongly the picture wired to Picture in is drawn into the "
                                                "preset's feedback each frame (its shaders read it as sampler_source)"))
+# NestDrop's deck controls (milkdrop_controls.py, scoobiekw/MagicLumenSynth#535), whose defaults change nothing
+SPEED_PARAMETERS = tuple(
+    Parameter(pid, "float", 1.0, unit="x", range=(-2.0, 2.0), group="Speeds", glide=DEFAULT_GLIDE, name=label,
+              tip=(f"How fast the preset's own {what} runs, whatever its equations set: 1 as the preset has it, "
+                   f"2 twice as fast, 0 stopped, below 0 the other way"))
+    for pid, label, _, what in controls.SPEEDS)
+GAIN_PARAMETERS = tuple(
+    Parameter(pid, "float", 1.0, unit="x", range=(0.0, 4.0), group="Audio", glide=DEFAULT_GLIDE, name=label,
+              tip=f"A gain on the {label.split()[0].lower()} the preset hears ({band} and {band}_att): 1 as it is, "
+                  f"2 twice as loud, 0 silent")
+    for pid, label, band in controls.GAINS)
+WAVE_MODE = Parameter(controls.WAVE_MODE, "choice", controls.WAVE_MODES[0], group="Wave", choices=controls.WAVE_MODES,
+                      name="Wave mode",
+                      tip="The default wave's shape: the preset's own (what its equations set), or one of MilkDrop's")
+CONTROLS = (*SPEED_PARAMETERS, *GAIN_PARAMETERS, WAVE_MODE)
 
 
 @dataclass(frozen=True)
@@ -283,6 +302,13 @@ def module_id(name):
     return f"milkdrop_{_slug(name)}"
 
 
+def version(text):
+    """A preset module's version: MINOR is the controls this host gives every preset (1: NestDrop's,
+    #535), PATCH the crc32 of its text. A patch pinned to an earlier MINOR of the same text opens
+    with this one (Registry.get), its new controls at their defaults, which change nothing."""
+    return f"1.{CONTROLS_VERSION}.{zlib.crc32(text.encode('utf-8'))}"
+
+
 def load(text, name, folder=None, dirs=(), key=None):
     """The module for a preset's text, named `name` (its file name); `folder` is where it was
     found and `dirs` the MilkDrop folders (where the images its shaders read are looked for).
@@ -296,8 +322,9 @@ def load(text, name, folder=None, dirs=(), key=None):
     for var, label, group, (lo, hi), tip in PARAMETERS:
         v = preset.values[var]
         declared.append(DeclaredInput(var, "float", label, v, min(lo, v), max(hi, v), tip=tip, group=group))
-    _, params, _ = to_graph(declared, taken=(SPEED.id, AUDIO.id, AUDIO_IN.id, SOURCE_MIX.id, SOURCE.id))
-    params = [replace(p, perform=p.id in PERFORM) for p in params] + [SPEED, AUDIO, AUDIO_IN, SOURCE_MIX]
+    _, params, _ = to_graph(declared, taken=(SPEED.id, AUDIO.id, AUDIO_IN.id, SOURCE_MIX.id, SOURCE.id,
+                                             *(c.id for c in CONTROLS)))
+    params = [replace(p, perform=p.id in PERFORM) for p in params] + [SPEED, AUDIO, AUDIO_IN, SOURCE_MIX, *CONTROLS]
     about = []
     if " - " in name:
         about.append(("credit", name.split(" - ", 1)[0].strip()))
@@ -317,7 +344,7 @@ def load(text, name, folder=None, dirs=(), key=None):
     if key is not None and key != name:
         source["key"] = key
     shader = MilkShader(preset, str(folder) if folder else None, tuple(str(d) for d in dirs), source=source)
-    return Manifest(module_id(key or name), f"1.0.{zlib.crc32(text.encode('utf-8'))}", name, (SOURCE,), (OUTPUT,),
+    return Manifest(module_id(key or name), version(text), name, (SOURCE,), (OUTPUT,),
                     tuple(params), RESULT, ("milkdrop",), False, shader=shader, about=tuple(about))
 
 

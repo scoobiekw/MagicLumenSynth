@@ -151,7 +151,10 @@ plugins with `tools/build_ffgl.py` (CMake and Visual Studio's C++ tools).
 play; MilkDrop 3's `.milk2` as its first preset) run as modules, drawn by the host itself
 (docs/adr/0006): their per-frame and per-pixel equations, warp mesh, custom waves and shapes,
 and their HLSL warp and composite shaders, translated to GLSL. Their base values (zoom, rotation,
-warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**; `bass`, `mid`
+warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**, and NestDrop's
+deck controls: **Speeds** (how fast the preset's own zoom, rotation, warp, motion and stretch run),
+**Bass**, **Mid** and **Treble gain**, and a **Wave mode** (picking presets is the Group library's
+Swap: each preset saved as a library Group); `bass`, `mid`
 and `treb` and the waves come from the audio input (File > Settings, Audio). A picture wired to
 **Picture in** is drawn into the preset's feedback, as NestDrop's sprites are. They live in the
 Shaders folder's `MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the

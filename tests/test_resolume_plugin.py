@@ -255,18 +255,33 @@ def turned_spiral(degrees, bend):
 
 @pytest.mark.timing      # reads the plugin half a second of wall-clock time on: a loaded machine draws late
 def test_reversed_spin_eases_a_following_spiral_round(host):
-    # Spin 90 then -90: the arms come round on an S-curve over 5 s, f = -1 + 2 * smoothstep(u / 5),
+    # A clockwise spin, then Spin -90: the arms come round on an S-curve over 5 s, f = -1 + 2 * smoothstep(u / 5),
     # and the spiral turns at -90 f deg/s: at first it carries on clockwise, so half a second
     # on it has turned 90 (u - 10 (s^3 - s^4 / 2)) = ~44 deg (s = u / 5), not back 45.
-    spiral_on_black(host, Spin=90)
+    # It opens at Spin 0.001, not 90: both trail the arms clockwise (the ease only reads the spin
+    # now and the arms), but the first frame turns by the spin times the time since the instance
+    # was made, shader compile included: 52 ms of it was 4.7 deg at 90, 0.080 off (#615, #692).
+    spiral_on_black(host, Spin=0.001)
     host.set("Spin", -90)
     start = time.perf_counter()
     while time.perf_counter() - start < 0.5:
         time.sleep(0.02)
-        frame = host.draw(BLACK)[..., 0] / 255.0
-    u = time.perf_counter() - start
+        u = time.perf_counter() - start               # the frame's time: the plugin reads its clock as
+        frame = host.draw(BLACK)[..., 0] / 255.0      # it starts the draw, not once it's read back
     s = u / 5
     eased, instant = 90 * (u - 10 * (s ** 3 - s ** 4 / 2)), -90 * u
     bend = (-1 + 2 * s * s * (3 - 2 * s)) * TRAIL
     assert np.abs(frame - turned_spiral(eased, bend)).mean() < 0.05
     assert np.abs(frame - turned_spiral(instant, bend)).mean() > 0.2
+
+
+def test_a_clip_left_undrawn_comes_back_without_jumping_round(host):
+    # Resolume stops drawing a clip it isn't showing, and the next frame's deltaTime is the whole
+    # gap: the spin steps by at most 0.1 s of it, as the curl does, so half a second at 90 deg/s
+    # moves the spiral 9 deg (the first frame's 9 at most besides), not 45 (#615).
+    spiral_on_black(host, Spin=90, Curl=CLOCKWISE)
+    time.sleep(0.5)
+    frame = host.draw(BLACK)[..., 0] / 255.0
+    off = min(np.abs(frame - turned_spiral(degrees, -1.0)).mean() for degrees in np.arange(0, 18.5, 0.5))
+    assert off < 0.02
+    assert np.abs(frame - turned_spiral(45, -1.0)).mean() > 0.2

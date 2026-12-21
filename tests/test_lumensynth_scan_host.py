@@ -13,6 +13,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
+import scan_frames  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
@@ -90,28 +91,10 @@ def test_the_mapping_draws_the_pattern_pixel_for_pixel_over_everything(host):
     assert (host.sent_frame("map1") == before).all()                # the picture, its mask and overlay are back
 
 
-class FrameTimed(scanner.FrameTap):
-    """A tap whose clock is the camera frames it has been handed, at 30 a second: the scan's
-    settle, latency and holds counted in frames the host ran, not wall-clock seconds, which a
-    loaded runner draws few frames in (#740: the latency's white was watched for 0.3 s, which
-    one frame, still black, could fill)."""
-    FPS = 30
-
-    def __init__(self):
-        self.frames = 0
-        super().__init__(clock=lambda: self.frames / self.FPS)
-
-    def put(self, image, swizzle="RGBA"):
-        self.frames += 1                # the frame thread's alone
-        super().put(image, swizzle)
-
-
 @pytest.fixture
 def frame_timed(monkeypatch):
-    """Scans timed by FrameTimed, quickly: 3 frames' settle, a latency of up to 9."""
-    monkeypatch.setattr(scanner, "FrameTap", FrameTimed)
-    monkeypatch.setattr(scanner, "SETTLE", 3 / FrameTimed.FPS)
-    monkeypatch.setattr(scanner, "LATENCY_MOST", 9 / FrameTimed.FPS)
+    """Scans timed by camera frames (scan_frames.py, #740)."""
+    scan_frames.frame_timed(monkeypatch)
 
 
 def _run(host, s):
