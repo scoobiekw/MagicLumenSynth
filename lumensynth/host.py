@@ -1626,7 +1626,10 @@ class Host:
         """ControlReading.norm (host locked)."""
         parts = suffix.split("/")
         if suffix == "" and p.type in ("float", "choice"):
-            return to_norm(p, inst.values.targets[p.id], inst.values.range(p))
+            try:
+                return to_norm(p, inst.values.targets[p.id], inst.values.range(p))
+            except (KeyError, ValueError, ZeroDivisionError):   # read for every target: one odd value isn't all
+                return None
         if len(parts) == 2 and parts[0] == "mod" and parts[1] in NORM_SETTINGS:
             mod = inst.values.mods.get(p.id)
             return mod.norm(parts[1]) if mod is not None else None
