@@ -122,6 +122,8 @@ class Node {
   set tag(v) { this.props.tag = String(v); }
   get visible() { return this.props.visible !== false; }
   set visible(v) { if (this.props.visible !== !!v) { this.props.visible = !!v; redraw(this); } }
+  get outline() { return !!this.props.outline; }
+  set outline(v) { if (this.props.outline !== !!v) { this.props.outline = !!v; redraw(this); } }
   get interactive() { return !!this.props.interactive; }
   set interactive(v) { if (this.props.interactive !== !!v) { this.props.interactive = !!v; redraw(this); } }
   get color() { const c = this.props.color || Color(1, 1, 1); return Color(c.r, c.g, c.b, c.a); }
@@ -559,6 +561,101 @@ B.TAB = (self, env) => {
     const parts = page ? split(page.tag || "") : [];
     const part = parts[Math.min(tab[1], parts.length) - 1] || "";
     sendOSC(SYNC, ...(part.match(/[\w]+/g) || []));
+  };
+};
+
+B.CARD = (self, env) => {          // a module's card (#727): the tab's colour, as opaque as it was
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target" || value[2] === undefined) return;
+    self.color = Color(value[2], value[3], value[4], self.color.a);
+  };
+};
+
+B.BYPASS = (self, env, text) => {   // a module's Bypass (#727): shown by more than colour, after the button's other scripts
+  const m = /local CARD = \{\{"_card", (\S+), (\S+)\}, \{"_card_edge", (\S+), (\S+)\}\}/.exec(text) || [0, 0.13, 0.05, 0.5, 0.25];
+  const CARD = [["_card", +m[1], +m[2]], ["_card_edge", +m[3], +m[4]]];
+  const beforeChanged = env.onValueChanged, beforeRetargeted = env.retargeted;
+  function show() {
+    const on = self.values.x > 0.5, c = self.color;
+    self.color = Color(c.r, c.g, c.b, on ? 0 : 1);
+    const l = self.parent.findByName(self.name + "_label");
+    if (l) { l.values.text = on ? "Bypassed" : "Bypass"; l.outline = on; }
+    for (const [suffix, off, dim] of CARD) {
+      const b = self.parent.findByName(self.name + suffix);
+      if (b) { const k = b.color; b.color = Color(k.r, k.g, k.b, on ? dim : off); }
+    }
+    const shade = self.parent.findByName(self.name + "_card_shade");
+    if (shade) shade.visible = on;
+  }
+  env.init = () => show();
+  env.onValueChanged = key => { if (beforeChanged) beforeChanged(key); if (key === "x") show(); };
+  env.retargeted = () => { if (beforeRetargeted) beforeRetargeted(); show(); };
+};
+
+B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727)
+  function close(except) {
+    for (const c of root.children) if (c.name.startsWith("menu_") && c.name !== except) c.visible = false;
+  }
+  env.onValueChanged = key => {
+    if (key !== "x" || self.values.x < 0.5) return;
+    const open = param(self.tag, /open:(\S+)/, null);
+    if (open !== null) {
+      close(open);
+      const menu = root.findByName(open);
+      if (menu) menu.visible = !menu.visible;
+      return;
+    }
+    close(null);
+    const go = /go:(\d+)(\S*)/.exec(self.tag);
+    if (!go) return;
+    const inner = /^:([^:]+):(\d+)$/.exec(go[2]);
+    if (inner) { const row = root.findByName(inner[1], true); if (row) row.values.x = +inner[2]; }
+    const master = root.findByName("master");
+    if (master) master.values.x = +go[1];
+  };
+};
+
+B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose page shows, and that page's own tab
+  const DIM = +param(text, /local DIM = (\S+)/, 0.45);
+  let pages = [], master = null, shown = null;
+  function parse() {
+    pages = [];
+    for (const line of lines(self.tag)) {
+      const m = /^(\S+) (\S+) ([0-9a-fA-F]{6}) (.*)$/.exec(line);
+      if (m) pages.push([m[1], m[2], [0, 1, 2].map(i => parseInt(m[3].substr(2 * i, 2), 16) / 255), m[4]]);
+    }
+  }
+  function current() {
+    const step = String(Math.floor(master.values.x));
+    for (const page of pages) {
+      const go = page[0];
+      if (go === step) return page;
+      const row = go.startsWith(step + ":") ? go.split(":")[1] : null;
+      if (row !== null) {
+        const inner = root.findByName(row, true);
+        if (inner && go === `${step}:${row}:${Math.floor(inner.values.x)}`) return page;
+      }
+    }
+    return null;
+  }
+  env.init = () => parse();
+  env.update = () => {
+    if (!master) master = root.findByName("master");
+    if (!master) return;
+    const page = current();
+    if (page === null || page === shown) return;
+    shown = page;
+    for (const kid of self.children) {
+      const item = param(kid.name, /^bar_(.+)_box$/, null);
+      if (item !== null && item !== "tab") { const c = kid.color; kid.color = Color(c.r, c.g, c.b, item === page[1] ? 1 : DIM); }
+    }
+    const box = self.findByName("bar_tab_box"), button = self.findByName("bar_tab"), label = self.findByName("bar_tab_label");
+    if (!box || !button || !label) return;
+    if (page[1] === "perform") { const c = box.color; box.color = Color(c.r, c.g, c.b, DIM); return; }
+    box.color = Color(page[2][0], page[2][1], page[2][2], 1);
+    label.values.text = page[3];
+    button.tag = "go:" + page[0];
+    box.visible = button.visible = label.visible = true;
   };
 };
 
@@ -1118,6 +1215,10 @@ const MARKERS = [
   ["DOUBLE_TAP", "-- Double-tap to reset"],
   ["TAB", "-- A tab row (MagicLumenSynth#534)"],
   ["ROOT", "-- MagicLumenSynth's layout: ask the host for every value"],
+  ["CARD", "-- A module's card for MagicLumenSynth"],
+  ["BYPASS", "-- A module's Bypass for MagicLumenSynth"],
+  ["MENU", "-- A top bar's button or a menu's tile for MagicLumenSynth"],
+  ["BAR", "-- MagicLumenSynth's top bar"],
   ["ARMED", "-- A Take for MagicLumenSynth:"],
   ["LABEL", "-- A label that follows MagicLumenSynth's names"],
   ["LIT", "-- MagicLumenSynth's Blackout:"],
@@ -1210,6 +1311,7 @@ function draw(node) {
       t.style.justifyContent = ["", "flex-start", "center", "flex-end"][p.textAlignH ?? 2] || "center";
       t.style.alignItems = ["", "flex-start", "center", "flex-end"][p.textAlignV ?? 2] || "center";
       t.style.background = bg ? rgba(c, DIM) : "transparent";
+      t.style.boxShadow = p.outline ? `inset 0 0 0 2px ${rgba(c)}` : "none";     // a Bypass's "Bypassed" box (#727)
       return;
     }
     case "BUTTON": {

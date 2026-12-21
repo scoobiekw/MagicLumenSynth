@@ -484,9 +484,9 @@ def test_each_slots_luma_key_comes_after_its_colour_and_its_alpha_reaches_its_co
                 assert h.apply_control_message(f"/lumensynth/{side}_blend/{layer}/now", [was])
 
 
-def test_on_the_touchosc_page_each_slots_black_and_white_sit_side_by_side_under_colours_invert(ctx):
-    """The maintainer's layout: the Luma key's Black and White toggles on the row under Colour's
-    Invert, Black under it and White beside Black, so the key's two faders keep their columns."""
+def test_on_the_touchosc_page_each_slots_black_and_white_sit_on_the_luma_key_s_own_card(ctx):
+    """MagicLumenSynth#727: each module stands on a card of its own, so the Luma key's Black and
+    White toggles sit in its card's column, right of Colour's Invert, no longer packed under it."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
         h.set_time(0.1)
@@ -499,5 +499,5 @@ def test_on_the_touchosc_page_each_slots_black_and_white_sit_side_by_side_under_
     invert = next(f for n, f in frames.items() if n.endswith("_invert"))
     black = next(f for n, f in frames.items() if n.endswith("_black"))
     white = next(f for n, f in frames.items() if n.endswith("_white"))
-    assert black[0] == invert[0] and black[1] > invert[1] + invert[3] - 1     # under Invert
-    assert white[1] == black[1] and white[0] >= black[0] + black[2]          # beside Black
+    assert black[0] >= invert[0] + invert[2]                                  # right of Invert
+    assert white[0] == black[0] and white[1] >= black[1] + black[3]          # under Black
