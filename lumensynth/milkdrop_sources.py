@@ -328,9 +328,10 @@ def load_file(path, dirs=(), key=None):
     return load(path.read_text(encoding="utf-8", errors="replace"), path.stem, path.parent, dirs, key)
 
 
-def find(dirs):
+def find(dirs, passed=None):
     """Every preset module in the MilkDrop folders `dirs`, each with its submenus under its folder
-    (shader_folders.place); a file that isn't one is logged and passed over. Packs often hold
+    (shader_folders.place); a file that isn't one is logged and passed over, and put in `passed`
+    (a list, if given) as {"file", "why"} (the Shader manager's Broken list, #475). Packs often hold
     presets of the same name: one whose name a preset found before it has gets its folder in
     its id too, so both are offered."""
     found, taken = [], set()
@@ -346,6 +347,8 @@ def find(dirs):
                 m = load_file(path, dirs, key)
             except (ManifestError, OSError, ValueError) as e:
                 log.info("passed over %s: %s", path, e)
+                if passed is not None:
+                    passed.append({"file": str(path), "why": str(e) or type(e).__name__})
                 continue
             taken.add(m.id)
             found.append(replace(m, folder=shader_folders.place(path, d), file=str(path)))
