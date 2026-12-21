@@ -8,6 +8,7 @@ Full Screen or projector window.
     python tools/frame_profile.py --patch patches/kaleidoscope.json --size 3840x2160
     python tools/frame_profile.py --viewers 640x360 --passes paced,stages
     python tools/frame_profile.py --viewers 640x360 --viewers-early   # the same, collected before the frame's draws
+    python tools/frame_profile.py --viewers 640x360 --viewers-uncapped   # every Viewer every frame: the worst case
     python tools/frame_profile.py --ndi --size 3840x2160              # with an NDI Out
     python tools/frame_profile.py --omt --size 1920x1080              # with an OMT Out, and an OMT In receiving it
     python tools/frame_profile.py --patch patches/mapping_two_projector_blend.json --projector-windows
@@ -58,6 +59,7 @@ from lumensynth import params as params_module  # noqa: E402
 from lumensynth import services as services_module  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 from lumensynth.host import Host  # noqa: E402
+from lumensynth.live import FPS  # noqa: E402
 from lumensynth.live import run_live  # noqa: E402
 from lumensynth.preview import Previews  # noqa: E402
 from lumensynth.projectors import Projectors  # noqa: E402
@@ -67,6 +69,7 @@ from lumensynth.rig import starter  # noqa: E402
 from lumensynth.sends import PackedSender  # noqa: E402
 from lumensynth.sends import Sends  # noqa: E402
 from lumensynth.sends import SpoutSender  # noqa: E402
+from lumensynth.settings import DEFAULT_FRAME_RATE  # noqa: E402
 from lumensynth.viewer_feed import GpuReadback  # noqa: E402
 from lumensynth.viewer_feed import ViewerFeed  # noqa: E402
 from lumensynth.viewers import is_viewer  # noqa: E402
@@ -324,16 +327,60 @@ class Meter:
         return None
 
 
+class _EveryViewerShown(ViewerFeed):
+    """The app's Viewer feed with every Viewer shown at `box` and no page: it decides which
+    readbacks are due each frame exactly as the app does (ViewerFeed.request)."""
+
+    def __init__(self, fps, box, ids, cap=None, now=time.monotonic):
+        super().__init__(fps, now=now, cap=cap)
+        self._shown = {vid: box for vid in ids}
+
+    def shown(self):
+        return dict(self._shown)
+
+
+class _CountingReader:
+    """A GpuReadback that counts the Viewer readbacks asked of it (reads)."""
+
+    def __init__(self, inner):
+        self.inner, self.reads = inner, 0
+
+    def request(self, graph, sizes, n):
+        self.reads += len(sizes)
+        self.inner.request(graph, sizes, n)
+
+    def ready(self, n):
+        return self.inner.ready(n)
+
+    def release(self):
+        self.inner.release()
+
+
 class Viewers:
     """What the frame thread does for the page's Viewer panes, without a page: every Viewer
-    watched, and each read back at `box` once a frame (downscale, copy into a pixel buffer, map
-    it a frame later: viewer_feed.GpuReadback), the bytes dropped."""
+    watched, and each read back at `box` (downscale, copy into a pixel buffer, map it a frame
+    later: viewer_feed.GpuReadback), the bytes dropped. Each is read at the rate the app reads
+    it: its own refresh cap, the Output rate `fps` and File > Settings' Viewers fps `cap`,
+    the lowest winning (ViewerFeed.rate). `uncapped`: every Viewer every frame instead, for
+    worst-case figures. `reads` counts the readbacks asked for since the last clear()."""
 
-    def __init__(self, host, box, early=False):
-        self.host, self.box, self.reader, self.early = host, box, GpuReadback(host.ctx), early
+    def __init__(self, host, box, early=False, fps=FPS, cap=None, uncapped=False,
+                 reader=None, now=time.monotonic):
+        self.host, self.box, self.early, self.uncapped = host, box, early, uncapped
+        self.reader = _CountingReader(reader if reader is not None else GpuReadback(host.ctx))
         self.ids = [i.id for i in host.graph.instances.values() if is_viewer(i)]
+        self.feed = None if uncapped else _EveryViewerShown(fps, box, self.ids, cap=cap, now=now)
         host.watch(self.ids)
         self.seconds, self.bytes, self._collected, self.last = [], 0, 0.0, 0
+
+    @property
+    def reads(self):
+        return self.reader.reads
+
+    def clear(self):
+        """Start counting again: the readback times and the reads."""
+        self.seconds.clear()
+        self.reader.reads = 0
 
     def collect(self, n):
         """Map the pixel buffers asked for on earlier frames (the wait, if the GPU isn't done)."""
@@ -354,14 +401,26 @@ class Viewers:
         if not self.early:
             self.collect(n)
         t = time.perf_counter() - self._collected
-        sizes = {vid: (info["shows"][0], self.box, info["shows"][1])
-                 for vid, info in self.host.viewers().items() if info["shows"]}
-        if sizes:
-            self.reader.request(self.host.graph, sizes, n)
+        if self.feed is not None:
+            self.feed.request(self.reader, self.host.graph, self.host.viewers(), n)
+        else:
+            sizes = {vid: (info["shows"][0], self.box, info["shows"][1])
+                     for vid, info in self.host.viewers().items() if info["shows"]}
+            if sizes:
+                self.reader.request(self.host.graph, sizes, n)
         self.seconds.append(time.perf_counter() - t)
 
     def release(self):
         self.reader.release()
+
+
+def viewers_mode(args):
+    """How --viewers read the Viewers, for the output; None without --viewers."""
+    if not args.viewers:
+        return None
+    if args.viewers_uncapped:
+        return "uncapped: every Viewer every frame (--viewers-uncapped)"
+    return f"capped: each at its refresh cap, the {args.fps:g} fps Output rate and the Viewers fps {args.viewers_fps:g}, the lowest"
 
 
 def run_pass(name, host, args, cpu, viewers):
@@ -436,7 +495,7 @@ def run_pass(name, host, args, cpu, viewers):
                 v[0] = 0
         per_inst.pop("frames", None)
         if viewers is not None:
-            viewers.seconds.clear()
+            viewers.clear()
         if profile is not None:
             profile.enable()
         holds = sum(getattr(host.graph, "holds", {}).values())
@@ -458,6 +517,7 @@ def run_pass(name, host, args, cpu, viewers):
     out["interval_ms"] = summary([b - a for a, b in zip(starts, starts[1:])])
     if viewers is not None:
         out["viewers_ms"] = summary(viewers.seconds)
+        out["viewer_reads_per_s"] = round(viewers.reads / args.seconds, 1)
     if name in ("stages", "gl"):
         out["timers"] = timers.table()
         if name == "gl":
@@ -533,9 +593,11 @@ def profile_host(args, patch_path, passes, quiet=False):
                 patch = add_omt(patch)
             host.load_patch(patch)
             cpu = ThreadCpu()
-            viewers = Viewers(host, args.viewers, args.viewers_early) if args.viewers else None
+            viewers = (Viewers(host, args.viewers, args.viewers_early, fps=args.fps, cap=args.viewers_fps,
+                               uncapped=args.viewers_uncapped) if args.viewers else None)
             result = {"patch": os.path.basename(patch_path), "canvas": list(host.graph.size), "fps": args.fps,
                       "seconds": args.seconds, "viewers": list(args.viewers) if args.viewers else None,
+                      "viewers_mode": viewers_mode(args),
                       "instances": len(host.graph.instances), "machine": machine(host), "passes": {}}
             try:
                 for name in passes:
@@ -563,7 +625,8 @@ def show_pass(name, r):
         i = r["interval_ms"]
         print(f"   frame interval  median {i['median']:.3f}  p99 {i['p99']:.3f}  max {i['max']:.3f} ms")
     if r.get("viewers_ms"):
-        print(f"   of which the Viewers' readback  mean {r['viewers_ms']['mean']:.3f}  p99 {r['viewers_ms']['p99']:.3f} ms")
+        print(f"   of which the Viewers' readback  mean {r['viewers_ms']['mean']:.3f}  p99 {r['viewers_ms']['p99']:.3f} ms"
+              + (f", {r['viewer_reads_per_s']:g} readbacks a second" if "viewer_reads_per_s" in r else ""))
     if "gpu_ms" in r:
         g = r["gpu_ms"]
         print(f"   GPU time per frame  median {g['median']:.3f}  mean {g['mean']:.3f}  p99 {g['p99']:.3f}  max {g['max']:.3f} ms")
@@ -779,6 +842,11 @@ def main(argv=None):
     ap.add_argument("--passes", help="which passes, comma-separated: " + ", ".join(PASSES)
                     + " (default: all; with --app: stages, and only stages, gl and cprofile apply)")
     ap.add_argument("--viewers", type=size_of, help="watch every Viewer and read each back at WxH a frame, as the page's panes make the frame thread do")
+    ap.add_argument("--viewers-uncapped", action="store_true",
+                    help="with --viewers: read every Viewer every frame (worst case), not at each one's refresh cap")
+    ap.add_argument("--viewers-fps", type=float, default=DEFAULT_FRAME_RATE["viewers"],
+                    help="with --viewers: File > Settings' Viewers fps, which caps every Viewer too "
+                         f"(default {DEFAULT_FRAME_RATE['viewers']}, the app's)")
     ap.add_argument("--viewers-early", action="store_true",
                     help="an experiment: map the Viewers' pixel buffers before the frame's passes are drawn, not after")
     ap.add_argument("--ndi", action="store_true", help="add an NDI Out beside the first Video Out")
@@ -796,8 +864,9 @@ def main(argv=None):
     if args.passes is None:                     # the app runs once, with everything asked for at once: keep it light
         args.passes = "stages" if args.app else ",".join(PASSES)
     args.passes = [p for p in args.passes.split(",") if p]
-    if args.app and (args.viewers or args.viewers_early or args.ndi or args.omt or args.projector_windows):
-        ap.error("--app measures the page's own Viewers: --viewers, --viewers-early, --ndi, --omt and "
+    if args.app and (args.viewers or args.viewers_early or args.viewers_uncapped or args.ndi or args.omt
+                     or args.projector_windows):
+        ap.error("--app measures the page's own Viewers: --viewers, --viewers-early, --viewers-uncapped, --ndi, --omt and "
                  "--projector-windows are for a run without it")
     unknown = [p for p in args.passes if p not in PASSES]
     if unknown:
@@ -815,6 +884,8 @@ def main(argv=None):
             ap.error(str(e))
         print(f"\n{result['patch']} at {result['canvas'][0]}x{result['canvas'][1]}, {args.fps:g} fps, "
               f"{len(result['ran'])} of {result['instances']} instances running, on {result['machine']['renderer']}")
+        if result.get("viewers_mode"):
+            print(f"Viewers: {result['viewers_mode']}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1)
