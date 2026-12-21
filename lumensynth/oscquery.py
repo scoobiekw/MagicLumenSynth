@@ -15,8 +15,9 @@ A parameter's node has FULL_PATH, TYPE, VALUE, RANGE, ACCESS (3: read and write;
 UNIT, DESCRIPTION (its tip) and CLIPMODE "both". TYPE is "f" for a float, "i" for a float of whole
 numbers, "s" with RANGE [{"VALS": [...]}] for a choice, "T" for a toggle, "s" for a colour ("#rrggbb")
 or text, and "I" for a Trigger (write only). Verbs with names are choice nodes, write only:
-<instance>/preset/recall (the module's Preset names) and <group>/swap (the Group library's
-names). A Router's outputs (a Bus router's program and preview) are choices of its input numbers,
+<instance>/preset/recall (the module's Preset names), <instance>/copy_to and <instance>/swap_with
+(the ids of the patch's other instances of its module, when it has any: instance_values.py, #144) and
+<group>/swap (the Group library's names); <instance>/defaults (Reset to defaults) is a Trigger. A Router's outputs (a Bus router's program and preview) are choices of its input numbers,
 "1" up to the highest wired one. A Group's Controls are nodes at the Group's address, as their
 inner parameters. The host's tap, link, beats_per_bar, restart_on_bar, stage_white and blackout (a toggle: every
 Output to black and back, blackout.py) are nodes too.
@@ -48,6 +49,7 @@ from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 
 from . import groups as groups_module
+from . import instance_values
 from . import routers
 from .feedback import Throttle
 from .feedback import Worker
@@ -208,6 +210,15 @@ def namespace(host, libs, breathe=False):
                 flat[base + "/preset/recall"] = _verb(base + "/preset/recall",
                                                       libs["presets"].get(inst.manifest.id, ()),
                                                       "Recall a Preset (its values glide)")
+            others = [i.id for i in instances.values() if i.manifest.id == inst.manifest.id and i is not inst]
+            for verb, says in ((instance_values.COPY_TO, "Copy values to: that instance of the module takes these values"),
+                               (instance_values.SWAP_WITH, "Swap values with: this and that instance swap values")):
+                if others and inst.manifest.parameter(verb) is None:
+                    flat[f"{base}/{verb}"] = _verb(f"{base}/{verb}", others, says)
+            if inst.manifest.parameter(instance_values.DEFAULTS) is None:
+                flat[f"{base}/{instance_values.DEFAULTS}"] = {
+                    "FULL_PATH": f"{base}/{instance_values.DEFAULTS}", "TYPE": "I", "ACCESS": WRITE_ONLY,
+                    "DESCRIPTION": "Reset to defaults: every parameter its default, no modulators or field depths"}
         for g in groups_module.of(host.fields):
             gid = g.get("id")
             if not isinstance(gid, str) or f"{top}/{gid}" in flat:

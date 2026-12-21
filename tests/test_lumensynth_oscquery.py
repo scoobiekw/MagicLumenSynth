@@ -188,6 +188,21 @@ def test_verbs_with_names_and_a_routers_outputs_are_choices(server, host):
     assert program["TYPE"] == "s" and program["RANGE"] == [{"VALS": ["1", "2"]}] and program["VALUE"] == ["1"]
 
 
+def test_copy_to_and_swap_with_offer_the_other_instances_of_the_module_and_defaults_is_a_trigger(server, host):
+    """#144 (instance_values.py): verbs with the ids of the patch's other instances of its module."""
+    _, tree = get(server, "/")
+    assert "copy_to" not in node(tree, "/lumensynth/pattern1")["CONTENTS"]     # no other Pattern yet
+    defaults = node(tree, "/lumensynth/pattern1/defaults")
+    assert defaults["TYPE"] == "I" and defaults["ACCESS"] == 2
+
+    host.add_instance({"id": "pattern2", "module": "pattern"})
+    _, tree = get(server, "/")
+    for verb in ("copy_to", "swap_with"):
+        n = node(tree, f"/lumensynth/pattern1/{verb}")
+        assert n["TYPE"] == "s" and n["ACCESS"] == 2 and n["RANGE"] == [{"VALS": ["pattern2"]}]
+    assert node(tree, "/lumensynth/pattern2/copy_to")["RANGE"] == [{"VALS": ["pattern1"]}]
+
+
 def test_a_groups_controls_and_swap_are_nodes(server, host):
     host.apply_edits([{"op": "group", "ids": ["color1"], "id": "fx", "name": "FX"},
                       {"op": "show_on_group", "param": ["color1", "hue_shift"], "name": "Hue"}])
@@ -288,19 +303,21 @@ def test_a_fast_stream_is_capped(server, host, ws):
 
 
 def test_adding_renaming_and_removing_an_instance_tell_the_client(server, host, ws):
+    verbs = ["/lumensynth/pattern1/copy_to", "/lumensynth/pattern1/swap_with"]    # #144: a second Pattern to offer
     host.add_instance({"id": "pattern2", "module": "pattern"})
     added = texts(ws.received())
-    assert [m["COMMAND"] for m in added] == ["PATH_ADDED"]
-    assert added[0]["DATA"]["FULL_PATH"] == "/lumensynth/pattern2"
+    assert [(m["COMMAND"], m["DATA"]["FULL_PATH"]) for m in added] == [("PATH_ADDED", "/lumensynth/pattern2")] \
+        + [("PATH_ADDED", v) for v in verbs]
     assert "spacing" in added[0]["DATA"]["CONTENTS"]
 
     host.rename_instance("pattern2", "dots")
     assert texts(ws.received()) == [{"COMMAND": "PATH_RENAMED",
-                                     "DATA": {"OLD": "/lumensynth/pattern2", "NEW": "/lumensynth/dots"}}]
+                                     "DATA": {"OLD": "/lumensynth/pattern2", "NEW": "/lumensynth/dots"}}] \
+        + [{"COMMAND": "PATH_CHANGED", "DATA": v} for v in verbs]     # they offer dots now
     assert get(server, "/lumensynth/dots/spacing")[0] == 200
 
     host.remove_instance("dots")
-    assert texts(ws.received()) == [{"COMMAND": "PATH_REMOVED", "DATA": "/lumensynth/dots"}]
+    assert texts(ws.received()) == [{"COMMAND": "PATH_REMOVED", "DATA": p} for p in ["/lumensynth/dots", *verbs]]
 
 
 def test_a_new_wire_into_a_router_changes_its_choices(server, host, ws):
