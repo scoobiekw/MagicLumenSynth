@@ -25,7 +25,7 @@ A preset's module:
              declared_inputs.py; its time's speed (`speed`, a rate, as ISF's TIME); how strongly
              it answers the audio (`audio`); how strongly the picture wired to its `source`
              input is drawn into its feedback (`source_mix`, as NestDrop's sprites); and NestDrop's
-             deck controls (CONTROLS: milkdrop_controls.py): speeds, strobe, band gains, wave mode
+             deck controls (CONTROLS: milkdrop_controls.py): speeds, band gains, wave mode
              Marked for performance by default (PERFORM, performance_marks.py): Zoom, Rotation,
              Warp, Move x/y, Stretch x/y, Decay, Time speed and Audio response, the base values
              a NestDrop rig plays live.
@@ -141,14 +141,6 @@ SPEED_PARAMETERS = tuple(
               tip=(f"How fast the preset's own {what} runs, whatever its equations set: 1 as the preset has it, "
                    f"2 twice as fast, 0 stopped, below 0 the other way"))
     for pid, label, _, what in controls.SPEEDS)
-STROBE = Parameter(controls.STROBE, "toggle", False, group="Strobe", name="Strobe",
-                   tip="Flash the preset on and off in time with the master clock (what it keeps drawing runs on)")
-STROBE_BEATS = Parameter(controls.STROBE_BEATS, "float", 1.0, unit="beats", range=(0.125, 8.0), group="Strobe",
-                         name="Strobe speed", shown_by=controls.STROBE,
-                         tip="How long one flash and the dark after it last, in beats of the master clock")
-STROBE_WIDTH = Parameter(controls.STROBE_WIDTH, "float", 0.5, range=(0.0, 1.0), group="Strobe", glide=DEFAULT_GLIDE,
-                         name="Pulse width", shown_by=controls.STROBE,
-                         tip="How much of each flash's time the preset shows (the rest is black): 1 always, 0 never")
 GAIN_PARAMETERS = tuple(
     Parameter(pid, "float", 1.0, unit="x", range=(0.0, 4.0), group="Audio", glide=DEFAULT_GLIDE, name=label,
               tip=f"A gain on the {label.split()[0].lower()} the preset hears ({band} and {band}_att): 1 as it is, "
@@ -157,7 +149,7 @@ GAIN_PARAMETERS = tuple(
 WAVE_MODE = Parameter(controls.WAVE_MODE, "choice", controls.WAVE_MODES[0], group="Wave", choices=controls.WAVE_MODES,
                       name="Wave mode",
                       tip="The default wave's shape: the preset's own (what its equations set), or one of MilkDrop's")
-CONTROLS = (*SPEED_PARAMETERS, STROBE, STROBE_BEATS, STROBE_WIDTH, *GAIN_PARAMETERS, WAVE_MODE)
+CONTROLS = (*SPEED_PARAMETERS, *GAIN_PARAMETERS, WAVE_MODE)
 
 
 @dataclass(frozen=True)

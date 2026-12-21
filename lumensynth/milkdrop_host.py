@@ -42,7 +42,6 @@ from .audio_host import prefix as audio_prefix
 from .milkdrop_controls import gained
 from .milkdrop_controls import respeed
 from .milkdrop_controls import speeds
-from .milkdrop_controls import strobe_lit
 from .milkdrop_controls import wave_override
 from .milkdrop_textures import find_image
 from .prelude import PRELUDE
@@ -231,7 +230,6 @@ void main()
 """
 COMP_MAIN = """in vec2 lumen_uv;
 uniform vec3 lumen_hue[4];
-uniform float lumen_dark;       // 1 while the strobe is dark (strobe_lit), else 0
 layout(location = 0) out vec4 lumen_out;
 void main()
 {
@@ -243,7 +241,7 @@ void main()
     hue_shader = mix(mix(lumen_hue[0], lumen_hue[1], uv.x), mix(lumen_hue[2], lumen_hue[3], uv.x), uv.y);
     ret = vec3(0.0);
     lumen_body();
-    lumen_out = vec4(clamp(ret, 0.0, 1.0) * (1.0 - lumen_dark), 1.0);
+    lumen_out = vec4(clamp(ret, 0.0, 1.0), 1.0);
 }
 """
 MESH_VERTEX = """#version 330 core
@@ -809,7 +807,7 @@ class MilkService:
             c = [0.6 + 0.3 * math.sin(now * 1.287 + 13 * corner + 5 * k) for k in range(3)]
             top = max(c)
             hue.append(tuple(x / top for x in c))
-        values = {"lumen_flip": 1, "lumen_hue": hue, "lumen_dark": 0.0 if strobe_lit(params, self.graph.clock.beat) else 1.0,
+        values = {"lumen_flip": 1, "lumen_hue": hue,
                   "lumen_echo": (fv.get("echo_alpha", 0.0), fv.get("echo_zoom", 1.0), fv.get("echo_orient", 0.0),
                                  fv.get("gamma", 1.0)),
                   "lumen_filters": tuple(fv.get(k, 0.0) for k in ("brighten", "darken", "solarize", "invert")),

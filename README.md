@@ -146,7 +146,8 @@ play; MilkDrop 3's `.milk2` as its first preset) run as modules, drawn by the ho
 and their HLSL warp and composite shaders, translated to GLSL. Their base values (zoom, rotation,
 warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**, and NestDrop's
 deck controls: **Speeds** (how fast the preset's own zoom, rotation, warp, motion and stretch run),
-a **Strobe** on the master clock, **Bass**, **Mid** and **Treble gain**, and a **Wave mode**; `bass`, `mid`
+**Bass**, **Mid** and **Treble gain**, and a **Wave mode** (picking presets is the Group library's
+Swap: each preset saved as a library Group); `bass`, `mid`
 and `treb` and the waves come from the audio input (File > Settings, Audio). A picture wired to
 **Picture in** is drawn into the preset's feedback, as NestDrop's sprites are. They live in the
 Shaders folder's `MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the

@@ -656,8 +656,7 @@ def test_every_preset_has_nestdrops_controls_at_a_new_minor_version():
                        ("dx_speed", "Horizontal speed"), ("dy_speed", "Vertical speed"),
                        ("stretch_speed", "Stretch speed")):
         assert (p[pid].default, p[pid].name, p[pid].group) == (1.0, label, "Speeds")
-    assert (p["strobe"].default, p["strobe_beats"].default, p["strobe_width"].default) == (False, 1.0, 0.5)
-    assert p["strobe_beats"].shown_by == "strobe" and p["strobe_beats"].unit == "beats"
+    assert "strobe" not in p                                                   # a generic effect's job, not the preset's
     assert [p[k].default for k in ("bass_gain", "mid_gain", "treb_gain")] == [1.0, 1.0, 1.0]
     assert p["wave_override"].default == "preset" and len(p["wave_override"].choices) == 9
     major, minor, crc = m.version.split(".")
@@ -681,7 +680,7 @@ def test_the_speeds_run_the_presets_motion_faster_or_slower():
     assert milkdrop_controls.respeed({"zoom": 1.05}, {"zoom_speed": 0.0})["zoom"] == 1.0      # no zoom
 
 
-def test_the_wave_mode_gains_and_strobe_as_stated():
+def test_the_wave_mode_and_gains_as_stated():
     assert milkdrop_controls.wave_override({"wave_mode": 5.0}, {})["wave_mode"] == 5.0      # the preset's own
     assert milkdrop_controls.wave_override({"wave_mode": 5.0}, {"wave_override": "circle"})["wave_mode"] == 0.0
     assert milkdrop_controls.wave_override({"wave_mode": 5.0}, {"wave_override": "double_line"})["wave_mode"] == 7.0
@@ -691,12 +690,6 @@ def test_the_wave_mode_gains_and_strobe_as_stated():
     got = milkdrop_controls.gained(sound, {"bass_gain": 2.0, "mid_gain": 1.0, "treb_gain": 0.0})
     assert (got["bass"], got["bass_att"], got["mid"], got["treb"], got["treb_att"]) == (3.0, 2.4, 1.0, 0.0, 0.0)
     assert got["vol"] == pytest.approx(4.0 / 3) and got["vol_att"] == pytest.approx(3.4 / 3)
-    lit = milkdrop_controls.strobe_lit
-    assert all(lit({}, b) for b in (0.0, 0.3, 0.7, 12.9))                         # off: always shown
-    on = {"strobe": True, "strobe_beats": 2.0, "strobe_width": 0.25}
-    assert [lit(on, b) for b in (0.0, 0.4, 0.6, 1.0, 1.9, 2.0, 2.45, 2.55)] == [
-        True, True, False, False, False, True, True, False]                    # half a beat of every two
-    assert not lit({**on, "strobe_width": 0.0}, 0.0) and lit({**on, "strobe_width": 1.0}, 1.99)
 
 
 CONTROLLED = ("[preset00]\nfDecay=0.9\nnWaveMode=2\nper_frame_1=zoom = 1.05; rot = 0.2; warp = 2; dx = 0.01; "
@@ -743,22 +736,6 @@ def test_horizontal_speed_moves_the_picture_further_from_per_frame_and_per_pixel
         run(host, 1, start=1.0)
         after, _ = shape_column(host)
         assert after == pytest.approx(before + 0.25 * w, abs=1.5)
-
-
-def test_the_strobe_blacks_out_what_is_shown_but_not_the_feedback(ctx, tmp_path):
-    write(tmp_path / "Borders.milk", BORDERS)
-    with make_host(ctx, [tmp_path]) as host:
-        host.load_patch(one("milkdrop_borders"))
-        run(host, 3)
-        lit = host.read_output("md").copy()
-        host.apply_control_message("/lumensynth/md/strobe", [1])
-        host.apply_control_message("/lumensynth/md/strobe_width", [0.0])        # never lit
-        run(host, 40, start=1.0)
-        dark = host.read_output("md")
-        assert shader_value(dark[..., :3]).max() < 0.01 and dark[..., 3].min() == 1.0   # opaque black
-        host.apply_control_message("/lumensynth/md/strobe_width", [1.0])        # always lit: as it was
-        run(host, 40, start=3.0)
-        assert np.abs(host.read_output("md") - lit).max() < 0.01
 
 
 @pytest.mark.parametrize("module", ["milkdrop_lumensynth_spiral_bloom", "milkdrop_lumensynth_shader_tide"])

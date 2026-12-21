@@ -1,15 +1,12 @@
 """NestDrop's deck controls on a MilkDrop preset (scoobiekw/MagicLumenSynth#535; docs/adr/0006,
 docs/performance-instrument.md 4.8): what each does to the frame the preset draws. Every preset's
 module has them (milkdrop_sources.py makes them parameters); milkdrop_host.py applies them each
-frame. At their defaults (speeds and gains 1, the strobe off, the preset's own wave mode) they
-change nothing, so a patch from before them draws as it did.
+frame. At their defaults (speeds and gains 1, the preset's own wave mode) they change nothing, so a patch from before them draws as it did.
 
   speeds      how fast the preset's own motion runs, as NestDrop's speed faders: zoom, rotation,
               warp, horizontal and vertical motion, stretch (respeed). Applied to the per-frame
               variables after the preset's per-frame code, and to what its per-pixel code changes
               of them (milkdrop_host.RESPEED_PIXEL)
-  strobe      on, its speed in beats of the master clock and its pulse width: the shown picture
-              goes black for the rest of each flash (strobe_lit); the feedback runs on
   gains       on the bass, mid and treble the preset hears (gained)
   wave mode   MilkDrop's default wave's mode over the one the preset's code sets (wave_override)
 
@@ -26,7 +23,6 @@ SPEEDS = (
     ("stretch_speed", "Stretch speed", ("sx", "sy"), "stretch"),
 )
 POWERED = ("zoom", "sx", "sy")      # motions a frame applies as a factor (1: none); the rest add (0: none)
-STROBE, STROBE_BEATS, STROBE_WIDTH = "strobe", "strobe_beats", "strobe_width"
 # (parameter id, label, the band's variable)
 GAINS = (("bass_gain", "Bass gain", "bass"), ("mid_gain", "Mid gain", "mid"), ("treb_gain", "Treble gain", "treb"))
 WAVE_MODE = "wave_override"
@@ -85,11 +81,3 @@ def gained(sound, params):
         out["vol_att"] = (out["bass_att"] + out["mid_att"] + out["treb_att"]) / 3
     return out
 
-
-def strobe_lit(params, beat):
-    """Whether the strobe shows the preset at the master clock's `beat`: always while it is off;
-    on, for the first `strobe_width` of each `strobe_beats` beats, counted from beat 0."""
-    if not params.get(STROBE):
-        return True
-    beats = max(float(params.get(STROBE_BEATS, 1.0)), 1e-3)
-    return (beat / beats) % 1.0 < float(params.get(STROBE_WIDTH, 0.5))
