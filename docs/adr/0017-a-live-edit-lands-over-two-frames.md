@@ -1,7 +1,7 @@
-# 0014. A live edit from another thread lands over two frames, its textures from a pool, its programs compiled at launch
+# 0017. A live edit from another thread lands over two frames, its textures from a pool, its programs compiled at launch
 
 Status: accepted (2026-12-21). Context: scoobiekw/MagicLumenSynth#735, measured in #719; follows
-0013.
+0013. Numbered 0014 until 2026-12-21, a number the VISCA ADR already had.
 
 ## Context
 

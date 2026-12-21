@@ -197,7 +197,7 @@ it once off air, the undo history), not compiling: #735, below.
 switch sent from another thread; measured while CI ran on the PC, so steady frames were about
 9–10 ms, p95 about 22 ms). A Swap's graph now takes its textures and framebuffers from a pool
 (`lumensynth/gl_pool.py`), is built and warmed up as the frame after the Swap arrives ends, and
-lands as the next starts (ADR 0014), and the undo history copies cheaply. The worst frame after a
+lands as the next starts (ADR 0017), and the undo history copies cheaply. The worst frame after a
 warm Swap went from about 36 ms (median of 20) to about 17–19 ms, split over two frames; the first
 Swap to each chain after launch went from about 45 ms (one of three about 350 ms, compiling) to
 about 20 ms (none over 26 ms), as later ones, after `Host.precompile` (about 0.4 s at launch for
