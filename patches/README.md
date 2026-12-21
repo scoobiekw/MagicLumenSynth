@@ -194,6 +194,16 @@ Retardances along the same fast axis add, and a wedge turned round has the oppos
 takes away what the first one adds. `tests/test_lumensynth_patches.py` checks the flat colour and
 the beats.
 
+## `soap_film.json`: Soap film: a draining, swirling thin film
+
+**Thin film** (scoobiekw/MagicLumenSynth#763) into Interference's Path in white light, with a Path
+offset of 275 nm for the half wave the film's front surface adds on reflection (so the thinnest
+film is dark) and Exposure -1. One Viewer shows the colours (and Video Out sends them), one the
+film's path as grey. Drain 1 thins the top to nothing; Swirl 0.3 at Scale 0.35, Speed 2 loops/min
+(a loop every 30 s); the stir point wanders on a 16-bar LFO on Stir X. The Perform view holds the
+film's controls, so the patch's TouchOSC export draws Stir X/Y as an XY pad.
+`tests/test_lumensynth_thin_film.py` checks the dark top and the colours below it, and the XY pad.
+
 ## `mapping_two_projector_blend.json`: Mapping: two projectors, edge-blended
 
 A 3000 × 1080 canvas (Young's fringes, a 532 nm laser at Exposure -1.5, so nothing passes white)

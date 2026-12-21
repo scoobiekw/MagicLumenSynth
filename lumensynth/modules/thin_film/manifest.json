@@ -1,0 +1,34 @@
+{
+  "id": "thin_film",
+  "version": "0.1.0",
+  "name": "Thin film",
+  "inputs": [],
+  "outputs": [
+    {"id": "path", "kind": "picture", "name": "Path"}
+  ],
+  "parameters": [
+    {"id": "thickness", "perform": true, "type": "float", "unit": "nm", "range": [0, 1500], "curve": "linear", "default": 450, "group": "Film",
+     "tip": "The film's average thickness. Its path difference, 2 x 1.33 x the thickness, is what Interference colours"},
+    {"id": "drain", "perform": true, "type": "float", "range": [0, 1], "curve": "linear", "default": 0.6, "group": "Film",
+     "tip": "How steeply gravity thins the top: 0 even, 1 thinned to nothing (a black film) at the top edge and twice the thickness at the bottom"},
+    {"id": "gravity_angle", "type": "float", "unit": "deg", "range": [-180, 180], "curve": "linear", "default": 0, "group": "Film",
+     "tip": "Which way is down for the film: 0 the frame's bottom, positive turning it clockwise (90: the left side is the bottom)"},
+    {"id": "swirl", "perform": true, "type": "float", "range": [0, 1], "curve": "linear", "default": 0.4, "group": "Swirl", "field": true,
+     "tip": "How strongly the film is stirred (0: a smooth wedge). A field wired in here is the Stir field: it adds swirl where it is bright"},
+    {"id": "scale", "perform": true, "type": "float", "range": [0.03, 1], "curve": "log", "default": 0.3, "group": "Swirl",
+     "tip": "The swirls' size, in frame heights"},
+    {"id": "speed", "perform": true, "type": "float", "unit": "loops/min", "range": [0, 12], "curve": "linear", "default": 2, "group": "Swirl", "rate": true,
+     "tip": "How fast the swirls move. The film loops seamlessly, once every 1/Speed minutes (2: every 30 s); at 0 it stands still"},
+    {"id": "stir_x", "perform": true, "type": "float", "range": [0, 1], "curve": "linear", "default": 0.5, "group": "Stir",
+     "tip": "The stir point, from the frame's left: a vortex in the film that follows it"},
+    {"id": "stir_y", "perform": true, "type": "float", "range": [0, 1], "curve": "linear", "default": 0.5, "group": "Stir",
+     "tip": "The stir point, from the frame's top"},
+    {"id": "stir_strength", "perform": true, "type": "float", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Stir",
+     "tip": "How far the stir point twists the film: 1 a turn and a half at its centre, clockwise; negative the other way; 0 no vortex"},
+    {"id": "stir_size", "type": "float", "range": [0.02, 1], "curve": "log", "default": 0.15, "group": "Stir",
+     "tip": "The stir point's vortex's radius, in frame heights"}
+  ],
+  "passes": [
+    {"fragment": "thin_film.frag"}
+  ]
+}
