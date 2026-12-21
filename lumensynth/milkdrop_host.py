@@ -39,6 +39,11 @@ from . import milkdrop_eel
 from . import milkdrop_hlsl
 from .audio_host import AudioInService
 from .audio_host import prefix as audio_prefix
+from .milkdrop_controls import gained
+from .milkdrop_controls import respeed
+from .milkdrop_controls import speeds
+from .milkdrop_controls import strobe_lit
+from .milkdrop_controls import wave_override
 from .milkdrop_textures import find_image
 from .prelude import PRELUDE
 
@@ -226,6 +231,7 @@ void main()
 """
 COMP_MAIN = """in vec2 lumen_uv;
 uniform vec3 lumen_hue[4];
+uniform float lumen_dark;       // 1 while the strobe is dark (strobe_lit), else 0
 layout(location = 0) out vec4 lumen_out;
 void main()
 {
@@ -237,7 +243,7 @@ void main()
     hue_shader = mix(mix(lumen_hue[0], lumen_hue[1], uv.x), mix(lumen_hue[2], lumen_hue[3], uv.x), uv.y);
     ret = vec3(0.0);
     lumen_body();
-    lumen_out = vec4(clamp(ret, 0.0, 1.0), 1.0);
+    lumen_out = vec4(clamp(ret, 0.0, 1.0) * (1.0 - lumen_dark), 1.0);
 }
 """
 MESH_VERTEX = """#version 330 core
@@ -246,6 +252,8 @@ uniform vec2 lumen_aspect;
 uniform float lumen_seed;
 uniform vec4 lumen_warp;        // warp time, 1/warp scale, (unused) x2
 uniform vec4 lumen_warp_f;
+uniform vec3 lumen_respeed_a;   // speeds - 1 (0: as the preset has it) of zoom, rotation and warp
+uniform vec3 lumen_respeed_b;   // and of horizontal and vertical motion and stretch (respeed)
 out vec2 lumen_uv;
 out vec2 lumen_uv_orig;
 out float lumen_rad;
@@ -263,6 +271,7 @@ void main()
     lumen_ang = md_ang;
 %(locals)s
 %(code)s
+%(respeed)s
     float zoom2 = lumen_pow(md_zoom, lumen_pow(md_zoomexp, md_rad * 2.0 - 1.0));
     float inv = zoom2 != 0.0 ? 1.0 / zoom2 : 0.0;
     float u = p.x * lumen_aspect.x * 0.5 * inv + 0.5;
@@ -292,6 +301,19 @@ void main()
 """
 
 
+# what the per-pixel code changed of the motion, at the speeds' pace too (respeed): a power of
+# its change for zoom and stretch (both above 0, as respeed's), a multiple for the rest. The code starts from the per-frame
+# values, already at those speeds (u_<name>).
+RESPEED_PIXEL = """    if (lumen_respeed_a.x != 0.0 && u_zoom > 0.0 && md_zoom > 0.0) md_zoom = u_zoom * pow(md_zoom / u_zoom, 1.0 + lumen_respeed_a.x);
+    if (lumen_respeed_a.y != 0.0) md_rot = u_rot + (md_rot - u_rot) * (1.0 + lumen_respeed_a.y);
+    if (lumen_respeed_a.z != 0.0) md_warp = u_warp + (md_warp - u_warp) * (1.0 + lumen_respeed_a.z);
+    if (lumen_respeed_b.x != 0.0) md_dx = u_dx + (md_dx - u_dx) * (1.0 + lumen_respeed_b.x);
+    if (lumen_respeed_b.y != 0.0) md_dy = u_dy + (md_dy - u_dy) * (1.0 + lumen_respeed_b.y);
+    if (lumen_respeed_b.z != 0.0 && u_sx > 0.0 && md_sx > 0.0) md_sx = u_sx * pow(md_sx / u_sx, 1.0 + lumen_respeed_b.z);
+    if (lumen_respeed_b.z != 0.0 && u_sy > 0.0 && md_sy > 0.0) md_sy = u_sy * pow(md_sy / u_sy, 1.0 + lumen_respeed_b.z);
+"""
+
+
 def aspect(size):
     """MilkDrop's aspect correction for a canvas (w, h): (aspect x, aspect y), the long side 1."""
     w, h = size
@@ -312,7 +334,7 @@ def mesh_vertex(preset):
                        if n in MOTION or n in READ_ONLY or n in QS)
     body = milkdrop_eel.glsl(code, "md_") if code is not None else ""
     return MESH_VERTEX.replace("out vec2 lumen_uv;\n", uniforms + "out vec2 lumen_uv;\n", 1) % {
-        "locals": "\n".join(local), "code": body}
+        "locals": "\n".join(local), "code": body, "respeed": RESPEED_PIXEL if code is not None else ""}
 
 
 def fragment(code, main):
@@ -708,7 +730,7 @@ class MilkService:
         self.last_time = now
         measures = Following(inst.values.measures, self.listens_to(params))
         self.waves = {}                 # this frame's wave_data, by (scale, smoothing)
-        sound = self.audio.update(measures, abs(dt) if dt else 1 / 30, float(params.get("audio", 1.0)))
+        sound = gained(self.audio.update(measures, abs(dt) if dt else 1 / 30, float(params.get("audio", 1.0))), params)
         ax, ay = aspect(size)
         ro = {"time": now, "fps": min(max(1.0 / abs(dt), 1.0), 240.0) if dt else 30.0, "frame": float(self.frame),
               "progress": (now / 60.0) % 1.0, "meshx": float(MESH[0]), "meshy": float(MESH[1]),
@@ -735,6 +757,7 @@ class MilkService:
         fv.update(ro)
         fv.update(self.q_init)
         self.run_frame(fv, self.megabuf, self.gmegabuf, self.rng)
+        wave_override(respeed(fv, params), params)
         for k in fv:
             v = fv[k]
             if not math.isfinite(v):
@@ -751,8 +774,10 @@ class MilkService:
         scale = fv.get("warpscale", 1.0)
         f = (11.68 + 4.0 * math.cos(warp_time * 1.413 + 10), 8.77 + 3.0 * math.cos(warp_time * 1.113 + 7),
              10.54 + 3.0 * math.cos(warp_time * 1.233 + 3), 11.49 + 4.0 * math.cos(warp_time * 0.933 + 5))
+        fast, faster = speeds(params)
         values = {"lumen_aspect": (ax, ay), "lumen_seed": self.rng.random(), "lumen_warp_f": f,
-                  "lumen_warp": (warp_time, 1.0 / scale if scale else 0.0, 0.0, 0.0)}
+                  "lumen_warp": (warp_time, 1.0 / scale if scale else 0.0, 0.0, 0.0),
+                  "lumen_respeed_a": tuple(s - 1.0 for s in fast), "lumen_respeed_b": tuple(s - 1.0 for s in faster)}
         members = self._members(prog)
         for uniform, k in MESH_UNIFORMS:
             if uniform in members:
@@ -784,7 +809,7 @@ class MilkService:
             c = [0.6 + 0.3 * math.sin(now * 1.287 + 13 * corner + 5 * k) for k in range(3)]
             top = max(c)
             hue.append(tuple(x / top for x in c))
-        values = {"lumen_flip": 1, "lumen_hue": hue,
+        values = {"lumen_flip": 1, "lumen_hue": hue, "lumen_dark": 0.0 if strobe_lit(params, self.graph.clock.beat) else 1.0,
                   "lumen_echo": (fv.get("echo_alpha", 0.0), fv.get("echo_zoom", 1.0), fv.get("echo_orient", 0.0),
                                  fv.get("gamma", 1.0)),
                   "lumen_filters": tuple(fv.get(k, 0.0) for k in ("brighten", "darken", "solarize", "invert")),

@@ -12,6 +12,7 @@ import math
 import os
 import sys
 import zipfile
+import zlib
 
 import numpy as np
 import pytest
@@ -25,6 +26,7 @@ pytest.importorskip("moderngl")
 from PIL import Image  # noqa: E402
 
 from lumensynth import Host
+from lumensynth import milkdrop_controls
 from lumensynth import milkdrop_eel
 from lumensynth import milkdrop_hlsl
 from lumensynth import milkdrop_sources
@@ -639,3 +641,156 @@ def test_add_shader_keeps_a_picked_presets_images_and_leaves_kept_ones(ctx, tmp_
         with pytest.raises(ManifestError, match="not a MilkDrop preset"):
             host.add_shader("C.milk", "not one")
         assert not (textures.parent / "C.milk").exists()
+
+
+# ------------------------------------------------------- NestDrop's controls (#535)
+MOVER = BORDERS.replace("ob_a=1.0", "ob_a=0.0").replace("ib_a=1.0", "ib_a=0.0").replace(
+    "shapecode_0_enabled=1", "shapecode_0_enabled=1\nshape_0_per_frame1=a = below(frame, 1); a2 = a;")
+MOTIONS = ("zoom", "rot", "warp", "dx", "dy", "sx", "sy")
+
+
+def test_every_preset_has_nestdrops_controls_at_a_new_minor_version():
+    m = milkdrop_sources.load_file(SPIRAL)
+    p = {q.id: q for q in m.parameters}
+    for pid, label in (("zoom_speed", "Zoom speed"), ("rot_speed", "Rotation speed"), ("warp_speed", "Warp speed"),
+                       ("dx_speed", "Horizontal speed"), ("dy_speed", "Vertical speed"),
+                       ("stretch_speed", "Stretch speed")):
+        assert (p[pid].default, p[pid].name, p[pid].group) == (1.0, label, "Speeds")
+    assert (p["strobe"].default, p["strobe_beats"].default, p["strobe_width"].default) == (False, 1.0, 0.5)
+    assert p["strobe_beats"].shown_by == "strobe" and p["strobe_beats"].unit == "beats"
+    assert [p[k].default for k in ("bass_gain", "mid_gain", "treb_gain")] == [1.0, 1.0, 1.0]
+    assert p["wave_override"].default == "preset" and len(p["wave_override"].choices) == 9
+    major, minor, crc = m.version.split(".")
+    assert (major, minor) == ("1", "1") and int(crc) == zlib.crc32(open(SPIRAL, encoding="utf-8").read().encode("utf-8"))
+
+
+def test_the_speeds_run_the_presets_motion_faster_or_slower():
+    """As NestDrop's speed faders: a frame's zoom and stretch to the speed's power (two frames'
+    worth at 2), its rotation, warp and motion times the speed; 1 leaves every value as it is."""
+    frame = {"zoom": 1.02, "rot": 0.1, "warp": 0.5, "dx": 0.01, "dy": -0.02, "sx": 0.99, "sy": 1.01, "q1": 3.0}
+    assert milkdrop_controls.respeed(dict(frame), {}) == frame
+    assert milkdrop_controls.respeed(dict(frame), {k: 1.0 for k, *_ in milkdrop_controls.SPEEDS}) == frame
+    got = milkdrop_controls.respeed(dict(frame), {"zoom_speed": 2.0, "rot_speed": -1.0, "warp_speed": 0.0,
+                                              "dx_speed": 3.0, "dy_speed": 0.5, "stretch_speed": 2.0})
+    assert got["zoom"] == pytest.approx(1.02 * 1.02)                           # two frames' zoom
+    assert got["rot"] == pytest.approx(-0.1)                                   # turned back
+    assert got["warp"] == 0.0                                                  # held still
+    assert (got["dx"], got["dy"]) == (pytest.approx(0.03), pytest.approx(-0.01))
+    assert (got["sx"], got["sy"]) == (pytest.approx(0.99 ** 2), pytest.approx(1.01 ** 2))
+    assert got["q1"] == 3.0
+    assert milkdrop_controls.respeed({"zoom": 1.05}, {"zoom_speed": 0.0})["zoom"] == 1.0      # no zoom
+
+
+def test_the_wave_mode_gains_and_strobe_as_stated():
+    assert milkdrop_controls.wave_override({"wave_mode": 5.0}, {})["wave_mode"] == 5.0      # the preset's own
+    assert milkdrop_controls.wave_override({"wave_mode": 5.0}, {"wave_override": "circle"})["wave_mode"] == 0.0
+    assert milkdrop_controls.wave_override({"wave_mode": 5.0}, {"wave_override": "double_line"})["wave_mode"] == 7.0
+    sound = {"bass": 1.5, "mid": 1.0, "treb": 0.5, "bass_att": 1.2, "mid_att": 1.0, "treb_att": 0.8,
+             "vol": 1.0, "vol_att": 1.0}
+    assert milkdrop_controls.gained(sound, {}) == sound
+    got = milkdrop_controls.gained(sound, {"bass_gain": 2.0, "mid_gain": 1.0, "treb_gain": 0.0})
+    assert (got["bass"], got["bass_att"], got["mid"], got["treb"], got["treb_att"]) == (3.0, 2.4, 1.0, 0.0, 0.0)
+    assert got["vol"] == pytest.approx(4.0 / 3) and got["vol_att"] == pytest.approx(3.4 / 3)
+    lit = milkdrop_controls.strobe_lit
+    assert all(lit({}, b) for b in (0.0, 0.3, 0.7, 12.9))                         # off: always shown
+    on = {"strobe": True, "strobe_beats": 2.0, "strobe_width": 0.25}
+    assert [lit(on, b) for b in (0.0, 0.4, 0.6, 1.0, 1.9, 2.0, 2.45, 2.55)] == [
+        True, True, False, False, False, True, True, False]                    # half a beat of every two
+    assert not lit({**on, "strobe_width": 0.0}, 0.0) and lit({**on, "strobe_width": 1.0}, 1.99)
+
+
+CONTROLLED = ("[preset00]\nfDecay=0.9\nnWaveMode=2\nper_frame_1=zoom = 1.05; rot = 0.2; warp = 2; dx = 0.01; "
+              "dy = 0.02; sx = 1.1; sy = 0.9; wave_mode = 3;\n")
+
+
+def test_the_controls_change_the_per_frame_variables_the_preset_runs_with(ctx, tmp_path):
+    write(tmp_path / "Controlled.milk", CONTROLLED)
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch(one("milkdrop_controlled"))
+        run(host, 2)
+        fv = host.service("md", "milkdrop").frame_vars
+        assert [fv[k] for k in MOTIONS] == [1.05, 0.2, 2.0, 0.01, 0.02, 1.1, 0.9]   # the defaults: as the code set them
+        assert fv["wave_mode"] == 3.0 and fv["bass"] == 1.0 and fv["vol"] == 1.0
+        for pid, v in (("zoom_speed", 2.0), ("rot_speed", 0.5), ("warp_speed", 0.0), ("dx_speed", -1.0),
+                       ("dy_speed", 1.5), ("stretch_speed", 2.0), ("bass_gain", 2.0), ("treb_gain", 0.5)):
+            host.apply_control_message(f"/lumensynth/md/{pid}", [v])
+        host.apply_control_message("/lumensynth/md/wave_override", ["line"])
+        run(host, 40, start=1.0)                                               # past the glide
+        fv = host.service("md", "milkdrop").frame_vars
+        assert [fv[k] for k in MOTIONS] == pytest.approx([1.05 ** 2, 0.1, 0.0, -0.01, 0.03, 1.1 ** 2, 0.9 ** 2])
+        assert fv["wave_mode"] == 6.0
+        assert (fv["bass"], fv["mid"], fv["treb"]) == pytest.approx((2.0, 1.0, 0.5))
+        assert fv["vol"] == pytest.approx(3.5 / 3)
+
+
+def shape_column(host):
+    g = shader_value(host.read_output("md")[..., 1])
+    cols = np.nonzero(g[int(g.shape[0] * 0.25)] > 0.5)[0]
+    assert len(cols)
+    return cols.mean(), g.shape[1]
+
+
+@pytest.mark.parametrize("code", ["per_frame_1=dx = if(above(frame, 0), 0.125, 0);",
+                                  "per_pixel_1=dx = dx + if(above(frame, 0), 0.125, 0);"])
+def test_horizontal_speed_moves_the_picture_further_from_per_frame_and_per_pixel_code(ctx, tmp_path, code):
+    """dx 0.125 a frame at Horizontal speed 2 moves the shape a quarter of the width in one frame,
+    whether the per-frame code sets it or the per-pixel code adds it (scaled in the mesh)."""
+    write(tmp_path / "Mover.milk", MOVER + code + "\n")
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch(one("milkdrop_mover", params={"dx_speed": 2.0}))
+        run(host, 1)
+        before, w = shape_column(host)
+        run(host, 1, start=1.0)
+        after, _ = shape_column(host)
+        assert after == pytest.approx(before + 0.25 * w, abs=1.5)
+
+
+def test_the_strobe_blacks_out_what_is_shown_but_not_the_feedback(ctx, tmp_path):
+    write(tmp_path / "Borders.milk", BORDERS)
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch(one("milkdrop_borders"))
+        run(host, 3)
+        lit = host.read_output("md").copy()
+        host.apply_control_message("/lumensynth/md/strobe", [1])
+        host.apply_control_message("/lumensynth/md/strobe_width", [0.0])        # never lit
+        run(host, 40, start=1.0)
+        dark = host.read_output("md")
+        assert shader_value(dark[..., :3]).max() < 0.01 and dark[..., 3].min() == 1.0   # opaque black
+        host.apply_control_message("/lumensynth/md/strobe_width", [1.0])        # always lit: as it was
+        run(host, 40, start=3.0)
+        assert np.abs(host.read_output("md") - lit).max() < 0.01
+
+
+@pytest.mark.parametrize("module", ["milkdrop_lumensynth_spiral_bloom", "milkdrop_lumensynth_shader_tide"])
+def test_the_controls_defaults_draw_the_preset_exactly_as_before(ctx, module):
+    """Every control set to its default draws the same frames as none set (a patch from before
+    them), and the reference frames, rendered before them, still match."""
+    defaults = {c.id: c.default for c in milkdrop_sources.CONTROLS}
+    frames = []
+    for params in ({}, defaults):
+        with make_host(ctx) as host:
+            host.load_patch(one(module, params=params))
+            run(host, 45)
+            frames.append(host.read_output("md"))
+    assert np.array_equal(frames[0], frames[1])
+
+
+def test_a_patch_pinned_before_the_controls_opens_with_them(ctx, tmp_path):
+    with make_host(ctx) as host:
+        host.load_patch(one("milkdrop_lumensynth_shader_tide", params={"zoom": 0.97}))
+        run(host, 10)
+        frame = host.read_output("md")
+        patch = json.loads(json.dumps(host.patch()))
+    md = patch["instances"][0]
+    old = "1.0." + md["version"].split(".")[2]                                  # as a patch saved before #535 pins it
+    patch["shaders"][md["module"]] = {old: patch["shaders"][md["module"]][md["version"]]}
+    md["version"] = old
+    with make_host(ctx, []) as other:                                           # carried in the patch
+        other.load_patch(patch)
+        run(other, 10)
+        assert np.abs(other.read_output("md") - frame).mean() < 2e-3
+        assert other.graph.instances["md"].manifest.version.startswith("1.1.")
+    del patch["shaders"]
+    with make_host(ctx) as other:                                               # found in the Shaders folder
+        other.load_patch(patch)
+        assert other.graph.instances["md"].manifest.version.startswith("1.1.")

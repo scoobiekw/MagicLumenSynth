@@ -312,7 +312,8 @@ presets ready. That revisits ADR 0006, so it starts as a design question. Meanwh
 matrix (#548) is the deck: presets as Matrix inputs, Deck 1 and Deck 2 as its outputs, and only the
 routed presets run; what it lacks is NestDrop's blend from one preset to the next. The NestDrop-style
 controls (speeds for zoom, rotation and warp, strobe on, speed and pulse width, per-band gains)
-belong on the Preset module either way. The user will point to the SpoutJam presets they play, as
+belong on the Preset module either way: built (#535, `lumensynth/milkdrop_controls.py`), with speeds
+for horizontal and vertical motion and stretch too, and a wave mode override. The user will point to the SpoutJam presets they play, as
 the test set for the FX loop.
 
 ### 4.9 Mirror stage
