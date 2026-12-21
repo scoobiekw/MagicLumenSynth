@@ -1166,7 +1166,9 @@ def test_back_from_the_background_the_page_connects_afresh_in_its_own_place(wc, 
         drawn(b)
         before = one_client(wc)["peer"]
         b.evaluate("window.__loaded = true")
+        # the browser's own visibilitychange (trusted) would start the page's time away again: only ours count
         b.evaluate("""(() => { window.__vis = 'hidden';
+            window.addEventListener('visibilitychange', e => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
             Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => window.__vis});
             document.dispatchEvent(new Event('visibilitychange')); })()""")
         with host.lock:                                         # the host moves on meanwhile
