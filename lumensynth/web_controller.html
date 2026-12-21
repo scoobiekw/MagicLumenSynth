@@ -1626,6 +1626,28 @@ function fit() {
   w = Math.max(1, w); h = Math.max(1, h);
   const k = Math.min(w / W, h / H);
   stage.style.transform = `translate(${(w - W * k) / 2}px,${(h - H * k) / 2}px) scale(${k})`;
+  placeViewersButton();
+}
+// The Viewers button sits in the margin right of the layout; where there is none (a 4:3 iPad, the layout
+// fills the width) it moves left along the top into the first gap between the layout's controls (left of
+// Setup, on the instrument), centred on the control it passed, so it never covers a control
+function placeViewersButton() {
+  const b = $("vbtn");
+  b.style.right = b.style.top = "";
+  const r = b.getBoundingClientRect(), vw = window.innerWidth;
+  const controls = [...stage.querySelectorAll(".n.i")].map(el => el.getBoundingClientRect())
+    .filter(e => e.width && e.height && e.top < r.bottom && r.top < e.bottom);
+  let right = r.right, passed = null;
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const e of controls) if (e.left < right && right - r.width < e.right) { right = e.left - 8; passed = e; moved = true; }
+  }
+  if (!passed) return;                                              // nothing under it: as the stylesheet has it
+  if (right - r.width < 0) return;                                  // no gap anywhere along the top
+  b.style.right = `${vw - right}px`;
+  const top = passed.top + (passed.height - r.height) / 2;
+  if (!controls.some(e => e.left < right && right - r.width < e.right && e.top < top + r.height && top < e.bottom))
+    b.style.top = `${Math.max(0, top)}px`;
 }
 // A rotation on the iPad fires resize while the sizes are still the old orientation's, and nothing after
 // it: fit again once the rotation has settled, or the layout stays scaled for the other way round
