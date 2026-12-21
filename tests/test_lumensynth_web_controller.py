@@ -4,6 +4,7 @@ playing the page, on 127.0.0.1; its settings (settings.read_controller) and the 
 (qr.py, read back with OpenCV's QR detector); and two controllers at 60 messages a second on the
 Performance instrument holding the frame rate."""
 import base64
+import io
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -480,6 +482,46 @@ class Layout:
 
     def set(self, xml):
         self.xml, self.sig = xml, self.sig + 1
+
+
+def pictured(ident, pictures):
+    """A label carrying a THUMB property (served_layout.py): the controller doesn't mind its type."""
+    return label(ident, ident).replace("</properties>", f"<property type='s'><key>thumb</key><value>{pictures}</value></property></properties>", 1)
+
+
+def test_the_pictures_buttons_show_are_versioned_in_feedback_and_served_as_jpegs_for_good(host, osc):
+    """#768: the thumbnails the layout's THUMB properties name go to the page as versions
+    ({"thumbs"}, with the full sync and whenever one changes), and GET /thumb/<id> serves each as a
+    JPEG behind the pairing code, cached for good (a new picture is a new version, a new URL); an
+    instance no button shows, or one with no picture yet, is not served."""
+    pictures = {"pattern1": (np.full((135, 240, 3), (200, 40, 10), np.uint8), 5)}
+    lay = Layout(layout(pictured("a", "1=pattern1 2=pattern2"), label("b", "Two")))
+    controller = web_controller.WebController(host, osc, CODE, ServedLayout(lay.make, lambda: lay.sig),
+                                              thumb=lambda iid: pictures.get(iid))
+    assert controller.start(0, bind="127.0.0.1"), controller.error
+    page = Page(controller.port)
+    try:
+        synced(page)
+        v = controller.thumb_version
+        assert page.until(lambda m: "thumbs" in m)["thumbs"] == {"pattern1": v(5)}
+        assert v(5) != web_controller.WebController(host, osc, CODE).thumb_version(5)   # another run's isn't this one's
+        url = f"http://127.0.0.1:{controller.port}/thumb/pattern1?k={CODE}&v={v(5)}"
+        with urllib.request.urlopen(url, timeout=5) as r:
+            assert r.headers["Content-Type"] == "image/jpeg" and "immutable" in r.headers["Cache-Control"]
+            shown = Image.open(io.BytesIO(r.read()))
+            assert shown.size == (240, 135) and abs(shown.getpixel((100, 60))[0] - 200) < 8
+        with urllib.request.urlopen(url.replace(v(5), v(4)), timeout=5) as r:         # an old version's URL: the
+            assert r.headers["Cache-Control"] == "no-store"                         # picture now, never kept under it
+        assert get(controller, "/thumb/pattern1?v=5")[0] == 403                   # the pairing code, as ever
+        assert get(controller, f"/thumb/pattern2?k={CODE}&v=1")[0] == 404         # no picture yet
+        assert get(controller, f"/thumb/mixer1?k={CODE}&v=1")[0] == 404           # no button shows it
+        pictures["pattern1"] = (pictures["pattern1"][0], 9)                       # read back again (thumbs.py)
+        pictures["pattern2"] = (np.zeros((135, 240, 3), np.uint8), 7)
+        assert page.until(lambda m: m.get("thumbs") == {"pattern1": v(9), "pattern2": v(7)}) is not None
+        assert get(controller, f"/thumb/pattern2?k={CODE}&v={v(7)}")[0] == 200
+    finally:
+        page.close()
+        controller.stop()
 
 
 def test_at_most_max_clients_pages(wc):

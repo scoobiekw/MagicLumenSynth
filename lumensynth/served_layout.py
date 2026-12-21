@@ -13,6 +13,12 @@ TouchOSC keeps a control's values by its id over an update and a whole layout, a
 a value: a label whose text changed while served gets a script that sets it (touchosc_wire.retext),
 kept from then on. The web controller's page does as TouchOSC does.
 
+A control may carry a THUMB property (#768, touchosc_export.thumb_word: "<input>=<instance id> ...",
+one such block per tab with "|" between them): the instances whose static thumbnails (thumbs.py)
+the web controller draws on it, a Nest button's or a Bus router's row of inputs. TouchOSC can't
+show pictures, so it is never sent one (for_touchosc), and a .tosc never has it: the layout stays
+one, served to both.
+
 The seam: `since(have)` gives a client a whole layout, or the nodes that changed since the version
 it has. The servers are adapters that only encode and send it (MessagePack over ZeroMQ;
 JSON over a WebSocket).
@@ -26,9 +32,38 @@ from . import touchosc_wire
 
 log = logging.getLogger(__name__)
 
+THUMB = "thumb"         # a button's pictures, the web controller's alone (touchosc_export.THUMB)
 RETRY = 15.0            # s before a layout that failed is made again, its signature the same
 MAX_UPDATES = 64        # more controls changed than this: the whole layout instead
 _NONE = object()        # no signature: a layout that failed, or none made
+
+
+def for_touchosc(n):
+    """Node `n` (touchosc_wire.tree's) as TouchOSC is sent it: a copy without THUMB properties, its
+    children's too; `n` itself when it has none (most layouts: nothing copied)."""
+    if not _has_thumb(n):
+        return n
+    return [n[0], n[1], [p for p in n[2] if p[1] != THUMB], n[3], n[4], [for_touchosc(c) for c in n[5]]]
+
+
+def _has_thumb(n):
+    return any(p[1] == THUMB for p in n[2]) or any(_has_thumb(c) for c in n[5])
+
+
+def thumbs_of(n):
+    """{node id: [{input number: instance id} for each tab's block]} of the THUMB properties in `n`
+    and under it."""
+    out = {}
+
+    def walk(n):
+        for p in n[2]:
+            if p[1] == THUMB and isinstance(p[2], str):
+                out[n[0]] = [{int(k): v for k, v in (w.split("=", 1) for w in block.split() if "=" in w) if k.isdigit() and v}
+                             for block in p[2].split("|")]
+        for c in n[5]:
+            walk(c)
+    walk(n)
+    return out
 
 
 class Whole:

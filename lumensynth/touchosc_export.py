@@ -2053,6 +2053,25 @@ def _played(pp, inst, port):
     return out
 
 
+THUMB = "thumb"                         # a served control's pictures (#768): served_layout.THUMB
+
+
+def thumb_word(inst, instances):
+    """Router `inst`'s pictures, for a THUMB property: "<input number>=<instance id> ..." of each
+    input fed by an instance whose static thumbnail (thumbs.py) shows it. A Nest button carries its
+    Matrix's, and shows the picture of whichever input it shows (its tab's, packed by a Filter: the
+    page's port of NEST_BUTTON_SCRIPT works that out); a Bus router's row of inputs one per tab,
+    "|" between them (CHOICE_SCRIPT's port). An input fed by a Matrix (a Re-entry, a side's slot)
+    has none: a Matrix's thumbnail is one of its outputs, not necessarily that one. "" for none."""
+    out = []
+    for p in inst.manifest.inputs:
+        src = inst.wires.get(p.id)
+        fed = instances.get(src[0]) if src is not None else None
+        if fed is not None and not matrix.is_matrix(fed):
+            out.append(f"{p.number}={fed.id}")
+    return " ".join(out)
+
+
 def nest_places(inst, port, re_entries):
     """What a Nest page's 25 grid places offer on output `port`'s slot tab, [input number or 0
     (none)] (#640): with no Filter on it, inputs 1-25 in their places, as the rig's; with one, its
@@ -2140,6 +2159,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
     wake = ",".join(f"{c:.4g}" for c in colour)                         # its colour once something is wired
     row_word = ",".join(str(n) for n in re_entries)
     places_at = [(k, k + 1, frame) for k, frame in enumerate(grid)] + [(None, n, frame) for n, frame in zip(re_entries, row)]
+    thumb = [prop(THUMB, "s", pictures)] if pp.thumbs and (pictures := thumb_word(inst, pp.instances)) else []
     for k, n, frame in places_at:
         if k is None:                                           # a Re-entry: its own input, unless a tab unchecks it
             tabs = [0 if n in matrix.filtered(inst).get(port, ()) else n for port in ports]
@@ -2162,7 +2182,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
         msgs += "".join(osc(a + FILTERED, "ANY", receive=True, send=False) for a in crosspoints)  # its Filter, live (#640)
         out.append(node("BUTTON", bname, frame, [prop("color", "c", colour if wired else NEST_EMPTY),
                                                  prop("buttonType", "i", 0), prop("interactive", "b", wired),
-                                                 prop("tag", "s", tag), prop("script", "s", NEST_BUTTON_SCRIPT)],
+                                                 prop("tag", "s", tag), prop("script", "s", NEST_BUTTON_SCRIPT)] + thumb,
                         values=value("x", 0) + value("touch", "false"), messages=msgs))
         x, y, w, h = frame
         side = max(8, min(w, h) - 8)                            # every place's ring and mark, shown where it holds
@@ -2550,8 +2570,9 @@ def _short_names(names):
 class _Patch:
     """What the plan reads of the patch: its Groups, who is in which, and what feeds what."""
 
-    def __init__(self, patch, instances, saved=None):
+    def __init__(self, patch, instances, saved=None, thumbs=False):
         self.patch, self.instances = patch, instances
+        self.thumbs = thumbs                    # the served layout's: buttons name their pictures (#768)
         self.saved = {i.get("id"): i.get("params") for i in (patch if saved is None else saved).get("instances", [])
                       if isinstance(i, dict)}     # the patch as saved's values, by instance (#652)
         self.groups = list(groups.of(patch))
@@ -3532,6 +3553,10 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
     props = _shared_props(slot, colour, mask=False) + [prop("steps", "i", len(steps)), prop("orientation", "i", 1),
                                                        prop("tag", "s", tag),
                                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})]
+    if counts and pp.thumbs:                        # a Bus router's inputs: each tab's pictures (#768)
+        pictures = "|".join("" if ip is None else thumb_word(ip[0], pp.instances) for ip in slot.params)
+        if pictures.strip("|"):
+            props.append(prop(THUMB, "s", pictures))
     out.append(node("RADIO", name, (x, y, w, h), props, values=value("x", -1 if line else 0) + value("touch", "false"), messages=msgs))
     step = w / len(steps)
     if not labelled:
@@ -4303,11 +4328,14 @@ def for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=Non
     return zlib.compress(xml.encode("utf-8"), 9), info
 
 
-def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=None):
+def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=None, thumbs=False):
     """for_patch's layout as its XML (text), before it is compressed into a .tosc: what the
-    TouchOSC server (touchosc_serve.py) serves, as touchosc_wire.tree reads it. (xml, info)."""
+    TouchOSC server (touchosc_serve.py) serves, as touchosc_wire.tree reads it. (xml, info).
+    `thumbs`: the served layout's, whose buttons may carry a THUMB property naming the
+    instances whose pictures the web controller shows on them (#768); TouchOSC is never sent it
+    (served_layout.for_touchosc), and a .tosc never has it."""
     palette = {**PALETTE, **{k: v for k, v in (palette or {}).items() if v}}      # an empty entry: the rig's
-    pp = _Patch(patch, instances, saved)
+    pp = _Patch(patch, instances, saved, thumbs)
     strip, pages, tabs, top, left_out = plan(patch, instances)
     names = [f"page{n + 1}" for n in range(len(pages))]
     targets = _tab_targets(pages, tabs)

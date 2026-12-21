@@ -41,6 +41,7 @@ import uuid
 
 from . import touchosc_wire
 from .served_layout import Whole
+from .served_layout import for_touchosc
 
 log = logging.getLogger(__name__)
 
@@ -270,7 +271,7 @@ class TouchOscServer:
     def _whole_body(self, due):
         version, body = self._whole
         if version != due.version:
-            body = WHOLE + touchosc_wire.document(due.root)
+            body = WHOLE + touchosc_wire.document(for_touchosc(due.root))   # without the web's THUMBs
             self._whole = (due.version, body)
         return body
 
@@ -322,7 +323,7 @@ class TouchOscServer:
         elif isinstance(due, Whole):
             bodies = [self._whole_body(due)]
         else:
-            bodies = [UPDATE + touchosc_wire.node(n) for _, nodes in due.changes for n in nodes]
+            bodies = [UPDATE + touchosc_wire.node(for_touchosc(n)) for _, nodes in due.changes for n in nodes]
         if due is not None:
             peer.version = due.version
         for body in bodies + [NOTHING]:
