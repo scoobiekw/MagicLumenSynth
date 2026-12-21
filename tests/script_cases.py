@@ -1,0 +1,416 @@
+"""Behaviour cases for the TouchOSC layout's Lua scripts (touchosc_export.py's *_SCRIPT, and
+touchosc_wire.text_script) and their ports on the web controller's page (web_controller.html's B.*),
+written once as data and run in both (#722): in Lua by tests/touchosc_lua.py's Scene, in Node by
+tests/touchosc_js.py.
+
+A case is a control running a script in a small tree of controls (its siblings, its parent "group",
+the "root"; only it runs a script, the others record what they're told), and steps: what it hears
+from the host (osc), is told by another script (notify) or the hand (set), the clock (at) and
+TouchOSC's calls (init, update), and expect: what it shows and sends then. The seam is what a
+script sees: self (its tag, values, colour, messages...), its parent and root, getMillis and sendOSC.
+
+expect's keys: "sent", what it sent since the expect before, [[address, [args]]]; "took", whether
+onReceiveOSC took each message heard since (returned true); a property of the control ("x", "y", "text",
+"touch", "color" [r, g, b], "visible", "interactive", "steps", "textSize", "frame" [x, y, w, h],
+"enabled", each message's flag) or of another control by name ("<name>.<property>"); and
+"<name>.notified", the notifies it got since the expect before, [[key, value]]."""
+from lumensynth import matrix
+from lumensynth import touchosc_export as tx
+from lumensynth import touchosc_wire
+
+SYNC = "/lumensynth/sync"
+CONFIRM = matrix.CONFIRM
+EMPTY = list(tx.NEST_EMPTY)
+WHITE = [1, 1, 1]
+RED = [0.85, 0.12, 0.12]
+BASE = [0.2, 0.3, 0.4]
+
+
+def script(name):
+    """A *_SCRIPT by name, as the export puts it in a control (CHOICE's with its MAX filled in)."""
+    text = getattr(tx, name + "_SCRIPT")
+    return text % {"max": tx.MAX_INPUTS} if name == "CHOICE" else text
+
+
+def node(name, type="BUTTON", tag="", color=(1, 1, 1), frame=(0, 0, 100, 40), visible=True, interactive=True,
+         steps=1, text_size=15, messages=(True,), children=(), **values):
+    return {"name": name, "type": type, "tag": tag, "color": list(color), "frame": list(frame), "visible": visible,
+            "interactive": interactive, "steps": steps, "textSize": text_size, "messages": list(messages),
+            "children": list(children), "values": {"x": 0, "y": 0, "touch": False, "text": "", **values}}
+
+
+def label(name, **kw):
+    return node(name, type="LABEL", **kw)
+
+
+CASES = []
+
+
+def case(names, title, control, steps, around=(), elsewhere=(), text=None):
+    """A case of the scripts `names` (joined, in that order, as a control's script), or `text`."""
+    names = names.split("+")
+    tree = node("root", "GROUP", children=[node("group", "GROUP", children=[control, *around]), *elsewhere])
+    CASES.append({"id": f"{'+'.join(names)}: {title}", "names": names,
+                  "script": text if text is not None else "".join(script(n) for n in names),
+                  "tree": tree, "self": control["name"], "steps": [list(s) for s in steps]})
+
+
+def init():
+    return ("init",)
+
+
+def update():
+    return ("update",)
+
+
+def at(ms):
+    return ("at", ms)
+
+
+def hear(address, *args):
+    return ("osc", address, list(args))
+
+
+def notify(key, value=None):
+    return ("notify", key, value)
+
+
+def hand(key, v):
+    return ("set", key, v)
+
+
+def press():
+    return hand("x", 1)
+
+
+def release():
+    return hand("x", 0)
+
+
+def touch(on):
+    return hand("touch", on)
+
+
+def expect(looks=None, **kw):
+    return ("expect", {**(looks or {}), **kw})
+
+
+def tap(start, x):
+    """A tap at `start` ms landing the value at x, 60 ms long."""
+    return [at(start), touch(True), at(start + 5), hand("x", x), at(start + 60), touch(False)]
+
+
+def target(t, n, rgb=(0.5, 0.3, 0.7)):
+    return notify("target", [t, n, *rgb])
+
+
+def hexrgb(h):
+    return [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+
+
+# ------------------------------------------------------------ LIT, ARMED, ROOT, TEXT
+case("LIT", "red while the host's Blackout is on, its own colour at 0", node("ctl", color=BASE), [
+    init(), hear("/lumensynth/blackout", 1), expect(took=[True], color=RED, sent=[]),
+    hear("/lumensynth/blackout", 0), expect(took=[True], color=BASE),
+    hear("/lumensynth/other", 1), expect(took=[False], color=BASE)])
+
+PENDING = "/lumensynth/a_take/pending"
+case("ARMED", "blinks white every 300 ms while pending, its colour at 0", node("ctl", color=BASE), [
+    init(), hear(PENDING, 1), expect(took=[True]),
+    at(0), update(), expect(color=WHITE), at(300), update(), expect(color=BASE), at(600), update(), expect(color=WHITE),
+    hear(PENDING, 0), expect(took=[True], color=BASE), at(1200), update(), expect(color=BASE),
+    hear("/lumensynth/a_take/x", 1), expect(took=[False])])
+case("TARGET+ARMED", "a tab change stops the blink and takes the tab's colour",
+     node("ctl", tag="11", color=BASE, messages=(True, False)), [
+         init(), hear(PENDING, 1), target(2, 2), expect(color=[0.5, 0.3, 0.7], enabled=[False, True]),
+         at(0), update(), expect(color=[0.5, 0.3, 0.7])])
+
+case("ROOT", "asks for every value as it opens, and once more a second later", node("root_script"), [
+    init(), expect(sent=[[SYNC, []]]), at(500), update(), expect(sent=[]),
+    at(1001), update(), expect(sent=[[SYNC, []]]), at(3000), update(), expect(sent=[])])
+
+case("TEXT", "a label renamed while served shows its text", label("ctl", text="old"), [init(), expect(text="Side A")],
+     text=touchosc_wire.text_script("Side A"))
+case("TEXT", "brackets in the text", label("ctl"), [init(), expect(text="a]]b [x]")],
+     text=touchosc_wire.text_script("a]]b [x]"))
+
+# ------------------------------------------------------------ the XY router panel
+case("XY_BACK", "a press tells the panel back, a release nothing", node("ctl"), [
+    press(), expect({"group.notified": [["back"]]}), release(), expect({"group.notified": []})])
+
+case("XY_DEST", "a press picks its destination in its colour", node("ctl", tag="2 4 xy_sources", color=BASE), [
+    press(), expect({"xy_sources.notified": [["pick", [2, 4, *BASE]]]}), release(), expect({"xy_sources.notified": []})],
+     elsewhere=[node("xy_sources", "GROUP")])
+
+LABELS = "/lumensynth/m/inputs/labels"
+case("XY_SHOWS", "names the source routed there", label("ctl", tag=f"/lumensynth/m/output2 {LABELS}"), [
+    hear("/lumensynth/m/output2", 3), expect(took=[True], text=""),
+    hear(LABELS, "Cam", "Gfx", "Mac"), expect(text="Mac"), hear("/lumensynth/m/output2", 1), expect(text="Cam"),
+    hear("/LumenSynth/M/Output2", 2), expect(text="Gfx"), hear("/lumensynth/m/output2", 0), expect(text=""),
+    hear("/lumensynth/m/output1", 1), expect(took=[False], text="")])
+
+case("XY_PANEL", "a pick points the sources, names the heading and asks; back hides them",
+     node("xy_src", "GROUP", tag="m1 xy_dests\nProgram\nPreview", visible=False,
+          children=[label("xy_src_heading"), node("s1"), node("s2")]), [
+         init(), notify("pick", [2, 2, 0.5, 0.3, 0.7]),
+         expect({"s1.notified": [["target", [2, 2, 0.5, 0.3, 0.7]]], "s2.notified": [["target", [2, 2, 0.5, 0.3, 0.7]]],
+                 "xy_src_heading.text": "Preview: pick a source", "xy_dests.visible": False},
+                visible=True, sent=[[SYNC, ["m1"]]]),
+         notify("pick", [1, 2, 0.5, 0.3, 0.7]), expect({"xy_src_heading.text": "Cam A: pick a source"}),
+         notify("back"), expect({"xy_dests.visible": True}, visible=False, sent=[])],
+     around=[node("xy_dests", "GROUP", children=[label("xy_dest1_label", text="Cam A")])])
+
+OUT1, OUT2 = "/lumensynth/m/output1", "/lumensynth/m/output2"
+case("XY_SOURCE", "a punch routes its input and goes back to the destinations", node("ctl", tag=f"{OUT2} 3 0"), [
+    init(), press(), expect({"group.notified": [["back"]]}, sent=[[OUT2, [3]]])])
+case("XY_SOURCE", "held, it confirms and goes back", node("ctl", tag=f"{OUT2} 3 0.6"), [
+    init(), expect({"ctl_ring.visible": True}), at(0), press(), at(300), update(),
+    expect({"ctl_ring.x": 0.5, "group.notified": []}, sent=[]),
+    at(600), update(), expect({"ctl_ring.x": 1, "group.notified": [["back"]]}, sent=[[OUT2, [3, CONFIRM]]])],
+     around=[node("ctl_ring", "RADIAL")])
+
+# ------------------------------------------------------------ the Matrix's buttons
+case("CROSSPOINT", "a press routes its input; lit while the output shows it; named by the labels",
+     node("ctl", tag=f"{OUT2} 3 0", color=BASE), [
+         init(), press(), expect(sent=[[OUT2, [3]]]), release(), expect(sent=[], **{"ctl_ring.x": 0}),
+         hear(OUT2, 3), expect(took=[True], color=WHITE), hear(OUT2, 1), expect(color=BASE),
+         hear(LABELS, "A", "B", "Cam C"), expect({"ctl_label.text": "Cam C"}, took=[True]),
+         hear(OUT1, 3), expect(took=[False], color=BASE)],
+     around=[label("ctl_label"), node("ctl_ring", "RADIAL")])
+case("CROSSPOINT", "a Feedback crosspoint's: let go sooner sends nothing; held, it confirms",
+     node("ctl", tag=f"{OUT2} 3 0.6"), [
+         init(), at(0), press(), at(300), update(), expect({"ctl_ring.x": 0.5}, sent=[]),
+         at(400), release(), expect({"ctl_ring.x": 0}, sent=[]),
+         at(1000), press(), at(1600), update(), expect({"ctl_ring.x": 1}, sent=[[OUT2, [3, CONFIRM]]]),
+         at(1700), update(), expect(sent=[])],
+     around=[node("ctl_ring", "RADIAL")])
+
+LOAD, LOADED = "/lumensynth/m/salvo/load", "/lumensynth/m/salvo/loaded"
+case("SALVO", "a press loads it; lit while the host says it was loaded last",
+     node("ctl", tag=f"{LOAD} {LOADED} 0\nWide shot", color=BASE), [
+         init(), press(), expect(sent=[[LOAD, ["Wide shot"]]]), release(),
+         hear(LOADED, "Wide shot"), expect(took=[True], color=WHITE), hear(LOADED, "Close"), expect(color=BASE),
+         hear(LOAD, "Wide shot"), expect(took=[False], color=BASE)])
+case("SALVO", "a Safe Salvo's: held to load", node("ctl", tag=f"{LOAD} {LOADED} 0.6\nSafe wide"), [
+    init(), at(0), press(), at(300), update(), at(400), release(), expect({"ctl_ring.x": 0}, sent=[]),
+    at(1000), press(), at(1600), update(), expect({"ctl_ring.x": 1}, sent=[[LOAD, ["Safe wide"]]])],
+     around=[node("ctl_ring", "RADIAL")])
+
+NEST_AROUND = [label("ctl_label"), node("ctl_ring", "RADIAL"), node("ctl_loop")]
+case("NEST_BUTTON", "the labels wake or dim it; lit while routed; a tab switches its crosspoint",
+     node("ctl", tag=f"{OUT1}|{OUT2} 3 0 0.1,0.2,0.3", messages=(True, False, True)), [
+         init(), expect({"ctl_ring.visible": False, "ctl_loop.visible": False}, color=WHITE),
+         hear(LABELS, "Cam", "Gfx", "3", "Mac"),
+         expect({"ctl_label.text": ""}, took=[True], interactive=False, color=EMPTY),
+         hear(LABELS, "Cam", "Gfx", "Title", "Mac"),
+         expect({"ctl_label.text": "Title"}, interactive=True, color=[0.1, 0.2, 0.3]),
+         hear(OUT1, 3), expect(took=[True], color=WHITE), hear(OUT2, 3), expect(took=[False]),
+         press(), expect(sent=[[OUT1, [3]]]), release(), expect(sent=[]),
+         target(2, 2, (0.5, 0.5, 0.5)), expect({"ctl_label.text": "Title"}, enabled=[False, True, True], color=[0.5, 0.5, 0.5]),
+         press(), expect(sent=[[OUT2, [3]]])],
+     around=NEST_AROUND)
+case("NEST_BUTTON", "/loops feedback makes it held, with its ring and mark",
+     node("ctl", tag=f"{OUT1} 2 0", color=BASE, messages=(True, True, True)), [
+         init(), hear(OUT1 + "/loops", 2),
+         expect({"ctl_ring.visible": True, "ctl_loop.visible": True}, took=[True], interactive=True, color=BASE),
+         at(1000), press(), at(1300), update(), expect({"ctl_ring.x": 0.5}, sent=[]),
+         at(1400), release(), expect({"ctl_ring.x": 0}, sent=[]),
+         at(2000), press(), at(2600), update(), expect({"ctl_ring.x": 1}, sent=[[OUT1, [2, CONFIRM]]]),
+         release(), hear(OUT1 + "/loops"), expect({"ctl_ring.visible": False, "ctl_loop.visible": False}),
+         press(), expect(sent=[[OUT1, [2]]])],
+     around=NEST_AROUND)
+case("NEST_BUTTON", "a Filter grid place packs the checked, wired inputs",
+     node("ctl", tag=f"{OUT1} 1 0 0.1,0.2,0.3 2:4", messages=(True, True, True)), [
+         init(), hear(LABELS, "A", "B", "3", "D", "E"), expect({"ctl_label.text": "A"}),
+         hear(OUT1 + "/filtered"), expect({"ctl_label.text": "B"}, took=[True]),
+         hear(OUT1 + "/filtered", 2), expect({"ctl_label.text": "E"}),
+         press(), expect(sent=[[OUT1, [5]]]), release(),
+         hear(OUT1 + "/filtered", 1, 2, 5), expect({"ctl_label.text": ""}, interactive=False, color=EMPTY),
+         press(), expect(sent=[])],
+     around=NEST_AROUND)
+case("NEST_BUTTON", "a Filter row place is empty while unchecked",
+     node("ctl", tag=f"{OUT1} 4 0 0.1,0.2,0.3 row:4", messages=(True, True, True)), [
+         init(), hear(LABELS, "A", "B", "C", "D"), hear(OUT1 + "/filtered"), expect({"ctl_label.text": "D"}, interactive=True),
+         hear(OUT1 + "/filtered", 4), expect({"ctl_label.text": ""}, interactive=False)],
+     around=NEST_AROUND)
+case("NEST_BUTTON", "the tag's names until feedback; a tab's input 0 is empty",
+     node("ctl", tag=f"{OUT1}|{OUT2} 2|0 0 0.1,0.2,0.3\n2=Cam B", messages=(True, False)), [
+         init(), target(1, 2), expect({"ctl_label.text": "Cam B"}, interactive=True, color=[0.5, 0.3, 0.7]),
+         target(2, 2), expect({"ctl_label.text": ""}, interactive=False, color=EMPTY, enabled=[False, True])],
+     around=NEST_AROUND)
+
+NEST_TAG = f"sync {OUT1}=2 {OUT2}=3\n2=Mix\n3=Brightness level\nat 3=10 20 30 40"
+case("NEST_FADER", "plays the input the tab's output routes: its block, name and place",
+     node("f1", "FADER", tag=NEST_TAG, messages=(True, False, True, True)), [
+         init(), target(2, 2, (0.1, 0.2, 0.3)),
+         expect({"f1_name.visible": True, "f1_name.frame": [10, 0, 30, 40], "f1_name.text": "Brightness level",
+                 "f1_name.textSize": 9}, enabled=[False, True, True, True], visible=True, frame=[10, 20, 30, 40],
+                color=[0.1, 0.2, 0.3]),
+         target(1, 2), expect({"f1_name.text": "Mix", "f1_name.textSize": 15}, enabled=[True, False, True, True]),
+         hear(OUT1, 3), expect({"f1_name.text": "Brightness level"}, took=[True], sent=[[SYNC, []]]),
+         hear(OUT1, 3), expect(sent=[]),
+         hear(OUT1, 5), expect({"f1_name.visible": False}, enabled=[False, False, True, True], visible=False, sent=[[SYNC, []]]),
+         hear(OUT2, 2), expect(took=[True], sent=[], visible=False), hear("/lumensynth/m/output3", 2), expect(took=[False])],
+     around=[label("f1_name")])
+case("NEST_FADER", "a name's size counts its characters, not its bytes",
+     node("f1", "FADER", tag=f"{OUT1}=3\n3=Lumière", messages=(False, True)), [
+         init(), target(1, 1), expect({"f1_name.text": "Lumière", "f1_name.textSize": 12}, enabled=[True, True], sent=[])],
+     around=[label("f1_name")])
+
+PRESET_TAG = f"{OUT1}=2 {OUT2}=3\n3=/lumensynth/cam1\nat 3=10 20 30 40\npreset 4"
+case("PRESET", "shows for a PTZ camera's input; a tap recalls, a hold stores",
+     node("p1", tag=PRESET_TAG, messages=(True, True)), [
+         init(), target(1, 2, (0.1, 0.2, 0.3)),
+         expect({"p1_ring.visible": False, "p1_label.visible": False}, visible=False, color=[0.1, 0.2, 0.3]),
+         target(2, 2), expect({"p1_ring.visible": True, "p1_label.visible": True, "p1_ring.frame": [14, 29, 22, 22],
+                               "p1_label.frame": [10, 20, 30, 40]}, visible=True, frame=[10, 20, 30, 40]),
+         at(0), press(), at(100), update(), at(200), release(),
+         expect({"p1_ring.x": 0}, sent=[["/lumensynth/cam1/recall", [4]]]),
+         at(1000), press(), at(1600), update(), expect({"p1_ring.x": 1}, sent=[["/lumensynth/cam1/store", [4]]]),
+         at(1700), release(), expect(sent=[]),
+         hear(OUT2, 2), expect(took=[True], visible=False), press(), release(), expect(sent=[]),
+         hear("/lumensynth/m/output5", 3), expect(took=[False])],
+     around=[node("p1_ring", "RADIAL"), label("p1_label")])
+
+# ------------------------------------------------------------ JOYSTICK, DOUBLE_TAP
+STICK = "joystick:/c/pan_speed,/c/tilt_speed,/c/pan_mode,/c/tilt_mode"
+case("JOYSTICK", "a touch drives the speeds, squared past the dead zone; let go, it springs back and stops",
+     node("pad", "XY", tag=STICK, messages=(True, True), x=0.5, y=0.5), [
+         touch(True), expect(sent=[["/c/pan_mode", ["speed"]], ["/c/tilt_mode", ["speed"]],
+                                   ["/c/pan_speed", [0]], ["/c/tilt_speed", [0]]]),
+         hand("x", 1), expect(sent=[["/c/pan_speed", [1]], ["/c/tilt_speed", [0]]]),
+         hand("y", 0.25), expect(sent=[["/c/pan_speed", [1]], ["/c/tilt_speed", [-(((0.5 - 0.12) / 0.88) ** 2)]]]),
+         hand("x", 0.54), expect(sent=[["/c/pan_speed", [0]], ["/c/tilt_speed", [-(((0.5 - 0.12) / 0.88) ** 2)]]]),
+         touch(False), expect(x=0.5, y=0.5, sent=[["/c/pan_speed", [0]], ["/c/tilt_speed", [0]]])])
+case("JOYSTICK", "an ordinary pad's block sends nothing and stays where it was let go",
+     node("pad", "XY", tag="joystick:-|" + STICK.split(":")[1], messages=(True, True, False, False), x=0.5, y=0.5), [
+         touch(True), hand("x", 0.9), touch(False), expect(x=0.9, sent=[])])
+
+FX_A, FX_B = "/lumensynth/side_a_fx/mix", "/lumensynth/side_b_fx/mix"
+case("DOUBLE_TAP", "two taps send back where it was, then the reset",
+     node("f", "FADER", tag=f"reset:{FX_A}"), [
+         at(-5000), hand("x", 0.3), *tap(0, 0.8), expect(sent=[]), *tap(200, 0.8),
+         expect(sent=[[FX_A + "/norm", [0.3]], [FX_A + "/reset", []]])])
+case("DOUBLE_TAP", "a drag is no tap; taps too far apart are no double-tap",
+     node("f", "FADER", tag=f"reset:{FX_A}"), [
+         at(-5000), hand("x", 0.3), at(0), touch(True), at(5), hand("x", 0.5), at(50), hand("x", 0.6), at(100), touch(False),
+         *tap(200, 0.6), expect(sent=[]), *tap(1000, 0.6), expect(sent=[])])
+case("DOUBLE_TAP", "an XY pad resets both its parameters",
+     node("pad", "XY", tag="reset:/p/pan,/p/tilt", messages=(True, True)), [
+         at(-5000), hand("x", 0.2), hand("y", 0.7), *tap(0, 0.6), *tap(200, 0.6),
+         expect(sent=[["/p/pan/norm", [0.2]], ["/p/tilt/norm", [0.7]], ["/p/pan/reset", []], ["/p/tilt/reset", []]])])
+
+# ------------------------------------------------------------ a page shared by several Groups
+case("TARGET", "follows tab t's block in its colour, hidden for a Group without it",
+     node("fx", "FADER", tag="101", messages=(True, False, False)), [
+         target(2, 3, (0.1, 0.2, 0.3)), expect({"fx_name.visible": False, "fx_label.visible": False},
+                                               enabled=[False, False, False], visible=False, color=[0.1, 0.2, 0.3]),
+         target(3, 3), expect({"fx_name.visible": True, "fx_label.visible": True}, enabled=[False, False, True], visible=True)],
+     around=[label("fx_name"), label("fx_label")])
+case("TARGET", "an XY pad's blocks of two", node("pad", "XY", tag="11", messages=(True, True, False, False)), [
+    target(2, 2), expect(enabled=[False, False, True, True])])
+
+MEMO = f"11 x={FX_A}|{FX_B}"
+case("TARGET+MEMORY", "keeps each target's value and shows it at a tab change, quietly",
+     node("fx", "FADER", tag=MEMO, messages=(True, False, True, True)), [
+         hear(FX_A, 0.3), expect(took=[False]), hear(FX_B, 0.7), expect(took=[True]),
+         target(2, 2), expect(x=0.7, enabled=[False, False, True, True]), update(), expect(enabled=[False, True, True, True]),
+         hand("x", 0.5), target(1, 2), expect(x=0.3), update(), target(2, 2), expect(x=0.5)])
+case("TARGET+MEMORY+DOUBLE_TAP", "a double-tap resets the block the tab plays",
+     node("fx", "FADER", tag=f"{MEMO} reset:{FX_A}|{FX_B}", messages=(True, False, True, True)), [
+         target(2, 2), update(), at(-5000), hand("x", 0.4), *tap(0, 0.8), *tap(200, 0.8),
+         expect(sent=[[FX_B + "/norm", [0.4]], [FX_B + "/reset", []]], enabled=[False, True, True, True])])
+
+# ------------------------------------------------------------ CHOICE, OFF
+MODE = "/lumensynth/a/blend/mode"
+case("CHOICE", "names: the host's choice selects its step; a pick sends its name",
+     node("mode", "RADIO", tag=f"names {MODE} add multiply screen", steps=3), [
+         init(), hear(MODE, "multiply"), expect(took=[True], x=1, sent=[]), hear(MODE, "SCREEN"), expect(x=2),
+         hear(MODE, "nope"), expect(x=2), hand("x", 0), expect(sent=[[MODE, ["add"]]]),
+         hear("/lumensynth/a/blend/other", "add"), expect(took=[False], x=0)])
+case("CHOICE", "numbers: compared and sent as numbers",
+     node("rate", "RADIO", tag="numbers /lumensynth/a/rate 1 2 4", steps=3), [
+         init(), hear("/lumensynth/a/rate", 4), expect(x=2), hear("/lumensynth/a/rate", "2"), expect(x=1),
+         hand("x", 0), expect(sent=[["/lumensynth/a/rate", [1]]])])
+COUNT, INPUT = "/lumensynth/r/count", "/lumensynth/r/input"
+case("CHOICE", "a Router's inputs: the count sizes the row and spreads its labels; the labels name them",
+     node("row", "RADIO", tag=f"inputs {INPUT} {COUNT} 1 2", steps=2, frame=(100, 0, 400, 40), messages=(True, True, True)), [
+         init(), hear(COUNT, 4),
+         expect({"row_1.frame": [100, 0, 100, 40], "row_2.frame": [200, 0, 100, 40], "row_4.frame": [400, 0, 100, 40],
+                 "row_4.visible": True}, took=[True], steps=4),
+         hear(COUNT, 2), expect({"row_3.visible": False, "row_4.visible": False, "row_2.visible": True}, steps=2),
+         hear(COUNT + "/labels", "Cam", "Gfx"),
+         expect({"row_1.text": "Cam", "row_2.text": "Gfx", "row_3.text": "3", "row_4.text": "4"}, took=[True]),
+         hear(INPUT, 2), expect(x=1), hand("x", 0), expect(sent=[[INPUT, [1]]]),
+         hear(COUNT, 3), expect(x=1, steps=3, sent=[])],
+     around=[label(f"row_{i}") for i in range(1, 5)])
+case("CHOICE", "on a shared page: follows tab t's address, hidden for a Group without it",
+     node("mode", "RADIO", tag="names /a/mode|-|/c/mode add mult", steps=2, messages=(True, False, False)), [
+         init(), target(2, 3, (0.1, 0.2, 0.3)),
+         expect({"mode_name.visible": False, "mode_add.visible": False, "mode_mult.visible": False},
+                enabled=[False, False, False], visible=False, color=[0.1, 0.2, 0.3]),
+         hand("x", 1), expect(sent=[]), target(3, 3),
+         expect({"mode_name.visible": True, "mode_add.visible": True}, enabled=[False, False, True], visible=True),
+         hand("x", 0), expect(sent=[["/c/mode", ["add"]]])],
+     around=[label("mode_name"), label("mode_add"), label("mode_mult")])
+case("CHOICE", "a grid's line: none while the choice is on another line; a pick clears the others and tells the Bypass",
+     node("blend", "RADIO", tag="grid /a/blend add multiply", steps=2), [
+         init(), hear("/a/blend", "screen"), expect(x=-1), hear("/a/blend", "multiply"), expect(x=1),
+         hand("x", 0), expect({"blend_line2.notified": [["clear"]], "blend_bypass.notified": [["picked", "add"]]},
+                              sent=[["/a/blend", ["add"]]]),
+         notify("clear"), expect(x=-1, sent=[]), notify("pick", "multiply"), expect(x=1, sent=[])],
+     around=[node("blend_line2", "RADIO"), node("blend_bypass")])
+
+case("OFF", "lit while the host's choice is off; pressed, off; let go, the choice last heard",
+     node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror horizontal", messages=(True, False)), [
+         init(), hear("/a/mirror", "off"), expect(took=[True], x=1, sent=[]),
+         hear("/a/mirror", "vertical"), expect(x=0),
+         press(), expect({"mirror.notified": [["clear"]], "mirror_line2.notified": [["clear"]]}, sent=[["/a/mirror", ["off"]]]),
+         release(), expect({"mirror.notified": [["pick", "vertical"]]}, sent=[["/a/mirror", ["vertical"]]]),
+         notify("picked", "kaleido"), press(), release(), expect(sent=[["/a/mirror", ["off"]], ["/a/mirror", ["kaleido"]]]),
+         target(2, 2), expect({"mirror_bypass_label.visible": True}, enabled=[False, True], visible=True, color=[0.5, 0.3, 0.7]),
+         press(), release(), expect(sent=[["/b/mirror", ["off"]], ["/b/mirror", ["horizontal"]]])],
+     around=[node("mirror", "RADIO"), node("mirror_line2", "RADIO"), label("mirror_bypass_label")])
+case("OFF", "hidden for a Group without the choice", node("mirror_bypass", tag="off /a/mirror|- mirror horizontal",
+                                                          messages=(True, False)), [
+    init(), target(2, 2), expect({"mirror_bypass_label.visible": False}, visible=False, enabled=[False, False]),
+    press(), expect(sent=[])],
+     around=[label("mirror_bypass_label")])
+
+# ------------------------------------------------------------ LABEL
+NAME = "/lumensynth/a_mix/mix/label"
+case("LABEL", "follows a rename without the words cut at export; a tab without it shows the export's text",
+     label("ctl", tag=f"A \t{NAME}\tSide A mix\tSide A \tMix\n", text="A Mix"), [
+         init(), hear(NAME, "Side A mix"), expect(took=[True], text="A Mix"),
+         hear(NAME, "Side A wash"), expect(text="A Wash"), hear(NAME, "Glow"), expect(text="A Glow"),
+         target(2, 2), expect(text="A Mix"), target(1, 2), expect(text="A Glow")])
+case("LABEL", "an XY pad's two names", label("ctl", tag="\t/p/x/label\tPan\t\tPan\t/p/y/label\tTilt\t\tTilt",
+                                             text="Pan / Tilt"), [
+    init(), hear("/p/y/label", "Height"), expect(text="Pan / Height")])
+case("LABEL", "a rename past the cut words starting with a letter Lua doesn't capitalise",
+     label("ctl", tag=f"\t{NAME}\tSide mix\tSide \tMix", text="Mix"), [
+         init(), hear(NAME, "Side élan"), expect(text="élan")])
+case("LABEL", "the cut words compared as Lua's string.lower does: A-Z alone",
+     label("ctl", tag=f"\t{NAME}\tCôté mix\tCôté \tMix", text="Mix"), [
+         init(), hear(NAME, "CÔTÉ wash"), expect(text="CÔTÉ wash"), hear(NAME, "CôTé wash"), expect(text="Wash")])
+
+# ------------------------------------------------------------ TAB
+TABS = "tabs page_a:1:2:1a8c99 page_a:2:2:804db3 page_b:1:1:d98026"
+TAB_TREE = [label("tab_memory"), node("page_a", "GROUP", tag="fx1 fx2|fx3", children=[node("c1")]),
+            node("page_b", "GROUP", children=[node("tabs")])]
+case("TAB", "picks a page, points its controls at the tab's Group, asks for its values and notes its step",
+     node("tabs_main", "RADIO", tag=TABS, steps=3), [
+         init(), update(),
+         expect({"page_a.visible": True, "page_b.visible": False, "tab_memory.text": "tabs_main:0",
+                 "c1.notified": [["target", [1, 2, *hexrgb("1a8c99")]]]}, color=hexrgb("1a8c99"), sent=[[SYNC, ["fx1", "fx2"]]]),
+         hand("x", 1), expect({"c1.notified": [["target", [2, 2, *hexrgb("804db3")]]], "tab_memory.text": "tabs_main:1"},
+                              color=hexrgb("804db3"), sent=[[SYNC, ["fx3"]]]),
+         hand("x", 2), expect({"page_a.visible": False, "page_b.visible": True, "tabs.notified": [["resync"]],
+                               "tab_memory.text": "tabs_main:2"}, color=hexrgb("d98026"), sent=[]),
+         notify("resync"), expect({"tabs.notified": [["resync"]]})],
+     elsewhere=TAB_TREE)
+case("TAB", "a layout sent whole again: takes the step noted in the root's memory",
+     node("tabs_main", "RADIO", tag=TABS, steps=3), [
+         init(), update(), expect({"page_a.visible": True, "tab_memory.text": "other:1 tabs_main:1"}, x=1,
+                                  sent=[[SYNC, ["fx3"]]])],
+     elsewhere=[label("tab_memory", text="other:1 tabs_main:1"), *TAB_TREE[1:]])
