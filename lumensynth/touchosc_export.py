@@ -567,9 +567,31 @@ TAB_SCRIPT = """\
 -- every script again; TouchOSC keeps the values of the root's own controls, not a row's inside a
 -- page. So each row notes its step in the root's MEMORY label's text ("<row>:<step> ..."), and once
 -- started takes the step noted there, if any, and shows its page, as when it was picked.
+-- The picked step's label (<row>_<k>) is dark where its colour is too light for white (#736:
+-- whichever of the two reads better, by its luminance), the others white on their dim colour.
 local MEMORY = "tab_memory"
 local tabs = {}
 local reshow = false
+
+local function luminance(c)
+  local sum = 0
+  for i, w in ipairs({0.2126, 0.7152, 0.0722}) do
+    local v = c[i]
+    if v <= 0.04045 then v = v / 12.92 else v = ((v + 0.055) / 1.055) ^ 2.4 end
+    sum = sum + w * v
+  end
+  return sum
+end
+
+local function inks(picked)
+  for i = 1, #tabs do
+    local l = self.parent:findByName(self.name .. "_" .. i)
+    if l ~= nil then
+      if i == picked and luminance(tabs[i][4]) > 0.179 then l.textColor = Color(0.08, 0.08, 0.08)
+      else l.textColor = Color(1, 1, 1) end
+    end
+  end
+end
 
 local function parse()
   tabs = {}
@@ -632,6 +654,7 @@ function onValueChanged(key)
   if not reshow then note(math.floor(self.values.x)) end   -- not a step reset by a whole layout, before update() reads the note
   local c = tab[4]
   self.color = Color(c[1], c[2], c[3])
+  inks(math.floor(self.values.x) + 1)
   local shown = {}
   for i = 1, #tabs do shown[tabs[i][1]] = false end
   shown[tab[1]] = true

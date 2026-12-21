@@ -2915,3 +2915,33 @@ def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(ins
         assert order.index(row + part) > order.index("page1_m3_mirror_line3"), part     # over its lines
     assert "-- A module's Bypass for MagicLumenSynth" in prop(kids[row], "script")
     assert prop(kids[row + "_label"], "outlineStyle") == "0"
+
+
+def test_a_picked_tab_s_label_is_dark_on_a_light_colour_in_lua():
+    """#736: white fails on the light palette entries (yellow, light green, light blue). TAB_SCRIPT
+    makes the picked step's label dark where that reads better (luminance over 0.179), white on a
+    dark colour, and every unpicked step's white on its dim colour, for any palette."""
+    te = touchosc_export
+    lua = lua_tree()
+    lua.execute("""
+      root = make("root"); make("tab_memory", root, {values = {text = ""}})
+      bar = make("bar", root)
+      p1 = make("p1", root); p2 = make("p2", root); p3 = make("p3", root)
+      row = make("tabs", bar, {tag = "tabs p1:1:1:ffff00 p2:1:1:0000ff p3:1:1:00a8ad"})
+      for k = 1, 3 do make("tabs_" .. k, bar, {values = {text = "T" .. k}}) end
+      function sendOSC() end
+    """)
+    g = lua.globals()
+    env = lua.eval("run")(te.TAB_SCRIPT, g.row)
+
+    def ink(k):                                                          # tabs_k's text colour
+        return round(g.bar.children[k + 1].textColor.r, 2)
+
+    env.onValueChanged("x")                                              # yellow picked: dark
+    assert [ink(k) for k in (1, 2, 3)] == [0.08, 1, 1]
+    g.row["values"]["x"] = 1
+    env.onValueChanged("x")                                              # blue picked: white
+    assert [ink(k) for k in (1, 2, 3)] == [1, 1, 1]
+    g.row["values"]["x"] = 2
+    env.onValueChanged("x")                                              # the rig's teal: dark
+    assert [ink(k) for k in (1, 2, 3)] == [1, 1, 0.08]

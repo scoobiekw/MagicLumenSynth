@@ -49,7 +49,11 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    - A tab that continues another's page ("Logo 2" after "Logo") keeps its colour.
    - File > Settings > TouchOSC replaces any of these (`lumensynth/touchosc_palette.py`, kept in the
      settings folder's `touchosc.json`): the rules hold for any palette, the rig's is the default.
-   - Labels stay white; the strip's own controls (crossfader, its rows) keep their orange.
+   - Labels stay white, but for a picked tab's on a colour too light for white (#736): there it is
+     near-black, whichever of the two reads better by the colour's luminance (over 0.179), so the
+     light palette entries (yellow, light green, light blue, the rig's teal) stay legible for any
+     palette (TAB_SCRIPT); unpicked tabs keep white on their dim colour. The strip's own controls
+     (crossfader, its rows) keep their orange.
    - What lights over a tab's colour (the input an output shows, a waiting Take's blink, a hold's
      ring) is white, so it stands apart from every colour a palette has.
    - **Module cards** (#727): on Perform and Setup pages each instance's controls, its name and its
