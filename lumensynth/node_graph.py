@@ -3,6 +3,7 @@
 Instances are boxes, wires join their ports. describe(host) gives the pane everything it draws:
     {"instances": [{"id", "name", "short_label", "short_label_own", "module", "version", "category" (CATEGORIES), "position": [x, y] or None,
                     "inputs": [{"id", "kind", "name"}],     a Router's as it has them now
+                    "router": whether it is a Router (a drop onto it wires a new input, #717),
                     "outputs": [{"id", "kind", "name"}],    the first is the main output
                     "fields": [{"id", "name"}],             field-driven parameters: each has
                                                             its own small input port
@@ -75,6 +76,7 @@ from . import group_library
 from . import groups as groups_module
 from . import looks
 from . import page_state
+from . import routers
 from . import shader_folders
 from . import short_labels
 from .manifest import KINDS
@@ -145,6 +147,7 @@ def _describe(host, kept):
                       "category": category(m),
                       "position": list(position) if isinstance(position, list) else None,
                       "inputs": _ports(m.inputs), "outputs": _ports(m.outputs),
+                      "router": routers.of(inst) is not None,
                       "fields": [{"id": p.id, "name": p.id.replace("_", " ")} for p in m.parameters if p.field]})
         for port, (src, out) in inst.wires.items():
             kind = next((p.kind for p in graph.instances[src].manifest.outputs if p.id == out), None)

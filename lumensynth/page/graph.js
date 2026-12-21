@@ -3,9 +3,10 @@
 // has its colour on ports and wires, a field-driven parameter has its own small port, and the wire
 // that closes a feedback loop is dashed. Drag a module from the bar onto a wire to insert it (main
 // input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
-// you). Drag from an output onto an input to wire them; drag a wired input off into space to
-// unwire it; select a box or a wire and press Delete (or Remove) to remove it; drag a box by its
-// head to move it, anywhere (above or left of the others too). Drag the background to draw a box:
+// you). Drag from an output onto an input to wire them (onto a Router's wired input or its box, a
+// wire or a dropped library Group takes its lowest free input, keeping the others; Shift+drop
+// replaces the wired one; #717); drag a wired input off into space to unwire it; select a box or
+// a wire and press Delete (or Remove) to remove it; drag a box by its head to move it, anywhere (above or left of the others too). Drag the background to draw a box:
 // the boxes it touches are selected (Shift+drag adds them, Ctrl+drag takes them out; #260), a click
 // there selects none; Shift-click a box to add it or take it out (Ctrl+A: every box). Selected boxes
 // move together, as one edit, and Delete removes them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
@@ -57,6 +58,18 @@ function marqueePick(mode, was, hit) {
   if (mode === "add") return [...new Set([...was, ...hit])];
   if (mode === "remove") return [...was].filter(id => !hit.includes(id));
   return [...hit];
+}
+// Which input of `box` (the graph's instance) a drop onto its input `port` (null: onto the box
+// itself) wires, given the patch's `wires` (scoobiekw/MagicLumenSynth#717): onto a Router, a drop
+// adds an input, so a wired input, or the box, gives the Router's lowest free input (a gap
+// first, else its spare) and what is wired stays; `replace` (Shift held) wires the input dropped
+// on, as on any other module. Null: nothing to wire.
+function routerTarget(box, wires, port, replace) {
+  const wired = new Set(wires.filter(w => w.to[0] === box.id).map(w => w.to[1]));
+  if (!box.router || (port && (replace || !wired.has(port)))) return port;
+  const free = box.inputs.map(p => p.id).filter(id => /^input\d+$/.test(id) && !wired.has(id))
+    .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)));
+  return free.length ? free[0] : port;
 }
 // The node graph's find box (#670): the boxes whose name, or module's id or name, has `query` in it
 // (any case), and the Groups whose name has, each with the Group it is in (group: its id, or null at
@@ -436,7 +449,7 @@ const graphPane = (() => {
       const name = e.dataTransfer.getData(GROUP_DRAG);
       if (!name || !graph) return;
       e.preventDefault();
-      const p = point(e), target = groupDrop(e.target);
+      const p = point(e), target = groupDrop(e.target, e.shiftKey);
       markSwap(null);
       if (target === null) return say("Drop a Group on the canvas, a wire, an input port or a Group");
       if (target.swap) return swapGroup(target.swap, name).then(r => say(r.ok ? "" : r.error));
@@ -836,17 +849,39 @@ const graphPane = (() => {
   async function placeGroup(name, at, target) {     // target: {on: a wire's [instance, input]} or {into: an input}
     pasted(await api("/api/groups", {action: "place", name, at, ...(target || {})}));
   }
-  function groupDrop(t) {                   // where a dragged library Group lands: {} the canvas, {on}, {into}, {swap}, or null
+  // where a dragged library Group lands: {} the canvas, {on}, {into}, {swap}, or null; onto a
+  // Router's wired input or its box, its lowest free input unless `replace` (Shift; #717)
+  function groupDrop(t, replace) {
     if (t.classList.contains("hit")) return {on: t.dataset.to.split("/")};
     const box = t.closest && t.closest(".node.group-box");
     if (box && !t.classList.contains("port-hit")) return {swap: box.dataset.id};   // onto a Group: Swap
-    if (!(t.classList.contains("port-hit") && t.dataset.dir === "in")) return {};
+    if (!(t.classList.contains("port-hit") && t.dataset.dir === "in")) {
+      const onto = boxUnder(t), into = onto && dropTarget(onto[0], null, replace);
+      return into ? {into} : {};
+    }
     const [id, port] = t.dataset.key.split("/");
     if (id === IN || id === OUT) return null;
     const g = groupById(id);
-    if (!g) return {into: [id, port]};
-    const p = g.inputs.find(p => p.id === port);   // a Group's input port: the member's it stands for
-    return p ? {into: p.port} : null;
+    const p = g ? g.inputs.find(p => p.id === port) : null;   // a Group's input port: the member's it stands for
+    if (g && !p) return null;
+    const [member, input] = p ? p.port : [id, port];
+    return {into: dropTarget(member, input, replace)};
+  }
+  // the instance whose box (not a Group's, an In's or an Out's) element t is in, as [id, null], or null
+  function boxUnder(t) {
+    const n = t && t.closest && t.closest(".node");
+    if (!n || n.classList.contains("group-box") || n.dataset.id === IN || n.dataset.id === OUT) return null;
+    return [n.dataset.id, null];
+  }
+  // what a drop onto instance id's input `port` (null: onto its box) wires, [id, port] or null: onto a
+  // Router, its lowest free input unless `replace` (routerTarget); `moving`: the input whose wire
+  // is being dragged off, free for it
+  function dropTarget(id, port, replace, moving) {
+    const b = (graph.instances || []).find(i => i.id === id);
+    if (!b) return port ? [id, port] : null;
+    const wires = moving ? graph.wires.filter(w => w.to[0] !== moving[0] || w.to[1] !== moving[1]) : graph.wires;
+    const to = routerTarget(b, wires, port, replace);
+    return to ? [id, to] : null;
   }
   function build() {
     shown = scene();
@@ -1007,7 +1042,8 @@ const graphPane = (() => {
       busy = false;
       const over = m.target && m.target.dataset && m.target.dataset.dir === "in" ? m.target.dataset.key : null;
       const over_ = (snap ? snap.key : over || "").split("/");
-      const into = over_.length > 2 ? real(over_[0], over_[1], "in") : null;      // a Group port: its member's
+      const onto = over_.length > 2 ? real(over_[0], over_[1], "in") : boxUnder(m.target);   // a Group port: its member's
+      const into = onto && dropTarget(onto[0], onto[1], m.shiftKey, target);     // onto a Router: a new input (#717)
       const same = into && target && into[0] === target[0] && into[1] === target[1];
       if (!moved && dir === "in") return select({wire: target.join("/")});     // a click: its wire, as on the wire
       const edits = [];
