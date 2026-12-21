@@ -196,9 +196,9 @@ the beats.
 
 ## `soap_film.json`: Soap film: a draining, swirling thin film
 
-**Thin film** (scoobiekw/MagicLumenSynth#763) into Interference's Path in white light, with a Path
-offset of 275 nm for the half wave the film's front surface adds on reflection (so the thinnest
-film is dark) and Exposure -1. One Viewer shows the colours (and Video Out sends them), one the
+**Thin film** (scoobiekw/MagicLumenSynth#763) into Interference's Path in white light, with **Reflected**
+on (Interference 0.3.0: the half wave the film's front surface adds, at every wavelength, so the
+thinnest film is black) and Exposure -1. One Viewer shows the colours (and Video Out sends them), one the
 film's path as grey. Drain 1 thins the top to nothing; Swirl 0.3 at Scale 0.35, Speed 2 loops/min
 (a loop every 30 s); the stir point wanders on a 16-bar LFO on Stir X. The Perform view holds the
 film's controls, so the patch's TouchOSC export draws Stir X/Y as an XY pad.

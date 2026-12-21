@@ -108,8 +108,8 @@
       "seed": 2,
       "params": {
         "light": "white",
-        "path_offset": 275,
-        "exposure": -1
+        "exposure": -1,
+        "reflected": true
       }
     },
     {
