@@ -109,7 +109,7 @@ def test_shown_sources_are_read_back_at_the_pages_rate_and_selected_follows_the_
     client = feed.attach(Sock(), "peer", CODE)
     try:
         feed._look = lambda host, graph: graph.chosen       # no patch to list: Selected alone
-        client.show({SELECTED: [320, 180], "nothing_here": [320, 180]})
+        client.show({SELECTED: [300, 180], "nothing_here": [320, 180]})
         client.set_fps(8)
         reader = FakeReadback()
         for n in range(60):                                 # one second at 60 fps
@@ -117,12 +117,12 @@ def test_shown_sources_are_read_back_at_the_pages_rate_and_selected_follows_the_
             feed.request(reader, host, n)
             clock[0] += 1 / 60
         assert [k for _, k in reader.asked] == [SELECTED] * 8
-        assert reader.boxes[SELECTED][0] == (320, 180)
+        assert reader.boxes[SELECTED][0] == (320, 192)          # in steps of SNAP: a texture kept for each
         assert feed.watched() == ["pattern2"]               # it runs while shown
         client.set_fps(1000)
         assert client.fps == controller_feed.MAX_FPS
         client.show({SELECTED: [99999, 5]})
-        assert client.tiles == {SELECTED: (controller_feed.MAX_SIDE, 5)}
+        assert client.tiles == {SELECTED: (controller_feed.MAX_SIDE, controller_feed.SNAP)}
     finally:
         feed.close()
     feed.request(FakeReadback(), host, 61)
@@ -227,7 +227,7 @@ def test_the_page_gets_the_sources_and_jpeg_pictures_of_what_it_shows(host, wc, 
         assert told["selected"] == ["mixer1", "Fader"]
         assert set(pictures) == {"side_a", SELECTED}
         for sid, size, data in pictures.values():
-            assert size == (32, 18)
+            assert size == (64, 36)                             # the canvas's shape, in a 64 x 64 box
             assert Image.open(io.BytesIO(data)).format == "JPEG"
         status = wc.status()["viewers"]
         assert len(status) == 1 and status[0]["frames"] >= 2 and status[0]["kbps"] > 0

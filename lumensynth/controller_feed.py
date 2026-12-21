@@ -24,7 +24,8 @@ Selected keeps what it points at running.
 
 The WebSocket (RFC 6455, viewer_feed.py's framing; GET /viewers?k=CODE):
   page -> host  text: {"show": {"<source id>": [width, height], ...}, "fps"?: n}, the tiles it
-                shows and their sizes in pixels (at most MAX_SIDE a side), whenever they change;
+                shows and their sizes in pixels (rounded up to SNAP, at most MAX_SIDE a side; the
+                picture is that box's largest of the canvas's shape), whenever they change;
                 fps: how often it wants each (at most MAX_FPS, and the Output rate);
                 {"ping": t}, answered {"pong": t}
   host -> page  text: {"sources": [[id, name], ...], "selected": [instance id, name] | null} on
@@ -59,6 +60,9 @@ SELECTED = "@selected"      # never an instance's or a Group's id (host.INSTANCE
 DEFAULT_FPS = 8.0
 MAX_FPS = 15.0
 MAX_SIDE = 960              # px a side a tile can ask for (a tile tapped larger)
+SNAP = 64                   # tile sizes are rounded up to steps of this: each size read back keeps
+                            # a texture on the GPU (Previews.targets), so a page resized again and
+                            # again must not make a new one each time
 MAX_TILES = 8               # sources one page can show at once
 QUALITY = 70                # JPEG quality
 MAX_CLIENTS = 4             # pages at once (web_controller.MAX_CLIENTS)
@@ -123,7 +127,7 @@ class Client:
             except (TypeError, ValueError):
                 continue
             if w >= 1 and h >= 1:
-                out[str(sid)] = (min(w, MAX_SIDE), min(h, MAX_SIDE))
+                out[str(sid)] = (min(-(-w // SNAP) * SNAP, MAX_SIDE), min(-(-h // SNAP) * SNAP, MAX_SIDE))
         self.tiles = out
 
     def set_fps(self, fps):
