@@ -11,6 +11,7 @@ import json
 import math
 import os
 import sys
+import threading
 import time
 
 import pytest
@@ -617,18 +618,43 @@ def test_a_live_edit_keeps_the_camera_open(running):
     assert r.host.service("ptz2", "ptz").client is None         # no address: no camera
 
 
-@pytest.mark.timing
+class _WatchedSocket:
+    """A socket that notes which thread calls each of its methods, and otherwise is the socket."""
+
+    def __init__(self, sock):
+        self._sock, self.calls = sock, []
+
+    def __getattr__(self, name):
+        attr = getattr(self._sock, name)
+        if not callable(attr):
+            return attr
+
+        def call(*args, **kwargs):
+            self.calls.append((threading.get_ident(), name))
+            return attr(*args, **kwargs)
+        return call
+
+
 def test_a_silent_camera_never_stalls_a_frame(running):
+    """A camera that never answers can't hold up the frame: the frame thread never touches the
+    camera's socket, which only the client's own thread sends on and waits at (#608). Checked by
+    who calls the socket rather than by timing frames, which a loaded runner slows anyway."""
     r = running()
     r.cam.answering = False
-    worst, t0 = 0.0, time.monotonic()
-    while time.monotonic() - t0 < 1.0:
+    r.run(0.1)
+    client = r.host.service("ptz1", "ptz").client
+    assert wait_for(lambda: client._sock is not None, WAIT)
+    watched = client._sock = _WatchedSocket(client._sock)
+    frame_thread, t0, frames = threading.get_ident(), time.monotonic(), 0
+    while time.monotonic() - t0 < 1.0 or frames < 30:
         s = time.monotonic()
         r.host.set_time(s - r.t0)
         r.host.run_frame()
         r.send("pan", math.sin(s))
-        worst = max(worst, time.monotonic() - s)
-    assert worst < 0.1
+        frames += 1
+    assert [name for ident, name in watched.calls if ident == frame_thread] == []
+    sent = [name for ident, name in watched.calls if ident != frame_thread]
+    assert "sendto" in sent and "recvfrom" in sent           # the client's thread: sends, and waits for replies
     assert "not answering" in r.host.service("ptz1", "ptz").report()["status"]
 
 
