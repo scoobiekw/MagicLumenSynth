@@ -20,6 +20,7 @@ pytest.importorskip("moderngl")
 
 from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
 from lumensynth import shader_import  # noqa: E402
 from lumensynth import shader_manager  # noqa: E402
@@ -271,8 +272,7 @@ def test_the_marks_arent_sorted_in_as_a_loose_shadertoy_export(tmp_path):
 
 # ---------------------------------------------------------------------------- the pane (page.html)
 def page():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 def test_rows_are_picked_one_by_click_more_by_ctrl_and_a_run_by_shift():

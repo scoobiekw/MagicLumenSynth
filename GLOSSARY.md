@@ -412,6 +412,10 @@ _Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
 The controller page the host serves to tablets and phones on TCP 9013 (`web_controller.py`, MagicLumenSynth#684), opened from the QR code in File > Settings > Web controller: the Perform view, Tap and the PTZ cameras, over a WebSocket. Its link carries a **pairing code**; a page without it is refused. Its control messages go the OSC server's way; its feedback is its own (one sender thread), not OSC feedback.
 _Avoid_: web remote, browser controller
 
+**Served layout**:
+The running patch's TouchOSC layout as the app serves it to TouchOSC itself (`touchosc_serve.py`) and to the Web controller (`served_layout.py`, MagicLumenSynth#721): made once for both, again only when what it shows changes, at a version both get; a client is sent the whole layout, or the controls that changed since its version. Unlike File > Export TouchOSC layout, nothing is saved.
+_Avoid_: live layout, pushed layout
+
 **OSC monitor**:
 The pane (View > OSC monitor) listing the latest control messages from outside the page: OSC messages, and MIDI and game controller controls through their mappings, each marked applied or ignored with the host's reason (`messages.ControlMonitor`, MagicLumenSynth#145). The page's own edits aren't listed. A stream to one address is one line with a count, and the host keeps them only while the pane is open.
 _Avoid_: OSC log (the OSC server's short summary in the status line)

@@ -20,7 +20,7 @@ NDI has no readback: the module shows what it last sent, and never where the cam
   isn't known (its parameter is stale: sending it would move the camera back), until the other is
   set too; the page says which (NdiPtz.report's "waiting");
 - speed mode (`pan_speed`, `tilt_speed`, `zoom_speed`, -1..1): NDI's own speed commands, at that
-  share of max_speed, sent again every REPEAT seconds while off zero (NDI expects them repeated),
+  share of max_speed (pan and tilt from SLOWEST just past the deadzone, so a small push moves), sent again every REPEAT seconds while off zero (NDI expects them repeated),
   and a stop when it comes back. With no readback, a drive can't keep within the Range: only
   position mode keeps to the limits. Pan and tilt share a command: while either drives, a position
   change to the other waits until the drive ends;
@@ -30,15 +30,17 @@ NDI has no readback: the module shows what it last sent, and never where the cam
 Presets are the camera's own (0..99): Recall goes at max_speed. Store writes the camera's memory.
 
 What the Tongveo's NDI|HX source does (checked by hand on #338, against its VISCA readback): the
-speed commands work (one keeps going until a stop, so REPEAT is only for cameras that want them
-repeated), pan +1 left and tilt +1 up as NDI says; set_pan_and_tilt_values moves it only for
+speed commands work (one keeps going until a stop, but now and then one is lost: sent once, a slow
+drive moved the head on some tries and not on others, so REPEAT matters there too, #676), pan +1 left and tilt +1 up as NDI says; set_pan_and_tilt_values moves it only for
 (0, 0), to its home, and set_zoom_level not at all, though both are answered true. So on that
 camera use speed mode, or the PTZ module over VISCA, for positions. Checked again on
 scoobiekw/MagicLumenSynth#668 with VISCA readback: set_pan_and_tilt_values (0.3, 0), (0.3, 0.2),
 (-0.3, -0.1) and (0.5, 0) left it where it was, (0, 0) sent it home and zoomed it out. So pan,
 tilt and zoom default to speed mode; position mode is for cameras that take NDI's absolute moves.
 A TouchOSC layout drives pan and tilt as a joystick (touchosc_export.JOYSTICK_SCRIPT), setting speed
-mode itself. Studio Monitor showing a PTZ camera says it takes PTZ too, and passes the commands on.
+mode itself. A PTZ head in NDI In's Group (the performance instrument's NDI PTZ) has priority
+over VISCA; while its camera doesn't answer, it hands its moves to NDI In (ptz.Handover, #676).
+Studio Monitor showing a PTZ camera says it takes PTZ too, and passes the commands on.
 
 All calls go out on the Worker's thread, coalesced (one slot per kind of command, the newest value
 wins) and at most `command_rate` a second, so a frame never waits on the network. Control turns
@@ -60,6 +62,7 @@ from .ptz import ranges
 log = logging.getLogger("lumensynth.ndi_ptz")
 
 TOP = {"pan": 1.0, "tilt": 1.0, "zoom": 0.5}    # nominal top speed, module units a second
+SLOWEST = 0.02          # NDI pan/tilt speed: the least that moves the Tongveo's head (0.01 doesn't, #676)
 REPEAT = 0.25           # seconds: a speed command is sent again this often while it lasts
 RATE = 20.0             # calls a second, at most (command_rate)
 ASK_EVERY = 0.5         # seconds between asking the receiver whether its source takes PTZ
@@ -87,6 +90,17 @@ STOPS = (("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("f
 def _unit(v, lo=0.0):
     """Kept to lo..1, as cyndilib insists."""
     return min(max(float(v), lo), 1.0)
+
+
+def _drive_speed(s, limit, pan_tilt):
+    """A speed parameter past the deadzone as NDI's speed: pan and tilt from SLOWEST (the
+    deadzone's edge) to `limit` (a full push), so the least push still moves the head; zoom from
+    0, its slowest not measured. A `limit` under SLOWEST caps it."""
+    s = max(-1.0, min(s, 1.0))
+    if not pan_tilt:
+        return s * limit
+    lo = min(SLOWEST, limit)
+    return math.copysign(lo + (abs(s) - DEADZONE) / (1.0 - DEADZONE) * (limit - lo), s)
 
 
 @dataclass
@@ -124,7 +138,7 @@ class Control:
         for axis in AXES:
             if params[f"{axis}_mode"] == "speed":
                 s = float(params[f"{axis}_speed"])
-                speeds[axis] = 0.0 if abs(s) < DEADZONE else max(-1.0, min(s, 1.0)) * limit
+                speeds[axis] = 0.0 if abs(s) < DEADZONE else _drive_speed(s, limit, axis != "zoom")
                 if speeds[axis]:            # driven: where it ends up isn't known
                     self.cmd[axis], self.held[axis] = None, float(params[axis])
         # pan and tilt share NDI's command: while either drives, or on the frame its stop goes,

@@ -465,11 +465,12 @@ class SendService(Service):
         size = (int(size[0]), int(size[1]))
         if self.texture is not None and self.texture.size == size:
             return
-        for obj in (self.fbo, self.texture):
-            if obj is not None:
-                obj.release()
-        self.texture = self.graph.ctx.texture(size, 4, dtype="f1")
-        self.fbo = self.graph.ctx.framebuffer(color_attachments=[self.texture])
+        pool = self.graph.pool          # (gl_pool.py: the graph an edit replaced gave its back)
+        if self.texture is not None:
+            pool.release_framebuffer(self.fbo)
+            pool.give_back(self.texture)
+        self.texture = pool.texture(size, "f1")
+        self.fbo = pool.framebuffer([self.texture])
 
     def _encode(self, inst, params):
         """Encode the Output's picture into self.texture, resized to it, and say what it is in
@@ -552,8 +553,9 @@ class SendService(Service):
             self.graph.sends.projectors.show(inst.id, self.projector_screen(inst), self.texture)
 
     def release(self):
-        for obj in (self.vao, self.fbo, self.texture):
-            obj.release()
+        self.vao.release()
+        self.graph.pool.release_framebuffer(self.fbo)
+        self.graph.pool.give_back(self.texture)
         self.graph.give_back(self.program)
 
 

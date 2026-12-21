@@ -20,6 +20,7 @@ from gl_context import check_context  # noqa: E402
 from key_dispatch import node  # noqa: E402
 from key_dispatch import page_code  # noqa: E402
 from lumensynth import layout  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import page_state  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth import store  # noqa: E402
@@ -215,8 +216,7 @@ console.log(JSON.stringify(out));
 
 
 def test_the_page_asks_for_what_changed_since_its_last_poll():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        poll = re.search(r"^async function poll\(\) \{.*?^\}$", f.read(), re.S | re.M).group(0)
+    poll = re.search(r"^async function poll\(\) \{.*?^\}$", page_source.page_text(), re.S | re.M).group(0)
     assert '"/api/state?since="' in poll and "stateFrom(polled" in poll and "render(polled.state)" in poll
 
 

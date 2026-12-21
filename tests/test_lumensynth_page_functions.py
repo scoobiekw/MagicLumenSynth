@@ -9,13 +9,13 @@ import collections
 import os
 import re
 
+from lumensynth import page_source
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGE = os.path.join(ROOT, "lumensynth", "page.html")
 
 
 def test_no_two_top_level_functions_share_a_name():
-    with open(PAGE, encoding="utf-8") as f:
-        names = re.findall(r"^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(", f.read(), re.MULTILINE)
+    names = re.findall(r"^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(", page_source.page_text(), re.MULTILINE)
     assert names, "found no top-level functions in page.html"
     twice = sorted(n for n, k in collections.Counter(names).items() if k > 1)
     assert not twice, f"page.html declares these top-level functions more than once (the last wins): {twice}"

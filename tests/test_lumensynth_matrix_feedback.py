@@ -22,6 +22,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import matrix  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 
@@ -150,8 +151,7 @@ def test_a_salvo_holding_one_loads_without_asking(host):
 
 
 def test_the_page_asks_route_or_cancel():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert "It feeds back into itself (one frame behind)." in page
     assert '[["Route", () => send(addr(o.id), i.number, CFG.matrix.confirm)], ["Cancel", null]]' in page
     assert 'td.classList.add("loop")' in page

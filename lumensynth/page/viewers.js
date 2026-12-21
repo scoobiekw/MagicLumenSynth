@@ -1,0 +1,126 @@
+// ---------------------------------------------------------------- Viewers (#75)
+// A plain pane per Viewer. Its pictures come over a WebSocket (viewer_feed.py) as raw RGB, bottom
+// row first, and are drawn with WebGL. The page tells the host which panes it shows and at what
+// size: those run (Host.watch); a hidden page shows none. Clicking an instance's head makes it the
+// last Preview. Clicking a pane that shows a Tracker's picture picks the dye's hue there (a Key's
+// picture: its key colour)
+// (the host's pick address, x y, -1..+1 across the picture, +y down; the picture is drawn
+// whole, letterboxed by object-fit: contain). window.viewerReport() is what the self-test reads.
+const viewerPanes = (() => {
+  const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap, tracker}
+  let ws = null, root = null, sig = "", sentShow = "";
+  function pick(p, e) {                     // a click on a pane: the point of the picture, to its Tracker or Key
+    if (!p.tracker || !p.canvas.width) return;
+    const r = p.canvas.getBoundingClientRect(), cw = p.canvas.width, ch = p.canvas.height;
+    const k = Math.min(r.width / cw, r.height / ch), w = cw * k, h = ch * k;
+    const x = ((e.clientX - r.left - (r.width - w) / 2) / w) * 2 - 1, y = ((e.clientY - r.top - (r.height - h) / 2) / h) * 2 - 1;
+    if (Math.abs(x) <= 1 && Math.abs(y) <= 1) send(CFG.control.pick.replace("{instance}", p.tracker), x, y);
+  }
+  const VS = "attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
+  const FS = "precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }";
+  function glFor(canvas) {
+    const gl = canvas.getContext("webgl", {antialias: false, alpha: false});
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(pr); gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, "p");
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                          [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    return gl;
+  }
+  function showing() {
+    const out = {};
+    if (document.visibilityState === "hidden") return out;
+    for (const [id, p] of Object.entries(panes)) {
+      const r = p.box.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      if (r.width > 0 && r.height > 0) out[id] = [Math.round(r.width * d), Math.round(r.height * d)];
+    }
+    return out;
+  }
+  function tell(force) {
+    const show = JSON.stringify({show: showing()});
+    if (ws && ws.readyState === 1 && (force || show !== sentShow)) { ws.send(show); sentShow = show; }
+  }
+  function draw(data) {
+    const v = new DataView(data), w = v.getUint32(0, true), h = v.getUint32(4, true), n = v.getUint32(12, true);
+    const id = new TextDecoder().decode(new Uint8Array(data, 16, n)), p = panes[id];
+    if (!p) return;
+    const gl = p.gl;
+    if (p.canvas.width !== w || p.canvas.height !== h) { p.canvas.width = w; p.canvas.height = h; gl.viewport(0, 0, w, h); }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(data, 16 + n));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    p.draws.push(performance.now()); p.count++;
+    if (p.draws.length > 400) p.draws.splice(0, 200);
+  }
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/api/viewers`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => tell(true);
+    ws.onmessage = e => { if (typeof e.data !== "string") draw(e.data); };
+    ws.onclose = () => { ws = null; setTimeout(connect, 1000); };
+  }
+  const resized = new ResizeObserver(() => tell(false));
+  function build(viewers) {
+    for (const k of Object.keys(panes)) { panes[k].box.remove(); delete panes[k]; }
+    for (const v of viewers) {
+      const box = Object.assign(document.createElement("div"), {className: "viewer"});
+      box.dataset.id = v.id;
+      const canvas = document.createElement("canvas");
+      const label = Object.assign(document.createElement("span"), {className: "caption"});     // in its pane's bar (tiles)
+      box.append(canvas);
+      root.append(box);
+      panes[v.id] = {box, canvas, gl: glFor(canvas), label, draws: [], count: 0, cap: v.refresh_cap, tracker: null};
+      canvas.addEventListener("click", e => pick(panes[v.id], e));
+      resized.observe(box);
+    }
+    tell(false);
+  }
+  let lastPreview;                         // the instance last-preview was last drawn for
+  function update(s) {
+    if (!root) {
+      root = $("parked");                   // each Viewer's pane: tiles places it
+      document.addEventListener("visibilitychange", () => tell(false));
+      document.addEventListener("click", e => {
+        const head = e.target.closest(".instance .head");
+        if (head) api("/api/last_preview", {instance: head.closest(".instance").dataset.id});
+      });
+      connect();
+    }
+    const viewers = s.viewers || [], now = viewers.map(v => v.id).join(",");
+    if (now !== sig) { sig = now; build(viewers); }
+    for (const v of viewers) {
+      const p = panes[v.id];
+      p.cap = v.refresh_cap;
+      p.tracker = v.picks ? v.shows : null;
+      p.canvas.classList.toggle("picks", !!p.tracker);
+      p.canvas.title = !p.tracker ? "" : v.picks === "colour" ? "Click the screen to set this Key's key colour"
+                                                             : "Click the dye to set this Tracker's hue";
+      const what = v.follows_label || choiceLabel(v.follows);     // an Output's name, when it follows one (#401)
+      const label = `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`;
+      if (p.label.textContent !== label) { p.label.textContent = label; p.label.title = label; }
+    }
+    const previewed = s.last_preview;
+    const marked = previewed && document.querySelector(`.instance[data-id="${CSS.escape(previewed)}"]`);
+    if (s.last_preview !== lastPreview || (marked && !marked.classList.contains("last-preview"))) {   // a change, or rebuilt tiles: a big patch has 100+
+      lastPreview = s.last_preview;
+      document.querySelectorAll(".instance").forEach(el => el.classList.toggle("last-preview", el.dataset.id === s.last_preview));
+    }
+    afterLayout("viewers", () => tell(false));     // it reads the panes' sizes: once per frame, not mid-render
+  }
+  // per Viewer pane this window shows: its refresh cap, frames drawn, and frames a second over the
+  // last 2 s it drew
+  window.viewerReport = () => Object.entries(panes).filter(([, p]) => p.box.closest("#tiles")).map(([id, p]) => {
+    const t = performance.now(), recent = p.draws.filter(d => t - d <= 2000);
+    const span = p.draws.length ? Math.min(2000, t - p.draws[0]) : 0;
+    return {id, cap: p.cap, frames: p.count, seconds: span / 1000,
+            fps: span >= 1000 ? recent.length / (span / 1000) : 0};
+  });
+  return {update, box: id => panes[id] ? panes[id].box : null, caption: id => panes[id] ? panes[id].label : null};
+})();

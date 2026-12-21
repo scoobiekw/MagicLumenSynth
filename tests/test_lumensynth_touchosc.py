@@ -28,6 +28,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import groups  # noqa: E402
 from lumensynth import matrix  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
@@ -398,9 +399,21 @@ def pages(blob):
 
 
 def top_pages(blob):
-    """The master row's pages beside Perform (the Nest page, Setup): the root's Groups."""
+    """The master pager's pages beside Perform (the Nest page, Setup): the root's Groups but the top
+    bar and its menus (#727)."""
     return [n for n in tree(blob).find("node").findall("children/node")
-            if n.get("type") == "GROUP" and prop(n, "name") != "perform"]
+            if n.get("type") == "GROUP" and prop(n, "name") != "perform" and not is_bar(n)]
+
+
+def is_bar(n):
+    """The top bar or one of its menus (#727)."""
+    return prop(n, "name") == "bar" or (prop(n, "name") or "").startswith("menu_")
+
+
+def bar_kids(blob):
+    """The top bar's items, and every menu's: {name: node} (#727)."""
+    return {prop(k, "name"): k for n in tree(blob).find("node").findall("children/node") if is_bar(n)
+            for k in n.findall("children/node")}
 
 
 def text_of(n):
@@ -409,10 +422,13 @@ def text_of(n):
 
 def tab_row(blob, name="tabs"):
     """A tab row's steps: (text, page name, t, n), as TAB_SCRIPT reads them from its tag: Perform's
-    ("tabs"), Setup's ("setup_tabs") or the master row ("master")."""
+    ("tabs"), Setup's ("setup_tabs") or the master pager ("master"); the last two hidden, their texts
+    the top bar's and its menus' tiles' (#727), Setup's its bar item's."""
     parent = perform_group(blob) if name == "tabs" else setup_group(blob) if name == "setup_tabs" else tree(blob).find("node")
     tabs = next(n for n in parent.findall("children/node") if prop(n, "name") == name)
-    texts = {prop(n, "name"): text_of(n) for n in parent.findall("children/node") if n.get("type") == "LABEL"}
+    texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
+    texts["master_1"] = texts.get("master_1", "Setup")
+    texts.update({f"master_{k + 1}": "Perform" for k, w in enumerate(prop(tabs, "tag").split()[1:]) if w.startswith("perform:")})
     steps = [w.split(":")[:3] for w in prop(tabs, "tag").split()[1:]]
     assert len(steps) == int(prop(tabs, "steps"))
     return [(texts[f"{name}_{k + 1}"], page, int(t), int(n)) for k, (page, t, n) in enumerate(steps)]
@@ -546,11 +562,10 @@ def nest_page(blob):
     return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == page)
 
 
-def test_the_master_row_is_setup_the_slots_and_perform_with_setup_and_perform_in_the_corners(instrument):
-    """Setup at the left end, then as the rig's Nest One, Nest Two, ...: a tab per output of the Source
-    matrix (its label), sharing the Nest page, then the Destinations Matrix's own page (#632; its short
-    label), then Perform, shown at the start, at the right end: the row runs along the screen's
-    bottom, so each takes a corner, the quickest places to hit (Fitts's law)."""
+def test_the_master_pager_is_setup_the_slots_and_perform_picked_from_the_top_bar(instrument):
+    """The master pager's steps: Setup, then as the rig's Nest One, Nest Two, ...: a step per output
+    of the Source matrix (its label), sharing the Nest page, then the Destinations Matrix's own page
+    (#632; its short label), then Perform, shown at the start. Hidden (#727): the top bar picks them."""
     blob, _ = instrument_layout(instrument)
     top = tab_row(blob, "master")
     slots = ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
@@ -561,7 +576,10 @@ def test_the_master_row_is_setup_the_slots_and_perform_with_setup_and_perform_in
     shown = int(next(v.findtext("default") for v in radio.findall("values/value") if v.findtext("key") == "x"))
     assert top[shown][1] == "perform" and prop(perform_group(blob), "visible") != "0"
     assert prop(nest_page(blob), "visible") == "0" and prop(setup_group(blob), "visible") == "0"
-    assert frame(nest_page(blob)) == (0, 0, touchosc_export.SIZE[0], touchosc_export.BODY_H)
+    assert prop(radio, "visible") == "0" and prop(radio, "interactive") == "0"
+    _, y, _, h = frame(nest_page(blob))
+    grid_top = min(frame(n)[1] for n in nest_page(blob).findall("children/node") if n.get("type") == "BUTTON")
+    assert y + grid_top >= touchosc_export.TOP_H and y + h <= touchosc_export.SIZE[1] - 16
 
 
 def test_each_input_has_a_page_of_its_own_under_setup(instrument):
@@ -577,6 +595,7 @@ def test_each_input_has_a_page_of_its_own_under_setup(instrument):
     assert [prop(by_name[page], "visible") for _, page, _, _ in tabs] == ["1"] + ["0"] * (len(tabs) - 1)
     ptz = by_name[tabs[2][1]]
     assert frame(ptz) == (0, 0, touchosc_export.SIZE[0], touchosc_export.SETUP_PAGE_H)
+    assert frame(setup_group(blob))[1] == touchosc_export.TOP_H
     addresses = {a for n in played(ptz) for a in paths(n)}
     assert "/lumensynth/ndi_ptz_head/pan_speed" in addresses                 # its joystick (#668)
     assert any(a.startswith("/lumensynth/ndi_ptz_color/") for a in addresses)   # and its colour
@@ -1198,7 +1217,7 @@ def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     x, _, w, _ = tab_x["Composition"]
     assert x <= mx and mx + mw <= x + w and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
     assert (mw, mh) == frame(nodes["side_a_blend_opacity2"])[2:]                    # the Master as the others
-    assert frame(root) == (0, 0, touchosc_export.SIZE[0], touchosc_export.BODY_H)
+    assert frame(root) == (0, 0, *touchosc_export.SIZE)
     assert strip(blob)[-6:] == ["comp_opacity1", "tap", "crossfader_crossfade", *TEMPO]   # the crossfader's blend:
     comp_page = next(page for text, page, _, _ in tab_row(blob) if text == "Composition")
     comp = next(p for p in pages(blob) if prop(p, "name") == comp_page)                 # on Composition's page
@@ -1206,11 +1225,12 @@ def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     _, ly, _, lh = frame(nodes["side_a_blend_opacity2"])               # no line of rows: the levels take it
     assert ly + lh == touchosc_export.BOTTOM_Y - touchosc_export.GAP
     assert not [n for n in nodes if n.startswith("reserved")]
+    below = touchosc_export.TOP_H + touchosc_export.PAGE_H
     for n in root.findall("children/node"):
         if n.get("type") == "GROUP":
-            assert frame(n) == (0, 0, touchosc_export.SIZE[0], touchosc_export.PAGE_H), prop(n, "name")
+            assert frame(n) == (0, touchosc_export.TOP_H, touchosc_export.SIZE[0], touchosc_export.PAGE_H), prop(n, "name")
         else:
-            assert frame(n)[1] >= touchosc_export.PAGE_H, prop(n, "name")
+            assert frame(n)[1] >= below, prop(n, "name")
 
 
 def test_each_effect_on_a_page_is_a_group_with_its_name_over_it_and_a_bypass_under_it(instrument):
@@ -1570,19 +1590,29 @@ def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instr
         assert "armed = false" in retarget and "base = self.color" in retarget
 
 
-def test_a_routers_preview_sits_under_its_program_half_height_and_unnamed(instrument):
-    """As the rig's: the Program row named, its steps named after what feeds each, and the
-    Preview under it at half its height, with no names (the row above says them); its Take beside."""
+def test_a_bus_row_is_its_program_over_its_preview_unnamed_then_quantize_and_take(instrument):
+    """#727: the Program row unnamed, its steps named after what feeds each, the Preview under it
+    2/3 its height (the maintainer's), with no names (the row above says them), which tells them
+    apart; then Quantize, unnamed, its steps a touch target each, the choice always shown; its
+    Take beside. The sources take the room: 10 of them would still share the line."""
     blob, _ = instrument_layout(instrument)
     page = pages(blob)[0]
     kids = {prop(n, "name"): n for n in page.findall("children/node")}
     program, preview, take = kids["page1_m0_program"], kids["page1_m0_preview"], kids["page1_m0_take"]
     px, py, pw, ph = frame(program)
     vx, vy, vw, vh = frame(preview)
-    assert (vx, vw) == (px, pw) and vy > py + ph and vh == ph // 2
+    assert (vx, vw) == (px, pw) and vy > py + ph and vh == ph * 2 // 3
     assert not [n for n in kids if n.startswith("page1_m0_preview_")]                  # no names
+    assert "page1_m0_program_name" not in kids and "page1_m0_quantize_name" not in kids
     assert [text_of(kids[f"page1_m0_program_{i}"]) for i in (1, 4)] == ["Cam 1", "Deck 1"]
-    assert frame(take)[0] > px + pw and frame(take)[1] == py
+    quantize = kids["page1_m0_quantize"]
+    qx, qy, qw, qh = frame(quantize)
+    assert qx > px + pw and qy == py and qh >= 44 and 44 <= qw / int(prop(quantize, "steps")) <= 48
+    assert int(prop(quantize, "steps")) == 3 and prop(quantize, "script").startswith("-- A row of choices")
+    assert frame(take)[0] > qx + qw and frame(take)[1] == py
+    assert pw / int(prop(program, "steps")) >= 76                                       # the sources: wide
+    room = touchosc_export.SIZE[0] - 2 * touchosc_export.MARGIN - qw - frame(take)[2] - 2 * touchosc_export.GAP
+    assert room / 10 >= 70 and touchosc_export.FULL_STEPS > 10
 
 
 def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrument):
@@ -1672,9 +1702,10 @@ def parents(blob):
     """Each Group holding controls, with the size it has: (node, (w, h))."""
     root = tree(blob).find("node")
     w = touchosc_export.SIZE[0]
-    return ([(root, touchosc_export.SIZE), (perform_group(blob), (w, touchosc_export.BODY_H))]
+    bars = [n for n in root.findall("children/node") if is_bar(n)]
+    return ([(root, touchosc_export.SIZE), (perform_group(blob), touchosc_export.SIZE)]
             + [(p, (w, touchosc_export.PAGE_H)) for p in pages(blob)]
-            + [(p, (w, touchosc_export.BODY_H)) for p in top_pages(blob)]
+            + [(p, frame(p)[2:]) for p in top_pages(blob)] + [(p, frame(p)[2:]) for p in bars]
             + [(g, frame(g)[2:]) for p in top_pages(blob) for g in p.findall("children/node")     # an XY panel's (#632)
                if g.get("type") == "GROUP"]
             + [(p, (w, touchosc_export.SETUP_PAGE_H)) for p in setup_pages(blob)])
@@ -1692,7 +1723,8 @@ def test_no_control_overlaps_another_or_leaves_its_page(instrument):
     blob, _ = instrument_layout(instrument)
     seen = 0
     for parent, (pw, ph) in parents(blob):
-        kids = [n for n in parent.findall("children/node") if n.get("type") in TOUCHED]
+        kids = [n for n in parent.findall("children/node") if n.get("type") in TOUCHED
+                and not (prop(n, "name") or "").endswith("_close")]           # a menu's shade under its tiles
         fixed = [frame(n) for n in kids if not per_input(n)]
         moving = [n for n in kids if per_input(n)]
         inputs = sorted({k for n in moving for k in blocks_of(n)})
@@ -1787,8 +1819,9 @@ def colour_of(n):
 
 def tab_colours_of(blob, name):
     """A tab row's colours, each step's: (its BOX's, the one its tag carries)."""
-    parent = perform_group(blob) if name == "tabs" else setup_group(blob) if name == "setup_tabs" else tree(blob).find("node")
-    kids = {prop(n, "name"): n for n in parent.findall("children/node")}
+    kids = {prop(n, "name"): n for n in tree(blob).iter("node")}
+    kids.update({f"master_{k + 1}_tab": kids[f"bar_{w.split(':')[0]}_box"]
+                 for k, w in enumerate(prop(kids["master"], "tag").split()[1:]) if w.split(":")[0] in ("setup", "perform")})
     words = prop(kids[name], "tag").split()[1:]
     return [(colour_of(kids[f"{name}_{k + 1}_tab"]),
              tuple(round(int(w.split(":")[3][i:i + 2], 16) / 255, 2) for i in (0, 2, 4))) for k, w in enumerate(words)]
@@ -1798,25 +1831,100 @@ def near(a, b):
     return all(abs(x - y) <= 0.01 for x, y in zip(a, b))
 
 
-def test_tab_rows_sit_under_what_they_pick(instrument, styled):
-    """Rule 1, as the rig's pagers: the master row along the screen's bottom, everything else over
-    it; Perform's tab row under its pages; Setup's at Setup's bottom, over the master row. Each
-    spans the margins."""
+def test_a_top_bar_picks_the_page_and_nothing_sits_under_the_crossfader(instrument, styled):
+    """Rule 1 (#727): a top bar of labelled items 44 high, Perform at its left, Inputs, Routing and
+    Setup menus (Setup at the far right), over every page; the crossfader's row the lowest control,
+    20 clear under it (the Home indicator's); Perform's tab row under its pages, spanning the margins."""
     blob, _ = styled(instrument)
     w, h = touchosc_export.SIZE
-    root = tree(blob).find("node")
-    kids = {prop(n, "name"): n for n in root.findall("children/node")}
-    _, my, _, mh = frame(kids["master"])
-    assert my >= touchosc_export.BODY_H and my + mh <= h
-    assert all(frame(n)[1] + frame(n)[3] <= my for n in root.findall("children/node") if n.get("type") == "GROUP")
+    bar = bar_kids(blob)
+    items = [n for n in bar.values() if n.get("type") == "BUTTON" and (prop(n, "name") or "").startswith("bar_")]
+    texts = {prop(n, "name"): text_of(n) for n in bar.values() if (prop(n, "name") or "").endswith("_label")}
+    assert [texts[f"{prop(n, 'name')}_label"] for n in items] == ["Perform", "Inputs \u25be", "Routing \u25be", "Setup \u25be", ""]
+    frames = {prop(n, "name"): frame(n) for n in items}
+    assert all(f[1] + f[3] <= touchosc_export.TOP_H and f[3] >= 44 and f[2] >= 44 for f in frames.values())
+    assert frames["bar_perform"][0] == touchosc_export.MARGIN
+    assert frames["bar_setup"][0] + frames["bar_setup"][2] == w - touchosc_export.MARGIN
+    assert prop(bar["bar_tab"], "visible") == "0"                    # a menu's page's tab: once one shows
+    for page in pages(blob) + top_pages(blob):
+        assert frame(page)[1] + min([frame(n)[1] for n in page.findall("children/node")
+                                     if n.get("type") in TOUCHED] or [0]) >= touchosc_export.TOP_H, prop(page, "name")
+    lowest = max(frame(n)[1] + frame(n)[3] for n in tree(blob).iter("node") if n.get("type") in TOUCHED
+                 and prop(n, "visible") != "0" and not (prop(n, "name") or "").startswith("menu_"))
+    perform = {prop(n, "name"): frame(n) for n in perform_group(blob).findall("children/node")}
+    assert lowest == perform["crossfader_crossfade"][1] + perform["crossfader_crossfade"][3] == h - touchosc_export.CLEAR
     tabs = next(n for n in perform_group(blob).findall("children/node") if prop(n, "name") == "tabs")
     assert all(frame(p)[1] + frame(p)[3] <= frame(tabs)[1] for p in pages(blob))
-    setup_tabs = next(n for n in setup_group(blob).findall("children/node") if prop(n, "name") == "setup_tabs")
-    assert all(frame(p)[1] + frame(p)[3] <= frame(setup_tabs)[1] for p in setup_pages(blob))
-    assert frame(setup_tabs)[1] + frame(setup_tabs)[3] <= frame(setup_group(blob))[3]
-    for row in (kids["master"], tabs, setup_tabs):
-        x, _, rw, _ = frame(row)
-        assert (x, rw) == (touchosc_export.MARGIN, w - 2 * touchosc_export.MARGIN)
+    x, _, rw, _ = frame(tabs)
+    assert (x, rw) == (touchosc_export.MARGIN, w - 2 * touchosc_export.MARGIN)
+
+
+def test_the_bar_s_menus_hold_a_tile_per_page_and_close(instrument, styled):
+    """Rule 1 (#727): Inputs holds the Nest page's slot tabs, Routing the Destinations' page, Setup
+    its tabs, each a tile at least 44 either way in its page's colour, that picks its page of the
+    hidden master pager (MENU_SCRIPT's "go"), Setup's through its own hidden tab row; a press under
+    the bar closes a menu. Each menu starts hidden."""
+    blob, _ = styled(instrument)
+    root = tree(blob).find("node")
+    menus = {prop(n, "name"): n for n in root.findall("children/node") if (prop(n, "name") or "").startswith("menu_")}
+    assert set(menus) == {"menu_inputs", "menu_routing", "menu_setup"}
+    master = tab_row(blob, "master")
+    for name, menu in menus.items():
+        assert prop(menu, "visible") == "0"
+        kids = {prop(n, "name"): n for n in menu.findall("children/node")}
+        assert prop(kids[f"{name}_close"], "tag") == "close" and frame(kids[f"{name}_close"])[1] == touchosc_export.TOP_H
+        tiles = [n for k, n in kids.items() if k.endswith("_go")]
+        assert tiles and all(frame(n)[2] >= 44 and frame(n)[3] >= 44 for n in tiles)
+        assert all(prop(n, "script") == touchosc_export.MENU_SCRIPT for n in tiles)
+    tiles = {prop(n, "name"): n for m in menus.values() for n in m.findall("children/node")}
+    go = {text_of(n): prop(tiles[k + "_go"], "tag") for k, n in tiles.items() if k + "_go" in tiles}
+    assert [k for k, (text, _, _, _) in enumerate(master) if text == "Dest"] == [int(go["Dest"][3:])]
+    assert go["Cam 1"] == "go:1" and go["NDI PTZ"] == "go:0:setup_tabs:2"
+    bar = next(n for n in root.findall("children/node") if prop(n, "name") == "bar")
+    lines = prop(bar, "tag").split("\n")
+    assert prop(bar, "script") == touchosc_export.BAR_SCRIPT and lines[0].split()[1] == "perform"
+    assert [ln.split()[1] for ln in lines].count("setup") == len(tab_row(blob, "setup_tabs"))
+
+
+def test_each_module_stands_on_a_card_of_its_own(instrument, styled):
+    """Rule 2 (#727): on Perform and Setup pages each instance's name, Bypass and controls stand on
+    its card, its colour at 13% with a 50% outline, cards 8 or more apart, none inside another's;
+    a Bypass's card dims and shades its controls while it is on (BYPASS_SCRIPT)."""
+    blob, _ = styled(instrument)
+    seen = 0
+    for page in pages(blob) + setup_pages(blob):
+        kids = page.findall("children/node")
+        cards = {prop(n, "name"): frame(n) for n in kids if (prop(n, "name") or "").endswith("_card")}
+        boxes = list(cards.values())
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1:]:
+                gap = max(b[0] - (a[0] + a[2]), a[0] - (b[0] + b[2]), b[1] - (a[1] + a[3]), a[1] - (b[1] + b[3]))
+                assert gap >= 8, (prop(page, "name"), a, b)
+        for n in kids:
+            name = prop(n, "name") or ""
+            if name.endswith("_card"):
+                c = n.find("properties/property[key='color']/value")
+                assert float(c.findtext("a")) == touchosc_export.CARD_FILL
+                edge = next(k for k in kids if prop(k, "name") == name + "_edge")
+                assert float(edge.find("properties/property[key='color']/value").findtext("a")) == touchosc_export.CARD_EDGE
+                seen += 1
+            if name.endswith("_bypass") and n.get("type") == "BUTTON" and name + "_card" in cards:
+                assert touchosc_export.BYPASS_SCRIPT in prop(n, "script")
+                x, y, w, h = cards[name + "_card"]
+                bx, by, bw, bh = frame(n)
+                assert x <= bx and bx + bw <= x + w and y <= by and by + bh <= y + h
+        for n in kids:                                  # every control on a card, or on a line, or a page's grid
+            if not boxes or n.get("type") not in TOUCHED or frame(n)[1] < min(c[1] for c in boxes):
+                continue
+            fx, fy, fw, fh = frame(n)
+            inside = [c for c in boxes if c[0] <= fx and fx + fw <= c[0] + c[2] and c[1] <= fy and fy + fh <= c[1] + c[3]]
+            assert len(inside) == 1 or "_into_" in prop(n, "name") or "mode" in prop(n, "name"), (prop(n, "name"), frame(n))
+    assert seen > 40
+    ids = [n.get("ID") for n in tree(blob).iter("node") if (prop(n, "name") or "").endswith(("_card", "_card_edge"))]
+    assert len(ids) == len(set(ids))                    # a card a part, each its own node
+    a1 = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
+    black, invert = frame(a1["page1_m2_black"]), frame(a1["page1_m1_invert"])     # Luma key's own, not under Colour's
+    assert black[0] > invert[0] + invert[2]
 
 
 def test_a_tab_its_level_and_its_page_share_a_colour(instrument, styled):
@@ -2295,8 +2403,7 @@ def test_a_layout_that_cant_be_saved_says_why(tmp_path):
 
 
 def test_the_page_saves_the_layout_through_the_window_when_it_has_one():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert "winApi().save_touchosc_layout()" in page
 
 def test_every_label_shows_its_text_not_touchoscs_default():
@@ -2676,3 +2783,108 @@ def test_a_packed_nest_place_names_each_tabs_source_before_feedback():
     c.g.onReceiveNotify("target", c.lua.table(2, 2))
     assert c.g.LABEL["values"]["text"] == "" and c.self.interactive is False
     assert press(c) == []
+
+
+# --- The top bar, its menus and the module cards' scripts (scoobiekw/MagicLumenSynth#727), in Lua
+
+LUA_TREE = """
+function Color(r, g, b, a) return {r = r, g = g, b = b, a = a or 1} end
+local function find(self, name, deep)
+  for _, c in ipairs(self.children) do if c.name == name then return c end end
+  if deep then for _, c in ipairs(self.children) do local f = find(c, name, true); if f then return f end end end
+  return nil
+end
+function make(name, parent, props)
+  local n = props or {}
+  n.name, n.children, n.values, n.parent = name, {}, n.values or {x = 0}, parent
+  if n.visible == nil then n.visible = true end
+  n.color = n.color or Color(1, 0, 0, 1)
+  n.tag = n.tag or ""
+  n.findByName = find
+  if parent then parent.children[#parent.children + 1] = n end
+  return n
+end
+function run(src, node)
+  local env = setmetatable({self = node, root = root}, {__index = _G})
+  local f = assert(loadstring(src)); setfenv(f, env); f()
+  node.env = env
+  if env.init then env.init() end
+  return env
+end
+"""
+
+
+def lua_tree():
+    lua = pytest.importorskip("lupa.lua51").LuaRuntime()
+    lua.execute(LUA_TREE)
+    return lua
+
+
+def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
+    """MENU_SCRIPT: "open:" toggles its menu and closes the others; a tile's "go:" closes them and
+    picks the master pager's step, first Setup's own tab row's; BAR_SCRIPT then lights the item
+    and puts that page's tab in the bar, kept (dim) when Perform shows again."""
+    te = touchosc_export
+    lua = lua_tree()
+    lua.execute("""
+      root = make("root")
+      master = make("master", root); setup = make("setup", root); setup_tabs = make("setup_tabs", setup)
+      bar = make("bar", root, {tag = "2 perform ff0000 Perform\\n1 inputs 00ff00 Cam 1\\n0:setup_tabs:2 setup 0000ff NDI PTZ"})
+      for _, item in ipairs({"perform", "inputs", "setup", "tab"}) do make("bar_" .. item .. "_box", bar) end
+      tab = make("bar_tab", bar, {visible = false}); tab_label = make("bar_tab_label", bar, {visible = false, values = {text = ""}})
+      inputs = make("menu_inputs", root, {visible = false}); setupm = make("menu_setup", root, {visible = false})
+      opener = make("bar_inputs", bar, {tag = "open:menu_inputs"})
+      tile = make("setup_tabs_3_go", setupm, {tag = "go:0:setup_tabs:2"})
+    """)
+    menu, bar = te.MENU_SCRIPT, te.BAR_SCRIPT
+    g = lua.globals()
+    opener = lua.eval("run")(menu, g.opener)
+    tile = lua.eval("run")(menu, g.tile)
+    bar_env = lua.eval("run")(bar, g.bar)
+    g.master["values"]["x"] = 2
+    bar_env.update()
+    assert g.bar.children[1].color.a == 1 and g.bar.children[3].color.a == 0.45      # Perform lit, Setup dim
+    g.setupm.visible = True
+    g.opener["values"]["x"] = 1
+    opener.onValueChanged("x")
+    assert g.inputs.visible and not g.setupm.visible
+    opener.onValueChanged("x")                                       # again: closed
+    assert not g.inputs.visible
+    g.inputs.visible = True
+    g.tile["values"]["x"] = 1
+    tile.onValueChanged("x")
+    assert (g.master["values"]["x"], g.setup_tabs["values"]["x"], g.inputs.visible) == (0, 2, False)
+    bar_env.update()
+    assert g.bar.children[3].color.a == 1 and g.bar.children[1].color.a == 0.45
+    assert (g.tab.visible, g.tab.tag, g.tab_label["values"]["text"]) == (True, "go:0:setup_tabs:2", "NDI PTZ")
+    g.master["values"]["x"] = 2
+    bar_env.update()
+    assert g.tab.visible and g.bar.children[4].color.a == 0.45      # kept, dim
+
+
+def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
+    """BYPASS_SCRIPT (after any other script of the button): on, the button's fill goes, its label
+    reads "Bypassed" outlined, its card and edge dim and its shade shows; off, back. CARD_SCRIPT
+    recolours a card for the tab picked, as opaque as it was."""
+    te = touchosc_export
+    lua = lua_tree()
+    lua.execute(f"""
+      root = make("root"); page = make("page", root)
+      card = make("b_card", page, {{color = Color(1, 0, 0, {te.CARD_FILL})}})
+      edge = make("b_card_edge", page, {{color = Color(1, 0, 0, {te.CARD_EDGE})}})
+      b = make("b", page); l = make("b_label", page, {{values = {{text = "Bypass"}}, outline = false}})
+      shade = make("b_card_shade", page, {{visible = false}})
+    """)
+    g = lua.globals()
+    env = lua.eval("run")(te.TARGET_SCRIPT + te.BYPASS_SCRIPT, g.b)
+    g.b["values"]["x"] = 1
+    env.onValueChanged("x")
+    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible) == (0, "Bypassed", True, True)
+    assert (g.card.color.a, g.edge.color.a) == (0.05, 0.25)
+    g.b["values"]["x"] = 0
+    env.onValueChanged("x")
+    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible) == (1, "Bypass", False, False)
+    assert (g.card.color.a, g.edge.color.a) == (te.CARD_FILL, te.CARD_EDGE)
+    card = lua.eval("run")(te.CARD_SCRIPT, g.card)
+    card.onReceiveNotify("target", lua.table(2, 2, 0.0, 1.0, 0.0))
+    assert (g.card.color.g, g.card.color.a) == (1.0, te.CARD_FILL)

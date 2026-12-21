@@ -372,6 +372,7 @@ from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
 from . import node_graph
+from . import page_source
 from . import page_state
 from . import performance_marks
 from . import qr
@@ -483,6 +484,7 @@ from .preview import Previews
 from .ptz import PtzService
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
+from .served_layout import ServedLayout
 from .services import FullScreenService
 from .services import NdiService
 from .services import SourceService
@@ -868,6 +870,12 @@ class App:
                 except (OSError, ValueError) as e:      # ManifestError is a ValueError
                     self.session.error = f"can't open the patch: {e}"
                     print(self.session.error, flush=True)
+            began = time.perf_counter()
+            try:
+                host.precompile()               # the Group library's programs: a first Swap compiles nothing (#735)
+                log.info("precompiled the Group library in %.0f ms", (time.perf_counter() - began) * 1000)
+            except Exception:                   # (a driver's error drawing them): the app runs without
+                log.exception("couldn't precompile the Group library")
             self._start_inputs(host)
             previews = Previews(host.ctx)
             readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
@@ -943,22 +951,21 @@ class App:
             print(self.osc.error, flush=True)
         elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"], self.oscquery.port):
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
-        self.touchosc_server = TouchOscServer(self.served_touchosc_layout, self.served_touchosc_signature)
+        # one layout served to both TouchOSC and the web controller: made once, the same version (#721)
+        layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature)
+        self.touchosc_server = TouchOscServer(layout)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
-        self.web_controller = WebController(host, self.osc, controller["code"], self.served_touchosc_layout,
-                                            self.served_touchosc_signature, title=lambda: self.patch_name)
+        self.web_controller = WebController(host, self.osc, controller["code"], layout, title=lambda: self.patch_name)
         self.serve_controller(controller)
         source = rtpmidi_source()
-        with host.lock:
-            host.clock.add_source(source)
+        host.add_clock_source(source)
         self.rtpmidi = RtpMidiServer(host, source, self.now)
         if not self.rtpmidi.start(self.ports["rtpmidi"]):
             print(self.rtpmidi.error, flush=True)
         if importlib.util.find_spec("rtmidi") is not None:     # USB MIDI needs python-rtmidi
             source = usb_midi_source()
-            with host.lock:
-                host.clock.add_source(source)
+            host.add_clock_source(source)
             self.usb_midi = UsbMidiInput(host, source, self.now)
             ports = self.usb_midi.ports()
             if ports:
@@ -1588,12 +1595,11 @@ class App:
 
     def _shader_entries(self, host):
         """shader_manager.entries, built again only after a rescan or an add (Registry.revision)."""
-        with host.lock:
-            key = (id(host.registry), host.registry.revision, host.folder)
-            if self._shaders is None or self._shaders[0] != key:
-                where = shader_folders.folders(host.folder) if host.folder is not None else None
-                self._shaders = (key, shader_manager.entries(host.registry, where))
-            return self._shaders[1]
+        key = host.registry_key()
+        if self._shaders is None or self._shaders[0] != key:
+            where = shader_folders.folders(host.folder) if host.folder is not None else None
+            self._shaders = (key, host.read(lambda: shader_manager.entries(host.registry, where)))
+        return self._shaders[1]
 
     @needs_host
     def monitor(self, host, rev=None):
@@ -1690,12 +1696,7 @@ class App:
             else:
                 self._used_by.build()
             index = self._used_by
-        with host.lock:
-            running = {i.manifest.id for i in host.graph.instances.values()} if host.graph is not None else set()
-            try:
-                kind = shader_folders.kind(host.registry.get(module_id))
-            except ValueError:                          # ManifestError: no such module
-                kind = None
+        running, kind = host.running_modules(), host.module_kind(module_id)
         used = index.of(module_id, running)
         return {"ok": True, **used, "text": used_by.text(used), "warning": used_by.warning(used, kind)}
 
@@ -1840,9 +1841,8 @@ class App:
 
     @needs_host
     def control(self, host, address, args):
-        with host.lock:                         # the change is in every frame after this one
-            ok = host.apply_control_message(str(address), list(args))
-            return {"ok": ok, "frame": self.frame}
+        ok = host.apply_control_message(str(address), list(args))
+        return {"ok": ok, "frame": self.frame}  # read after: the change is in every frame after this one
 
     def set_canvas(self, width, height):
         try:
@@ -1917,8 +1917,7 @@ class App:
         canvas = tuple(host.size)
         doc, rate = self.frame_rate, self.setting()
         target = max(RATES) if rate == AUTO else rate       # Automatic aims at the fastest
-        with host.lock:
-            ids = _instance_ids(host.graph)
+        ids = host.instance_ids()
         now = time.monotonic()
         earlier = [(size, ms) for size, (ms, at_ids, when) in self.cost_at.items()
                    if at_ids == ids and size != canvas and now - when < COST_KEPT]
@@ -2071,10 +2070,7 @@ class App:
         if taken is not None and not overwrite:
             return {"ok": False, "exists": taken, "error": f'there is a patch called "{taken}" already'}
         try:
-            with host.lock:
-                patch = host.patch()
-                name = self.patches.write(name, patch)
-                host.saved(patch)
+            name = host.keep_patch(lambda patch: self.patches.write(name, patch))
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
         self.patch_name = name
@@ -2115,8 +2111,7 @@ class App:
     def save_patch_file(self, host, path):
         """Write the running patch to a file chosen in the window's file dialog."""
         try:
-            with host.lock:
-                host.save_patch(path)
+            host.save_patch(path)
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
         self.patch_name = None              # kept as a file, as one opened from a file: the library's
@@ -2132,10 +2127,9 @@ class App:
         if host is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
-        with host.lock:
-            patch, instances = host.patch(), dict(host.graph.instances)
-            title = self.patch_name or "MagicLumenSynth"
-            data, info = touchosc_export.for_patch(patch, instances, title, palette, host.saved_patch())
+        title = self.patch_name or "MagicLumenSynth"
+        data, info = host.read(lambda: touchosc_export.for_patch(host.patch(), dict(host.graph.instances), title,
+                                                                 palette, host.saved_patch()))
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):
@@ -2145,13 +2139,14 @@ class App:
         if host is None or host.graph is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
-        with host.lock:
+        title = self.patch_name or "MagicLumenSynth"
+
+        def layout():
             if host.graph is None:          # closed since
                 return None
-            patch, instances = host.patch(), dict(host.graph.instances)
-            title = self.patch_name or "MagicLumenSynth"
-            xml, _ = touchosc_export.xml_for_patch(patch, instances, title, palette, host.saved_patch())
-        return xml
+            return touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), title, palette,
+                                                 host.saved_patch())[0]
+        return host.read(layout)
 
     def served_touchosc_signature(self):
         """What the served layout shows, cheaply (touchosc_serve.patch_signature): it is made
@@ -2262,9 +2257,10 @@ class App:
 
         def apply():
             before = set(ids())
-            with self.host.lock:            # a box given a position: the boxes without one stay put (#436)
-                pinned = node_graph.pins(self.host) + edits if node_graph.positions(edits) else edits
-                self.host.apply_edits(pinned)
+            if node_graph.positions(edits):     # a box given a position: the boxes without one stay put (#436)
+                self.host.edit(lambda: node_graph.pins(self.host) + edits)
+            else:
+                self.host.apply_edits(edits)
             return self.frame, [i for i in ids() if i not in before]
         ok, result = self.on_frame_thread(apply)
         if not ok:
@@ -2530,8 +2526,7 @@ def _handler(app):
             if path == "/api/viewers":
                 return self._viewer_socket()
             if path in ("/", "/index.html"):
-                with open(os.path.join(HERE, "page.html"), "rb") as f:
-                    return self._send(200, f.read(), "text/html; charset=utf-8")
+                return self._send(200, page_source.page_text().encode(), "text/html; charset=utf-8")
             if path == menu.TOUCHOSC_PATCH_URL:        # the running patch's layout (#398)
                 made = app.touchosc_layout()
                 if made is None:

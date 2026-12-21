@@ -19,6 +19,7 @@ from key_dispatch import node  # noqa: E402
 from key_dispatch import page_code  # noqa: E402
 from lumensynth import keys  # noqa: E402
 from lumensynth import menu  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth.bus_router import BUSES  # noqa: E402
 
 PERFORMING = [["Space", "Take on the selected Bus router (or the last one used)"],
@@ -36,7 +37,7 @@ def test_help_lists_the_performing_keys_under_a_heading_of_their_own():
 
 
 def test_the_shortcuts_dialog_shows_a_heading_row():
-    page = open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8").read()
+    page = page_source.page_text()
     assert "if (row.length === 1)" in page            # ["Performing"]: a heading across both columns
 
 

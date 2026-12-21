@@ -18,13 +18,12 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import edits  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import shader_sources  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_shaders import make_host  # noqa: E402
-
-PAGE = os.path.join(ROOT, "lumensynth", "page.html")
 
 COMMON = "float twice(float x)\n{\n    return 2.0 * x;\n}\n"
 GOOD = "void mainImage(out vec4 c, in vec2 f)\n{\n    c = vec4(twice(0.25));\n}\n"
@@ -177,8 +176,7 @@ def test_a_good_paste_has_one_name_and_edit_code_round_trips(app):
 
 
 def test_the_page_keeps_the_dialog_open_until_it_compiles_and_offers_edit_code():
-    with open(PAGE, encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     dialog = page[page.index("  function pasteShaderDialog("):page.index("  // File > Settings: the ports")]
     assert '["Add and place", () => add(true)]' in dialog and "window.graphPlaceModule" in dialog
     assert "if (!r.ok) return showErrors(r);" in dialog                     # before the dialog closes

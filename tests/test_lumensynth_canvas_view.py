@@ -24,6 +24,7 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from lumensynth import page_source
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_app import instance  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
@@ -33,8 +34,7 @@ PATCH = os.path.join(ROOT, "patches", "mapping_two_projector_blend.json")
 
 
 def page():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 def canvas_source():

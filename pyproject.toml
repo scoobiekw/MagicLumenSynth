@@ -42,6 +42,7 @@ force-single-line = true
 "lumensynth/scan.py" = ["PLC0415"]       # OpenCV, imported when a scan needs it (the host runs without it)
 "lumensynth/screens.py" = ["PLC0415"]    # GLFW, SpoutGL and moderngl, on the Full Screen windows' thread only
 "lumensynth/projectors.py" = ["PLC0415"]   # GLFW, only once the app enables projector windows
+"tools/ptz_latency.py" = ["PLC0415"]    # cyndilib, after the NDI runtime loads, and only with --ndi
 "tools/list_displays.py" = ["PLC0415"]   # GLFW, only when it lists the displays (its tests give it lists)
 "tests/test_lumensynth_sources.py" = ["PLC0415"]   # the real NDI test needs cyndilib, skipped without it
 "lumensynth/midi.py" = ["PLC0415"]   # python-rtmidi (USB MIDI) is optional

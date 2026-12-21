@@ -14,6 +14,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from lumensynth import page_source
 from lumensynth import settings  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
 from lumensynth import shader_import  # noqa: E402
@@ -31,8 +32,7 @@ PATH_FIELDS = {
 
 
 def page():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 def test_every_dialog_path_field_has_a_picker():
