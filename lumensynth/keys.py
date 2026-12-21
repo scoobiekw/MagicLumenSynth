@@ -20,18 +20,28 @@ Delete, Backspace, Tab, Escape, Enter, ArrowUp...). A family (Preview input n, P
 bound by its modifiers alone, its key written 1-9: "Shift+1-9" is Shift with any digit 1 to 9, and
 the digit is the n its handler gets.
 
-An Action's keys are its Profile's defaults (for now always LumenSynth; others come with #456) with
-the performer's changes from File > Settings > Keys (#454) on top: `current`, a Bindings, which the
-app sets from settings.read_keys at start and after every edit, so the menus, every window's page
+An Action's keys are its Profile's defaults with the performer's changes from File > Settings > Keys
+(#454) on top: `current`, a Bindings, which the app sets from settings.read_keys at start and after
+every edit, so the menus, every window's page
 (the menu brings it) and the Full Screen windows' keys (glfw_matches) follow at once. A change is
 an Action's whole list of keys ([] turns it off); settings keep only the changes (docs/adr/0010).
 The page dispatches every Scope's Actions: Global, Performing, Node graph, Mapping and Canvas.
+
+Profiles (#456, PROFILES) are read-only bases, chosen at the top of the Keys page: LumenSynth (the
+default) and Drag to pan. Each is data, its differences from LumenSynth's keys and Mouse
+navigation, so another is a table entry. Switching Profile keeps the performer's changes on top
+(one that is the new Profile's own default is no longer a change); Reset brings back the chosen
+Profile's. Where a change and another Action's default share a key in one Scope (a Profile switch,
+a release's new default), the change wins and the other Action has no key there until the
+performer fixes it: an inherited conflict, red on both rows of the Keys page, with a badge there
+and on the Cheat sheet (page(), table()'s "lost").
 
 FIXED and mouse_help() are what Help > Keyboard shortcuts lists beside the Actions: the Fixed keys,
 which are not Key bindings, and the node graph's Mouse navigation (#455), four choices each from a
 short list (MOUSE_CHOICES), kept as Key bindings are: the Profile's, with the performer's changes
 on top (Bindings.mouse).
 """
+import json
 import sys
 import threading
 from dataclasses import dataclass
@@ -45,7 +55,7 @@ PANES = (NODE_GRAPH, MAPPING, CANVAS)               # a pane's keys win over Glo
 # a key both had would never reach the Performing one; a pane's own keys shadow those (a note, not this)
 RIVALS = {GLOBAL: (GLOBAL, PERFORMING), PERFORMING: (GLOBAL, PERFORMING), NODE_GRAPH: (NODE_GRAPH,), MAPPING: (MAPPING,),
           CANVAS: (CANVAS,)}
-PROFILE = "LumenSynth"                      # the only Profile so far (#456 brings others)
+PROFILE = "LumenSynth"                      # the default Profile (PROFILES)
 MODIFIERS = ("Mod", "Ctrl", "Alt", "Shift", "Meta")
 NAMED = {"F" + str(n) for n in range(1, 13)} | {
     "Space", "Delete", "Backspace", "Tab", "Escape", "Enter", "Insert", "Home", "End", "PageUp", "PageDown",
@@ -175,6 +185,32 @@ MOUSE_CHOICES = (
 )
 MOUSE_BY_ID = {c.id: c for c in MOUSE_CHOICES}
 
+# Profiles (#456): each a read-only base, written as its differences from LumenSynth's: "keys",
+# {action: (binding, ...)} (an Action's whole list), and "mouse", {choice: option}. "about" is what
+# the Keys page says it is.
+PROFILES = {
+    PROFILE: {"about": "LumenSynth's own keys and mouse", "keys": {}, "mouse": {}},
+    "Drag to pan": {"about": "As LumenSynth, but dragging the node graph's background pans it, as in TouchDesigner "
+                             "and ComfyUI", "keys": {}, "mouse": {"background_drag": "pan"}},
+}
+
+
+def profile_name(name):
+    """`name` if it is a Profile this release has, else LumenSynth (a newer release's, or none)."""
+    return name if isinstance(name, str) and name in PROFILES else PROFILE
+
+
+def defaults(action, profile=PROFILE):
+    """An Action's keys in `profile`, before any change of the performer's: a tuple."""
+    a = BY_ID[action] if isinstance(action, str) else action
+    return tuple(PROFILES[profile_name(profile)]["keys"].get(a.id, a.keys))
+
+
+def mouse_default(choice, profile=PROFILE):
+    """A Mouse navigation choice's option in `profile`."""
+    c = MOUSE_BY_ID[choice] if isinstance(choice, str) else choice
+    return PROFILES[profile_name(profile)]["mouse"].get(c.id, c.options[0][0])
+
 
 def _mod_name(mac):
     return "Cmd" if mac else "Ctrl"
@@ -185,8 +221,8 @@ def mouse_label(text, mac=None):
     return text.replace("{mod}", _mod_name(on_mac() if mac is None else mac))
 
 
-def clean_mouse(changes, strict=True):
-    """{choice: option} as kept: only the choices that differ from the Profile's. strict:
+def clean_mouse(changes, strict=True, profile=PROFILE):
+    """{choice: option} as kept: only the choices that differ from `profile`'s. strict:
     ValueError for an unknown choice or option; else those are left out (a newer release's file)."""
     if not isinstance(changes, dict):
         raise ValueError("the Mouse navigation changes must be {choice: option}")
@@ -198,23 +234,23 @@ def clean_mouse(changes, strict=True):
                 raise ValueError(f"there is no Mouse navigation choice {cid!r} with the option {option!r}"
                                  if c is None else f"{c.label} is {' or '.join(v for v, _ in c.options)}, not {option!r}")
             continue
-        if option != c.options[0][0]:
+        if option != mouse_default(c, profile):
             out[cid] = option
     return out
 
 
-def mouse_in_use(changes):
-    """Every choice's option in use: the Profile's, or the performer's change."""
-    return {c.id: changes.get(c.id, c.options[0][0]) for c in MOUSE_CHOICES}
+def mouse_in_use(changes, profile=PROFILE):
+    """Every choice's option in use: `profile`'s, or the performer's change."""
+    return {c.id: changes.get(c.id, mouse_default(c, profile)) for c in MOUSE_CHOICES}
 
 
-def mouse_edited(changes, choice, option):
-    """`changes` (Mouse navigation's) with `choice` set to `option` (None: the Profile's again)."""
-    changes = clean_mouse(changes)
+def mouse_edited(changes, choice, option, profile=PROFILE):
+    """`changes` (Mouse navigation's) with `choice` set to `option` (None: `profile`'s again)."""
+    changes = clean_mouse(changes, profile=profile)
     c = MOUSE_BY_ID.get(choice)
     if c is None:
         raise ValueError(f"there is no Mouse navigation choice {choice!r}")
-    return clean_mouse({**changes, choice: c.options[0][0] if option is None else option})
+    return clean_mouse({**changes, choice: mouse_default(c, profile) if option is None else option}, profile=profile)
 
 
 def mouse_help(choices=None, mac=None):
@@ -343,8 +379,8 @@ class Taken(ValueError):
         super().__init__(f"{self.shown} already does \u201c{BY_ID[action].label}\u201d. Move it here?")
 
 
-def clean_changes(changes, strict=True):
-    """{action: [binding, ...]} as kept: only the Actions whose keys differ from their Profile's.
+def clean_changes(changes, strict=True, profile=PROFILE):
+    """{action: [binding, ...]} as kept: only the Actions whose keys differ from `profile`'s.
     strict: ValueError for an unknown Action or a binding that isn't one; else those are left out
     (a file from a newer release, or edited by hand)."""
     if not isinstance(changes, dict):
@@ -366,7 +402,7 @@ def clean_changes(changes, strict=True):
             if strict:
                 raise
             continue
-        if tuple(bound) != a.keys:
+        if tuple(bound) != defaults(a, profile):
             out[aid] = bound
     return out
 
@@ -376,21 +412,23 @@ class Bindings:
     a change and another Action's default share a key (a release's new default, a file edited by
     hand), the change wins and the other's key is lost (shown on the Keys page)."""
 
-    def __init__(self, changes=None, mouse=None):
+    def __init__(self, changes=None, mouse=None, profile=PROFILE):
         self._lock = threading.Lock()
-        self.set(changes or {}, mouse)
+        self.set(changes or {}, mouse, profile)
 
-    def set(self, changes, mouse=None):
-        """The key changes and Mouse navigation's ({choice: option}; None: the Profile's)."""
-        changes, mouse = clean_changes(changes), clean_mouse(mouse or {})
-        in_use = self._in_use(changes)          # this platform's, worked out once: the menus ask every second
+    def set(self, changes, mouse=None, profile=PROFILE):
+        """The Profile, and the key changes and Mouse navigation's ({choice: option}; None: the
+        Profile's) on top of it."""
+        profile = profile_name(profile)
+        changes, mouse = clean_changes(changes, profile=profile), clean_mouse(mouse or {}, profile=profile)
+        in_use = self._in_use(changes, profile=profile)     # this platform's, worked out once: the menus ask every second
         with self._lock:
-            self.changes, self._here, self.mouse_changes = changes, in_use, mouse
+            self.profile, self.changes, self._here, self.mouse_changes = profile, changes, in_use, mouse
 
     def mouse(self):
         """Mouse navigation in use: {choice: option} for every choice."""
         with self._lock:
-            return mouse_in_use(self.mouse_changes)
+            return mouse_in_use(self.mouse_changes, self.profile)
 
     def snapshot(self):
         """(the changes, every Action's keys in use on this platform), as one."""
@@ -403,18 +441,24 @@ class Bindings:
     def in_use(self, mac=None):
         """{action: [binding, ...]} in use (on a Mac, or not, when `mac` says)."""
         changes, here = self.snapshot()
-        return here if mac is None or mac == on_mac() else self._in_use(changes, mac)
+        return here if mac is None or mac == on_mac() else self._in_use(changes, mac, self.profile)
 
     @staticmethod
-    def _in_use(changes, mac=None):
+    def _in_use(changes, mac=None, profile=PROFILE):
         out = {}
         for a in ACTIONS:
             if a.id in changes:
                 out[a.id] = list(changes[a.id])
                 continue
             claimed = [b for c in ACTIONS if c.id in changes and c.scope in RIVALS[a.scope] for b in changes[c.id]]
-            out[a.id] = [k for k in a.keys if not any(overlap(k, b, mac) for b in claimed)]
+            out[a.id] = [k for k in defaults(a, profile) if not any(overlap(k, b, mac) for b in claimed)]
         return out
+
+
+def lost(action, changes, in_use, profile=PROFILE):
+    """The keys `action`'s Profile gives it that a change of another Action's took (an inherited
+    conflict: the change wins), [] when none or when its own keys are a change."""
+    return [] if action in changes else [k for k in defaults(action, profile) if k not in in_use[action]]
 
 
 current = Bindings()
@@ -429,43 +473,115 @@ def table():
     """What the page's key dispatcher and Help > Keyboard shortcuts get (menu.build's "keys"): every
     Action with the keys it has now."""
     changes, in_use = current.snapshot()
+    profile = current.profile
     return [{"id": a.id, "label": a.label, "scope": a.scope, "keys": list(in_use[a.id]), "repeats": a.repeats,
-             "family": a.family, "changed": a.id in changes} for a in ACTIONS]
+             "family": a.family, "changed": a.id in changes, "lost": lost(a.id, changes, in_use, profile)}
+            for a in ACTIONS]
+
+
+# Export and Import (#457): a keys file is a format version, the Profile's name and only the
+# performer's changes (keys and Mouse navigation), as settings keep them (docs/adr/0010).
+FILE_KIND = "magiclumensynth-keys"          # a keys file's "kind" (Export… on the Keys page)
+FILE_FORMAT = 1
+FILE_NAME = "MagicLumenSynth keys.json"
+
+
+def export_doc(bindings=None):
+    """The Key bindings in use (`current`'s), as a keys file: {"kind", "format", "profile",
+    "changes", "mouse"}, only the changes from the Profile."""
+    b = current if bindings is None else bindings
+    with b._lock:                           # one edit's state, not halves of two
+        profile, changes, mouse = b.profile, dict(b.changes), dict(b.mouse_changes)
+    return {"kind": FILE_KIND, "format": FILE_FORMAT, "profile": profile,
+            "changes": {a: list(v) for a, v in changes.items()}, "mouse": mouse}
+
+
+def export_text(bindings=None):
+    """(a keys file's text, a file name for it)."""
+    return json.dumps(export_doc(bindings), indent=1), FILE_NAME
+
+
+def import_doc(doc):
+    """A keys file read for Import… on the Keys page: {"profile", "changes", "mouse" (as settings
+    keep them), "fell_back" (the file's Profile when this release hasn't it: LumenSynth instead,
+    the changes on top; else None), "skipped": [{"what", "why"}] (a change naming an Action or
+    Mouse navigation choice this release hasn't, or a key it can't read: left out)}. Raises
+    ValueError for a file that isn't a keys file this release reads; nothing is changed here."""
+    if not isinstance(doc, dict) or doc.get("kind") != FILE_KIND:
+        raise ValueError("this isn't a keys file (File > Settings > Keys > Export…)")
+    fmt = doc.get("format")
+    if not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1:
+        raise ValueError("this keys file has no format version")
+    if fmt > FILE_FORMAT:
+        raise ValueError("this keys file comes from a newer MagicLumenSynth: update to import it")
+    changes, mouse = doc.get("changes", {}), doc.get("mouse", {})
+    if not isinstance(changes, dict) or not isinstance(mouse, dict):
+        raise ValueError("this keys file is damaged: its changes must be {action: [key, ...]} and "
+                         "its Mouse navigation {choice: option}")
+    named = doc.get("profile")
+    profile = profile_name(named)
+    kept_keys, kept_mouse, skipped = {}, {}, []
+    for aid, bound in changes.items():
+        if aid not in BY_ID:
+            skipped.append({"what": str(aid), "why": "this release has no such Action"})
+            continue
+        try:
+            kept_keys.update(clean_changes({aid: bound}, profile=profile))
+        except ValueError as e:
+            skipped.append({"what": BY_ID[aid].label, "why": str(e)})
+    for cid, option in mouse.items():
+        try:
+            kept_mouse.update(clean_mouse({cid: option}, profile=profile))
+        except ValueError as e:
+            skipped.append({"what": MOUSE_BY_ID[cid].label if cid in MOUSE_BY_ID else str(cid), "why": str(e)})
+    return {"profile": profile, "changes": clean_changes(kept_keys, profile=profile),
+            "mouse": clean_mouse(kept_mouse, profile=profile),
+            "fell_back": None if named is None or named == profile else str(named),
+            "skipped": skipped}
+
+
+def import_text(text):
+    """import_doc of a keys file's text."""
+    try:
+        doc = json.loads(text)
+    except (TypeError, ValueError):
+        raise ValueError("this isn't a keys file: it isn't JSON") from None
+    return import_doc(doc)
 
 
 OPS = ("add", "clear", "family", "reset", "reset_all")
 
 
-def edited(changes, op, action=None, binding=None, old=None, move=False, mac=None):
-    """`changes` after one edit on the Keys page (clean_changes'):
+def edited(changes, op, action=None, binding=None, old=None, move=False, mac=None, profile=PROFILE):
+    """`changes` after one edit on the Keys page (clean_changes', on top of `profile`):
     add: bind `binding` to `action` too, or in `old`'s place (pressed over that chip);
     clear: take `binding` from it; family: bind a family to its modifiers+1-9 (None: off);
-    reset: the Profile's keys again; reset_all: every Action's.
+    reset: `profile`'s keys again; reset_all: every Action's.
     A key another Action of the Scope has (Global and Performing count as one: RIVALS) raises Taken, unless `move`, which takes it from that one
     (a family's single digit can't be: ValueError); a Fixed key, or what isn't a key, ValueError."""
     mac = on_mac() if mac is None else mac
     if op not in OPS:
         raise ValueError(f"no such edit: {op!r}")
-    changes = clean_changes(changes)
+    changes = clean_changes(changes, profile=profile)
     if op == "reset_all":
         return {}
     a = BY_ID.get(action)
     if a is None:
         raise ValueError(f"there is no Action {action!r}")
-    in_use = Bindings._in_use(changes, mac)
+    in_use = Bindings._in_use(changes, mac, profile)
     mine = list(in_use[a.id])
     if op == "clear":
         if binding not in mine:
             raise ValueError(f"{action} hasn't {binding!r}")
         mine.remove(binding)
-        return clean_changes({**changes, a.id: mine})
+        return clean_changes({**changes, a.id: mine}, profile=profile)
     if op == "reset":
-        wanted, mine = list(a.keys), []
+        wanted, mine = list(defaults(a, profile)), []
     elif op == "family":
         if not a.family:
             raise ValueError(f"{a.label} isn't a family: bind its keys one by one")
         if binding is None:
-            return clean_changes({**changes, a.id: []})
+            return clean_changes({**changes, a.id: []}, profile=profile)
         wanted, mine = [check(binding, family=True)], []
     else:
         if a.family:
@@ -500,20 +616,24 @@ def edited(changes, op, action=None, binding=None, old=None, move=False, mac=Non
     else:
         mine += [b for b in wanted if b not in mine]
     out[a.id] = mine
-    return clean_changes(out)
+    return clean_changes(out, profile=profile)
 
 
 def page(bindings=None, mac=None):
-    """File > Settings > Keys (GET /api/keys): {"profile", "groups": [{"scope", "name", "actions":
-    [{"id", "label", "family", "keys": [{"binding", "shown"}], "modifier" (a family's), "changed",
-    "notes" (grey: a pane's key over a Global or Performing one), "conflicts" (red: another
-    Action of the Scope has it too), "lost" (red: a default another's change took)}]}],
+    """File > Settings > Keys (GET /api/keys): {"profile", "profiles": [{"name", "about"}],
+    "inherited" (how many Actions lost a key to an inherited conflict: the badge), "groups":
+    [{"scope", "name", "actions": [{"id", "label", "family", "keys": [{"binding", "shown"}],
+    "modifier" (a family's), "changed", "notes" (grey: a pane's key over a Global or Performing
+    one), "conflicts" (red: another Action of the Scope has it too), "lost" (red: a default
+    another's change took), "takes" (red: the same inherited conflict, on the change's row)}]}],
     "family_modifiers": [{"value", "shown"}], "fixed": FIXED's rows, "mouse": [{"id", "label",
     "options": [{"value", "shown"}], "value", "changed"}] (Mouse navigation's choices)}."""
     b = current if bindings is None else bindings
     mac = on_mac() if mac is None else mac
     changes = b.snapshot()[0]
     in_use = b.in_use(mac)
+    profile = b.profile
+    losses = {a.id: lost(a.id, changes, in_use, profile) for a in ACTIONS}
     groups = []
     for scope in SCOPES:
         rows = []
@@ -531,15 +651,20 @@ def page(bindings=None, mac=None):
                                      "while this pane has the focus")
                     elif other.scope in PANES and scope in (GLOBAL, PERFORMING):
                         notes.append(f"In {SCOPE_NAMES[other.scope]}, {display(k, mac)} is {other.label}")
+            takes = [f"{display(k, mac)} is also \u201c{other.label}\u201d's in the {profile} Profile: "
+                     "your change wins, so that has no key there" for k in mine for other in ACTIONS
+                     if other.id != a.id and other.scope in RIVALS[scope]
+                     and any(overlap(k, o, mac) for o in losses[other.id])] if a.id in changes else []
             row = {"id": a.id, "label": a.label, "family": a.family, "changed": a.id in changes,
                    "keys": [{"binding": k, "shown": display(k, mac)} for k in mine],
                    "notes": notes, "conflicts": conflicts,
-                   "lost": [display(k, mac) for k in a.keys if a.id not in changes and k not in mine]}
+                   "lost": [display(k, mac) for k in losses[a.id]], "takes": takes}
             if a.family:
                 row["modifier"] = mine[0][:-len(FAMILY_KEY)].rstrip("+") if mine else None
             rows.append(row)
         groups.append({"scope": scope, "name": SCOPE_NAMES[scope], "actions": rows})
-    return {"profile": PROFILE, "groups": groups,
+    return {"profile": profile, "profiles": [{"name": n, "about": p["about"]} for n, p in PROFILES.items()],
+            "inherited": sum(1 for v in losses.values() if v), "groups": groups,
             "family_modifiers": [{"value": m, "shown": display((m + "+" if m else "") + FAMILY_KEY, mac)}
                                  for m in FAMILY_MODIFIERS],
             "fixed": [list(f) for f in FIXED],
