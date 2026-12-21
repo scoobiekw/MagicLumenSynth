@@ -210,14 +210,20 @@ SONY = Profile("Sony", pan=(-2267, 2267), tilt=(-400, 1200), zoom=(0, 0x4000),
                notes="Sony BRC/SRG: pan +-170 deg, tilt -20..+90 deg, zoom 0..0x4000")
 TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), focus=(-1973, -3178),
                   signed=frozenset({"focus"}),
-                  pan_drive=((1, 110.0), (8, 1550.0), (24, 2850.0)),
-                  tilt_drive=((1, 110.0), (8, 1550.0), (23, 2750.0)),
+                  pan_drive=((1, 532.0), (2, 1064.0), (3, 1592.0), (4, 1913.0), (6, 2231.0), (8, 2758.0),
+                             (10, 2972.0), (12, 3399.0), (14, 3700.0), (16, 3899.0), (18, 4117.0),
+                             (20, 4413.0), (22, 4848.0), (24, 5363.0)),
+                  tilt_drive=((1, 213.0), (2, 320.0), (3, 426.0), (4, 533.0), (6, 744.0), (8, 958.0),
+                              (10, 1172.0), (12, 1380.0), (14, 1590.0), (16, 1811.0), (18, 2013.0),
+                              (20, 2228.0), (23, 2230.0)),
                   zoom_rate=350.0, step=2, gain=(0, 99), shutter=(7, 22),
                   supports=frozenset(FEATURES) - {"focus_position"},
                   pan_degrees=(-25100 / 96.5 / 2, 25100 / 96.5 / 2),
                   tilt_degrees=(-12480 / 90.9 / 2, 12480 / 90.9 / 2),
                   focal=((0, 3700.0), (1198, 26600.0), (1437, 56500.0)),
-                  notes="Measured on #274 (2026-12-12): pan 96.5 counts/deg, tilt 90.9; "
+                  notes="Measured on #274 (2026-12-12): pan 96.5 counts/deg, tilt 90.9; drive speeds "
+                        "re-measured 2026-12-21 (#676): steady counts/s 0.6-1.5 s into a drive, both ways "
+                        "agreeing within 1%; tilt tops out at ~2230 from speed 20; "
                         "absolute moves ignore their speed and clamp at the end stops; gain takes 0..99, "
                         "shutter 7..22; focus only drives (a direct position is ignored), ~50 units/s "
                         "at speed 7, and its white balance mode reads EE. Presets: a Sony-style preset reset "

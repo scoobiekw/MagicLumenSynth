@@ -4,7 +4,7 @@
 - every command is acknowledged (`90 41 FF`) and completed (`90 51 FF`) at once, before the head
   has moved (the early completion), so stillness has to come from readback;
 - an absolute pan/tilt move ignores its speed bytes and runs at ABSOLUTE_RATE; a drive (`06 01`)
-  runs at the speed its bytes ask (DRIVE_RATES, counts/s, interpolated);
+  runs at the speed its bytes ask (PAN_DRIVE, TILT_DRIVE: counts/s, interpolated);
 - the head works in STEP-count steps, and stops at its end stops (absolute moves past one are
   clamped and acknowledged, with no error);
 - an inquiry is answered with where the head is now, also mid-move;
@@ -28,7 +28,8 @@ import time
 PAN_RANGE, TILT_RANGE, ZOOM_RANGE = (0, 25100), (0, 12480), (0, 1437)
 ABSOLUTE_RATE = 2000.0          # counts/s of an absolute pan/tilt move, whatever its speed
 ZOOM_RATE = 350.0               # zoom units/s, absolute or at its top variable speed
-DRIVE_RATES = ((1, 110.0), (8, 1550.0), (24, 2850.0))   # (speed byte, counts/s) of a drive
+PAN_DRIVE = ((1, 532.0), (4, 1913.0), (8, 2758.0), (12, 3399.0), (16, 3899.0), (24, 5363.0))  # (speed byte,
+TILT_DRIVE = ((1, 213.0), (8, 958.0), (20, 2228.0), (23, 2230.0))     # counts/s) of a drive, as measured on #676
 STEP = 2
 FOCUS_RANGE = (-3178, -1973)    # its focus, signed, far end to near end, as its drive reaches them
 FOCUS_RATE = 47.0               # focus units/s at drive speed 7 (about 25.7 s end to end)
@@ -46,8 +47,7 @@ def _val(b):
     return v
 
 
-def drive_rate(speed):
-    pts = DRIVE_RATES
+def drive_rate(speed, pts=PAN_DRIVE):
     if speed <= pts[0][0]:
         return pts[0][1]
     for (s0, r0), (s1, r1) in zip(pts, pts[1:]):
@@ -284,7 +284,7 @@ class FakeCamera:
             if len(m) == 9 and m[:4] == b"\x81\x01\x06\x01" and m[8] == 0xFF:      # drive
                 vp, vt, xd, yd = m[4], m[5], m[6], m[7]
                 self.pan.drive({1: -1, 2: 1}.get(xd, 0) * drive_rate(vp))
-                self.tilt.drive({1: 1, 2: -1}.get(yd, 0) * drive_rate(vt))
+                self.tilt.drive({1: 1, 2: -1}.get(yd, 0) * drive_rate(vt, TILT_DRIVE))
                 return xd in (1, 2, 3) and yd in (1, 2, 3)
             if len(m) == 15 and m[:4] == b"\x81\x01\x06\x02" and m[14] == 0xFF:    # absolute
                 pan, tilt = _val(m[6:10]), _val(m[10:14])
