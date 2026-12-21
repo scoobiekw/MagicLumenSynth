@@ -159,7 +159,7 @@ def _file(ctx):
                   title="An ISF, Shadertoy or MilkDrop shader file, picked or by its path, with the files it links to, as a module"),
             _item("Paste Shadertoy shader…", "paste_shader", title="Shadertoy code pasted tab by tab, as a module"),
             _item("FFGL plugins…", "ffgl_plugins", title="The FFGL plugins found, a plugin file from anywhere, and folders of plugins to scan too"),
-            _item("Import shaders…", "import_shaders",
+            _item("Scan and Import…", "import_shaders",
                   title="Bring shaders and plugins in from the usual places (ISF, Resolume, Downloads) and folders you add"),
             _item("Shader manager…", "show_pane", {"pane": "shaders", "show": True},
                   title="Browse what the Shaders folder holds, search it, and add one to the node graph"),

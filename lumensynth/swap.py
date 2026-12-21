@@ -7,9 +7,12 @@ The Group keeps its id, its name, its short label (#581) and its position, so it
 (/lumensynth/<group>/<control>) and MIDI maps learned on them keep working wherever the library
 Group has a Control of the same id. Its members are removed and the library Group's instances
 added with fresh ids (group_library.place_edits); its Group ports become the library Group's, and
-the wires on the old ones move to the new port of the same direction and id. A Group port the
-library Group lacks loses its wires. Controls take the library Group's values. A Compositor whose
-layer was rewired keeps its order. The Group records the library Group it now holds ("library").
+the wires on the old ones move to the new port of the same direction and id, else (#719) to the
+new ports of that direction left, in order, so an FX send and return keep their wires whatever
+the library Group's ports are called; and a Group that shared one picture (an FX send) between
+two or more inputs feeds it to every input the library Group's has left. An old port left with
+no new port loses its wires. Controls take the library Group's values. A Compositor whose layer
+was rewired keeps its order. The Group records the library Group it now holds ("library").
 
 Looks are retired into this (looks.py): the Look alias, /lumensynth/<router>/look <n> <name>
 (deprecated), swaps the Group whose output port feeds Router input n (feeding); where none does,
@@ -56,6 +59,32 @@ def _outside_wires(patch, group):
     return found
 
 
+def _matched(ends, new_ports):
+    """[(a new Group port, the far ends of the wires it takes)] for the old ports' wires `ends`
+    (_outside_wires'), per direction: by id first; then the old ports left with wires and the
+    new ports left pair in order (#719: a library Group whose input is a Mixer's "a" still takes
+    the FX send that fed "picture"); then, where the old Group shared one picture (an FX send)
+    between two or more inputs, each new input still left takes it too. A Group with one input
+    keeps it to one: a library Group's other inputs (a Mask) stay unwired."""
+    found = []
+    for direction in (groups_module.IN, groups_module.OUT):
+        olds = {key: fars for (d, key), fars in ends.items() if d == direction}
+        news = [p for p in new_ports if p["dir"] == direction]
+        new_ids = {_key(p) for p in news}
+        left_new = [p for p in news if _key(p) not in olds]
+        left_old = [fars for key, fars in olds.items() if key not in new_ids]
+        found += [(p, olds[_key(p)]) for p in news if _key(p) in olds] + list(zip(left_new, left_old))
+        unpaired_new = left_new[len(left_old):]
+        sources = {tuple(far) for fars in olds.values() for far in fars}
+        if direction == groups_module.IN and len(olds) > 1 and len(sources) == 1:
+            found += [(p, [list(s) for s in sources]) for p in unpaired_new]
+    return found
+
+
+def _key(port):
+    return str(port["id"]).lower()
+
+
 def swap_edits(patch, gid, doc, name=None):
     """The live edits that swap Group gid's inside in `patch` (Host.patch()'s) for the Group file
     (or Look file) `doc`, its library name `name`. Raises ManifestError (nothing to apply)."""
@@ -77,8 +106,8 @@ def swap_edits(patch, gid, doc, name=None):
     batch = [{"op": groups_module.UNGROUP, "id": gid}] + [{"op": REMOVE, "id": m} for m in group["members"]]
     batch += placed
     ends = _outside_wires(patch, group)
-    for p in new.get("ports") or []:
-        for far in ends.get((p["dir"], str(p["id"]).lower()), []):
+    for p, fars in _matched(ends, new.get("ports") or []):
+        for far in fars:
             if p["dir"] == groups_module.IN:
                 batch.append({"op": ADD_WIRE_OP, "from": far, "to": list(p["port"])})
             else:

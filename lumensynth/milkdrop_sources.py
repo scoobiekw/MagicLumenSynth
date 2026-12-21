@@ -475,7 +475,7 @@ def keep(folder, filename, text, extra=None):
 
 
 def looks_like(data):
-    """Whether the bytes `data` (a whole file) are a MilkDrop preset (Import shaders)."""
+    """Whether the bytes `data` (a whole file) are a MilkDrop preset (Scan and Import)."""
     if len(data) > LARGEST:
         return False
     try:

@@ -113,7 +113,7 @@ A module the host builds from an ISF or Shadertoy shader, used unchanged: its in
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
 **Shaders folder**:
-By default the settings folder's `Shaders`, or another folder set in File > Settings, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005). The Shader manager curates it.
+By default the settings folder's `Shaders`, or another folder set in File > Settings, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Scan and Import copies them in from elsewhere (docs/adr/0005). The Shader manager curates it.
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
 **Shader manager**:
@@ -129,7 +129,7 @@ One marked in the Shader manager to be offered first: the add menu's Shaders hea
 _Avoid_: starred, pinned; favourites for the Perform view (that is the Perform view)
 
 **Last import**:
-The modules the latest File > Import shaders brought in, kept in the Shaders folder's `library.json` until the next import that brings any in. The Shader manager's Last import filter lists only them; the Import dialog's Review in Shader manager opens the pane with it on, for culling right after a big import.
+The modules the latest File > Scan and Import brought in, kept in the Shaders folder's `library.json` until the next import that brings any in. The Shader manager's Last import filter lists only them; the Scan and Import dialog's Review in Shader manager opens the pane with it on, for culling right after a big import.
 _Avoid_: new shaders, recent (a file added another way, File > Add shader, isn't in it)
 
 **Shadowed** (a shader, plugin or preset):
@@ -141,7 +141,7 @@ Several instances shown as one box in the node graph (Ctrl+G), with the Group po
 _Avoid_: module group (a Group has no manifest), subpatch, macro, block, category (the add menu's headings)
 
 **Swap**:
-A Trigger on every Group, `/lumensynth/<group>/swap <name>`, that replaces the Group's inside with a Group from the Group library (or drag one onto it), as one live edit and one undo step. The Group keeps its id, name, position and the wires on its Group ports, so its Controls' addresses and MIDI maps keep working; Controls take the library Group's values.
+A Trigger on every Group, `/lumensynth/<group>/swap <name>`, that replaces the Group's inside with a Group from the Group library (or drag one onto it), as one live edit and one undo step. The Group keeps its id, name, position and the wires on its Group ports (by port id, else in order, so an FX send and return stay wired whatever the library Group's ports are called), so its Controls' addresses and MIDI maps keep working; Controls take the library Group's values.
 _Avoid_: load (what Looks did: it renamed every instance), replace, recall (a Preset's)
 
 **Group port**:

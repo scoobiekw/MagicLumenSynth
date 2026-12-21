@@ -1,7 +1,7 @@
 """Every dialog field that takes a path has a picker (scoobiekw/MagicLumenSynth#263): Browse… beside
 it opens the system's dialog through the app window (window.py), a file dialog for a file and a
 folder dialog for a folder; the field stays for typing or pasting, and in a browser it's all there is.
-And the folders added by hand that File > FFGL plugins scans and File > Import shaders looks in,
+And the folders added by hand that File > FFGL plugins scans and File > Scan and Import looks in,
 kept in the settings folder."""
 import enum
 import os
@@ -26,7 +26,7 @@ PATH_FIELDS = {
     "ffglPath": ("pick_plugin", False),         # File > FFGL plugins: a plugin file, copied in
     "ffglFolder": ("pick_folder", True),        # File > FFGL plugins: a folder of plugins to scan too
     "shaderPath": ("pick_shader", False),       # File > Add shader: a shader file by its path
-    "importFolder": ("pick_folder", True),      # File > Import shaders: another folder to look in
+    "importFolder": ("pick_folder", True),      # File > Scan and Import: another folder to look in
     "shadersFolder": ("pick_folder", True),     # File > Settings: the Shaders folder (#266)
 }
 

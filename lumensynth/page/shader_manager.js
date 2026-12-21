@@ -14,7 +14,7 @@
 // change. Empty folders are listed too (GET /api/shaders' "folders"), but while searching or on Last import. Shaders
 // themselves are never renamed: a module's id comes from its name (docs/adr/0012).
 // Last import (#479), offered once an import has brought some in, lists only what the last import
-// brought in (the Shaders folder's library.json), until the next one: the Import dialog's Review
+// brought in (the Shaders folder's library.json), until the next one: the Scan and Import dialog's Review
 // in Shader manager opens the pane with it on (review).
 // Thumbnails (#474): the rows in view are asked for (POST /api/shader_thumbs: shader_thumbs.py), and
 // asked again while some aren't rendered yet; the frame thread renders one a frame, none while an
@@ -64,7 +64,7 @@ const shaderManagerPanel = (() => {
     showLabel.append(showHidden, " Show hidden");
     lastOnly = el("input", {type: "checkbox"});
     lastOnly.onchange = () => look();
-    lastLabel = el("label", {hidden: true, title: "List only what the last File > Import shaders brought in, until the next import"});
+    lastLabel = el("label", {hidden: true, title: "List only what the last File > Scan and Import brought in, until the next import"});
     lastLabel.append(lastOnly, " Last import");
     top.append(find, count, showLabel, lastLabel);
     const body = el("div", {className: "shader-body"});
@@ -293,7 +293,7 @@ const shaderManagerPanel = (() => {
       inner.append(row);
     }
     if (!rows.length && shown) inner.append(el("div", {className: "msg", textContent: find.value.trim() ? "None found"
-      : lastOnly.checked ? "Nothing from the last import is listed" : "Nothing in the Shaders folder yet: File > Import shaders brings some in"}));
+      : lastOnly.checked ? "Nothing from the last import is listed" : "Nothing in the Shaders folder yet: File > Scan and Import brings some in"}));
     askThumbs();
   }
   function thumb(id) {                      // its thumbnail, or a placeholder saying why there is none yet
@@ -402,7 +402,7 @@ const shaderManagerPanel = (() => {
     if (!busy && (shown === null || wanted() !== asked)) look();
     else askThumbs();                       // keeps asking while thumbnails in view are on their way
   }
-  // the Import dialog's Review in Shader manager (#479): the Last import filter on, with no search,
+  // the Scan and Import dialog's Review in Shader manager (#479): the Last import filter on, with no search,
   // looked at as the pane is shown (update) or now if it is
   function review() {
     if (!box) build();

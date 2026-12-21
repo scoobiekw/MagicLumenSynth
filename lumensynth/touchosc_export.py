@@ -323,8 +323,10 @@ function onReceiveNotify(key, value)
   parse()
   for i = 1, #msgs do msgs[i].enabled = address ~= nil and math.floor((i - 1) / per) + 1 == t end
   self.visible = address ~= nil
+  if address == nil then lit(false) end -- no Mirror on this tab: nothing bypassed to show
   local l = self.parent:findByName(self.name .. "_label")
   if l ~= nil then l.visible = address ~= nil end
+  if retargeted ~= nil then retargeted() end    -- BYPASS_SCRIPT's look again, after the recolour (#736)
 end
 
 function onReceiveOSC(message)
@@ -565,9 +567,31 @@ TAB_SCRIPT = """\
 -- every script again; TouchOSC keeps the values of the root's own controls, not a row's inside a
 -- page. So each row notes its step in the root's MEMORY label's text ("<row>:<step> ..."), and once
 -- started takes the step noted there, if any, and shows its page, as when it was picked.
+-- The picked step's label (<row>_<k>) is dark where its colour is too light for white (#736:
+-- whichever of the two reads better, by its luminance), the others white on their dim colour.
 local MEMORY = "tab_memory"
 local tabs = {}
 local reshow = false
+
+local function luminance(c)
+  local sum = 0
+  for i, w in ipairs({0.2126, 0.7152, 0.0722}) do
+    local v = c[i]
+    if v <= 0.04045 then v = v / 12.92 else v = ((v + 0.055) / 1.055) ^ 2.4 end
+    sum = sum + w * v
+  end
+  return sum
+end
+
+local function inks(picked)
+  for i = 1, #tabs do
+    local l = self.parent:findByName(self.name .. "_" .. i)
+    if l ~= nil then
+      if i == picked and luminance(tabs[i][4]) > 0.179 then l.textColor = Color(0.08, 0.08, 0.08)
+      else l.textColor = Color(1, 1, 1) end
+    end
+  end
+end
 
 local function parse()
   tabs = {}
@@ -630,6 +654,7 @@ function onValueChanged(key)
   if not reshow then note(math.floor(self.values.x)) end   -- not a step reset by a whole layout, before update() reads the note
   local c = tab[4]
   self.color = Color(c[1], c[2], c[3])
+  inks(math.floor(self.values.x) + 1)
   local shown = {}
   for i = 1, #tabs do shown[tabs[i][1]] = false end
   shown[tab[1]] = true
@@ -673,8 +698,9 @@ end
 BYPASS_SCRIPT = """\
 -- A module's Bypass for MagicLumenSynth (#727), shown by more than colour while it is on (the
 -- host's feedback): the button's fill goes and its label (<name>_label) reads "Bypassed" in a white
--- outline; its card dims (<name>_card, <name>_card_edge) and a shade (<name>_card_shade) dims its
--- controls. After any other script of the button: theirs run first.
+-- outline; its card dims (<name>_card, <name>_card_edge), a shade (<name>_card_shade) dims its
+-- controls and a hatch (<name>_card_hatch, #736) crosses the card. After any other script of the
+-- button: theirs run first.
 local CARD = {{"_card", %(fill)s, %(dim_fill)s}, {"_card_edge", %(edge)s, %(dim_edge)s}}
 local before_changed, before_retargeted = onValueChanged, retargeted
 
@@ -694,8 +720,10 @@ local function show()
       if on then b.color = Color(k.r, k.g, k.b, CARD[i][3]) else b.color = Color(k.r, k.g, k.b, CARD[i][2]) end
     end
   end
-  local shade = self.parent:findByName(self.name .. "_card_shade")
-  if shade ~= nil then shade.visible = on end
+  for _, part in ipairs({"_card_shade", "_card_hatch"}) do
+    local b = self.parent:findByName(self.name .. part)
+    if b ~= nil then b.visible = on end
+  end
 end
 
 function init()
@@ -818,6 +846,8 @@ end
 """ % {"dim": 0.45}
 
 SHADE = (0.0, 0.0, 0.0, 0.55)           # a bypassed card's shade over its controls (#727)
+HATCH = (1.0, 1.0, 1.0, 0.22)           # a bypassed card's hatch: faint white slashes (#736)
+HATCH_SIZE, HATCH_PITCH, HATCH_LINE = 16, 9, 17     # its text size, and about how wide a "/ " and how tall a row
 
 ROOT_SCRIPT = """\
 -- MagicLumenSynth's layout: ask the host for every value as it opens (/lumensynth/sync), so the
@@ -3541,6 +3571,12 @@ def _grid_nodes(pp, name, slot, frame, colour, bypassed=False):
         out += _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
                           (x, tops[k], round(w * min(len(part), GRID_COLUMNS) / GRID_COLUMNS), tops[k + 1] - GRID_GAP - tops[k]),
                           colour, named=False, steps=part)
+    if bypassed:                                    # while bypassed, its lines dimmed and hatched as a bypassed card
+        lines_frame = (x, top, w, tops[-1] - GRID_GAP - top)       # (BYPASS_SCRIPT, <row>_bypass_card_shade, #736)
+        shade = node("BOX", name + "_bypass_card_shade", lines_frame,
+                     [prop("color", "c", SHADE), prop("background", "b", True), prop("outline", "b", False),
+                      prop("interactive", "b", False), prop("visible", "b", False)])
+        out += [shade, _hatch(name + "_bypass_card_hatch", lines_frame)]
     return out
 
 
@@ -3549,13 +3585,15 @@ def _off_nodes(name, row, slot, first, frame, colour):
     name inside it; a receive-only message per target (_blocks), the first target's on."""
     addrs = slot.addresses()
     tag = " ".join([OFF, "|".join(a or "-" for a in addrs), row, first])
-    props = [prop("color", "c", colour), prop("tag", "s", tag), prop("buttonType", "i", 2), prop("script", "s", OFF_SCRIPT)]
+    props = [prop("color", "c", colour), prop("tag", "s", tag), prop("buttonType", "i", 2),
+             prop("script", "s", OFF_SCRIPT + BYPASS_SCRIPT)]      # the other modules' Bypass look (#736)
     if slot.params[0] is None:
         props.append(prop("visible", "b", False))
     msgs = _blocks(addrs, lambda a, e: osc(a, "ANY", receive=True, send=False, enabled=e))
     text = "Bypass"
     return [node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=msgs),
-            label(name + "_label", text, frame, 14 if frame[2] >= _fits(text) else 11)]
+            label(name + "_label", text, frame, 14 if frame[2] >= _fits(text) else 11).replace(
+                prop("outline", "b", False), prop("outline", "b", False) + prop("outlineStyle", "i", 0))]
 
 
 def _slot_name(page, slot):
@@ -3695,6 +3733,29 @@ def _card_shade(page, item, frame):
     return node("BOX", _card_name(page, item) + "_shade", (x, y + top, w, h - top),
                 [prop("color", "c", SHADE), prop("background", "b", True), prop("outline", "b", False),
                  prop("interactive", "b", False), prop("visible", "b", False)])
+
+
+def _card_hatch(page, item, frame):
+    """A bypassed card's hatch (#736: not by colour alone, from across a dark room): rows of faint
+    white slashes over the whole card, hidden till its Bypass is on (BYPASS_SCRIPT, <card>_hatch).
+    A group of one-line labels, a row each: TouchOSC draws a label's text on one line alone."""
+    return _hatch(_card_name(page, item) + "_hatch", frame)
+
+
+def _hatch(name, frame):
+    """A hatch (_card_hatch), hidden: a GROUP of rows of slashes, each a label (<name>_<k>) a line
+    high, every other row shifted half a step; the last row clipped to the frame."""
+    x, y, w, h = frame
+    row = "/ " * (w // HATCH_PITCH + 2)
+    rows = [node("LABEL", f"{name}_{k + 1}", (0, k * HATCH_LINE, w, min(HATCH_LINE, h - k * HATCH_LINE)),
+                 [prop("outline", "b", False), prop("textSize", "i", HATCH_SIZE), prop("interactive", "b", False),
+                  prop("background", "b", False), prop("textClip", "b", True), prop("textAlignH", "i", 1),
+                  prop("color", "c", HATCH), prop("textColor", "c", HATCH)],
+                 values=value("text", row[k % 2:]))
+            for k in range(-(-h // HATCH_LINE))]
+    return node("GROUP", name, frame, [prop("visible", "b", False), prop("interactive", "b", False),
+                                       prop("background", "b", False), prop("outline", "b", False)],
+                children=rows)
 
 
 def _holds(pages, tabs, placed=frozenset()):
@@ -4294,7 +4355,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
         for item, frame in _beside_names(pp, page["items"]):
             children += _item_nodes(pp, names[n], item, frame, colour)
             if item[0] == "card" and len(item) > 2:
-                shades.append(_card_shade(names[n], item, frame))
+                shades += [_card_shade(names[n], item, frame), _card_hatch(names[n], item, frame)]
             if item[0] not in ("bypass", "name_bar", "card"):      # an effect's Bypass made for its group: not a Control laid out
                 laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
         children += shades                          # over the controls: a bypassed card's (#727)

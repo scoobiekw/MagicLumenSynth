@@ -17,7 +17,7 @@ TouchOSC layout's colours and whether the layout is served to TouchOSC, on which
 Settings > TouchOSC (read_touchosc, write_touchosc: touchosc_palette.py, touchosc_serve.py); dmx.json and
 audio.json, DMX in's and audio in's settings (read_dmx, read_audio); folders.json, the folders
 added by hand: "ffgl", those File > FFGL plugins scans beside the Shaders folder's FFGL, and
-"import", those File > Import shaders looks in beside the usual places (read_folders,
+"import", those File > Scan and Import looks in beside the usual places (read_folders,
 write_folders), and "shaders", the Shaders folder when one is set in File > Settings
 (read_shaders_folder, write_shaders_folder: shader_folders.root); interface.json, View > Interface
 size (read_interface, write_interface: #406); mouse.json, View > Background drag (read_mouse,

@@ -1721,7 +1721,7 @@ class App:
 
     @needs_host
     def import_shaders(self, host, body=None):
-        """File > Import shaders (POST /api/import_shaders): {} lists what the usual other places
+        """File > Scan and Import (POST /api/import_shaders): {} lists what the usual other places
         hold ({"ok", "places": shader_import.scan's, "added": the folders added to look in});
         {"places": [ids]} copies those in and offers them ({"ok", "copied", "imported": the module
         ids brought in, kept as the last import (#479), "warning"? if they couldn't be, "skipped"?

@@ -134,6 +134,8 @@ class Node {
   set steps(n) { this.props.steps = n; redraw(this); }
   get textSize() { return this.props.textSize; }
   set textSize(n) { this.props.textSize = n; redraw(this); }
+  get textColor() { const c = this.props.textColor || Color(1, 1, 1); return Color(c.r, c.g, c.b, c.a); }
+  set textColor(c) { this.props.textColor = Color(c.r, c.g, c.b, c.a); redraw(this); }
   get frame() {                     // self.frame.x = ... moves it
     if (!this.frameObj) {
       const node = this, f = this.props.frame || {x: 0, y: 0, w: 0, h: 0};
@@ -360,8 +362,10 @@ B.OFF = (self, env) => {
     parse();
     msgs.forEach((m, i) => { m.enabled = address !== null && Math.floor(i / per) + 1 === t; });
     self.visible = address !== null;
+    if (address === null) lit(false);       // no Mirror on this tab: nothing bypassed to show
     const l = self.parent.findByName(self.name + "_label");
     if (l) l.visible = address !== null;
+    if (env.retargeted) env.retargeted();   // BYPASS's look again, after the recolour (#736)
   };
   env.onReceiveOSC = message => {
     if (row === null) parse();
@@ -519,6 +523,15 @@ B.TAB = (self, env) => {
     }
   }
   env.init = () => { parse(); reshow = true; };
+  // the picked step's label dark where its colour is too light for white (#736), the others white
+  const luminance = c => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) =>
+    sum + w * (c[i] <= 0.04045 ? c[i] / 12.92 : ((c[i] + 0.055) / 1.055) ** 2.4), 0);
+  function inks(picked) {
+    tabs.forEach((t, i) => {
+      const l = self.parent.findByName(self.name + "_" + (i + 1));
+      if (l) l.textColor = i + 1 === picked && luminance(t[3]) > 0.179 ? Color(0.08, 0.08, 0.08) : Color(1, 1, 1);
+    });
+  }
   function noted() {
     const mem = root.findByName(MEMORY);
     if (!mem) return null;
@@ -550,6 +563,7 @@ B.TAB = (self, env) => {
     if (!reshow) note(Math.floor(self.values.x));
     const c = tab[3];
     self.color = Color(c[0], c[1], c[2]);
+    inks(Math.floor(self.values.x) + 1);
     const shown = new Map();
     for (const t of tabs) shown.set(t[0], false);
     shown.set(tab[0], true);
@@ -586,8 +600,10 @@ B.BYPASS = (self, env, text) => {   // a module's Bypass (#727): shown by more t
       const b = self.parent.findByName(self.name + suffix);
       if (b) { const k = b.color; b.color = Color(k.r, k.g, k.b, on ? dim : off); }
     }
-    const shade = self.parent.findByName(self.name + "_card_shade");
-    if (shade) shade.visible = on;
+    for (const part of ["_card_shade", "_card_hatch"]) {         // and its hatch (#736)
+      const b = self.parent.findByName(self.name + part);
+      if (b) b.visible = on;
+    }
   }
   env.init = () => show();
   env.onValueChanged = key => { if (beforeChanged) beforeChanged(key); if (key === "x") show(); };
