@@ -112,14 +112,32 @@ def test_position_keeps_inside_the_range():
 
 def test_speed_mode_drives_with_ndis_signs_repeats_and_stops_on_release():
     c = started(pan_mode="speed", tilt_mode="speed")
-    m = c.step(params(pan_mode="speed", tilt_mode="speed", pan_speed=1.0, tilt_speed=-0.5, max_speed=0.5), FULL, 0.02, 1.0)
-    assert m.commands == {"pan_tilt": ("pan_and_tilt", (-0.5, -0.25))}     # right is NDI's -1
-    held = params(pan_mode="speed", tilt_mode="speed", pan_speed=1.0, tilt_speed=-0.5, max_speed=0.5)
+    m = c.step(params(pan_mode="speed", tilt_mode="speed", pan_speed=1.0, tilt_speed=-1.0, max_speed=0.5), FULL, 0.02, 1.0)
+    assert m.commands == {"pan_tilt": ("pan_and_tilt", (-0.5, -0.5))}     # right is NDI's -1
+    held = params(pan_mode="speed", tilt_mode="speed", pan_speed=1.0, tilt_speed=-1.0, max_speed=0.5)
     assert c.step(held, FULL, 0.02, 1.0 + REPEAT / 2).commands == {}
-    assert c.step(held, FULL, 0.02, 1.0 + REPEAT).commands == {"pan_tilt": ("pan_and_tilt", (-0.5, -0.25))}
+    assert c.step(held, FULL, 0.02, 1.0 + REPEAT).commands == {"pan_tilt": ("pan_and_tilt", (-0.5, -0.5))}
     m = c.step(params(pan_mode="speed", tilt_mode="speed", pan_speed=0.01), FULL, 0.02, 2.0)   # in the deadzone
     assert m.commands == {"pan_tilt": ("pan_and_tilt", (0.0, 0.0))}
     assert c.step(params(pan_mode="speed", tilt_mode="speed"), FULL, 0.02, 3.0).commands == {}
+
+
+def test_the_smallest_push_moves_pan_and_tilt_at_the_cameras_slowest():
+    """Below NDI 0.02 the Tongveo's head doesn't move (0.01 still, 0.02 its slowest, #676), so a
+    pan or tilt speed just past the deadzone sends 0.02, a full one max_speed, and between them
+    the speed grows with the push: the stick's low end moves the camera slowly, never not at all."""
+    def sent(pan_speed, tilt_speed=0.0, max_speed=0.25):
+        c = started(pan_mode="speed", tilt_mode="speed")
+        m = c.step(params(pan_mode="speed", tilt_mode="speed", pan_speed=pan_speed, tilt_speed=tilt_speed,
+                          max_speed=max_speed), FULL, 0.02, 1.0)
+        return m.commands["pan_tilt"][1]
+    assert sent(-0.021) == pytest.approx((0.02, 0.0), abs=1e-3)     # right, at the slowest it moves
+    assert sent(0.0, 0.021) == pytest.approx((0.0, 0.02), abs=1e-3)  # up
+    assert sent(0.05) == pytest.approx((-0.0272, 0.0), abs=1e-3)     # 0.02 + (0.03/0.98) x 0.23
+    assert sent(1.0) == (-0.25, 0.0) and sent(0.0, -1.0, max_speed=0.5) == (0.0, -0.5)
+    pushes = [0.03, 0.1, 0.3, 0.6, 0.9]
+    assert [-sent(p)[0] for p in pushes] == sorted(-sent(p)[0] for p in pushes)
+    assert sent(0.5, max_speed=0.01) == (-0.01, 0.0)                 # a max_speed under the slowest still caps it
 
 
 def test_after_a_pan_drive_a_tilt_change_never_sends_pan_back():
