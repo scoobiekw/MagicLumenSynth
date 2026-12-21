@@ -414,6 +414,14 @@ case("TAB", "a layout sent whole again: takes the step noted in the root's memor
          init(), update(), expect({"page_a.visible": True, "tab_memory.text": "other:1 tabs_main:1"}, x=1,
                                   sent=[[SYNC, ["fx3"]]])],
      elsewhere=[label("tab_memory", text="other:1 tabs_main:1"), *TAB_TREE[1:]])
+DARK = {"r": 0.08, "g": 0.08, "b": 0.08, "a": 1}
+LIGHT = {"r": 1, "g": 1, "b": 1, "a": 1}
+case("TAB", "the picked step's label dark where its colour is too light for white (#736)",
+     node("tabs_main", "RADIO", tag="tabs page_a:1:1:ffff00 page_b:1:1:0000ff", steps=2), [
+         init(), update(), expect({"tabs_main_1.textColor": DARK, "tabs_main_2.textColor": LIGHT}),
+         hand("x", 1), expect({"tabs_main_1.textColor": LIGHT, "tabs_main_2.textColor": LIGHT})],
+     around=[label("tabs_main_1"), label("tabs_main_2")],
+     elsewhere=[label("tab_memory"), node("page_a", "GROUP"), node("page_b", "GROUP")])
 
 
 # ------------------------------------------------------------ the top bar, menus and module cards (#727)

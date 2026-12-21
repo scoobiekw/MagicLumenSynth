@@ -174,3 +174,19 @@ def test_the_default_preset_cant_be_saved_over_and_works_without_a_settings_fold
         host.apply_control_message("/lumensynth/dial1/level", [0.9])
         host.recall_preset("dial1", "Default")
         assert params(host, "dial1") == fresh
+
+
+def test_presets_export_and_import_through_the_hosts_modules(ctx, tmp_path):
+    """File > Export presets… and Import presets… (#146): a module this copy doesn't have is skipped."""
+    with make_host(ctx, tmp_path / "a") as host:
+        assert host.apply_control_message("/lumensynth/dial1/level", [0.25])
+        host.save_preset("dial1", "Quarter")
+        text, _ = host.export_presets()
+    doc = json.loads(text)
+    doc["presets"]["no_such_module"] = {"X": {"module": "no_such_module", "params": {}}}
+    with make_host(ctx, tmp_path / "b") as host:
+        result = host.import_presets(json.dumps(doc))
+        assert result["skipped"] == [{"module": "no_such_module", "presets": 1}]
+        assert result["imported"] == [{"module": "dial", "name": "Quarter", "as": "Quarter"}]
+        host.recall_preset("dial2", "Quarter")
+        assert params(host, "dial2")["level"] == pytest.approx(0.25)

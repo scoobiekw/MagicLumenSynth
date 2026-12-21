@@ -1,6 +1,6 @@
 """The Shaders folder (docs/adr/0005, lumensynth/shader_folders.py): one folder per kind under the
 settings folder, its subfolders nested submenus of the add menu's Shaders, the old layout moved
-in, and File > Import shaders copying in from the usual other places."""
+in, and File > Scan and Import copying in from the usual other places."""
 import json
 import os
 import shutil
@@ -175,7 +175,7 @@ def test_a_name_taken_already_leaves_the_old_file_where_it_is(tmp_path):
     assert "1.0" in (tmp_path / "Shaders" / "ISF" / "Glow.fs").read_text()
 
 
-# ---------------------------------------------------------------------------- Import shaders
+# --------------------------------------------------------------------------- Scan and Import
 @pytest.fixture
 def places(tmp_path, monkeypatch):
     isf, resolume, down = tmp_path / "ProgramData" / "ISF", tmp_path / "Resolume Arena", tmp_path / "Downloads"
@@ -306,7 +306,7 @@ def test_a_shaders_folder_wont_overlap_a_folder_import_shaders_looks_in(places, 
     added.mkdir()
     settings_module.add_folder(settings, "import", str(added))
     for clash in (added, added / "Shaders", tmp_path / "Downloads" / "Shaders", tmp_path):
-        with pytest.raises(ValueError, match="Import shaders looks in"):
+        with pytest.raises(ValueError, match="Scan and Import looks in"):
             shader_import.relocate(settings, str(clash))
     assert shader_folders.root(settings) == settings / "Shaders"
 

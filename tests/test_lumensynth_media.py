@@ -494,7 +494,8 @@ def test_audio_out_wraps_at_the_out_point_as_the_transport_does():
     stream = FakeStream.made[-1]
     stream.blocksize = 30
     out.follow(0.45, 1.0, True, 1.0, lo=0.2, hi=0.5, loop="loop")    # 45 .. 50, then from 20
-    block = stream.pull()[:, 0]
+    out._cursor = 45.0      # already there: from 0 the callback seeks to where the play head has got
+    block = stream.pull()[:, 0]     # to since follow(), 45 plus the wall-clock time between (#715)
     assert list(block[:8]) == pytest.approx([45, 46, 47, 48, 49, 20, 21, 22], abs=1e-3)
     out.follow(0.45, 1.0, True, 1.0, lo=0.2, hi=0.5, loop="once")
     out._cursor = 45.0

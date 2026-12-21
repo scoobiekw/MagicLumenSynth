@@ -325,6 +325,7 @@ from . import routers
 from . import scan as scan_module
 from . import scanner as scanner_module
 from . import settings as settings_module
+from . import shader_delete
 from . import shader_folders
 from . import shader_host
 from . import shader_import
@@ -722,7 +723,7 @@ class Host:
         self.unread_text = {}                   # and that text, {version: embedded}, which saving keeps
         self._standins = set()                  # ids of the stand-ins the patch opened with (missing.py)
         self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs,
-                                 lambda dirs: shader_sources.find(dirs) + self.plugins.modules())
+                                 lambda dirs, passed=None: shader_sources.find(dirs, passed) + self.plugins.modules())
         self.graph = None
         self.sends = Sends(senders, platform, projectors=projectors)   # the Outputs' senders (sends.py), kept across patches
         self.sends.projectors.on_closed = self._projector_closed
@@ -1236,7 +1237,7 @@ class Host:
         self.rescan_plugins()
 
     def import_folder(self, path, add=True):
-        """File > Import shaders: look in a folder too (add), or stop looking in one added
+        """File > Scan and Import: look in a folder too (add), or stop looking in one added
         (settings.add_folder, remove_folder "import"). Raises ManifestError without a settings
         folder, ValueError for a path that isn't a folder, or one in the Shaders folder or holding
         it (whose copies would be found again by the next look)."""
@@ -1309,6 +1310,44 @@ class Host:
             self._files_moved(out["moved"])
         return len(out["moved"])
 
+    def delete_shaders(self, ids, dry=False):
+        """The Shader manager's Delete (scoobiekw/MagicLumenSynth#477): send the files of the
+        modules `ids` to the recycle bin with their companions (shader_delete.delete), then rescan.
+        A module no file has now is dropped from the add menu (Registry.forget), but the running
+        patch's boxes of it go on running its text, as a patch that carries it would. Its marks
+        in library.json stay. dry: only what would go. Returns [the paths that go]. Raises
+        shader_delete.DeleteError (nothing went: one not on disk, outside the Shaders folder, a
+        plugin loaded or in the running patch) or OSError."""
+        if self.folder is None:
+            raise shader_delete.DeleteError("there is no Shaders folder to delete from")
+        items = []
+        with self.lock:
+            for mid in dict.fromkeys(str(i) for i in ids):
+                file = self.registry.file(mid)
+                if not file:
+                    raise shader_delete.DeleteError(f"{mid} has no file: it is carried by a patch, not on disk")
+                items.append((file, shader_folders.kind(self.registry.get(mid)), mid))
+        running = self.running_modules()
+        if dry:
+            return [str(p) for p in shader_delete.plan(self.folder, items, ffgl.loaded, running)]
+        try:
+            goes = shader_delete.delete(self.folder, items, ffgl.loaded, running)
+        finally:                                # (the bin refused one: those before it went)
+            for file, kind, _ in items:
+                if kind == "FFGL" and not os.path.exists(file):
+                    self.plugins.retry(str(file))   # its cache entry goes too
+            with self.lock:
+                self.registry.rescan()
+                for _, _, mid in items:
+                    if self.registry.file(mid) is None:     # (a shadowed file of its id still offers it)
+                        self.registry.forget(mid)
+                if self.graph is not None:      # what the running patch runs stays, carried
+                    for inst in self.graph.instances.values():
+                        if inst.manifest.id in {mid for _, _, mid in items} and inst.manifest.shader is not None:
+                            self.registry.add(inst.manifest)
+            self._changed()
+        return [str(p) for p in goes]
+
     def shader_folder(self, op, kind, parts, name=None):
         """The Shader manager's New folder ("new"), Rename folder ("rename", to `name`) and Remove
         folder ("remove": empty ones only) for the folder `parts` ([names]) in kind's folder of the
@@ -1327,7 +1366,7 @@ class Host:
             raise shader_sort.SortError(f"no folder change {op!r}: new, rename or remove")
 
     def import_folders(self):
-        """The folders added by hand for File > Import shaders to look in: [str]."""
+        """The folders added by hand for File > Scan and Import to look in: [str]."""
         return settings_module.read_folders(self.folder, "import")
 
     def retry_plugin(self, path):
@@ -1354,7 +1393,7 @@ class Host:
         return [dict(e) for e in self.plugins.found]
 
     def import_shaders(self, ids=None):
-        """File > Import shaders: with `ids` None, what the usual other places hold to bring in
+        """File > Scan and Import: with `ids` None, what the usual other places hold to bring in
         (shader_import.scan); else copy those places' shaders and plugins in (bring_in) and offer
         them (rescan_plugins), returning {"copied": n, "imported": [the module ids read from the
         files copied in, sorted]}. Those are kept as the last import (shader_folders.set_last_import,
@@ -2693,6 +2732,19 @@ class Host:
             self._stop_fade(inst)                       # as a hand on its values would
         if notify:
             self._changed()
+
+    def export_presets(self):
+        """(a presets file's text, a file name for it): every saved Preset (File > Export
+        presets…, presets.py)."""
+        return self.presets.export_text()
+
+    def import_presets(self, text):
+        """Add the Presets in a presets file's text (File > Import presets…, presets.py): a name
+        in use comes in renamed, nothing is overwritten, and a module this copy doesn't have is
+        skipped. {"imported", "skipped"}; raises ValueError (nothing written) or OSError."""
+        with self.lock:
+            modules = self.registry.ids()
+        return self.presets.import_text(text, modules)
 
     # ------------------------------------------------------------ Swap, and the Look alias (swap.py)
     def _look_target(self, router_id, input_):

@@ -5,7 +5,7 @@ Where shaders are found (shader_dirs): the Shaders folder's ISF and Shadertoy (s
 (shader_folders.py, docs/adr/0005; a shader added from a file or pasted lands there), subfolders
 included: each is a submenu of the add menu's Shaders > ISF or Shadertoy. The standard ISF
 folders (%ProgramData%\\ISF on Windows; /Library/Graphics/ISF and ~/Library/Graphics/ISF on
-macOS: standard_dirs) are offered by File > Import shaders, not read where they are. What
+macOS: standard_dirs) are offered by File > Scan and Import, not read where they are. What
 they can be:
   <name>.fs        an ISF shader (its JSON header in the first comment), with <name>.vs beside
                    it if it has a vertex shader; IMPORTED images are found beside it
@@ -514,10 +514,11 @@ def load_file(path):
     return load_shadertoy(text, path.stem)
 
 
-def find(dirs):
+def find(dirs, passed=None):
     """Every shader module in `dirs` (shader_dirs), the first of each id and version found, each
     with its submenus under its folder (shader_folders.place); a file that isn't one is logged
-    and passed over. MilkDrop presets (.milk, .milk2) are read by milkdrop_sources.find."""
+    and passed over, and put in `passed` (a list, if given) as {"file", "why"}: the Shader
+    manager's Broken list (#475). MilkDrop presets (.milk, .milk2) are read by milkdrop_sources.find."""
     found = []
     for d in dirs:
         d = Path(d)
@@ -528,8 +529,10 @@ def find(dirs):
                 found.append(replace(load_file(path), folder=shader_folders.place(path, d), file=str(path)))
             except (ManifestError, OSError, ValueError) as e:
                 log.info("passed over %s: %s", path, e)
+                if passed is not None:
+                    passed.append({"file": str(path), "why": str(e) or type(e).__name__})
         if d.name.lower() not in ("isf", "shadertoy"):            # not another kind's folder
-            found += milkdrop_sources.find([d])
+            found += milkdrop_sources.find([d], passed)
     return found
 
 

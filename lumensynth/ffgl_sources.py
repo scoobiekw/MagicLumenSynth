@@ -7,7 +7,7 @@ the folders added by hand in File > FFGL plugins (kept in settings: settings.rea
 where they are, each a root of that tree too (scoobiekw/MagicLumenSynth#263). A plugin file
 picked by hand is copied in. Resolume's Extra Effects folders (for Arena and Avenue,
 under the Documents folder Windows gives: its known folder, as it is often redirected to
-OneDrive) are offered by File > Import shaders, not read where they are.
+OneDrive) are offered by File > Scan and Import, not read where they are.
 
 Reading a plugin's info means loading its DLL into this process, so the scan:
   - keeps a cache (ffgl.json in the settings folder) of what each file reported, keyed by its
@@ -560,8 +560,9 @@ class Plugins:
 
     def modules(self):
         """A module for each plugin found that can be used (the first of each id and version);
-        `found` says what became of every file."""
-        out, found, ids, dirs = [], [], set(), self.dirs     # the folders read once for the whole scan
+        `found` says what became of every file (one whose id and version a file found before it
+        has: "by", that file's path, the Shader manager's Shadowed, #475)."""
+        out, found, ids, dirs = [], [], {}, self.dirs     # the folders read once for the whole scan
         for path in self.files(dirs):
             entry = {"path": path, "name": Path(path).stem, "module": None, "error": None}
             try:
@@ -572,8 +573,9 @@ class Plugins:
                 entry["name"] = m.name
                 if (m.id, m.version) in ids:
                     entry["error"] = f"another plugin file has its id ({m.id} {m.version})"
+                    entry["by"] = ids[(m.id, m.version)]
                 else:
-                    ids.add((m.id, m.version))
+                    ids[(m.id, m.version)] = path
                     entry["module"] = m.id
                     out.append(m)
             except (ffgl.PluginError, ValueError) as e:

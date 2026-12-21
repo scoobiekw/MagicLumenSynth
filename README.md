@@ -110,13 +110,20 @@ Saving a patch saves its layout, opening a patch restores it, and opening someon
 brings their layout; **Window > Reset layout** goes back to the default. There are no layouts kept
 apart from patches (docs/adr/0008).
 
+**Presets to another computer.** Presets are kept per module in the settings folder's `presets`.
+**File > Export presets…** writes every one as a single `.json` file (the app window asks where;
+a browser downloads it), and **File > Import presets…** adds the Presets in such a file: a name
+already in use comes in renamed ("Red spiral (2)"), so nothing is overwritten. A file that isn't a
+presets file is refused with nothing changed, and Presets of a module this copy doesn't have are
+skipped and listed.
+
 **Shaders.** ISF shaders (`.fs`, from the [ISF library](https://editor.isf.video/shaders), VDMX,
 Resolume...) and Shadertoy shaders run as modules, their text unchanged: their inputs become
 ports and parameters (so OSC, MIDI learn, Modulators and Presets reach them), and a patch carries
 their text, so it opens on another machine. They live in the Shaders folder's `ISF` and
 `Shadertoy` (the Shaders folder is the settings folder's `Shaders` unless **File > Settings…**
 sets another, on a bigger drive say: it offers to move what is in the old one there), and the node graph's add menu shows them under **Shaders > ISF** and
-**Shaders > Shadertoy**, each subfolder a submenu of its own; **File > Import shaders…** copies them
+**Shaders > Shadertoy**, each subfolder a submenu of its own; **File > Scan and Import…** copies them
 in from the standard ISF folders (`%ProgramData%\ISF`; `/Library/Graphics/ISF` on macOS), Resolume's
 Extra Effects and the Downloads folder, zips in it included (docs/adr/0005);
 **File > Add shader…** adds one from a file (an ISF `.fs`, with its `.vs` and imported images, a Shadertoy JSON export, or a
@@ -129,11 +136,11 @@ how each part of a shader maps onto the graph.
 context of its own: a source plugin has no inputs, an effect one, a mixer as many as it takes. Their
 parameters become ports and parameters like a shader's, and they follow the master clock's time and
 tempo. They live in the Shaders folder's `FFGL` (subfolders are submenus of
-**Shaders > FFGL**); **File > Import shaders…** copies them in from Resolume's Extra Effects folders
+**Shaders > FFGL**); **File > Scan and Import…** copies them in from Resolume's Extra Effects folders
 (`Documents\Resolume Arena\Extra Effects`, `...\Resolume Avenue\...`), and **File > FFGL plugins…**
 lists what was found, why a plugin didn't load, copies one in from a file, and adds a folder of
 plugins to scan where it is (kept until you remove it). Each field there that takes a path has a
-**Browse…** button in the app's window, as Add shader's and Import shaders' do (in a browser, type or paste it). A patch keeps a plugin by its id: on a machine without it, a placeholder keeps its
+**Browse…** button in the app's window, as Add shader's and Scan and Import's do (in a browser, type or paste it). A patch keeps a plugin by its id: on a machine without it, a placeholder keeps its
 wires and values and passes its input through until the plugin is there. A plugin that fails is
 switched off on its own (its module's **Reload** tries it again), and one that crashes while
 loading is skipped on the next start. The host never checks a plugin's licence.
@@ -148,7 +155,7 @@ warp, decay, gamma, echo...) are parameters, with a time speed and **Audio respo
 and `treb` and the waves come from the audio input (File > Settings, Audio). A picture wired to
 **Picture in** is drawn into the preset's feedback, as NestDrop's sprites are. They live in the
 Shaders folder's `MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the
-images their shaders read beside them or in a `textures` folder; **File > Import shaders…** copies
+images their shaders read beside them or in a `textures` folder; **File > Scan and Import…** copies
 them in from NestDrop's presets (`Plugins\Milkdrop2\Presets` in a NestDrop folder in Program Files,
 your home folder, Documents, Desktop or Downloads), Winamp's, projectM's and the Downloads folder,
 zips included, with the textures folder beside them. A patch carries a preset's text. To use

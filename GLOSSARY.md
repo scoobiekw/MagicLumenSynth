@@ -113,7 +113,7 @@ A module the host builds from an ISF or Shadertoy shader, used unchanged: its in
 _Avoid_: plugin, effect (an Effect is any module with a picture main input and output)
 
 **Shaders folder**:
-By default the settings folder's `Shaders`, or another folder set in File > Settings, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Import shaders copies them in from elsewhere (docs/adr/0005). The Shader manager curates it.
+By default the settings folder's `Shaders`, or another folder set in File > Settings, with a folder per kind (`ISF`, `Shadertoy`, `FFGL`, `MilkDrop`) that the host reads shader, plugin and preset modules from; the add menu's Shaders heading mirrors its subfolders as submenus. File > Scan and Import copies them in from elsewhere (docs/adr/0005). The Shader manager curates it.
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
 **Shader manager**:
@@ -129,7 +129,7 @@ One marked in the Shader manager to be offered first: the add menu's Shaders hea
 _Avoid_: starred, pinned; favourites for the Perform view (that is the Perform view)
 
 **Last import**:
-The modules the latest File > Import shaders brought in, kept in the Shaders folder's `library.json` until the next import that brings any in. The Shader manager's Last import filter lists only them; the Import dialog's Review in Shader manager opens the pane with it on, for culling right after a big import.
+The modules the latest File > Scan and Import brought in, kept in the Shaders folder's `library.json` until the next import that brings any in. The Shader manager's Last import filter lists only them; the Scan and Import dialog's Review in Shader manager opens the pane with it on, for culling right after a big import.
 _Avoid_: new shaders, recent (a file added another way, File > Add shader, isn't in it)
 
 **Shadowed** (a shader, plugin or preset):
@@ -219,7 +219,7 @@ A one-shot action rather than a value, such as Take, a Group's Swap or tapping t
 _Avoid_: event, cue (a point on a Show that fires Triggers), bang
 
 **Preset**:
-One instance's saved parameter values, recalled onto that instance or another of the same module. Every module also has the built-in Default Preset: its starting values.
+One instance's saved parameter values, recalled onto that instance or another of the same module. Every module also has the built-in Default Preset: its starting values. File > Export presets… and Import presets… move them all between computers as one presets file; importing renames a name in use ("Red spiral (2)") and overwrites nothing.
 _Avoid_: look (a whole chain), patch, scene
 
 ## Light

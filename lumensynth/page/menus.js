@@ -216,7 +216,7 @@ const menubar = (() => {
     span.append(input, " ", browse);
     return {input, browse, span};
   }
-  // The folders added by hand to a list (File > FFGL plugins', File > Import shaders'), each with
+  // The folders added by hand to a list (File > FFGL plugins', File > Scan and Import's), each with
   // Remove, which calls remove(folder).
   function addedFolders(folders, remove) {
     const t = document.createElement("table");
@@ -403,7 +403,7 @@ const menubar = (() => {
     const box = document.createElement("div");
     if (r.error) box.append(Object.assign(document.createElement("p"), {className: "error", textContent: r.error}));
     if (r.folders) box.append(Object.assign(document.createElement("p"), {textContent:
-      "Plugins are found in " + r.folders.join("; ") + " (subfolders are submenus); File > Import shaders brings them in from Resolume's folders."}));
+      "Plugins are found in " + r.folders.join("; ") + " (subfolders are submenus); File > Scan and Import brings them in from Resolume's folders."}));
     const t = document.createElement("table");
     for (const f of r.found || []) {
       const tr = t.insertRow();
@@ -436,12 +436,12 @@ const menubar = (() => {
       ["Add", async () => pluginsDialog(await api("/api/ffgl", {action: "pick", path: path.value}))],
       ["Rescan", async () => pluginsDialog(await api("/api/ffgl", {action: "rescan"}))], ["Close", null]]);
   }
-  // File > Import shaders (shader_folders.py): the usual other places that hold shaders or plugins
+  // File > Scan and Import (shader_folders.py): the usual other places that hold shaders or plugins
   // (the standard ISF folders, Resolume's Extra Effects, Downloads and the zips in it), each with what it has and how
   // much of it isn't in yet; those ticked are copied into the Shaders folder.
   async function importDialog(r) {
     if (!r) {
-      dialog("Import shaders", "Looking in the usual places…");
+      dialog("Scan and Import", "Looking in the usual places…");
       r = await api("/api/import_shaders", {});
       $("dialog").close();
     }
@@ -479,7 +479,7 @@ const menubar = (() => {
     const look = Object.assign(document.createElement("button"), {className: "small", textContent: "Look here too",
       title: "Look in this folder too, now and each time (nothing in it is changed)"});
     const again = async body => {
-      dialog("Import shaders", "Looking…");
+      dialog("Scan and Import", "Looking…");
       const done = await api("/api/import_shaders", body);
       $("dialog").close();
       importDialog(done);
@@ -488,10 +488,10 @@ const menubar = (() => {
     const more = document.createElement("p"); more.append("Look in another folder too: ", folder.span, " ", look);
     box.append(more);
     if ((r.added || []).length) box.append(addedFolders(r.added, f => again({remove_folder: f})));
-    dialog("Import shaders", box, [...review, ...(places.length ? [
+    dialog("Scan and Import", box, [...review, ...(places.length ? [
       ["Import", async () => {
         const picked = ticks.filter(c => c.checked).map(c => c.dataset.place);
-        dialog("Import shaders", "Copying them in…");
+        dialog("Scan and Import", "Copying them in…");
         const done = await api("/api/import_shaders", {places: picked});
         $("dialog").close();
         importDialog(done);
@@ -797,7 +797,7 @@ const menubar = (() => {
     if (sf) {
       section("Shaders folder", shaders.span,
         Object.assign(document.createElement("p"), {textContent:
-          "Where shaders and plugins are kept, a folder per kind in it (ISF, Shadertoy, FFGL, MilkDrop): File > Import shaders "
+          "Where shaders and plugins are kept, a folder per kind in it (ISF, Shadertoy, FFGL, MilkDrop): File > Scan and Import "
           + `and File > Add shader copy into it. Changing it offers to move what is in the old one. Default: ${sf.default}.`}));
     }
     // The exported TouchOSC layout's colours (#568, touchosc_palette.py): a picker per tab colour,
@@ -948,6 +948,7 @@ const menubar = (() => {
   // /api/keys: keys.edited): kept in the settings at once, as only the changes from the Profile,
   // and in use in this window now (keyBindings.set) and in the others with their next menu. A key
   // another Action of the Scope has asks to move it (Move / Cancel); a Fixed key is refused. No undo.
+  // Mouse navigation (#455): four choices, each a list of options, kept and applied as keys are.
   async function keysPage() {
     let model = await api("/api/keys"), query = "", ask = null, said = null, waiting = null;   // waiting: the chip pressed
     const d = $("keysDialog") || document.body.appendChild(Object.assign(document.createElement("dialog"), {id: "keysDialog"}));
@@ -955,7 +956,7 @@ const menubar = (() => {
     const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
     const search = el("input", {type: "search", placeholder: "Search actions and keys", id: "keysSearch"});
     const rows = el("div", {className: "keys-rows"});
-    const resetAll = el("button", {textContent: "Reset all", title: "Every Action's keys back to the Profile's"});
+    const resetAll = el("button", {textContent: "Reset all", title: "Every Action's keys and the Mouse navigation back to the Profile's"});
     const close = el("button", {textContent: "Close"});
     d.append(el("h2", {textContent: "Keys"}), el("p", {className: "dim", id: "keysProfile"}), search, rows,
              el("div", {className: "actions"}, resetAll, close));
@@ -963,13 +964,16 @@ const menubar = (() => {
     close.onclick = () => { stop(); d.close(); };
     d.onclose = stop;
     search.oninput = () => { query = search.value.toLowerCase(); draw(); };
-    resetAll.onclick = () => { ask = {id: "*", text: "Every Action's keys back to the Profile's?", yes: "Reset all",
+    resetAll.onclick = () => { ask = {id: "*", text: "Every Action's keys and the Mouse navigation back to the Profile's?", yes: "Reset all",
                                       go: () => edit("reset_all", {})}; draw(); };
     async function edit(op, more) {
       stop();
       const r = await api("/api/keys", {op, ...more}).catch(e => ({ok: false, error: String(e)}));
       ask = said = null;
-      if (r.ok) { model = r.keys; keyBindings.set(r.table); }
+      if (r.ok) {
+        model = r.keys; keyBindings.set(r.table);
+        if (r.mouse) { mouseNavigation(r.mouse); mouseNavHeld = performance.now() + 1000; }    // this window's graph at once
+      }
       else if (r.taken) ask = {id: more.action, text: r.error, yes: "Move", go: () => edit(op, {...more, move: true})};
       else said = {id: more.action, text: r.error};
       draw();
@@ -1018,11 +1022,37 @@ const menubar = (() => {
           if (ask && ask.id === row.id) t.insertRow().insertCell().append(prompt());
         }
       }
+      mouseRows();
       if (said && !said.shown) top.textContent = said.text;
       rows.append(el("h3", {textContent: "Fixed keys"}));
       const fixed = el("table", {className: "keys-table dim"});
       for (const [k, says] of model.fixed) { const tr = fixed.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = says; }
       rows.append(fixed, el("p", {className: "dim", textContent: "Fixed keys can't be changed, and can't be bound where they act."}));
+    }
+    function mouseRows() {                    // Mouse navigation (#455): a list for each choice, and its Reset
+      const shown = (model.mouse || []).filter(c => !query || query.split(/\s+/).every(w =>
+        ("mouse navigation " + c.label + " " + c.options.map(o => o.shown).join(" ")).toLowerCase().includes(w)));
+      if (!shown.length) return;
+      const t = el("table", {className: "keys-table", id: "keysMouse"});
+      rows.append(el("h3", {textContent: "Mouse navigation"}), t);
+      for (const c of shown) {
+        const tr = t.insertRow();
+        tr.dataset.mouse = c.id;
+        tr.classList.toggle("changed", c.changed);
+        const what = tr.insertCell();
+        what.append(el("div", {textContent: c.label}));
+        if (said && said.id === "mouse:" + c.id) { what.append(el("div", {className: "bad", textContent: said.text})); said.shown = true; }
+        const sel = el("select", {title: `${c.label}: how the node graph answers the mouse`});
+        for (const o of c.options) sel.append(new Option(o.shown, o.value));
+        sel.value = c.value;
+        sel.onchange = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: sel.value});
+        tr.insertCell().append(sel);
+        const reset = el("button", {className: "small", textContent: "Reset", title: "The Profile's choice again"});
+        reset.style.visibility = c.changed ? "" : "hidden";
+        reset.onclick = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: null});
+        tr.insertCell().append(reset);
+      }
+      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers are the Mapping stage's too."}));
     }
     function prompt() {                       // Move it here? / Reset all? (Cancel: nothing changes)
       const yes = el("button", {textContent: ask.yes}), no = el("button", {textContent: "Cancel"});
@@ -1150,6 +1180,37 @@ const menubar = (() => {
       else if (r) done(r.exists ? {ok: false, error: `There is a Group called "${r.exists}" already.`} : r);
     },
     group_export: a => exportGroupFile(a.name).then(done),
+    presets_import: async () => {    // #146: added, a name in use renamed, none overwritten
+      const win = winApi();
+      let text;
+      if (win && win.open_presets_file) {
+        const r = await win.open_presets_file();
+        if (!r || !r.ok) return done(r);
+        text = r.text;
+      } else text = await pickTextFile();
+      if (text == null) return;
+      const r = await done(await api("/api/presets", {action: "import", text}));
+      if (!r || !r.ok) return;
+      const renamed = r.imported.filter(p => p.as !== p.name);
+      const n = r.imported.length;
+      dialog("Presets imported", `${n} Preset${n === 1 ? "" : "s"} added.`
+        + (renamed.length ? ` Renamed, as the name was in use: ${renamed.map(p => `${p.name} → ${p.as} (${p.module})`).join(", ")}.` : "")
+        + (r.skipped.length ? ` Skipped, as this copy has no such module: ${r.skipped.map(s => `${s.module} (${s.presets})`).join(", ")}.` : ""));
+    },
+    presets_export: async () => {
+      const r = await done(await api("/api/presets", {action: "export"}));
+      if (!r || !r.ok) return;
+      const win = winApi();
+      if (win && win.save_presets_file) {
+        const saved = await done(await win.save_presets_file(r.file, r.text));
+        if (saved && saved.ok) dialog("Presets exported", saved.path);
+        return;
+      }
+      const a = Object.assign(document.createElement("a"), {download: r.file,
+        href: URL.createObjectURL(new Blob([r.text], {type: "application/json"}))});
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
     graph_find: () => { if (window.graphFind) window.graphFind(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
@@ -1162,11 +1223,6 @@ const menubar = (() => {
     interface_size: async a => {
       const r = await done(await api("/api/settings", {interface: {size: a.size}}));
       if (r && r.ok) { interfaceSize(r.interface); uiHeld = performance.now() + 1000; }
-      refresh();
-    },
-    background_drag: async a => {
-      const r = await done(await api("/api/settings", {mouse: {background_drag: a.drag}}));
-      if (r && r.ok) { backgroundDrag(r.mouse); bgDragHeld = performance.now() + 1000; }
       refresh();
     },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),
