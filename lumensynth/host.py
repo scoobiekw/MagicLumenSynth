@@ -215,8 +215,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/swap_with <other>   of the same module, takes its values, field depths,
                                            per-beat rates and modulators (never wires or names), or
                                            the two swap them
-    /lumensynth/<instance>/defaults        Reset to defaults: as a new one of its module starts (not
-                                           /reset: the patch as saved). Each is one step of Undo,
+    /lumensynth/<instance>/defaults        Reset to defaults: as a new one of its module starts, its
+                                           Ranges and glide times its module's too (not /reset: the
+                                           patch as saved). Each is one step of Undo,
                                            gliding and waiting for its quantize as a hand move does;
                                            a 0 to /defaults (a button's release) does nothing
     /lumensynth/instance/add <module> [<id>]   live edits (edits.py, apply_edits): compiled off
@@ -1990,7 +1991,8 @@ class Host:
 
     def reset_to_defaults(self, target):
         """Reset to defaults: the instance as a new one of its module starts (instance_values.default:
-        every parameter its default, no depths, per-beat rates or modulators), in one step of Undo.
+        every parameter its default, no depths, per-beat rates or modulators, and the module's
+        whole range and glide times: no Ranges or glides of the patch's), in one step of Undo.
         Not reset (#652), which goes back to the patch as saved. Returns whether anything changed.
         Raises ValueError for no such instance."""
         with self.lock:
@@ -2013,18 +2015,34 @@ class Host:
     def _carried(self, inst):
         return instance_values.carried(inst.manifest, lambda p: _routes(inst, p))
 
-    def _state(self, inst):
+    def _state(self, inst, controls=False):
         """Instance inst's state as instance_values.py has it (host locked): each value where it is
-        set (_now_value: waiting for its quantize or held for Take included)."""
+        set (_now_value: waiting for its quantize or held for Take included). `controls`: its
+        Ranges and glide times too (what Reset to defaults clears, and so its undo step keeps)."""
         v = inst.values
-        return {"params": {p.id: copy.deepcopy(self._now_value(inst, p)) for p in self._carried(inst)},
-                "depth": dict(v.depths), "per_beat": sorted(v.per_beat), "mods": v.mod_settings()}
+        state = {"params": {p.id: copy.deepcopy(self._now_value(inst, p)) for p in self._carried(inst)},
+                 "depth": dict(v.depths), "per_beat": sorted(v.per_beat), "mods": v.mod_settings()}
+        if controls:
+            state.update(ranges=v.range_settings(), glide=dict(v.glide_override))
+        return state
 
     def _put_state(self, inst, state):
         """Give instance inst a state (host locked): a value as a hand move sets it, skipping one
         already there and one its module hasn't; the rest as a Preset recall does. Whether
         anything changed."""
         v, changed = inst.values, False
+        if "ranges" in state and state["ranges"] != v.range_settings():     # before the values it clamps
+            for pid in list(v.ranges):
+                v.set_range(pid, [])
+            for pid, span in state["ranges"].items():
+                v.set_range(pid, list(span))
+            changed = True
+        if "glide" in state and state["glide"] != v.glide_override:        # before the values that glide
+            for pid in list(v.glide_override):
+                v.set_glide(pid, [])
+            for pid, seconds in state["glide"].items():
+                v.set_glide(pid, [seconds])
+            changed = True
         for p in self._carried(inst):
             if p.id not in state["params"]:
                 continue
@@ -2055,7 +2073,7 @@ class Host:
     def _record_states(self, label, wanted):
         """Give each instance id of `wanted` its state, as one step of Undo (host locked), each
         state taken before any is put (a swap). Whether anything changed (no step if not)."""
-        before = {iid: self._state(self.graph.instances[iid]) for iid in wanted}
+        before = {iid: self._state(self.graph.instances[iid], controls="ranges" in wanted[iid]) for iid in wanted}
         changed = False
         for iid, state in wanted.items():
             changed = self._put_state(self.graph.instances[iid], state) or changed

@@ -65,6 +65,7 @@ the same path the rest of the host uses:
                                            values, modulators and field depths (one undo step, #144)
     /lumensynth/<instance>/swap_with <other>   Swap values with: the two swap them (one undo step)
     /lumensynth/<instance>/defaults        Reset to defaults: as a new one of its module starts
+                                           (Ranges and glide times included)
     /lumensynth/<instance>/reset           back to the patch as saved (/<param>/reset: one parameter)
     /lumensynth/<matrix>/output<n> <input> [confirm]   route an input into a Matrix's output (0:
                                            nothing); a Feedback crosspoint needs "confirm" after it

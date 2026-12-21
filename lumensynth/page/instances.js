@@ -556,7 +556,8 @@ function valuesItems(inst, done) {
      title: "Swap values, modulators and field depths with another instance of this module (not wires or names)" + none,
      items: pick("swap_with", n => `${inst.name} and ${n} swap values`)},
     {label: "Reset to defaults",
-     title: "Every parameter to its module's default, modulators and field depths removed: as a new one starts "
+     title: "Every parameter to its module's default, modulators and field depths removed, Min/Max and glide "
+       + "times its module's: as a new one starts "
        + "(not the patch as saved)",
      fn: async () => said(await send(fill("defaults")))}];
 }

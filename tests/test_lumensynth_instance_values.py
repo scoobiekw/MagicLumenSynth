@@ -244,3 +244,36 @@ def test_a_copy_between_instances_grown_apart_changes_nothing_the_second_time(ct
         assert h.copy_values("big", "small") is False       # nothing left to change: no second step
         h.undo()
         assert h.history()["undo"] is None
+
+
+def test_reset_to_defaults_clears_the_patchs_ranges_and_glide_times_and_undo_brings_them_back(host):
+    assert send(host, "/lumensynth/a/spacing/range", 0.03, 0.06)
+    assert send(host, "/lumensynth/a/zoom/glide", 2.5)
+    values = host.graph.instances["a"].values
+    host.reset_to_defaults("a")
+    assert values.range_settings() == {} and values.glide_override == {}
+    assert raw(host, "a")["params"]["spacing"] == 0.02     # the default, outside the old Range: not clamped
+    assert not raw(host, "a").get("range") and not raw(host, "a").get("glide")
+    host.undo()
+    assert values.range_settings() == {"spacing": [0.03, 0.06]} and values.glide_override == {"zoom": 2.5}
+    assert raw(host, "a")["params"]["spacing"] == 0.05
+    host.redo()
+    assert values.range_settings() == {} and values.glide_override == {}
+
+
+def test_a_ranges_and_glide_alone_are_something_to_reset(host):
+    host.reset_to_defaults("dial2")                         # as a new one: nothing to reset
+    assert send(host, "/lumensynth/dial2/level/glide", 3)
+    assert host.reset_to_defaults("dial2") is True
+    assert host.graph.instances["dial2"].values.glide_override == {}
+
+
+def test_copy_and_swap_leave_ranges_and_glide_times_alone(host):
+    assert send(host, "/lumensynth/a/spacing/range", 0.03, 0.06)
+    assert send(host, "/lumensynth/b/zoom/glide", 2.5)
+    host.swap_values("a", "b")
+    host.copy_values("a", "b")
+    assert host.graph.instances["a"].values.range_settings() == {"spacing": [0.03, 0.06]}
+    assert host.graph.instances["b"].values.range_settings() == {}
+    assert host.graph.instances["b"].values.glide_override == {"zoom": 2.5}
+    assert host.graph.instances["a"].values.glide_override == {}
