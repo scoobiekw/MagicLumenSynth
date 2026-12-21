@@ -73,7 +73,7 @@ Link. That matters for improvised music. Taps should guide Pulse's detection, no
 | A side's four layers, the same design twice | A **Group** per side, two copies; **Controls** answer at `/lumensynth/<group>/<control>` (#243) | Built |
 | Swapping an effects chain | Group library and **Swap** (`/lumensynth/<group>/swap <name>`, #244, #246) | Built, not quantised, cuts at once |
 | A/B crossfader and its blend modes | **Mixer**: alpha, add, difference, difference_inverted, xor, intersect, and LumenSynth's own mask, mask_inverted, luma_mask, luma_mask_inverted (the Compositor also add_50, difference_50, difference_inverted_50: Resolume's 50 blends); **Auto** fades over beats | Built |
-| NestDrop decks | MilkDrop **Preset modules**, rendered natively (ADR 0006) | Built, no queue, no NestDrop-style speeds or strobe |
+| NestDrop decks | MilkDrop **Preset modules**, rendered natively (ADR 0006) | Built, with NestDrop's speeds, band gains and wave mode (#535); presets picked by Group Swap |
 | SpoutJam FX loop | A Preset module's `source` input draws a live picture into the preset | Built; needs the user's presets to check |
 | Colour, transform, mirror, kaleidoscope | **Color**, **Geometry** (mirror modes), **Kaleidoscope** (#586: its own centre, turn and zoom, and the picture's under it) | Built |
 | Edge Detect, Delay RGB, Feedback Pro | **Edges**, **Delay** (RGB), **Feedback** | Built |
@@ -312,7 +312,12 @@ presets ready. That revisits ADR 0006, so it starts as a design question. Meanwh
 matrix (#548) is the deck: presets as Matrix inputs, Deck 1 and Deck 2 as its outputs, and only the
 routed presets run; what it lacks is NestDrop's blend from one preset to the next. The NestDrop-style
 controls (speeds for zoom, rotation and warp, strobe on, speed and pulse width, per-band gains)
-belong on the Preset module either way. The user will point to the SpoutJam presets they play, as
+belong on the Preset module either way: built (#535, `lumensynth/milkdrop_controls.py`): speeds for
+zoom, rotation, warp, horizontal and vertical motion and stretch, per-band gains and a wave mode
+override, the controls that only work inside a preset's per-frame variables. The strobe is a generic
+effect for any chain, not the preset's. Picking presets is the Group library's Swap: each preset saved
+as a library Group, swapped into a deck Group (decided on #535, which supersedes the deck design
+question, #536). The user will point to the SpoutJam presets they play, as
 the test set for the FX loop.
 
 ### 4.9 Mirror stage
