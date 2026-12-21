@@ -43,12 +43,12 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     them when "full".
       {"pong": t}
 
-Feedback never runs on the frame thread, and lists what TouchOSC's OSC feedback would (feedback.py):
-the parameters a batch of messages set (Host.control_listeners notes them; Host.controls_of lists
-them), what moves with no edit (Host.moving_controls) at FEEDBACK_HZ, and every value once every
-LIST_EVERY s (labels, a Matrix's /loops and Salvo, a Router's inputs); one sender thread, for every
-page at once, diffs them for each page and sends what changed. At most MAX_CLIENTS pages at once
-(the maintainer expects two: a main tablet and a backup).
+Feedback never runs on the frame thread. Which values are due is control_feedback.py's, as OSC
+feedback's is (feedback.py): the parameters a batch of messages set, what moves with no edit at
+FEEDBACK_HZ, and every value once each control_feedback.FULL_EVERY s (labels, a Matrix's /loops
+and Salvo, a Router's inputs). This adapter keeps those its layout listens on; one sender thread,
+for every page at once, lists the Host once a tick, diffs for each page and sends what changed. At
+most MAX_CLIENTS pages at once (the maintainer expects two: a main tablet and a backup).
 """
 import hmac
 import json
@@ -67,6 +67,10 @@ from . import touchosc_export
 from . import touchosc_wire
 from .advertise import lan_addresses
 from .advertise import route_to
+from .control_feedback import Noted
+from .control_feedback import Pace
+from .control_feedback import changed
+from .control_feedback import listing
 from .messages import PREFIX
 from .osc import SYNC
 from .osc import address_key
@@ -87,7 +91,6 @@ PORT = 9013                     # after OSCQuery's 9012 (settings.DEFAULT_PORTS[
 PROTOCOL = 2                    # 2: the TouchOSC layout's tree (#685); 1 drew the Perform view alone
 MAX_CLIENTS = 4                 # a main and a backup, with room to spare
 FEEDBACK_HZ = 30
-LIST_EVERY = 1.0                # s between listings of every value (feedback.FULL_EVERY's)
 LAYOUT_EVERY = 0.5              # s between looks at whether the layout changed (touchosc_serve.POLL's)
 MAX_BATCH = 256                 # control messages in one frame from a page
 IDLE = 20.0                     # s a page may say nothing before it counts as gone (it pings every 2 s)
@@ -260,9 +263,8 @@ class WebController:
         self._whole = None              # the {"layout"} message of the version it names, once made
         self._layout_due = threading.Event()    # a new version for the feedback thread to push
         # feedback: what the frame thread noted (control_listeners), listed by the feedback thread
-        self._set_lock = threading.Lock()
-        self._set = set()
-        self._set_all = False
+        self.noted = Noted()
+        self.pace = Pace(0.0)           # the thread's own period paces what moves; every value each FULL_EVERY
         self._listener = None
 
     # ------------------------------------------------------------ the server
@@ -278,7 +280,7 @@ class WebController:
         server.daemon_threads = True
         self.server, self.port, self.error = server, server.server_address[1], ""
         self._stop = threading.Event()
-        self._listener = self._on_set
+        self._listener = self.noted
         self.host.control_listeners.append(self._listener)
         self.layout.listeners.append(self._on_layout)
         threading.Thread(target=server.serve_forever, daemon=True, name="web controller").start()
@@ -433,8 +435,8 @@ class WebController:
             if isinstance(due, Whole):
                 client.send(self.whole(due))
                 return
-            for v, changed in due.changes:
-                nodes, scripts = packed(changed)
+            for v, nodes_changed in due.changes:
+                nodes, scripts = packed(nodes_changed)
                 client.send({"update": {"version": v, "nodes": nodes, "scripts": scripts}})
 
     # ------------------------------------------------------------ a page's WebSocket
@@ -534,21 +536,6 @@ class WebController:
                 log.exception("web controller: a page's messages")
 
     # ------------------------------------------------------------ feedback
-    def _on_set(self, params):
-        """Host.control_listeners (the frame thread): only note what a batch set; None, everything."""
-        with self._set_lock:
-            if params is None:
-                self._set_all = True
-            else:
-                self._set |= set(params)
-
-    def _noted(self):
-        """What _on_set noted since last asked, forgotten: ({(instance id, parameter id)}, every)."""
-        with self._set_lock:
-            params, every = self._set, self._set_all
-            self._set, self._set_all = set(), False
-        return params, every
-
     def _listed(self, values):
         """{lower-case address: args} of `values` ([(address, args)]) the layout listens on."""
         subs = self.subs
@@ -573,30 +560,24 @@ class WebController:
             clients = [c for c in self.clients if not c.closed]
         if not clients or not self.subs:
             return
-        params, edited = self._noted()
-        if every or edited:
-            values = self.host.controls(breathe=True)
-        else:
-            values = (self.host.controls_of(params & self.params) if params & self.params else [])
-            values += self.host.moving_controls()
-        values = self._listed(values)
+        params, edited = self.noted.take()
+        values = list(self._listed(listing(self.host, params & self.params, every or edited, moving=True)).items())
         subs = self.subs
         for c in clients:
             with c.lock:
-                diff = {a: v for a, v in values.items() if c.last.get(a) != v}
-                c.last.update(diff)
+                diff = changed(c.last, values)
             if diff:
-                c.send({"values": {subs.get(a, a): v for a, v in diff.items()}})
+                c.send({"values": {subs.get(a, a): v for a, v in diff}})
                 self.feedback_frames += 1
 
     def _feedback_loop(self, stop):
-        period, looked, listed = 1.0 / FEEDBACK_HZ, 0.0, 0.0
+        period, looked = 1.0 / FEEDBACK_HZ, 0.0
         while not stop.wait(period):
             try:
                 with self.lock:
                     wanted = any(not c.closed for c in self.clients)
                 if not wanted:
-                    self._noted()           # nothing to send it to: forgotten
+                    self.noted.take()       # nothing to send it to: forgotten
                     continue
                 now = time.monotonic()
                 if now - looked >= LAYOUT_EVERY:
@@ -605,10 +586,7 @@ class WebController:
                 if self._layout_due.is_set():
                     self._layout_due.clear()
                     self.push_layout()
-                every = now - listed >= LIST_EVERY
-                if every:
-                    listed = now
-                self.feedback_once(every)
+                self.feedback_once(self.pace.tick())
             except Exception:           # the patch went mid-look, say: never the thread
                 log.exception("web controller feedback")
 

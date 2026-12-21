@@ -24,8 +24,10 @@ isn't sent back the value it just set (that makes faders jitter) unless `echo` i
 batch reset it (a double-tap's value and its reset arrive together: the reset moves it); a new
 controller gets every value on first contact, as on /lumensynth/sync.
 
-The diff (changed), the cap (Throttle) and the thread (Worker) are shared with the OSCQuery
-server's LISTEN stream (oscquery.py).
+Which values are due (what was set, what moves, every value each FULL_EVERY, what hasn't been
+sent: control_feedback.py) is decided as the web controller's is; the targets, the echo rule, syncs
+and the cap per target are this adapter's own. The diff (changed), the cap (Throttle) and the thread
+(Worker) are shared with the OSCQuery server's LISTEN stream (oscquery.py).
 
 Adapted from Magic Moire Studio's osc_feedback.py (copied, not imported).
 """
@@ -35,6 +37,10 @@ import threading
 import time
 from contextlib import contextmanager
 
+from .control_feedback import FULL_EVERY  # noqa: F401 (feedback.FULL_EVERY, as before)
+from .control_feedback import Pace
+from .control_feedback import changed
+from .control_feedback import listing
 from .osc import build_bundles
 
 log = logging.getLogger(__name__)
@@ -44,15 +50,6 @@ FEEDBACK_PORT = 9011
 MIN_INTERVAL = 1 / 30               # seconds between batches to one target
 MAX_SENDERS = 8                     # the controllers fed back to, the most recent senders
 RESET = "/reset"                    # a reset's address ends so (Host.reset): its batch is echoed whole
-FULL_EVERY = 1.0                    # seconds between ticks that list every value, not only the moving
-
-
-def changed(last, msgs):
-    """The (address, args) of `msgs` that differ from `last` ({address: args}, what was last
-    sent); `last` is updated with them, as sent."""
-    out = [(a, v) for a, v in msgs if last.get(a) != v]
-    last.update(out)
-    return out
 
 
 class Throttle:
@@ -201,8 +198,7 @@ class OscFeedback:
         self.sent = 0
         self.error = ""
         self._incoming = threading.local()   # the controller message being handled
-        self._next_tick = 0.0           # time.monotonic() when tick() next looks for moved values
-        self._next_full = 0.0           # ... and next lists every value (FULL_EVERY)
+        self.pace = Pace(self.min_interval)     # when tick() lists what moved, and every value
         self.worker = Worker(self._work, "OSC feedback", self.min_interval)
         host.control_listeners.append(self.on_set)
 
@@ -293,15 +289,9 @@ class OscFeedback:
         thousands with their labels, cost a big patch's frames several ms each time; every value
         once each FULL_EVERY, for what changes with no edit and isn't among those. Only noted
         here: the worker lists them."""
-        now = time.monotonic()
         with self.lock:                     # no one to send to, or a batch couldn't go yet anyway: don't
-            idle = not self.enabled or not self.targets() or now < self._next_tick     # list every value
-            full = not idle and now >= self._next_full
-            if not idle:
-                self._next_tick = now + self.min_interval
-            if full:
-                self._next_full = now + FULL_EVERY
-        if not idle:
+            full = self.pace.tick() if self.enabled and self.targets() else None    # list every value
+        if full is not None:
             self.worker.post(("tick", full))
 
     def restore(self, ip, addrs):
@@ -351,14 +341,9 @@ class OscFeedback:
         ticks = [e[1] for e in events if e[0] == "tick"]
         restores = [e for e in events if e[0] == "restore"]
         syncs = [e for e in events if e[0] == "sync"]
-        if syncs or any(e[1] is None for e in sets) or any(ticks):
-            controls = self.host.controls(breathe=True)     # a frame may run between instances
-        else:
-            keys = set().union(*(e[1] for e in sets), *(e[3] for e in restores))
-            controls = self.host.controls_of(keys) if keys else []
-            if ticks:
-                moving = getattr(self.host, "moving_controls", None)
-                controls = controls + (moving() if moving is not None else self.host.controls())
+        every = bool(syncs) or any(e[1] is None for e in sets) or any(ticks)
+        keys = set().union(*(e[1] for e in sets if e[1] is not None), *(e[3] for e in restores))
+        controls = listing(self.host, keys, every, moving=bool(ticks))
         late = self.worker.take()           # batches applied while we listed: their values may be in
         self.worker.put_back(late, any(e[0] == "sync" for e in late))     # the listing, so theirs are held back from their senders
         late_sets = [e for e in late if e[0] == "set"]  # too; they run next time, as all late events

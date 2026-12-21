@@ -205,7 +205,7 @@ def test_a_change_after_a_run_that_sent_nothing_goes_at_once(host, tablets):
     """A tick that finds nothing moved doesn't hold the next change back for its slot."""
     fb, sent = tablets
     time.sleep(0.1)
-    fb._next_tick = 0
+    fb.pace.reset()
     fb.tick()                                               # every value: nothing changed
     assert fb.wait_sent() and not sent
     a = time.perf_counter()
