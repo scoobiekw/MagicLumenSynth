@@ -16,7 +16,7 @@ reversed in time or jumped anywhere without anything to reset.
 | Viewer | What to look for |
 |---|---|
 | **Soap film** | a black band at the top, where the film has drained to nothing; under it white, gold, magenta and blue, then greens and pinks fading to pastel towards the thick bottom; the bands swirl, and a vortex near the middle wanders left and right |
-| **Thin film's path** | the same film as a grey picture: dark where it is thin, light where it is thick. This is all Interference is given |
+| **Thin film's path** | the same film as a grey picture, its path difference in micrometres: black where the film has drained away, white wherever the path passes 1000 nm (most of the film; the Viewer shows a picture's values above 1 as white). This is all Interference is given |
 
 **Video Out** sends the Soap film.
 
