@@ -185,7 +185,7 @@ between the plain moire and the graded one.
 
 | Viewer | What it shows | How |
 |---|---|---|
-| **Thin film** | a draining soap film's bands: bright at the thinnest, then the orders' colours, fading to pastel where it is thicker than white light's coherence length | wavy lines' phase into Interference's Path (white light), 2000 nm a cycle; an LFO slides the film up and down |
+| **Thin film** | a draining soap film's bands: dark at the thinnest, then the orders' colours, fading to pastel where it is thicker than white light's coherence length | a Thin film module's path into Interference's Path (white light, Reflected), Drain 0.85, Swirl 0.25 |
 | **Two-line beats** | two spectral lines, 532 and 600 nm, each with its own fringes: where they are in step the fringes are sharp, where out of step they blur into each other's colours, every λ₁λ₂/Δλ (about 4700 nm) of path | Interference (Two lines) with 40 tilt fringes across, its Path offset on an LFO so the beats slide |
 | **One wedge** | a 1500 nm quartz wedge between crossed polarizers: black at zero retardance, the orders either side | Polarizer, Wedge 1500 |
 | **Wedge, plate, reversed wedge** | three retarders stacked through **Polarization**: the same wedge, a uniform 450 nm plate, and the wedge turned round (Wedge angle 180). The wedges cancel, leaving the plate's one flat colour; an LFO on the reversed wedge's thickness pulls them out of step, and bands sweep across | Polarizer → Polarizer → Polarizer, each one's Polarization into the next one's Sample |
