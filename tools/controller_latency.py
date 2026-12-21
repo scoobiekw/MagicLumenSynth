@@ -15,7 +15,8 @@ takes) and reports, as median, 95th percentile and worst:
   60 fps at most two frames; tests/test_lumensynth_web_controller.py's
   test_a_touch_is_on_the_output_within_two_frames measures that part) plus the Output's present.
 
-It moves one control (--address, a control's /norm by default the first the layout listens on) back
+It moves one control (--address, a control's /norm; by default the crossfade, else the first /norm the
+layout listens on) back
 and forth between 0.3 and 0.7, then puts it back where it was. The touch itself (the iPad's touch
 screen and its browser) is the iPad's: film the iPad and the Output together at 240 fps to see it all.
 """
@@ -45,6 +46,7 @@ class Socket:
     def __init__(self, host, port, code, timeout=5.0):
         self.sock = socket.create_connection((host, port), timeout=timeout)
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.held, self.at = bytearray(), 0
         key = base64.b64encode(os.urandom(16)).decode()
         self.sock.sendall((f"GET /ws?k={code} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n"
                            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
@@ -67,23 +69,28 @@ class Socket:
         self.sock.sendall(head + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(payload)))
 
     def _recv(self, n):
-        buf = b""
-        while len(buf) < n:
-            chunk = self.sock.recv(n - len(buf))
+        # bytes come from self.held, read from the socket as needed and kept there until a whole frame
+        # is read: a timeout mid-frame leaves them for the next try, so the stream never loses its place
+        while len(self.held) - self.at < n:
+            chunk = self.sock.recv(65536)
             if not chunk:
                 raise ConnectionError("the controller closed the socket")
-            buf += chunk
-        return buf
+            self.held += chunk
+        out = bytes(self.held[self.at:self.at + n])
+        self.at += n
+        return out
 
     def until(self, test, timeout=3.0):
         """The first message `test` passes within `timeout` s, else None."""
         end = time.monotonic() + timeout
         while (left := end - time.monotonic()) > 0:
             self.sock.settimeout(left)
+            self.at = 0
             try:
                 opcode, payload = read_frame(self._recv, most=1 << 26)
             except (socket.timeout, TimeoutError):
-                return None
+                return None                               # what came of a frame stays in self.held
+            del self.held[:self.at]
             if opcode == OPCODE_CLOSE:
                 raise ConnectionError("the controller closed the socket")
             if opcode == OPCODE_TEXT:
@@ -118,8 +125,10 @@ def main(argv=None):
     if not full:
         raise SystemExit("no values from the controller")
     values = full["values"]
-    address = (args.address or "").lower() or next(
-        (a for a, v in sorted(values.items()) if a.endswith("/norm") and v and isinstance(v[0], (int, float))), None)
+    # by default the crossfade, a continuous control; else the first /norm (a toggle or a stepped one
+    # never reads back as 0.3 or 0.7: pick a fader with --address then)
+    norms = [a for a, v in sorted(values.items()) if a.endswith("/norm") and v and isinstance(v[0], (int, float))]
+    address = (args.address or "").lower() or next((a for a in norms if "/crossfade/" in a), None) or next(iter(norms), None)
     if address not in values:
         raise SystemExit(f"the layout doesn't listen on {address}: pick one with --address" if address
                          else "the layout listens on no /norm: pick a control with --address")

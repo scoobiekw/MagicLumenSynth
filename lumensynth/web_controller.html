@@ -1771,7 +1771,7 @@ function connect() {
   me.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.pong !== undefined) { lastPong = performance.now(); const rtt = lastPong - m.pong;
-      badge(`${Math.round(rtt)} ms`); wsSend({rtt, awake: !!lock}); return; }
+      badge(`${Math.round(rtt)} ms`); wsSend({rtt, awake: !!lock && !lock.released}); return; }
     if (m.shown !== undefined) { shown(m); return; }
     if (m.hello) {
       online = true; document.body.className = "on"; badge("Connected");
@@ -1797,7 +1797,7 @@ window.addEventListener("online", () => { backoff = 250; connect(); });
 // asked on each touch while not held (once at a time) and on coming back; Home Screen apps have it from iPadOS 18.4
 let lock = null, locking = false;
 async function awake() {
-  if (lock || locking || !navigator.wakeLock) return;
+  if ((lock && !lock.released) || locking || !navigator.wakeLock) return;   // released: its event may come late
   locking = true;
   try { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; }
   catch (e) { /* not offered, or refused: Auto-Lock "Never" keeps it awake (README) */ }
