@@ -166,10 +166,11 @@ def get(wc, path):
 class Page:
     """A WebSocket client, as the controller page: masked JSON text frames out; frames in."""
 
-    def __init__(self, port, code=CODE):
+    def __init__(self, port, code=CODE, page=None):
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
         key = base64.b64encode(os.urandom(16)).decode()
-        self.sock.sendall((f"GET /ws?k={code} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+        query = f"k={code}" + (f"&c={page}" if page else "")
+        self.sock.sendall((f"GET /ws?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
                            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
         while b"\r\n\r\n" not in head:
@@ -498,6 +499,41 @@ def test_at_most_max_clients_pages(wc):
             p.close()
 
 
+def test_a_page_back_on_a_new_socket_replaces_its_old_one_even_when_full(wc):
+    """A tablet whose Wi-Fi dropped comes back on a new socket before the host sees the old one go
+    (#686): the old one is closed and the new one takes its place, even with every place taken."""
+    pages = [Page(wc.port, page=f"tab{i}") for i in range(web_controller.MAX_CLIENTS)]
+    try:
+        assert all(p.status == 101 for p in pages) and connected(wc, web_controller.MAX_CLIENTS)
+        assert Page(wc.port, page="other").status == 503
+        back = Page(wc.port, page="tab0")
+        assert back.status == 101
+        assert back.until(lambda m: "hello" in m)
+        assert pages[0].until(lambda m: False) == ("close", web_controller.CLOSE_REPLACED)
+        assert connected(wc, web_controller.MAX_CLIENTS)
+        pages[0] = back
+    finally:
+        for p in pages:
+            p.close()
+
+
+def test_a_latency_probe_is_answered_once_its_frame_has_gone_and_touch_shows_in_the_status(page, wc):
+    page.until(lambda m: "hello" in m)
+    page.send({"osc": [[FADE + "/norm", [0.25]]], "t": 1234.5})
+    shown = page.until(lambda m: "shown" in m)
+    assert shown["shown"] == 1234.5 and 0 <= shown["wait"] < 3000
+    page.send({"osc": [[FADE + "/norm", [0.5]]]})                      # no "t": no answer
+    assert page.until(lambda m: "shown" in m, timeout=0.5) is None
+    for ms in (30, 10, 20, True, -1, "9"):                            # the median of the sane ones
+        page.send({"touch": ms})
+    page.send({"rtt": 5, "awake": True})
+    end = time.monotonic() + 3
+    while wc.status()["clients"][0]["awake"] is None and time.monotonic() < end:
+        time.sleep(0.01)
+    client = wc.status()["clients"][0]
+    assert client["touch_ms"] == 20 and client["awake"] is True
+
+
 def test_a_new_code_closes_the_pages_paired_with_the_old_one(wc, page):
     page.until(lambda m: "hello" in m)
     wc.set_code("XYZ789")
@@ -677,4 +713,101 @@ def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):
         end = time.monotonic() + 5
         while b.evaluate(x) != pytest.approx(0.7, abs=0.01) or b.evaluate(f"window.__lumen.heard({{'{FADE}/norm': [0.4]}}, false), {x}") != pytest.approx(0.4, abs=0.01):
             assert time.monotonic() < end, f"feedback never moved it after the host's answer: {b.evaluate(x)}"
+            time.sleep(0.05)
+
+
+FADER = f"""(() => {{ const L = window.__lumen; let f = null;
+    const walk = n => {{ if (!f && n.type === "FADER" && n.messages.OSC.some(m => m.receive
+                             && m.address.toLowerCase().startsWith("{FADE}"))) f = n;
+                        n.children.forEach(walk); }};
+    if (L && L.root) walk(L.root); return f; }})()"""
+
+
+def drawn(b):
+    """Wait for the page to draw the layout and connect."""
+    deadline = time.monotonic() + 30
+    while not b.evaluate(f"!!{FADER} && document.body.className === 'on'"):
+        assert time.monotonic() < deadline, "the page never drew the layout"
+        time.sleep(0.2)
+
+
+def one_client(wc, other=None, timeout=10.0):
+    """The page's one client once there is exactly one (and its peer isn't `other`)."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        clients = wc.status()["clients"]
+        if len(clients) == 1 and clients[0]["peer"] != other:
+            return clients[0]
+        time.sleep(0.05)
+    raise AssertionError(f"clients: {wc.status()['clients']}")
+
+
+@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+def test_a_drag_reports_touch_to_output_and_a_touch_screen_keeps_clear_of_the_bottom_edge(wc, host):
+    """#686: a drag on the page is timed from the touch to the frame going to Output, shown in
+    File > Settings; on a touch screen the layout stops short of the bottom edge's system gesture."""
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        drawn(b)
+        assert b.evaluate("innerHeight - document.getElementById('screen').getBoundingClientRect().bottom") == 0
+        r = b.evaluate(f"(() => {{ const r = {FADER}.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+        cy = r[1] + r[3] / 2                                    # the crossfader: across
+        for k in range(3):                                      # a probe at most every PROBE_EVERY ms
+            b.drag((r[0] + r[2] * 0.2, cy), (r[0] + r[2] * (0.6 + 0.1 * k), cy))
+            time.sleep(0.6)
+        end = time.monotonic() + 5
+        while one_client(wc)["touch_ms"] is None:
+            assert time.monotonic() < end, "no touch-to-Output sample"
+            time.sleep(0.05)
+        assert 0 <= one_client(wc)["touch_ms"] < 3000
+        b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+        b.call("Emulation.setEmitTouchEventsForMouse", enabled=True)
+        end = time.monotonic() + 5
+        while b.evaluate("innerHeight - document.getElementById('screen').getBoundingClientRect().bottom") != 20:
+            assert time.monotonic() < end, "the layout reaches the bottom edge on a touch screen"
+            time.sleep(0.1)
+
+
+@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+def test_back_from_the_background_the_page_connects_afresh_in_its_own_place(wc, host):
+    """#686: iPadOS freezes a page in the background and the socket may die unseen. Back after more
+    than AWAY ms, the page connects again at once; the host closes its old socket, so it never holds
+    a second place, and the page has the host's values with no reload."""
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        drawn(b)
+        before = one_client(wc)["peer"]
+        b.evaluate("window.__loaded = true")
+        b.evaluate("""(() => { window.__vis = 'hidden';
+            Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => window.__vis});
+            document.dispatchEvent(new Event('visibilitychange')); })()""")
+        with host.lock:                                         # the host moves on meanwhile
+            host.apply_control_message(FADE + "/norm", [0.85])
+        time.sleep(3.3)
+        b.evaluate("window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange'))")
+        one_client(wc, other=before)
+        end = time.monotonic() + 5
+        while b.evaluate(f"{FADER}.values.x") != pytest.approx(0.85, abs=0.01):
+            assert time.monotonic() < end, f"never took the host's value: {b.evaluate(f'{FADER}.values.x')}"
+            time.sleep(0.05)
+        assert b.evaluate("window.__loaded === true && document.body.className === 'on'")   # no reload
+
+
+@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+def test_a_socket_gone_silent_is_given_up_and_the_page_reconnects(wc, host, monkeypatch):
+    """#686: a Wi-Fi drop leaves the socket open in the browser's eyes, perhaps for minutes. With no
+    pong for STALE ms the page gives it up and connects again, in its own place."""
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        drawn(b)
+        before = one_client(wc)["peer"]
+        handle = wc.handle
+        deaf = [True]
+        monkeypatch.setattr(wc, "handle", lambda client, msg: None if deaf[0] and client.peer == before
+                            else handle(client, msg))
+        one_client(wc, other=before, timeout=15)
+        deaf[0] = False
+        end = time.monotonic() + 5
+        while b.evaluate("document.body.className") != "on":
+            assert time.monotonic() < end, "the page never came back on"
             time.sleep(0.05)

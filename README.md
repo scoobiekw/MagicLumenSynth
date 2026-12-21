@@ -331,11 +331,17 @@ refused (New code there closes the old link). At most four pages at once.
 - **No stray gestures:** turn on **Guided Access** (**Settings > Accessibility > Guided
   Access**), open the controller, then triple-click the top (or Home) button and tap **Start**.
   The Home Screen gesture, the Control Center and notifications then can't take the page away
-  mid-set; triple-click again and enter the passcode to leave. The layout keeps its lowest
-  controls clear of the bottom edge, where iPadOS's own gesture sits.
+  mid-set; triple-click again and enter the passcode to leave. On a touch screen the page keeps
+  the layout's lowest controls 20 px clear of the bottom edge, where iPadOS's own gesture sits.
 - **Wi-Fi:** use a dedicated access point for the laptop and tablets rather than the venue's
   network. After a drop or a trip to the background, the page reconnects and takes the app's
-  values; the dot at the top right turns red while it is offline.
+  values, without a reload; the dot at the top right turns red while it is offline. A tablet
+  that reconnects takes back its own place, so a main tablet and a backup can both drop and
+  return at once.
+- **Check it:** with the tablets connected, open **File > Settings > Web controller**: each tablet
+  shows its round trip, **touch to Output** (from a touch on the tablet to the frame with it going
+  to the Outputs, the median of its last 20 touches; move a control a few times first) and whether
+  its screen is kept awake.
 
 ## Chataigne and other OSCQuery clients
 
