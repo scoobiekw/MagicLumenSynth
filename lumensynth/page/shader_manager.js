@@ -20,6 +20,10 @@
 // asked again while some aren't rendered yet; the frame thread renders one a frame, none while an
 // Output is on air. A row shows a placeholder until its thumbnail is there (or where it has none:
 // it doesn't compile, or isn't a file on disk).
+// Delete (#477) sends the rows picked to the recycle bin with their companions (POST /api/shader_delete:
+// shader_delete.py), after one confirmation listing what goes and what uses each (Used by); the
+// host refuses, with the reason, a plugin loaded or in the running patch and anything outside the
+// Shaders folder. Undo is the recycle bin's Restore.
 // Used by (#476) in the details: the saved patches, Groups and Presets that use the chosen one, and
 // the running patch (GET /api/used_by), asked as it is chosen, as the pane opens, as the running
 // patch's modules change, and every USED_AGAIN ms while it is shown (so saves are seen).
@@ -41,6 +45,7 @@ function shaderPick(order, picked, anchor, id, how) {
 const shaderManagerPanel = (() => {
   const ROW = 22;                           // px a row of the list
   let box = null, find, count, list, inner, details, add, hide, star, showHidden, lastOnly, lastLabel, msg, rows = [], chosen = null;
+  let trash;                                // Delete (#477)
   let moveTo, newFolder, renameFolder, removeFolder, folders = {}, folderAt = null, dragging = null, listFailed = false;   // #478: folderAt {kind, folder} clicked
   const SHADER_ROWS = "text/x-shader-rows"; // the rows dragged: {kind, ids}, dropped on a folder's heading
   let picked = new Set();                   // the ids picked (#473); chosen: the one last clicked, described and added
@@ -92,6 +97,8 @@ const shaderManagerPanel = (() => {
     hide.onclick = () => mark("hidden");
     star = el("button", {textContent: "Favourite"});
     star.onclick = () => mark("favourite");
+    trash = el("button", {textContent: "Delete"});
+    trash.onclick = remove;
     moveTo = el("button", {textContent: "Move to…"});
     moveTo.onclick = () => { const r = moveTo.getBoundingClientRect(); moveMenu(r.left, r.bottom); };
     newFolder = el("button", {textContent: "New folder"});
@@ -102,7 +109,7 @@ const shaderManagerPanel = (() => {
     removeFolder.onclick = () => changeFolder("remove");
     msg = el("div", {className: "msg"});
     const bar = el("div", {className: "presets"});
-    bar.append(add, hide, star, moveTo, newFolder, renameFolder, removeFolder);
+    bar.append(add, hide, star, trash, moveTo, newFolder, renameFolder, removeFolder);
     box.append(top, body, bar, msg);
     new ResizeObserver(draw).observe(list);
     $("parked").append(box);                // a pane: tiles places it
@@ -124,6 +131,30 @@ const shaderManagerPanel = (() => {
     try { r = await api("/api/shader_marks", {ids: these.map(e => e.id), [what]: on}); }
     catch (err) { r = {ok: false, error: err.message}; }
     msg.textContent = r.ok ? "" : r.error || "Couldn't mark them";
+    look(true);
+  }
+  // Delete the rows picked (#477): the host says what would go, and what uses each, for one
+  // confirmation, or why it refuses
+  async function remove() {
+    const these = pickedEntries();
+    if (!these.length) return;
+    const ids = these.map(e => e.id), post = async body => {
+      try { return await api("/api/shader_delete", body); }
+      catch (err) { return {ok: false, error: err.message}; }
+    };
+    const asked = await post({ids, dry: true});
+    if (!asked.ok) { msg.textContent = asked.error || "Can't delete"; return; }
+    const SHOWN = 12, name = id => (these.find(e => e.id === id) || {name: id}).name;
+    const goes = asked.goes.slice(0, SHOWN).map(p => "  " + p.split(/[\\/]/).slice(-2).join("/"));
+    if (asked.goes.length > SHOWN) goes.push(`  … and ${asked.goes.length - SHOWN} more`);
+    const used = asked.used.map(u => `${name(u.id)}: ${u.warning || u.text}`);
+    const text = `Delete ${these.length > 1 ? `these ${these.length}` : name(ids[0])} to the recycle bin?\n\n`
+      + `Goes:\n${goes.join("\n")}\n\n${used.join("\n")}\n\n` + (asked.bin === false
+        ? "The Shaders folder is on a drive with no recycle bin (a network share): this deletes for good."
+        : `Restore in the recycle bin brings ${these.length > 1 ? "them" : "it"} back.`);
+    if (!confirm(text)) return;
+    const r = await post({ids});
+    msg.textContent = r.ok ? "" : r.error || "Couldn't delete";
     look(true);
   }
   // #478: the rows picked that can move (on disk in the Shaders folder), if they are all of one kind
@@ -345,6 +376,7 @@ const shaderManagerPanel = (() => {
                          title: hidden ? `Show${many} in the add menu again` : `Leave${many} out of the add menu and its search (patches still run ${n > 1 ? "them" : "it"})`});
     Object.assign(star, {disabled: !n, textContent: fav ? "Unfavourite" : "Favourite",
                          title: fav ? `Take${many} out of ★ Favourites` : `Put${many} in the add menu's ★ Favourites, first in its search`});
+    Object.assign(trash, {disabled: !n, title: `Send${many} to the recycle bin, with ${n > 1 ? "their" : "its"} .vs, images and own folder (Restore there undoes it)`});
     folderButtons();
     details.textContent = "";
     if (!e) return details.append(el("div", {className: "unit", textContent: "Choose one to see what it is"}));

@@ -325,6 +325,7 @@ from . import routers
 from . import scan as scan_module
 from . import scanner as scanner_module
 from . import settings as settings_module
+from . import shader_delete
 from . import shader_folders
 from . import shader_host
 from . import shader_import
@@ -1308,6 +1309,44 @@ class Host:
         if out["moved"]:                        # (dropped where they are: nothing to look for again)
             self._files_moved(out["moved"])
         return len(out["moved"])
+
+    def delete_shaders(self, ids, dry=False):
+        """The Shader manager's Delete (scoobiekw/MagicLumenSynth#477): send the files of the
+        modules `ids` to the recycle bin with their companions (shader_delete.delete), then rescan.
+        A module no file has now is dropped from the add menu (Registry.forget), but the running
+        patch's boxes of it go on running its text, as a patch that carries it would. Its marks
+        in library.json stay. dry: only what would go. Returns [the paths that go]. Raises
+        shader_delete.DeleteError (nothing went: one not on disk, outside the Shaders folder, a
+        plugin loaded or in the running patch) or OSError."""
+        if self.folder is None:
+            raise shader_delete.DeleteError("there is no Shaders folder to delete from")
+        items = []
+        with self.lock:
+            for mid in dict.fromkeys(str(i) for i in ids):
+                file = self.registry.file(mid)
+                if not file:
+                    raise shader_delete.DeleteError(f"{mid} has no file: it is carried by a patch, not on disk")
+                items.append((file, shader_folders.kind(self.registry.get(mid)), mid))
+        running = self.running_modules()
+        if dry:
+            return [str(p) for p in shader_delete.plan(self.folder, items, ffgl.loaded, running)]
+        try:
+            goes = shader_delete.delete(self.folder, items, ffgl.loaded, running)
+        finally:                                # (the bin refused one: those before it went)
+            for file, kind, _ in items:
+                if kind == "FFGL" and not os.path.exists(file):
+                    self.plugins.retry(str(file))   # its cache entry goes too
+            with self.lock:
+                self.registry.rescan()
+                for _, _, mid in items:
+                    if self.registry.file(mid) is None:     # (a shadowed file of its id still offers it)
+                        self.registry.forget(mid)
+                if self.graph is not None:      # what the running patch runs stays, carried
+                    for inst in self.graph.instances.values():
+                        if inst.manifest.id in {mid for _, _, mid in items} and inst.manifest.shader is not None:
+                            self.registry.add(inst.manifest)
+            self._changed()
+        return [str(p) for p in goes]
 
     def shader_folder(self, op, kind, parts, name=None):
         """The Shader manager's New folder ("new"), Rename folder ("rename", to `name`) and Remove
