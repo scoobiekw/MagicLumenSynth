@@ -154,12 +154,16 @@ def ci_state():
             jobs = (gh_json("api", f"repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100") or {}).get("jobs", [])
             waiting += sum(1 for j in jobs if j.get("status") in ("queued", "waiting", "pending")
                            and "self-hosted" in (j.get("labels") or []))
+    labels = {lab.get("name") for lab in (roger or {}).get("labels", [])}
     return {"roger": None if roger is None else ("busy" if roger.get("busy") else roger.get("status")),
-            "windows_queued": waiting, "at": time.strftime("%H:%M:%S")}
+            "windows_queued": waiting, "takes_jobs": "lumensynth" in labels, "at": time.strftime("%H:%M:%S")}
 
 
 def quiet(state):
-    return state["roger"] in ("online", "offline") and not state["windows_queued"]
+    """ROGER idle, and no Windows job waiting that it could take (none can while its lumensynth
+    label is off: CI then runs on TINY alone)."""
+    waiting = state["windows_queued"] and state.get("takes_jobs", True)
+    return state["roger"] in ("online", "offline") and not waiting
 
 
 def describe(state):

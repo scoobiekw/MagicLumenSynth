@@ -80,3 +80,8 @@ def test_ci_is_quiet_only_with_roger_idle_and_no_windows_job_waiting():
     assert lgp.ci_note(idle, idle) == ""
     assert "busy" in lgp.ci_note(idle, {**idle, "roger": "busy"})
     assert "1 Windows jobs queued" in lgp.ci_note({**idle, "windows_queued": 1}, idle)
+
+
+def test_jobs_queued_for_tiny_alone_leave_it_quiet():
+    off_ci = {"roger": "online", "windows_queued": 2, "takes_jobs": False, "at": "x"}
+    assert lgp.ci_note(off_ci, off_ci) == ""
