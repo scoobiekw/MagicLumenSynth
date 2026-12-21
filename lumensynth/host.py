@@ -2694,6 +2694,19 @@ class Host:
         if notify:
             self._changed()
 
+    def export_presets(self):
+        """(a presets file's text, a file name for it): every saved Preset (File > Export
+        presets…, presets.py)."""
+        return self.presets.export_text()
+
+    def import_presets(self, text):
+        """Add the Presets in a presets file's text (File > Import presets…, presets.py): a name
+        in use comes in renamed, nothing is overwritten, and a module this copy doesn't have is
+        skipped. {"imported", "skipped"}; raises ValueError (nothing written) or OSError."""
+        with self.lock:
+            modules = self.registry.ids()
+        return self.presets.import_text(text, modules)
+
     # ------------------------------------------------------------ Swap, and the Look alias (swap.py)
     def _look_target(self, router_id, input_):
         """[router id, input port] for a Router and an input (n: its input n, or a port id).

@@ -1150,6 +1150,37 @@ const menubar = (() => {
       else if (r) done(r.exists ? {ok: false, error: `There is a Group called "${r.exists}" already.`} : r);
     },
     group_export: a => exportGroupFile(a.name).then(done),
+    presets_import: async () => {    // #146: added, a name in use renamed, none overwritten
+      const win = winApi();
+      let text;
+      if (win && win.open_presets_file) {
+        const r = await win.open_presets_file();
+        if (!r || !r.ok) return done(r);
+        text = r.text;
+      } else text = await pickTextFile();
+      if (text == null) return;
+      const r = await done(await api("/api/presets", {action: "import", text}));
+      if (!r || !r.ok) return;
+      const renamed = r.imported.filter(p => p.as !== p.name);
+      const n = r.imported.length;
+      dialog("Presets imported", `${n} Preset${n === 1 ? "" : "s"} added.`
+        + (renamed.length ? ` Renamed, as the name was in use: ${renamed.map(p => `${p.name} → ${p.as} (${p.module})`).join(", ")}.` : "")
+        + (r.skipped.length ? ` Skipped, as this copy has no such module: ${r.skipped.map(s => `${s.module} (${s.presets})`).join(", ")}.` : ""));
+    },
+    presets_export: async () => {
+      const r = await done(await api("/api/presets", {action: "export"}));
+      if (!r || !r.ok) return;
+      const win = winApi();
+      if (win && win.save_presets_file) {
+        const saved = await done(await win.save_presets_file(r.file, r.text));
+        if (saved && saved.ok) dialog("Presets exported", saved.path);
+        return;
+      }
+      const a = Object.assign(document.createElement("a"), {download: r.file,
+        href: URL.createObjectURL(new Blob([r.text], {type: "application/json"}))});
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
     graph_find: () => { if (window.graphFind) window.graphFind(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },

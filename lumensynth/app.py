@@ -185,6 +185,10 @@ HTTP API (JSON in and out):
                               an input port) as one live edit, a Group file's text to export or
                               import; {"ok", ...}, {"ok": false, "exists"} (the page asks, then sends
                               replace) or {"ok": false, "error"}: nothing changed
+  POST /api/presets           File > Export presets… and Import presets… (presets.py; App.presets_file):
+                              {"action": "export"} -> {"ok", "text", "file"}; {"action": "import",
+                              "text"} -> {"ok", "imported", "skipped"}: a name in use comes in
+                              renamed, nothing is overwritten; {"ok": false, "error"}: nothing changed
   POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
                               patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
@@ -2339,6 +2343,23 @@ class App:
             return {"ok": False, **result} if "exists" in result else {"ok": True, **result}
         return {"ok": False, "error": f"not a Group library action: {action!r}"}
 
+    @needs_host
+    def presets_file(self, host, body):
+        """File > Export presets… and Import presets… (POST /api/presets, presets.py): {"action":
+        "export"} -> {"ok", "text", "file"}; "import" {"text"} -> {"ok", "imported": [{"module",
+        "name", "as"}], "skipped": [{"module", "presets"}]}. Anything else, or a file that isn't
+        a presets file: {"ok": false, "error"}, and nothing changes."""
+        action = body.get("action")
+        try:
+            if action == "export":
+                text, filename = host.export_presets()
+                return {"ok": True, "text": text, "file": filename}
+            if action == "import":
+                return {"ok": True, **host.import_presets(body.get("text"))}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": f"not a presets file action: {action!r}"}
+
     def _pasted(self, paste):
         ok, result = self.on_frame_thread(lambda: (paste(), self.frame))
         if not ok:
@@ -2666,6 +2687,8 @@ def _handler(app):
                 return self._json(app.graph_duplicate(body.get("ids"), body.get("group")))
             if path == "/api/groups":
                 return self._json(app.groups(body))
+            if path == "/api/presets":
+                return self._json(app.presets_file(body))
             if path == "/api/layout":
                 return self._json(app.edit_layout(body))
             if path == "/api/mapping":
