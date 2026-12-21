@@ -752,8 +752,8 @@ end
 BAR_SCRIPT = """\
 -- MagicLumenSynth's top bar (#727): lights the item whose page the master pager shows (its BOX,
 -- bar_<item>_box, full; the others dim), and while a menu's page is shown puts that page's own tab
--- in the bar (bar_tab: its colour, its text, MENU_SCRIPT's "go"), kept there after, so going back
--- is one tap. Its tag: a line per page, "<go> <item> <rrggbb> <text>", <go> the master's step, or
+-- in the bar (bar_tab: its colour, its text, MENU_SCRIPT's "go"), kept there after, dim, so going
+-- back is one tap. Its tag: a line per page, "<go> <item> <rrggbb> <text>", <go> the master's step, or
 -- "<step>:<row>:<its step>" for a page of a tab row inside it (Setup's).
 local pages, master, shown = {}, nil, nil
 local DIM = %(dim)s
@@ -803,9 +803,13 @@ function update()
       if item == page[2] then kids[i].color = Color(c.r, c.g, c.b, 1) else kids[i].color = Color(c.r, c.g, c.b, DIM) end
     end
   end
-  if page[2] == "perform" then return end
   local box, button, label = self:findByName("bar_tab_box"), self:findByName("bar_tab"), self:findByName("bar_tab_label")
   if box == nil or button == nil or label == nil then return end
+  if page[2] == "perform" then                          -- kept, dim, as an unpicked tab
+    local c = box.color
+    box.color = Color(c.r, c.g, c.b, DIM)
+    return
+  end
   box.color = Color(page[3][1], page[3][2], page[3][3], 1)
   label.values.text = page[4]
   button.tag = "go:" .. page[1]

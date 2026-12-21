@@ -649,9 +649,9 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
       const item = param(kid.name, /^bar_(.+)_box$/, null);
       if (item !== null && item !== "tab") { const c = kid.color; kid.color = Color(c.r, c.g, c.b, item === page[1] ? 1 : DIM); }
     }
-    if (page[1] === "perform") return;
     const box = self.findByName("bar_tab_box"), button = self.findByName("bar_tab"), label = self.findByName("bar_tab_label");
     if (!box || !button || !label) return;
+    if (page[1] === "perform") { const c = box.color; box.color = Color(c.r, c.g, c.b, DIM); return; }
     box.color = Color(page[2][0], page[2][1], page[2][2], 1);
     label.values.text = page[3];
     button.tag = "go:" + page[0];

@@ -2781,3 +2781,108 @@ def test_a_packed_nest_place_names_each_tabs_source_before_feedback():
     c.g.onReceiveNotify("target", c.lua.table(2, 2))
     assert c.g.LABEL["values"]["text"] == "" and c.self.interactive is False
     assert press(c) == []
+
+
+# --- The top bar, its menus and the module cards' scripts (scoobiekw/MagicLumenSynth#727), in Lua
+
+LUA_TREE = """
+function Color(r, g, b, a) return {r = r, g = g, b = b, a = a or 1} end
+local function find(self, name, deep)
+  for _, c in ipairs(self.children) do if c.name == name then return c end end
+  if deep then for _, c in ipairs(self.children) do local f = find(c, name, true); if f then return f end end end
+  return nil
+end
+function make(name, parent, props)
+  local n = props or {}
+  n.name, n.children, n.values, n.parent = name, {}, n.values or {x = 0}, parent
+  if n.visible == nil then n.visible = true end
+  n.color = n.color or Color(1, 0, 0, 1)
+  n.tag = n.tag or ""
+  n.findByName = find
+  if parent then parent.children[#parent.children + 1] = n end
+  return n
+end
+function run(src, node)
+  local env = setmetatable({self = node, root = root}, {__index = _G})
+  local f = assert(loadstring(src)); setfenv(f, env); f()
+  node.env = env
+  if env.init then env.init() end
+  return env
+end
+"""
+
+
+def lua_tree():
+    lua = pytest.importorskip("lupa.lua51").LuaRuntime()
+    lua.execute(LUA_TREE)
+    return lua
+
+
+def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
+    """MENU_SCRIPT: "open:" toggles its menu and closes the others; a tile's "go:" closes them and
+    picks the master pager's step, first Setup's own tab row's; BAR_SCRIPT then lights the item
+    and puts that page's tab in the bar, kept (dim) when Perform shows again."""
+    te = touchosc_export
+    lua = lua_tree()
+    lua.execute("""
+      root = make("root")
+      master = make("master", root); setup = make("setup", root); setup_tabs = make("setup_tabs", setup)
+      bar = make("bar", root, {tag = "2 perform ff0000 Perform\\n1 inputs 00ff00 Cam 1\\n0:setup_tabs:2 setup 0000ff NDI PTZ"})
+      for _, item in ipairs({"perform", "inputs", "setup", "tab"}) do make("bar_" .. item .. "_box", bar) end
+      tab = make("bar_tab", bar, {visible = false}); tab_label = make("bar_tab_label", bar, {visible = false, values = {text = ""}})
+      inputs = make("menu_inputs", root, {visible = false}); setupm = make("menu_setup", root, {visible = false})
+      opener = make("bar_inputs", bar, {tag = "open:menu_inputs"})
+      tile = make("setup_tabs_3_go", setupm, {tag = "go:0:setup_tabs:2"})
+    """)
+    menu, bar = te.MENU_SCRIPT, te.BAR_SCRIPT
+    g = lua.globals()
+    opener = lua.eval("run")(menu, g.opener)
+    tile = lua.eval("run")(menu, g.tile)
+    bar_env = lua.eval("run")(bar, g.bar)
+    g.master["values"]["x"] = 2
+    bar_env.update()
+    assert g.bar.children[1].color.a == 1 and g.bar.children[3].color.a == 0.45      # Perform lit, Setup dim
+    g.setupm.visible = True
+    g.opener["values"]["x"] = 1
+    opener.onValueChanged("x")
+    assert g.inputs.visible and not g.setupm.visible
+    opener.onValueChanged("x")                                       # again: closed
+    assert not g.inputs.visible
+    g.inputs.visible = True
+    g.tile["values"]["x"] = 1
+    tile.onValueChanged("x")
+    assert (g.master["values"]["x"], g.setup_tabs["values"]["x"], g.inputs.visible) == (0, 2, False)
+    bar_env.update()
+    assert g.bar.children[3].color.a == 1 and g.bar.children[1].color.a == 0.45
+    assert (g.tab.visible, g.tab.tag, g.tab_label["values"]["text"]) == (True, "go:0:setup_tabs:2", "NDI PTZ")
+    g.master["values"]["x"] = 2
+    bar_env.update()
+    assert g.tab.visible and g.bar.children[4].color.a == 0.45      # kept, dim
+
+
+def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
+    """BYPASS_SCRIPT (after any other script of the button): on, the button's fill goes, its label
+    reads "Bypassed" outlined, its card and edge dim and its shade shows; off, back. CARD_SCRIPT
+    recolours a card for the tab picked, as opaque as it was."""
+    te = touchosc_export
+    lua = lua_tree()
+    lua.execute(f"""
+      root = make("root"); page = make("page", root)
+      card = make("b_card", page, {{color = Color(1, 0, 0, {te.CARD_FILL})}})
+      edge = make("b_card_edge", page, {{color = Color(1, 0, 0, {te.CARD_EDGE})}})
+      b = make("b", page); l = make("b_label", page, {{values = {{text = "Bypass"}}, outline = false}})
+      shade = make("b_card_shade", page, {{visible = false}})
+    """)
+    g = lua.globals()
+    env = lua.eval("run")(te.TARGET_SCRIPT + te.BYPASS_SCRIPT, g.b)
+    g.b["values"]["x"] = 1
+    env.onValueChanged("x")
+    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible) == (0, "Bypassed", True, True)
+    assert (g.card.color.a, g.edge.color.a) == (0.05, 0.25)
+    g.b["values"]["x"] = 0
+    env.onValueChanged("x")
+    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible) == (1, "Bypass", False, False)
+    assert (g.card.color.a, g.edge.color.a) == (te.CARD_FILL, te.CARD_EDGE)
+    card = lua.eval("run")(te.CARD_SCRIPT, g.card)
+    card.onReceiveNotify("target", lua.table(2, 2, 0.0, 1.0, 0.0))
+    assert (g.card.color.g, g.card.color.a) == (1.0, te.CARD_FILL)
