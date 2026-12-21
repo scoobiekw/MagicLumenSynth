@@ -42,9 +42,10 @@ def make_host(ctx, folder, patch=TWO_DIALS):
 
 
 def params(host, iid, bypass=False):
-    """The instance's parameters as its patch keeps them: without the host's Bypass, unless asked."""
+    """The instance's parameters as its patch keeps them: without the host's Bypass and Half size,
+    unless asked."""
     kept = next(i for i in host.patch()["instances"] if i["id"] == iid)["params"]
-    return kept if bypass else {k: v for k, v in kept.items() if k != "bypass"}
+    return kept if bypass else {k: v for k, v in kept.items() if k not in ("bypass", "half_size")}
 
 
 def test_a_preset_neither_keeps_nor_changes_bypass(ctx, tmp_path):

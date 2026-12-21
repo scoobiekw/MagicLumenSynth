@@ -113,6 +113,18 @@ imported shader, a Modulator's parameter, an audio-reactive one) draws every fra
 does everything downstream of it. The warm-up holds nothing, nor an edit's graph's first frame.
 Graph.held is the instances that held on the last frame.
 
+An instance at half size (the host's Half size, manifest.HALF_SIZE, on; scoobiekw/MagicLumenSynth#705)
+draws at half the canvas's width and height, rounded up: its pass sees `resolution` and
+gl_FragCoord at that size, reads each input made smaller first (a picture as the mean of each
+2 x 2, other kinds texel by texel), and draws into textures of that size (Half), which are then
+scaled up into its wires (a picture bilinear, other kinds nearest) for whatever reads them; an
+output only its own history keeps isn't scaled up. Its pass targets and histories are at that
+size too, and its histories keep what it drew before scaling up. So everything downstream (the
+next module, Viewers, thumbnails, Outputs) reads canvas-size wires as ever. A module that can't
+(half_refusal: a Router or per-port pass, an FFGL plugin, a service that works at the canvas's
+size) draws at full size, saying why in `errors`. Switching it starts its targets and histories
+again.
+
 A module's histories are rings of textures on its instance (Instance.histories, history.Ring),
 made on its first frame that isn't the warm-up and counted against history_budget (bytes, the
 host's: File > Settings). A module they would take the total over gets none: it passes its main
@@ -134,6 +146,7 @@ from . import routers
 from .clock import ClockReading
 from .gl_pool import Pool
 from .manifest import BYPASS
+from .manifest import HALF_SIZE
 from .manifest import HISTORY_PRECISION
 from .manifest import KINDS
 from .manifest import MIX
@@ -292,6 +305,8 @@ class Instance:
                                                     # uniform}, {name: the value it last set}) (Graph._claim)
     drew: tuple = None                              # what its pass last drew from (Graph._hold_key), or None
     sampler_names: tuple = ()                       # (port, plug_, kind_, pair_ uniform names) per sampler (_build)
+    half: object = None                             # at half size (HALF_SIZE): its Half, else None
+    target_size: tuple = None                       # the size its pass targets were made for (its pass's)
 
     @property
     def send(self):
@@ -323,6 +338,77 @@ class Target:
             pool.release_framebuffer(fbo)
         for tex in self.textures:
             pool.give_back(tex)
+
+
+@dataclass
+class Half:
+    """An instance drawing at half size (HALF_SIZE): its textures at that size, from the pool."""
+    size: tuple                 # (width, height): half the canvas's, rounded up
+    ports: tuple                # the output ports its pass draws (as its framebuffer's attachments)
+    outputs: dict               # output port -> the texture its pass draws it into
+    fbo: object                 # its pass's framebuffer over those
+    up: dict                    # output port -> a framebuffer over its wire, to scale it up into
+    inputs: dict = field(default_factory=dict)     # sampler unit -> (texture, framebuffer): an input made smaller
+    by_port: dict = field(default_factory=dict)    # input port -> that texture this frame (an input history's)
+
+    @property
+    def resolution(self):
+        """Its pass's `resolution` uniform."""
+        return float(self.size[0]), float(self.size[1])
+
+    def release(self, pool):
+        for fbo in (self.fbo, *self.up.values(), *(f for _, f in self.inputs.values())):
+            pool.release_framebuffer(fbo)
+        for tex in (*self.outputs.values(), *(t for t, _ in self.inputs.values())):
+            pool.give_back(tex)
+
+
+# The services a module may have and still draw at half size: what they set doesn't depend on the
+# canvas's size, nor do they read or draw textures at it.
+HALF_SIZE_SERVICES = frozenset({"feedback", "frame_step", "delay", "light"})
+
+# Scales a texture to the framebuffer's size (`to`, px): a picture bilinear (to half size, the mean
+# of each 2 x 2), another kind nearest, so a phase is never averaged across its wrap.
+RESIZE = """#version 330 core
+uniform sampler2D source;
+uniform int smoothed;
+uniform vec2 to;
+out vec4 resized;
+vec4 at(ivec2 i)
+{
+    return texelFetch(source, clamp(i, ivec2(0), textureSize(source, 0) - 1), 0);
+}
+void main()
+{
+    vec2 p = gl_FragCoord.xy * vec2(textureSize(source, 0)) / to;     // in the source's px
+    if (smoothed == 0) {
+        resized = at(ivec2(floor(p)));
+        return;
+    }
+    vec2 t = p - 0.5, f = fract(t);
+    ivec2 i = ivec2(floor(t));
+    resized = mix(mix(at(i), at(i + ivec2(1, 0)), f.x), mix(at(i + ivec2(0, 1)), at(i + 1), f.x), f.y);
+}
+"""
+
+
+def half_size(size):
+    """Half of a canvas `size`, rounded up (as a pass target's "scale": 2)."""
+    return tuple(max(1, -(-int(n) // 2)) for n in size)
+
+
+def half_refusal(m):
+    """Why a module `m` can't draw at half size (HALF_SIZE), or None where it can."""
+    if {"router", "matrix"} & set(m.services):
+        return f"{m.name} can't draw at half size: a Router cuts to its inputs' pictures, at the canvas's size"
+    if m.per_port_pass:
+        return f"{m.name} can't draw at half size: it draws each of its outputs in a pass of its own"
+    if m.plugin is not None:
+        return f"{m.name} can't draw at half size: an FFGL plugin draws at the canvas's size"
+    other = [s for s in m.services if s not in HALF_SIZE_SERVICES]
+    if other:
+        return f"{m.name} can't draw at half size: its host service ({other[0]}) works at the canvas's size"
+    return None
 
 
 TARGET_DTYPES = {"rgba16f": "f2", "rgba32f": "f4"}
@@ -492,6 +578,7 @@ class Graph:
         self._read_fbos = {}    # a texture's GL name -> a framebuffer to copy from it (a loop through a bypass)
         self._frame_uniforms = None     # (time, clock, ((name, value), ...)): the uniforms every pass sets alike
         self._memo = None       # while values are held: (through, _describe, bypassed, selected) worked out once
+        self._resizer = None    # (program, vao) scaling a texture to a framebuffer (RESIZE), made when first used
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
@@ -602,8 +689,8 @@ class Graph:
             tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
         return textures
 
-    def _target(self, fmt, scale=1):
-        size = tuple(max(1, -(-n // scale)) for n in self.size)     # rounded up
+    def _target(self, fmt, scale=1, size=None):
+        size = tuple(max(1, -(-n // scale)) for n in (size or self.size))     # rounded up
         textures = [self.pool.texture(size, TARGET_DTYPES[fmt]) for _ in range(2)]
         for tex in textures:
             tex.repeat_x = tex.repeat_y = False
@@ -666,6 +753,8 @@ class Graph:
             inst.drew = None                    # its picture is cleared: it draws on the first live frame
             for fbo in self._framebuffers(inst):
                 fbo.clear()
+            if inst.half is not None:
+                inst.half.fbo.clear()
             for t in inst.targets.values():
                 for fbo in t.fbos:
                     fbo.clear()
@@ -682,6 +771,7 @@ class Graph:
         wires', its pass targets' and its Outputs'."""
         found = [w.texture for inst in self.instances.values() for w in inst.outputs.values()]
         found += [t for inst in self.instances.values() for target in inst.targets.values() for t in target.textures]
+        found += [t for inst in self.instances.values() if inst.half is not None for t in inst.half.outputs.values()]
         found += [s.texture for inst in self.instances.values() for s in inst.services
                   if isinstance(s, SendService) and s.texture is not None]
         return [(tuple(t.size), t.dtype) for t in found]
@@ -793,6 +883,9 @@ class Graph:
                 ring.clear()
             for service in inst.services:
                 service.reset()
+        self._settle_half(inst)
+        if inst.half is not None:
+            self._halve_inputs(inst, sources)
         if inst.manifest.history:
             self._keep_history(inst)
         try:
@@ -839,7 +932,8 @@ class Graph:
         else:
             values = self.values(inst)
             precision = values[HISTORY_PRECISION.id]
-            want = {h.id: (self.size, h.length(values), precision) for h in inst.manifest.history}
+            size = inst.half.size if inst.half is not None else self.size
+            want = {h.id: (size, h.length(values), precision) for h in inst.manifest.history}
             for hid, ring in list(inst.histories.items()):
                 if ring.spec != want[hid]:
                     ring.release()
@@ -854,7 +948,7 @@ class Graph:
                 try:
                     for h in inst.manifest.history:
                         if h.id not in inst.histories:
-                            inst.histories[h.id] = history.Ring(self.ctx, self.size, want[h.id][1], precision, h.of)
+                            inst.histories[h.id] = history.Ring(self.ctx, size, want[h.id][1], precision, h.of)
                 except moderngl.Error as e:     # the GPU wouldn't (out of memory, too many layers)
                     self._drop_history(inst)
                     inst.refused = f"{inst.label} couldn't keep its history: {e}"
@@ -877,8 +971,11 @@ class Graph:
                 continue
             if self._writer is None:
                 self._writer = history.Writer(self)
+            half = self._active_half(inst)
             if output:
-                source = inst.outputs[h.port or inst.manifest.outputs[0].id].texture
+                source = self.drawn_texture(inst, h.port or inst.manifest.outputs[0].id)
+            elif half is not None:              # at half size: the input as its pass read it, made smaller
+                source = half.by_port.get(h.of)
             else:
                 found = self.wire_texture(inst, h.of)
                 source = found[0] if found else None
@@ -888,7 +985,8 @@ class Graph:
         """Bytes inst's histories take at its parameters now (`values`: Graph.values'), held or not."""
         values = self.values(inst) if values is None else values
         precision = values.get(HISTORY_PRECISION.id, HISTORY_PRECISION.default)
-        return sum((h.length(values) + 1) * history.frame_bytes(self.size, precision) for h in inst.manifest.history)
+        size = half_size(self.size) if self.halved(inst) else self.size
+        return sum((h.length(values) + 1) * history.frame_bytes(size, precision) for h in inst.manifest.history)
 
     @staticmethod
     def _drop_history(inst):
@@ -914,6 +1012,7 @@ class Graph:
         self._claim(inst)
         set_ = self._set
         instances, feedback = self.instances, self.feedback
+        half = self._active_half(inst)
         main_in = m.inputs[0].id if m.mix and m.inputs else None
         for unit, (port, plug_name, kind_name, pair_name) in enumerate(inst.sampler_names):
             wired = inst.wires.get(port)
@@ -922,7 +1021,9 @@ class Graph:
             else:
                 source = self.through(wired) if wired else None
             wire = instances[source[0]].outputs[source[1]] if source else None
-            if wire and (inst.id, port) in feedback:
+            if wire and half is not None:       # made smaller already (_halve_inputs)
+                half.by_port[port].use(unit)
+            elif wire and (inst.id, port) in feedback:
                 self.previous[wired][0].use(unit)
             else:
                 (wire.texture if wire else self.empty).use(unit)
@@ -941,7 +1042,7 @@ class Graph:
                 ("beat", float(self.clock.beat)), ("bpm", float(self.clock.bpm)),
                 ("beats_per_bar", int(self.clock.beats_per_bar))))
         for name, v in fu[2]:
-            set_(inst, name, v)
+            set_(inst, name, half.resolution if half is not None and name == "resolution" else v)
         values = self.values(inst)
         set_(inst, "seed", int(inst.seed))
         depths = inst.values.depths
@@ -975,9 +1076,15 @@ class Graph:
         if inst.prepasses:
             self._prepasses(inst, values, targets)
         if inst.fbo is not None:
-            inst.fbo.use()
-            inst.fbo.clear()
+            fbo = half.fbo if half is not None else inst.fbo
+            fbo.use()
+            fbo.clear()
             inst.vao.render(moderngl.TRIANGLES, vertices=3)
+            if half is not None:                # its wires at the canvas's size, for what reads them
+                main = m.outputs[0].id
+                for port in half.ports:
+                    if port == main or (inst.id, port) in self.read_out:
+                        self._scale_up(inst, port)
         cuts = routers.of(inst) is not None and inst.error is None and not self._warming
         for n, (port, fbo) in enumerate(inst.port_fbos.items()):
             if cuts and self._cut(inst, port) is not False:     # a Router's cut: read from its input, not drawn
@@ -1014,7 +1121,7 @@ class Graph:
                 continue
             runs = p.runs(values)
             if runs and p.target not in inst.targets:     # made when first drawn, so unused passes take no memory
-                inst.targets[p.target] = self._target(p.format, p.scale)
+                inst.targets[p.target] = self._target(p.format, p.scale, inst.target_size)
             target = inst.targets.get(p.target)
             index = program.get("pass_index", None)
             count = program.get("pass_count", None)     # (`in` walks every uniform name)
@@ -1029,6 +1136,85 @@ class Graph:
                 target.current = 1 - target.current
                 self.pre_runs[inst.id] = self.pre_runs.get(inst.id, 0) + 1
         self._bind_targets(inst, unit)
+
+    def halved(self, inst):
+        """Whether inst draws at half size now: its Half size (HALF_SIZE) is on, it can
+        (half_refusal) and its pass hasn't failed."""
+        m = inst.manifest
+        return m.half_size and inst.error is None and bool(inst.values.current(HALF_SIZE)) and half_refusal(m) is None
+
+    @staticmethod
+    def _active_half(inst):
+        """inst's Half where its pass draws at half size this frame (not passing its input through)."""
+        return inst.half if inst.half is not None and inst.error is None and inst.refused is None else None
+
+    def _settle_half(self, inst):
+        """Before inst's passes: its Half as its Half size wants it, and its pass targets for its
+        pass's size (released when that changes, so they are made again)."""
+        on = self.halved(inst)
+        size = half_size(self.size) if on else self.size
+        if inst.target_size != size:
+            for t in inst.targets.values():
+                t.release(self.pool)
+            inst.targets, inst.target_size = {}, size
+        m = inst.manifest
+        ports = tuple(p.id for p in m.outputs if p.id in inst.outputs and (inst.id, p.id) in self.watched)
+        if inst.half is not None and (not on or inst.half.ports != ports or inst.half.size != size):
+            inst.half.release(self.pool)
+            inst.half = None
+        if on and inst.half is None and ports:
+            textures = self.pool.textures([(size, inst.outputs[p].texture.dtype) for p in ports])
+            fbo = self.pool.framebuffer(textures)
+            fbo.clear()                         # (a spare holds what its last user drew)
+            inst.half = Half(size, ports, dict(zip(ports, textures)), fbo,
+                             {p: self.pool.framebuffer([inst.outputs[p].texture]) for p in ports})
+
+    def _halve_inputs(self, inst, sources=None):
+        """Make each wired input of inst (at half size) smaller, into its Half, as its pass reads
+        it; `sources` as _pass takes them."""
+        half = inst.half
+        half.by_port = {}
+        for unit, (port, *_) in enumerate(inst.sampler_names):
+            wired = inst.wires.get(port)
+            source = sources[unit] if sources is not None else (self.through(wired) if wired else None)
+            if source is None:
+                continue
+            if (inst.id, port) in self.feedback:
+                texture = self.previous[wired][0]
+            else:
+                texture = self.instances[source[0]].outputs[source[1]].texture
+            kept = half.inputs.get(unit)
+            if kept is None or kept[0].dtype != texture.dtype:
+                if kept is not None:
+                    self.pool.release_framebuffer(kept[1])
+                    self.pool.give_back(kept[0])
+                tex = self.pool.texture(half.size, texture.dtype)
+                kept = half.inputs[unit] = (tex, self.pool.framebuffer([tex]))
+            self._resize(kept[1], texture, self._describe(source)[0] == "picture", half.size)
+            half.by_port[port] = kept[0]
+
+    def _scale_up(self, inst, port):
+        """Scale inst's output `port`, as its pass drew it at half size, up into its wire."""
+        self._resize(inst.half.up[port], inst.half.outputs[port], inst.outputs[port].kind == "picture", self.size)
+
+    def _resize(self, fbo, texture, smoothed, size):
+        """Draw `texture` into `fbo` (`size` px) scaled to fit (RESIZE)."""
+        if self._resizer is None:
+            program = self.program(vertex_shader=VERTEX, fragment_shader=RESIZE)
+            self._resizer = (program, self.ctx.vertex_array(program, []))
+        program, vao = self._resizer
+        texture.use(0)
+        program["source"].value = 0
+        program["smoothed"].value = int(smoothed)
+        program["to"].value = (float(size[0]), float(size[1]))
+        fbo.use()
+        vao.render(moderngl.TRIANGLES, vertices=3)
+
+    def drawn_texture(self, inst, port):
+        """The texture inst's pass drew its output `port` into this frame: at half size its Half's
+        (before it is scaled up), else its wire's."""
+        half = self._active_half(inst)
+        return half.outputs[port] if half is not None and port in half.outputs else inst.outputs[port].texture
 
     def wire_texture(self, inst, port):
         """(texture, kind) of the wire into inst's input `port` as inst's pass reads it this
@@ -1300,8 +1486,15 @@ class Graph:
     @property
     def errors(self):
         """{instance id: why its pass failed, or why it holds no history} for the instances
-        passing their main input through."""
-        return {i.id: i.error or i.refused for i in self.order if i.error is not None or i.refused is not None}
+        passing their main input through; and why one whose Half size is on can't draw at half
+        size (half_refusal: it draws at full size)."""
+        found = {i.id: i.error or i.refused for i in self.order if i.error is not None or i.refused is not None}
+        for i in self.order:                    # Half size asked of a module that can't: it draws at full size
+            if i.id not in found and i.manifest.half_size and bool(i.values.current(HALF_SIZE)):
+                why = half_refusal(i.manifest)
+                if why is not None:
+                    found[i.id] = why
+        return found
 
     def read(self, instance_id, port=None):
         """An instance's output (its main output by default): float32 RGBA, top row first."""
@@ -1329,6 +1522,8 @@ class Graph:
         source = self.through((instance_id, port))
         if source != (instance_id, port):   # bypassed, or a Router's cut: what it passes on, as the wire carries it
             return np.zeros((h, w, 4), np.float32) if source is None else self.read(*source)
+        if self._active_half(inst) is not None and port in inst.half.outputs:
+            self._scale_up(inst, port)          # (an output only its history kept isn't scaled up as it draws)
         texture = inst.outputs[port].texture
         data = np.frombuffer(texture.read(), np.float16 if texture.dtype == "f2" else np.float32).reshape(h, w, 4)
         return data[::-1].astype(np.float32)
@@ -1344,6 +1539,9 @@ class Graph:
             for inst in self.instances.values():
                 self._release_pass(inst)
                 self._drop_history(inst)
+                if inst.half is not None:
+                    inst.half.release(self.pool)
+                    inst.half = None
                 for t in inst.targets.values():
                     t.release(self.pool)
                 for w in inst.outputs.values():
@@ -1354,6 +1552,9 @@ class Graph:
             self.no_history.release()
             if self._writer is not None:
                 self._writer.release()
+            if self._resizer is not None:
+                self._resizer[1].release()
+                self.give_back(self._resizer[0])
         finally:
             self.programs.drop(self)    # any still held: a failed build's, or a release that raised
             if self._own_programs:

@@ -303,6 +303,28 @@ built or measured here beyond the per-instance GPU times.
 - **Saves**: up to about three quarters of a chosen module's GPU time. **Confidence**: medium.
 - **Cost**: medium for the switch (a size per instance, and the page's control for it); the
   dynamic version is large.
+- **Built** (2026-12-21, ticket 13, scoobiekw/MagicLumenSynth#705): the host's per-instance
+  **Half size** (`half_size`, beside Bypass; GLOSSARY). The instance's inputs are halved, it
+  draws, with its pass targets and histories, at half width and height, and its outputs are
+  scaled up into canvas-size wires, so nothing downstream changes. Measured with
+  `frame_profile --passes gpu-inst --size 3840x2160` on the Zephyrus (RTX 2070 Super Max-Q),
+  `tools/profile_patches/heavy.json` against `heavy_half.json` (the same with Half size on both
+  Feedbacks and Edges), interleaved full, half, full, half, 10 s each. **The PC was loaded**: CPU
+  at 100 % (both CI runners busy, other sessions' test suites), the GPU about 20 % busy before
+  the runs, so every frame was late and the second full run spiked; read the numbers as about.
+  In both runs Delay's history was refused at 4K (over the 2 GB budget), as before.
+
+  | Run | Feedback 2 + Feedback 7 + Edges, GPU ms | All instances, GPU ms |
+  | --- | --- | --- |
+  | Full size, 1st | 6.1 + 6.1 + 4.1 = 16.4 | 21.1 |
+  | Half size, 1st | 2.3 + 2.5 + 2.2 = 7.0 | 12.8 |
+  | Full size, 2nd | 8.1 + 16.0 + 6.0 = 30.0 | 50.9 |
+  | Half size, 2nd | 2.9 + 3.4 + 2.7 = 9.0 | 15.7 |
+
+  The three instances' time fell to 43 % (1st pair) and 30 % (2nd) of full size: not a quarter,
+  since each still halves its input and scales its outputs up at full size, a full-size read and
+  write a wire. Edges gained least (4.1 → 2.2 and 6.0 → 2.7); why was not looked into. Modules whose host service works at the canvas's size
+  (MilkDrop, imported shaders, FFGL plugins, Kaleidoscope, receivers, Routers) refuse it.
 
 ### 9. The pacing loop's spin
 
@@ -643,7 +665,7 @@ Not filed. Each is a title and two lines.
     pass that fits it to the canvas, which was not timed here (no device patches were run).
 13. **Half-size option for costly modules.**
     Feedback and Edges were 8.3 of 11.7 GPU ms at 4K. Draw a chosen instance at half width and
-    height and let the next module's sampler scale it up.
+    height and let the next module's sampler scale it up. **Built**: Half size (section 8).
 14. **Replace the pacing spin; opt out of Windows' timer throttling.**
     `run_live` spins 1.5 ms a frame (9 % of a core). Try a shorter spin, since `time.sleep`
     is a high-resolution timer now, and measure lateness; opt out of timer-resolution and EcoQoS
