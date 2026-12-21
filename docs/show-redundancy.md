@@ -72,8 +72,8 @@ Every ticket carries `priority:lowest`. Blocking edges are GitHub dependencies o
 | 778 | task | Send clips to Backup | 775, 777 |
 | 779 | task | Send shaders to Backup | 775, 777 |
 | 780 | task | Router client: Videohub | 772, 773 |
-| 781 | task | Router client: Lightware LW3 (deferred; drop if not needed) | 772, 773, 780 |
-| 782 | task | Router client: Lightware LW2 (deferred; drop if not needed) | 772, 773, 780 |
+| 781 | task | Router client: Lightware LW3 | 772, 773, 780 |
+| 782 | task | Router client: Lightware LW2 | 772, 773, 780 |
 | 783 | task | Router control surface (OSC, TouchOSC, Web controller) | 780 |
 | 789 | task | Promote Backup to Primary: unlock, swap roles, router on the operator's word | 775, 776, 783 |
 | 784 | task | Show-day checks | 776, 778, 779, 783, 789 |
@@ -86,11 +86,12 @@ first or alone: the router also serves a single machine feeding two projector se
 - **Discovery:** either way works; mDNS is welcome as it is cheap (#775).
 - **Failover is manual:** the operator triggers it on Backup. The router never switches on its
   own.
+- **Both LW2 and LW3 will be supported** (#781, #782); neither is dropped.
 - **Router:** one older 8x8 Lightware HDMI router, 1080p. Whether it speaks LW2 or LW3 is not
   known: Companion's LW3 module lists only MX2-8x8-HDMI20, MMX8x8-HDMI-4K and OPTC as tested,
   its LW2 module says "legacy", and no source read names the older 8x8s' protocol. Find the
-  model label and firmware and see which port answers (LW2 10001, LW3 6107); then one of #781
-  and #782 is dropped (#772).
+  model label and firmware and see which port answers (LW2 10001, LW3 6107); then it is the first of
+  #781 and #782 to be built and tested (#772).
 - **Transfer is off-show only:** clips, shaders and patches are copied on the bench or between
   sets, never over the show network. #777 to #779 stay simple: a copy and a check.
 - **Backup starts read-only.** A deliberate unlock allows a live edit in a show or rehearsal;
