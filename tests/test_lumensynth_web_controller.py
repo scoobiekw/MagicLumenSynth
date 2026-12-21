@@ -802,6 +802,32 @@ def test_the_layout_fits_after_the_tablet_turns_and_turns_back(wc, page):
             assert (vw, vh) == (w, h)
 
 
+@in_a_browser
+def test_the_viewers_button_never_covers_a_control(wc, page):
+    """On a 4:3 iPad the layout fills the width, and the Viewers button sat on Setup: where the margin
+    right of the layout has no room, the button moves into the top row, left of its rightmost control.
+    With room (a wide screen) it stays in the margin."""
+    synced(page)
+    overlaps = """(() => { const b = document.getElementById('vbtn').getBoundingClientRect();
+        return [...document.querySelectorAll('#stage .n.i')].map(e => e.getBoundingClientRect())
+          .filter(e => e.width && e.height && e.left < b.right && b.left < e.right && e.top < b.bottom && b.top < e.bottom).length; })()"""
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        for w, h in [(1024, 768), (1180, 820), (1400, 800), (1024, 768)]:
+            b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            time.sleep(0.3)
+            assert b.evaluate(overlaps) == 0, (w, h)
+            box = b.evaluate("(() => { const r = document.getElementById('vbtn').getBoundingClientRect();"
+                             " return [r.left, r.top, r.right, r.bottom, innerWidth, innerHeight]; })()")
+            assert 0 <= box[0] and box[2] <= box[4] and 0 <= box[1] and box[3] <= box[5], (w, h, box)
+        stage_right = b.evaluate("document.getElementById('stage').getBoundingClientRect().right")
+        b.call("Emulation.setDeviceMetricsOverride", width=1400, height=800, deviceScaleFactor=1, mobile=False)
+        time.sleep(0.3)
+        assert b.evaluate("document.getElementById('vbtn').getBoundingClientRect().left") > \
+            b.evaluate("document.getElementById('stage').getBoundingClientRect().right"), "not in the wide screen's margin"
+        assert stage_right > 0
+
+
 @pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
 @pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
 def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):
