@@ -194,5 +194,5 @@ def test_a_per_item_parameter_names_a_list_and_holds_a_value(tmp_path):
     with pytest.raises(ManifestError, match="per_item"):
         load_manifest(module([{"id": "go", "type": "trigger", "per_item": "surfaces"}]))
     m = load_manifest(module([{"id": "level", "type": "float", "range": [0, 1], "default": 0, "per_item": "surfaces"}]))
-    assert [p.id for p in m.grown(()).parameters] == ["bypass"]     # no surfaces: only the host's Bypass
-    assert [p.id for p in m.grown((), (), {"surfaces": ["a", "b2"]}).parameters] == ["a_level", "b2_level", "bypass"]
+    assert [p.id for p in m.grown(()).parameters] == ["half_size", "bypass"]     # no surfaces: only the host's Half size and Bypass
+    assert [p.id for p in m.grown((), (), {"surfaces": ["a", "b2"]}).parameters] == ["a_level", "b2_level", "half_size", "bypass"]

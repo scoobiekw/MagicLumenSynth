@@ -195,6 +195,7 @@ def test_a_patch_with_spout_out_or_syphon_out_resaves_them_as_video_out_and_noth
     want["instances"][1]["module"] = want["instances"][2]["module"] = "video_out"
     want["format"] = PATCH_FORMAT                   # saved as the current format
     want["instances"][0]["params"]["bypass"] = False    # the host's Bypass, which a module that isn't an Output has
+    want["instances"][0]["params"]["half_size"] = False     # and its Half size
     assert saved == want
 
 

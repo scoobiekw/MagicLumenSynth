@@ -1773,9 +1773,12 @@ class FeedbackService(Service):
         g = self.graph
         if not self._steering(params) or self.frozen or self.measured == g.frame or "loop" not in inst.outputs:
             return
-        if self.small is None:                  # half the canvas's size, then its mips
+        source = g.drawn_texture(inst, "loop")  # as drawn: at half size (graph.Half), before it is scaled up
+        w, h = max(source.width // 2, 1), max(source.height // 2, 1)
+        if self.small is not None and tuple(self.small.size) != (w, h):
+            self.release()                      # Half size switched: measured at the new size
+        if self.small is None:                  # half the loop's size, then its mips
             ctx = g.ctx
-            w, h = max(g.size[0] // 2, 1), max(g.size[1] // 2, 1)
             self.level = next(k for k in range(32) if max(w >> k, h >> k) <= self.SMALL)
             self.small = ctx.texture((w, h), 4, dtype="f2")
             self.small_fbo = ctx.framebuffer(color_attachments=[self.small])
@@ -1784,7 +1787,7 @@ class FeedbackService(Service):
             program = g.program(vertex_shader=VERTEX, fragment_shader=HALVE)
             self.copy = (program, ctx.vertex_array(program, []))
         program, vao = self.copy                # drawn, not copied: a copy clamps to 0 .. 1
-        inst.outputs["loop"].texture.use(0)
+        source.use(0)
         program["source"].value = 0
         self.small_fbo.use()
         vao.render(moderngl.TRIANGLES, vertices=3)
