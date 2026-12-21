@@ -802,6 +802,7 @@ class MappingService(SendService):
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self.blank = ctx.texture((1, 1), 4)     # bound for a blend check on a surface with no wire
         self._raw, self._surfaces = None, None  # the mapping as last drawn, and its surfaces' geometry
+        self._checked = (None, None)            # (field, normalized) as last checked: see _mapping (#707)
         self._meshes = []                       # the mesh vertex buffers and arrays it made
         self.mask_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
         self.apply_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + APPLY_MASK)
@@ -828,17 +829,28 @@ class MappingService(SendService):
         """The Mapping's output, (width, height) px."""
         return max(1, int(round(params["width"]))), max(1, int(round(params["height"])))
 
+    def _mapping(self, raw):
+        """mapping.normalize of the instance's mapping field `raw`, checked again only when the
+        Host gives the field a new value (an edit, a load, an undo: it never changes one in
+        place), not every frame (#707). The result is shared: read it, never change it."""
+        field, normalized = self._checked
+        if raw is not field or normalized is None:
+            normalized = mapping_module.normalize(raw)
+            self._checked = (raw, normalized)
+        return normalized
+
     def _geometry(self, raw):
-        """[(surface, box, to_unit, to_input, mesh vertex array or None)] for the surfaces of the
-        instance's mapping field `raw` that can be drawn. Made again only when the Host gives the
-        field a new value (an edit), so a dense mesh costs nothing on a frame it doesn't change."""
+        """[(surface, mesh vertex array or None, its uniforms that don't change from frame to
+        frame as ((name, value), ...))] for the surfaces of the instance's mapping field `raw`
+        that can be drawn. Made again only when the Host gives the field a new value (an edit),
+        so a dense mesh costs nothing on a frame it doesn't change."""
         if raw is self._raw and self._surfaces is not None:
             return self._surfaces
         for obj in self._meshes:
             obj.release()
         self._meshes = []
         out = []
-        for s in mapping_module.normalize(raw)["surfaces"]:
+        for s in self._mapping(raw)["surfaces"]:
             pin, region = regions.homography(regions.UNIT, s["to"]), regions.homography(regions.UNIT, s["from"])
             if pin is None or region is None:
                 continue                        # a degenerate quad: nothing to draw
@@ -854,7 +866,10 @@ class MappingService(SendService):
                 vao = self.graph.ctx.vertex_array(self.surface_program, [(buffer, "4f 2f", "in_position", "in_grid")])
                 self._meshes += [vao, buffer]
             if vao is not None or (box[0] < box[2] and box[1] < box[3]):
-                out.append((s, box, _gl_matrix(to_unit), _gl_matrix(region), vao))
+                fixed = (("box", box), ("to_unit", _gl_matrix(to_unit)), ("to_input", _gl_matrix(region)),
+                         ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
+                         ("meshed", int(vao is not None)), ("soft", tuple(float(v) for v in s["soft"])))
+                out.append((s, vao, tuple((n, v) for n, v in fixed if self.surface_program.get(n, None) is not None)))
         self._raw, self._surfaces = raw, out
         return out
 
@@ -882,7 +897,7 @@ class MappingService(SendService):
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
         try:
-            for s, box, to_unit, to_input, mesh_vao in surfaces:
+            for s, mesh_vao, fixed in surfaces:
                 opacity = params.get(f"{s['id']}_opacity", 1.0) if params.get(f"{s['id']}_visible", True) else 0.0
                 wire = self.graph.wire_texture(inst, f"picture{s['input']}")
                 if (wire is None and check < 0) or opacity <= 0.0:
@@ -890,12 +905,12 @@ class MappingService(SendService):
                 texture, kind = wire if wire is not None else (self.blank, 0)     # a check samples nothing
                 texture.use(0)
                 self.sampler.use(0)
-                for name, value in (("source", 0), ("source_kind", kind), ("check", check), ("box", box), ("to_unit", to_unit),
-                                    ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
-                                    ("opacity", float(min(opacity, 1.0))), ("meshed", int(mesh_vao is not None)),
-                                    ("soft", tuple(float(v) for v in s["soft"]))):
+                for name, value in (("source", 0), ("source_kind", kind), ("check", check),
+                                    ("opacity", float(min(opacity, 1.0)))):
                     if prog.get(name, None) is not None:
                         prog[name].value = value
+                for name, value in fixed:
+                    prog[name].value = value
                 if mesh_vao is not None:
                     mesh_vao.render(moderngl.TRIANGLES)
                 else:
@@ -948,7 +963,7 @@ class MappingService(SendService):
         if not masks:
             return
         ctx = self.graph.ctx
-        key = repr((size, masks))
+        key = (size, masks)     # the cached masks (_mapping): == is quick on the same dicts
         if key != self._mask_key or self.coverage is None or self.coverage.size != size:
             if self.coverage is None or self.coverage.size != size:
                 for obj in (self.coverage_fbo, self.coverage):
@@ -1038,7 +1053,7 @@ class MappingService(SendService):
         """Every surface's outline and handles at its corner pin, the selected one last, then a
         crosshair on each point the editor has selected (Graph.map_marks)."""
         ctx, prog = self.graph.ctx, self.overlay_program
-        mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+        mapping = self._mapping(inst.extra.get(mapping_module.FIELD))
         surfaces = mapping["surfaces"]
         picked = self.graph.map_selected.get(inst.id)
         scale = max(1.0, min(size) / 1080.0)
@@ -1097,7 +1112,7 @@ class MappingService(SendService):
             self.picture_fbo.use()
             self._scan_pattern(pattern, size)
         elif not params["blackout"]:            # else black, under the edit overlay
-            mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+            mapping = self._mapping(inst.extra.get(mapping_module.FIELD))
             if params["test_card"]:
                 self.picture_fbo.use()
                 self._test_card(inst, size)     # instead of the picture

@@ -593,6 +593,48 @@ compiling the graph doesn't touch.
 
 The prototype stays on branch `claude/compiled-graph`, with main merged in as of this addendum.
 
+## Addendum, 2026-12-21: a Mapping's per-frame Python (#707)
+
+**What was left.** After #629, profiling `patches/mapping_two_projector_blend.json` still found
+the costs candidate ticket 16 names. Every frame, each Mapping ran `mapping.normalize` on its
+mapping field (a full check and `copy.deepcopy`: about 100 `deepcopy` calls a frame for the
+patch's two Mappings), worked out each surface's flip, turn and soft-edge uniforms again, and
+`repr`'d its masks to see whether the coverage needed drawing. Each colour parameter went
+through `srgb_to_linear`, which built numpy arrays for three numbers (0.08 ms a call). The
+Performance instrument has no Mapping, so it wasn't measured.
+
+**What changed.** `MappingService` checks the field once per value the Host gives it (the Host
+replaces the field on every edit, load and undo, never changing one in place, which the surface
+geometry's cache already relied on) and keeps each surface's unchanging uniforms with its
+geometry. The mask coverage's key is the cached masks themselves, compared with `==`, which is
+quick on the same dicts. `srgb_to_linear` is plain Python, remembered per colour.
+`tests/test_lumensynth_mapping_frame_cache.py` checks that five frames check the mapping once
+after an edit and never without one, and that a surface edit, a mask edit, a surface's opacity, a
+blend parameter, the output size, edit mode, a mapping undo and a canvas change each show on the
+next frame exactly as a fresh Host draws that patch.
+
+**How it was measured.** The Zephyrus (i7-10875H, RTX 2070 Super Max-Q) with `ROGER` running CI
+jobs throughout, so the machine was loaded: a detached worktree of the base commit (37c3ad8)
+against the branch, `tools/frame_profile.py --patch patches/mapping_two_projector_blend.json
+--passes paced,cprofile --seconds 10`, 3000×1080, 60 fps, Quality medium, before and after
+interleaved, three rounds. Thread CPU is the paced pass's mean over 601 frames
+(`QueryThreadCycleTime`), the steadiest measure under that load; work's median moved with the
+load (2.7–3.4 ms on both sides) and isn't a fair comparison. cProfile's numbers carry the
+profiler's own cost and are per frame:
+
+| Round | Thread CPU before | after | cProfile `copy.deepcopy` before | after | built-ins and stdlib before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2.03 | 1.65 | 0.36 | 0 | 1.25 | 0.60 |
+| 2 | 2.61 | 1.76 | 0.45 | 0 | 1.51 | 0.63 |
+| 3 | 2.65 | 1.74 | 0.39 | 0 | 1.34 | 0.73 |
+| **Median** | **2.61** | **1.74** | **0.39** | **0** | **1.34** | **0.63** |
+
+`mapping.py`'s own time went from 0.14–0.17 ms a frame to nothing, and `srgb_to_linear` from
+0.09–0.12 ms to too little to list. The frame thread saves 0.4–0.9 ms a frame here (the spread is
+the load), more than the 0.26 ms the first profile put on these two, since `deepcopy`'s helpers
+and the numpy calls were counted among the built-ins. What's left in `MappingService.uniforms`
+is its GL calls: uniforms set per surface and the draws.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.
@@ -656,6 +698,7 @@ Not filed. Each is a title and two lines.
     `copy.deepcopy` every frame in mapping patches (0.14 ms) and `MappingService.uniforms`
     (0.12 ms each) are the visible ones; `graph.py` and `params.py` next. Worth 0.2–0.4 ms in
     total; do it after the tickets above.
+    Mapping patches done in #707 (the addendum above): `graph.py` and `params.py` are left.
 17. **Run the frame thread at a raised priority.**
     The app sets no thread priority and does not register with MMCSS; a "Pro Audio" or "Games"
     task for the frame thread may cut late frames under load. Measure with a CPU burner first.
