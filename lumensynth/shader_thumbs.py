@@ -126,6 +126,13 @@ class Cache:
         except OSError:
             return None
 
+    def errors(self):
+        """The keys of the errors kept: a frozenset (a listing of the folder, nothing read)."""
+        try:
+            return frozenset(p.stem for p in self.dir.glob("*.error"))
+        except OSError:
+            return frozenset()
+
     def has(self, key):
         return self._path(key, "png").is_file() or self._path(key, "error").is_file()
 
@@ -200,6 +207,30 @@ class ShaderThumbs:
                 out[e["id"]] = {}
                 asked.append((e["id"], e["file"], e["kind"], key))
         self._asked, self._until = asked, self.now() + self.hold
+        return out
+
+    def keys(self, entries):
+        """{id: its key} for the Shader manager's `entries` ("id", "file", "kind") on disk that can
+        be read (a pass over every file: worked out once a scan, the App's)."""
+        out = {}
+        for e in entries:
+            key = self.key(e["file"], e["kind"]) if e.get("file") else None
+            if key is not None:
+                out[e["id"]] = key
+        return out
+
+    def errors(self, keys, kept=None):
+        """Why each module of `keys` ({id: key}, keys') doesn't compile or run, from the errors kept
+        in the cache (the Broken list, #475): {id: error}. kept: the cache's error keys
+        (Cache.errors), if read already. Those failing for this run only (a plugin marked bad,
+        say) aren't: the Broken list has those from the plugins' own scan."""
+        kept = self.cache.errors() if kept is None else kept
+        out = {}
+        for mid, key in keys.items():
+            if key in kept:
+                error = self.cache.error(key)
+                if error is not None:
+                    out[mid] = error
         return out
 
     def step(self, host):

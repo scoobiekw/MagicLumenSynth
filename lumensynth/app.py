@@ -77,8 +77,9 @@ HTTP API (JSON in and out):
                               the Viewers ("viewers": App.viewer_state) and the instance the last
                               Preview is ("last_preview"), the pane layout ("layout": layout.py,
                               Host.layout), the Interface size ("interface": {"size"}, View >
-                              Interface size; also while there is no Host), the mouse setting
-                              ("mouse": {"background_drag"}, View > Background drag), the input
+                              Interface size; also while there is no Host), Mouse navigation
+                              ("mouse": {"background_drag", "pan", "wheel", "selection"}, the
+                              Keys page's: keys.Bindings.mouse, #455), the input
                               switches ("input_switches": {"midi", "osc", "dmx"}, View > MIDI input,
                               OSC input and DMX input, #580, #596; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
@@ -185,6 +186,10 @@ HTTP API (JSON in and out):
                               an input port) as one live edit, a Group file's text to export or
                               import; {"ok", ...}, {"ok": false, "exists"} (the page asks, then sends
                               replace) or {"ok": false, "error"}: nothing changed
+  POST /api/presets           File > Export presets… and Import presets… (presets.py; App.presets_file):
+                              {"action": "export"} -> {"ok", "text", "file"}; {"action": "import",
+                              "text"} -> {"ok", "imported", "skipped"}: a name in use comes in
+                              renamed, nothing is overwritten; {"ok": false, "error"}: nothing changed
   POST /api/layout            a change to the pane layout ({"op": ...}: layout.apply), saved in the
                               patch; {"ok", "layout"} or {"ok": false, "error"}: nothing changed
   POST /api/midi              {"port"}: read that USB MIDI port
@@ -201,19 +206,26 @@ HTTP API (JSON in and out):
                               "count"}}, or {"ok", "rev", "same": true} if rev is still the latest;
                               asking keeps it recording for messages.ControlMonitor.WATCH_SECONDS
   POST /api/monitor           {"clear": true}: empty its list; {"ok"}
-  GET  /api/shaders[?q=&hidden=1&last=1]  the Shader manager pane (shader_manager.py, #472):
+  GET  /api/shaders[?q=&hidden=1&last=1&broken=1]  the Shader manager pane (shader_manager.py, #472):
                               {"ok", "shaders": the entries the words of q are found in, each
                               with "hidden", "favourite" (#473; hidden ones only with hidden=1)
                               and "last_import" (#479; only those with last=1: Last import),
                               "total": how many are listed, "hidden": how many are hidden,
                               "last_import": how many the last import brought in are listed
                               with no search (0: no filter), "folders": {kind: [[folder names],
-                              ...]} (shader_sort.folders: empty ones too, #478)}
+                              ...]} (shader_sort.folders: empty ones too, #478), "broken": how
+                              many the Broken list has (#475), and with broken=1 "broken_items":
+                              those the words of q are found in (shader_manager.broken: each
+                              {"what", "kind", "name", "file", "why", "id", "by", "retry"})}
   POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
   POST /api/shader_sort       Sort into folders (shader_sort.py, #478): {"op": "move", "ids", "kind",
                               "to": [folder names]} or {"op": "new" | "rename" | "remove", "kind",
                               "folder": [names], "name"? (rename's)}; {"ok"} or {"ok": false, "error"}
+  POST /api/shader_delete     Delete (shader_delete.py, #477): {"ids", "dry"?: true}: to the recycle
+                              bin with their companions, then rescan; dry: what would go and Used
+                              by of each, and "bin": whether the drive keeps a recycle bin (a network
+                              share's doesn't); {"ok", "goes": [paths], "used"?, "bin"? (dry's)} or {"ok": false, "error"}
   POST /api/shader_thumbs     {"ids"}: the Shader manager's rows shown now, whose thumbnails to render
                               (shader_thumbs.py, #474): {"ok", "thumbs": {id: {"key"} | {"error"} |
                               {} (not yet) | {"none": true}}, "paused": an Output is on air, so
@@ -284,8 +296,7 @@ HTTP API (JSON in and out):
                               "qr": an SVG of the first URL's QR code} (App.controller_status) or
                               null before frames run; "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
-                              (settings.read_interface), "interface_sizes"; "mouse":
-                              {"background_drag"} (settings.read_mouse), "background_drags";
+                              (settings.read_interface), "interface_sizes";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
                               "thumbnails": {"on_air"} (settings.read_thumbnails), "thumbnails_default";
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
@@ -302,7 +313,7 @@ HTTP API (JSON in and out):
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "pulse": {"on", "host", "port", "addresses"},
                               "interface": {"size"},
-                              "mouse": {"background_drag"}, "touchosc": {"palette"?, "serve"?},
+                              "touchosc": {"palette"?, "serve"?},
                               "input_switches": {"midi"?, "osc"?, "dmx"?}, "thumbnails": {"on_air"},
                               "controller": {"on"}} (any of them):
                               keep the ports for
@@ -313,9 +324,7 @@ HTTP API (JSON in and out):
                               (Host.set_blackout) and send tap, ÷2, ×2 and Resync to Pulse so,
                               at once (Host.set_pulse) and show the page at the Interface size (View >
                               Interface size, #406: settings.write_interface; every window's page
-                              follows state's "interface") and drag the node graph's background
-                              as kept (View > Background drag, #260: settings.write_mouse; state's
-                              "mouse") and colour the exported TouchOSC layout so, and serve it to
+                              follows state's "interface") and colour the exported TouchOSC layout so, and serve it to
                               TouchOSC or stop, at once (settings.write_touchosc, #583), and turn
                               mapped MIDI, OSC and DMX input on or off, at once (View > MIDI input,
                               OSC input and DMX input, #580, #596: settings.write_inputs; a switch
@@ -323,13 +332,15 @@ HTTP API (JSON in and out):
                               is on air or not, from the next frame (settings.write_thumbnails),
                               and serve the web controller or stop, at once (settings.write_controller);
                               {"ok", "ports", "frame_rate", "history", "quality", "blackout", "pulse",
-                              "interface", "mouse", "touchosc", "input_switches", "thumbnails",
+                              "interface", "touchosc", "input_switches", "thumbnails",
                               "controller", "controller_serving"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
   POST /api/keys              {"op": "add"|"clear"|"family"|"reset"|"reset_all", "action",
-                              "binding", "old", "move"}: one edit (keys.edited), kept in settings
+                              "binding", "old", "move"}: one edit (keys.edited; reset_all
+                              Mouse navigation's too), or {"op": "mouse", "choice", "option"
+                              (null: the Profile's)}: a Mouse navigation choice (#455), kept in settings
                               (keys.json: only the changes from the Profile, never the patch) and
                               in use at once in every window (App.keys_edit); {"ok", "keys",
                               "table"}, or {"ok": false, "taken": {...}, "error": "... Move it
@@ -379,6 +390,7 @@ from . import qr
 from . import quality
 from . import scan as scan_module
 from . import settings
+from . import shader_delete
 from . import shader_folders
 from . import shader_manager
 from . import shader_sort
@@ -726,13 +738,17 @@ class App:
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.interface = settings.read_interface(folder)    # View > Interface size (#406)
-        self.mouse = settings.read_mouse(folder)            # View > Background drag (#260)
         self.thumbnails = settings.read_thumbnails(folder)  # File > Settings > Thumbnails
         self.thumbs_paused = False      # no thumbnails now: an Output is on air (_preview_sizes)
         self._thumbs_new = {}           # instance id -> when first seen without a thumbnail, while paused
         self._thumbs_asked = set()      # the instances read back once while paused (a Viewer gives none)
         self.input_switches = settings.read_inputs(folder)  # View > MIDI input, OSC input (#580)
-        keys.current.set(settings.read_keys(folder)["changes"])     # File > Settings > Keys (#454)
+        try:
+            settings.migrate_mouse(folder)      # #260's View > Background drag: Mouse navigation's now (#455)
+        except OSError as e:
+            log.warning("couldn't move mouse.json's background drag into keys.json: %s", e)
+        kept_keys = settings.read_keys(folder)
+        keys.current.set(kept_keys["changes"], kept_keys["mouse"])     # File > Settings > Keys (#454, #455)
         self._keys_lock = threading.Lock()
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
         self._auto = False                      # whether Automatic chose the last frame's rate
@@ -750,6 +766,8 @@ class App:
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self._shaders = None                    # the Shader manager's list: ((the registry, its revision, folder), entries)
+        self._broken = None                     # and its Broken list (#475): ((registry key, the errors kept), items)
+        self._thumb_keys = None                 # and the thumbnails' keys of its entries: (registry key, {id: key})
         self._shader_folders = None             # and its folders (#478): ((the registry, its revision, folder, _sorted), folders)
         self._sorted = 0                        # counts the Shader manager's sorts (#478): its folders are listed again
         self._used_by = None                    # the Shader manager's Used by index (used_by.Index), made when first asked
@@ -1131,7 +1149,7 @@ class App:
                 "support": {"line": support.LINE, "links": support.links()},    # Help > About's (#606)
                 "first_run": first_run.note(self.folder),     # the first-run note, None once dismissed
                 "interface": dict(self.interface),      # View > Interface size, from the first paint (#406)
-                "mouse": dict(self.mouse)}              # View > Background drag (#260)
+                "mouse": keys.current.mouse()}          # Mouse navigation (#455)
 
     @property
     def frame_rate(self):
@@ -1198,7 +1216,6 @@ class App:
                 "controller": settings.read_controller(self.folder),
                 "controller_serving": self.controller_status(),
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
-                "mouse": dict(self.mouse), "background_drags": list(settings.BACKGROUND_DRAGS),
                 "input_switches": dict(self.input_switches),
                 "thumbnails": dict(self.thumbnails), "thumbnails_default": dict(settings.DEFAULT_THUMBNAILS),
                 "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
@@ -1214,7 +1231,7 @@ class App:
                                  ("history", settings.check_history), ("quality", settings.check_quality),
                                  ("blackout", settings.check_blackout), ("pulse", settings.check_pulse),
                                  ("interface", settings.check_interface),
-                                 ("mouse", settings.check_mouse), ("touchosc", settings.check_touchosc),
+                                 ("touchosc", settings.check_touchosc),
                                  ("input_switches", settings.check_inputs),
                                  ("thumbnails", settings.check_thumbnails),
                                  ("controller", settings.check_controller)):
@@ -1233,7 +1250,7 @@ class App:
                         doc["serve"] = {**kept["serve"], **doc["serve"]}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, pulse, size, mouse, tosc, inputs, thumbnails, controller = checked.values()
+            ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, controller = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1259,8 +1276,6 @@ class App:
                                 else settings.write_pulse(self.folder, pulse))
             if size is not None:
                 self.interface = out["interface"] = settings.write_interface(self.folder, size)
-            if mouse is not None:
-                self.mouse = out["mouse"] = settings.write_mouse(self.folder, mouse)
             if inputs is not None:
                 self.input_switches = out["input_switches"] = settings.write_inputs(self.folder, inputs)
                 self._switch_inputs()           # at once
@@ -1295,19 +1310,26 @@ class App:
     def keys_edit(self, body):
         """An edit on File > Settings > Keys (POST /api/keys: keys.edited), kept in settings
         (keys.json, only the changes) and in use at once: the menus, every window's page (with its
-        next menu) and the Full Screen windows (keys.current). {"ok", "keys": the page again,
-        "table": keys.table()}; a key another Action of the Scope has, {"ok": false, "taken":
+        next menu) and the Full Screen windows (keys.current). {"op": "mouse", "choice", "option"}
+        sets a Mouse navigation choice (#455); reset_all drops its changes too. {"ok", "keys": the
+        page again, "table": keys.table(), "mouse": Mouse navigation in use}; a key another Action of the Scope has, {"ok": false, "taken":
         {"binding", "shown", "action", "label"}, "error": the question}, for the page to ask and
         send again with "move"; else {"ok": false, "error"}, changing nothing."""
-        texts = {k: body.get(k) for k in ("op", "action", "binding", "old")}
+        texts = {k: body.get(k) for k in ("op", "action", "binding", "old", "choice", "option")}
         if not all(v is None or isinstance(v, str) for v in texts.values()):
-            return {"ok": False, "error": "op, action, binding and old are text"}
+            return {"ok": False, "error": "op, action, binding, old, choice and option are text"}
         try:
             with self._keys_lock:               # two windows' edits at once: one after the other
-                changes = keys.edited(keys.current.changes, texts["op"], action=texts["action"],
-                                      binding=texts["binding"], old=texts["old"], move=bool(body.get("move")))
-                kept = settings.write_keys(self.folder, {"profile": keys.PROFILE, "changes": changes})
-                keys.current.set(kept["changes"])
+                changes, mouse = keys.current.changes, keys.current.mouse_changes
+                if texts["op"] == "mouse":
+                    mouse = keys.mouse_edited(mouse, texts["choice"], texts["option"])
+                else:
+                    changes = keys.edited(changes, texts["op"], action=texts["action"], binding=texts["binding"],
+                                          old=texts["old"], move=bool(body.get("move")))
+                    if texts["op"] == "reset_all":
+                        mouse = {}
+                kept = settings.write_keys(self.folder, {"profile": keys.PROFILE, "changes": changes, "mouse": mouse})
+                keys.current.set(kept["changes"], kept["mouse"])
         except keys.Taken as e:
             return {"ok": False, "error": str(e), "taken": {"binding": e.binding, "shown": e.shown,
                                                             "action": e.action, "label": keys.BY_ID[e.action].label}}
@@ -1315,7 +1337,7 @@ class App:
             return {"ok": False, "error": str(e)}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the keys: {e}"}
-        return {"ok": True, "keys": keys.page(), "table": keys.table()}
+        return {"ok": True, "keys": keys.page(), "table": keys.table(), "mouse": keys.current.mouse()}
 
     def menu(self, window):
         """The menu bar of the page showing `window` (menu.build)."""
@@ -1329,7 +1351,7 @@ class App:
                "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.categories(),
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
-               "interface_size": self.interface["size"], "background_drag": self.mouse["background_drag"],
+               "interface_size": self.interface["size"],
                "input_switches": dict(self.input_switches),
                "group_library": host.group_library.names() if host is not None else [],
                "unsaved": host is not None and host.unsaved()}
@@ -1353,7 +1375,7 @@ class App:
         graph = host.graph if host is not None else None
         if graph is None:                               # no GL, or the app is stopping
             return {"host_error": self.host_error, "instances": [], "frame": self.frame,
-                    "interface": dict(self.interface), "mouse": dict(self.mouse), "input_switches": dict(self.input_switches)}
+                    "interface": dict(self.interface), "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches)}
         kept.begin((weakref.ref(host), host.revision, weakref.ref(graph)), (self.posts, store.writes()))
         try:
             return self._state(host, kept)
@@ -1446,7 +1468,7 @@ class App:
                 "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
-                "mouse": dict(self.mouse), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
+                "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "thumbs_paused": self.thumbs_paused,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "perform": kept.slow("perform", host.perform),
@@ -1617,21 +1639,39 @@ class App:
             host.monitor.clear()
         return {"ok": True}
 
+    def _broken_list(self, host):
+        """shader_manager.broken, built again only after a rescan or an add, or once the thumbnails
+        have kept another error (#475). The thumbnails' keys of the entries are worked out once a
+        scan (a pass over every file), outside the host's lock, and only once any error is kept:
+        a shader edited since the last scan shows its compile error from then (Rescan)."""
+        kept = self.shader_thumbs.cache.errors()
+        reg = host.registry_key()
+        if self._broken is None or self._broken[0] != (reg, kept):
+            found = self._shader_entries(host)
+            if kept and (self._thumb_keys is None or self._thumb_keys[0] != reg):
+                self._thumb_keys = (reg, self.shader_thumbs.keys(found))
+            errors = self.shader_thumbs.errors(self._thumb_keys[1], kept) if kept else {}
+            items = host.read(lambda: shader_manager.broken(host.registry, host.plugins_found(), errors, found))
+            self._broken = ((reg, kept), items)
+        return self._broken[1]
+
     @needs_host
-    def shaders(self, host, text="", hidden=False, last=False):
+    def shaders(self, host, text="", hidden=False, last=False, broken=False):
         """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
         for `text`, each marked (shader_manager.marked: hidden ones only if `hidden`, only the last
         import's if `last`), "total": the count of those listed with no search, "hidden": how many
         are hidden, "last_import": how many of those the last import brought in are listed with no
-        search (#479: hidden ones only if `hidden`)}."""
+        search (#479: hidden ones only if `hidden`), "broken": how many the Broken list has (#475),
+        and with `broken` "broken_items": those of them (shader_manager.broken) `text` is found in}."""
         found = self._shader_entries(host)
         folders = self._sorted_folders(host)
         marks = shader_folders.marks(shader_folders.root(host.folder)) if host.folder is not None else shader_folders.NO_MARKS
         listed = shader_manager.marked(found, marks, hidden, last)
+        bad = self._broken_list(host)
         return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),
                 "hidden": sum(e["id"] in marks["hidden"] for e in found),
                 "last_import": sum(e["id"] in marks["last_import"] and (hidden or e["id"] not in marks["hidden"]) for e in found),
-                "folders": folders}
+                "folders": folders, "broken": len(bad), **({"broken_items": shader_manager.search_broken(bad, text)} if broken else {})}
 
     @needs_host
     def shader_thumbnails(self, host, body):
@@ -1688,7 +1728,11 @@ class App:
         """What uses a module (GET /api/used_by, #476): the libraries' index, built again for each
         ask (used_by.Index.build reads only the files saved since), and the running patch, as it
         is now, saved or not: {"ok", "patches", "groups", "presets", "running", "text", "warning"}."""
-        module_id = str(module_id or "")
+        return {"ok": True, **self._used(host, [str(module_id or "")])[0]}
+
+    def _used(self, host, ids):
+        """Used by for each of the modules `ids`: [{"patches", "groups", "presets", "running",
+        "text", "warning"}], the libraries' index built again once for them all."""
         folder = None if host.folder is None else str(host.folder)
         with self._used_by_lock:
             if self._used_by is None or self._used_by.folder != folder:
@@ -1696,9 +1740,38 @@ class App:
             else:
                 self._used_by.build()
             index = self._used_by
-        running, kind = host.running_modules(), host.module_kind(module_id)
-        used = index.of(module_id, running)
-        return {"ok": True, **used, "text": used_by.text(used), "warning": used_by.warning(used, kind)}
+        running, out = host.running_modules(), []
+        for module_id in ids:
+            used = index.of(module_id, running)
+            out.append({**used, "text": used_by.text(used), "warning": used_by.warning(used, host.module_kind(module_id))})
+        return out
+
+    @needs_host
+    def shader_delete(self, host, body):
+        """The Shader manager's Delete (POST /api/shader_delete, #477): {"ids", "dry": true} says
+        what would go, for the confirmation: {"ok", "goes": [paths], "used": [{"id", "text",
+        "warning"}: Used by of each]}; {"ids"} sends them to the recycle bin with their companions
+        (Host.delete_shaders) and rescans: {"ok", "goes"}. {"ok": false, "error": why it was
+        refused (nothing went)} otherwise."""
+        body = body if isinstance(body, dict) else {}
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not ids:
+            return {"ok": False, "error": "ids: a list of module ids"}
+        dry = bool(body.get("dry"))
+        try:
+            goes = host.delete_shaders(ids, dry=dry)
+        except ValueError as e:                             # DeleteError
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"Couldn't delete: {e}"}
+        finally:
+            if not dry:
+                self._sorted += 1                           # the folders are listed again
+        if not dry:
+            return {"ok": True, "goes": goes}
+        used = [{"id": i, "text": u["text"], "warning": u["warning"]} for i, u in zip(ids, self._used(host, ids))]
+        return {"ok": True, "goes": goes, "used": used,
+                "bin": shader_delete.has_bin(goes[0]) if goes else True}
 
     @needs_host
     def shader_marks(self, host, body):
@@ -2339,6 +2412,23 @@ class App:
             return {"ok": False, **result} if "exists" in result else {"ok": True, **result}
         return {"ok": False, "error": f"not a Group library action: {action!r}"}
 
+    @needs_host
+    def presets_file(self, host, body):
+        """File > Export presets… and Import presets… (POST /api/presets, presets.py): {"action":
+        "export"} -> {"ok", "text", "file"}; "import" {"text"} -> {"ok", "imported": [{"module",
+        "name", "as"}], "skipped": [{"module", "presets"}]}. Anything else, or a file that isn't
+        a presets file: {"ok": false, "error"}, and nothing changes."""
+        action = body.get("action")
+        try:
+            if action == "export":
+                text, filename = host.export_presets()
+                return {"ok": True, "text": text, "file": filename}
+            if action == "import":
+                return {"ok": True, **host.import_presets(body.get("text"))}
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": f"not a presets file action: {action!r}"}
+
     def _pasted(self, paste):
         ok, result = self.on_frame_thread(lambda: (paste(), self.frame))
         if not ok:
@@ -2563,7 +2653,7 @@ def _handler(app):
             if path == "/api/shaders":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
-                                              q.get("last", [""])[0] == "1"))
+                                              q.get("last", [""])[0] == "1", q.get("broken", [""])[0] == "1"))
             if path == "/api/canvas/wizard":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.canvas_wizard({k: v[0] for k, v in q.items()}))
@@ -2650,6 +2740,8 @@ def _handler(app):
                 return self._json(app.shader_marks(body))
             if path == "/api/shader_sort":
                 return self._json(app.shader_sort(body))
+            if path == "/api/shader_delete":
+                return self._json(app.shader_delete(body))
             if path == "/api/shaders_folder":
                 return self._json(app.shaders_folder(body))
             if path == "/api/controller/code":
@@ -2666,6 +2758,8 @@ def _handler(app):
                 return self._json(app.graph_duplicate(body.get("ids"), body.get("group")))
             if path == "/api/groups":
                 return self._json(app.groups(body))
+            if path == "/api/presets":
+                return self._json(app.presets_file(body))
             if path == "/api/layout":
                 return self._json(app.edit_layout(body))
             if path == "/api/mapping":

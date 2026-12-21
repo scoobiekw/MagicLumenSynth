@@ -20,9 +20,17 @@
 // asked again while some aren't rendered yet; the frame thread renders one a frame, none while an
 // Output is on air. A row shows a placeholder until its thumbnail is there (or where it has none:
 // it doesn't compile, or isn't a file on disk).
+// Delete (#477) sends the rows picked to the recycle bin with their companions (POST /api/shader_delete:
+// shader_delete.py), after one confirmation listing what goes and what uses each (Used by); the
+// host refuses, with the reason, a plugin loaded or in the running patch and anything outside the
+// Shaders folder. Undo is the recycle bin's Restore.
 // Used by (#476) in the details: the saved patches, Groups and Presets that use the chosen one, and
 // the running patch (GET /api/used_by), asked as it is chosen, as the pane opens, as the running
 // patch's modules change, and every USED_AGAIN ms while it is shown (so saves are seen).
+// Broken (#475), with its count: lists instead what the Shaders folder holds that can't be offered,
+// each with why: files that don't parse, shaders that don't compile (from the thumbnails' errors),
+// plugins that failed to load or are marked bad (Try again loads one again: POST /api/ffgl
+// "retry", and rescans) and Shadowed files, naming the one offered instead (GET /api/shaders?broken=1).
 // shaderPick: the ids picked after a click on `id` (order: the listed ids; anchor: the last one
 // clicked; how: {add: Ctrl or Cmd, range: Shift})
 function shaderPick(order, picked, anchor, id, how) {
@@ -41,6 +49,7 @@ function shaderPick(order, picked, anchor, id, how) {
 const shaderManagerPanel = (() => {
   const ROW = 22;                           // px a row of the list
   let box = null, find, count, list, inner, details, add, hide, star, showHidden, lastOnly, lastLabel, msg, rows = [], chosen = null;
+  let trash;                                // Delete (#477)
   let moveTo, newFolder, renameFolder, removeFolder, folders = {}, folderAt = null, dragging = null, listFailed = false;   // #478: folderAt {kind, folder} clicked
   const SHADER_ROWS = "text/x-shader-rows"; // the rows dragged: {kind, ids}, dropped on a folder's heading
   let picked = new Set();                   // the ids picked (#473); chosen: the one last clicked, described and added
@@ -48,6 +57,9 @@ const shaderManagerPanel = (() => {
   let thumbs = {}, paused = false, thumbing = false, thumbAt = 0, inView = [];    // #474: id -> {key} | {error} | {none} | {} (not yet)
   const USED_AGAIN = 3000;                  // ms between asks of Used by while one is shown
   let used = null, usedAt = 0, usedAsking = false, usedAgain = false;   // used: {id, text, tip} for the one described
+  let brokenOnly, brokenLabel, brokenItems = [], brokenChosen = null;    // #475: brokenChosen: the item described (brokenKey)
+  const BROKEN_HEADS = {unread: "Doesn't parse", compile: "Doesn't compile", plugin: "Plugins that don't load", shadowed: "Shadowed"};
+  const brokenKey = i => i.what + "\u0001" + i.file;
   let running = "", runningNow = "";        // the running patch's modules when Used by was last asked, and now
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   function build() {
@@ -66,7 +78,11 @@ const shaderManagerPanel = (() => {
     lastOnly.onchange = () => look();
     lastLabel = el("label", {hidden: true, title: "List only what the last File > Scan and Import brought in, until the next import"});
     lastLabel.append(lastOnly, " Last import");
-    top.append(find, count, showLabel, lastLabel);
+    brokenOnly = el("input", {type: "checkbox"});
+    brokenOnly.onchange = () => look();
+    brokenLabel = el("label", {title: "List what can't be offered, with why: files that don't parse, shaders that don't compile, plugins that don't load, shadowed files"});
+    brokenLabel.append(brokenOnly, " Broken");
+    top.append(find, count, showLabel, lastLabel, brokenLabel);
     const body = el("div", {className: "shader-body"});
     list = el("div", {className: "shader-list", tabIndex: 0,
                       title: "Double-click (or Add) to add it to the node graph, or drag it onto the graph or a wire"});
@@ -92,6 +108,8 @@ const shaderManagerPanel = (() => {
     hide.onclick = () => mark("hidden");
     star = el("button", {textContent: "Favourite"});
     star.onclick = () => mark("favourite");
+    trash = el("button", {textContent: "Delete"});
+    trash.onclick = remove;
     moveTo = el("button", {textContent: "Move to…"});
     moveTo.onclick = () => { const r = moveTo.getBoundingClientRect(); moveMenu(r.left, r.bottom); };
     newFolder = el("button", {textContent: "New folder"});
@@ -102,7 +120,7 @@ const shaderManagerPanel = (() => {
     removeFolder.onclick = () => changeFolder("remove");
     msg = el("div", {className: "msg"});
     const bar = el("div", {className: "presets"});
-    bar.append(add, hide, star, moveTo, newFolder, renameFolder, removeFolder);
+    bar.append(add, hide, star, trash, moveTo, newFolder, renameFolder, removeFolder);
     box.append(top, body, bar, msg);
     new ResizeObserver(draw).observe(list);
     $("parked").append(box);                // a pane: tiles places it
@@ -124,6 +142,30 @@ const shaderManagerPanel = (() => {
     try { r = await api("/api/shader_marks", {ids: these.map(e => e.id), [what]: on}); }
     catch (err) { r = {ok: false, error: err.message}; }
     msg.textContent = r.ok ? "" : r.error || "Couldn't mark them";
+    look(true);
+  }
+  // Delete the rows picked (#477): the host says what would go, and what uses each, for one
+  // confirmation, or why it refuses
+  async function remove() {
+    const these = pickedEntries();
+    if (!these.length) return;
+    const ids = these.map(e => e.id), post = async body => {
+      try { return await api("/api/shader_delete", body); }
+      catch (err) { return {ok: false, error: err.message}; }
+    };
+    const asked = await post({ids, dry: true});
+    if (!asked.ok) { msg.textContent = asked.error || "Can't delete"; return; }
+    const SHOWN = 12, name = id => (these.find(e => e.id === id) || {name: id}).name;
+    const goes = asked.goes.slice(0, SHOWN).map(p => "  " + p.split(/[\\/]/).slice(-2).join("/"));
+    if (asked.goes.length > SHOWN) goes.push(`  … and ${asked.goes.length - SHOWN} more`);
+    const used = asked.used.map(u => `${name(u.id)}: ${u.warning || u.text}`);
+    const text = `Delete ${these.length > 1 ? `these ${these.length}` : name(ids[0])} to the recycle bin?\n\n`
+      + `Goes:\n${goes.join("\n")}\n\n${used.join("\n")}\n\n` + (asked.bin === false
+        ? "The Shaders folder is on a drive with no recycle bin (a network share): this deletes for good."
+        : `Restore in the recycle bin brings ${these.length > 1 ? "them" : "it"} back.`);
+    if (!confirm(text)) return;
+    const r = await post({ids});
+    msg.textContent = r.ok ? "" : r.error || "Couldn't delete";
     look(true);
   }
   // #478: the rows picked that can move (on disk in the Shaders folder), if they are all of one kind
@@ -180,7 +222,7 @@ const shaderManagerPanel = (() => {
     Object.assign(renameFolder, {disabled: !named, title: named ? `Rename ${folderAt.folder.join(" / ")}: its submenu with it (the shaders keep their names)` : "Click a folder's heading to rename it"});
     Object.assign(removeFolder, {disabled: !named, title: named ? `Remove ${folderAt.folder.join(" / ")} if it is empty` : "Click a folder's heading to remove it (empty ones only)"});
   }
-  const wanted = () => find.value.trim() + "\n" + showHidden.checked + "\n" + lastOnly.checked + "\n" + sig;
+  const wanted = () => find.value.trim() + "\n" + showHidden.checked + "\n" + lastOnly.checked + "\n" + brokenOnly.checked + "\n" + sig;
   async function look(again) {
     if (again) stale = true;                // marked: the same search, asked again after any look under way
     if (busy) return;
@@ -189,7 +231,7 @@ const shaderManagerPanel = (() => {
     try {
       let r;
       try { r = await (await fetch("/api/shaders?q=" + encodeURIComponent(q) + (showHidden.checked ? "&hidden=1" : "")
-                                   + (lastOnly.checked ? "&last=1" : ""))).json(); }
+                                   + (lastOnly.checked ? "&last=1" : "") + (brokenOnly.checked ? "&broken=1" : ""))).json(); }
       catch (err) { r = {ok: false, error: "Couldn't list them: " + err.message}; }
       asked = want;                         // a failure isn't asked again until the search or the shaders change
       if (!r.ok) { msg.textContent = r.error || ""; listFailed = true; return; }
@@ -200,6 +242,12 @@ const shaderManagerPanel = (() => {
       lastLabel.hidden = !r.last_import && !lastOnly.checked;     // offered once an import has brought some in
       lastLabel.lastChild.textContent = ` Last import (${r.last_import})`;
       count.textContent = (q ? `${shown.length} of ${r.total}` : `${r.total}`) + (r.hidden && !showHidden.checked ? ` (${r.hidden} hidden)` : "");
+      brokenLabel.lastChild.textContent = ` Broken (${r.broken || 0})`;
+      brokenItems = r.broken_items || [];
+      if (brokenOnly.checked) {             // the Broken list instead: none of the rows above is listed
+        shown = [];
+        count.textContent = q ? `${brokenItems.length} of ${r.broken}` : `${r.broken}`;
+      }
       fill();
     } finally {
       busy = false;
@@ -208,6 +256,7 @@ const shaderManagerPanel = (() => {
   }
   function fill() {                         // rows: a heading per kind and folder (empty ones too, but while searching), then its entries
     rows = [];
+    if (brokenOnly.checked) return fillBroken();
     const searching = find.value.trim() !== "" || lastOnly.checked, key = f => f.map(p => p.toLowerCase()).join("\u0001");
     const kinds = [...new Set([...Object.keys(folders), ...shown.map(e => e.kind)])];
     for (const kind of kinds) {
@@ -233,6 +282,51 @@ const shaderManagerPanel = (() => {
     draw();
     describe();
   }
+  function fillBroken() {                   // #475: a heading for each of the four, then its items
+    for (const what of Object.keys(BROKEN_HEADS)) {
+      const these = brokenItems.filter(i => i.what === what);
+      if (!these.length) continue;
+      rows.push({head: `${BROKEN_HEADS[what]} (${these.length})`, level: 0, broken: true});
+      for (const i of these) rows.push({brokenItem: i, level: 1});
+    }
+    if (!brokenItems.some(i => brokenKey(i) === brokenChosen)) brokenChosen = null;
+    chosen = null; picked = new Set(); folderAt = null;
+    inner.style.height = rows.length * ROW + "px";
+    draw();
+    describe();
+  }
+  function brokenRow(r, row) {              // a row of the Broken list: a heading, or an item and why
+    if (r.head) { row.textContent = r.head; return; }
+    const i = r.brokenItem;
+    row.classList.toggle("on", brokenKey(i) === brokenChosen);
+    row.append(i.name, el("span", {className: "unit", textContent: ` ${i.kind ? i.kind + ": " : ""}${i.why.split("\n")[0]}`}));
+    row.title = `${i.file}\n${i.why}`;
+    row.onclick = () => { brokenChosen = brokenKey(i); draw(); describe(); };
+  }
+  function describeBroken() {
+    const i = brokenItems.find(i => brokenKey(i) === brokenChosen);
+    if (!i) return details.append(el("div", {className: "unit", textContent: "Choose one to see why it's broken"}));
+    details.append(el("div", {className: "name", textContent: i.name}));
+    const line = (label, text) => { if (text) { const d = el("div"); d.append(el("span", {className: "unit", textContent: label + " "}), text); details.append(d); } };
+    line(BROKEN_HEADS[i.what], i.why);
+    details.lastChild.style.whiteSpace = "pre-wrap";      // a compiler's error, line by line
+    line("Kind", i.kind);
+    line("Module", i.id);
+    line("On disk", i.file);
+    line("Offered instead", i.by);
+    if (i.retry) {
+      const again = el("button", {textContent: "Try again", title: "Load the plugin again (one marked bad is no longer skipped), and rescan"});
+      again.onclick = () => retryPlugin(i.retry);
+      details.append(again);
+    }
+  }
+  async function retryPlugin(path) {        // Try again: forget the plugin's mark and rescan
+    let r;
+    try { r = await api("/api/ffgl", {action: "retry", path}); }
+    catch (err) { r = {ok: false, error: err.message}; }
+    msg.textContent = r.ok ? "" : r.error || "Couldn't try it again";
+    look(true);
+  }
   function draw() {
     if (!box || !inner) return;
     const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 5);
@@ -245,7 +339,8 @@ const shaderManagerPanel = (() => {
       const r = rows[n], row = el("div", {className: "shader-row" + (r.head ? " head" : "") + (r.entry && picked.has(r.entry.id) ? " on" : "")
                                                      + (r.entry && r.entry.hidden ? " hidden" : "")});
       Object.assign(row.style, {top: n * ROW + "px", height: ROW + "px", paddingLeft: 4 + r.level * 12 + "px"});
-      if (r.head && r.added) {
+      if (r.broken || r.brokenItem) brokenRow(r, row);
+      else if (r.head && r.added) {
         row.textContent = r.head;
         row.title = "In a folder added in File > FFGL plugins: read where it is, so it isn't sorted here";
       } else if (r.head) {
@@ -292,7 +387,8 @@ const shaderManagerPanel = (() => {
       }
       inner.append(row);
     }
-    if (!rows.length && shown) inner.append(el("div", {className: "msg", textContent: find.value.trim() ? "None found"
+    if (!rows.length && shown) inner.append(el("div", {className: "msg", textContent: brokenOnly.checked ? (find.value.trim() ? "None found" : "Nothing broken")
+      : find.value.trim() ? "None found"
       : lastOnly.checked ? "Nothing from the last import is listed" : "Nothing in the Shaders folder yet: File > Scan and Import brings some in"}));
     askThumbs();
   }
@@ -313,9 +409,11 @@ const shaderManagerPanel = (() => {
       const r = await api("/api/shader_thumbs", {ids});
       if (!r.ok) return;
       const changed = ids.some(id => JSON.stringify(thumbs[id]) !== JSON.stringify(r.thumbs[id] || {none: true})) || r.paused !== paused;
+      const failed = ids.some(id => r.thumbs[id] && r.thumbs[id].error && !(thumbs[id] && thumbs[id].error));   // Broken's count (#475)
       for (const id of ids) thumbs[id] = r.thumbs[id] || {none: true};
       paused = r.paused;
       if (changed) { draw(); describe(); }
+      if (failed) look(true);
     } catch (err) { /* asked again at the next state */ }
     finally { thumbing = false; }
   }
@@ -345,8 +443,10 @@ const shaderManagerPanel = (() => {
                          title: hidden ? `Show${many} in the add menu again` : `Leave${many} out of the add menu and its search (patches still run ${n > 1 ? "them" : "it"})`});
     Object.assign(star, {disabled: !n, textContent: fav ? "Unfavourite" : "Favourite",
                          title: fav ? `Take${many} out of ★ Favourites` : `Put${many} in the add menu's ★ Favourites, first in its search`});
+    Object.assign(trash, {disabled: !n, title: `Send${many} to the recycle bin, with ${n > 1 ? "their" : "its"} .vs, images and own folder (Restore there undoes it)`});
     folderButtons();
     details.textContent = "";
+    if (brokenOnly.checked) return describeBroken();
     if (!e) return details.append(el("div", {className: "unit", textContent: "Choose one to see what it is"}));
     details.append(thumb(e.id), el("div", {className: "name", textContent: e.name}));
     const line = (label, text) => { if (text) { const d = el("div"); d.append(el("span", {className: "unit", textContent: label + " "}), text); details.append(d); } };

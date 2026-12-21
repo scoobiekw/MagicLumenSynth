@@ -173,6 +173,16 @@ class Worker:
                 self._cond.wait(left)
             return True
 
+    @contextmanager
+    def held(self, timeout=2.0):
+        """Once the thread is idle (up to `timeout` s), keep it from starting a run until the block
+        ends, so what the block posts is processed in one run (tests: a burst a loaded machine's
+        scheduler can't split, #644). Only post from inside: the run that would take the events
+        can't start."""
+        with self._cond:                # an RLock: post() from this thread takes it again
+            self.wait_idle(timeout)
+            yield
+
     def close(self):
         with self._cond:
             self.closed = True

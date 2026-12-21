@@ -20,9 +20,10 @@ added by hand: "ffgl", those File > FFGL plugins scans beside the Shaders folder
 "import", those File > Scan and Import looks in beside the usual places (read_folders,
 write_folders), and "shaders", the Shaders folder when one is set in File > Settings
 (read_shaders_folder, write_shaders_folder: shader_folders.root); interface.json, View > Interface
-size (read_interface, write_interface: #406); mouse.json, View > Background drag (read_mouse,
-write_mouse: #260); keys.json, the performer's changes to the Profile's Key bindings, only the
-changes (read_keys, write_keys: File > Settings > Keys, #454, docs/adr/0010); inputs.json, View >
+size (read_interface, write_interface: #406); keys.json, the performer's changes to the Profile's
+Key bindings and Mouse navigation, only the changes (read_keys, write_keys: File > Settings > Keys,
+#454, #455, docs/adr/0010; #260's mouse.json, View > Background drag, moves into it at start:
+migrate_mouse); inputs.json, View >
 MIDI input, OSC input and DMX input, the global switches for mapped input (read_inputs,
 write_inputs: #580, #596); thumbnails.json, File > Settings > Thumbnails: whether instances'
 thumbnails still update while an Output is on air (read_thumbnails, write_thumbnails).
@@ -102,11 +103,9 @@ INTERFACE = "interface.json"
 INTERFACE_SIZES = (100, 125, 150)
 DEFAULT_INTERFACE = {"size": 100}
 MOUSE = "mouse.json"
-# View > Background drag (#260): what a plain drag on the node graph's background does, draw the
-# selection box ("select") or pan the view ("pan", as before #260). The keybinding editor's Mouse
-# navigation takes it over (#455).
-BACKGROUND_DRAGS = ("select", "pan")
-DEFAULT_MOUSE = {"background_drag": "select"}
+# #260's View > Background drag, {"background_drag": "select"|"pan"}: gone with #455, which keeps it
+# as Mouse navigation's first choice in keys.json; a folder that still has it moves it there
+# (migrate_mouse)
 THUMBNAILS = "thumbnails.json"
 # File > Settings > Thumbnails: whether the instances' thumbnails (thumbs.py) still update while an
 # Output is on air. Off, as the Shader manager's are (shader_thumbs.py): working out which are due
@@ -120,8 +119,9 @@ INPUTS = "inputs.json"
 DEFAULT_INPUTS = {"midi": True, "osc": True, "dmx": True}
 KEYS = "keys.json"
 # File > Settings > Keys (#454): the Profile the keys start from and the performer's changes to it,
-# {action: [binding, ...]}, only those (docs/adr/0010); never in the patch
-DEFAULT_KEYS = {"profile": keys.PROFILE, "changes": {}}
+# {action: [binding, ...]}, only those (docs/adr/0010), and Mouse navigation's (#455), {choice:
+# option}, only those too; never in the patch
+DEFAULT_KEYS = {"profile": keys.PROFILE, "changes": {}, "mouse": {}}
 AUDIO_TRIM = (-24.0, 24.0)
 AUDIO_EDGES = (10.0, 24000.0)
 FOLDERS = "folders.json"
@@ -649,33 +649,6 @@ def write_interface(folder, doc):
     return doc
 
 
-def check_mouse(doc):
-    """The mouse setting as it will be kept: {"background_drag": one of BACKGROUND_DRAGS}; left
-    out, the default. Raises ValueError saying what's wrong."""
-    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_MOUSE):
-        raise ValueError(f"the mouse setting must have {sorted(DEFAULT_MOUSE)}")
-    drag = {**DEFAULT_MOUSE, **doc}["background_drag"]
-    if drag not in BACKGROUND_DRAGS:
-        raise ValueError(f"a drag on the background must {' or '.join(BACKGROUND_DRAGS)}, not {drag!r}")
-    return {"background_drag": drag}
-
-
-def read_mouse(folder):
-    """The mouse setting kept in the settings folder (mouse.json), else DEFAULT_MOUSE (also for a
-    file that is damaged or holds a setting that won't do)."""
-    try:
-        return check_mouse(read_json(os.path.join(folder, MOUSE), {}))
-    except (OSError, ValueError):
-        return dict(DEFAULT_MOUSE)
-
-
-def write_mouse(folder, doc):
-    """Keep the mouse setting (check_mouse's; raises ValueError for one that won't do)."""
-    doc = check_mouse(doc)
-    write_json(os.path.join(folder, MOUSE), doc)
-    return doc
-
-
 def check_inputs(doc):
     """The input switches as they will be kept: {"midi": bool, "osc": bool, "dmx": bool}; one left out, on.
     Raises ValueError saying what's wrong."""
@@ -709,7 +682,8 @@ def check_keys(doc):
     to LumenSynth, the changes on top. Raises ValueError saying what's wrong."""
     if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_KEYS):
         raise ValueError(f"the keys setting must have {sorted(DEFAULT_KEYS)}")
-    return {"profile": keys.PROFILE, "changes": keys.clean_changes(doc.get("changes", {}))}
+    return {"profile": keys.PROFILE, "changes": keys.clean_changes(doc.get("changes", {})),
+            "mouse": keys.clean_mouse(doc.get("mouse", {}))}
 
 
 def read_keys(folder):
@@ -720,7 +694,9 @@ def read_keys(folder):
         doc = read_json(os.path.join(folder, KEYS), {})
         if not isinstance(doc, dict):
             raise ValueError("not a keys setting")
-        return {"profile": keys.PROFILE, "changes": keys.clean_changes(doc.get("changes", {}), strict=False)}
+        mouse = doc.get("mouse", {})
+        return {"profile": keys.PROFILE, "changes": keys.clean_changes(doc.get("changes", {}), strict=False),
+                "mouse": keys.clean_mouse(mouse if isinstance(mouse, dict) else {}, strict=False)}
     except (OSError, ValueError):
         return copy.deepcopy(DEFAULT_KEYS)
 
@@ -730,6 +706,26 @@ def write_keys(folder, doc):
     doc = check_keys(doc)
     write_json(os.path.join(folder, KEYS), doc)
     return doc
+
+
+def migrate_mouse(folder):
+    """Move #260's View > Background drag (mouse.json) into keys.json as Mouse navigation's first
+    choice (#455), unless keys.json already has one, and drop mouse.json, so nobody's choice is
+    lost. A damaged mouse.json, or one with a drag that won't do, is dropped: it was read as the
+    Profile's Select. Run at start, before read_keys; nothing to do without mouse.json."""
+    path = os.path.join(folder, MOUSE)
+    if not os.path.exists(path):
+        return
+    try:
+        old = read_json(path, {})
+        drag = old.get("background_drag") if isinstance(old, dict) else None
+    except (OSError, ValueError):
+        drag = None
+    kept = read_keys(folder)
+    if drag in ("select", "pan") and "background_drag" not in kept["mouse"]:
+        kept["mouse"] = keys.clean_mouse({**kept["mouse"], "background_drag": drag})
+        write_keys(folder, kept)
+    os.remove(path)
 
 
 def read_frame_rate(folder):
