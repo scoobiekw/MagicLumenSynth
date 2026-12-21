@@ -225,3 +225,22 @@ def test_the_menu_names_each_other_instance_by_its_group_and_its_id_where_names_
                            {"id": "d", "name": "Deck B", "module": "Pattern", "module_id": "pattern"}],
              "graph": {"groups": [{"id": "group1", "name": "Rings", "members": ["c"]}]}}
     assert page_items(state, "a")["items"][0]["items"] == ["Deck B [b]", "Deck B (Rings)", "Deck B [d]"]
+
+
+def test_a_copy_between_instances_grown_apart_changes_nothing_the_second_time(ctx):
+    mod = {"shape": "sine", "sync": True, "rate": "1", "phase": 0.0, "depth": 0.25}
+    patch = {"format": 5, "instances": [
+        *({"id": f"f{n}", "module": "flat"} for n in (1, 2, 3)),
+        {"id": "big", "module": "compositor", "name": "Big", "params": {"opacity1": 0.5},
+         "mods": {"opacity3": mod}},
+        {"id": "small", "module": "compositor", "name": "Small"}],
+        "wires": [{"from": [f"f{n}", "picture"], "to": ["big", f"layer{n}"]} for n in (1, 2, 3)]
+        + [{"from": ["f1", "picture"], "to": ["small", "layer1"]}]}
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as h:
+        h.load_patch(patch)
+        h.run_frame()
+        assert h.graph.instances["small"].manifest.parameter("opacity3") is None    # its rows grown less
+        assert h.copy_values("big", "small") is True
+        assert h.copy_values("big", "small") is False       # nothing left to change: no second step
+        h.undo()
+        assert h.history()["undo"] is None

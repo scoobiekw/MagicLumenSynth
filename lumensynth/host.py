@@ -2044,8 +2044,10 @@ class Host:
         per_beat = {k for k in state["per_beat"] if k in rates}
         if per_beat != v.per_beat:
             v.per_beat, changed = per_beat, True
-        if state["mods"] != v.mod_settings():
-            v.set_mods(state["mods"])
+        mods = {pid: m for pid, m in state["mods"].items()     # those its module has (rows grown apart)
+                if v.modulatable(inst.manifest.parameter(pid))}
+        if mods != v.mod_settings():
+            v.set_mods(mods)
             changed = True
         self._stop_fade(inst)                           # as a hand on its values would
         return changed
