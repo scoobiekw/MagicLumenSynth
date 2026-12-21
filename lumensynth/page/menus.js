@@ -948,6 +948,7 @@ const menubar = (() => {
   // /api/keys: keys.edited): kept in the settings at once, as only the changes from the Profile,
   // and in use in this window now (keyBindings.set) and in the others with their next menu. A key
   // another Action of the Scope has asks to move it (Move / Cancel); a Fixed key is refused. No undo.
+  // Mouse navigation (#455): four choices, each a list of options, kept and applied as keys are.
   async function keysPage() {
     let model = await api("/api/keys"), query = "", ask = null, said = null, waiting = null;   // waiting: the chip pressed
     const d = $("keysDialog") || document.body.appendChild(Object.assign(document.createElement("dialog"), {id: "keysDialog"}));
@@ -955,7 +956,7 @@ const menubar = (() => {
     const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
     const search = el("input", {type: "search", placeholder: "Search actions and keys", id: "keysSearch"});
     const rows = el("div", {className: "keys-rows"});
-    const resetAll = el("button", {textContent: "Reset all", title: "Every Action's keys back to the Profile's"});
+    const resetAll = el("button", {textContent: "Reset all", title: "Every Action's keys and the Mouse navigation back to the Profile's"});
     const close = el("button", {textContent: "Close"});
     d.append(el("h2", {textContent: "Keys"}), el("p", {className: "dim", id: "keysProfile"}), search, rows,
              el("div", {className: "actions"}, resetAll, close));
@@ -963,13 +964,16 @@ const menubar = (() => {
     close.onclick = () => { stop(); d.close(); };
     d.onclose = stop;
     search.oninput = () => { query = search.value.toLowerCase(); draw(); };
-    resetAll.onclick = () => { ask = {id: "*", text: "Every Action's keys back to the Profile's?", yes: "Reset all",
+    resetAll.onclick = () => { ask = {id: "*", text: "Every Action's keys and the Mouse navigation back to the Profile's?", yes: "Reset all",
                                       go: () => edit("reset_all", {})}; draw(); };
     async function edit(op, more) {
       stop();
       const r = await api("/api/keys", {op, ...more}).catch(e => ({ok: false, error: String(e)}));
       ask = said = null;
-      if (r.ok) { model = r.keys; keyBindings.set(r.table); }
+      if (r.ok) {
+        model = r.keys; keyBindings.set(r.table);
+        if (r.mouse) { mouseNavigation(r.mouse); mouseNavHeld = performance.now() + 1000; }    // this window's graph at once
+      }
       else if (r.taken) ask = {id: more.action, text: r.error, yes: "Move", go: () => edit(op, {...more, move: true})};
       else said = {id: more.action, text: r.error};
       draw();
@@ -1018,11 +1022,37 @@ const menubar = (() => {
           if (ask && ask.id === row.id) t.insertRow().insertCell().append(prompt());
         }
       }
+      mouseRows();
       if (said && !said.shown) top.textContent = said.text;
       rows.append(el("h3", {textContent: "Fixed keys"}));
       const fixed = el("table", {className: "keys-table dim"});
       for (const [k, says] of model.fixed) { const tr = fixed.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = says; }
       rows.append(fixed, el("p", {className: "dim", textContent: "Fixed keys can't be changed, and can't be bound where they act."}));
+    }
+    function mouseRows() {                    // Mouse navigation (#455): a list for each choice, and its Reset
+      const shown = (model.mouse || []).filter(c => !query || query.split(/\s+/).every(w =>
+        ("mouse navigation " + c.label + " " + c.options.map(o => o.shown).join(" ")).toLowerCase().includes(w)));
+      if (!shown.length) return;
+      const t = el("table", {className: "keys-table", id: "keysMouse"});
+      rows.append(el("h3", {textContent: "Mouse navigation"}), t);
+      for (const c of shown) {
+        const tr = t.insertRow();
+        tr.dataset.mouse = c.id;
+        tr.classList.toggle("changed", c.changed);
+        const what = tr.insertCell();
+        what.append(el("div", {textContent: c.label}));
+        if (said && said.id === "mouse:" + c.id) { what.append(el("div", {className: "bad", textContent: said.text})); said.shown = true; }
+        const sel = el("select", {title: `${c.label}: how the node graph answers the mouse`});
+        for (const o of c.options) sel.append(new Option(o.shown, o.value));
+        sel.value = c.value;
+        sel.onchange = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: sel.value});
+        tr.insertCell().append(sel);
+        const reset = el("button", {className: "small", textContent: "Reset", title: "The Profile's choice again"});
+        reset.style.visibility = c.changed ? "" : "hidden";
+        reset.onclick = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: null});
+        tr.insertCell().append(reset);
+      }
+      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers are the Mapping stage's too."}));
     }
     function prompt() {                       // Move it here? / Reset all? (Cancel: nothing changes)
       const yes = el("button", {textContent: ask.yes}), no = el("button", {textContent: "Cancel"});
@@ -1193,11 +1223,6 @@ const menubar = (() => {
     interface_size: async a => {
       const r = await done(await api("/api/settings", {interface: {size: a.size}}));
       if (r && r.ok) { interfaceSize(r.interface); uiHeld = performance.now() + 1000; }
-      refresh();
-    },
-    background_drag: async a => {
-      const r = await done(await api("/api/settings", {mouse: {background_drag: a.drag}}));
-      if (r && r.ok) { backgroundDrag(r.mouse); bgDragHeld = performance.now() + 1000; }
       refresh();
     },
     canvas: a => api("/api/canvas", {width: a.width, height: a.height}).then(done),

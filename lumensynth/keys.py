@@ -27,8 +27,10 @@ app sets from settings.read_keys at start and after every edit, so the menus, ev
 an Action's whole list of keys ([] turns it off); settings keep only the changes (docs/adr/0010).
 The page dispatches every Scope's Actions: Global, Performing, Node graph, Mapping and Canvas.
 
-FIXED and MOUSE are what Help > Keyboard shortcuts lists beside the Actions: the Fixed keys, which
-are not Key bindings, and the node graph's Mouse navigation.
+FIXED and mouse_help() are what Help > Keyboard shortcuts lists beside the Actions: the Fixed keys,
+which are not Key bindings, and the node graph's Mouse navigation (#455), four choices each from a
+short list (MOUSE_CHOICES), kept as Key bindings are: the Profile's, with the performer's changes
+on top (Bindings.mouse).
 """
 import sys
 import threading
@@ -153,15 +155,89 @@ FIXED = [("Alt, F10", "Open the menu bar (arrows move, Enter chooses, Esc closes
          ("Up, Down, Enter, Ctrl+A", "In the Shader manager's list: the shader before or after, add the chosen one "
                                      "if it is marked, mark every one"),
          ("Esc", "Close a projector window")]
-# The node graph's Mouse navigation (#260; a choice on the Keys page with #455)
-MOUSE = [("Drag the background", "Draw a box in the node graph: the boxes it touches are selected; a click "
-                                 "there selects none (View > Background drag > Pan: drag to pan instead)"),
-         ("Shift+drag / Ctrl+drag", "Add the boxes it touches to the node graph's selection / take them out"),
-         ("Shift+click", "Add a box to the node graph's selection, or take it out"),
-         ("Drag a selected box", "Move every selected box with it (one undo step)"),
-         ("Middle-drag / Alt+drag", "Pan the node graph"),
-         ("Wheel", "Zoom the node graph at the pointer"),
-         ("Double-click", "Open the node graph's Group (Tab too)")]
+# Mouse navigation (#455; GLOSSARY.md): four choices for how the node graph answers the mouse, each
+# from a short list, its LumenSynth Profile's option first; the Mapping stage's Shift-click follows
+# the Selection modifiers. "{mod}" in a label is Ctrl, or Cmd on a Mac.
+@dataclass(frozen=True)
+class MouseChoice:
+    id: str
+    label: str
+    options: tuple          # ((value, label), ...): the Profile's first
+
+
+MOUSE_CHOICES = (
+    MouseChoice("background_drag", "Background drag", (("select", "Select (box)"), ("pan", "Pan"))),
+    MouseChoice("pan", "Pan", (("middle_alt", "Middle-drag + Alt+drag"),
+                               ("middle_right", "Middle-drag + Right-drag (a right click still opens the add menu)"))),
+    MouseChoice("wheel", "Wheel", (("zoom", "Zoom"), ("pan", "Pan, with {mod}+wheel or a pinch to zoom"))),
+    MouseChoice("selection", "Selection modifiers", (("shift_adds", "Shift adds, {mod} removes"),
+                                                     ("mod_adds", "{mod} adds, Shift removes"))),
+)
+MOUSE_BY_ID = {c.id: c for c in MOUSE_CHOICES}
+
+
+def _mod_name(mac):
+    return "Cmd" if mac else "Ctrl"
+
+
+def mouse_label(text, mac=None):
+    """A Mouse navigation label as this platform names {mod}."""
+    return text.replace("{mod}", _mod_name(on_mac() if mac is None else mac))
+
+
+def clean_mouse(changes, strict=True):
+    """{choice: option} as kept: only the choices that differ from the Profile's. strict:
+    ValueError for an unknown choice or option; else those are left out (a newer release's file)."""
+    if not isinstance(changes, dict):
+        raise ValueError("the Mouse navigation changes must be {choice: option}")
+    out = {}
+    for cid, option in changes.items():
+        c = MOUSE_BY_ID.get(cid)
+        if c is None or option not in [v for v, _ in c.options]:
+            if strict:
+                raise ValueError(f"there is no Mouse navigation choice {cid!r} with the option {option!r}"
+                                 if c is None else f"{c.label} is {' or '.join(v for v, _ in c.options)}, not {option!r}")
+            continue
+        if option != c.options[0][0]:
+            out[cid] = option
+    return out
+
+
+def mouse_in_use(changes):
+    """Every choice's option in use: the Profile's, or the performer's change."""
+    return {c.id: changes.get(c.id, c.options[0][0]) for c in MOUSE_CHOICES}
+
+
+def mouse_edited(changes, choice, option):
+    """`changes` (Mouse navigation's) with `choice` set to `option` (None: the Profile's again)."""
+    changes = clean_mouse(changes)
+    c = MOUSE_BY_ID.get(choice)
+    if c is None:
+        raise ValueError(f"there is no Mouse navigation choice {choice!r}")
+    return clean_mouse({**changes, choice: c.options[0][0] if option is None else option})
+
+
+def mouse_help(choices=None, mac=None):
+    """Help > Keyboard shortcuts' Mouse rows, [gesture, what it does], as the choices in use say."""
+    mac = on_mac() if mac is None else mac
+    m = current.mouse() if choices is None else mouse_in_use(clean_mouse(choices, strict=False))
+    mod = _mod_name(mac)
+    adds, removes = ("Shift", mod) if m["selection"] == "shift_adds" else (mod, "Shift")
+    pans = "Middle-drag / Right-drag" if m["pan"] == "middle_right" else "Middle-drag / Alt+drag"
+    rows = [("Drag the background", "Pan the node graph; a click there selects none" if m["background_drag"] == "pan"
+             else "Draw a box in the node graph: the boxes it touches are selected; a click there selects none"),
+            (f"{adds}+drag / {removes}+drag", "Add the boxes it touches to the node graph's selection / take them out"),
+            (f"{adds}+click / {removes}+click", "Add a box to the node graph's selection, or take it out / take it out; "
+                                               "a point or surface on the Mapping stage too"),
+            ("Drag a selected box", "Move every selected box with it (one undo step)"),
+            (pans, "Pan the node graph" + ("; a right click still opens the add menu" if m["pan"] == "middle_right" else ""))]
+    if m["wheel"] == "pan":
+        rows += [("Wheel / Shift+wheel", "Pan the node graph up and down / sideways"),
+                 (f"{mod}+wheel, pinch", "Zoom the node graph at the pointer")]
+    else:
+        rows += [("Wheel", "Zoom the node graph at the pointer")]
+    rows += [("Double-click", "Open the node graph's Group (Tab too)")]
+    return rows
 
 
 def on_mac():
@@ -300,15 +376,21 @@ class Bindings:
     a change and another Action's default share a key (a release's new default, a file edited by
     hand), the change wins and the other's key is lost (shown on the Keys page)."""
 
-    def __init__(self, changes=None):
+    def __init__(self, changes=None, mouse=None):
         self._lock = threading.Lock()
-        self.set(changes or {})
+        self.set(changes or {}, mouse)
 
-    def set(self, changes):
-        changes = clean_changes(changes)
+    def set(self, changes, mouse=None):
+        """The key changes and Mouse navigation's ({choice: option}; None: the Profile's)."""
+        changes, mouse = clean_changes(changes), clean_mouse(mouse or {})
         in_use = self._in_use(changes)          # this platform's, worked out once: the menus ask every second
         with self._lock:
-            self.changes, self._here = changes, in_use
+            self.changes, self._here, self.mouse_changes = changes, in_use, mouse
+
+    def mouse(self):
+        """Mouse navigation in use: {choice: option} for every choice."""
+        with self._lock:
+            return mouse_in_use(self.mouse_changes)
 
     def snapshot(self):
         """(the changes, every Action's keys in use on this platform), as one."""
@@ -426,7 +508,8 @@ def page(bindings=None, mac=None):
     [{"id", "label", "family", "keys": [{"binding", "shown"}], "modifier" (a family's), "changed",
     "notes" (grey: a pane's key over a Global or Performing one), "conflicts" (red: another
     Action of the Scope has it too), "lost" (red: a default another's change took)}]}],
-    "family_modifiers": [{"value", "shown"}], "fixed": FIXED's rows}."""
+    "family_modifiers": [{"value", "shown"}], "fixed": FIXED's rows, "mouse": [{"id", "label",
+    "options": [{"value", "shown"}], "value", "changed"}] (Mouse navigation's choices)}."""
     b = current if bindings is None else bindings
     mac = on_mac() if mac is None else mac
     changes = b.snapshot()[0]
@@ -459,4 +542,7 @@ def page(bindings=None, mac=None):
     return {"profile": PROFILE, "groups": groups,
             "family_modifiers": [{"value": m, "shown": display((m + "+" if m else "") + FAMILY_KEY, mac)}
                                  for m in FAMILY_MODIFIERS],
-            "fixed": [list(f) for f in FIXED]}
+            "fixed": [list(f) for f in FIXED],
+            "mouse": [{"id": c.id, "label": c.label, "value": b.mouse()[c.id], "changed": c.id in b.mouse_changes,
+                       "options": [{"value": v, "shown": mouse_label(t, mac)} for v, t in c.options]}
+                      for c in MOUSE_CHOICES]}
