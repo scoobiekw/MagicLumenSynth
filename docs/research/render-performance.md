@@ -312,7 +312,8 @@ a high-resolution waitable timer on Windows, so a shorter spin may hold the same
 Windows 11 also stops honouring a process's timer resolution when its window is hidden or
 minimised unless the process opts out with `SetProcessInformation` and
 `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` [8]: worth doing for a show app whose
-window sits behind others. **Not measured**: how late a shorter spin makes frames.
+window sits behind others. **Measured since** (addendum, 2026-12-21): a shorter spin made frames
+slip more often, and the throttling opt-out changed nothing; neither was kept.
 
 - **Saves**: CPU and heat, perhaps a little jitter; no frame time. **Confidence**: low until
   measured. **Cost**: small.
@@ -593,6 +594,86 @@ compiling the graph doesn't touch.
 
 The prototype stays on branch `claude/compiled-graph`, with main merged in as of this addendum.
 
+## Addendum, 2026-12-21: steadier frame starts under load (#703)
+
+**The question.** Candidate tickets 14 and 17: does raising the frame thread, opting out of power
+throttling or shortening the pacing spin cut late frames when other work loads the PC? The goal
+is fewer late frames, not a lower average.
+
+**The short answer.** Registering the frame thread as an MMCSS "Games" task cuts late frames
+from about 1 in 15 to almost none. That is kept: `lumensynth/frame_timing.py`, entered by
+`run_live`, falling back to `THREAD_PRIORITY_HIGHEST` where MMCSS isn't available. The
+power-throttling opt-out changed nothing measurable, and a shorter spin made frames slip more
+often. Neither is kept.
+
+**How it was measured.** The Zephyrus (`ROGER`, i7-10875H, 8 cores / 16 threads, RTX 2070 Super
+Max-Q). The PC was not quiet: both CI runners were busy, and other sessions' test suites and
+their own copies of the app held the CPU at 100 % and the GPU at 30–100 %. So **"no burner"
+below means that background load**. "Burner" adds four processes spinning at normal priority.
+A scratch harness ran `run_live` in one process and swapped variants between passes. It
+interleaved them, rotating their order each round, and switched the burner on and off by round,
+so every variant saw the same drift in load. Passes were 4–6 s at 60 fps. "Late" is
+`run_live`'s count (a frame starting more than half a frame late). "Slip" is a frame interval
+more than 1 ms over 16.67 ms.
+
+- **The real host**, `tools/frame_profile.py`'s setup (1920×1080, Quality medium, Spout Out
+  sending), with and without the MMCSS task, six rounds of 6 s each (about 2,160 frames a cell):
+
+  | Patch | Burner | Late, normal | Late, MMCSS | Interval p99, normal → MMCSS (ms) |
+  | --- | --- | --- | --- | --- |
+  | Starter rig | no | 112 | **0** | 34.9 → 16.7 |
+  | Starter rig | yes | 331 | **1** | 60.7 → 16.7 |
+  | Performance instrument | no | 435 | **19** | 65.7 → 21.6 |
+  | Performance instrument | yes | 636 | **27** | 120.3 → 32.4 |
+
+  The instrument's remaining late frames come from its own GPU wait: its frames took about 14 ms
+  while the GPU was shared.
+
+- **Every variant, on a stand-in host** (1.5 ms of Python a frame, no GPU, so the GPU others
+  were using couldn't hide the scheduling). With another Python thread busy 2 ms in every 10, as
+  the page's server and OSC are, four rounds of 4 s (about 960 frames a cell):
+
+  | Variant | Late (no burner / burner) | Slips >1 ms | Frame thread, % of a core |
+  | --- | --- | --- | --- |
+  | Normal priority (today) | 52 / 62 | 174 / 154 | 10.5 |
+  | `THREAD_PRIORITY_ABOVE_NORMAL` | 1 / 1 | 39 / 39 | 13.6 |
+  | `THREAD_PRIORITY_HIGHEST` | 1 / 0 | 21 / 15 | 14.3 |
+  | MMCSS "Games" | 0–1 / 0–3 | 17–19 / 19–25 | 14.5 |
+  | MMCSS "Pro Audio" | 0 / 0 | 17 / 24 | 14.5 |
+  | Power throttling off, normal priority | 59 / 53 | 182 / 143 | 11.0 |
+  | Power throttling off, MMCSS | 1 / 1 | 23 / 15 | 14.5 |
+  | Spin 1.0 ms, MMCSS | 0 / 0 | 73 / 55 | 11.9 |
+  | Spin 0.5 ms, MMCSS | 3 / 0 | 104 / 107 | 9.6 |
+  | No spin (sleep only), MMCSS | 0 / 0 | 130 / 127 | 8.8 |
+
+  Without the second thread (six rounds, about 1,450 frames a cell), normal priority was late on
+  521 and 435 frames, `HIGHEST` on 0 and 1 (max interval 24 and 35 ms), and both MMCSS tasks on
+  none, with a max interval of 17.2 ms. MMCSS is the only variant with no late frames in every
+  condition, and its maximum interval stays within a frame. "Games" was chosen over "Pro Audio"
+  since they measured the same, and "Games" is the task meant for frame-paced graphics.
+
+- **The spin's CPU**, the frame thread's CPU time outside the frame's work: 6.1 % of a core at
+  today's 1.5 ms (with MMCSS; at normal priority it read 3.5 %, because the thread was kept off
+  the CPU), 3.5 % at 1.0 ms, 1.2 % at 0.5 ms and 0.4 % with no spin. Shorter spins save up to
+  6 % of a core, but frames slip 1 ms or more four to seven times as often. Late frames didn't
+  change. The spin stays at 1.5 ms.
+
+- **Power throttling** (`SetProcessInformation` with `PROCESS_POWER_THROTTLING_EXECUTION_SPEED`
+  and `_IGNORE_TIMER_RESOLUTION`) made no measurable difference, even for the harness, which has
+  no window. Since Python 3.11 `time.sleep` waits on a high-resolution waitable timer, which
+  doesn't depend on the process's timer resolution: that is likely why. A minimised app window
+  wasn't tried separately.
+
+**Responsiveness.** The process's priority class is never touched (#718). In the stand-in run,
+the other Python thread's 10 ms loop kept its timing with the frame thread as an MMCSS task
+(p99 13.0 → 13.1 ms; 16.0 → 15.1 ms with the burner). Another process waking every 1 ms woke a
+little later while the MMCSS frame thread ran (p99 overshoot 1.0 → 3.1 ms, 3.8 → 5.5 ms with
+the burner; few samples). The real app's page poll, measured with this branch's copy and
+`main`'s running side by side and polled in turn, took the same time on both, with and without
+the burner (full state of the performance instrument: medians 500–718 ms against 460–703 ms on
+this loaded PC). MMCSS keeps a share of every period for normal threads (`SystemResponsiveness`,
+20 % by default), and the frame thread sleeps most of each frame. Typing wasn't checked by hand.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.
@@ -647,7 +728,8 @@ Not filed. Each is a title and two lines.
 14. **Replace the pacing spin; opt out of Windows' timer throttling.**
     `run_live` spins 1.5 ms a frame (9 % of a core). Try a shorter spin, since `time.sleep`
     is a high-resolution timer now, and measure lateness; opt out of timer-resolution and EcoQoS
-    throttling so a covered window keeps its timing.
+    throttling so a covered window keeps its timing. *Tried (#703): neither cut late frames;
+    not kept (addendum, 2026-12-21).*
 15. **Ask for the discrete GPU on hybrid laptops.**
     No `NvOptimusEnablement` export exists in the build. Write Windows' per-app graphics
     preference at install (or rebuild the bootloader with the export), then check on the
@@ -659,6 +741,8 @@ Not filed. Each is a title and two lines.
 17. **Run the frame thread at a raised priority.**
     The app sets no thread priority and does not register with MMCSS; a "Pro Audio" or "Games"
     task for the frame thread may cut late frames under load. Measure with a CPU burner first.
+    *Done (#703): an MMCSS "Games" task took late frames under load to almost none (addendum,
+    2026-12-21).*
 
 ## What could not be measured
 
@@ -698,8 +782,9 @@ Not filed. Each is a title and two lines.
 - **Patches that need devices**: Camera In, NDI In, Audio In, media playback.
 - **Python 3.13 and later, and free-threaded builds**: the dependencies do not install.
 - **macOS.**
-- **A shorter pacing spin, thread priorities, NVIDIA's threaded optimization and its
-  present-method setting**: described from documents, not tried.
+- **NVIDIA's threaded optimization and its present-method setting**: described from
+  documents, not tried. (A shorter pacing spin and thread priorities were tried since: the
+  addendum of 2026-12-21.)
 
 ## Sources
 
