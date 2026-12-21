@@ -72,7 +72,7 @@ def test_the_report_takes_the_baseline_from_each_case():
                         {"kind": "stacked", "chain": "stacked", "size": "4K", "rays": 32, "frame_gpu_ms": frame,
                          "ci": "15:00:00: ROGER busy, 0 Windows jobs queued"}]}
     table = lgp.report(result)
-    assert "| stacked | 4K | 32 | 5.00 / 6.00 | 2.00 | 12 % | 15:00:00: ROGER busy" in table
+    assert "| stacked | 4K | 32 | 5.00 / 6.00 | 2.00 | 12 % | - | 15:00:00: ROGER busy" in table
 
 
 def test_ci_is_quiet_only_with_roger_idle_and_no_windows_job_waiting():

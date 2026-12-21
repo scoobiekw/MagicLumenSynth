@@ -24,6 +24,10 @@ at 4K draws at 1920x1080, so the 1080p rows are its cost, plus scaling its outpu
 Why not gpu-inst's time for the Lens: a GL_TIME_ELAPSED query around one instance counts the time
 the GPU waits for the CPU between its calls too, which for a shader module is more than its draw.
 
+Frames are drawn back to back (--fps 1000), so the GPU stays at its working clock: paced at 60
+fps a light case lets it idle down, and its time per frame then grows. Each row records the GPU's
+mean clock during the case (nvidia-smi, every second), so a row run at a low clock shows.
+
 Before each case it asks GitHub whether the CI runner on this PC (ROGER) is busy and whether any
 Windows job is queued (it could start here), and again after; each row says if CI ran during it.
 With --wait-idle it waits for ROGER to be idle with no Windows job queued before it starts.
@@ -70,8 +74,9 @@ REPO = "scoobiekw/MagicLumenSynth"
 RUNNER = "ROGER-lumensynth"
 SIZES = {"1080p": (1920, 1080), "4K": (3840, 2160)}
 SMEARS = ("focus", "spherical", "coma", "astigmatism", "field_curvature", "axial_colour")
-FPS = 60.0
-BUDGET_MS = 1000.0 / FPS
+FPS = 1000.0       # frames back to back: paced at 60 the GPU idles down (an Asus laptop's clocks
+                   # then sit at 700-1100 MHz, not ~1900), and a light case reads slower than a heavy one
+BUDGET_MS = 1000.0 / 60.0
 
 
 # ---------------------------------------------------------------- patches
@@ -179,14 +184,14 @@ def wait_idle(poll=60):
 
 
 def gpu_sampler(path):
-    """nvidia-smi writing the GPU's clocks, temperature and power to `path` every 5 s, or None."""
+    """nvidia-smi writing the GPU's clocks, temperature and power to `path` every second, or None."""
     exe = shutil.which("nvidia-smi")
     if exe is None:
         return None
     f = open(path, "w", encoding="utf-8")
     return subprocess.Popen([exe, "--query-gpu=timestamp,clocks.gr,clocks.mem,temperature.gpu,power.draw,"
                              "utilization.gpu,clocks_throttle_reasons.active", "--format=csv,noheader,nounits",
-                             "-lms", "5000"], stdout=f, stderr=subprocess.DEVNULL), f
+                             "-lms", "1000"], stdout=f, stderr=subprocess.DEVNULL), f
 
 
 def read_samples(path):
@@ -213,7 +218,17 @@ def profile(python, patch_dict, size, seconds, folder, tag, passes=("gpu", "gpu-
         json.dump(patch_dict, f)
     cmd = [python, os.path.join(ROOT, "tools", "frame_profile.py"), "--patch", path, "--size", "x".join(map(str, size)),
            "--passes", ",".join(passes), "--seconds", str(seconds), "--fps", str(FPS), "--json", out]
-    p = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+    samples = os.path.join(folder, f"{tag}-gpu.csv")
+    sampler = gpu_sampler(samples)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
+    finally:
+        if sampler is not None:
+            sampler[0].terminate()
+            sampler[0].wait()
+            sampler[1].close()
+    gpu = read_samples(samples)
+    busy = [g for g in gpu if g["util"] >= 50] or gpu
     if p.returncode != 0 or not os.path.exists(out):
         raise RuntimeError(f"{tag}: frame_profile failed\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}")
     with open(out, encoding="utf-8") as f:
@@ -223,7 +238,8 @@ def profile(python, patch_dict, size, seconds, folder, tag, passes=("gpu", "gpu-
     inst = r["passes"].get("gpu-inst", {}).get("gpu_by_instance_ms", {})
     return {"frame_gpu_ms": r["passes"]["gpu"]["gpu_ms"], "lens_ms": inst.get("lens", {}).get("ms"),
             "instances_ms": {k: v["ms"] for k, v in inst.items()}, "late": r["passes"]["gpu"]["late"],
-            "frames": r["passes"]["gpu"]["frames"], "machine": r["machine"]}
+            "frames": r["passes"]["gpu"]["frames"], "machine": r["machine"], "gpu": gpu,
+            "clock_mhz": round(sum(g["clock_mhz"] for g in busy) / len(busy)) if busy else None}
 
 
 def run_cases(args, folder, rows):
@@ -234,33 +250,26 @@ def run_cases(args, folder, rows):
         r = profile(args.python, patch(SIZES[c["size"]], c["chain"], c.get("params"), c.get("baseline", False)), SIZES[c["size"]], args.seconds, folder, tag)
         after = ci_state()
         row = {**{k: v for k, v in c.items() if k != "params"}, "rays": c.get("params", {}).get("rays"),
-               **{k: v for k, v in r.items() if k != "machine"}, "ci": ci_note(before, after)}
+               **{k: v for k, v in r.items() if k not in ("machine", "gpu")}, "ci": ci_note(before, after)}
         rows.append(row)
         print(f"{tag:34s} frame GPU {row['frame_gpu_ms']['median']:7.3f} ms (median)   Lens query {row['lens_ms'] or 0:7.3f} ms"
-              + (f"   CI: {row['ci']}" if row["ci"] else ""), flush=True)
+              + f"   at {row['clock_mhz']} MHz" + (f"   CI: {row['ci']}" if row["ci"] else ""), flush=True)
         args.machine = r["machine"]
 
 
 def soak(args, folder):
     """The stacked Lens, Rays 32 at 4K, a minute a run for args.soak minutes, with the GPU sampled."""
-    samples = os.path.join(folder, "gpu-samples.csv")
-    sampler = gpu_sampler(samples)
-    runs = []
-    try:
-        for m in range(args.soak):
-            before = ci_state()
-            r = profile(args.python, patch(SIZES["4K"], "stacked", {"rays": 32}), SIZES["4K"], 60, folder, f"soak-{m:02d}",
-                        passes=("gpu",))
-            runs.append({"minute": m + 1, "lens_ms": r["lens_ms"], "frame_gpu_ms": r["frame_gpu_ms"],
-                         "ci": ci_note(before, ci_state())})
-            print(f"soak minute {m + 1:2d}: frame GPU {r['frame_gpu_ms']['median']:.3f} ms (median)"
-                  + (f"   CI: {runs[-1]['ci']}" if runs[-1]["ci"] else ""), flush=True)
-    finally:
-        if sampler is not None:
-            sampler[0].terminate()
-            sampler[0].wait()
-            sampler[1].close()
-    return {"runs": runs, "gpu": read_samples(samples)}
+    runs, gpu = [], []
+    for m in range(args.soak):
+        before = ci_state()
+        r = profile(args.python, patch(SIZES["4K"], "stacked", {"rays": 32}), SIZES["4K"], 60, folder, f"soak-{m:02d}",
+                    passes=("gpu",))
+        gpu += r["gpu"]
+        runs.append({"minute": m + 1, "lens_ms": r["lens_ms"], "frame_gpu_ms": r["frame_gpu_ms"],
+                     "clock_mhz": r["clock_mhz"], "ci": ci_note(before, ci_state())})
+        print(f"soak minute {m + 1:2d}: frame GPU {r['frame_gpu_ms']['median']:.3f} ms (median) at {r['clock_mhz']} MHz"
+              + (f"   CI: {runs[-1]['ci']}" if runs[-1]["ci"] else ""), flush=True)
+    return {"runs": runs, "gpu": gpu}
 
 
 # ---------------------------------------------------------------- texture rate
@@ -328,13 +337,13 @@ def report(result):
     rows = result.get("cases", [])
     base = {(r["chain"], r["size"]): r["frame_gpu_ms"]["median"] for r in rows if r["kind"] == "baseline"}
     lines = [f"Machine: {result.get('machine', {}).get('renderer')} ({result.get('started')}); "
-             f"two passes of {result.get('seconds')} s a case (gpu, gpu-inst) at {FPS:g} fps; Quality {result.get('machine', {}).get('quality')}.", ""]
+             f"two passes of {result.get('seconds')} s a case (gpu, gpu-inst), frames back to back; Quality {result.get('machine', {}).get('quality')}.", ""]
     if base:
         lines.append("The baseline (the chain with a one-read ISF shader in the Lens's place), frame GPU ms (median): "
                      + ", ".join(f"{c} {s} {v:.2f}" for (c, s), v in base.items()))
         lines.append("")
-    lines += ["| Case | Size | Rays | Frame GPU ms, median / p99 | The Lens's own ms (less the baseline) | Lens share of 16.7 ms | CI |",
-              "| --- | --- | --- | --- | --- | --- | --- |"]
+    lines += ["| Case | Size | Rays | Frame GPU ms, median / p99 | The Lens's own ms (less the baseline) | Lens share of 16.7 ms | GPU MHz | CI |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows:
         if r["kind"] == "baseline":
             continue
@@ -343,14 +352,14 @@ def report(result):
         own = f"{g['median'] - b:.2f}" if b is not None else "-"
         share = f"{100 * (g['median'] - b) / BUDGET_MS:.0f} %" if b is not None else "-"
         lines.append(f"| {r['kind']} | {r['size']} | {r['rays'] or '-'} | {g['median']:.2f} / {g['p99']:.2f} | "
-                     f"{own} | {share} | {r['ci'] or 'quiet'} |")
+                     f"{own} | {share} | {r.get('clock_mhz') or '-'} | {r['ci'] or 'quiet'} |")
     if result.get("soak"):
         s = result["soak"]
         lines += ["", "Soak (stacked, Rays 32, 4K), a row a minute:", "",
-                  "| Minute | Frame GPU ms, median / p99 | CI |", "| --- | --- | --- |"]
+                  "| Minute | Frame GPU ms, median / p99 | GPU MHz | CI |", "| --- | --- | --- | --- |"]
         for r in s["runs"]:
             g = r["frame_gpu_ms"]
-            lines.append(f"| {r['minute']} | {g['median']:.2f} / {g['p99']:.2f} | {r['ci'] or 'quiet'} |")
+            lines.append(f"| {r['minute']} | {g['median']:.2f} / {g['p99']:.2f} | {r.get('clock_mhz') or '-'} | {r['ci'] or 'quiet'} |")
         gpu = s.get("gpu") or []
         if gpu:
             first, last = gpu[: max(1, len(gpu) // 10)], gpu[-max(1, len(gpu) // 10):]
