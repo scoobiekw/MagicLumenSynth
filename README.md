@@ -357,6 +357,10 @@ running.
   shows its round trip, **touch to Output** (from a touch on the tablet to the frame with it going
   to the Outputs, the median of its last 20 touches; move a control a few times first) and whether
   its screen is kept awake.
+- **Latency on the show network:** besides Settings, at soundcheck run
+  `python tools/controller_latency.py "<the QR code's link>"` on a laptop beside the tablets. Never
+  run it mid-set: it moves a control back and forth. It reports the round trip and the time from a
+  control message to its feedback.
 
 ## Chataigne and other OSCQuery clients
 

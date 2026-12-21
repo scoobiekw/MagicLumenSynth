@@ -9,8 +9,10 @@ import json
 import os
 import re
 import socket
+import statistics
 import struct
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +27,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
+import controller_latency  # noqa: E402
 import page_probe  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
@@ -34,6 +37,7 @@ from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_serve  # noqa: E402
 from lumensynth import touchosc_wire  # noqa: E402
 from lumensynth import web_controller  # noqa: E402
+from lumensynth.live import run_live  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
 from lumensynth.served_layout import ServedLayout  # noqa: E402
@@ -541,6 +545,26 @@ def test_at_most_max_clients_pages(wc):
             p.close()
 
 
+def test_every_tablet_hears_what_another_plays(wc, host):
+    """Several tablets at once (#686), as many as the controller takes: what one plays reaches the
+    host and comes back to every other one as feedback."""
+    pages = [Page(wc.port) for _ in range(web_controller.MAX_CLIENTS)]
+    try:
+        for p in pages:
+            synced(p)
+        for i, player in enumerate(pages):
+            x = 0.1 + 0.2 * i
+            player.send({"osc": [[FADE + "/norm", [x]]]})
+            for other in pages:
+                if other is not player:
+                    heard = other.until(lambda m: "values" in m and FADE + "/norm" in m["values"]
+                                        and m["values"][FADE + "/norm"][0] == pytest.approx(x, abs=0.01))
+                    assert isinstance(heard, dict), f"tablet {pages.index(other)} never heard tablet {i}"
+    finally:
+        for p in pages:
+            p.close()
+
+
 def test_a_page_back_on_a_new_socket_replaces_its_old_one_even_when_full(wc):
     """A tablet whose Wi-Fi dropped comes back on a new socket before the host sees the old one go
     (#686): the old one is closed and the new one takes its place, even with every place taken."""
@@ -611,6 +635,70 @@ def test_a_port_taken_says_so(host, osc):
         assert "Can't serve the web controller" in controller.status()["error"]
         controller.stop()
         assert controller.status()["error"] == ""
+
+
+@pytest.mark.timing
+def test_a_touch_is_on_the_output_within_two_frames(host, osc, wc):
+    """Touch to Output (#686): from a page's message leaving it to the end of the frame that drew it
+    (the frame then goes to the Output at its present), with the frames running at 60 fps. The
+    message waits for the next frame's start (Host.at_next_frame), so at most a frame and that
+    frame's work; the network's one way on top is what tools/controller_latency.py measures on the
+    show's Wi-Fi."""
+    applied, frames, stop = [], [], threading.Event()
+    real = osc.handle_many
+
+    def handle_many(messages):
+        applied.append(time.perf_counter())
+        return real(messages)
+
+    class Meter:
+        def add(self, began, end):
+            frames.append((began, end))
+
+    osc.handle_many = handle_many
+    loop = threading.Thread(target=run_live, args=(host,), kwargs=dict(fps=60, stop=stop, meter=Meter()))
+    loop.start()
+    page = Page(wc.port)
+    took = []
+    try:
+        synced(page)
+        time.sleep(0.5)
+        for i in range(30):
+            n = len(applied)
+            sent = time.perf_counter()
+            page.send({"osc": [[FADE + "/norm", [0.2 + 0.02 * i]]]})
+            end = time.monotonic() + 2
+            while len(applied) == n and time.monotonic() < end:
+                time.sleep(0.001)
+            assert len(applied) > n, "the message never reached a frame"
+            while not any(e >= applied[n] for b, e in frames) and time.monotonic() < end:
+                time.sleep(0.001)
+            took.append(min(e for b, e in frames if e >= applied[n]) - sent)
+            time.sleep(0.023 + 0.007 * (i % 3))         # off the frames' beat, so the waits differ
+    finally:
+        page.close()
+        stop.set()
+        loop.join(10)
+        osc.handle_many = real
+    ms = sorted(t * 1000 for t in took)
+    summary = f"touch to Output {statistics.median(ms):.1f} ms median, {ms[-1]:.1f} ms at most"
+    print(summary)
+    assert ms[-1] < 2 * 1000 / 60, summary
+
+
+def test_the_latency_tool_moves_a_control_times_it_and_puts_it_back(wc, host, capsys):
+    before, stop = value(host, "crossfade"), threading.Event()
+    runner = threading.Thread(target=run_live, args=(host,), kwargs=dict(fps=60, stop=stop))
+    runner.start()                                  # frames, to apply what it plays
+    try:
+        controller_latency.main([f"http://127.0.0.1:{wc.port}/?k={CODE}", "--address", FADE + "/norm", "--count", "5"])
+        time.sleep(0.2)                             # the last message, putting it back, applied
+    finally:
+        stop.set()
+        runner.join(10)
+    out = capsys.readouterr().out
+    assert "ping" in out and "played" in out and "touch to Output" in out, out
+    assert value(host, "crossfade") == pytest.approx(before, abs=0.01)
 
 
 # ------------------------------------------------------------ two controllers on the Performance instrument
@@ -946,6 +1034,81 @@ FADER = f"""(() => {{ const L = window.__lumen; let f = null;
                              && m.address.toLowerCase().startsWith("{FADE}"))) f = n;
                         n.children.forEach(walk); }};
     if (L && L.root) walk(L.root); return f; }})()"""
+
+# Screen Wake Lock as Safari offers it, counted: each request held until __hide(), which releases it as
+# iPadOS does when the page goes to the background; the page's sends noted
+WAKE_LOCK = """(() => {
+    window.__locks = 0; window.__sent = []; let held = null;
+    Object.defineProperty(navigator, "wakeLock", {configurable: true, value: {request: async type => {
+        window.__locks++; held = {type, onrelease: null}; return held; }}});
+    window.__hide = () => { if (held && held.onrelease) held.onrelease(); held = null; };
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (d) { window.__sent.push(String(d)); return send.call(this, d); };
+})()"""
+
+
+def until_true(b, expression, timeout=5.0, why=""):
+    end = time.monotonic() + timeout
+    while not b.evaluate(expression):
+        assert time.monotonic() < end, why or f"never: {expression}"
+        time.sleep(0.05)
+
+
+@in_a_browser
+def test_the_screen_is_kept_awake_from_the_first_touch_and_again_back_from_the_background(wc, page):
+    """#686: Wake Lock wants a touch first, and iPadOS lets it go when the page is hidden. The page asks
+    on the first touch, not again while it holds one, and again when it's seen again, then asks the
+    host for every value (the Host's win)."""
+    synced(page)
+    with page_probe.Browser("about:blank", size=(1024, 768), gpu=False) as b:
+        b.call("Page.enable")
+        b.call("Page.addScriptToEvaluateOnNewDocument", source=WAKE_LOCK)
+        b.call("Page.navigate", url=f"http://127.0.0.1:{wc.port}/?k={CODE}")
+        wait_for_the_layout(b)
+        assert b.evaluate("window.__locks") == 0
+        touch = "document.getElementById('stage').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))"
+        b.evaluate(touch)
+        until_true(b, "window.__locks === 1", why="no wake lock on the first touch")
+        b.evaluate(touch)
+        time.sleep(0.3)
+        assert b.evaluate("window.__locks") == 1, "asked again while it held one"
+        b.evaluate("window.__hide(); window.__sent.length = 0; document.dispatchEvent(new Event('visibilitychange'))")
+        until_true(b, "window.__locks === 2", why="no wake lock back from the background")
+        until_true(b, "window.__sent.some(d => JSON.parse(d).sync === true)", why="no sync back from the background")
+
+
+@in_a_browser
+def test_a_wifi_drop_that_says_nothing_reconnects_and_takes_the_hosts_values(wc, host, page, monkeypatch):
+    """#686: the tablet's Wi-Fi goes and its socket dies unseen, no close ever coming (an iPad
+    backgrounded, or out of the access point's reach). The page notices within its pings' 6 s, opens
+    a new socket without waiting for the dead one's close, and takes what the host has now."""
+    synced(page)
+    cut_on, gone, cut = threading.Event(), threading.Event(), []
+    real = wc.handle
+
+    def handle(client, msg):
+        if cut_on.is_set() and "ping" in msg and (not cut or cut[0] is client):
+            if not cut:                                  # nothing reaches it, and it reads nothing more
+                cut.append(client)
+                client.send = client.send_raw = lambda *a: None
+            gone.wait(60)
+            return
+        real(client, msg)
+
+    monkeypatch.setattr(wc, "handle", handle)
+    try:
+        with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+            wait_for_the_layout(b)
+            until_true(b, f"!!{FADER}")
+            cut_on.set()
+            until_true(b, "document.body.className === 'off'", timeout=15, why="the page never noticed the drop")
+            assert cut
+            assert host.apply_control_message(FADE + "/norm", [0.85])     # played while it was away
+            until_true(b, "document.body.className === 'on'", timeout=10,
+                       why="the page waited on the dead socket instead of reconnecting")
+            until_true(b, f"Math.abs({FADER}.values.x - 0.85) < 0.01", why="the host's value never reached the page")
+    finally:
+        gone.set()
 
 
 def drawn(b):
