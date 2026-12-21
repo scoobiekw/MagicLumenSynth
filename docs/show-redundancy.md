@@ -1,7 +1,7 @@
 # Show redundancy: Primary, Backup and a video router
 
 Status: roadmap only, nothing built, **not urgent** (the maintainer, 2026-12-21). The plan is a
-wayfinder map, scoobiekw/MagicLumenSynth#770, with tickets #771 to #784. This page holds what they
+wayfinder map, scoobiekw/MagicLumenSynth#770, with tickets #771 to #784 and #789. This page holds what they
 rest on.
 
 ## What the maintainer wants
@@ -68,33 +68,42 @@ Every ticket carries `priority:lowest`. Blocking edges are GitHub dependencies o
 | 774 | prototype | Backup follows Primary's OSC, clock, values | |
 | 775 | task | Role and peer link | 771, 774 |
 | 776 | task | Mirror patch edits, parameters, Groups, Transport | 771, 774, 775 |
-| 777 | research | Files a patch uses; compare and send | 771 |
+| 777 | research | Files a patch uses; copy off-show with a check | |
 | 778 | task | Send clips to Backup | 775, 777 |
 | 779 | task | Send shaders to Backup | 775, 777 |
 | 780 | task | Router client: Videohub | 772, 773 |
-| 781 | task | Router client: Lightware LW3 | 772, 773, 780 |
-| 782 | task | Router client: Lightware LW2 (if owned) | 772, 773, 780 |
+| 781 | task | Router client: Lightware LW3 (deferred; drop if not needed) | 772, 773, 780 |
+| 782 | task | Router client: Lightware LW2 (deferred; drop if not needed) | 772, 773, 780 |
 | 783 | task | Router control surface (OSC, TouchOSC, Web controller) | 780 |
-| 784 | task | Show-day checks | 776, 778, 779, 783 |
+| 789 | task | Promote Backup to Primary: unlock, swap roles, router on the operator's word | 775, 776, 783 |
+| 784 | task | Show-day checks | 776, 778, 779, 783, 789 |
 
 The router chain (772, 773, 780 to 783) does not depend on the Backup chain, so it can go
 first or alone: the router also serves a single machine feeding two projector sets.
 
+## Decided by the maintainer (2026-12-21)
+
+- **Discovery:** either way works; mDNS is welcome as it is cheap (#775).
+- **Failover is manual:** the operator triggers it on Backup. The router never switches on its
+  own.
+- **Router:** one older 8x8 Lightware HDMI router, 1080p. Whether it speaks LW2 or LW3 is not
+  known: Companion's LW3 module lists only MX2-8x8-HDMI20, MMX8x8-HDMI-4K and OPTC as tested,
+  its LW2 module says "legacy", and no source read names the older 8x8s' protocol. Find the
+  model label and firmware and see which port answers (LW2 10001, LW3 6107); then one of #781
+  and #782 is dropped (#772).
+- **Transfer is off-show only:** clips, shaders and patches are copied on the bench or between
+  sets, never over the show network. #777 to #779 stay simple: a copy and a check.
+- **Backup starts read-only.** A deliberate unlock allows a live edit in a show or rehearsal;
+  then the operator promotes Backup to Primary, and the router switch follows the operator's
+  instruction, as a physical router change is not frame-clean (#789).
+
 ## Open questions for the maintainer
 
-1. **Sync model:** mirror Primary's state (a snapshot on join, then values at a rate: easy to
-   rejoin) or replay its commands (cheap, but Backup drifts if it misses one)? A hybrid is
-   the likely answer. (#771)
-2. Does Backup render the same patch live (hot, uses a GPU) or sit loaded and idle (warm)?
-   It decides what "at once" costs. (#771)
-3. **Discovery:** an mDNS peer service like `advertise.py`, or a typed address (show networks
-   often have no mDNS)? (#775)
-4. Who decides to fail over: the performer's button, or Backup on seeing Primary lost? Should
-   the router ever switch by itself? (#771)
-5. **Which router models** do you own or plan to (Videohub size, Lightware MX2 or MMX; LW2 or
-   LW3 firmware), how many projectors, and does each have its own output? (#772)
-6. Clips are large: is the show network fast enough, or is the copy done on the bench and only
-   checked on show day? (#777)
-7. Should Backup follow the Transport and Master clock over the same feed, or take Link for
+1. **Sync model:** state mirror, command replay or a hybrid, and hot or warm standby (either
+   works). The maintainer says this **needs a deeper discussion**; #771 stays open for it.
+2. After the roles swap, does the old Primary **follow the new Primary** (so the live edit is
+   kept) or stay as it is? (#771, #789)
+3. The exact model label and firmware of the Lightware router, and its protocol. (#772)
+4. How many projectors, and does each have its own router output? (#772)
+5. Should Backup follow the Transport and Master clock over the same feed, or take Link for
    tempo and a Transport feed? (#774)
-8. May Backup be edited, or is it read-only while following?
