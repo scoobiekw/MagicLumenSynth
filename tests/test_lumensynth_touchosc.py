@@ -2894,7 +2894,7 @@ def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
 
 
 def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(instrument_export):
-    """#736: each card with a Bypass has a hatch, a label of faint slashes over the whole card,
+    """#736: each card with a Bypass has a hatch, rows of faint slashes over the whole card,
     hidden till the Bypass is on (BYPASS_SCRIPT), drawn over the controls, touches passing through.
     Mirror's Off-as-Bypass is a Bypass as the others: the Bypass look in its script, "Bypassed" in an
     outline box, and while on, a shade and a hatch over its grid's lines (Mirror stands in
@@ -2905,8 +2905,11 @@ def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(ins
     assert len(hatches) == 3                                                    # Colour, Luma key, Geometry
     for h in hatches:
         card = kids[prop(h, "name")[:-len("_hatch")]]
-        assert (prop(h, "visible"), prop(h, "interactive"), prop(h, "textClip")) == ("0", "0", "1")
-        assert frame(h) == frame(card) and "/ /" in h.find("values/value/default").text
+        assert (h.get("type"), prop(h, "visible"), prop(h, "interactive")) == ("GROUP", "0", "0")
+        rows = h.findall("children/node")                       # a label a row: TouchOSC draws one line
+        assert frame(h) == frame(card) and len(rows) > 5
+        assert all(prop(r, "textClip") == "1" and "/ /" in r.find("values/value/default").text for r in rows)
+        assert sum(frame(r)[3] for r in rows) == frame(h)[3]                   # the rows fill it, clipped
     order = list(kids)
     row = "page1_m3_mirror_bypass"                                              # inside Geometry's card:
     assert "page1_m3_mirror_bypass_card" not in kids                             # its lines dim, not the card

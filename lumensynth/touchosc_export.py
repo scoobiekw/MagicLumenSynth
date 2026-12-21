@@ -3738,21 +3738,24 @@ def _card_shade(page, item, frame):
 def _card_hatch(page, item, frame):
     """A bypassed card's hatch (#736: not by colour alone, from across a dark room): rows of faint
     white slashes over the whole card, hidden till its Bypass is on (BYPASS_SCRIPT, <card>_hatch).
-    One label, so both renderers draw it, within the node budget (style rule 7)."""
+    A group of one-line labels, a row each: TouchOSC draws a label's text on one line alone."""
     return _hatch(_card_name(page, item) + "_hatch", frame)
 
 
 def _hatch(name, frame):
-    """A hatch's label (_card_hatch), hidden."""
+    """A hatch (_card_hatch), hidden: a GROUP of rows of slashes, each a label (<name>_<k>) a line
+    high, every other row shifted half a step; the last row clipped to the frame."""
     x, y, w, h = frame
     row = "/ " * (w // HATCH_PITCH + 2)
-    text = "\n".join(row[k % 2:] for k in range(h // HATCH_LINE + 2))
-    return node("LABEL", name, frame,
-                [prop("outline", "b", False), prop("textSize", "i", HATCH_SIZE), prop("visible", "b", False),
-                 prop("interactive", "b", False), prop("background", "b", False), prop("textClip", "b", True),
-                 prop("textAlignH", "i", 1), prop("textAlignV", "i", 1), prop("color", "c", HATCH),
-                 prop("textColor", "c", HATCH)],
-                values=value("text", text))
+    rows = [node("LABEL", f"{name}_{k + 1}", (0, k * HATCH_LINE, w, min(HATCH_LINE, h - k * HATCH_LINE)),
+                 [prop("outline", "b", False), prop("textSize", "i", HATCH_SIZE), prop("interactive", "b", False),
+                  prop("background", "b", False), prop("textClip", "b", True), prop("textAlignH", "i", 1),
+                  prop("color", "c", HATCH), prop("textColor", "c", HATCH)],
+                 values=value("text", row[k % 2:]))
+            for k in range(-(-h // HATCH_LINE))]
+    return node("GROUP", name, frame, [prop("visible", "b", False), prop("interactive", "b", False),
+                                       prop("background", "b", False), prop("outline", "b", False)],
+                children=rows)
 
 
 def _holds(pages, tabs, placed=frozenset()):
