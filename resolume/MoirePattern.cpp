@@ -65,7 +65,9 @@ public:
 
 	void Update() override
 	{
-		// the first frame's deltaTime is the time since the clip was loaded: cap it, as Moire Synth does
+		// the first frame's deltaTime is the time since the clip was loaded, and a clip left undrawn
+		// a while comes back with a long one: cap it for the spin as well as the curl, as Moire Synth
+		// does, so the spiral never jumps round and the curl and the spin it eases stay in step
 		double dt = std::min( std::max( (double)deltaTime, 0.0 ), 0.1 );
 		double ref = (double)std::max( currentViewport.width, currentViewport.height );
 		double reach = Curl::Reach( curl->GetValue(), pattern->GetValue(), spacing->GetValue(), count->GetValue(), ref );
@@ -73,7 +75,7 @@ public:
 		// Accumulate spin so changing its speed doesn't make the pattern jump (and a following
 		// spiral's reversal eases: Curl::Speed).
 		double speed = bend.Speed( curl->GetValue(), pattern->GetValue(), spin->GetValue() );
-		spun = std::fmod( spun + speed * deltaTime, 360.0 );
+		spun = std::fmod( spun + speed * dt, 360.0 );
 		double degrees = angle->GetValue() + spun;
 		shader.Set( "Rotation", (float)( degrees * 3.14159265358979 / 180.0 ) );
 	}
