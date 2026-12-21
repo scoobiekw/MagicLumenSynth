@@ -27,7 +27,9 @@ a texture shared on the GPU), and `swizzle` maps its channels to RGBA.
            the GPU (YuvUpload). Otherwise, OpenCV, which says why in the status. Its `format`
            (FORMATS) can ask for MJPG at any size, or for uncompressed YUY2/UYVY, which a
            camera-mapping scan wants (#344, #309: MJPG smears Gray code's finest stripes); then
-           OpenCV reads it, and the status says what the camera gave
+           OpenCV reads it, and the status says what the camera gave. A camera unplugged
+           while it runs (Receiver.lost) is let go, its module shows nothing and says why,
+           and it is opened again every RETRY_AFTER until it is back (#716)
 
 Texture In receives over the host's video system, the same as Video Out sends (sends.py): Spout
 on Windows and Syphon on macOS, chosen at run time and never stored in a patch.
@@ -108,10 +110,12 @@ class Receiver:
     """The base: `texture(ctx)` gives the latest frame as a texture, or None before the first.
     `rate` is the new frames it gave in the last RATE_OVER seconds, a second; `dropped` the frames
     the source sent that never showed (None where the receiver can't tell); `via` how it
-    receives, where there is more than one way."""
+    receives, where there is more than one way. `lost` says why its source went away for good
+    (a camera unplugged, #716), else None: Receives then closes it and opens it again later."""
     top_first = True
     swizzle = "RGBA"
     via = None
+    lost = None
 
     def __init__(self):
         self.source = None              # the source it receives from, once found
@@ -515,6 +519,8 @@ class CameraReceiver(CpuReceiver):
     """Reads a camera on a thread of its own, keeping only the newest frame (BGR, opaque)."""
     swizzle = "BGR1"
     via = "OpenCV"
+    LOOK_EVERY = 0.5        # s: reads failing this long, it looks whether the camera is still listed
+    CLOSE_WAIT = 2.0        # s: how long close() waits for a read in progress to end
 
     def __init__(self, name, size="auto", fps="auto", decoder="auto", format="auto"):     # decoder: PyAV's only
         names = camera_names()
@@ -530,18 +536,46 @@ class CameraReceiver(CpuReceiver):
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self.via = describe_format(fourcc_of(self.cap), format)
         self.source = found
+        self._same = names.count(found)         # cameras listed by its name: one fewer, it was unplugged
         self._lock, self._frame, self._running = threading.Lock(), None, True
         self._thread = threading.Thread(target=self._read, name=f"camera {found}", daemon=True)
         self._thread.start()
 
     def _read(self):
-        while self._running:
-            ok, frame = self.cap.read()
-            if not ok:
+        """Read frames until closed, or until the camera is unplugged (`lost`): reads failing for
+        LOOK_EVERY, it looks whether the camera is still listed. The capture is released here,
+        never by another thread under a read in progress: OpenCV's capture isn't safe across
+        threads, and freeing it under a read corrupts the heap (#716)."""
+        failing = None              # time.monotonic() reads began failing, while they fail
+        try:
+            while self._running:
+                try:
+                    ok, frame = self.cap.read()
+                except Exception:   # cv2.error: as a read that failed
+                    ok, frame = False, None
+                if ok:
+                    failing = None
+                    with self._lock:
+                        self._frame = frame
+                    continue
+                now = time.monotonic()
+                if failing is None:
+                    failing = now
+                elif now - failing >= self.LOOK_EVERY:
+                    if self._unplugged():
+                        self.lost = f"camera {self.source!r} was unplugged"
+                        break
+                    failing = now
                 time.sleep(0.01)
-                continue
-            with self._lock:
-                self._frame = frame
+        finally:
+            self.cap.release()
+
+    def _unplugged(self):
+        """Whether the camera has gone from the list (fewer cameras of its name than it opened with)."""
+        try:
+            return camera_names().count(self.source) < self._same
+        except Exception:
+            return False
 
     def latest(self):
         with self._lock:
@@ -549,9 +583,10 @@ class CameraReceiver(CpuReceiver):
         return frame
 
     def close(self):
+        """Stop reading; the reader releases the capture as it stops (_read), waited for up to
+        CLOSE_WAIT: a driver hung in a read is never waited on for ever."""
         self._running = False
-        self._thread.join(timeout=2)
-        self.cap.release()
+        self._thread.join(timeout=self.CLOSE_WAIT)
         self.release()
 
 
@@ -852,8 +887,13 @@ class PyavCameraReceiver(Receiver):
     def via(self):
         return f"PyAV, MJPG, {self.decoders.describe()}, {self.workers} decoders"
 
+    @property
+    def lost(self):
+        """Why the camera stopped (its packets ended: unplugged, #716), else None."""
+        return f"camera {self.source!r} stopped: {self.pool.error}" if self.pool.error else None
+
     def waiting(self):
-        return f"camera {self.source!r} stopped: {self.pool.error}" if self.pool.error else super().waiting()
+        return self.lost or super().waiting()
 
     def texture(self, ctx):
         frame = self.pool.latest()
@@ -1041,6 +1081,8 @@ class Receives:
 
     def _receiver(self, system, name, options, owner, open=True):
         key = (system, name, tuple(sorted(options.items())))
+        if getattr(self.receivers.get(key), "lost", None):
+            self._lose(key)
         if not open and key not in self.receivers:
             self._resting(system, key, owner)
             return None
@@ -1204,6 +1246,17 @@ class Receives:
 
     def _close(self, key):
         close_receiver(self.receivers.pop(key))
+
+    def _lose(self, key):
+        """Let go of a receiver whose source went away (Receiver.lost): its textures now, on the
+        frame thread, which holds the GL context; the rest on a thread of its own, so a driver
+        slow to let go of a vanished device stops nothing. It is opened again after RETRY_AFTER,
+        as one that failed to open, until the source is back."""
+        receiver = self.receivers.pop(key)
+        self.failed[key] = (time.monotonic(), receiver.lost)
+        receiver.release()
+        threading.Thread(target=close_receiver, args=(receiver,), name=f"close {key[0]} {key[1]}",
+                         daemon=True).start()
 
     def _abandon(self, key):
         opening = self._abandoned[key] = self.opening.pop(key)
