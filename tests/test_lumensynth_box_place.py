@@ -15,14 +15,14 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from lumensynth import page_source
 from lumensynth.node_graph import BOX  # noqa: E402
 
 W = BOX["width"]
 
 
 def graph_pane():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        text = f.read()
+    text = page_source.page_text()
     return text[text.index("const graphPane = (() => {"):]
 
 

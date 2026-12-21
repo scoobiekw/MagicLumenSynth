@@ -372,6 +372,7 @@ from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
 from . import node_graph
+from . import page_source
 from . import page_state
 from . import performance_marks
 from . import qr
@@ -2530,8 +2531,7 @@ def _handler(app):
             if path == "/api/viewers":
                 return self._viewer_socket()
             if path in ("/", "/index.html"):
-                with open(os.path.join(HERE, "page.html"), "rb") as f:
-                    return self._send(200, f.read(), "text/html; charset=utf-8")
+                return self._send(200, page_source.page_text().encode(), "text/html; charset=utf-8")
             if path == menu.TOUCHOSC_PATCH_URL:        # the running patch's layout (#398)
                 made = app.touchosc_layout()
                 if made is None:

@@ -1,0 +1,1499 @@
+// ---------------------------------------------------------------- Mapping editor (#66)
+// The Mapping pane (mapping.py; MagicLumenSynth#64, "The editor pane") edits one Mapping's
+// surfaces: the one last selected in a node graph, else the one it showed, else the patch's first.
+// Output view: the Mapping's output (its wire's picture, cut to its own size) with each surface's
+// corner pin. Input view: the picture wired into the current surface's input, with the input
+// region of each surface that shows it. Drag a corner, or a surface's inside to move all four;
+// Shift-click adds to the selection; drag the background to select in a box. Arrows nudge the
+// Soft edges (#70) are shaded in both views: in the input region's own space, so in the Output
+// view through the corner pin, flips and turn as the shader takes them. The blend helper sets the
+// checked Mappings' input regions and soft edges for a row or grid (map_blend).
+// selection by CFG.mapping.nudge px of the view's frame (Shift: more, Alt: less), Tab steps
+// through the corners, Ctrl+Z / Ctrl+Y undo and redo (the host keeps each Mapping's undo),
+// Delete removes the current surface. E and T (or the Edit and Test card buttons) flip the
+// Mapping's edit and test_card parameters, which draw the outlines and the test card into its
+// output (#68); the pane tells the host its current surface and the points selected on the
+// Output view, or the keystone corner picked (map_select), which edit mode highlights, with a
+// crosshair on each point so the wall shows which point a nudge moves (#317). A drag is one
+// gesture (map_gesture start ... end) around
+// map_points edits sent one at a time, each the latest position (so no faster than the host takes
+// them): one undo step. Nudge, rotate and scale are map_transform edits: the host does the maths,
+// a positive angle turning clockwise. Between drags the pane follows the host's state, so changes
+// over OSC or from another window show. The side panel's .map-extras is where the mesh, soft
+// edges and masks (#69-#71) go.
+// Mesh (#69; mesh.py): a surface's mesh shows on the Output view as lines through its points,
+// with a handle on each inner point of the current surface (its corners are the pin's). Its
+// points select, drag and nudge as corners do (map_points "mesh", map_transform [sid, row, col]);
+// R / C select the row / column of the point last picked. With Snap on, a dragged corner lands on
+// another surface's corner within SNAP_PX (map_points "snap"); Weld joins the selected corners
+// of different surfaces so they move together (map_weld), Unweld parts them.
+// Masks (#71) are in the Output view only: Draw mask, then click points and close it with Enter or
+// by clicking the first (Esc cancels, Backspace drops the last). Their points drag, select and
+// nudge as corners do; a rounded point's bezier handles show on the current mask and drag too.
+// The Masks list turns each on and off, picks one, reorders them (drag, ↑ ↓); its fields set the
+// name, feather (output px), invert, and round or sharp points.
+const mappingPane = (() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const key = (sid, n) => `${sid}/${n}`;
+  const mkey = (sid, r, c) => `${sid}/${r},${c}`;     // a mesh point's
+  const parse = k => {                      // [sid, corner n] or [sid, [row, col]]
+    const i = k.lastIndexOf("/"), rest = k.slice(i + 1);
+    return [k.slice(0, i), rest.includes(",") ? rest.split(",").map(Number) : Number(rest)];
+  };
+  const SNAP_PX = 10;                       // on screen: how near a dragged corner snaps
+  const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
+  let box = null, nameEl, swatchEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
+  let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
+  let blendPlan = null, blendAsked = "", blendTimer = 0, blendView, blendSays;  // its plan (#303), preview
+  let mid = null, view = "to", local = null, info = null, current = null, state = null;
+  let heard;                                // the surface the host last said is picked (map_select), for this Mapping
+  let sel = new Set();                      // the selected points ("surface id/n") of this view
+  let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
+  let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
+  let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
+  let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
+  let fw = 1, fh = 1;                       // the frame on screen, px
+  let override = {};                        // mesh points mid-drag: {mkey: [x, y] on the output}
+  let lastMesh = null;                      // the mesh point (or corner) R / C go from
+  let snapOn = localStorage.getItem("lumensynth.mapping.snap") !== "off";
+  let curMask = null, focus = "surface";    // the current mask; which the side panel and Delete act on
+  let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
+  let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
+  let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent
+  let pointFields;                          // the one selected point's place, in px: typed in
+  let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
+  let checkSel;                             // the Blend check menu (#304)
+  let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
+  // the Camera view (#343): the Mapping's kept camera-mapping scan, a surface's corners dragged on it
+  let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
+  let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
+  let camQuad = null, camFor = "", camDrag = null;  // the corners on the camera picture (0..1), whose; a drag
+  let camWrap, projList, setBtn, resumeBtn, covBtn, legend, targetIn, allBtn, togetherBox;   // several projectors (#363, #364, #366)
+  let blendSel, blendBtn, clearBlendBtn;    // blend maps (#365)
+  let covQuad = null, covFor = "";          // the target's corners on the coverage picture (0..1), whose
+  let projOn = new Set(), covOn = false, covInfo = null, covAsked = null, covStamp = 0;
+
+  async function edit(edits) {
+    const r = await api("/api/edit", {edits});
+    msg.textContent = r.ok ? "" : r.error || "That edit can't apply";
+    return r;
+  }
+  const surfaces = () => (local ? local.surfaces : []);
+  const surface = sid => surfaces().find(x => x.id === sid);
+  const size = () => (view === "to" ? info.size : view === "camera" ? (scanInfo ? scanInfo.camera_size : [16, 9]) : info.input_size);
+  const masks = () => (local && local.masks ? local.masks : []);
+  const mask = id => masks().find(x => x.id === id);
+  const pointsOf = id => {                  // a surface's points in this view, or a mask's (Output only)
+    const s = surface(id);
+    if (s) return s[view];
+    const m = view === "to" ? mask(id) : null;
+    return m ? m.points : null;
+  };
+  const maskKeys = m => m.points.map((_, i) => key(m.id, i + 1));
+  const visible = () => {                   // the surfaces this view draws: in Input, those showing its picture
+    const cur = surface(current);
+    return view === "to" || !cur ? surfaces() : surfaces().filter(x => x.input === cur.input);
+  };
+  // a quad's homography from the unit square (corners TL, TR, BR, BL): (u, v) -> [x, y]
+  function fromUnit(q) {
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+    const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    const det = dx1 * dy2 - dx2 * dy1;
+    const g = det ? (dx3 * dy2 - dx2 * dy3) / det : 0, h = det ? (dx1 * dy3 - dx3 * dy1) / det : 0;
+    const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+    return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; };
+  }
+  // a surface's soft edges as quads in this view's frame (0..1): each edge's strip of its input
+  // region, taken back through the turn and flips onto the corner pin in the Output view
+  function softZones(x) {
+    const [l, r, t, b] = x.soft || [0, 0, 0, 0], strips = [];
+    if (l > 0) strips.push([[0, 0], [l, 0], [l, 1], [0, 1]]);
+    if (r > 0) strips.push([[1 - r, 0], [1, 0], [1, 1], [1 - r, 1]]);
+    if (t > 0) strips.push([[0, 0], [1, 0], [1, t], [0, t]]);
+    if (b > 0) strips.push([[0, 1 - b], [1, 1 - b], [1, 1], [0, 1]]);
+    const place = fromUnit(x[view]);
+    const toPin = ([u, v]) => {             // the shader turns, then flips, the pin's uv; undo that
+      for (let i = 0; i < (x.turn || 0); i++) [u, v] = [1 - v, u];
+      return [x.flip[0] ? 1 - u : u, x.flip[1] ? 1 - v : v];
+    };
+    return strips.map(q => q.map(p => place(...(view === "to" ? toPin(p) : p))));
+  }
+  function chosen() {                       // the points an edit moves: the selection, or the current surface
+    if (sel.size) return [...sel].map(parse).map(([sid, n]) => (Array.isArray(n) ? [sid, ...n] : [sid, n]));
+    if (focus === "mask" && view === "to" && mask(curMask)) return maskKeys(mask(curMask)).map(parse);
+    return current ? [1, 2, 3, 4].map(n => [current, n]) : [];
+  }
+  function pinOf(q) {                       // the perspective map of the unit square onto corners q (as mesh.py's pin)
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+    const sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2;
+    const den = dx1 * dy2 - dx2 * dy1;
+    const g = den ? (sx * dy2 - dx2 * sy) / den : 0, h = den ? (dx1 * sy - sx * dy1) / den : 0;
+    const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+    return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; };
+  }
+  function meshOut(s) {                     // its mesh points on the output, rows of [x, y]; null without a mesh
+    const m = s.mesh;
+    if (!m) return null;
+    const f = pinOf(s.to), out = [];
+    for (let r = 0; r <= m.rows; r++) {
+      const row = [];
+      for (let c = 0; c <= m.cols; c++) row.push(override[mkey(s.id, r, c)] || f(...m.points[r * (m.cols + 1) + c]));
+      out.push(row);
+    }
+    return out;
+  }
+  const cornerOf = (m, r, c) => ({"0,0": 1, [`0,${m.cols}`]: 2, [`${m.rows},${m.cols}`]: 3, [`${m.rows},0`]: 4})[`${r},${c}`];
+  function welded(sid, n) {                 // the corners welded to corner n of surface sid: [[sid, n], ...]
+    const out = [];
+    for (const g of (local && local.welds) || []) if (g.some(([a, b]) => a === sid && b === n)) out.push(...g.filter(([a, b]) => a !== sid || b !== n));
+    return out;
+  }
+
+  // ---- building
+  function button(text, title, fn) {
+    const b = el("button", {className: "small", textContent: text, title});
+    b.onclick = fn;
+    return b;
+  }
+  function labelled(text, input, title) {
+    const l = el("label", {title});
+    l.append(text, input);
+    return l;
+  }
+  function build() {
+    box = el("div", {className: "box", id: "mapping"});
+    box.append(el("h2", {textContent: "Mapping"}));
+    const head = el("div", {className: "map-head"});
+    nameEl = el("span", {className: "name"});
+    swatchEl = el("span", {className: "swatch", title: "This Mapping's colour, as the Canvas view draws it"});
+    sizeEl = el("span", {className: "dim"});
+    viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
+                from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
+                camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
+                               + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
+    head.append(swatchEl, nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
+                button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
+                button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
+    toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
+               test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
+    keyBtns = {on: button("Keystone", "Show the keystone frame on the Output view: drag its corners and every surface and mask follows, "
+                          + "a perspective correction of the whole output (a knocked or keystoned projector). Arrows nudge the picked corner", () => {
+                 keyOn = !keyOn; kSel = null; draw(); }),
+               reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing (Ctrl+Z undoes a keystone, and a reset)",
+                             () => mid && edit([{op: "map_keystone", id: mid, reset: true}]))};
+    checkSel = el("select", {title: "Blend check: a flat colour through the soft edges in place of the picture, to see the overlap on the wall. "
+                                     + "White or grey should look even across the overlap; black shows only Black level"});
+    checkSel.append(...["off", "white", "grey", "black"].map(c => new Option(c === "off" ? "Check: off" : `Check: ${c}`, c)));
+    checkSel.onchange = () => mid && send(CFG.control.param.replace("{instance}", mid).replace("{param}", "blend_check"), checkSel.value);
+    head.append(toggles.edit, toggles.test_card, checkSel, keyBtns.on, keyBtns.reset);
+    const body = el("div", {className: "map-body"});
+    stage = el("div", {className: "map-stage", tabIndex: 0});
+    frame = el("div", {className: "map-frame"});
+    clip = el("div", {className: "clip"});
+    img = el("img", {alt: ""});
+    none = el("div", {className: "none"});
+    clip.append(img, none);
+    svg = svgEl("svg", {});
+    frame.append(clip, svg);
+    stage.append(frame);
+    stage.onkeydown = onKey;
+    svg.addEventListener("pointerdown", onDown);
+    svg.addEventListener("pointermove", onMove);
+    svg.addEventListener("pointerup", onUp);
+    svg.addEventListener("pointercancel", onUp);
+    const side = el("div", {className: "map-side"});
+    list = el("ul", {className: "map-list"});
+    const listButtons = el("div", {className: "row"});
+    listButtons.append(
+      button("Add", "A new surface: all of picture 1 over the whole output", () => add({})),
+      button("Duplicate", "A copy of the current surface", () => current && add({copy: current})),
+      button("Delete", "Remove the current surface (Delete; Ctrl+Z brings it back)", removeSurface),
+      button("↑", "Draw the current surface earlier (under the others)", () => reorder(-1)),
+      button("↓", "Draw the current surface later (over the others)", () => reorder(1)));
+    fields = {name: el("input", {type: "text", size: 12}), input: el("input", {type: "number", min: 1, max: 64, step: 1}),
+              flipH: el("input", {type: "checkbox"}), flipV: el("input", {type: "checkbox"}),
+              turn: button("Cycle corners", "Turn the picture a quarter turn clockwise inside its corners", () => current && edit([{op: "map_cycle", id: mid, surface: current}])),
+              rotate: el("input", {type: "number", value: 90, step: 1}), scale: el("input", {type: "number", value: 110, min: 1, step: 1}),
+              soft: ["Left", "Right", "Top", "Bottom"].map(side => el("input", {type: "number", className: "soft-in", min: 0, max: 50, step: 1, title: `${side} soft edge, % of the input region`}))};
+    fields.soft.forEach(f => {
+      f.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current,
+                                           soft: fields.soft.map(g => Math.min(Math.max(Number(g.value) || 0, 0), 50) / 100)}]);
+    });
+    fields.name.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, name: fields.name.value}]);
+    fields.input.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, input: Number(fields.input.value)}]);
+    const flip = () => current && edit([{op: "map_surface", id: mid, surface: current, flip: [fields.flipH.checked, fields.flipV.checked]}]);
+    fields.flipH.onchange = fields.flipV.onchange = flip;
+    const surfaceBox = el("div", {className: "map-fields"});
+    const flips = el("div", {className: "row"});
+    flips.append(labelled("Flip H", fields.flipH, "Mirror the picture left to right"),
+                 labelled("Flip V", fields.flipV, "Mirror the picture top to bottom"), fields.turn);
+    const turning = el("div", {className: "row"});
+    turning.append(labelled("Rotate", fields.rotate, "Degrees; a positive angle turns clockwise"),
+                   button("↻", "Turn the selection (or the current surface) clockwise about its centre", () => transform({rotate: Number(fields.rotate.value)})),
+                   button("↺", "Turn it anticlockwise", () => transform({rotate: -Number(fields.rotate.value)})));
+    const scaling = el("div", {className: "row"});
+    scaling.append(labelled("Scale %", fields.scale, "Grow or shrink the selection (or the current surface) about its centre"),
+                   button("Scale", "Scale the selection by this much", () => transform({scale: Number(fields.scale.value) / 100})));
+    const softRow = el("div", {className: "row"});
+    softRow.append(el("span", {className: "dim", textContent: "Soft % L R T B",
+                               title: "Soft edges: how far in from each side of its input region the picture fades out, "
+                                      + "through the Mapping's blend curve (its Blend parameters). Overlapping projectors' soft edges add up to even light"}),
+                   ...fields.soft);
+    surfaceBox.append(labelled("Name", fields.name, "The surface's name (its id stays its OSC address)"),
+                      labelled("Input", fields.input, "Which of the Mapping's input pictures it shows (picture n)"),
+                      flips, turning, scaling, softRow);
+    blendBox = el("div", {className: "blend-list"});
+    blendFields = {columns: el("input", {type: "number", min: 1, max: 16, step: 1, value: 2}),
+                   rows: el("input", {type: "number", min: 1, max: 16, step: 1, value: 1}),
+                   ox: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"}),
+                   oy: el("input", {type: "number", min: 0, step: 1, placeholder: "15 %"}),
+                   feet: el("input", {type: "text", placeholder: "e.g. 300x169, 280x175, 240x150"}),
+                   align: el("select")};
+    blendFields.align.append(...[["centre", "Middle"], ["start", "Top / left"], ["end", "Bottom / right"]]
+      .map(([v, t]) => new Option(t, v)));
+    Object.values(blendFields).forEach(f => { f.oninput = askBlendPlan; });
+    blendFields.align.onchange = askBlendPlan;
+    let feetOn = false;                     // footprints on or off: the overlap's unit changes, so back to the default
+    blendFields.feet.oninput = () => {
+      const on = blendFields.feet.value.trim() !== "";
+      if (on !== feetOn) blendFields.ox.value = blendFields.oy.value = "";
+      feetOn = on;
+      askBlendPlan();
+    };
+    const blendRow = el("div", {className: "row"}), overlapRow = el("div", {className: "row"}), fitRow = el("div", {className: "row"});
+    const feetRow = el("div", {className: "row"});      // unmatched projectors (#352)
+    feetRow.append(labelled("On the wall", blendFields.feet, "Optional: each checked projector's picture on the wall, "
+                            + "width x height in one unit (cm, say), in order. Then the overlap is in that unit. Without them, "
+                            + "projectors of different sizes are laid out with their px the same size on the wall"),
+                   labelled("Align", blendFields.align, "Where projectors of different heights (in a column: widths) line up"));
+    blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
+                    labelled("Down", blendFields.rows, "How many rows of them"));
+    overlapRow.append(el("span", {className: "dim", textContent: "Overlap px",
+                                  title: "How far neighbouring projectors overlap, in projector px: across (side by side) and down (rows). 10-20 % of a projector suits most rigs"}),
+                      labelled("↔", blendFields.ox, "Overlap across, projector px"), labelled("↕", blendFields.oy, "Overlap down, projector px"));
+    fitRow.append(button("Fit overlap", "Set the overlap so the picture keeps its shape on this canvas (square pixels)", () => blendFit("overlap")),
+                  button("Fit canvas", "Set the canvas size so the picture keeps its shape at this overlap: one canvas px per projector px", () => blendFit("canvas")),
+                  button("Blend", "Set the checked Mappings' input regions and soft edges, in reading order: across, then down. "
+                         + "Every surface of each takes its part (Ctrl+Z on a Mapping brings its own back)", blendSet));
+    blendView = svgEl("svg", {class: "blend-preview", viewBox: "0 0 160 60"});
+    blendSays = el("div", {className: "blend-says"});
+    const extras = el("div", {className: "map-extras"});
+    fields.mesh = el("input", {type: "checkbox"});
+    fields.rows = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
+    fields.cols = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
+    fields.smooth = el("input", {type: "checkbox"});
+    fields.flatten = button("Flatten", "Put the mesh's points back on the regular grid", () => meshEdit({reset: true}));
+    fields.mesh.onchange = () => meshEdit(fields.mesh.checked
+      ? {rows: Number(fields.rows.value) || 2, cols: Number(fields.cols.value) || 2, smooth: fields.smooth.checked} : {remove: true});
+    fields.rows.onchange = fields.cols.onchange = () => surface(current) && surface(current).mesh
+      && meshEdit({rows: Number(fields.rows.value), cols: Number(fields.cols.value)});
+    fields.smooth.onchange = () => surface(current) && surface(current).mesh && meshEdit({smooth: fields.smooth.checked});
+    const meshRow = el("div", {className: "row"}), meshSize = el("div", {className: "row"});
+    meshRow.append(labelled("Mesh", fields.mesh, "Warp the surface with a grid of points inside its corners"),
+                   labelled("Smooth", fields.smooth, "Curve the picture through the points instead of folding at them"), fields.flatten);
+    meshSize.append(labelled("Rows", fields.rows, "Resizing keeps the mesh's shape"), labelled("Cols", fields.cols, "Resizing keeps the mesh's shape"));
+    // Bend (#307): each edge's bow, % of the pin, outward positive; sets the mesh's points (8 x 8 smooth if none)
+    fields.bend = ["Left", "Right", "Top", "Bottom"].map(side => el("input", {type: "number", className: "soft-in", min: -50, max: 50, step: 1, value: 0,
+                                                                               title: `How far the ${side.toLowerCase()} edge bows out, % of the surface (negative: in)`}));
+    const bendNow = bows => {
+      bows.forEach((b, i) => { fields.bend[i].value = b; });
+      meshEdit({bend: fields.bend.map(f => Math.min(Math.max(Number(f.value) || 0, -50), 50) / 100)});
+    };
+    fields.bend.forEach(f => { f.onchange = () => bendNow(fields.bend.map(g => g.value)); });
+    const bendRow = el("div", {className: "row"}), bendPresets = el("div", {className: "row"});
+    bendRow.append(el("span", {className: "dim", textContent: "Bend % L R T B",
+                               title: "Bend the surface for a curved screen: each edge bows into an arc, and the mesh follows smoothly. "
+                                      + "It sets the mesh's points (fine-tune them by hand after; Bend again replaces them)"}), ...fields.bend);
+    bendPresets.append(button("Cylinder", "Bow the top and bottom out alike: a screen curved left to right", () => bendNow([0, 0, 10, 10])),
+                       button("Barrel", "Bow every edge out", () => bendNow([10, 10, 10, 10])),
+                       button("Straight", "Every edge straight: the regular grid", () => bendNow([0, 0, 0, 0])));
+    const snap = el("input", {type: "checkbox", checked: snapOn});
+    snap.onchange = () => { snapOn = snap.checked; localStorage.setItem("lumensynth.mapping.snap", snapOn ? "on" : "off"); };
+    const weldRow = el("div", {className: "row"});
+    weldRow.append(labelled("Snap", snap, "A dragged corner lands on another surface's corner nearby"),
+                   button("Weld", "Join the selected corners of different surfaces: they move onto the first and then together", () => weld(true)),
+                   button("Unweld", "Let the selected corners move alone", () => weld(false)));
+    extras.append(el("h3", {textContent: "Mesh"}), meshRow, meshSize, bendRow, bendPresets, el("h3", {textContent: "Corners"}), weldRow, buildMasks());
+    files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
+    fileName = el("input", {type: "text", size: 10, placeholder: "name"});
+    const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
+    fileRow.append(files, button("Load", "Replace this Mapping's surfaces, size and blend parameters with the file's (Ctrl+Z undoes the surfaces)", loadFile));
+    saveRow.append(fileName, button("Save", "Keep this Mapping's surfaces and size as a mapping file", saveFile));
+    msg = el("div", {className: "bad"});
+    const hint = el("div", {className: "hint"});                          // its steps: from CFG, in update
+    pointFields = {x: el("input", {type: "number", className: "pt-in", step: 0.1}),
+                   y: el("input", {type: "number", className: "pt-in", step: 0.1}),
+                   what: el("div", {className: "dim pt-what"})};
+    pointFields.x.onchange = pointFields.y.onchange = typePoint;
+    const pointRow = el("div", {className: "row"});
+    pointRow.append(labelled("X", pointFields.x, "The selected point's place across, in px of the view (output or input) from its left edge"),
+                    labelled("Y", pointFields.y, "The selected point's place down, in px from the view's top edge"));
+    side.append(list, listButtons, el("h3", {textContent: "Point"}), pointFields.what, pointRow, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
+                overlapRow, feetRow, blendView, blendSays, fitRow,
+                el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
+    body.append(stage, side);
+    box.append(head, buildCamera(), body);
+    box.hint = hint;
+    $("parked").append(box);                // a pane: tiles places it
+  }
+
+  function buildMasks() {                   // the side panel's masks (#71)
+    const part = el("div", {className: "map-fields"});
+    maskList = el("ul", {className: "map-list"});
+    const buttons = el("div", {className: "row"});
+    buttons.append(
+      button("Draw mask", "Click points on the output; Enter or clicking the first point closes it, Esc cancels", startDrawing),
+      button("Delete", "Remove the current mask (Ctrl+Z brings it back)", removeMask),
+      button("↑", "Earlier in the list", () => reorderMask(-1)),
+      button("↓", "Later in the list", () => reorderMask(1)));
+    maskFields = {name: el("input", {type: "text", size: 12}), feather: el("input", {type: "number", min: 0, step: 1}),
+                  invert: el("input", {type: "checkbox"}), enabled: el("input", {type: "checkbox"}),
+                  round: button("Round", "Round the selected points of the current mask (or all of them) with bezier handles", () => roundPoints(true)),
+                  sharp: button("Sharp", "Make them sharp corners again", () => roundPoints(false))};
+    const set = fields => curMask && edit([{op: "map_mask", id: mid, mask: curMask, ...fields}]);
+    maskFields.name.onchange = () => set({name: maskFields.name.value});
+    maskFields.feather.onchange = () => set({feather: Math.min(Math.max(Number(maskFields.feather.value) || 0, 0) / info.size[0], 1)});
+    maskFields.invert.onchange = () => set({invert: maskFields.invert.checked});
+    maskFields.enabled.onchange = () => set({enabled: maskFields.enabled.checked});
+    const flags = el("div", {className: "row"}), points = el("div", {className: "row"});
+    flags.append(labelled("Invert", maskFields.invert, "Keep only the inside"), labelled("On", maskFields.enabled, "Off: the mask does nothing"));
+    points.append(el("span", {className: "dim", textContent: "Points"}), maskFields.round, maskFields.sharp);
+    part.append(el("h3", {textContent: "Masks"}), maskList, buttons,
+                labelled("Name", maskFields.name, "The mask's name (its id stays its OSC address)"),
+                labelled("Feather px", maskFields.feather, "The soft edge's width across the mask's edge, in output px"),
+                flags, points);
+    return part;
+  }
+
+  // ---- what it shows
+  function setView(v) {
+    if (v === view) return;
+    view = v; sel = new Set(); drawing = null; shown = {src: null, frame: -1};
+    if (v === "camera") { scanAsked = null; askScan(); }
+    draw();
+  }
+
+  // ---- the Camera view (#343)
+  function buildCamera() {
+    camBar = el("div", {className: "map-head map-cam"});
+    camSel = el("select", {title: "The Camera In that sees the projector's picture (its format set to uncompressed)"});
+    ptzSel = el("select", {title: "The PTZ module of that camera: it holds focus, exposure and white balance still while the scan runs, "
+                                    + "and puts them back after. None: hold them on the camera yourself"});
+    scanBtn = button("Scan", "Show the scan's patterns on this Mapping's output and read them through the camera "
+                     + "(a minute or so; keep the room dark and still)", () => (scanning() ? scanCancel() : scanStart()));
+    lightSel = el("select", {title: "What the scan lights: all of this Mapping's output, or only the box round the current surface's "
+                                      + "corner pin (one projector's tile of an output a splitter shares), the rest black"});
+    lightSel.append(new Option("Light: all", "all"), new Option("Light: this surface", "surface"));
+    meshSel = el("select", {title: "The mesh Apply makes: how many rows and columns of points follow the wall"});
+    meshSel.append(...[4, 8, 16, 32].map(n => new Option(`Mesh ${n} × ${n}`, n)));
+    meshSel.value = 16;
+    const markers = el("a", {href: "/api/scan/markers.png", target: "_blank", textContent: "Markers",
+                             title: "The printed corner markers: print them, stick each on its corner of the surface, scan, then Detect"});
+    camSays = el("span", {className: "dim"});
+    camBar.append(camSel, ptzSel, lightSel, scanBtn,
+                  button("Detect", "Find the printed corner markers in the scan's picture and put the corners on them", detectCorners),
+                  markers, meshSel,
+                  button("Apply", "Set the current surface's corner pin and mesh from the scan, so the picture lands inside these corners "
+                         + "on the wall (one step: Ctrl+Z undoes it)", applyScan),
+                  camSays);
+    const projBar = el("div", {className: "map-head map-cam"});
+    projList = el("span", {className: "map-projs"});
+    setBtn = button("Scan all", "Scan the ticked projectors in turn, each while the others are black (a first pass flashes each "
+                    + "white to find the ones the camera sees). Keep the camera still from the first to the last", () => setStart(false));
+    resumeBtn = button("Resume", "Scan only the ticked projectors with no scan kept yet (after a cancel, or one that failed)", () => setStart(true));
+    togetherBox = el("input", {type: "checkbox"});
+    covBtn = button("Coverage", "Show where each ticked projector lights the camera picture, a colour each, overlaps striped", () => {
+      covOn = !covOn; covAsked = null; shown = {src: null, frame: -1}; draw(); });
+    legend = el("span", {className: "dim"});
+    targetIn = el("input", {type: "text", size: 9, value: "Screen", title: "The target's name: the picture several projectors share. "
+                                                                         + "Each projector gets a surface for it (Apply to all again updates them)"});
+    targetIn.onchange = () => { covFor = ""; draw(); };
+    allBtn = button("Apply to all", "Drag the four corners onto the target on the Coverage picture, then: each ticked projector gets a "
+                    + "surface showing its share of the picture, aimed at its part of the target, with soft edges where projectors "
+                    + "overlap (one undo step per Mapping)", applyAll);
+    blendSel = el("select", {title: "How Apply to all blends the overlaps: soft edges where each is a straight band, else blend maps "
+                                    + "(auto); or always soft edges; or always blend maps"});
+    for (const [v, t] of [["auto", "auto"], ["soft", "soft edges"], ["map", "blend map"]]) blendSel.append(el("option", {value: v, textContent: t}));
+    blendBtn = button("Blend map", "Make a blend map for the ticked projectors' overlaps from their scans and their surfaces as they "
+                      + "are now, however the surfaces were made: each projector fades across every overlap so the light there adds up "
+                      + "(one undo step per Mapping)", blendMaps);
+    clearBlendBtn = button("Clear blend map", "Take the blend map off the ticked projectors' Mappings (one undo step each)", clearBlend);
+    projBar.append(el("span", {className: "dim", textContent: "Projectors:"}), projList, setBtn, resumeBtn,
+                   labelled("Faster: scan non-overlapping projectors together", togetherBox,
+                            "Projectors whose light doesn't overlap on the camera picture show their patterns at the same time "
+                            + "(a row takes two passes, odd then even); each camera pixel goes to the projector whose white flash lit it"),
+                   covBtn,
+                   labelled("Target", targetIn, "The target's name"), labelled("Blend", blendSel, "How the overlaps blend"),
+                   allBtn, blendBtn, clearBlendBtn, legend);
+    camWrap = el("div");
+    camWrap.append(camBar, projBar);
+    camWrap.style.display = "none";             // not hidden: .map-head's display wins over it
+    return camWrap;
+  }
+  function projectors() {                   // a scan set's projectors: each Mapping, and each surface of one with several (a splitter's tiles)
+    const out = [];
+    for (const i of state.instances.filter(i => i.mapping)) {
+      out.push({key: i.id, name: i.name});
+      const ss = i.mapping.mapping.surfaces || [];
+      if (ss.length > 1) for (const x of ss) out.push({key: `${i.id}/${x.id}`, name: `${i.name}: ${x.name || x.id}`});
+    }
+    return out;
+  }
+  function drawProjectors() {
+    const all = projectors(), sig = JSON.stringify(all);
+    projOn = new Set([...projOn].filter(k => all.some(x => x.key === k)));
+    if (projList.dataset.sig !== sig) {
+      projList.dataset.sig = sig;
+      projList.replaceChildren(...all.map(x => {
+        const box = el("input", {type: "checkbox", checked: projOn.has(x.key)});
+        box.onchange = () => { if (box.checked) projOn.add(x.key); else projOn.delete(x.key); covAsked = null; draw(); };
+        return labelled(x.name, box, `Scan ${x.name}${x.key.includes("/") ? " (the box round this surface's corner pin: one projector's tile)" : ""}`);
+      }));
+    }
+    setBtn.disabled = resumeBtn.disabled = scanning() || !projOn.size || !camSel.value;
+    togetherBox.disabled = scanning();
+    allBtn.disabled = !covOn || !covInfo || !covInfo.camera_size || scanning();
+    blendBtn.disabled = projOn.size < 2 || scanning();
+    clearBlendBtn.disabled = !blendOwners().some(id => {
+      const i = state.instances.find(x => x.id === id);
+      return i && i.mapping && i.mapping.mapping.blend_map;
+    });
+    covBtn.classList.toggle("on", covOn);
+    covBtn.disabled = !projOn.size;
+    if (!projOn.size) covOn = false;
+    legend.replaceChildren(...(covOn && covInfo ? covInfo.projectors.map(x => {
+      const sw = el("span", {textContent: "■ " + x.name + ` ${Math.round(x.coverage * 1000) / 10} %  `});
+      sw.style.color = x.colour;
+      return sw;
+    }) : []));
+  }
+  async function askCoverage() {
+    const keys = [...projOn], want = keys.join(",") + "@" + covStamp;
+    if (covAsked === want) return;
+    covAsked = want;
+    const r = await api("/api/scan", {action: "coverage", projectors: keys});
+    if (covAsked !== want) return;
+    covInfo = r.ok ? r.coverage : null;
+    if (!r.ok) camSays.textContent = r.error || "";
+    draw();
+  }
+  async function applyAll() {
+    if (!covQuad || !projOn.size) return;
+    const n = Number(meshSel.value);
+    const r = await api("/api/scan", {action: "apply_all", projectors: [...projOn], quad: covQuad, target: targetIn.value, rows: n, cols: n,
+                                      blend: blendSel.value});
+    if (!r.ok) { camSays.textContent = r.error || "That can't apply"; return; }
+    const how = r.blend === "map" ? `; ${r.overlaps.length} overlap${r.overlaps.length === 1 ? "" : "s"} blended by blend maps`
+                                    + (blendSel.value === "auto" ? " (soft edges can't describe them)" : "")
+              : r.blend === "soft" ? `; ${r.overlaps.length} overlap${r.overlaps.length === 1 ? "" : "s"} blended by soft edges` : "";
+    const names = Object.fromEntries(projectors().map(x => [x.key, x.name])), pc = v => Math.round(v * 100);
+    camSays.textContent = Object.entries(r.surfaces).map(([k, x]) => `${names[k] || k}: ${pc(x.span[0])}-${pc(x.span[2])} % across`
+      + (x.soft.some(v => v > 0) ? `, soft ${x.soft.map(pc).join("/")} %` : "")).join("; ")
+      + (r.outside.length ? `; not on the target: ${r.outside.map(k => names[k] || k).join(", ")}` : "")
+      + how + (r.warnings.length ? `; ${r.warnings.join("; ")}` : "") + ". Ctrl+Z on a Mapping undoes its part";
+  }
+  async function blendMaps() {
+    const r = await api("/api/scan", {action: "blend", projectors: [...projOn]});
+    camSays.textContent = r.ok ? `A blend map for ${blendNames(r.mappings)}. Ctrl+Z on a Mapping undoes it` : r.error || "No blend map";
+  }
+  const blendNames = ids => ids.map(id => (state.instances.find(i => i.id === id) || {}).name || id).join(", ");
+  const blendOwners = () => [...new Set([...projOn].map(k => k.split("/")[0]))];
+  async function clearBlend() {
+    const r = await api("/api/scan", {action: "clear_blend", mappings: blendOwners()});
+    camSays.textContent = !r.ok ? r.error || "That can't clear" : r.mappings.length ? `Blend map cleared from ${blendNames(r.mappings)}`
+                                                                    : "None of these has a blend map";
+  }
+  async function setStart(resume) {
+    if (!mid) return;
+    const r = await api("/api/scan", {action: "set", projectors: [...projOn], camera: camSel.value, ptz: ptzSel.value || null, resume,
+                                     together: togetherBox.checked});
+    if (!r.ok) { camSays.textContent = r.error || "The scan can't start"; return; }
+    scanRun = r.scan;
+    pollScan();
+    draw();
+  }
+  const scanning = () => !!scanRun && ["ready", "flash", "latency", "scanning", "decoding"].includes(scanRun.state);
+  function scanNames() {                    // the projectors of a set scanning now: a pass's together (#366)
+    const names = scanRun.names || {}, keys = scanRun.group && scanRun.group.length ? scanRun.group : [scanRun.projector];
+    const pass = (scanRun.passes || []).findIndex(p => p.includes(keys[0]));
+    return keys.map(k => names[k] || "").filter(Boolean).join(" and ")
+      + (scanRun.together && scanRun.passes && scanRun.passes.length && pass >= 0 ? ` (pass ${pass + 1} of ${scanRun.passes.length})` : "");
+  }
+  function choices(select, module, none) {  // a select of this patch's instances of a module, its pick kept
+    const all = state.instances.filter(i => i.module_id === module), was = select.value;
+    const sig = JSON.stringify([none, all.map(i => [i.id, i.name])]);
+    if (select.dataset.sig !== sig) {
+      select.dataset.sig = sig;
+      select.replaceChildren(...(none ? [new Option(none, "")] : []), ...all.map(i => new Option(i.name, i.id)));
+      if ([...select.options].some(o => o.value === was)) select.value = was;
+    }
+    return all.length;
+  }
+  async function askScan() {                // the kept scan's info (the current surface's own, else the whole output's), again after a scan
+    const want = `${mid}/${current}`;
+    if (!mid || scanAsked === want) return;
+    scanAsked = want;
+    const r = await api("/api/scan", {action: "info", mapping: mid, surface: current});
+    if (want !== `${mid}/${current}`) return;
+    scanInfo = r.ok ? r.info : null;
+    if (!scanRun) { const st = await api("/api/scan", {action: "status"}); if (st.ok && st.scan) { scanRun = st.scan; if (scanning()) pollScan(); } }
+    draw();
+  }
+  async function scanStart() {
+    if (!mid) return;
+    const r = await api("/api/scan", {action: "start", mapping: mid, camera: camSel.value, ptz: ptzSel.value || null,
+                                      surface: lightSel.value === "surface" ? current : null});
+    if (!r.ok) { camSays.textContent = r.error || "The scan can't start"; return; }
+    scanRun = r.scan;
+    pollScan();
+    draw();
+  }
+  async function scanCancel() { const r = await api("/api/scan", {action: "cancel"}); if (r.ok) scanRun = r.scan; draw(); }
+  function pollScan() {
+    clearInterval(scanPoll);
+    scanPoll = setInterval(async () => {
+      let r;
+      try { r = await api("/api/scan", {action: "status"}); } catch (err) { return; }
+      scanRun = r.ok ? r.scan : null;
+      if (!scanning()) {
+        clearInterval(scanPoll); scanAsked = null; askScan(); covStamp = Date.now(); covAsked = null;
+        camSays.textContent = !scanRun ? "" : scanRun.set ? setSays(scanRun) : scanRun.error ? scanRun.error : scanRun.state === "done"
+          ? `Scanned: ${Math.round((scanRun.coverage || 0) * 1000) / 10} % of the camera's picture decoded. Now mark the surface's corners` : scanRun.state;
+      }
+      if (view === "camera") draw();
+    }, 500);
+  }
+  function setSays(run) {                  // what a finished scan set did
+    const names = run.names || {}, name = k => names[k] || k, list = ks => ks.map(name).join(", ");
+    const parts = [];
+    if (run.done.length) parts.push(`Scanned ${list(run.done)}`);
+    if (run.kept.length) parts.push(`kept ${list(run.kept)}`);
+    if (run.unseen.length) parts.push(`the camera doesn't see ${list(run.unseen)}`);
+    for (const k in run.failed) parts.push(`${name(k)}: ${run.failed[k]}`);
+    if (run.state === "cancelled") parts.push("cancelled");
+    else if (run.state === "failed" && !parts.length) parts.push(run.error);
+    return parts.join("; ");
+  }
+  async function detectCorners() {
+    if (!mid) return;
+    const r = await api("/api/scan", {action: "detect", mapping: mid, surface: current});
+    if (!r.ok) { camSays.textContent = r.error || "No markers found"; return; }
+    setQuad(r.quad); camSays.textContent = `Found the four markers: ${covOn ? "Apply to all" : "Apply"} to map to them`; draw();
+  }
+  async function applyScan() {
+    if (!mid || !current || !camQuad) return;
+    const n = Number(meshSel.value);
+    const a = await api("/api/scan", {action: "apply", mapping: mid, surface: current, quad: camQuad, rows: n, cols: n});
+    camSays.textContent = a.ok ? `Mapped ${surface(current) ? surface(current).name : "the surface"}: Ctrl+Z undoes it` : a.error || "That can't apply";
+  }
+  function drawCamera() {                   // the Camera view's bar, picture and corners
+    const cams = choices(camSel, "camera_in", null);
+    choices(ptzSel, "ptz", "PTZ: none");
+    const s = surface(current), key = `${mid}/${current}`;
+    if (key !== camFor) {                   // a new surface: its corners as last applied, else a square in the middle
+      camFor = key;
+      camQuad = s && s.camera && Array.isArray(s.camera.quad) ? s.camera.quad.map(p => p.slice())
+        : [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]];
+      if (s && s.camera && s.camera.rows && [...meshSel.options].some(o => Number(o.value) === s.camera.rows)) meshSel.value = s.camera.rows;
+    }
+    scanBtn.textContent = scanning() ? "Cancel" : "Scan";
+    scanBtn.disabled = !scanning() && !cams;
+    if (scanning()) camSays.textContent = `${scanRun.state === "flash" ? "Finding the projectors" : scanRun.state === "latency" ? "Timing the camera"
+      : scanRun.state === "decoding" ? "Decoding" : "Scanning"} ${scanRun.set ? scanNames() : scanRun.mapping || ""}: `
+      + `${Math.round((scanRun.progress || 0) * 100)} %`;
+    else if (!cams) camSays.textContent = "Add a Camera In that sees the projector (format: uncompressed) to scan";
+    drawProjectors();
+    if (covOn) { drawCoverage(); return; }
+    const [w, h] = size();
+    sizeEl.textContent = scanInfo ? `Camera ${w} × ${h}, ${Math.round(scanInfo.coverage * 1000) / 10} % decoded`
+      + (scanInfo.surface ? `: ${surface(scanInfo.surface) ? surface(scanInfo.surface).name : scanInfo.surface}'s part` : "") : "No scan yet";
+    fit(w, h);
+    none.textContent = scanInfo ? "" : "No scan of this Mapping yet: pick the camera that sees it, then Scan";
+    img.hidden = !scanInfo;
+    if (scanInfo) {
+      Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
+      const src = `/api/scan/view.png?mapping=${encodeURIComponent(mid)}&surface=${encodeURIComponent(current || "")}&v=${encodeURIComponent(scanInfo.when)}`;
+      if (shown.src !== src) { shown = {src, frame: -1}; img.src = src; }
+    }
+    drawCamOverlay();
+  }
+  function drawCoverage() {                // several projectors' coverage in place of the surface's scan
+    askCoverage();
+    const has = covInfo && covInfo.camera_size;
+    const [w, h] = has ? covInfo.camera_size : [16, 9];
+    sizeEl.textContent = has ? `Camera ${w} × ${h}: lit ${Math.round(covInfo.lit * 1000) / 10} %, overlap ${Math.round(covInfo.overlap * 1000) / 10} %`
+      + (covInfo.missing.length ? `; no scan yet of ${covInfo.missing.length}` : "") : "No scans of these projectors yet";
+    fit(w, h);
+    none.textContent = has ? "" : "No scans of the ticked projectors yet: Scan all";
+    img.hidden = !has;
+    svg.replaceChildren();
+    if (!has) return;
+    Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
+    const src = `/api/scan/coverage.png?projectors=${encodeURIComponent([...projOn].join(","))}&v=${covStamp}`;
+    if (shown.src !== src) { shown = {src, frame: -1}; img.src = src; }
+    const name = targetIn.value.trim() || "Target";
+    if (covFor !== name) {                  // the target's corners as last applied, else most of the picture
+      covFor = name;
+      const s = state.instances.filter(i => i.mapping).flatMap(i => i.mapping.mapping.surfaces || [])
+        .find(x => x.camera && x.camera.target === name && Array.isArray(x.camera.quad));
+      covQuad = s ? s.camera.quad.map(p => p.slice()) : [[0.15, 0.25], [0.85, 0.25], [0.85, 0.75], [0.15, 0.75]];
+    }
+    drawCamOverlay();
+  }
+  const quadNow = () => (covOn ? covQuad : camQuad);
+  function setQuad(q) { if (covOn) covQuad = q; else camQuad = q; }
+  function drawCamOverlay() {
+    svg.replaceChildren();
+    if (!quadNow() || (!covOn && !surface(current))) return;
+    const pts = quadNow().map(([x, y]) => [x * fw, y * fh]);
+    const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf current"});
+    poly.dataset.camquad = "1";
+    svg.append(poly);
+    pts.forEach(([x, y], i) => {
+      const c = svgEl("circle", {cx: x, cy: y, r: 7, class: "handle current" + (camDrag && camDrag.n === i + 1 ? " selected" : "")});
+      c.dataset.camcorner = i + 1;
+      const cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4;
+      const d = Math.hypot(x - cx, y - cy) || 1;   // the number outside its corner
+      const t = svgEl("text", {x: x + (x - cx) / d * 16, y: y + (y - cy) / d * 16, class: "camnum"});
+      t.textContent = i + 1;
+      svg.append(c, t);
+    });
+  }
+  function camDown(e) {
+    const t = e.target, [x, y] = at(e), q = quadNow();
+    if (!q) return;
+    if (t.dataset.camcorner) camDrag = {n: Number(t.dataset.camcorner), x0: x, y0: y, from: q.map(p => p.slice())};
+    else if (t.dataset.camquad) camDrag = {n: 0, x0: x, y0: y, from: q.map(p => p.slice())};
+    else return;
+    svg.setPointerCapture(e.pointerId);
+  }
+  function camMove(e) {
+    if (!camDrag) return;
+    const [x, y] = at(e), clamp = v => Math.min(Math.max(v, 0), 1);
+    let dx = x - camDrag.x0, dy = y - camDrag.y0;
+    if (!camDrag.n) {                       // the whole quad: kept on the picture
+      dx = Math.min(Math.max(dx, -Math.min(...camDrag.from.map(p => p[0]))), 1 - Math.max(...camDrag.from.map(p => p[0])));
+      dy = Math.min(Math.max(dy, -Math.min(...camDrag.from.map(p => p[1]))), 1 - Math.max(...camDrag.from.map(p => p[1])));
+    }
+    setQuad(camDrag.from.map((p, i) => (!camDrag.n || camDrag.n === i + 1 ? [clamp(p[0] + dx), clamp(p[1] + dy)] : p)));
+    drawCamOverlay();
+  }
+  function camUp() { if (camDrag) { camDrag = null; drawCamOverlay(); } }
+  function setMapping(id) {
+    if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
+    mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1}; heard = undefined;
+  }
+  function follow(s) {                      // the Mapping picked (mappingList: the Canvas view's too), unless
+    setMapping(mappingList.follow(s));      // mid-drag: then this one stays, and stays picked (the pick is dropped)
+    if (mid) mappingList.keep(mid);
+    return s.instances.find(i => i.mapping && i.id === mid) || null;
+  }
+  function update(s) {
+    if (!box) build();
+    state = s;
+    const inst = follow(s);
+    if (!inst) { nameEl.textContent = "No Mapping in this patch"; swatchEl.hidden = true; return; }
+    info = inst.mapping;
+    swatchEl.hidden = false;
+    swatchEl.style.background = info.colour || "transparent";
+    const keying = drag && drag.kind === "keystone";     // the host moves the points: show them as it does
+    if (keying || (!drag && !inflight && !pending)) { local = JSON.parse(JSON.stringify(info.mapping)); override = {}; }   // OSC, another window
+    if (!keying) kframe = (info.keystone || [[0, 0], [1, 0], [1, 1], [0, 1]]).map(p => p.slice());
+    const added = before && surfaces().find(x => !before.has(x.id));
+    if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
+    const said = info.selected || null;     // picked elsewhere (the Canvas view, another window): this pane follows
+    if (!telling && said !== heard) {
+      if (said && said !== current && surface(said) && !drag) {
+        current = said; sel = new Set();
+        told = tellWhat()[0];               // following: nothing to tell (the window that picked it has its marks)
+      }
+      heard = said;
+    }
+    if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
+    const addedMask = beforeMasks && masks().find(x => !beforeMasks.has(x.id));
+    if (addedMask) { beforeMasks = null; curMask = addedMask.id; focus = "mask"; sel = new Set(maskKeys(addedMask)); }
+    if (!mask(curMask)) { curMask = masks().length ? masks()[0].id : null; if (!curMask) focus = "surface"; }
+    if (!telling && (info.selected || null) !== (current || null)) told = null;   // the host forgot it (a reload)
+    sel = new Set([...sel].filter(k => {
+      const [id, n] = parse(k), x = surface(id);
+      if (Array.isArray(n)) return !!(x && x.mesh && n[0] <= x.mesh.rows && n[1] <= x.mesh.cols);
+      const p = pointsOf(id);
+      return p && n <= p.length;
+    }));
+    nameEl.textContent = inst.name;
+    const n = CFG.mapping.nudge;
+    box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
+      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, `
+      + `Ctrl+Z / Ctrl+Y, E edit on the output, T test card. `
+      + `Draw mask: click points, Enter or the first point closes, Esc cancels. `
+      + `To tune a blend: Check: white on every projector, then the Blend parameters until the overlap disappears.`;
+    const names = JSON.stringify(s.mappings || []);
+    if (files.dataset.names !== names) {
+      files.dataset.names = names;
+      const was = files.value;
+      files.replaceChildren(...(s.mappings || []).map(m => new Option(m)));
+      if ((s.mappings || []).includes(was)) files.value = was;
+    }
+    drawBlend(s.instances.filter(i => i.mapping));
+    afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });  // on screen (a layout read, after render's writes): draw
+  }
+  function drawBlend(all) {                 // the blend helper's Mappings, every one checked at first
+    const sig = JSON.stringify(all.map(i => [i.id, i.name, i.mapping.size, i.mapping.input_size]));
+    if (sig === blendSig) return;
+    blendSig = sig;
+    askBlendPlan();
+    const was = blendIds;
+    blendIds = new Set(all.map(i => i.id).filter(id => !was || was.has(id) || !blendBox.dataset.known?.split(" ").includes(id)));
+    blendBox.dataset.known = all.map(i => i.id).join(" ");
+    blendBox.replaceChildren(...all.map(i => {
+      const c = el("input", {type: "checkbox", checked: blendIds.has(i.id)});
+      c.onchange = () => { if (c.checked) blendIds.add(i.id); else blendIds.delete(i.id); askBlendPlan(); };
+      return labelled(i.name, c, `Blend ${i.name} with the others checked`);
+    }));
+  }
+  // The blend helper's request: the checked Mappings in order, across and down, and the overlap
+  // in projector px (empty fields: the host's default share), or a reason it can't be asked.
+  function blendAsk() {
+    const ids = state.instances.filter(i => i.mapping && blendIds && blendIds.has(i.id)).map(i => i.id);
+    const columns = Math.round(Number(blendFields.columns.value)) || 1, rows = Math.round(Number(blendFields.rows.value)) || 1;
+    if (!ids.length) return {why: "Check the Mappings to blend"};
+    if (columns * rows !== ids.length)
+      return {why: `${columns} across × ${rows} down is ${columns * rows} Mappings, but ${ids.length} ${ids.length === 1 ? "is" : "are"} checked`};
+    const ask = {ids, columns, rows};
+    if (blendFields.ox.value !== "" || blendFields.oy.value !== "")
+      ask.overlap_px = [Math.max(Number(blendFields.ox.value) || 0, 0), Math.max(Number(blendFields.oy.value) || 0, 0)];
+    const feet = blendFields.feet.value.trim();
+    if (feet) {
+      ask.footprints = feet.split(/[,;]/).map(f => f.trim()).filter(Boolean).map(f => f.split(/\s*[x×*]\s*/).map(Number));
+      if (ask.footprints.length !== ids.length || ask.footprints.some(f => f.length !== 2 || !(f[0] > 0) || !(f[1] > 0)))
+        return {why: `On the wall: give width x height for each of the ${ids.length} checked projectors, in order`};
+    }
+    if (blendFields.align.value !== "centre") ask.align = blendFields.align.value;
+    return {ask};
+  }
+  function askBlendPlan() {                 // what the helper would do, asked of the host shortly after a change
+    clearTimeout(blendTimer);
+    blendTimer = setTimeout(async () => {
+      const {ask, why} = blendAsk();
+      const key = JSON.stringify([ask, state.canvas]);
+      blendAsked = key;
+      if (!ask) { blendPlan = null; drawBlendPlan(why); return; }
+      const r = await api("/api/mapping", {action: "blend_plan", ...ask});
+      if (blendAsked !== key) return;       // a newer request is on its way
+      blendPlan = r.ok ? {...r.plan, ids: ask.ids} : null;
+      if (r.ok && blendFields.ox.value === "" && blendFields.oy.value === "") {    // show the default as px
+        blendFields.ox.value = Math.round(r.plan.overlap_px[0]);
+        blendFields.oy.value = Math.round(r.plan.overlap_px[1]);
+      }
+      drawBlendPlan(r.ok ? null : r.error);
+    }, 120);
+  }
+  const BLEND_HUES = ["#7fb4ff", "#ffb44a", "#8ee08e", "#ff8a7a", "#c99bff", "#5fd6d6", "#e6d36a", "#ff9bd2"];
+  // The preview: the canvas, each checked Mapping's part on it (overlaps show darker where the
+  // parts' fills add), and what the plan says of the picture's shape.
+  function drawBlendPlan(why) {
+    const [cw, ch] = state.canvas || [16, 9];
+    const vw = 160, vh = Math.max(12, Math.min(90, vw * ch / cw));
+    blendView.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+    blendView.style.aspectRatio = `${vw} / ${vh}`;
+    blendView.replaceChildren(svgEl("rect", {x: 0, y: 0, width: vw, height: vh, fill: "none", stroke: "#555"}));
+    blendSays.classList.remove("warn");
+    if (!blendPlan) { blendSays.textContent = why || ""; return; }
+    blendPlan.parts.forEach((p, i) => {
+      const [x0, y0, x1, y1] = p.region, hue = BLEND_HUES[i % BLEND_HUES.length];
+      const inst = state.instances.find(q => q.id === blendPlan.ids[i]);
+      blendView.append(svgEl("rect", {class: "part", x: x0 * vw, y: y0 * vh, width: (x1 - x0) * vw, height: (y1 - y0) * vh,
+                                      fill: hue, stroke: hue}));
+      const t = svgEl("text", {x: x0 * vw + 3, y: y0 * vh + 11});
+      t.textContent = inst ? inst.name : blendPlan.ids[i];
+      blendView.append(t);
+    });
+    blendFields.ox.disabled = blendPlan.parts.length > 0 && Number(blendFields.columns.value) <= 1;
+    blendFields.oy.disabled = Number(blendFields.rows.value) <= 1;      // one row: nothing overlaps down
+    const [ox, oy] = blendPlan.overlap_px, [sx, sy] = blendPlan.overlap;
+    const pct = v => `${Math.round(v * 1000) / 10} %`;
+    const worst = blendPlan.parts.reduce((a, p) => Math.abs(Math.log(p.stretch)) > Math.abs(Math.log(a)) ? p.stretch : a, 1);
+    const unit = blendFields.feet.value.trim() ? "" : " px";
+    const lines = [blendPlan.unmatched
+      ? `Overlap ${Math.round(ox)} × ${Math.round(oy)}${unit} on the wall, each projector's part sized by its own ${unit ? "px" : "size"}.`
+      : `Overlap ${Math.round(ox)} × ${Math.round(oy)} px (${pct(sx)} × ${pct(sy)} of each projector).`];
+    if (Math.abs(worst - 1) < 0.005) lines.push("The picture keeps its shape.");
+    else {
+      lines.push(`On the wall the picture shows ${Math.round(100 / worst)} % as wide as it is: ${worst < 1 ? "stretched wide" : "squeezed narrow"}. `
+                 + (blendPlan.overlap_fit ? `Fit overlap: ${blendPlan.overlap_fit[0]} × ${blendPlan.overlap_fit[1]}${unit}. ` : "")
+                 + (blendPlan.canvas_fit ? `Fit canvas: ${blendPlan.canvas_fit[0]} × ${blendPlan.canvas_fit[1]}.` : ""));
+      blendSays.classList.add("warn");
+    }
+    if (blendPlan.why) lines.push(blendPlan.why[0].toUpperCase() + blendPlan.why.slice(1) + ".");
+    blendSays.textContent = lines.join(" ");
+  }
+  async function blendFit(what) {
+    if (!blendPlan) return;
+    if (what === "overlap") {
+      if (!blendPlan.overlap_fit) { msg.textContent = blendPlan.why || "No overlap keeps the picture's shape here"; return; }
+      [blendFields.ox.value, blendFields.oy.value] = blendPlan.overlap_fit;
+      askBlendPlan();
+    } else if (blendPlan.canvas_fit) {
+      const [width, height] = blendPlan.canvas_fit;
+      const r = await api("/api/canvas", {width, height});
+      msg.textContent = r.ok ? "" : r.error || "The canvas can't be that size";
+    } else msg.textContent = blendPlan.why || "No canvas keeps the picture's shape here";
+  }
+  function blendSet() {
+    const {ask, why} = blendAsk();
+    if (!ask) { msg.textContent = why; return; }
+    edit([{op: "map_blend", ...ask}]);
+  }
+  function param(pid) {                     // a parameter of the Mapping shown, as the host state has it
+    const inst = state && state.instances.find(i => i.id === mid);
+    return inst && inst.params.find(q => q.id === pid);
+  }
+  function flip(pid) {
+    const p = param(pid);
+    if (!p) return;
+    const was = pid in flipped && flipped[pid].at > Date.now() - 1000 ? flipped[pid].value : !!p.value;
+    flipped[pid] = {value: !was, at: Date.now()};       // a second press before the state comes flips it back
+    send(CFG.control.param.replace("{instance}", mid).replace("{param}", pid), was ? 0 : 1);
+  }
+  function tellWhat() {                    // what tell() sends: [its key, points, keystone]
+    const points = view !== "to" || (keyOn && kSel) ? [] : [...sel].map(k => {
+      const [sid, n] = parse(k);
+      return Array.isArray(n) ? [sid, ...n] : [sid, n];
+    });
+    const keystone = keyOn && kSel ? kSel : null;
+    return [JSON.stringify([mid, current, points, keystone]), points, keystone];
+  }
+  async function tell() {                   // the host highlights the current surface in edit mode,
+    if (!mid) return;                       // with a crosshair on each point selected on the output
+    const [now, points, keystone] = tellWhat();
+    if (now === told) return;
+    told = now; telling = true;
+    try { await api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current, points, keystone}]}); } catch (err) { /* stopping */ }
+    telling = false;
+  }
+  function draw() {
+    if (!box || !info || !local) return;
+    tell();
+    for (const v in viewBtns) viewBtns[v].classList.toggle("on", v === view);
+    for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
+    keyBtns.on.classList.toggle("on", keyOn);
+    keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
+    camWrap.style.display = view === "camera" ? "" : "none";
+    if (view === "camera") {
+      askScan();
+      drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields();
+      box.hint.textContent = "Camera mapping: pick the Camera In that sees the projector (format: uncompressed) and its PTZ, then Scan. "
+        + "Light: this surface scans only the box round its corner pin (one projector of several sharing an output). "
+        + "Drag the four numbered corners onto the current surface's corners on the wall (1 top-left, then clockwise), "
+        + "or stick the printed Markers on them and Detect. Apply sets its corner pin and mesh; Ctrl+Z undoes it.";
+      drawCamera();
+      return;
+    }
+    keyBtns.reset.hidden ||= !keyOn;
+    const check = param("blend_check");
+    if (check && document.activeElement !== checkSel) checkSel.value = check.value;
+    checkSel.classList.toggle("on", !!check && check.value !== "off");
+    const [w, h] = size();
+    sizeEl.textContent = `${view === "to" ? "Output" : "Input"} ${w} × ${h}` + (view === "to" && info.mapping.blend_map ? ", blend map" : "");
+    drawList();
+    drawFields();
+    drawPoint();
+    drawMaskList();
+    drawMaskFields();
+    fit(w, h);
+    drawPicture();
+    drawOverlay();
+  }
+  function fit(w, h) {                      // the frame: the view's aspect, as large as the stage allows
+    const pad = 16, sw = Math.max(stage.clientWidth - 2 * pad, 10), sh = Math.max(stage.clientHeight - 2 * pad, 10);
+    const k = Math.min(sw / w, sh / h);
+    fw = Math.max(1, Math.round(w * k)); fh = Math.max(1, Math.round(h * k));
+    Object.assign(frame.style, {width: fw + "px", height: fh + "px"});
+    svg.setAttribute("width", fw); svg.setAttribute("height", fh);
+    svg.setAttribute("viewBox", `0 0 ${fw} ${fh}`);
+  }
+  function drawPicture() {
+    const canvas = state.canvas;
+    let src = null, text = "";
+    if (view === "to") src = mid;
+    else {
+      const cur = surface(current), port = cur ? `picture${cur.input}` : null;
+      const w = ((state.graph && state.graph.wires) || []).find(w => w.to[0] === mid && w.to[1] === port);
+      src = w ? w.from[0] : null;
+      text = cur ? `Nothing is wired into picture ${cur.input}` : "";
+    }
+    none.textContent = src ? "" : text;
+    img.hidden = !src;
+    if (!src) { shown = {src: null, frame: -1}; return; }
+    if (view === "to") {                    // the wire shows the output fitted into the canvas: cut it out
+      const [ow, oh] = info.size, k = Math.min(canvas[0] / ow, canvas[1] / oh);
+      const sx = fw / (ow * k), sy = fh / (oh * k);
+      Object.assign(img.style, {width: canvas[0] * sx + "px", height: canvas[1] * sy + "px",
+                                left: -(canvas[0] - ow * k) / 2 * sx + "px", top: -(canvas[1] - oh * k) / 2 * sy + "px"});
+    } else Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
+    const inst = state.instances.find(i => i.id === src);
+    const f = inst ? inst.thumb_frame : -1;
+    if (loading || f < 0 || (src === shown.src && f === shown.frame)) return;
+    loading = true;
+    const next = new Image();
+    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
+    next.onerror = () => { loading = false; };
+    next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
+  }
+  function drawOverlay() {
+    svg.replaceChildren();
+    const order = visible().filter(x => x.id !== current).concat(visible().filter(x => x.id === current));
+    for (const x of order) {
+      const pts = x[view].map(([px, py]) => [px * fw, py * fh]), cur = x.id === current;
+      const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf" + (cur ? " current" : "")});
+      poly.dataset.sid = x.id;
+      svg.append(poly);
+      const grid = view === "to" ? meshOut(x) : null;
+      if (grid) {
+        const m = x.mesh, line = ps => svgEl("polyline", {points: ps.map(([px, py]) => `${px * fw},${py * fh}`).join(" "), class: "meshline"});
+        for (let r = 1; r < m.rows; r++) svg.append(line(grid[r]));
+        for (let c = 1; c < m.cols; c++) svg.append(line(grid.map(row => row[c])));
+        if (cur && (m.rows + 1) * (m.cols + 1) <= MESH_HANDLES_MOST) {
+          grid.forEach((row, r) => row.forEach(([px, py], c) => {
+            if (cornerOf(m, r, c)) return;          // a corner: the pin's own handle
+            const k = mkey(x.id, r, c);
+            const h = svgEl("circle", {cx: px * fw, cy: py * fh, r: 4, class: "mhandle" + (sel.has(k) ? " selected" : "")});
+            h.dataset.key = k;
+            const t = svgEl("title", {});
+            t.textContent = `${x.name}, mesh row ${r}, column ${c}`;
+            h.append(t);
+            svg.append(h);
+          }));
+        }
+      }
+      for (const q of softZones(x))
+        svg.append(svgEl("polygon", {points: q.map(([px, py]) => `${px * fw},${py * fh}`).join(" "), class: "soft"}));
+      const label = svgEl("text", {x: pts[0][0] + 8, y: pts[0][1] + 16});
+      label.textContent = x.name;
+      svg.append(label);
+      pts.forEach(([px, py], i) => {
+        const k = key(x.id, i + 1);
+        const c = svgEl("circle", {cx: px, cy: py, r: 6, class: "handle" + (cur ? " current" : "") + (sel.has(k) ? " selected" : "")});
+        c.dataset.key = k;
+        const weldedHere = view === "to" && welded(x.id, i + 1).length > 0;
+        if (weldedHere) svg.append(svgEl("circle", {cx: px, cy: py, r: 10, class: "weld"}));
+        const t = svgEl("title", {});
+        t.textContent = `${x.name}, corner ${i + 1}` + (weldedHere ? " (welded)" : "");
+        c.append(t);
+        svg.append(c);
+        if (cur) {
+          const n = svgEl("text", {x: px + 9, y: py - 7, class: "corner"});
+          n.textContent = i + 1;
+          svg.append(n);
+        }
+      });
+    }
+    if (view === "to") drawMasks();
+    if (view === "to" && keyOn && kframe) {    // the keystone frame, over everything
+      const pts = kframe.map(([px, py]) => [px * fw, py * fh]);
+      svg.append(svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "keyframe"}));
+      pts.forEach(([px, py], i) => {
+        const c = svgEl("rect", {x: px - 7, y: py - 7, width: 14, height: 14, class: "khandle" + (kSel === i + 1 ? " selected" : "")});
+        c.dataset.kcorner = i + 1;
+        const t = svgEl("title", {});
+        t.textContent = `Keystone corner ${i + 1}: drag it, and the whole output follows`;
+        c.append(t);
+        svg.append(c);
+      });
+    }
+    if (drag && drag.kind === "box" && drag.moved) {
+      const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
+      svg.append(svgEl("rect", {x: x0 * fw, y: y0 * fh, width: (x1 - x0) * fw, height: (y1 - y0) * fh, class: "boxsel"}));
+    }
+  }
+  function maskPath(m) {                    // its outline as an SVG path: each edge a cubic through its handles
+    const P = ([x, y]) => [x * fw, y * fh], pts = m.points.map(P), hs = m.handles || m.points.map(() => null);
+    let d = `M${pts[0]}`;
+    pts.forEach((p, i) => {
+      const j = (i + 1) % pts.length;
+      d += ` C${hs[i] ? P(hs[i][1]) : p} ${hs[j] ? P(hs[j][0]) : pts[j]} ${pts[j]}`;
+    });
+    return d + " Z";
+  }
+  function drawMasks() {
+    const order = masks().filter(x => x.id !== curMask).concat(masks().filter(x => x.id === curMask));
+    for (const m of order) {
+      const cur = m.id === curMask && focus === "mask";
+      const path = svgEl("path", {d: maskPath(m), class: "maskshape" + (cur ? " current" : "") + (m.invert ? " invert" : "") + (m.enabled ? "" : " off")});
+      path.dataset.mid = m.id;
+      svg.append(path);
+      const label = svgEl("text", {x: m.points[0][0] * fw + 8, y: m.points[0][1] * fh - 8});
+      label.textContent = m.name + (m.enabled ? "" : " (off)");
+      svg.append(label);
+      m.points.forEach(([px, py], i) => {
+        const k = key(m.id, i + 1), h = m.handles && m.handles[i];
+        if (cur && h) {
+          for (const [w, [hx, hy]] of [["in", h[0]], ["out", h[1]]]) {
+            svg.append(svgEl("line", {x1: px * fw, y1: py * fh, x2: hx * fw, y2: hy * fh, class: "ctl-line"}));
+            const c = svgEl("circle", {cx: hx * fw, cy: hy * fh, r: 4, class: "ctl"});
+            c.dataset.handle = `${m.id}/${i + 1}/${w}`;
+            svg.append(c);
+          }
+        }
+        const c = svgEl("circle", {cx: px * fw, cy: py * fh, r: 5, class: "handle maskpt" + (cur ? " current" : "") + (sel.has(k) ? " selected" : "")});
+        c.dataset.key = k;
+        const t = svgEl("title", {});
+        t.textContent = `${m.name}, point ${i + 1}`;
+        c.append(t);
+        svg.append(c);
+      });
+    }
+    if (drawing) {
+      const pts = drawing.points.concat(drawing.hover ? [drawing.hover] : []).map(([x, y]) => `${x * fw},${y * fh}`);
+      if (pts.length > 1) svg.append(svgEl("polygon", {points: pts.join(" "), class: "drawing"}));
+      drawing.points.forEach(([x, y], i) => svg.append(svgEl("circle", {cx: x * fw, cy: y * fh, r: i ? 3 : 6, class: "drawing-pt"})));
+    }
+  }
+  function drawMaskList() {
+    const sig = JSON.stringify([masks().map(x => [x.id, x.name, x.enabled, x.invert]), curMask, focus]);
+    if (sig === maskSig) return;
+    maskSig = sig;
+    maskList.replaceChildren(...masks().map(x => {
+      const li = el("li", {className: x.id === curMask && focus === "mask" ? "current" : "", draggable: true,
+                           title: `${x.id}: click to edit, drag to reorder`});
+      const on = el("input", {type: "checkbox", checked: x.enabled, title: "On: the mask hides (or, inverted, keeps) its part"});
+      on.onclick = e => e.stopPropagation();
+      on.onchange = () => edit([{op: "map_mask", id: mid, mask: x.id, enabled: on.checked}]);
+      li.append(on, el("span", {textContent: x.name}), el("span", {className: "in", textContent: x.invert ? "keeps inside" : "hides inside"}));
+      li.onclick = () => { setView("to"); curMask = x.id; focus = "mask"; sel = new Set(maskKeys(x)); draw(); };
+      li.ondragstart = e => { draggedMask = x.id; e.dataTransfer.setData("text/x-mask", x.id); e.dataTransfer.effectAllowed = "move"; };
+      li.ondragover = e => { if (draggedMask && draggedMask !== x.id) { e.preventDefault(); li.classList.add("over"); } };
+      li.ondragleave = () => li.classList.remove("over");
+      li.ondrop = e => {
+        e.preventDefault(); li.classList.remove("over");
+        const ids = masks().map(m => m.id), from = ids.indexOf(draggedMask);
+        if (from < 0) return;
+        ids.splice(from, 1);
+        ids.splice(ids.indexOf(x.id) + (from <= ids.indexOf(x.id) ? 1 : 0), 0, draggedMask);
+        draggedMask = null;
+        edit([{op: "map_order", id: mid, masks: ids}]);
+      };
+      li.ondragend = () => { draggedMask = null; };
+      return li;
+    }));
+  }
+  function drawMaskFields() {
+    const m = mask(curMask), idle = e => document.activeElement !== e;
+    for (const f of Object.values(maskFields)) f.disabled = !m;
+    if (!m) return;
+    if (idle(maskFields.name)) maskFields.name.value = m.name;
+    if (idle(maskFields.feather)) maskFields.feather.value = Math.round(m.feather * info.size[0] * 10) / 10;
+    maskFields.invert.checked = m.invert;
+    maskFields.enabled.checked = m.enabled;
+  }
+  function drawList() {
+    const sig = JSON.stringify([surfaces().map(x => [x.id, x.name, x.input]), current]);
+    if (sig === listSig) return;
+    listSig = sig;
+    list.replaceChildren(...surfaces().map(x => {
+      const li = el("li", {className: x.id === current ? "current" : "", draggable: true,
+                           title: `${x.id}: click to edit, drag to reorder (later surfaces draw over earlier ones)`});
+      li.append(el("span", {textContent: x.name}), el("span", {className: "in", textContent: `picture ${x.input}`}));
+      li.onclick = () => { current = x.id; focus = "surface"; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
+      li.ondragstart = e => { dragged = x.id; e.dataTransfer.setData("text/x-surface", x.id); e.dataTransfer.effectAllowed = "move"; };
+      li.ondragover = e => { if (dragged && dragged !== x.id) { e.preventDefault(); li.classList.add("over"); } };
+      li.ondragleave = () => li.classList.remove("over");
+      li.ondrop = e => {
+        e.preventDefault(); li.classList.remove("over");
+        const ids = surfaces().map(s => s.id), from = ids.indexOf(dragged);
+        if (from < 0) return;
+        ids.splice(from, 1);
+        ids.splice(ids.indexOf(x.id) + (from <= ids.indexOf(x.id) ? 1 : 0), 0, dragged);
+        dragged = null;
+        edit([{op: "map_order", id: mid, order: ids}]);
+      };
+      li.ondragend = () => { dragged = null; };
+      return li;
+    }));
+  }
+  function drawFields() {
+    const cur = surface(current), idle = e => document.activeElement !== e;
+    for (const f of Object.values(fields)) f.disabled = !cur;
+    fields.rotate.disabled = fields.scale.disabled = false;
+    if (!cur) return;
+    if (fields.bend.for !== cur.id) { fields.bend.for = cur.id; fields.bend.forEach(f => { f.value = 0; }); }   // a tool, not its state
+    if (idle(fields.name)) fields.name.value = cur.name;
+    if (idle(fields.input)) fields.input.value = cur.input;
+    fields.flipH.checked = cur.flip[0]; fields.flipV.checked = cur.flip[1];
+    fields.turn.textContent = `Cycle corners (${(cur.turn || 0) * 90}°)`;
+    const m = cur.mesh;
+    fields.mesh.checked = !!m;
+    fields.smooth.checked = !!(m && m.smooth);
+    if (m && idle(fields.rows)) fields.rows.value = m.rows;
+    if (m && idle(fields.cols)) fields.cols.value = m.cols;
+    fields.flatten.disabled = !m;
+    fields.soft.forEach((f, i) => { if (idle(f)) f.value = Math.round((cur.soft || [0, 0, 0, 0])[i] * 1000) / 10; });
+  }
+
+  // ---- the selected point, typed in px (numeric corners, #318)
+  const CORNERS = ["top-left", "top-right", "bottom-right", "bottom-left"];
+  function onePoint() {                     // {what, xy (frame-relative), set(x, y)} of the one point picked, or null
+    if (view === "to" && keyOn && kSel && kframe) {
+      return {what: `Keystone frame: ${CORNERS[kSel - 1]}`, xy: kframe[kSel - 1],
+              set: (x, y) => edit([{op: "map_keystone", id: mid, points: [[kSel, x, y]]}])};
+    }
+    if (sel.size !== 1) return null;
+    const [sid, n] = parse([...sel][0]), m = view === "to" ? mask(sid) : null, s = surface(sid);
+    if (m && m.points[n - 1]) {
+      return {what: `${m.name}: point ${n}`, xy: m.points[n - 1],
+              set: (x, y) => edit([{op: "map_points", id: mid, mask: sid, points: [[n, x, y]]}])};
+    }
+    if (!s) return null;
+    if (Array.isArray(n)) {
+      const grid = meshOut(s), xy = grid && grid[n[0]] && grid[n[0]][n[1]];
+      return xy ? {what: `${s.name}: mesh row ${n[0]}, col ${n[1]}`, xy,
+                   set: (x, y) => edit([{op: "map_points", id: mid, surface: sid, which: "mesh", points: [[n[0], n[1], x, y]]}])} : null;
+    }
+    return {what: `${s.name}: ${CORNERS[n - 1]}${view === "from" ? " (input region)" : ""}`, xy: s[view][n - 1],
+            set: (x, y) => edit([{op: "map_points", id: mid, surface: sid, which: view, points: [[n, x, y]]}])};
+  }
+  const pxText = v => String(Math.round(v * 100) / 100);
+  function drawPoint() {
+    const p = onePoint(), [w, h] = size();
+    pointFields.x.disabled = pointFields.y.disabled = !p;
+    pointFields.what.textContent = p ? p.what : "Select one point to type its place";
+    if (!p) { pointFields.x.value = pointFields.y.value = ""; return; }
+    if (document.activeElement !== pointFields.x) pointFields.x.value = pxText(p.xy[0] * w);
+    if (document.activeElement !== pointFields.y) pointFields.y.value = pxText(p.xy[1] * h);
+  }
+  async function typePoint() {
+    const p = onePoint(), [w, h] = size(), x = Number(pointFields.x.value), y = Number(pointFields.y.value);
+    if (!p || pointFields.x.value === "" || pointFields.y.value === "" || !isFinite(x) || !isFinite(y)) return drawPoint();
+    const keying = view === "to" && keyOn && kSel, was = keying ? kframe[kSel - 1] : null;
+    if (keying) kframe[kSel - 1] = [x / w, y / h];
+    const r = await p.set(x / w, y / h);
+    if (r && !r.ok) {                       // refused (a folded keystone frame): show it as it is
+      if (keying && kframe) kframe[kSel - 1] = was;
+      for (const f of [pointFields.x, pointFields.y]) f.blur();
+      draw();
+    }
+  }
+
+  // ---- edits
+  function transform(how) {
+    const points = chosen();
+    if (points.length && mid) edit([{op: "map_transform", id: mid, which: view, points, ...how}]);
+  }
+  function meshEdit(how) {
+    if (current && mid) edit([{op: "map_mesh", id: mid, surface: current, ...how}]);
+  }
+  function weld(on) {
+    const corners = [...sel].map(parse).filter(([sid, n]) => !Array.isArray(n) && surface(sid));
+    if (corners.length && mid && view === "to") edit([{op: on ? "map_weld" : "map_unweld", id: mid, points: corners}]);
+    else msg.textContent = "Select corners on the Output view to weld or unweld them";
+  }
+  async function add(how) {
+    before = new Set(surfaces().map(x => x.id));
+    if (!(await edit([{op: "map_add", id: mid, ...how}])).ok) before = null;
+  }
+  function reorder(d) {
+    const ids = surfaces().map(x => x.id), i = ids.indexOf(current), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    edit([{op: "map_order", id: mid, order: ids}]);
+  }
+  function startDrawing() {
+    if (!mid) return;
+    setView("to");
+    drawing = {points: [], hover: null};
+    sel = new Set();
+    stage.focus();
+    draw();
+  }
+  async function finishDrawing() {
+    const points = drawing ? drawing.points : [];
+    drawing = null;
+    if (points.length >= 3) {
+      beforeMasks = new Set(masks().map(x => x.id));
+      if (!(await edit([{op: "map_add", id: mid, mask: {points}}])).ok) beforeMasks = null;
+    }
+    draw();
+  }
+  function removeMask() {
+    if (!curMask) return;
+    sel = new Set([...sel].filter(k => parse(k)[0] !== curMask));
+    edit([{op: "map_remove", id: mid, mask: curMask}]);
+  }
+  function reorderMask(d) {
+    const ids = masks().map(x => x.id), i = ids.indexOf(curMask), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    edit([{op: "map_order", id: mid, masks: ids}]);
+  }
+  function roundPoints(round) {             // Catmull-Rom handles: each a sixth of the way along its neighbours' chord
+    const m = mask(curMask);
+    if (!m) return;
+    const picked = [...sel].map(parse).filter(([id]) => id === m.id).map(([, n]) => n - 1);
+    const which = picked.length ? picked : m.points.map((_, i) => i), n = m.points.length;
+    const handles = m.handles ? m.handles.map(h => h && h.map(p => p.slice())) : m.points.map(() => null);
+    for (const i of which) {
+      if (!round) { handles[i] = null; continue; }
+      const [px, py] = m.points[i], [ax, ay] = m.points[(i + n - 1) % n], [bx, by] = m.points[(i + 1) % n];
+      const tx = (bx - ax) / 6, ty = (by - ay) / 6;
+      handles[i] = [[px - tx, py - ty], [px + tx, py + ty]];
+    }
+    edit([{op: "map_mask", id: mid, mask: m.id, handles: handles.some(h => h) ? handles : null}]);
+  }
+  function removeCurrent() {                // the Delete key: the mask or surface last picked
+    if (focus === "mask" && view === "to") removeMask();
+    else removeSurface();
+  }
+  function removeSurface() {
+    if (!current) return;
+    sel = new Set([...sel].filter(k => parse(k)[0] !== current));
+    edit([{op: "map_remove", id: mid, surface: current}]);
+  }
+  async function loadFile() {
+    if (!files.value || !mid) return;
+    const r = await api("/api/mapping", {action: "load", instance: mid, name: files.value});
+    msg.textContent = r.ok ? "" : r.error;
+  }
+  async function saveFile() {
+    const name = fileName.value.trim();
+    if (!name || !mid) return;
+    const r = await api("/api/mapping", {action: "save", instance: mid, name});
+    msg.textContent = r.ok ? "" : r.error;
+    if (r.ok) { fileName.value = ""; files.dataset.names = ""; }
+  }
+
+  // ---- dragging: one gesture, the latest position sent each time the last one is in
+  function at(e) {
+    const r = frame.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+  }
+  function onDown(e) {
+    if (e.button !== 0 || !mid) return;
+    e.preventDefault();
+    stage.focus();
+    if (view === "camera") { camDown(e); return; }
+    const [x, y] = at(e), t = e.target;
+    if (drawing) {                          // drawing a mask: a click adds a point, the first closes it
+      const first = drawing.points[0];
+      if (drawing.points.length >= 3 && Math.hypot((x - first[0]) * fw, (y - first[1]) * fh) < 9) finishDrawing();
+      else { drawing.points.push([x, y]); drawOverlay(); }
+      return;
+    }
+    let kind = "box";
+    if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
+      kSel = Number(t.dataset.kcorner);
+      drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};
+      svg.setPointerCapture(e.pointerId);
+      drawOverlay();
+      return;
+    }
+    kSel = null;
+    if (t.dataset.handle) {                 // a bezier handle of the current mask
+      const [m, n, which] = t.dataset.handle.split("/"), hs = mask(m) && mask(m).handles, h = hs && hs[Number(n) - 1];
+      if (!h) return;
+      drag = {kind: "ctl", mask: m, n: Number(n), which, start: h[which === "in" ? 0 : 1].slice(), x0: x, y0: y, x, y, moved: false};
+      svg.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (t.dataset.key) {
+      const k = t.dataset.key, id = parse(k)[0];
+      if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; lastMesh = k; }
+      kind = "points";
+      if (e.shiftKey && sel.has(k)) { sel.delete(k); kind = "none"; }
+      else if (e.shiftKey) sel.add(k);
+      else if (!sel.has(k)) sel = new Set([k]);
+    } else if (t.dataset.sid || t.dataset.mid) {
+      const m = t.dataset.mid && mask(t.dataset.mid);
+      const ks = m ? maskKeys(m) : [1, 2, 3, 4].map(n => key(t.dataset.sid, n));
+      if (m) { curMask = m.id; focus = "mask"; } else { current = t.dataset.sid; focus = "surface"; }
+      kind = "points";
+      if (e.shiftKey) ks.forEach(k => sel.add(k));
+      else if (!ks.every(k => sel.has(k))) sel = new Set(ks);
+    } else if (!e.shiftKey) sel = new Set();
+    const from = {};
+    for (const k of sel) {
+      const [id, n] = parse(k), s = surface(id);
+      if (Array.isArray(n)) { if (s && view === "to" && s.mesh) from[k] = meshOut(s)[n[0]][n[1]].slice(); continue; }
+      const p = pointsOf(id);
+      if (p && p[n - 1]) from[k] = p[n - 1].slice();
+    }
+    drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel)};
+    svg.setPointerCapture(e.pointerId);
+    draw();
+  }
+  function onMove(e) {
+    if (view === "camera") { camMove(e); return; }
+    if (drawing) { drawing.hover = at(e); drawOverlay(); return; }
+    if (!drag) return;
+    [drag.x, drag.y] = at(e);
+    if (!drag.moved && Math.hypot((drag.x - drag.x0) * fw, (drag.y - drag.y0) * fh) < 3) return;
+    drag.moved = true;
+    if (drag.kind === "keystone") {
+      const p = [drag.start[0] + drag.x - drag.x0, drag.start[1] + drag.y - drag.y0];
+      kframe[drag.n - 1] = p;
+      pending = [{op: "map_keystone", id: mid, points: [[drag.n, ...p]]}];
+      pump();
+    } else if (drag.kind === "ctl") {
+      const m = mask(drag.mask), h = m && m.handles && m.handles[drag.n - 1];
+      if (!h) return;
+      const p = [drag.start[0] + drag.x - drag.x0, drag.start[1] + drag.y - drag.y0];
+      h[drag.which === "in" ? 0 : 1] = p;
+      pending = [{op: "map_points", id: mid, mask: m.id, which: drag.which, points: [[drag.n, ...p]]}];
+      pump();
+    } else if (drag.kind === "points") {
+      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {}, meshBy = {}, byMask = {};
+      for (const [k, [px, py]] of Object.entries(drag.from)) {
+        const [id, n] = parse(k), s = surface(id), m = s ? null : mask(id), to = [px + dx, py + dy];
+        if (s && Array.isArray(n)) {
+          override[k] = to;
+          (meshBy[id] = meshBy[id] || []).push([...n, ...to]);
+        } else if (s) (by[id] = by[id] || []).push([n, ...to]);
+        else if (m) {                     // its handles go with it, as the host moves them
+          const [ox, oy] = m.points[n - 1], h = m.handles && m.handles[n - 1];
+          if (h) m.handles[n - 1] = h.map(([hx, hy]) => [hx + to[0] - ox, hy + to[1] - oy]);
+          m.points[n - 1] = to;
+          (byMask[id] = byMask[id] || []).push([n, ...to]);
+        }
+      }
+      const snap = snapOn && view === "to" ? [SNAP_PX / fw, SNAP_PX / fh] : null;
+      for (const [sid, points] of Object.entries(by)) {   // as the host will: snapped, welded corners carried
+        const s = surface(sid);
+        for (const [n, x, y] of snap ? snapped(sid, points, snap) : points) {
+          s[view][n - 1] = [x, y];
+          if (view === "to") for (const [o, k] of welded(sid, n)) if (surface(o)) surface(o).to[k - 1] = [x, y];
+        }
+      }
+      pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points, ...(snap ? {snap} : {})}))
+        .concat(Object.entries(meshBy).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: "mesh", points})))
+        .concat(Object.entries(byMask).map(([m, points]) => ({op: "map_points", id: mid, mask: m, points})));
+      pump();
+    } else if (drag.kind === "box") {
+      const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
+      sel = new Set(drag.kept);
+      const inside = ([px, py]) => px >= x0 && px <= x1 && py >= y0 && py <= y1;
+      for (const s of visible()) {
+        s[view].forEach((p, i) => { if (inside(p)) sel.add(key(s.id, i + 1)); });
+        const grid = view === "to" && s.id === current ? meshOut(s) : null;
+        if (grid) grid.forEach((row, r) => row.forEach((p, c) => { if (!cornerOf(s.mesh, r, c) && inside(p)) sel.add(mkey(s.id, r, c)); }));
+      }
+      if (view === "to") for (const m of masks()) m.points.forEach((p, i) => { if (inside(p)) sel.add(key(m.id, i + 1)); });
+    }
+    drawOverlay();
+  }
+  function snapped(sid, points, [rx, ry]) {  // a surface's moved corners, snapped as mapping.py's map_points does
+    const own = new Set(points.map(([n]) => key(sid, n)));
+    for (const [n] of points) for (const [o, k] of welded(sid, n)) own.add(key(o, k));
+    let best = null;
+    for (const [n, x, y] of points)
+      for (const o of surfaces()) if (o.id !== sid) o.to.forEach(([tx, ty], i) => {
+        if (own.has(key(o.id, i + 1))) return;
+        const d = ((tx - x) / rx) ** 2 + ((ty - y) / ry) ** 2;
+        if (d <= 1 && (!best || d < best.d)) best = {d, n, tx, ty, dx: tx - x, dy: ty - y};
+      });
+    if (!best) return points;
+    return points.map(([n, x, y]) => (n === best.n ? [n, best.tx, best.ty] : [n, x + best.dx, y + best.dy]));
+  }
+  function onUp() {
+    if (view === "camera") { camUp(); return; }
+    if (!drag) return;
+    drag = null;
+    if (gesture && !inflight && !pending) endGesture();     // else the last send ends it
+    draw();
+  }
+  async function pump() {
+    if (inflight || !pending) return;
+    const edits = pending, id = mid;
+    pending = null; inflight = true;
+    const start = gesture ? [] : [{op: "map_gesture", id, gesture: "start"}];
+    gesture = id;
+    try { await edit(start.concat(edits)); } catch (err) { /* the app is stopping */ }
+    inflight = false;
+    if (pending) pump();
+    else if (!drag && gesture) endGesture();
+  }
+  function endGesture() {
+    const id = gesture;
+    gesture = null;
+    edit([{op: "map_gesture", id, gesture: "end"}]);
+  }
+
+  // ---- keys, while the view has the focus
+  function stepPoint(d) {
+    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n))).concat(view === "to" ? masks().flatMap(maskKeys) : []);
+    if (!all.length) return;
+    const at = sel.size ? Math.max(...[...sel].map(k => all.indexOf(k))) : (d > 0 ? -1 : 0);
+    const next = all[(at + d + all.length) % all.length];
+    sel = new Set([next]);
+    const id = parse(next)[0];
+    if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; }
+    draw();
+  }
+  function selectLine(row) {               // R / C: the row or column of the mesh point (or corner) last picked
+    const [sid, n] = lastMesh ? parse(lastMesh) : [current, null], s = surface(sid), m = s && s.mesh;
+    if (!m || view !== "to" || n === null) return;
+    const [r, c] = Array.isArray(n) ? n : [[0, 0], [0, m.cols], [m.rows, m.cols], [m.rows, 0]][n - 1];
+    const ks = [];
+    for (let i = 0; i <= (row ? m.cols : m.rows); i++) {
+      const [rr, cc] = row ? [r, i] : [i, c], corner = cornerOf(m, rr, cc);
+      ks.push(corner ? key(sid, corner) : mkey(sid, rr, cc));
+    }
+    sel = new Set(ks);
+    current = sid;
+    draw();
+  }
+  function onKey(e) {                     // the Fixed keys while drawing a mask; the rest are keyBindings'
+    if (!drawing) return;
+    const k = e.key;
+    if (k === "Enter") finishDrawing();
+    else if (k === "Escape") { drawing = null; draw(); }
+    else if (k === "Backspace") { drawing.points.pop(); drawOverlay(); }
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  // Its keys (keys.py's Mapping scope, #453), while the focus is inside the stage: in the Camera
+  // view only undo and redo, and none while drawing a mask (those are onKey's). Not taken (false),
+  // a key goes on to the Global scope and the page.
+  const mapKey = (fn, camera) => e => {
+    if (!mid || drawing || (view === "camera" && !camera)) return false;
+    fn(e);
+  };
+  function nudge([dx, dy], step) {          // the picked keystone corner, else the selected points
+    if (keyOn && kSel && view === "to") {
+      const [w, h] = info.size, [x, y] = kframe[kSel - 1];
+      kframe[kSel - 1] = [x + dx * step / w, y + dy * step / h];
+      edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx * step / w, y + dy * step / h]]}]);
+    } else transform({move: [dx * step, dy * step]});
+  }
+  // the pane: its stage, whichever one holds the focus (the view rebuilds it)
+  keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest(".map-stage"))});
+  keyBindings.on("map_undo", mapKey(() => edit([{op: "map_undo", id: mid}]), true));
+  keyBindings.on("map_redo", mapKey(() => edit([{op: "map_redo", id: mid}]), true));
+  for (const [way, d] of Object.entries({left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]})) {
+    for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {
+      keyBindings.on(`map_nudge_${way}${size}`, mapKey(() => nudge(d, CFG.mapping.nudge[step])));
+    }
+  }
+  keyBindings.on("map_next_point", mapKey(() => stepPoint(1)));
+  keyBindings.on("map_previous_point", mapKey(() => stepPoint(-1)));
+  keyBindings.on("map_row", mapKey(() => selectLine(true)));
+  keyBindings.on("map_column", mapKey(() => selectLine(false)));
+  // taken whenever it isn't drawing's Backspace, so it never deletes the node graph's boxes
+  keyBindings.on("map_remove", () => { if (drawing) return false; if (mid && view !== "camera") removeCurrent(); });
+  keyBindings.on("map_edit", mapKey(() => flip("edit")));
+  keyBindings.on("map_test_card", mapKey(() => flip("test_card")));
+  addEventListener("resize", () => draw());
+  // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
+  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn,
+                                 point: pointFields ? {what: pointFields.what.textContent, x: pointFields.x.value, y: pointFields.y.value} : null,
+                                 surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
+                                 mesh_handles: svg ? svg.querySelectorAll("circle.mhandle").length : 0,
+                                 welds: svg ? svg.querySelectorAll("circle.weld").length : 0,
+                                 soft_zones: svg ? svg.querySelectorAll("polygon.soft").length : 0,
+                                 mask: curMask, masks: svg ? svg.querySelectorAll("path.maskshape").length : 0,
+                                 blend: blendPlan, blend_parts: blendView ? blendView.querySelectorAll("rect.part").length : 0,
+                                 drawing: drawing ? drawing.points.length : null,
+                                 keystone: keyOn ? kframe : null, keystone_handles: svg ? svg.querySelectorAll("rect.khandle").length : 0});
+  return {update};
+})();
