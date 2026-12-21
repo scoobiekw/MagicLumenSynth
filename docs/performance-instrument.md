@@ -188,12 +188,14 @@ next frame, so that frame takes about 32 ms (median of 20 swaps, against 3.6 ms 
 first swap to a chain about 400 ms while its programs compile: one or two frames dropped at 60 fps
 each time. Switching between chains that are already in the patch, an FX send Matrix feeding every
 chain and an FX return Matrix choosing which one comes back, costs one crosspoint (0.3 ms) and no
-slower frame; only the chain the return shows runs (on air), so the idle chains cost nothing. Until
-pre-warm lands, a mid-show change of chain is smoothest as a route (the two Matrices, or a Bus
-router as the performance instrument's FX return has), and Swap is for changing what a slot holds
-between songs. A Swap now keeps a send and return wired even when the library Group's ports are
-named otherwise than the Group's (by order, and a single send feeds every input), so it no longer
-loses its input and output mapping.
+slower frame; only the chain the return shows runs (on air), so the idle chains cost nothing.
+Pre-warm would remove the first swap's 400 ms but not the 32 ms, which is the live edit itself
+(building the new graph and its framebuffers, running it once off air, the undo history): #735.
+Until then a mid-show change of chain is smoothest as a route (the two Matrices, or a Bus router
+as the performance instrument's FX return has).
+
+A Swap keeps a send and return wired even when the library Group's ports are named otherwise than
+the Group's (#719): see Swap in GLOSSARY.md.
 
 ### 4.3 Control slots and label feedback
 
