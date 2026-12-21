@@ -1919,6 +1919,8 @@ def test_each_module_stands_on_a_card_of_its_own(instrument, styled):
             inside = [c for c in boxes if c[0] <= fx and fx + fw <= c[0] + c[2] and c[1] <= fy and fy + fh <= c[1] + c[3]]
             assert len(inside) == 1 or "_into_" in prop(n, "name") or "mode" in prop(n, "name"), (prop(n, "name"), frame(n))
     assert seen > 40
+    ids = [n.get("ID") for n in tree(blob).iter("node") if (prop(n, "name") or "").endswith(("_card", "_card_edge"))]
+    assert len(ids) == len(set(ids))                    # a card a part, each its own node
     a1 = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
     black, invert = frame(a1["page1_m2_black"]), frame(a1["page1_m1_invert"])     # Luma key's own, not under Colour's
     assert black[0] > invert[0] + invert[2]

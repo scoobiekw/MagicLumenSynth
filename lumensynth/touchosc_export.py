@@ -3670,10 +3670,9 @@ def _drawn(pp, page, item, frame, colour):
 
 
 def _card_name(page, item):
-    """A card's BOX: <its Bypass>_card (BYPASS_SCRIPT finds it so), else <page>_<instance>_card."""
-    if len(item) > 2:
-        return _slot_name(page, item[2]) + "_card"
-    return (f"{page}_" if len(item[1].params) > 1 else "") + f"{_member(item[1])}_card"
+    """A card's BOX: <its Bypass>_card (BYPASS_SCRIPT finds it so), else <its first control>_card,
+    one a part: an instance wider than a band has a card per band, each named apart."""
+    return _slot_name(page, item[2] if len(item) > 2 else item[1]) + "_card"
 
 
 def _card_nodes(page, item, frame, colour):
@@ -3789,7 +3788,7 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
             overflow.append(s)
             continue
         if s.kind in ("choice", "inputs"):
-            out += _row_nodes(pp, s.key, s, (x, LINES_Y, rw, LINE_H), colour)
+            out += _row_nodes(pp, s.key, s, (x, LINES_Y, rw, LINE_H), colour, named=not _quantize(s))   # as wide (#727)
         else:
             out += _button_nodes(s.key, s, (x, LINES_Y, rw, LINE_H), colour, text_inside=True)
         x += rw + GAP
