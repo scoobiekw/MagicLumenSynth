@@ -16,7 +16,9 @@ for a while (FAILS within FAIL_WINDOW s).
     GET /ws?k=CODE             a WebSocket (RFC 6455; the framing is viewer_feed.py's)
     GET /thumb/<id>?k=CODE&v=<n>   instance <id>'s static thumbnail (thumbs.py) as a JPEG (#768), for a
                                button whose THUMB property names it (served_layout.py); `v` is its version
-                               (the "thumbs" message's), so it is cached for good: a new picture is a new URL.
+                               (the "thumbs" message's: this run's epoch and the frame it is from, unique to
+                               the picture), so it is cached for good: a new picture is a new URL. Asked for
+                               a version that isn't the current one, it gives the current picture, uncached.
                                Encoded here, on the request's thread, once a version (never the frame thread's).
 
 The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
@@ -45,7 +47,7 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
       {"values": {address: [args]}, "full"?: true}   what changed among the addresses the layout
                     listens on (its OSC messages that receive), at most FEEDBACK_HZ a second; all of
                     them when "full".
-      {"thumbs": {id: n}}   the version of each thumbnail the layout's buttons show (THUMB), when
+      {"thumbs": {id: v}}   the version of each thumbnail the layout's buttons show (THUMB), when
                     one changed (a Source routed or edited: thumbs.py reads it back again) and with a
                     full sync; an id with no picture yet is left out. The page fetches /thumb/<id>?v=<n>.
       {"pong": t}
@@ -602,13 +604,19 @@ class WebController:
                     self.feedback_frames += 1
 
     # ------------------------------------------------------------ thumbnails (#768)
+    def thumb_version(self, frame):
+        """A thumbnail's version: this run's epoch and the frame it is from. Frames count again from
+        0 in another run, where the same instance id may show another picture: the browser keeps a
+        thumbnail's URL for good."""
+        return f"{self.layout.epoch}.{frame}"
+
     def thumb_versions(self):
         """{instance id: its thumbnail's version} of those the layout's buttons show that have one."""
         out = {}
         for iid in self.thumb_ids:
             found = self.thumb(iid)
             if found is not None:
-                out[iid] = found[1]
+                out[iid] = self.thumb_version(found[1])
         return out
 
     def thumbs_once(self, clients=None):
@@ -628,25 +636,25 @@ class WebController:
             c.send({"thumbs": versions})
 
     def thumb_jpeg(self, iid):
-        """Instance `iid`'s thumbnail as a JPEG, or None (none yet, or no button shows it): encoded
-        once a version, on the asking request's thread."""
+        """(instance `iid`'s thumbnail as a JPEG, its version), or None (none yet, or no button shows
+        it): encoded once a version, on the asking request's thread."""
         if iid not in self.thumb_ids:
             return None
         found = self.thumb(iid)
         if found is None:
             return None
-        pixels, version = found
+        pixels, version = found[0], self.thumb_version(found[1])
         with self._jpeg_lock:
             cached = self._jpegs.get(iid)
         if cached is not None and cached[0] == version:
-            return cached[1]
+            return cached[1], version
         buf = io.BytesIO()
         Image.fromarray(pixels, "RGB").save(buf, "JPEG", quality=THUMB_QUALITY)
         data = buf.getvalue()
         with self._jpeg_lock:
             self._jpegs = {k: v for k, v in self._jpegs.items() if k in self.thumb_ids}
             self._jpegs[iid] = (version, data)
-        return data
+        return data, version
 
     def _feedback_loop(self, stop):
         period, looked = 1.0 / FEEDBACK_HZ, 0.0
@@ -706,10 +714,12 @@ def _handler(controller):
             if url.path == "/ws":
                 return self._socket(code.upper())
             if thumb:
-                data = controller.thumb_jpeg(unquote(url.path[len("/thumb/"):]))
-                if data is None:
+                found = controller.thumb_jpeg(unquote(url.path[len("/thumb/"):]))
+                if found is None:
                     return self._send(404, b"no thumbnail", "text/plain")
-                return self._send(200, data, "image/jpeg", THUMB_CACHE)
+                data, version = found               # an old version's URL: the picture now, never kept under it
+                asked = (parse_qs(url.query).get("v") or [""])[0]
+                return self._send(200, data, "image/jpeg", THUMB_CACHE if asked == version else "no-store")
             if url.path == "/":
                 with open(PAGE, "rb") as f:         # its manifest link carries the code (a known-good one)
                     page = f.read().replace(b"__CODE__", quote(controller.code).encode())

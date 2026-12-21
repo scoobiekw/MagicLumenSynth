@@ -103,6 +103,7 @@ class Node {
     this.env = null;
     this.pictureId = null;          // the instance whose thumbnail it shows (a script picks it from its THUMB)
     this.stepPictures = [];         // a RADIO's: each step's, or null
+    this.failedSrc = null;          // a picture's URL that didn't load: not asked for again
     this.load(raw, true);
     this.children = raw[5].map(c => new Node(c, this));
   }
@@ -1440,17 +1441,21 @@ const INTERACTIVE = new Set(["BUTTON", "FADER", "XY", "RADIO", "RADIAL", "ENCODE
 // (cached for good by the browser); none until the host has a picture for it
 function thumbUrl(id) {            // its picture's URL, or null while the host has none
   const v = id ? thumbs[id] : undefined;
-  return v === undefined ? null : `/thumb/${encodeURIComponent(id)}?k=${encodeURIComponent(CODE)}&v=${v}`;
+  return v === undefined ? null : `/thumb/${encodeURIComponent(id)}?k=${encodeURIComponent(CODE)}&v=${encodeURIComponent(v)}`;
 }
 function picture(node) {
   const src = thumbUrl(node.pictureId);
   let img = node.el.querySelector(":scope>img");
-  if (src === null) { if (img) img.remove(); return false; }
+  if (src === null || src === node.failedSrc) { if (img) img.remove(); return false; }
   if (!img) {
     img = document.createElement("img");
     img.alt = ""; img.draggable = false; img.decoding = "async";
-    img.onerror = () => img.remove();           // gone meanwhile: the plain button, till the next version
-    node.el.firstChild.style.zIndex = "1";      // its drawing over the picture
+    img.onerror = () => {                       // gone meanwhile: the plain button, till the next version
+      node.failedSrc = img.getAttribute("src");
+      img.remove(); redraw(node);
+    };
+    node.el.style.isolation = "isolate";        // its drawing over the picture, under the nodes after it
+    node.el.firstChild.style.zIndex = "1";
     node.el.append(img);
   }
   if (img.getAttribute("src") !== src) img.setAttribute("src", src);
