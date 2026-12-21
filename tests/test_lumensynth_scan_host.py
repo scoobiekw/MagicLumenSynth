@@ -90,6 +90,30 @@ def test_the_mapping_draws_the_pattern_pixel_for_pixel_over_everything(host):
     assert (host.sent_frame("map1") == before).all()                # the picture, its mask and overlay are back
 
 
+class FrameTimed(scanner.FrameTap):
+    """A tap whose clock is the camera frames it has been handed, at 30 a second: the scan's
+    settle, latency and holds counted in frames the host ran, not wall-clock seconds, which a
+    loaded runner draws few frames in (#740: the latency's white was watched for 0.3 s, which
+    one frame, still black, could fill)."""
+    FPS = 30
+
+    def __init__(self):
+        self.frames = 0
+        super().__init__(clock=lambda: self.frames / self.FPS)
+
+    def put(self, image, swizzle="RGBA"):
+        self.frames += 1                # the frame thread's alone
+        super().put(image, swizzle)
+
+
+@pytest.fixture
+def frame_timed(monkeypatch):
+    """Scans timed by FrameTimed, quickly: 3 frames' settle, a latency of up to 9."""
+    monkeypatch.setattr(scanner, "FrameTap", FrameTimed)
+    monkeypatch.setattr(scanner, "SETTLE", 3 / FrameTimed.FPS)
+    monkeypatch.setattr(scanner, "LATENCY_MOST", 9 / FrameTimed.FPS)
+
+
 def _run(host, s):
     """Run frames until scan `s` ends (as the frame thread would)."""
     deadline = time.monotonic() + 60
@@ -100,10 +124,8 @@ def _run(host, s):
 
 
 @pytest.mark.parametrize("watched", [True, False])     # previewed, or idle: either feeds the scan
-def test_a_scan_through_the_host_decodes_its_own_output_and_puts_the_camera_back(host, monkeypatch, tmp_path,
+def test_a_scan_through_the_host_decodes_its_own_output_and_puts_the_camera_back(host, frame_timed, tmp_path,
                                                                                 watched):
-    monkeypatch.setattr(scanner, "SETTLE", 0.1)
-    monkeypatch.setattr(scanner, "LATENCY_MOST", 0.3)
     host.load_patch(patch())
     if watched:
         host.watch(["cam1"])
@@ -197,9 +219,7 @@ def test_a_scans_rectangle_from_a_region_or_a_surfaces_pin(host):
         host._scan_rect(inst, SIZE, "surface9", None)
 
 
-def test_a_tile_scan_decodes_in_the_whole_outputs_px_and_is_kept_as_the_surfaces(host, monkeypatch, tmp_path):
-    monkeypatch.setattr(scanner, "SETTLE", 0.1)
-    monkeypatch.setattr(scanner, "LATENCY_MOST", 0.3)
+def test_a_tile_scan_decodes_in_the_whole_outputs_px_and_is_kept_as_the_surfaces(host, frame_timed, tmp_path):
     host.load_patch(patch())
     host.watch(["cam1"])
     host.run_frame()
