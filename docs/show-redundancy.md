@@ -97,14 +97,16 @@ first or alone: the router also serves a single machine feeding two projector se
 - **Backup starts read-only.** A deliberate unlock allows a live edit in a show or rehearsal;
   then the operator promotes Backup to Primary, and the router switch follows the operator's
   instruction, as a physical router change is not frame-clean (#789).
+- **Roles swap:** when Backup becomes Primary, the old Primary becomes Backup and follows the
+  new Primary. If the new Backup's clips, shaders or patches are out of date it shows the
+  operator a notice; the operator chooses when to sync, nothing syncs by itself during a show,
+  and a sync must not disturb the new Primary's performance (#775, #776, #777 to #779, #789).
 
 ## Open questions for the maintainer
 
 1. **Sync model:** state mirror, command replay or a hybrid, and hot or warm standby (either
    works). The maintainer says this **needs a deeper discussion**; #771 stays open for it.
-2. After the roles swap, does the old Primary **follow the new Primary** (so the live edit is
-   kept) or stay as it is? (#771, #789)
-3. The exact model label and firmware of the Lightware router, and its protocol. (#772)
-4. How many projectors, and does each have its own router output? (#772)
-5. Should Backup follow the Transport and Master clock over the same feed, or take Link for
+2. The exact model label and firmware of the Lightware router, and its protocol. (#772)
+3. How many projectors, and does each have its own router output? (#772)
+4. Should Backup follow the Transport and Master clock over the same feed, or take Link for
    tempo and a Transport feed? (#774)
