@@ -41,6 +41,7 @@ which are not Key bindings, and the node graph's Mouse navigation (#455), four c
 short list (MOUSE_CHOICES), kept as Key bindings are: the Profile's, with the performer's changes
 on top (Bindings.mouse).
 """
+import json
 import sys
 import threading
 from dataclasses import dataclass
@@ -476,6 +477,76 @@ def table():
     return [{"id": a.id, "label": a.label, "scope": a.scope, "keys": list(in_use[a.id]), "repeats": a.repeats,
              "family": a.family, "changed": a.id in changes, "lost": lost(a.id, changes, in_use, profile)}
             for a in ACTIONS]
+
+
+# Export and Import (#457): a keys file is a format version, the Profile's name and only the
+# performer's changes (keys and Mouse navigation), as settings keep them (docs/adr/0010).
+FILE_KIND = "magiclumensynth-keys"          # a keys file's "kind" (Export… on the Keys page)
+FILE_FORMAT = 1
+FILE_NAME = "MagicLumenSynth keys.json"
+
+
+def export_doc(bindings=None):
+    """The Key bindings in use (`current`'s), as a keys file: {"kind", "format", "profile",
+    "changes", "mouse"}, only the changes from the Profile."""
+    b = current if bindings is None else bindings
+    with b._lock:                           # one edit's state, not halves of two
+        profile, changes, mouse = b.profile, dict(b.changes), dict(b.mouse_changes)
+    return {"kind": FILE_KIND, "format": FILE_FORMAT, "profile": profile,
+            "changes": {a: list(v) for a, v in changes.items()}, "mouse": mouse}
+
+
+def export_text(bindings=None):
+    """(a keys file's text, a file name for it)."""
+    return json.dumps(export_doc(bindings), indent=1), FILE_NAME
+
+
+def import_doc(doc):
+    """A keys file read for Import… on the Keys page: {"profile", "changes", "mouse" (as settings
+    keep them), "fell_back" (the file's Profile when this release hasn't it: LumenSynth instead,
+    the changes on top; else None), "skipped": [{"what", "why"}] (a change naming an Action or
+    Mouse navigation choice this release hasn't, or a key it can't read: left out)}. Raises
+    ValueError for a file that isn't a keys file this release reads; nothing is changed here."""
+    if not isinstance(doc, dict) or doc.get("kind") != FILE_KIND:
+        raise ValueError("this isn't a keys file (File > Settings > Keys > Export…)")
+    fmt = doc.get("format")
+    if not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1:
+        raise ValueError("this keys file has no format version")
+    if fmt > FILE_FORMAT:
+        raise ValueError("this keys file comes from a newer MagicLumenSynth: update to import it")
+    changes, mouse = doc.get("changes", {}), doc.get("mouse", {})
+    if not isinstance(changes, dict) or not isinstance(mouse, dict):
+        raise ValueError("this keys file is damaged: its changes must be {action: [key, ...]} and "
+                         "its Mouse navigation {choice: option}")
+    named = doc.get("profile")
+    profile = profile_name(named)
+    kept_keys, kept_mouse, skipped = {}, {}, []
+    for aid, bound in changes.items():
+        if aid not in BY_ID:
+            skipped.append({"what": str(aid), "why": "this release has no such Action"})
+            continue
+        try:
+            kept_keys.update(clean_changes({aid: bound}, profile=profile))
+        except ValueError as e:
+            skipped.append({"what": BY_ID[aid].label, "why": str(e)})
+    for cid, option in mouse.items():
+        try:
+            kept_mouse.update(clean_mouse({cid: option}, profile=profile))
+        except ValueError as e:
+            skipped.append({"what": MOUSE_BY_ID[cid].label if cid in MOUSE_BY_ID else str(cid), "why": str(e)})
+    return {"profile": profile, "changes": clean_changes(kept_keys, profile=profile),
+            "mouse": clean_mouse(kept_mouse, profile=profile),
+            "fell_back": None if named is None or named == profile else str(named),
+            "skipped": skipped}
+
+
+def import_text(text):
+    """import_doc of a keys file's text."""
+    try:
+        doc = json.loads(text)
+    except (TypeError, ValueError):
+        raise ValueError("this isn't a keys file: it isn't JSON") from None
+    return import_doc(doc)
 
 
 OPS = ("add", "clear", "family", "reset", "reset_all")

@@ -952,7 +952,7 @@ const menubar = (() => {
   // The Profile (#456) is chosen at the top: switching keeps the changes on top. A change that took
   // another Action's key from the Profile (an inherited conflict) is red on both rows, with a badge.
   async function keysPage() {
-    let model = await api("/api/keys"), query = "", ask = null, said = null, waiting = null;   // waiting: the chip pressed
+    let model = await api("/api/keys"), query = "", ask = null, said = null, told = null, waiting = null;   // waiting: the chip pressed; told: Export's or Import's result
     const d = $("keysDialog") || document.body.appendChild(Object.assign(document.createElement("dialog"), {id: "keysDialog"}));
     d.textContent = "";
     const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
@@ -960,30 +960,73 @@ const menubar = (() => {
     const rows = el("div", {className: "keys-rows"});
     const resetAll = el("button", {textContent: "Reset all", title: "Every Action's keys and the Mouse navigation back to the Profile's"});
     const close = el("button", {textContent: "Close"});
+    const exportKeys = el("button", {textContent: "Export…", title: "Save the Profile's name and your changes as a file (#457)"});
+    const importKeys = el("button", {textContent: "Import…", title: "Replace the Profile and your changes with a keys file's"});
     const profile = el("select", {id: "keysProfileChoice", title: "The keys and mouse your changes are kept on top of"});
     profile.onchange = () => edit("profile", {action: "profile", profile: profile.value});
     d.append(el("h2", {textContent: "Keys"}),
              el("div", {className: "keys-profile"}, el("label", {textContent: "Profile "}, profile),
                 el("span", {className: "dim", id: "keysProfile"})),
              el("div", {className: "bad", id: "keysInherited"}), search, rows,
-             el("div", {className: "actions"}, resetAll, close));
+             el("div", {className: "actions"}, exportKeys, importKeys, resetAll, close));
     const stop = () => { waiting = null; keyBindings.capture(null); };
     close.onclick = () => { stop(); d.close(); };
     d.onclose = stop;
     search.oninput = () => { query = search.value.toLowerCase(); draw(); };
     resetAll.onclick = () => { ask = {id: "*", text: "Every Action's keys and the Mouse navigation back to the Profile's?", yes: "Reset all",
                                       go: () => edit("reset_all", {})}; draw(); };
+    exportKeys.onclick = async () => {
+      stop();
+      const r = await api("/api/keys", {op: "export"}).catch(e => ({ok: false, error: String(e)}));
+      ask = said = told = null;
+      if (!r.ok) said = {id: "*", text: r.error};
+      else if (winApi() && winApi().save_keys_file) {
+        const saved = await winApi().save_keys_file(r.file, r.text);
+        if (saved && saved.ok) told = `Exported to ${saved.path}`;
+        else if (saved) said = {id: "*", text: saved.error};
+      } else {
+        const a = Object.assign(document.createElement("a"), {download: r.file,
+          href: URL.createObjectURL(new Blob([r.text], {type: "application/json"}))});
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        told = `Exported as ${r.file}`;
+      }
+      draw();
+    };
+    importKeys.onclick = async () => {
+      stop();
+      let text;
+      if (winApi() && winApi().open_keys_file) {
+        const r = await winApi().open_keys_file();
+        if (!r) return;
+        if (!r.ok) { ask = told = null; said = {id: "*", text: r.error}; return draw(); }
+        text = r.text;
+      } else text = await pickTextFile();
+      if (text == null) return;
+      said = told = null;
+      ask = {id: "*", text: "Replace your Profile and every change of yours (keys and mouse) with the file's?", yes: "Import",
+             go: async () => {
+               const r = await edit("import", {text});
+               if (!r.ok) return;
+               const n = r.skipped.length;
+               told = "Imported." + (r.fell_back ? ` This version has no Profile "${r.fell_back}", so your changes are on top of ${model.profile}.` : "")
+                 + (n ? ` Left out, as this version can't use ${n === 1 ? "it" : "them"}: ${r.skipped.map(s => `${s.what} (${s.why})`).join("; ")}.` : "");
+               draw();
+             }};
+      draw();
+    };
     async function edit(op, more) {
       stop();
       const r = await api("/api/keys", {op, ...more}).catch(e => ({ok: false, error: String(e)}));
-      ask = said = null;
+      ask = said = told = null;
       if (r.ok) {
         model = r.keys; keyBindings.set(r.table);
         if (r.mouse) { mouseNavigation(r.mouse); mouseNavHeld = performance.now() + 1000; }    // this window's graph at once
       }
       else if (r.taken) ask = {id: more.action, text: r.error, yes: "Move", go: () => edit(op, {...more, move: true})};
-      else said = {id: more.action, text: r.error};
+      else said = {id: more.action || "*", text: r.error};
       draw();
+      return r;
     }
     function press(button, row, old) {           // the next key pressed is bound (in old's place)
       const was = button.textContent;
@@ -1039,6 +1082,7 @@ const menubar = (() => {
       }
       mouseRows();
       if (said && !said.shown) top.textContent = said.text;
+      if (told) top.after(el("div", {className: "dim", id: "keysTold", textContent: told}));
       rows.append(el("h3", {textContent: "Fixed keys"}));
       const fixed = el("table", {className: "keys-table dim"});
       for (const [k, says] of model.fixed) { const tr = fixed.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = says; }

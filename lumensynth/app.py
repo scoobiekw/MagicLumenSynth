@@ -341,11 +341,14 @@ HTTP API (JSON in and out):
                               "binding", "old", "move"}: one edit (keys.edited; reset_all
                               Mouse navigation's too), or {"op": "mouse", "choice", "option"
                               (null: the Profile's)}: a Mouse navigation choice (#455), or {"op":
-                              "profile", "profile"}: the Profile (#456), kept in settings
-                              (keys.json: only the changes from the Profile, never the patch) and
-                              in use at once in every window (App.keys_edit); {"ok", "keys",
-                              "table"}, or {"ok": false, "taken": {...}, "error": "... Move it
-                              here?"}, or {"ok": false, "error"}
+                              "profile", "profile"}: the Profile (#456), or {"op": "import",
+                              "text": a keys file}: all of them replaced (#457; the answer adds
+                              "fell_back", "skipped"), kept in settings (keys.json: only the
+                              changes from the Profile, never the patch) and in use at once in
+                              every window (App.keys_edit); {"ok", "keys", "table"}, or {"ok":
+                              false, "taken": {...}, "error": "... Move it here?"}, or {"ok":
+                              false, "error"}. {"op": "export"}: {"ok", "text", "file"}, a keys
+                              file (#457), changing nothing
   POST /api/quit              stop the app (the window closes)
 """
 import base64
@@ -1313,17 +1316,27 @@ class App:
         (keys.json, only the changes) and in use at once: the menus, every window's page (with its
         next menu) and the Full Screen windows (keys.current). {"op": "mouse", "choice", "option"}
         sets a Mouse navigation choice (#455); reset_all drops its changes too. {"op": "profile",
-        "profile"} chooses the Profile (#456), keeping the changes on top. {"ok", "keys": the
+        "profile"} chooses the Profile (#456), keeping the changes on top. {"op": "export"} ->
+        {"ok", "text", "file"}: a keys file (#457, keys.export_text); {"op": "import", "text"}
+        replaces the Profile and every change with the file's (keys.import_text), adding
+        "fell_back" and "skipped" to the answer. {"ok", "keys": the
         page again, "table": keys.table(), "mouse": Mouse navigation in use}; a key another Action of the Scope has, {"ok": false, "taken":
         {"binding", "shown", "action", "label"}, "error": the question}, for the page to ask and
         send again with "move"; else {"ok": false, "error"}, changing nothing."""
-        texts = {k: body.get(k) for k in ("op", "action", "binding", "old", "choice", "option", "profile")}
+        texts = {k: body.get(k) for k in ("op", "action", "binding", "old", "choice", "option", "profile", "text")}
         if not all(v is None or isinstance(v, str) for v in texts.values()):
-            return {"ok": False, "error": "op, action, binding, old, choice, option and profile are text"}
+            return {"ok": False, "error": "op, action, binding, old, choice, option, profile and text are text"}
+        if texts["op"] == "export":
+            text, filename = keys.export_text()
+            return {"ok": True, "text": text, "file": filename}
+        imported = None
         try:
             with self._keys_lock:               # two windows' edits at once: one after the other
                 changes, mouse, profile = keys.current.changes, keys.current.mouse_changes, keys.current.profile
-                if texts["op"] == "profile":
+                if texts["op"] == "import":      # replaces them all (the page asked first)
+                    imported = keys.import_text(texts["text"])
+                    profile, changes, mouse = imported["profile"], imported["changes"], imported["mouse"]
+                elif texts["op"] == "profile":
                     if texts["profile"] not in keys.PROFILES:
                         raise ValueError(f"there is no Profile {texts['profile']!r}")
                     profile = texts["profile"]      # the changes stay on top (written against it below)
@@ -1343,7 +1356,10 @@ class App:
             return {"ok": False, "error": str(e)}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the keys: {e}"}
-        return {"ok": True, "keys": keys.page(), "table": keys.table(), "mouse": keys.current.mouse()}
+        out = {"ok": True, "keys": keys.page(), "table": keys.table(), "mouse": keys.current.mouse()}
+        if imported is not None:
+            out.update(fell_back=imported["fell_back"], skipped=imported["skipped"])
+        return out
 
     def menu(self, window):
         """The menu bar of the page showing `window` (menu.build)."""

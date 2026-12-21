@@ -33,6 +33,7 @@ TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
 GROUP_FILE_TYPES = ("Groups (*.json)", "All files (*.*)")
 PRESETS_FILE_TYPES = ("Presets (*.json)", "All files (*.*)")
+KEYS_FILE_TYPES = ("Keys (*.json)", "All files (*.*)")
 TOUCHOSC_FILE_TYPES = ("TouchOSC layouts (*.tosc)", "All files (*.*)")
 MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.flac;*.mp3;*.aac;*.m4a;*.ogg;"
                     "*.opus;*.aif;*.aiff;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.qoi;*.tga;*.gif;*.exr)",
@@ -273,6 +274,16 @@ class WindowApi:
         """Choose where to save a presets file (File > Export presets…) and write `text` there:
         as save_group_file."""
         return self._save_text(filename, text, PRESETS_FILE_TYPES, "the Presets")
+
+    def open_keys_file(self):
+        """Choose a keys file (File > Settings > Keys > Import…, #457): as open_group_file. The
+        page imports the text (POST /api/keys)."""
+        return self._open_text(KEYS_FILE_TYPES)
+
+    def save_keys_file(self, filename, text):
+        """Choose where to save a keys file (Export… on the Keys page) and write `text` there: as
+        save_group_file."""
+        return self._save_text(filename, text, KEYS_FILE_TYPES, "the keys")
 
     def _open_text(self, file_types):
         import webview
