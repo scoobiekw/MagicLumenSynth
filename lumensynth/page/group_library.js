@@ -104,7 +104,7 @@ const groupLibraryPanel = (() => {
       const chip = el("button", {className: "chip" + (g.name === chosen ? " on" : ""), textContent: g.label, draggable: true,
         title: `${g.description || g.name}${g.builtin ? " (built in)" : g.look ? " (a Look)" : ""}: drag it onto the node graph, a wire or an input port`});
       chip.onclick = () => { chosen = g.name; fill(); buttons(); };
-      chip.ondragstart = e => { e.dataTransfer.setData(GROUP_DRAG, g.name); e.dataTransfer.effectAllowed = "copy"; };
+      chip.ondragstart = e => { e.dataTransfer.setData(GROUP_DRAG, g.name); e.dataTransfer.effectAllowed = "copyMove"; };   // copyMove: Shift (a move) still drops (#717)
       list.append(chip);
     }
     if (!sorted.length) list.append(el("span", {className: "msg", textContent: "No Groups yet: right-click a Group in the node graph > Save to Group library"}));

@@ -519,7 +519,7 @@ A frame kept as the background, with the scene empty, so that what differs from 
 _Avoid_: background plate, reference frame
 
 **Router**:
-The family of modules that send pictures from their inputs to their outputs: the Bus router and the Matrix router.
+The family of modules that send pictures from their inputs to their outputs: the Bus router and the Matrix router. In the node graph, a wire or a library Group dropped onto a Router's wired input, or onto its box, takes its lowest free input and leaves the others wired; Shift+drop replaces the wired input (scoobiekw/MagicLumenSynth#717).
 _Avoid_: switcher, bank, layer (a Resolume layer is the nearest thing)
 
 **Bus router**:
