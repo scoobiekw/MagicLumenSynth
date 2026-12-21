@@ -44,7 +44,7 @@ const document = {createElement: t => new El(t)};
 const store = {};
 const localStorage = {getItem: k => k in store ? store[k] : null, setItem: (k, v) => { store[k] = String(v); }};
 let STATE = null, shown = null, posted = null, answer = {ok: true};
-const api = async (url, body) => { if (body) { posted = body; return answer; } return ST; };
+const api = async (url, body) => { if (body) { posted = body; if (answer instanceof Error) throw answer; return answer; } return ST; };
 const dialog = (title, body, actions) => { shown = {title, body, actions}; };
 const clockSources = () => Object.assign(new El("ul"), {id: "sources"});
 const pathField = (id, pick, placeholder, value) => {
@@ -251,7 +251,7 @@ await settingsDialog(); shown.actions.find(a => a[0] === "Reset to defaults")[1]
 # --- File > Settings > Web controller (#684, web_controller.py)
 
 def test_ticking_the_web_controller_serves_at_once_and_draws_its_qr_code(tmp_path):
-    ticked, unticked, refused = serve_run(tmp_path, """
+    ticked, unticked, refused, lost, new = serve_run(tmp_path, """
 const now = () => ({qr: (el("controllerQr") || {}).innerHTML || null, url: (el("controllerUrl") || {}).textContent || null,
                     on: el("controllerOn").checked, busy: !!el("controllerOn").disabled, error: el("settingsError").textContent, posted});
 // the stand-in keeps an element's children when its text is set; a browser drops them
@@ -264,8 +264,16 @@ answer = {ok: true, controller: {on: false, code: "ABCD"}, controller_serving:
   {running: false, port: null, error: "", urls: [], clients: [], qr: null}};
 await tick(false); out.push(now());
 answer = {ok: false, error: "couldn't keep the settings: disk full"};
-await tick(true); out.push(now());""", None)
+await tick(true); out.push(now());
+answer = new Error("Failed to fetch");
+await tick(true); out.push(now());
+answer = {ok: true, controller: {on: false, code: "WXYZ"}, controller_serving: {running: false, error: "", urls: [], clients: [], qr: null}};
+el("controllerNow").children = [];
+const pending = el("controllerNewCode").onclick(), locked = el("controllerOn").disabled && el("controllerNewCode").disabled;
+await pending; out.push({...now(), locked, says: el("controllerNow").children[0].textContent});""", None)
     assert ticked["qr"] == "<svg>QR</svg>" and ticked["url"] == "http://10.0.0.2:9013/?k=ABCD"
     assert ticked["on"] and not ticked["busy"] and ticked["posted"] == {"controller": {"on": True}}  # nothing else is saved
     assert unticked["qr"] is None and unticked["posted"] == {"controller": {"on": False}}
     assert refused["error"] == "couldn't keep the settings: disk full" and refused["on"] is False   # as it still is
+    assert "Failed to fetch" in lost["error"] and lost["on"] is False and not lost["busy"]          # never left greyed out
+    assert new["locked"] and not new["busy"] and new["error"] == "" and "WXYZ" in new["says"]        # one change at a time
