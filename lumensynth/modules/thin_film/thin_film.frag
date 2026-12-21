@@ -8,7 +8,8 @@
 //      top-left) by Stir strength x 1.5 turns x exp(-(r / Stir size)^2), r the distance from it,
 //      so the film there shows turned clockwise (Stir strength > 0). No wake: it moves with the point.
 //   2. The swirl: p is carried back along a flow, the curl of a three-octave gradient noise psi
-//      at the Scale set (q = p / Scale), in two midpoint steps of Swirl x 0.35 Scale. Swirl is
+//      at the Scale set (q = p / Scale), in a midpoint step of Swirl x 0.35 Scale (the midpoint
+//      found from psi's first two octaves, which saves a quarter of the cost). Swirl is
 //      field-driven: a field wired into it (the Stir field) adds swirl where it is bright.
 //      Each lattice point's gradient turns a whole number of turns (+-1, +-2, +-3 by octave) as
 //      Speed's position goes once round its loop (60 s of position a loop, Speed in loops/min):
@@ -69,12 +70,12 @@ vec3 noise_d(vec2 q, int octave, float loop)
     return vec3(v, d);
 }
 
-// psi: three octaves, each half the size and half the height of the one before.
-vec3 psi(vec2 q, float loop)
+// psi: `octaves` octaves, each half the size and half the height of the one before.
+vec3 psi(vec2 q, float loop, int octaves)
 {
     vec3 sum = vec3(0.0);
     float amp = 1.0, freq = 1.0;
-    for (int o = 0; o < 3; o++) {
+    for (int o = 0; o < octaves; o++) {
         vec3 n = noise_d(q * freq + vec2(17.3, 5.9) * float(o), o, loop);
         sum += amp * vec3(n.x, n.yz * freq);
         amp *= 0.5;
@@ -104,8 +105,8 @@ void main()
     float sc = max(scale, 1e-3);
     vec2 q = p / sc;
     float stride = 0.35 * stir;
-    vec3 n0 = psi(q, loop);
-    vec3 n1 = psi(q - 0.5 * stride * curl(n0), loop);
+    vec3 n0 = psi(q, loop, 2);                                      // the midpoint: without the finest octave
+    vec3 n1 = psi(q - 0.5 * stride * curl(n0), loop, 3);
     p -= stride * sc * curl(n1);
 
     // 3. the gravity wedge
