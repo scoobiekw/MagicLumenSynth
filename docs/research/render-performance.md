@@ -713,6 +713,47 @@ this loaded PC). MMCSS keeps a share of every period for normal threads (`System
 busy for most of each period. The heaviest run here, the performance instrument at 67 % of a
 core, left the page's poll as it was.
 
+## Addendum, 2026-12-21: Tracker, Key and thumbnail readbacks, and fences (#704)
+
+Candidate tickets 2, 3 and 4, built. Measured on the Zephyrus (RTX 2070 Super Max-Q) with
+`tools/frame_profile.py --patch tools/profile_patches/readbacks.json --passes paced,stages`
+(the heavy patch with a Key, luma and Auto, before its Video Out, and a Tracker, brightness and
+Auto, beside it: both read back every frame), 8 s a pass, before and after in alternate runs
+(`--viewers 640x360` on the heavy patch between them). **The GPU was full of other work**: about
+forty other test processes from parallel sessions held it at 14–100 % between runs, and the CI
+runner was busy throughout. Whole-frame times swung 3–5x from run to run and are not
+comparable; the readback's own time is.
+
+| Path | Before | After |
+| --- | --- | --- |
+| Tracker and Key (`Readback.take`, mapped in the service's `after`, mid-frame) | 8 and 20 ms a frame (two runs while the GPU was less loaded); 270 ms in the most loaded run, 270 of its 284 ms of work | 0.005 ms: `take` hands over what `collect` mapped before the frame's draws |
+| `Readback.read` (draw small, start the copy) | 9–14 ms | 9–11 ms: unchanged, a draw queued behind the others' work |
+| Thumbnails (`Previews.collect`) | already collected before the frame's draws (#505) | the same, now fenced; at 60 fps a thumbnail is collected 4 frames after it was asked for, so it is always due and the fence rarely matters |
+| Viewers (`GpuReadback.ready`) | collected before the draws (#505), mapped whatever the GPU's state | fenced: a Viewer not done is passed over a frame |
+
+What changed:
+
+- **Tracker and Key collect before the frame's draws.** `Graph.run` calls each service
+  readback's `collect` before any pass (`Graph.readbacks`), as #505 did for Viewers; `take` in
+  the service's `after` only hands the frame over.
+- **Fences** (`lumensynth/gl_sync.py`): `glFenceSync` after each readback's copy, and a
+  zero-timeout `glClientWaitSync` before mapping it, through `ctypes` (WGL, EGL or GLX, or the
+  OpenGL framework on macOS). A readback not done is passed over one frame (`MAX_SKIPS`) and the
+  last picture kept; the frame after, it is mapped anyway, so a Measurement lags one frame more
+  at most. The Tracker's flow is divided by the frames between the two pictures it compares, so
+  a skipped frame doesn't double it. Where no fence functions are found, every readback maps
+  when due, as before.
+- **Pixel buffers**: the Tracker's and Key's two buffers were already kept (no `ctx.buffer` per
+  read), and Viewers and thumbnails reuse theirs since finding 6 was built. While both of a
+  `Readback`'s buffers wait for the GPU it starts no third read.
+
+**Not measured**: the gain on a quiet GPU. On this load the frame's waits move to the next GL
+call that finds the driver's queue full (the passes' draws, Spout), which is what finding 1
+predicted for a full GPU; the fence takes the readbacks out of that wait, but nothing here
+can take the others' work off the GPU. Rerun the two commands above on a quiet machine to put
+numbers on the whole frame. Feedback's Auto gain (`FeedbackService._take`) still maps its
+reduced loop mid-frame, in the next frame's `uniforms`: the same pattern, not covered by #704.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.
@@ -816,8 +857,8 @@ Not filed. Each is a title and two lines.
   windows over real screens (here they were ordinary windows on one display); Full Screen
   windows' threads.
 - **GPU time on a quiet GPU.** The performer's copy was running; GPU numbers are loose.
-- **Tracker, Key and thumbnail readbacks**: inferred from the code to share finding 1's
-  pattern, not timed.
+- **Tracker, Key and thumbnail readbacks**: timed and fenced on 2026-12-21 (the addendum above),
+  but only on a GPU full of other work; their gain on a quiet GPU is not measured.
 - **Patches that need devices**: Camera In, NDI In, Audio In, media playback.
 - **Python 3.13 and later, and free-threaded builds**: the dependencies do not install.
 - **macOS.**

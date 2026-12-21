@@ -911,7 +911,7 @@ class App:
                     host.graph.timer = self.cost    # a patch loaded since has a Graph of its own
                 self.viewer_feed.collect(readback, n)
                 if preview_frame(n) and previews.pending:
-                    self._images.update(previews.collect())     # asked for a preview frame ago
+                    self._images.update(previews.collect(n))    # asked for a preview frame ago, done
 
             def each_frame(n):
                 self.frame = n

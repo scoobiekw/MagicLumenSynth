@@ -1590,8 +1590,10 @@ class TrackerService(Service):
         self.previous_fbo = ctx.framebuffer(color_attachments=[self.previous_texture])
         self.has_previous = False               # the GPU keeps the frame before (the motion key)
         self._previous_y = None                 # the analysis's frame before (tracking.plate)
+        self._previous_at = None                # the graph frame it was read on
         self.plate = None                       # the analysis's (tracking.plate), or None
-        self._plate_buffer = None               # the readback that becomes the analysis's plate
+        self._plate_read = None                 # the read (Readback.read's number) that becomes the analysis's plate
+        self._plate_wanted = False              # a clean plate whose read hasn't started (both buffers waiting)
         self._fired = None                      # the plate Triggers' counts, as last seen
         self.last_frame = None                  # the last small frame mapped (BGR), for pick
         self.name = None                        # the instance name its Measurements are under
@@ -1632,11 +1634,11 @@ class TrackerService(Service):
         frame = self.last_frame
         return None if frame is None else tracking.hue_at(frame, x, y)
 
-    def _settings(self, params, previous=None):
+    def _settings(self, params, previous=None, frames=1):
         return tracking.Settings(
             key=params["key"], threshold=float(params["threshold"]), auto=bool(params["auto"]),
             invert=bool(params["invert"]), hue=float(params["hue"]), tolerance=float(params["tolerance"]),
-            most=float(params["most"]), plate=self.plate, previous=previous, lost=params["lost"],
+            most=float(params["most"]), plate=self.plate, previous=previous, frames=frames, lost=params["lost"],
             dish=(float(params["dish_x"]), float(params["dish_y"]), float(params["dish_radius"])))
 
     def after(self, inst, params, on_air):
@@ -1646,17 +1648,17 @@ class TrackerService(Service):
         clean, clear = (self._fired is not None and a != b for a, b in zip(counts, self._fired or counts))
         self._fired = counts
         if clear:
-            self.plated, self.plate, self._plate_buffer = False, None, None
+            self.plated, self.plate, self._plate_read, self._plate_wanted = False, None, None, False
         if not on_air:                          # the warm-up, or an inspection: nothing to measure
             return
-        plate_read = self.readback.pending is not None and self.readback.pending is self._plate_buffer
-        frame = self.readback.take()            # last frame's read: done by now
+        frame = self.readback.take()            # mapped before the frame's draws, once the GPU was done
         if frame is not None:
-            if plate_read:
-                self.plate, self._plate_buffer = tracking.plate(frame), None
+            if self._plate_read is not None and self.readback.taken >= self._plate_read:
+                self.plate, self._plate_read = tracking.plate(frame), None
             self.last_frame, before = frame, self._previous_y
-            self._previous_y = tracking.plate(frame)
-            self.tracker.hand(frame, self._settings(params, before))
+            frames = 1 if self._previous_at is None else max(1, self.readback.taken_frame - self._previous_at)
+            self._previous_y, self._previous_at = tracking.plate(frame), self.readback.taken_frame
+            self.tracker.hand(frame, self._settings(params, before, frames))
         wire = self.graph.wire_texture(inst, "picture")
         openings = self.graph.openings(inst, "picture")
         if any(n > self._openings.get(iid, n) for iid, n in openings.items()):   # one opened: #186, #190
@@ -1668,13 +1670,14 @@ class TrackerService(Service):
         if clean:
             self.readback.draw(texture, kind, self.plate_fbo, 1)
             self.plated = True
-        buffer = self.readback.read(texture, kind)
+        read = self.readback.read(texture, kind)    # None: both buffers still waiting for the GPU
         motion = params["key"] == "motion"
         if motion:                              # the frame before, for the next frame's pass
             self.readback.draw(texture, kind, self.previous_fbo, 1)
         self.has_previous = motion
-        if clean:
-            self._plate_buffer = buffer
+        self._plate_wanted |= clean
+        if self._plate_wanted and read is not None:
+            self._plate_read, self._plate_wanted = read, False
 
     def release(self):
         self.tracker.stop()
