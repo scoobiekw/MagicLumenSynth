@@ -168,6 +168,24 @@ def test_a_drive_stops_short_of_the_limit_and_lands_on_it():
     assert back.commands["pan_tilt"][6] == visca.LEFT           # the other way is free
 
 
+def test_a_drive_goes_both_ways_when_readback_is_outside_the_profile():
+    """scoobiekw/MagicLumenSynth#676: a Tongveo on the default Sony profile reads its middle (raw
+    12550, 6240) as pan 5.5 and tilt 7.3, far past Max, so only left and down drove. A reading
+    outside the profile's own range says nothing about the limits: the stick drives every way
+    (the page says the profile looks wrong)."""
+    far = {"pan": SONY.from_raw("pan", 12550), "tilt": SONY.from_raw("tilt", 6240), "zoom": 0.0}
+    assert far["pan"] > 5 and far["tilt"] > 7
+    d = Drive(SONY)
+    d.step(DEFAULTS, FULL, 0.0, 0.0, far)                       # first contact: takes it (clamped to Max)
+    up_right = {**DEFAULTS, "pan_mode": "speed", "tilt_mode": "speed", "pan_speed": 1.0, "tilt_speed": 1.0}
+    m = d.step(up_right, FULL, 1 / 60, 0.1, far)
+    assert m.commands["pan_tilt"][6:8] == bytes([visca.RIGHT, visca.UP])
+    m = d.step({**up_right, "pan_speed": -1.0, "tilt_speed": -1.0}, FULL, 1 / 60, 0.2, far)
+    assert m.commands["pan_tilt"][6:8] == bytes([visca.LEFT, visca.DOWN])
+    assert d.step({**up_right, "pan_speed": 0.0, "tilt_speed": 0.0}, FULL, 1 / 60, 0.3, far).commands["pan_tilt"] \
+        == visca.pan_tilt_stop()
+
+
 def test_zoom_speed_mode_drives_and_stops():
     d = contact()
     m = d.step({**DEFAULTS, "zoom_mode": "speed", "zoom_speed": -1.0, "max_speed": 1.0}, FULL, 1 / 60, 0.1,
@@ -433,6 +451,63 @@ def running(ctx):
     for r in made:
         r.close()
         r.cam.close()
+
+
+def _beside_ndi(ctx, address):
+    """A Host with a PTZ head and an NDI In in one Group, as the performance instrument's NDI PTZ."""
+    host = Host((8, 4), ctx=ctx, module_dirs=[MODULES_DIR])
+    host.load_patch({"format": 5, "instances": [
+        {"id": "ndi1", "module": "ndi_in", "params": {"source": "none"}},
+        {"id": "ptz1", "module": "ptz", "params": {"address": address, "profile": "Tongveo"}}],
+        "groups": [{"id": "cam", "name": "Cam", "members": ["ndi1", "ptz1"], "ports": [], "controls": []}]})
+    return host
+
+
+def _frames(host, seconds, t0, until=None):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        host.set_time(time.monotonic() - t0)
+        host.run_frame()
+        if until is not None and until():
+            return True
+        time.sleep(1 / 120)
+    return until is None
+
+
+def test_a_head_with_no_camera_answering_moves_it_over_ndi(ctx):
+    """#676: VISCA has priority, NDI is the fallback. A PTZ head whose camera doesn't answer (no
+    address here) hands its moves to the NDI In in its Group: a stick on the head drives NDI In."""
+    host, t0 = _beside_ndi(ctx, "none"), time.monotonic()
+    try:
+        ndi = host.graph.instances["ndi1"]
+        host.apply_control_message("/lumensynth/ndi1/pan_mode", ["position"])
+        _frames(host, 0.1, t0)
+        host.apply_control_message("/lumensynth/ptz1/pan_mode", ["speed"])
+        host.apply_control_message("/lumensynth/ptz1/pan_speed", [0.5])
+        _frames(host, 0.2, t0)
+        values = host.graph.values(ndi)
+        assert values["pan_mode"] == "speed" and values["pan_speed"] == pytest.approx(0.5)
+        stops = values["stop"]
+        host.apply_control_message("/lumensynth/ptz1/stop", [])
+        _frames(host, 0.1, t0)
+        assert host.graph.values(ndi)["stop"] != stops            # Stop goes over too
+    finally:
+        host.release()
+
+
+def test_a_head_whose_camera_answers_keeps_ndi_out_of_it(ctx):
+    """With the camera answering over VISCA, the head drives it and NDI In is left alone."""
+    cam = FakeCamera()
+    host, t0 = _beside_ndi(ctx, cam.address), time.monotonic()
+    try:
+        assert _frames(host, WAIT, t0, until=lambda: host.service("ptz1", "ptz").report().get("answering"))
+        host.apply_control_message("/lumensynth/ptz1/pan_mode", ["speed"])
+        host.apply_control_message("/lumensynth/ptz1/pan_speed", [0.5])
+        _frames(host, 0.2, t0)
+        assert host.graph.values(host.graph.instances["ndi1"])["pan_speed"] == 0.0
+    finally:
+        host.release()
+        cam.close()
 
 
 def test_connecting_takes_the_cameras_position_and_moves_nothing(running):

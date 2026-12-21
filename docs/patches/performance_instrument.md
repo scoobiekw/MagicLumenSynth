@@ -222,7 +222,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
 
 - Plug in a camera: **UVC Camera 1**'s Camera In takes the first one it finds. Type your second
   camera's name into **UVC Camera 2**'s `device`, your NDI senders into the NDI Groups' NDI In
-  `source`, and the PTZ camera's address into **NDI PTZ head**'s `address`.
+  `source`, and the PTZ camera's address into **NDI PTZ head**'s `address` (and its `profile`:
+  Tongveo for a Tongveo). Until the head's camera answers over VISCA, its controls move the camera
+  over NDI through the Group's NDI In; once it answers, VISCA has priority (docs/adr/0014).
 - Put clips in **Clip 1-5** and the **Logo** Media (PNG with alpha for a logo), then play a clip in
   a camera's slot: `/lumensynth/sources/output1 6` puts Clip 1 in Cam 1, `output1 1` brings the
   camera back.

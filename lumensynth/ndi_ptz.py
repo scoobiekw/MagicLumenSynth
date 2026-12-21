@@ -38,7 +38,9 @@ scoobiekw/MagicLumenSynth#668 with VISCA readback: set_pan_and_tilt_values (0.3,
 (-0.3, -0.1) and (0.5, 0) left it where it was, (0, 0) sent it home and zoomed it out. So pan,
 tilt and zoom default to speed mode; position mode is for cameras that take NDI's absolute moves.
 A TouchOSC layout drives pan and tilt as a joystick (touchosc_export.JOYSTICK_SCRIPT), setting speed
-mode itself. Studio Monitor showing a PTZ camera says it takes PTZ too, and passes the commands on.
+mode itself. A PTZ head in NDI In's Group (the performance instrument's NDI PTZ) has priority
+over VISCA; while its camera doesn't answer, it hands its moves to NDI In (ptz.Handover, #676).
+Studio Monitor showing a PTZ camera says it takes PTZ too, and passes the commands on.
 
 All calls go out on the Worker's thread, coalesced (one slot per kind of command, the newest value
 wins) and at most `command_rate` a second, so a frame never waits on the network. Control turns
