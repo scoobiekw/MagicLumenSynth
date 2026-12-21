@@ -32,6 +32,7 @@ from . import logfile
 TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
 GROUP_FILE_TYPES = ("Groups (*.json)", "All files (*.*)")
+PRESETS_FILE_TYPES = ("Presets (*.json)", "All files (*.*)")
 TOUCHOSC_FILE_TYPES = ("TouchOSC layouts (*.tosc)", "All files (*.*)")
 MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.flac;*.mp3;*.aac;*.m4a;*.ogg;"
                     "*.opus;*.aif;*.aiff;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp;*.qoi;*.tga;*.gif;*.exr)",
@@ -227,8 +228,26 @@ class WindowApi:
     def open_group_file(self):
         """Choose a Group file (Import Group) in the system's dialog: {"ok", "text"} or {"ok":
         False, "error"} (None: cancelled). The page imports the text (POST /api/groups)."""
+        return self._open_text(GROUP_FILE_TYPES)
+
+    def save_group_file(self, filename, text):
+        """Choose where to save a Group file (Export Group) in the system's dialog and write
+        `text` there: {"ok", "path"} or {"ok": False, "error"} (None: cancelled)."""
+        return self._save_text(filename, text, GROUP_FILE_TYPES, "the Group")
+
+    def open_presets_file(self):
+        """Choose a presets file (File > Import presets…) in the system's dialog: as
+        open_group_file. The page imports the text (POST /api/presets)."""
+        return self._open_text(PRESETS_FILE_TYPES)
+
+    def save_presets_file(self, filename, text):
+        """Choose where to save a presets file (File > Export presets…) and write `text` there:
+        as save_group_file."""
+        return self._save_text(filename, text, PRESETS_FILE_TYPES, "the Presets")
+
+    def _open_text(self, file_types):
         import webview
-        chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=GROUP_FILE_TYPES)
+        chosen = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
         if not chosen:
             return None
         path = chosen if isinstance(chosen, str) else chosen[0]
@@ -238,12 +257,10 @@ class WindowApi:
         except (OSError, UnicodeDecodeError) as e:
             return {"ok": False, "error": f"can't read {os.path.basename(path)}: {e}"}
 
-    def save_group_file(self, filename, text):
-        """Choose where to save a Group file (Export Group) in the system's dialog and write
-        `text` there: {"ok", "path"} or {"ok": False, "error"} (None: cancelled)."""
+    def _save_text(self, filename, text, file_types, what):
         import webview
         chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=filename,
-                                                 file_types=GROUP_FILE_TYPES)
+                                                 file_types=file_types)
         if not chosen:
             return None
         path = chosen if isinstance(chosen, str) else chosen[0]
@@ -251,7 +268,7 @@ class WindowApi:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
         except OSError as e:
-            return {"ok": False, "error": f"can't save the Group: {e}"}
+            return {"ok": False, "error": f"can't save {what}: {e}"}
         return {"ok": True, "path": path}
 
     def save_touchosc_patch_layout(self, name=None):

@@ -54,7 +54,7 @@ ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size", "background_drag",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
-           "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "log_folder", "about")
+           "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "presets_import", "presets_export", "check_updates", "check_updates_on_start", "log_folder", "about")
 SCOPE_NAMES = keys.SCOPE_NAMES
 NEW_PATCH_CONFIRM = "Start a new, empty patch? It replaces the patch running now."
 OPEN_PATCH_CONFIRM = "The patch running now has changes that aren't saved. Open another in its place, losing them?"
@@ -154,6 +154,9 @@ def _file(ctx):
             _item("Export Group", items=[_item(n, "group_export", {"name": n}) for n in ctx.get("group_library") or []]
                   or [_item("No saved Groups", enabled=False)],
                   title="A Group of the Group library, as a file to take to another computer"),
+            _item("Import presets…", "presets_import",
+                  title="A presets file (Export presets…'s): its Presets are added, a name in use renamed, none overwritten"),
+            _item("Export presets…", "presets_export", title="Every Preset you have saved, as one file to take to another computer"),
             SEPARATOR,
             _item("Add shader…", "add_shader",
                   title="An ISF, Shadertoy or MilkDrop shader file, picked or by its path, with the files it links to, as a module"),

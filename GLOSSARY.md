@@ -219,7 +219,7 @@ A one-shot action rather than a value, such as Take, a Group's Swap or tapping t
 _Avoid_: event, cue (a point on a Show that fires Triggers), bang
 
 **Preset**:
-One instance's saved parameter values, recalled onto that instance or another of the same module. Every module also has the built-in Default Preset: its starting values.
+One instance's saved parameter values, recalled onto that instance or another of the same module. Every module also has the built-in Default Preset: its starting values. File > Export presets… and Import presets… move them all between computers as one presets file; importing renames a name in use ("Red spiral (2)") and overwrites nothing.
 _Avoid_: look (a whole chain), patch, scene
 
 ## Light

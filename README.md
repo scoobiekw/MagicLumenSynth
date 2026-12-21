@@ -110,6 +110,13 @@ Saving a patch saves its layout, opening a patch restores it, and opening someon
 brings their layout; **Window > Reset layout** goes back to the default. There are no layouts kept
 apart from patches (docs/adr/0008).
 
+**Presets to another computer.** Presets are kept per module in the settings folder's `presets`.
+**File > Export presets…** writes every one as a single `.json` file (the app window asks where;
+a browser downloads it), and **File > Import presets…** adds the Presets in such a file: a name
+already in use comes in renamed ("Red spiral (2)"), so nothing is overwritten. A file that isn't a
+presets file is refused with nothing changed, and Presets of a module this copy doesn't have are
+skipped and listed.
+
 **Shaders.** ISF shaders (`.fs`, from the [ISF library](https://editor.isf.video/shaders), VDMX,
 Resolume...) and Shadertoy shaders run as modules, their text unchanged: their inputs become
 ports and parameters (so OSC, MIDI learn, Modulators and Presets reach them), and a patch carries
