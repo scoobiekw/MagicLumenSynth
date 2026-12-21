@@ -59,11 +59,13 @@ from lumensynth import params as params_module  # noqa: E402
 from lumensynth import services as services_module  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 from lumensynth.host import Host  # noqa: E402
+from lumensynth.key_host import KeyService  # noqa: E402
 from lumensynth.live import FPS  # noqa: E402
 from lumensynth.live import run_live  # noqa: E402
 from lumensynth.preview import Previews  # noqa: E402
 from lumensynth.projectors import Projectors  # noqa: E402
 from lumensynth.projectors import _GlWindow  # noqa: E402
+from lumensynth.readback import Readback  # noqa: E402
 from lumensynth.receives import CpuReceiver  # noqa: E402
 from lumensynth.rig import starter  # noqa: E402
 from lumensynth.sends import PackedSender  # noqa: E402
@@ -196,6 +198,10 @@ def wrap_stages(t, app=None):
         for method in ("after", "uniforms", "idle"):
             if method in cls.__dict__:
                 t.wrap(cls, method, f"service.{method}")
+    t.wrap(KeyService, "after", "service.after")
+    t.wrap(KeyService, "uniforms", "service.uniforms")
+    t.wrap(Readback, "take", "Readback.take (Tracker, Key: the small frame read last frame)")
+    t.wrap(Readback, "read", "Readback.read (Tracker, Key: draw small, start the copy)")
     t.wrap(Sends, "end_frame", "sends.end_frame")
     t.wrap(Projectors, "end_frame", "projectors.end_frame (draw and swap the projector windows)")
     t.wrap(_GlWindow, "swap", "projector window swap")

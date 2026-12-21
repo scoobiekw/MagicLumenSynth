@@ -16,8 +16,9 @@ defaults, no field depths, per-beat rates or modulators, so recalling it brings 
 to how it starts. It isn't a file and can't be saved over. A text parameter (a name, such as an
 Output's sender) keeps its value, and one that follows a host-wide value follows it again.
 
-The host's Bypass (manifest.BYPASS) isn't a Preset's: it says what the instance does in the patch,
-not how it looks, so a Preset neither keeps it nor changes it (the Default included).
+The host's Bypass (manifest.BYPASS) and Half size (manifest.HALF_SIZE) aren't a Preset's: they say
+what the instance does in the patch and what it costs, not how it looks, so a Preset neither keeps
+nor changes them (the Default included).
 
 File > Export presets… and Import presets… (#146) move them between computers as one file, a
 presets file (export_doc / import_doc):
@@ -33,9 +34,12 @@ import os
 import re
 
 from .manifest import BYPASS
+from .manifest import HALF_SIZE
 from .store import MAX_NAME
 from .store import Library
 from .store import check_name
+
+_HOSTS = (BYPASS, HALF_SIZE)      # the host's switches a Preset leaves alone
 
 PRESETS = "presets"             # the folder in the settings folder
 PRESET_FORMAT = 1
@@ -68,7 +72,7 @@ class Presets:
             raise ValueError(f'"{DEFAULT}" is built in: save under another name')
         v, m = inst.values, inst.manifest
         preset = {"format": PRESET_FORMAT, "module": m.id, "version": m.version,
-                  "params": {p.id: v.targets[p.id] for p in m.parameters if p.type != "trigger" and p is not BYPASS},
+                  "params": {p.id: v.targets[p.id] for p in m.parameters if p.type != "trigger" and p not in _HOSTS},
                   "depth": dict(v.depths), "per_beat": sorted(v.per_beat), "mods": v.mod_settings()}
         return self.library(m.id).write(name, preset)
 
@@ -198,7 +202,7 @@ def default(manifest):
     """The built-in DEFAULT Preset of a module (params.Values' manifest): its defaults."""
     return {"format": PRESET_FORMAT, "module": manifest.id, "version": manifest.version,
             "params": {p.id: p.default for p in manifest.parameters
-                       if p.type not in ("trigger", "text") and p is not BYPASS},
+                       if p.type not in ("trigger", "text") and p not in _HOSTS},
             "depth": {p.id: 0.0 for p in manifest.parameters if p.field}, "per_beat": [], "mods": {}}
 
 
@@ -210,7 +214,7 @@ def apply(values, preset):
     absorbs = {p.id for p in m.parameters if p.absorbs}
     for pid, value in sorted(params, key=lambda kv: kv[0] in absorbs):     # after the rate it absorbs
         p = m.parameter(pid)
-        if p is not None and p.type != "trigger" and p is not BYPASS:
+        if p is not None and p.type != "trigger" and p not in _HOSTS:
             values.set(pid, [value])
     depth = preset.get("depth")
     for pid, value in (depth.items() if isinstance(depth, dict) else ()):

@@ -415,6 +415,7 @@ from .bus_router import is_bus_router
 from .clock import MAX_BEATS_PER_BAR
 from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .compositor import is_compositor
+from .controller_feed import ControllerFeed
 from .countdown import CountdownService
 from .dmx import DmxIn
 from .dmx import group_name as dmx_group
@@ -803,6 +804,7 @@ class App:
         self._kept, self._deltas = page_state.Kept(), page_state.Deltas()   # the page's poll (poll_state)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(self.fps, cap=kept["viewers"])     # Viewer panes' pictures (viewer_feed.py)
+        self.controller_feed = ControllerFeed(self.fps)    # the web controller's Viewer pop-out (controller_feed.py)
         self.updater = Updater.for_this_app(folder)    # the update check; __main__ starts it at launch
         self._threads = []
         self.server = None
@@ -873,7 +875,7 @@ class App:
             log.error(self.host_error)
             self._ready.set()
             return
-        previews = readback = None
+        previews = readback = controller_readback = None
         try:
             host.clock.held = self.hold_clock
             self.host = host
@@ -903,6 +905,7 @@ class App:
             self._start_inputs(host)
             previews = Previews(host.ctx)
             readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
+            controller_readback = GpuReadback(host.ctx)     # the web controller's Viewer pop-out's
             self._ready.set()
 
             self.cost = FrameCost(host.ctx)     # what a frame costs the CPU and the GPU (the Canvas wizard)
@@ -916,8 +919,9 @@ class App:
                 if host.graph is not None:
                     host.graph.timer = self.cost    # a patch loaded since has a Graph of its own
                 self.viewer_feed.collect(readback, n)
+                self.controller_feed.collect(controller_readback, n)
                 if preview_frame(n) and previews.pending:
-                    self._images.update(previews.collect())     # asked for a preview frame ago
+                    self._images.update(previews.collect(n))    # asked for a preview frame ago, done
 
             def each_frame(n):
                 self.frame = n
@@ -929,6 +933,7 @@ class App:
                 if self.oscquery is not None:
                     self.oscquery.tick()
                 self._viewers(host, readback, n)
+                self.controller_feed.request(controller_readback, host, n)
                 if preview_frame(n):
                     previews.request(host.graph, self._preview_sizes(host), n)
                 self.cost.end()
@@ -956,6 +961,8 @@ class App:
             self.viewer_feed.close()
             if readback is not None:
                 readback.release()
+            if controller_readback is not None:
+                controller_readback.release()
             if self.session is not None:
                 self.session.close()
             self._fail_jobs()
@@ -980,7 +987,8 @@ class App:
         self.touchosc_server = TouchOscServer(layout)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
-        self.web_controller = WebController(host, self.osc, controller["code"], layout, title=lambda: self.patch_name)
+        self.web_controller = WebController(host, self.osc, controller["code"], layout, title=lambda: self.patch_name,
+                                            feed=self.controller_feed)
         self.serve_controller(controller)
         source = rtpmidi_source()
         host.add_clock_source(source)
@@ -1083,7 +1091,7 @@ class App:
         """Every frame: what the window shows runs (Host.watch: the Viewer panes a page shows and
         the Outputs in a full preview), and the Viewer feed asks for the pictures that are due
         (it sends them before the next frame is drawn: before_frame)."""
-        host.watch(list(self.viewer_feed.shown()) + self._full_shown())
+        host.watch(list(self.viewer_feed.shown()) + self._full_shown() + self.controller_feed.watched())
         self.viewer_feed.request(readback, host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
@@ -1182,7 +1190,7 @@ class App:
             rate = self.auto_rate.rate(self.now(), self.meter.render_ms(), doc["headroom"])
         self._auto = self.setting() == AUTO
         if rate != self.fps:
-            self.fps = self.viewer_feed.fps = rate
+            self.fps = self.viewer_feed.fps = self.controller_feed.fps = rate
             self.meter.retarget(rate)
         if self.host is not None:
             self.host.fps_readout = fps_readout(self.meter.status(), self._auto)

@@ -145,6 +145,42 @@ The first frame after a load takes about a quarter of a second whatever was comp
 report did not find out why (first use of each program and texture, or the Spout senders
 starting, are the candidates).
 
+**The first frame after a load, found (#701, 2026-12-21).** Timed by part (`time.perf_counter`
+around the frame's stages, headless Host at 1080p, real Spout), the passes cost what any frame's
+do; the rest was what the patch before left behind and the Outputs' senders:
+
+| Part of the first frame | Before | After |
+| --- | --- | --- |
+| Closing the old patch's camera (OpenCV: `close()` joins its reader) | 215–240 ms | ~0 on the frame: closed on a thread of its own |
+| A Spout sender's first send (it opens its own DirectX device and GL interop) | 50–500 ms; 130–190 typical | ~1 ms: a released sender, renamed |
+| Releasing the old patch's senders | 12–27 ms | as the patch loads, not in the frame |
+
+A Spout sender that has sent once keeps its DirectX device after `releaseSender()`: given a new
+name it sends its first frame in about a millisecond (measured: 470 ms fresh, 1.4 ms renamed).
+So `Sends` keeps up to two released Spout senders as spares, the warm-up only reserves an
+Output's sender name, a patch load releases what only the old patch sent before the new one's
+first frame, and the new patch's senders open from those spares. Slow-closing receivers
+(cameras) let go of their textures on the frame thread and close on a thread; opening the same
+source again waits for that close on its opening thread.
+
+Before and after, interleaved (unmodified checkout, then this branch, three runs each), loading
+the Performance instrument and the starter rig in turn, 18 loads of each per tree after the
+first; first frame with `ctx.finish()`. The PC was fully loaded (both CI runners busy on it or
+beside it, CPU at 100%): the starter's steady frame was 16–23 ms against about 3 ms idle, so
+read the ratios, not the milliseconds:
+
+| First frame after loading | Before: median / worst | After: median / worst |
+| --- | --- | --- |
+| the starter rig (after the instrument) | 357 / 1,719 ms | 78 / 416 ms |
+| the Performance instrument (after the starter) | 741 / 2,049 ms | 123 / 686 ms |
+
+What is left in the first frame is its own draws: the first frame draws every pass, and later
+frames hold what hasn't changed (finding 7), so on a loaded GPU it stays several frames long.
+Still open: the `load_patch` call itself (building the graph, its framebuffers and Milkdrop
+set-up, and opening services: about 70–160 ms for the starter and 500 ms for the instrument
+idle) runs on the frame thread in the app too, so a load still costs more than one late frame;
+and the very first Spout sender a new name needs, with no spare, still pays its 50–500 ms.
+
 ## Findings, ranked by milliseconds saved per unit of effort and risk
 
 ### 1. Collect readbacks before the frame's draws, not after
@@ -303,6 +339,28 @@ built or measured here beyond the per-instance GPU times.
 - **Saves**: up to about three quarters of a chosen module's GPU time. **Confidence**: medium.
 - **Cost**: medium for the switch (a size per instance, and the page's control for it); the
   dynamic version is large.
+- **Built** (2026-12-21, ticket 13, scoobiekw/MagicLumenSynth#705): the host's per-instance
+  **Half size** (`half_size`, beside Bypass; GLOSSARY). The instance's inputs are halved, it
+  draws, with its pass targets and histories, at half width and height, and its outputs are
+  scaled up into canvas-size wires, so nothing downstream changes. Measured with
+  `frame_profile --passes gpu-inst --size 3840x2160` on the Zephyrus (RTX 2070 Super Max-Q),
+  `tools/profile_patches/heavy.json` against `heavy_half.json` (the same with Half size on both
+  Feedbacks and Edges), interleaved full, half, full, half, 10 s each. **The PC was loaded**: CPU
+  at 100 % (both CI runners busy, other sessions' test suites), the GPU about 20 % busy before
+  the runs, so every frame was late and the second full run spiked; read the numbers as about.
+  In both runs Delay's history was refused at 4K (over the 2 GB budget), as before.
+
+  | Run | Feedback 2 + Feedback 7 + Edges, GPU ms | All instances, GPU ms |
+  | --- | --- | --- |
+  | Full size, 1st | 6.1 + 6.1 + 4.1 = 16.4 | 21.1 |
+  | Half size, 1st | 2.3 + 2.5 + 2.2 = 7.0 | 12.8 |
+  | Full size, 2nd | 8.1 + 16.0 + 6.0 = 30.0 | 50.9 |
+  | Half size, 2nd | 2.9 + 3.4 + 2.7 = 9.0 | 15.7 |
+
+  The three instances' time fell to 43 % (1st pair) and 30 % (2nd) of full size: not a quarter,
+  since each still halves its input and scales its outputs up at full size, a full-size read and
+  write a wire. Edges gained least (4.1 → 2.2 and 6.0 → 2.7); why was not looked into. Modules whose host service works at the canvas's size
+  (MilkDrop, imported shaders, FFGL plugins, Kaleidoscope, receivers, Routers) refuse it.
 
 ### 9. The pacing loop's spin
 
@@ -312,7 +370,8 @@ a high-resolution waitable timer on Windows, so a shorter spin may hold the same
 Windows 11 also stops honouring a process's timer resolution when its window is hidden or
 minimised unless the process opts out with `SetProcessInformation` and
 `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` [8]: worth doing for a show app whose
-window sits behind others. **Not measured**: how late a shorter spin makes frames.
+window sits behind others. **Measured since** (addendum, 2026-12-21): a shorter spin made frames
+slip more often, and the throttling opt-out changed nothing; neither was kept.
 
 - **Saves**: CPU and heat, perhaps a little jitter; no frame time. **Confidence**: low until
   measured. **Cost**: small.
@@ -593,6 +652,231 @@ compiling the graph doesn't touch.
 
 The prototype stays on branch `claude/compiled-graph`, with main merged in as of this addendum.
 
+## Addendum, 2026-12-21: steadier frame starts under load (#703)
+
+**The question.** Candidate tickets 14 and 17: does raising the frame thread, opting out of power
+throttling or shortening the pacing spin cut late frames when other work loads the PC? The goal
+is fewer late frames, not a lower average.
+
+**The short answer.** Registering the frame thread as an MMCSS "Games" task cuts late frames
+from about 1 in 15 to almost none. That is kept: `lumensynth/frame_timing.py`, entered by
+`run_live`, falling back to `THREAD_PRIORITY_HIGHEST` where MMCSS isn't available. The
+power-throttling opt-out changed nothing measurable, and a shorter spin made frames slip more
+often. Neither is kept.
+
+**How it was measured.** The Zephyrus (`ROGER`, i7-10875H, 8 cores / 16 threads, RTX 2070 Super
+Max-Q). The PC was not quiet: both CI runners were busy, and other sessions' test suites and
+their own copies of the app held the CPU at 100 % and the GPU at 30–100 %. So **"no burner"
+below means that background load**. "Burner" adds four processes spinning at normal priority.
+A scratch harness ran `run_live` in one process and swapped variants between passes. It
+interleaved them, rotating their order each round, and switched the burner on and off by round,
+so every variant saw the same drift in load. Passes were 4–6 s at 60 fps. "Late" is
+`run_live`'s count (a frame starting more than half a frame late). "Slip" is a frame interval
+more than 1 ms over 16.67 ms.
+
+- **The real host**, `tools/frame_profile.py`'s setup (1920×1080, Quality medium, Spout Out
+  sending), with and without the MMCSS task, six rounds of 6 s each (about 2,160 frames a cell):
+
+  | Patch | Burner | Late, normal | Late, MMCSS | Interval p99, normal → MMCSS (ms) |
+  | --- | --- | --- | --- | --- |
+  | Starter rig | no | 112 | **0** | 34.9 → 16.7 |
+  | Starter rig | yes | 331 | **1** | 60.7 → 16.7 |
+  | Performance instrument | no | 435 | **19** | 65.7 → 21.6 |
+  | Performance instrument | yes | 636 | **27** | 120.3 → 32.4 |
+
+  The instrument's remaining late frames come from its own GPU wait: its frames took about 14 ms
+  while the GPU was shared.
+
+- **Every variant, on a stand-in host** (1.5 ms of Python a frame, no GPU, so the GPU others
+  were using couldn't hide the scheduling). With another Python thread busy 2 ms in every 10, as
+  the page's server and OSC are, four rounds of 4 s (about 960 frames a cell):
+
+  | Variant | Late (no burner / burner) | Slips >1 ms | Frame thread, % of a core |
+  | --- | --- | --- | --- |
+  | Normal priority (today) | 52 / 62 | 174 / 154 | 10.5 |
+  | `THREAD_PRIORITY_ABOVE_NORMAL` | 1 / 1 | 39 / 39 | 13.6 |
+  | `THREAD_PRIORITY_HIGHEST` | 1 / 0 | 21 / 15 | 14.3 |
+  | MMCSS "Games" | 0–1 / 0–3 | 17–19 / 19–25 | 14.5 |
+  | MMCSS "Pro Audio" | 0 / 0 | 17 / 24 | 14.5 |
+  | Power throttling off, normal priority | 59 / 53 | 182 / 143 | 11.0 |
+  | Power throttling off, MMCSS | 1 / 1 | 23 / 15 | 14.5 |
+  | Spin 1.0 ms, MMCSS | 0 / 0 | 73 / 55 | 11.9 |
+  | Spin 0.5 ms, MMCSS | 3 / 0 | 104 / 107 | 9.6 |
+  | No spin (sleep only), MMCSS | 0 / 0 | 130 / 127 | 8.8 |
+
+  Without the second thread (six rounds, about 1,450 frames a cell), normal priority was late on
+  521 and 435 frames, `HIGHEST` on 0 and 1 (max interval 24 and 35 ms), and both MMCSS tasks on
+  none, with a max interval of 17.2 ms. MMCSS is the only variant with no late frames in every
+  condition, and its maximum interval stays within a frame. "Games" was chosen over "Pro Audio"
+  since they measured the same, and "Games" is the task meant for frame-paced graphics.
+
+- **The spin's CPU**, the frame thread's CPU time outside the frame's work: 6.1 % of a core at
+  today's 1.5 ms (with MMCSS; at normal priority it read 3.5 %, because the thread was kept off
+  the CPU), 3.5 % at 1.0 ms, 1.2 % at 0.5 ms and 0.4 % with no spin. Shorter spins save up to
+  6 % of a core, but frames slip 1 ms or more four to seven times as often. Late frames didn't
+  change. The spin stays at 1.5 ms.
+
+- **Power throttling** (`SetProcessInformation` with `PROCESS_POWER_THROTTLING_EXECUTION_SPEED`
+  and `_IGNORE_TIMER_RESOLUTION`) made no measurable difference, even for the harness, which has
+  no window. Since Python 3.11 `time.sleep` waits on a high-resolution waitable timer, which
+  doesn't depend on the process's timer resolution: that is likely why. A minimised app window
+  wasn't tried separately.
+
+**Responsiveness.** The process's priority class is never touched (#718). In the stand-in run,
+the other Python thread's 10 ms loop kept its timing with the frame thread as an MMCSS task
+(p99 13.0 → 13.1 ms; 16.0 → 15.1 ms with the burner). Another process waking every 1 ms woke a
+little later while the MMCSS frame thread ran (p99 overshoot 1.0 → 3.1 ms, 3.8 → 5.5 ms with
+the burner; few samples). The real app's page poll, measured with this branch's copy and
+`main`'s running side by side and polled in turn, took the same time on both, with and without
+the burner (full state of the performance instrument: medians 500–718 ms against 460–703 ms on
+this loaded PC). MMCSS keeps a share of every period for normal threads (`SystemResponsiveness`,
+20 % by default), and the frame thread sleeps most of each frame. Typing wasn't checked by hand.
+**Not measured**: a patch whose frame-thread work overruns every frame, where the MMCSS thread is
+busy for most of each period. The heaviest run here, the performance instrument at 67 % of a
+core, left the page's poll as it was.
+
+## Addendum, 2026-12-21: Tracker, Key and thumbnail readbacks, and fences (#704)
+
+Candidate tickets 2, 3 and 4, built. Measured on the Zephyrus (RTX 2070 Super Max-Q) with
+`tools/frame_profile.py --patch tools/profile_patches/readbacks.json --passes paced,stages`
+(the heavy patch with a Key, luma and Auto, before its Video Out, and a Tracker, brightness and
+Auto, beside it: both read back every frame), 8 s a pass, before and after in alternate runs
+(`--viewers 640x360` on the heavy patch between them). **The GPU was full of other work**: about
+forty other test processes from parallel sessions held it at 14–100 % between runs, and the CI
+runner was busy throughout. Whole-frame times swung 3–5x from run to run and are not
+comparable; the readback's own time is.
+
+| Path | Before | After |
+| --- | --- | --- |
+| Tracker and Key (`Readback.take`, mapped in the service's `after`, mid-frame) | 8 and 20 ms a frame (two runs while the GPU was less loaded); 270 ms in the most loaded run, 270 of its 284 ms of work | 0.005 ms: `take` hands over what `collect` mapped before the frame's draws |
+| `Readback.read` (draw small, start the copy) | 9–14 ms | 9–11 ms: unchanged, a draw queued behind the others' work |
+| Thumbnails (`Previews.collect`) | already collected before the frame's draws (#505) | the same, now fenced; at 60 fps a thumbnail is collected 4 frames after it was asked for, so it is always due and the fence rarely matters |
+| Viewers (`GpuReadback.ready`) | collected before the draws (#505), mapped whatever the GPU's state | fenced: a Viewer not done is passed over a frame |
+
+What changed:
+
+- **Tracker and Key collect before the frame's draws.** `Graph.run` calls each service
+  readback's `collect` before any pass (`Graph.readbacks`), as #505 did for Viewers; `take` in
+  the service's `after` only hands the frame over.
+- **Fences** (`lumensynth/gl_sync.py`): `glFenceSync` after each readback's copy, and a
+  zero-timeout `glClientWaitSync` before mapping it, through `ctypes` (WGL, EGL or GLX, or the
+  OpenGL framework on macOS). A readback not done is passed over one frame (`MAX_SKIPS`) and the
+  last picture kept; the frame after, it is mapped anyway, so a Measurement lags one frame more
+  at most. The Tracker's flow is divided by the frames between the two pictures it compares, so
+  a skipped frame doesn't double it. Where no fence functions are found, every readback maps
+  when due, as before.
+- **Pixel buffers**: the Tracker's and Key's two buffers were already kept (no `ctx.buffer` per
+  read), and Viewers and thumbnails reuse theirs since finding 6 was built. While both of a
+  `Readback`'s buffers wait for the GPU it starts no third read.
+
+**Not measured**: the gain on a quiet GPU. On this load the frame's waits move to the next GL
+call that finds the driver's queue full (the passes' draws, Spout), which is what finding 1
+predicted for a full GPU; the fence takes the readbacks out of that wait, but nothing here
+can take the others' work off the GPU. Rerun the two commands above on a quiet machine to put
+numbers on the whole frame. Feedback's Auto gain (`FeedbackService._take`) still maps its
+reduced loop mid-frame, in the next frame's `uniforms`: the same pattern, not covered by #704.
+
+## Addendum, 2026-12-21: a Mapping's per-frame Python (#707)
+
+**What was left.** After #629, profiling `patches/mapping_two_projector_blend.json` still found
+the costs candidate ticket 16 names. Every frame, each Mapping ran `mapping.normalize` on its
+mapping field (a full check and `copy.deepcopy`: about 100 `deepcopy` calls a frame for the
+patch's two Mappings), worked out each surface's flip, turn and soft-edge uniforms again, and
+`repr`'d its masks to see whether the coverage needed drawing. Each colour parameter went
+through `srgb_to_linear`, which built numpy arrays for three numbers (0.08 ms a call). The
+Performance instrument has no Mapping, so it wasn't measured.
+
+**What changed.** `MappingService` checks the field once per value the Host gives it (the Host
+replaces the field on every edit, load and undo, never changing one in place, which the surface
+geometry's cache already relied on) and keeps each surface's unchanging uniforms with its
+geometry. The mask coverage's key is the cached masks themselves, compared with `==`, which is
+quick on the same dicts. `srgb_to_linear` is plain Python, remembered per colour.
+`tests/test_lumensynth_mapping_frame_cache.py` checks that five frames check the mapping once
+after an edit and never without one, and that a surface edit, a mask edit, a surface's opacity, a
+blend parameter, the output size, edit mode, a mapping undo and a canvas change each show on the
+next frame exactly as a fresh Host draws that patch.
+
+**How it was measured.** The Zephyrus (i7-10875H, RTX 2070 Super Max-Q) with `ROGER` running CI
+jobs throughout, so the machine was loaded: a detached worktree of the base commit (37c3ad8)
+against the branch, `tools/frame_profile.py --patch patches/mapping_two_projector_blend.json
+--passes paced,cprofile --seconds 10`, 3000×1080, 60 fps, Quality medium, before and after
+interleaved, three rounds. Thread CPU is the paced pass's mean over 601 frames
+(`QueryThreadCycleTime`), the steadiest measure under that load; work's median moved with the
+load (2.7–3.4 ms on both sides) and isn't a fair comparison. cProfile's numbers carry the
+profiler's own cost and are per frame:
+
+| Round | Thread CPU before | after | cProfile `copy.deepcopy` before | after | built-ins and stdlib before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2.03 | 1.65 | 0.36 | 0 | 1.25 | 0.60 |
+| 2 | 2.61 | 1.76 | 0.45 | 0 | 1.51 | 0.63 |
+| 3 | 2.65 | 1.74 | 0.39 | 0 | 1.34 | 0.73 |
+| **Median** | **2.61** | **1.74** | **0.39** | **0** | **1.34** | **0.63** |
+
+`mapping.py`'s own time went from 0.14–0.17 ms a frame to nothing, and `srgb_to_linear` from
+0.09–0.12 ms to too little to list. The frame thread saves 0.4–0.9 ms a frame here (the spread is
+the load), more than the 0.26 ms the first profile put on these two, since `deepcopy`'s helpers
+and the numpy calls were counted among the built-ins. What's left in `MappingService.uniforms`
+is its GL calls: uniforms set per surface and the draws.
+
+## Addendum, 2026-12-21: Cython in the release builds (#699)
+
+**What changed.** #699 ships what the 2026-12-19 addendum held back: the release builds compile
+`graph.py`, `params.py`, `routers.py` and `on_air.py` with Cython 3.3.2 in pure-Python mode, with
+no source changes (`tools/compile_graph.py`, run by `build_lumensynth.bat` and
+`build_lumensynth_mac.sh`). It builds in a staging copy, `build/compiled`, never in the tree, and
+PyInstaller builds from that copy's `lumensynth_app.py`. On Windows it runs as `python -P -m
+PyInstaller`, because `python -m` puts the current folder first on `sys.path`, so without `-P` the
+tree's plain `lumensynth/` was found before the staging copy, and the first trial build bundled
+plain Python. With no compiler the copy stays plain Python, and the build says why. `--self-test`
+writes `"graph_walk": "compiled"` or `"python"` to `self-test.json`, and `release.ps1` prints it.
+Both forms were built and self-tested here: with MSVC (Visual Studio 2022 Build Tools) the exe
+reports `compiled`; with setuptools pointed at an SDK environment that has no `cl.exe` the build
+prints "plain Python, not compiled: the compile failed" and the exe reports `python`. Both pass
+the self-test. Compiling takes about 1–2 minutes of the build under load. The Mac script change
+wasn't tried on a Mac; `host-release.yml`'s Mac jobs now run on changes to the compile step, so
+the bundle's pull request builds and self-tests it on GitHub's Mac runners.
+
+**Measured.** The Zephyrus (`ROGER`), `tools/frame_profile.py --passes paced --seconds 20` at
+1920×1080, 60 fps, Quality medium, in-process with the graph walk's modules taken from a staging
+folder (as CI's compiled run does, `tests/compiled_build.py`). Three forms of one tree: plain,
+compiled, and compiled for the stable ABI (`Py_LIMITED_API` 3.12, `abi3`), on the performance rig
+(54 of 107 instances running) and the performer's `goo.json` (44 of 113), the six runs of a round
+interleaved, five rounds. **Under heavy load**: both CI runners were running jobs and other
+sessions' suites shared the laptop all through, so the rig's frame thread read 7.4–11.1 ms
+against 4.0 ms on 2026-12-19. The measure is the frame thread's CPU time per frame
+(`QueryThreadCycleTime`), the mean over each run, in ms:
+
+| Round | Rig, plain | Rig, Cython | Rig, abi3 | Goo, plain | Goo, Cython | Goo, abi3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 8.55 | 7.56 | 7.44 | 4.90 | 6.36 | 7.69 |
+| 2 | 10.33 | 10.38 | 10.93 | 9.12 | 8.73 | 8.43 |
+| 3 | 11.06 | 7.58 | 7.35 | 6.70 | 6.54 | 7.98 |
+| 4 | 9.01 | 8.56 | 9.34 | 8.63 | 8.21 | 9.93 |
+| 5 | 10.91 | 9.41 | 10.02 | 7.33 | 7.35 | 7.66 |
+| **Median** | **10.33** | **8.56** | **9.34** | **7.33** | **7.35** | **7.98** |
+
+Each round's Cython run against its plain run: the rig −0.99, +0.05, −3.48, −0.45, −1.49 ms
+(median **−1.0 ms**), goo +1.47, −0.39, −0.16, −0.42, +0.03 (median **−0.2 ms**). The load
+swung by more than the difference being measured, so these say only that Cython isn't slower
+and saves something on the rig; the quiet figures of 2026-12-19 (0.34 ms on the rig, 0.40 ms on
+goo, mypyc, which saved the same as Cython in the first addendum) remain the better estimate of
+the size. A quiet re-measure, with the runners idle, would settle it.
+
+**The stable ABI: not used.** The `abi3` build compiles and passes the compiled-form tests, but
+ran slower than the ordinary build in most rounds (median 9.34 against 8.56 ms on the rig, 7.98
+against 7.35 on goo): Cython's limited-API mode gives up direct access to CPython's internals.
+What it would buy, one binary across Python versions, buys little here: the app is held at 3.12
+by python-rtmidi, and each build compiles afresh for the Python it runs on anyway.
+
+**CI.** `tests.yml` runs the suite (not the timing tests) against the compiled modules: a new
+job on GitHub's Linux runner (`compiled-linux`, gcc, every run, beside `gl-linux`), and on
+Windows as steps at the end of the self-hosted job, not a job of its own, so the one-deep queue
+gets no second checkout, install and FFGL build, and only when a change touches the compiled
+modules, their build or the test hook, and on every push to main. Tests pick the build up through
+`LUMENSYNTH_COMPILED` (an import hook in `tests/conftest.py`), so nothing compiled lands in the
+tree. Cython is a build tool only: its licence says the C it writes carries no licence terms of
+its own, and nothing of Cython ships in the app, so THIRD_PARTY_NOTICES.md needs no section for it.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.
@@ -630,9 +914,9 @@ Not filed. Each is a title and two lines.
 10. **Keep compiled shader programs across node-graph edits.**
     Adding one module recompiles all 18–20 programs: a 100–320 ms stall on stage. Cache
     programs by source for the life of the context.
-11. **Find the quarter-second first frame after a patch loads.**
-    The first frame after `load_patch` takes 250–320 ms even when every program came from the
-    driver's cache. Time its parts; warm up off-screen if it is first use.
+11. **Find the quarter-second first frame after a patch loads.** Done (#701): old receivers
+    close off the frame thread, Spout senders are renamed spares; the `load_patch` call itself
+    remains (see "The first frame after a load, found").
 12. **Hold instances whose inputs have not changed, and draw identical sources once.**
     All 14 passes of the starter rig as opened redraw an identical picture. Keep the texture
     when uniforms, inputs and size are unchanged and the module has no history or clock
@@ -643,11 +927,12 @@ Not filed. Each is a title and two lines.
     pass that fits it to the canvas, which was not timed here (no device patches were run).
 13. **Half-size option for costly modules.**
     Feedback and Edges were 8.3 of 11.7 GPU ms at 4K. Draw a chosen instance at half width and
-    height and let the next module's sampler scale it up.
+    height and let the next module's sampler scale it up. **Built**: Half size (section 8).
 14. **Replace the pacing spin; opt out of Windows' timer throttling.**
     `run_live` spins 1.5 ms a frame (9 % of a core). Try a shorter spin, since `time.sleep`
     is a high-resolution timer now, and measure lateness; opt out of timer-resolution and EcoQoS
-    throttling so a covered window keeps its timing.
+    throttling so a covered window keeps its timing. *Tried (#703): neither cut late frames;
+    not kept (addendum, 2026-12-21).*
 15. **Ask for the discrete GPU on hybrid laptops.**
     No `NvOptimusEnablement` export exists in the build. Write Windows' per-app graphics
     preference at install (or rebuild the bootloader with the export), then check on the
@@ -656,9 +941,12 @@ Not filed. Each is a title and two lines.
     `copy.deepcopy` every frame in mapping patches (0.14 ms) and `MappingService.uniforms`
     (0.12 ms each) are the visible ones; `graph.py` and `params.py` next. Worth 0.2–0.4 ms in
     total; do it after the tickets above.
+    Mapping patches done in #707 (the addendum above): `graph.py` and `params.py` are left.
 17. **Run the frame thread at a raised priority.**
     The app sets no thread priority and does not register with MMCSS; a "Pro Audio" or "Games"
     task for the frame thread may cut late frames under load. Measure with a CPU burner first.
+    *Done (#703): an MMCSS "Games" task took late frames under load to almost none (addendum,
+    2026-12-21).*
 
 ## What could not be measured
 
@@ -693,13 +981,14 @@ Not filed. Each is a title and two lines.
   windows over real screens (here they were ordinary windows on one display); Full Screen
   windows' threads.
 - **GPU time on a quiet GPU.** The performer's copy was running; GPU numbers are loose.
-- **Tracker, Key and thumbnail readbacks**: inferred from the code to share finding 1's
-  pattern, not timed.
+- **Tracker, Key and thumbnail readbacks**: timed and fenced on 2026-12-21 (the addendum above),
+  but only on a GPU full of other work; their gain on a quiet GPU is not measured.
 - **Patches that need devices**: Camera In, NDI In, Audio In, media playback.
 - **Python 3.13 and later, and free-threaded builds**: the dependencies do not install.
 - **macOS.**
-- **A shorter pacing spin, thread priorities, NVIDIA's threaded optimization and its
-  present-method setting**: described from documents, not tried.
+- **NVIDIA's threaded optimization and its present-method setting**: described from
+  documents, not tried. (A shorter pacing spin and thread priorities were tried since: the
+  addendum of 2026-12-21.)
 
 ## Sources
 

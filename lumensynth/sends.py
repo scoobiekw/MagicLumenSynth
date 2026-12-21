@@ -70,6 +70,13 @@ class SpoutSender:
     def release(self):
         self.sender.releaseSender()
 
+    def reuse(self, name):
+        """Send as `name` from now on, after release(). A released sender keeps its DirectX device
+        and GL interop, which its first send sets up (50-500 ms here), so its next first send,
+        under any name, takes about a millisecond (Sends' spares, #701)."""
+        self.name = name
+        self.sender.setSenderName(name)
+
 
 class SyphonSender:
     """Reads the frame back and publishes it through a Syphon Metal server."""
@@ -529,7 +536,16 @@ class Sends:
     waiting, when it sends nothing until there is something to send, is what for ("a receiver",
     "a picture"), else None. end_frame() releases the senders no Output used that frame.
     frame_rate is the rate the host runs at (the app keeps it up to date), which an NDI stream
-    declares."""
+    declares.
+
+    A sender opens at its Output's first send: open() (the warm-up's) only reserves its name. A
+    released sender that can be given a new name (reuse(name): Spout's) is kept as a spare, up to
+    SPARES a system, and the next sender that system opens is a spare renamed: a Spout sender's
+    first send costs 50-500 ms, a spare's about one (#701). So a patch load releases what the
+    patch before it sent and the new patch no longer wants (release_unused) before its first
+    frame, and its new senders are those, renamed."""
+
+    SPARES = 2
 
     def __init__(self, open_sender=open_sender, platform=None, screens=None, projectors=None):
         self.open_sender = open_sender
@@ -542,8 +558,11 @@ class Sends:
         self.unavailable = {}       # system -> why (asked once)
         self.status = {}            # Output's instance id -> {system, sender, sending, error}
         self._used = {}             # (system, name) -> instance id, this frame
+        self.spares = {}            # system -> released senders kept to be renamed (reuse)
 
-    def _sender(self, system, name, owner):
+    def _sender(self, system, name, owner, make=True):
+        """`owner`'s sender of `system` named `name`, opened if `make` and it isn't (else None:
+        its name is only reserved), or None with its status saying why it can't send."""
         key = (system, name)
         self.status[owner] = {"system": system, "sender": name, "sending": False, "error": None,
                               "waiting": None}
@@ -556,8 +575,10 @@ class Sends:
             if system in self.unavailable:
                 self.status[owner]["error"] = self.unavailable[system]
                 return None
+            if not make:
+                return None
             try:
-                self.senders[key] = self.open_sender(system, name)
+                self.senders[key] = self._spare(system, name) or self.open_sender(system, name)
             except Unavailable as e:
                 self.unavailable[system] = self.status[owner]["error"] = str(e)
                 return None
@@ -569,10 +590,24 @@ class Sends:
                 return None
         return self.senders[key]
 
+    def _spare(self, system, name):
+        """A spare sender of `system` renamed `name`, or None if there is none (or it won't take
+        the name: it is let go, and the sender opened afresh)."""
+        while self.spares.get(system):
+            sender = self.spares[system].pop()
+            try:
+                sender.reuse(name)
+                return sender
+            except Exception:
+                pass
+        return None
+
     def open(self, system, name, owner, waiting=None):
-        """Open (or keep) `owner`'s sender without sending: warm-up, off air, or `waiting` for
-        what its status says (an Output with nothing wired in: "a picture")."""
-        if self._sender(system, name, owner) is not None:
+        """Keep `owner`'s sender, or reserve its name, without sending: the warm-up, off air, or
+        `waiting` for what its status says (an Output with nothing wired in: "a picture"). A
+        sender not open yet opens at its first send."""
+        self._sender(system, name, owner, make=False)
+        if self.status[owner]["error"] is None:
             self.status[owner]["waiting"] = waiting
 
     def send(self, system, name, texture, owner):
@@ -594,8 +629,7 @@ class Sends:
     def end_frame(self, owners):
         """Release the senders no Output used since the last end_frame; forget the status of
         Outputs not in `owners` (the running patch's)."""
-        for key in [k for k in self.senders if k not in self._used]:
-            self._release(key)
+        self.release_unused()
         self._used = {}
         self.status = {k: v for k, v in self.status.items() if k in owners}
         self.screens.end_frame(owners)
@@ -605,16 +639,27 @@ class Sends:
         """Swap the projector windows the frame drew: after the frame, with Host.lock free (#506)."""
         self.projectors.present()
 
-    def _release(self, key):
+    def release_unused(self):
+        """Release the senders no Output used or reserved since the last end_frame. A patch load
+        calls it as the new patch goes live, after its warm-up reserved what it sends: what only
+        the patch before it sent goes now, so the new patch's first frame opens its senders from
+        the spares (#701)."""
+        for key in [k for k in self.senders if k not in self._used]:
+            self._release(key)
+
+    def _release(self, key, spare=True):
         sender = self.senders.pop(key)
         try:
             sender.release()
         except Exception:
-            pass
+            return
+        spares = self.spares.setdefault(key[0], [])
+        if spare and hasattr(sender, "reuse") and len(spares) < self.SPARES:
+            spares.append(sender)
 
     def release(self):
         self.projectors.release()
         self.screens.release()
         for key in list(self.senders):
-            self._release(key)
-        self._used, self.status = {}, {}
+            self._release(key, spare=False)
+        self._used, self.status, self.spares = {}, {}, {}

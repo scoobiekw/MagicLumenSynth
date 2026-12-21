@@ -38,6 +38,7 @@ import webbrowser
 
 from PIL import Image
 
+from . import compiled
 from . import ffgl
 from . import logfile
 from . import settings
@@ -179,6 +180,7 @@ def run_app(args, argv, size):
         faulthandler.cancel_dump_traceback_later()
         report["renderer"] = renderer            # window.too_slow_to_start
         report["version"] = APP_VERSION          # release.ps1 checks the built app's version
+        report["graph_walk"] = compiled.form()   # "compiled" in a release build made with a C compiler (#699)
         result = window.write_report(report, os.path.join(folder, "self-test.json"))
         sys.stdout.flush()
         sys.stderr.flush()

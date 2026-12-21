@@ -343,6 +343,15 @@ HISTORY_PRECISION = Parameter("history_precision", "choice", history_module.FLOA
 BYPASS = Parameter("bypass", "toggle", False, group="Bypass",
                    tip="Bypass: the module does no work, and its main input goes on to its main output "
                        "untouched (a source gives nothing)")
+# Half size (graph.py, scoobiekw/MagicLumenSynth#705): the host adds it, before Bypass, to every module that
+# has the host's Bypass. While on, the instance draws at half the canvas's width and height (its pass
+# targets and histories too), and its outputs are scaled up to the canvas for what reads them; a
+# module that can't is refused (graph.half_refusal) and draws at full size. A module with a
+# parameter of its own called half_size keeps that one.
+HALF_SIZE = Parameter("half_size", "toggle", False, group="Bypass",
+                      tip="Half size: draws at half the canvas's width and height, about a quarter of the "
+                          "GPU's time, and is scaled up for what reads it: softer, and its sizes in px are "
+                          "of the smaller picture")
 OUTPUT_SERVICES = frozenset({"video", "ndi_out", "omt_out", "fullscreen", "mapping", "combine"})    # the Outputs' (services.py)
 
 
@@ -372,7 +381,10 @@ class Manifest:
         own = any(p is not BYPASS and p.id.lower() == BYPASS.id for p in self.parameters)
         if self.outputs and not own and not OUTPUT_SERVICES & set(self.services) and self.missing is None \
                 and (not self.parameters or self.parameters[-1] is not BYPASS):
-            object.__setattr__(self, "parameters", (*(p for p in self.parameters if p is not BYPASS), BYPASS))  # last
+            half = () if any(p is not HALF_SIZE and p.id.lower() == HALF_SIZE.id for p in self.parameters) \
+                else (HALF_SIZE,)
+            object.__setattr__(self, "parameters", (*(p for p in self.parameters if p is not BYPASS and p is not HALF_SIZE),
+                                                    *half, BYPASS))     # Bypass last, Half size before it
 
     @cached_property
     def unread(self):
@@ -384,6 +396,11 @@ class Manifest:
     def bypass(self):
         """Whether it has the host's Bypass (BYPASS)."""
         return any(p is BYPASS for p in self.parameters)
+
+    @cached_property
+    def half_size(self):
+        """Whether it has the host's Half size (HALF_SIZE)."""
+        return any(p is HALF_SIZE for p in self.parameters)
 
     @cached_property
     def input_ids(self):

@@ -22,10 +22,10 @@ averaged over a square reaching that far each way), each in two passes, across a
 blur are in half the canvas's height, rounded to whole px. The pass (key.frag) inverts it and
 draws the outputs.
 
-After the pass, its Picture is read back small (readback.py) without waiting: the next frame
-maps it, and keeps it for pick and, with auto, Otsu's level. With auto that is every frame; for
-pick alone, every PICK_EVERY-th (mapping it costs the frame thread a third of a millisecond, and
-waits for the GPU when the GPU is behind). pick(x, y) is the colour
+After the pass, its Picture is read back small (readback.py) without waiting: a later frame
+maps it before its draws, once the GPU is done with it, and keeps it for pick and, with auto,
+Otsu's level. With auto that is every frame; for pick alone, every PICK_EVERY-th (mapping it costs
+the frame thread a third of a millisecond). pick(x, y) is the colour
 (tracking.colour_at) of the last small frame at a point (-1..+1, +y down), for the host's
 /lumensynth/<key>/pick, which a click on a Viewer showing the Key sends. clean_plate copies the
 Picture (sRGB-encoded) into a plate texture at once; clear_plate forgets it. The plate lives as
@@ -221,7 +221,7 @@ class KeyService:
     def after(self, inst, params, on_air):
         if not on_air:                      # the warm-up, or an inspection
             return
-        frame = self.readback.take()        # last frame's read: done by now
+        frame = self.readback.take()        # mapped before the frame's draws, once the GPU was done
         if frame is not None:
             self.last_frame = frame
             self.level = tracking.otsu(tracking.luminance(frame).ravel(), float(params["low"])) if params["auto"] else None
@@ -231,8 +231,8 @@ class KeyService:
             return
         self._since += 1
         if params["auto"] or self.last_frame is None or self._since >= PICK_EVERY:
-            self.readback.read(*wire)
-            self._since = 0
+            if self.readback.read(*wire) is not None:   # None: both buffers still waiting for the GPU
+                self._since = 0
 
     def reset(self):
         pass

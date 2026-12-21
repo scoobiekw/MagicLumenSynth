@@ -168,7 +168,7 @@ foreach ($exe in $Exes) {
     Remove-Item "env:$ConfigEnv"
     if (-not (Test-Path "$cfg\self-test.json")) { Fail "$exe --self-test wrote no report (exit $($p.ExitCode)); see $cfg\log.txt" }
     $r = Get-Content -Raw "$cfg\self-test.json" | ConvertFrom-Json
-    "$exe : result $($r.result), version $($r.version), $($r.instances) instances, $($r.frames) preview frames"
+    "$exe : result $($r.result), version $($r.version), $($r.instances) instances, $($r.frames) preview frames, graph walk $($r.graph_walk)"
     if ($r.result -ne 0) { Fail "$exe failed its self-test: $cfg\self-test.json" }
     $built = if ($DryRun) { $current } else { $Version }
     if ($r.version -ne $built) { Fail "$exe reports version $($r.version), not $built." }

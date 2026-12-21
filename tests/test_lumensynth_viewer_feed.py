@@ -260,6 +260,7 @@ def test_the_gpu_readback_is_the_pictures_rows_bottom_row_first_a_frame_later():
             reader = GpuReadback(ctx)
             reader.request(host.graph, {"v": ("speckle1", (16, 8), "picture")}, 1)
             assert reader.ready(1) == []                    # not on the frame it was asked for
+            ctx.finish()                                    # the GPU done with it: its fence passed
             [(key, size, data, frame)] = reader.ready(2)
             reader.release()
             want = to_srgb8(host.read_output("speckle1"))[::-1, :, :3]     # bottom row first
@@ -286,9 +287,11 @@ def test_readbacks_reuse_their_pixel_buffers_and_keep_a_few_of_each_size():
             sizes = {"v": ("speckle1", (16, 8), "picture")}
             reader.request(host.graph, sizes, 1)
             first = reader.pending[0][2]
+            ctx.finish()
             [(_, _, was, _)] = reader.ready(2)
             reader.request(host.graph, sizes, 2)
             assert reader.pending[0][2] is first            # the same buffer, read, used again
+            ctx.finish()
             [(_, _, data, _)] = reader.ready(3)
             assert data == was                              # whole again: no frame ran between
             previews = reader.previews
