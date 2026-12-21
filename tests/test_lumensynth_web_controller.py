@@ -553,7 +553,20 @@ def test_every_lua_script_of_the_touchosc_layout_has_its_port_on_the_page():
 
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+# The page's browser tests run on Windows, as the app page's do (test_lumensynth_page_redraw.py): on the
+# Linux job's software GL the host behind the page doesn't reliably keep time
+in_a_browser = pytest.mark.skipif(sys.platform != "win32" or page_probe.find_browser() is None,
+                                  reason="the page's browser tests run on Windows, in headless Edge or Chrome")
+
+
+def wait_for_the_layout(b):
+    deadline = time.monotonic() + 30
+    while not b.evaluate("!!(window.__lumen && window.__lumen.root) && document.body.className === 'on'"):
+        assert time.monotonic() < deadline, "the page never drew the layout"
+        time.sleep(0.2)
+
+
+@in_a_browser
 def test_a_touched_control_keeps_the_hands_value_and_settles_on_the_hosts_after_release(wc, host, page):
     """TouchOSC's way: the host's values don't move a control while a finger is on it (a drag
     bounced in Safari when they did); after release the page asks for its instance's values once and
@@ -584,3 +597,78 @@ def test_a_touched_control_keeps_the_hands_value_and_settles_on_the_hosts_after_
         while b.evaluate(x) != pytest.approx(0.9, abs=0.01):
             assert time.monotonic() < end, f"never settled on the host's value: {b.evaluate(x)}"
             time.sleep(0.05)
+
+
+@in_a_browser
+def test_no_drag_scrolls_the_page_and_the_layout_fits_whats_seen(wc, page):
+    """Chrome on the iPad (scoobiekw/MagicLumenSynth#711): a drag never pulls to refresh or scrolls the
+    page (the document cancels every touchmove; controls play on pointer events), and the layout is
+    scaled to the visual viewport, so a shorter one (Chrome's toolbar showing) still shows it whole."""
+    synced(page)
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 600), gpu=False) as b:
+        wait_for_the_layout(b)
+        assert b.evaluate("""(() => { const e = new Event("touchmove", {bubbles: true, cancelable: true});
+            document.querySelector("#stage .n.i").dispatchEvent(e); return e.defaultPrevented; })()""")
+        css = b.evaluate("""(() => { const s = getComputedStyle(document.body);
+            return [s.touchAction, s.overscrollBehaviorY]; })()""")
+        assert css == ["none", "none"]
+        r = b.evaluate("""(() => { const r = document.getElementById("stage").getBoundingClientRect(),
+            v = window.visualViewport; return [r.top, r.bottom, r.left, r.right, v.height, v.width]; })()""")
+        top, bottom, left, right, vh, vw = r
+        assert 0 <= top and bottom <= vh + 0.5 and 0 <= left and right <= vw + 0.5, r
+        assert bottom - top == pytest.approx(min(vh, vw * 768 / 1024), abs=1), "the layout doesn't fill what's seen"
+
+
+def stage_fits(b, deadline=3.0):
+    """The stage inside the visible area and filling it one way, as fit() scales it; waits out a rotation."""
+    end = time.monotonic() + deadline
+    while True:
+        r = b.evaluate("""(() => { const r = document.getElementById("stage").getBoundingClientRect(),
+            v = window.visualViewport; return [r.top, r.bottom, r.left, r.right, v.height, v.width]; })()""")
+        top, bottom, left, right, vh, vw = r
+        k = min(vh / 768, vw / 1024)
+        if (-0.5 <= top and bottom <= vh + 0.5 and -0.5 <= left and right <= vw + 0.5
+                and abs((bottom - top) - 768 * k) <= 1 and abs((right - left) - 1024 * k) <= 1):
+            return r
+        assert time.monotonic() < end, f"the layout doesn't fit what's seen: {r}"
+        time.sleep(0.1)
+
+
+
+# How the iPad turns, which desktop Edge doesn't: the page hears a rotation's resize while the sizes are
+# still the old orientation's, and nothing after it. The page's own resize and orientation listeners are
+# held here and fired once, by turn() below, just before the new size lands.
+IPAD_TURNS = """(() => {
+    const held = [], add = EventTarget.prototype.addEventListener;
+    const quiet = (t, type) => (t === window && ["resize", "orientationchange"].includes(type))
+        || (window.visualViewport && t === window.visualViewport && type === "resize")
+        || (window.screen && t === screen.orientation && type === "change");
+    EventTarget.prototype.addEventListener = function (type, fn, opts) {
+        if (quiet(this, type)) { held.push(fn); return; }
+        return add.call(this, type, fn, opts);
+    };
+    window.__ipadTurn = () => { for (const fn of held) fn(new Event("resize")); };
+})()"""
+
+
+@in_a_browser
+def test_the_layout_fits_after_the_tablet_turns_and_turns_back(wc, page):
+    """iPad: turned to portrait the layout fits the narrower screen, and turned back it fills the
+    landscape one again. It stayed broken when the page fitted the rotation's one resize, which iOS
+    sends with the old orientation's sizes, and never again."""
+    synced(page)
+    with page_probe.Browser("about:blank", size=(1024, 768), gpu=False) as b:
+        b.call("Page.enable")
+        b.call("Page.addScriptToEvaluateOnNewDocument", source=IPAD_TURNS)
+        b.call("Emulation.setDeviceMetricsOverride", width=1024, height=768, deviceScaleFactor=2, mobile=True,
+               screenOrientation={"type": "landscapePrimary", "angle": 0})
+        b.call("Page.navigate", url=f"http://127.0.0.1:{wc.port}/?k={CODE}")
+        wait_for_the_layout(b)
+        stage_fits(b)
+        for w, h, kind in [(768, 1024, "portraitPrimary"), (1024, 768, "landscapePrimary"),
+                           (768, 1024, "portraitPrimary"), (1024, 768, "landscapePrimary")]:
+            b.evaluate("window.__ipadTurn()")
+            b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=2, mobile=True,
+                   screenOrientation={"type": kind, "angle": 0 if kind.startswith("landscape") else 90})
+            top, bottom, left, right, vh, vw = stage_fits(b)
+            assert (vw, vh) == (w, h)

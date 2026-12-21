@@ -299,6 +299,13 @@ and presets for each PTZ camera. It is served on TCP 9013 on every network, apar
 page, and serves the controller alone; its link carries a pairing code, and a page without it is
 refused (New code there closes the old link). At most four pages at once.
 
+The camera opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work
+(every iPad browser draws with Safari's engine): a drag on a control never scrolls, zooms or
+reloads the page, and the layout shrinks to fit while Chrome's toolbar is showing. To have it full
+screen, add it to the Home Screen: in Safari, Share > Add to Home Screen; in Chrome, the Share
+button in the address bar > Add to Home Screen. Opened from there, it starts at the controller with
+its pairing code.
+
 ## Chataigne and other OSCQuery clients
 
 To run a show from Chataigne (sequences, cues, Link, timecode), see

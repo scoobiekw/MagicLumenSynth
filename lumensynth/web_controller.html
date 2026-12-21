@@ -6,7 +6,7 @@
      TouchOSC layout, drawn from the tree the TouchOSC server serves (touchosc_wire.tree), at 1024 x 768
      scaled to the screen, its controls' Lua scripts (touchosc_export.py) run as the JavaScript ports
      below (BEHAVIOURS), over a WebSocket (the protocol is in web_controller.py's docstring). -->
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <!-- From the Home Screen the page lies under iPadOS's status bar (clock, Wi-Fi, battery), and an iPad
@@ -1407,10 +1407,32 @@ function update(u) {
   start(changed);
 }
 function fit() {
-  const s = $("screen"), k = Math.min(s.clientWidth / W, s.clientHeight / H);
-  stage.style.transform = `translate(${(s.clientWidth - W * k) / 2}px,${(s.clientHeight - H * k) / 2}px) scale(${k})`;
+  // Chrome on the iPad (scoobiekw/MagicLumenSynth#711): its toolbar shows and hides over the page, so the
+  // layout is scaled to what is seen (the visual viewport), never to the screen behind the toolbar
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+  const s = $("screen"), v = window.visualViewport, r = s.getBoundingClientRect();
+  let w = s.clientWidth, h = s.clientHeight;
+  if (v) { w = Math.min(w, v.offsetLeft + v.width - r.left); h = Math.min(h, v.offsetTop + v.height - r.top); }
+  w = Math.max(1, w); h = Math.max(1, h);
+  const k = Math.min(w / W, h / H);
+  stage.style.transform = `translate(${(w - W * k) / 2}px,${(h - H * k) / 2}px) scale(${k})`;
 }
-window.addEventListener("resize", fit);
+// A rotation on the iPad fires resize while the sizes are still the old orientation's, and nothing after
+// it: fit again once the rotation has settled, or the layout stays scaled for the other way round
+let refits = [];
+function refit() {
+  fit();
+  requestAnimationFrame(fit);
+  for (const t of refits) clearTimeout(t);
+  refits = [150, 400, 1000].map(ms => setTimeout(fit, ms));
+}
+window.addEventListener("resize", refit);
+window.addEventListener("orientationchange", refit);
+if (screen.orientation) screen.orientation.addEventListener("change", refit);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", refit);
+  window.visualViewport.addEventListener("scroll", fit);
+}
 
 // ------------------------------------------------------------ sending: in order, a continuous value coalesced
 // with its own last one per animation frame; nothing while offline
@@ -1520,7 +1542,7 @@ function connect() {
 }
 window.addEventListener("online", () => { backoff = 250; connect(); });
 
-// ---- the iPad: no zoom, no callout, the screen kept awake, back from the background
+// ---- the iPad (Safari and Chrome): no zoom, no callout, no pull to refresh, the screen kept awake, back from the background
 let lock = null;
 async function awake() { try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; } } catch (e) { /* not offered */ } }
 document.addEventListener("pointerdown", awake, true);
@@ -1529,6 +1551,10 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
   awake(); backoff = 250;
   if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) wsSend({sync: true, have: version, epoch}); } });
 for (const t of ["gesturestart", "gesturechange", "contextmenu", "dblclick"]) document.addEventListener(t, e => e.preventDefault(), {passive: false});
+// Chrome on the iPad pulls to refresh, and the page scrolls under its toolbar, on a drag that WebKit
+// leaves to the browser: nothing on the page scrolls, so no drag is the browser's (controls take
+// theirs as pointer events, which a touchmove's preventDefault doesn't cancel)
+document.addEventListener("touchmove", e => { if (e.cancelable) e.preventDefault(); }, {passive: false});
 
 fit();
 if (!/[?&]offline\b/.test(location.search)) connect();
