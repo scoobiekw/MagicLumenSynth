@@ -187,7 +187,7 @@ class Scene:
         if what == "enabled":
             osc = n.messages.OSC
             return [osc[i].enabled for i in range(1, len(osc) + 1)]
-        return n[what]
+        return self.plain(n[what])
 
     def run(self):
         """Each "expect" step's {key: what it saw}, in order; or {"error": ...} where the script failed."""

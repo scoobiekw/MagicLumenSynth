@@ -49,7 +49,11 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    - A tab that continues another's page ("Logo 2" after "Logo") keeps its colour.
    - File > Settings > TouchOSC replaces any of these (`lumensynth/touchosc_palette.py`, kept in the
      settings folder's `touchosc.json`): the rules hold for any palette, the rig's is the default.
-   - Labels stay white; the strip's own controls (crossfader, its rows) keep their orange.
+   - Labels stay white, but for a picked tab's on a colour too light for white (#736): there it is
+     near-black, whichever of the two reads better by the colour's luminance (over 0.179), so the
+     light palette entries (yellow, light green, light blue, the rig's teal) stay legible for any
+     palette (TAB_SCRIPT); unpicked tabs keep white on their dim colour. The strip's own controls
+     (crossfader, its rows) keep their orange.
    - What lights over a tab's colour (the input an output shows, a waiting Take's blink, a hold's
      ring) is white, so it stands apart from every colour a palette has.
    - **Module cards** (#727): on Perform and Setup pages each instance's controls, its name and its
@@ -57,8 +61,11 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
      (a common region, NN/g), so modules of one colour don't run together.
    - **A bypassed module is not shown by colour alone** (#727, Apple's "don't rely on colour"):
      while its Bypass is on (the host's feedback), the button's fill goes and it reads "Bypassed" in
-     a white outline, its card dims (5% fill, 25% outline) and a shade dims its controls
-     (BYPASS_SCRIPT), so a lit Bypass no longer looks like a picked Program or tab.
+     a white outline, its card dims (5% fill, 25% outline), a shade dims its controls and a hatch
+     of faint white slashes crosses the card (#736: it reads from across a dark room; one label,
+     so both renderers draw it) (BYPASS_SCRIPT), so a lit Bypass no longer looks like a picked
+     Program or tab. A grid's Bypass (Geometry's Mirror, its Off) looks and acts the same, but as
+     it stands in its instance's card, its shade and hatch cover its grid alone.
 3. **An X and its Y are one XY pad**, on the addresses the two faders had (feedback drives both
    axes): floats of one instance whose ids differ only in a last `x` and `y` (`position_x` and
    `position_y`, `dx` and `dy`, `iMouse.x` and `iMouse.y`, `offset_x` and `offset_y`), and a PTZ
