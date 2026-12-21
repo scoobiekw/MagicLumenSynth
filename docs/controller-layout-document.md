@@ -1,0 +1,262 @@
+# The controller layout document
+
+The format of a patch's `"controller_layout"`: the one layout both controllers show, the web
+controller drawing it and TouchOSC compiled from it. Why it is this way is ADR 0016
+(`docs/adr/0016-the-controller-layout-is-a-document-in-the-patch.md`); the build is
+scoobiekw/MagicLumenSynth#688, after the 2026-12-30 show. Nothing reads or writes it yet: this
+is the format the work will build to, and details may move while it is built (a change after
+that is a new `version`).
+
+## The section
+
+```json
+"controller_layout": {
+  "version": 1,
+  "canvas": [1024, 768],
+  "grid": 8,
+  "pages": [ ...pages, in the order the top bar and its menus list them... ],
+  "unplaced": [ ...the unplaced tray... ]
+}
+```
+
+| Field | What it is |
+|---|---|
+| `version` | The format's version, 1. An app that meets a version newer than its own draws every page as generated, never edits the section and writes it back unchanged. |
+| `canvas` | Width and height in points of the one fixed canvas; 1024 x 768 (a standard iPad's landscape screen) by default. Renderers scale it to fit the screen, keeping its shape; nothing reflows. |
+| `grid` | The snap in points, 8. The builder snaps frames to it; the generator's own frames need not sit on it. |
+| `pages` | The pages (below). |
+| `unplaced` | Bindings the patch offers that no page shows, waiting in the builder's tray (below). |
+
+A patch without the section has every page generated, as today. Version 1 has one layout per
+patch; a later version may hold a list of named layouts, each this shape.
+
+## Pages
+
+```json
+{
+  "id": "nest",
+  "title": "Nest",
+  "menu": "inputs",
+  "colour": {"role": "slot", "index": 3},
+  "ownership": "edited",
+  "source": "nest:matrix1",
+  "tabs": [ ...for a page template... ],
+  "widgets": [ ... ]
+}
+```
+
+| Field | What it is |
+|---|---|
+| `id` | Stable, unique among the pages. |
+| `title` | The page's name in the top bar or its menu. |
+| `menu` | Where the top bar offers it: `perform` (the bar's Perform item: one page), `inputs`, `routing` or `setup` (`touchosc-style.md` rule 1). The bar is fixed chrome, not a widget; a menu with no page is left out. |
+| `colour` | A palette role (below): the page's tile and, unless a tab or widget says otherwise, its widgets' colour. |
+| `ownership` | `generated`: rebuilt from the patch whenever what it shows changes, its widgets not stored (a generated page in the section is a stub keeping its id, menu, order and colour). `edited`: kept as the user left it, widgets and all. Moving, resizing, binding, adding or removing a widget makes a page edited; changing its title, menu, order or colour does not. "Regenerate this page" sets it back to generated. |
+| `source` | Which page of the generator's this is (`perform`, `setup:<tab>`, `routing:<matrix>`, `nest:<matrix>`), so a page can be regenerated; absent for a page the user made. |
+| `tabs` | Present on a **page template** only: its tabs, each giving the context its widgets bind to. |
+| `widgets` | An edited page's widgets, in drawing order. |
+
+### Page templates
+
+A page several tabs share is one page with `tabs`. Each tab names the context its widgets bind to
+and has its own label and colour:
+
+```json
+"tabs": [
+  {"id": "a", "label": "Side A", "group": "group3", "colour": {"role": "layer", "index": 0}},
+  {"id": "b", "label": "Side B", "group": "group7", "colour": {"role": "layer", "index": 1}}
+]
+```
+
+A tab gives a Group (`"group"`) or a Matrix router destination (`"matrix"` and `"output"`, as the
+Nest page's tabs do). A widget's binding then says `{group}`, `{matrix}` or `{output}` where the
+tab's value goes, so one widget serves every tab and one edit changes them all. A tab row widget
+picks the tab; the picked tab's colour is the page's widgets' `tab` role.
+
+## Widgets
+
+```json
+{
+  "id": "w-9q4k",
+  "kind": "fader",
+  "frame": [584, 456, 48, 248],
+  "bind": {"address": "/lumensynth/{group}/mix"},
+  "label": "Mix",
+  "colour": {"role": "tab"},
+  "settings": {"double_tap": "reset"}
+}
+```
+
+| Field | What it is |
+|---|---|
+| `id` | Stable and unique in the document; it survives moves and edits, and TouchOSC and the web page keep a control's value by it. The generator derives its ids from the page and the binding (`nest/fader/{output}/zoom`), so a regenerated page gives the same control the same id; a widget made in the builder gets a short random one. |
+| `kind` | One of the widget kinds (below). There is no code in the document: a kind's behaviour is the renderers'. |
+| `frame` | `[x, y, width, height]` in canvas points. |
+| `bind` | What it plays: an OSC `address` (with `{group}`, `{matrix}`, `{output}` from the tab on a template page), or the kind's own fields (a destination panel's `matrix` and `output`). Absent for a label or a tab row. |
+| `label` | Its text, where the kind shows one; absent, the renderer names it from the binding (the parameter's short label, which follows renames). |
+| `colour` | A palette role; `{"rgb": "#rrggbb"}` only as an explicit override on this widget. |
+| `settings` | The kind's settings; an unknown setting is kept and ignored. |
+
+**Unbound** is not stored: it is what a widget is when its binding no longer resolves (its
+instance, parameter or Group gone). It stays where it is, greyed, with its old address shown in
+the builder and inert on stage, and binds again if the address comes back.
+
+### Widget kinds
+
+| Kind | Plays | Settings (examples) | In TouchOSC |
+|---|---|---|---|
+| `fader` | a float | `orientation`, `double_tap` (`reset`), `name_inside` | fader |
+| `xy` | two floats, X and Y (`bind.x`, `bind.y`) | `double_tap` | XY pad |
+| `joystick` | two floats, sprung to the centre | `modes` (rate or position per axis) | XY pad with the joystick script |
+| `zoom_rocker` | a float nudged up and down | `step`, `repeat` | two buttons |
+| `choice` | a choice parameter, as a row or a grid | `columns`, `labels` (`names`, `numbers`), `off_as_bypass` | radio with the choice script |
+| `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s) | button |
+| `preset` | recalls a Preset or a PTZ camera's preset | `slot`, `store_on_hold` | button with the preset script |
+| `crosspoint` | one Crosspoint of a Matrix | `matrix`, `output`, `input`; the Feedback hold comes from the Matrix | button with the crosspoint script |
+| `salvo` | loads a Salvo | `matrix`, `salvo`; a Safe Salvo holds | button with the Salvo script |
+| `tab_row` | picks a template page's tab, or a page | `tabs` (ids), `orientation` | radio with the tab script |
+| `label` | nothing | `text`, `size`, `follow` (a name to follow) | label |
+| `destination_panel` | one Matrix destination (below) | `matrix`, `output`, `grid`, `re_entries`, `marks` | the Nest controls it is drawn as today |
+| `viewer_tile` | a Viewer's picture (#767) | `viewer` (`side_a`, `side_b`, `selected`) | web only: a labelled placeholder |
+| `thumbnail_button` | a button with a picture (#768) | what it shows; else a button's | button, no picture |
+| `group_picker` | swaps a Group from a library folder (#755) | `folder`, `columns` | buttons, no pictures |
+
+New kinds are added to this list; a kind TouchOSC can't express gets a labelled placeholder or
+nothing there.
+
+### Destination panel
+
+Bound to one Matrix router destination (`matrix`, `output`, or `{matrix}`/`{output}` on a
+template page), as the Performance instrument's Nest pickers are: a single-destination router
+showing the Matrix's Filter for that output. Its Sources fill a 5x5 grid from the first place,
+the input the output routes lit, Take and the Feedback hold as the Matrix requires; the Sources
+after the grid's 25 in a row under it (`re_entries`); with `marks`, the faders and XY pads of the
+Performance marks of whatever the output routes, which follow the routing. The generator builds
+the Nest page from destination panels.
+
+### Colours
+
+A colour is a palette role, so File > Settings > TouchOSC palettes recolour every layout:
+
+| Role | Colour |
+|---|---|
+| `{"role": "tab"}` | the picked tab's colour on a template page; the page's colour elsewhere |
+| `{"role": "layer", "index": n}` | Perform's colours in order (the rig's Resolume tabs) |
+| `{"role": "master"}` | the Master's magenta |
+| `{"role": "slot", "index": n}` | the menus' slot tiles' and Setup's tiles' colours in order |
+| `{"role": "strip"}` | the crossfader strip's orange |
+| `{"role": "setup"}` | Setup's grey |
+
+## The unplaced tray
+
+```json
+"unplaced": [
+  {"address": "/lumensynth/colour4/hue", "page": "perform"}
+]
+```
+
+A parameter the generator would place on an edited page lands here instead (`page` says where it
+would have gone): the builder's tray lists them to drag onto a page. Generated pages take theirs
+as ever. A tray entry whose address goes is dropped.
+
+## Warnings
+
+The style rules (`docs/touchosc-style.md`) are checked on the document and shown as warnings in
+the builder, never refusals: widgets overlapping (rule 4), a frame leaving the canvas, a touch
+target under 44 points on a `perform` or `setup` page or under 20 elsewhere (rule 5), a widget on
+a template page off its tab's colour (rule 2), the compiled layout over the 2,500-node budget
+(rule 7). The TouchOSC compile is tested the same way, plus structural checks (every widget
+arrives with its addresses and frame), not by byte equality.
+
+## Worked example: an edited Nest page
+
+The Nest page as the generator would build it for a Matrix `matrix1` feeding the sides' pickers,
+then edited: the user moved the Salvo row under the faders, added a Viewer tile for Side A and a
+label. Its two tabs are the Matrix's outputs 1 and 2 (Nest One, Nest Two), so the destination
+panel and its Salvo row serve both. A generated Perform page and an empty tray are shown with it.
+
+```json
+"controller_layout": {
+  "version": 1,
+  "canvas": [1024, 768],
+  "grid": 8,
+  "pages": [
+    {
+      "id": "perform",
+      "title": "Perform",
+      "menu": "perform",
+      "colour": {"role": "layer", "index": 2},
+      "ownership": "generated",
+      "source": "perform"
+    },
+    {
+      "id": "nest",
+      "title": "Nest",
+      "menu": "inputs",
+      "colour": {"role": "slot", "index": 3},
+      "ownership": "edited",
+      "source": "nest:matrix1",
+      "tabs": [
+        {"id": "nest1", "label": "Nest One", "matrix": "matrix1", "output": 1,
+         "colour": {"role": "slot", "index": 3}},
+        {"id": "nest2", "label": "Nest Two", "matrix": "matrix1", "output": 2,
+         "colour": {"role": "slot", "index": 4}}
+      ],
+      "widgets": [
+        {
+          "id": "nest/tabs",
+          "kind": "tab_row",
+          "frame": [8, 64, 1008, 48],
+          "settings": {"tabs": ["nest1", "nest2"]}
+        },
+        {
+          "id": "nest/panel",
+          "kind": "destination_panel",
+          "frame": [8, 120, 1008, 560],
+          "bind": {"matrix": "{matrix}", "output": "{output}"},
+          "colour": {"role": "tab"},
+          "settings": {"grid": [5, 5], "re_entries": true, "marks": {"faders": 7, "pads": true}}
+        },
+        {
+          "id": "nest/salvos",
+          "kind": "salvo",
+          "frame": [8, 688, 600, 48],
+          "colour": {"role": "tab"},
+          "settings": {"matrix": "{matrix}", "salvo": "*", "columns": 5}
+        },
+        {
+          "id": "w-v7c2",
+          "kind": "viewer_tile",
+          "frame": [624, 600, 184, 136],
+          "settings": {"viewer": "side_a"}
+        },
+        {
+          "id": "w-l0p3",
+          "kind": "label",
+          "frame": [816, 696, 200, 40],
+          "settings": {"text": "Side A", "size": 18}
+        }
+      ]
+    }
+  ],
+  "unplaced": []
+}
+```
+
+Read it as the renderers will:
+
+- The top bar shows Perform (the generated page, rebuilt from the patch as today) and an Inputs ▾
+  menu with one tile, Nest, in slot colour 3.
+- On the Nest page the tab row picks Nest One or Nest Two. With Nest One picked, the panel plays
+  `matrix1`'s output 1: its Filter's Sources in the 5x5 grid, the routed one lit, the Sources
+  after 25 in a row, and under them up to 7 faders and the XY pads of the routed input's
+  Performance marks. Everything in `tab` colour takes slot colour 3; with Nest Two picked, slot
+  colour 4 and output 2.
+- `nest/salvos` with `"salvo": "*"` is a row of every Salvo of the tab's Matrix, as today's Salvo
+  row; a Safe one goes at its far right and holds.
+- `nest/...` ids come from the generator, so they are the ids the page had while generated, and
+  TouchOSC keeps their values across the edit; `w-v7c2` and `w-l0p3` were made in the builder.
+- The Viewer tile is web-only: TouchOSC gets a labelled placeholder in its frame.
+- If `matrix1` were removed, the panel and Salvo row would stay, greyed and unbound, showing
+  `matrix1` in the builder, and come back to life if a Matrix of that id returned. "Regenerate
+  this page" would rebuild it from `nest:matrix1` and drop the Viewer tile and label.
