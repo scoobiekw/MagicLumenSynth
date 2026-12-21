@@ -4,3 +4,4 @@ pytest
 lupa                        # Lua 5.1, to run the TouchOSC layout's scripts in tests
 pytest-xdist                # optional: python -m pytest -n 8 runs the suite in parallel
 ruff
+playwright                  # optional: the page's test in WebKit (Safari's engine), after `python -m playwright install webkit`
