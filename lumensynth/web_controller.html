@@ -1793,7 +1793,7 @@ function connect() {
   me.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.pong !== undefined) { lastPong = performance.now(); const rtt = lastPong - m.pong;
-      badge(`${Math.round(rtt)} ms`); wsSend({rtt, awake: !!lock}); return; }
+      badge(`${Math.round(rtt)} ms`); wsSend({rtt, awake: !!lock && !lock.released}); return; }
     if (m.shown !== undefined) { shown(m); return; }
     if (m.hello) {
       online = true; document.body.className = "on"; badge("Connected");
@@ -1815,8 +1815,16 @@ function connect() {
 window.addEventListener("online", () => { backoff = 250; connect(); });
 
 // ---- the iPad (Safari and Chrome): no zoom, no callout, no pull to refresh, the screen kept awake, back from the background
-let lock = null;
-async function awake() { try { if (!lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; } } catch (e) { /* not offered */ } }
+// Screen Wake Lock (#686): wants a touch first, and iPadOS lets it go whenever the page is hidden, so it is
+// asked on each touch while not held (once at a time) and on coming back; Home Screen apps have it from iPadOS 18.4
+let lock = null, locking = false;
+async function awake() {
+  if ((lock && !lock.released) || locking || !navigator.wakeLock) return;   // released: its event may come late
+  locking = true;
+  try { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => lock = null; }
+  catch (e) { /* not offered, or refused: Auto-Lock "Never" keeps it awake (README) */ }
+  finally { locking = false; }
+}
 document.addEventListener("pointerdown", awake, true);
 // back from the background: the Host's values win either way. After more than AWAY ms the socket may
 // well have died unseen (iPadOS freezes a page in the background and its Wi-Fi may sleep): a fresh one
