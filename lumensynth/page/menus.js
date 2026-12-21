@@ -949,6 +949,8 @@ const menubar = (() => {
   // and in use in this window now (keyBindings.set) and in the others with their next menu. A key
   // another Action of the Scope has asks to move it (Move / Cancel); a Fixed key is refused. No undo.
   // Mouse navigation (#455): four choices, each a list of options, kept and applied as keys are.
+  // The Profile (#456) is chosen at the top: switching keeps the changes on top. A change that took
+  // another Action's key from the Profile (an inherited conflict) is red on both rows, with a badge.
   async function keysPage() {
     let model = await api("/api/keys"), query = "", ask = null, said = null, waiting = null;   // waiting: the chip pressed
     const d = $("keysDialog") || document.body.appendChild(Object.assign(document.createElement("dialog"), {id: "keysDialog"}));
@@ -958,7 +960,12 @@ const menubar = (() => {
     const rows = el("div", {className: "keys-rows"});
     const resetAll = el("button", {textContent: "Reset all", title: "Every Action's keys and the Mouse navigation back to the Profile's"});
     const close = el("button", {textContent: "Close"});
-    d.append(el("h2", {textContent: "Keys"}), el("p", {className: "dim", id: "keysProfile"}), search, rows,
+    const profile = el("select", {id: "keysProfileChoice", title: "The keys and mouse your changes are kept on top of"});
+    profile.onchange = () => edit("profile", {action: "profile", profile: profile.value});
+    d.append(el("h2", {textContent: "Keys"}),
+             el("div", {className: "keys-profile"}, el("label", {textContent: "Profile "}, profile),
+                el("span", {className: "dim", id: "keysProfile"})),
+             el("div", {className: "bad", id: "keysInherited"}), search, rows,
              el("div", {className: "actions"}, resetAll, close));
     const stop = () => { waiting = null; keyBindings.capture(null); };
     close.onclick = () => { stop(); d.close(); };
@@ -992,7 +999,14 @@ const menubar = (() => {
     const found = (row, group) => !query || query.split(/\s+/).every(w =>
       (row.label + " " + group.name + " " + row.keys.map(k => k.shown).join(" ")).toLowerCase().includes(w));
     function draw() {
-      $("keysProfile").textContent = `Profile: ${model.profile}. Your changes are kept on top of it; Reset brings an Action's back.`;
+      profile.textContent = "";
+      for (const p of model.profiles) profile.append(new Option(p.name, p.name));
+      profile.value = model.profile;
+      const about = model.profiles.find(p => p.name === model.profile);
+      $("keysProfile").textContent = ` ${about ? about.about + ". " : ""}Your changes are kept on top of it, `
+        + "also when you switch; Reset brings back the Profile's.";
+      $("keysInherited").textContent = model.inherited ? `\u26a0 ${model.inherited} key conflict${model.inherited > 1 ? "s" : ""}`
+        + " from the Profile: a change of yours took another Action's key (red below). Give that Action another key, or Reset yours." : "";
       rows.textContent = "";
       if (said) said.shown = false;
       if (ask && ask.id === "*") rows.append(prompt());
@@ -1008,10 +1022,11 @@ const menubar = (() => {
           const tr = t.insertRow();
           tr.dataset.action = row.id;
           tr.classList.toggle("changed", row.changed);
+          tr.classList.toggle("inherited", !!(row.lost.length || (row.takes || []).length));
           const what = tr.insertCell();
           what.append(el("div", {textContent: row.label}));
           for (const n of row.notes) what.append(el("div", {className: "dim", textContent: n}));
-          for (const c of row.conflicts.concat(row.lost.map(k => `${k}: taken by a change of yours`)))
+          for (const c of row.conflicts.concat(row.lost.map(k => `${k}: taken by a change of yours, so this has no key there`), row.takes || []))
             what.append(el("div", {className: "bad", textContent: c}));
           if (said && said.id === row.id) { what.append(el("div", {className: "bad", textContent: said.text})); said.shown = true; }
           tr.insertCell().append(row.family ? modifier(row) : chips(row));
@@ -1258,6 +1273,8 @@ const menubar = (() => {
         }
         tr.insertCell().textContent = row[0]; tr.insertCell().textContent = row[1];
       }
+      // an inherited conflict (#456): menu.shortcuts starts those rows with its badge, shown red
+      for (const tr of t.rows) if (tr.textContent.startsWith("\u26a0")) tr.classList.add("bad");
       dialog("Keyboard shortcuts", t, [["Change…", () => keysPage()], ["Close", null]]);
     },
     settings: () => settingsDialog(),

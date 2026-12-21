@@ -632,6 +632,10 @@ _Avoid_: reserved key, system shortcut
 A named, read-only set of Key bindings and Mouse navigation choices that the performer starts from (**LumenSynth**, the default, and **Drag to pan**), so the host works like the other tools they know. Settings keep only the performer's changes on top of it, never a copy, so switching Profile keeps those changes and Reset drops them (docs/adr/0010).
 _Avoid_: preset (one module's settings), keymap, scheme, layout (the patch's panes)
 
+**Inherited conflict**:
+Two Actions on one key in one Scope that the performer didn't make on the Keys page (which offers to move a key instead): a Profile switch, or a release's new default, gives an Action a key that one of the performer's changes already uses. The change wins and the other Action has no key there until it's given another; both rows show red, and the Keys page and the Cheat sheet show a badge.
+_Avoid_: clash, collision
+
 **Mouse navigation**:
 Four choices, each from a short list, for how the node graph answers the mouse: what a drag on the background does (select or pan), which drag pans, what the wheel does, and which modifier adds to a selection and which removes. Part of a Profile, set on the Keys page; gestures are not bound one by one.
 _Avoid_: mouse bindings, gestures (in general)

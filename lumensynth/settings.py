@@ -682,8 +682,9 @@ def check_keys(doc):
     to LumenSynth, the changes on top. Raises ValueError saying what's wrong."""
     if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_KEYS):
         raise ValueError(f"the keys setting must have {sorted(DEFAULT_KEYS)}")
-    return {"profile": keys.PROFILE, "changes": keys.clean_changes(doc.get("changes", {})),
-            "mouse": keys.clean_mouse(doc.get("mouse", {}))}
+    profile = keys.profile_name(doc.get("profile"))
+    return {"profile": profile, "changes": keys.clean_changes(doc.get("changes", {}), profile=profile),
+            "mouse": keys.clean_mouse(doc.get("mouse", {}), profile=profile)}
 
 
 def read_keys(folder):
@@ -694,9 +695,9 @@ def read_keys(folder):
         doc = read_json(os.path.join(folder, KEYS), {})
         if not isinstance(doc, dict):
             raise ValueError("not a keys setting")
-        mouse = doc.get("mouse", {})
-        return {"profile": keys.PROFILE, "changes": keys.clean_changes(doc.get("changes", {}), strict=False),
-                "mouse": keys.clean_mouse(mouse if isinstance(mouse, dict) else {}, strict=False)}
+        mouse, profile = doc.get("mouse", {}), keys.profile_name(doc.get("profile"))
+        return {"profile": profile, "changes": keys.clean_changes(doc.get("changes", {}), strict=False, profile=profile),
+                "mouse": keys.clean_mouse(mouse if isinstance(mouse, dict) else {}, strict=False, profile=profile)}
     except (OSError, ValueError):
         return copy.deepcopy(DEFAULT_KEYS)
 
@@ -723,7 +724,7 @@ def migrate_mouse(folder):
         drag = None
     kept = read_keys(folder)
     if drag in ("select", "pan") and "background_drag" not in kept["mouse"]:
-        kept["mouse"] = keys.clean_mouse({**kept["mouse"], "background_drag": drag})
+        kept["mouse"] = keys.clean_mouse({**kept["mouse"], "background_drag": drag}, profile=kept["profile"])
         write_keys(folder, kept)
     os.remove(path)
 
