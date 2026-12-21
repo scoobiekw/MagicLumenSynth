@@ -424,6 +424,34 @@ _Avoid_: web remote, browser controller
 The running patch's TouchOSC layout as the app serves it to TouchOSC itself (`touchosc_serve.py`) and to the Web controller (`served_layout.py`, MagicLumenSynth#721): made once for both, again only when what it shows changes, at a version both get; a client is sent the whole layout, or the controls that changed since its version. Unlike File > Export TouchOSC layout, nothing is saved.
 _Avoid_: live layout, pushed layout
 
+**Layout document**:
+The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; to be built after the 2026-12-30 show, MagicLumenSynth#688). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder.
+_Avoid_: layout (the window's panes: **Layout**), .tosc (one output compiled from it), template (a **Page template** is one page of it)
+
+**Widget kind**:
+One of the fixed set of controls a Layout document's widgets are made of (fader, XY pad, joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label, Destination panel, Viewer tile, thumbnail button, Group picker), each with its settings. A widget's behaviour comes only from its kind, which the renderers own; the document never holds code. A kind may be web-only: TouchOSC gets a labelled placeholder or nothing.
+_Avoid_: control type, component, script
+
+**Generated page**, **edited page**:
+A Layout document's page is generated (rebuilt from the patch whenever what it shows changes, as the TouchOSC export always was) or edited (kept as the user left it). Moving, resizing, binding, adding or removing a widget makes it edited; "regenerate this page" makes it generated again. Its title, menu, order and colour change without either.
+_Avoid_: auto page, custom page, locked page
+
+**Page template**:
+A Layout document's page that several tabs share: each tab names a Group (Side A, Side B) or a Matrix router output (the Nest page's), and the page's widgets bind to "this tab's" one, so one edit changes every tab.
+_Avoid_: shared page, copy, Group (the tab's context, not the page)
+
+**Destination panel**:
+A Widget kind bound to one Matrix router output, as the Nest page's pickers play: that output's Filter's Sources as a 5x5 grid, the routed one lit, Take and the Feedback hold as the Matrix requires, the Sources after 25 in a row, and the routed input's Performance marks. The generator builds the Nest page from them.
+_Avoid_: router panel (the hardware), Nest picker (one use of it), Matrix grid (the pane's)
+
+**Unbound widget**:
+A widget of an edited page whose instance, parameter or Group is gone: it stays where it was, greyed, its old address shown in the builder and inert on stage, and binds again if the address comes back. Not stored: it is what its binding resolves to.
+_Avoid_: broken widget, orphan
+
+**Unplaced tray**:
+The builder's list of parameters the generator would have put on an edited page (the Layout document's `"unplaced"`): nothing lands on an edited page by itself; drag one from the tray to place it.
+_Avoid_: inbox, new controls
+
 **OSC monitor**:
 The pane (View > OSC monitor) listing the latest control messages from outside the page: OSC messages, and MIDI and game controller controls through their mappings, each marked applied or ignored with the host's reason (`messages.ControlMonitor`, MagicLumenSynth#145). The page's own edits aren't listed. A stream to one address is one line with a count, and the host keeps them only while the pane is open.
 _Avoid_: OSC log (the OSC server's short summary in the status line)
