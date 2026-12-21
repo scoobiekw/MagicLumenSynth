@@ -11,6 +11,7 @@ sys.path.insert(0, ROOT)
 
 from lumensynth import layout  # noqa: E402
 from lumensynth import menu  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
 from lumensynth import shader_manager  # noqa: E402
 from lumensynth import shader_sources  # noqa: E402
@@ -104,7 +105,7 @@ def test_the_pane_starts_hidden_and_file_shader_manager_shows_it():
 
 
 def test_the_page_adds_from_the_pane_and_takes_its_drop():
-    page = open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8").read()
+    page = page_source.page_text()
     assert "shaderManagerPanel.update(s)" in page and 'id: "shaders"' in page
     assert "window.graphAddModule" in page and "getData(MODULE_DRAG)" in page
 

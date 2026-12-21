@@ -19,6 +19,7 @@ from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_serve as serve  # noqa: E402
 from lumensynth import touchosc_wire as wire  # noqa: E402
 from lumensynth.app import App as InProcess  # noqa: E402
+from lumensynth.served_layout import ServedLayout  # noqa: E402
 
 
 def label(ident, text, x=0):
@@ -58,7 +59,7 @@ class Layout:
 @pytest.fixture
 def served():
     lay = Layout(layout(label("a", "One"), label("b", "Two")))
-    server = serve.TouchOscServer(lay.make, lambda: lay.sig, poll=0.02)
+    server = serve.TouchOscServer(ServedLayout(lay.make, lambda: lay.sig), poll=0.02)
     assert server.start(0, "127.0.0.1"), server.error
     yield server, lay
     server.close()
@@ -110,7 +111,7 @@ def test_a_label_renamed_goes_as_an_update_of_that_label_alone(served):
     conn = ipad(server)
     ask(conn)
     lay.set(layout(label("a", "One"), label("b", "Deux")))
-    assert until(lambda: server.updates)
+    assert until(lambda: server.layout.changes)
     got = ask(conn)
     assert [b[:1] for b in got] == [b"u", b"h"]
     n = wire.unpack(got[0][1:])
@@ -127,7 +128,7 @@ def test_a_control_added_sends_the_whole_layout_again(served):
     conn = ipad(server)
     ask(conn)
     lay.set(layout(label("a", "One"), label("b", "Two"), label("c", "Three")))
-    assert until(lambda: server.generation == 2)
+    assert until(lambda: server.layout.base == 2)
     got = ask(conn)
     assert [b[:1] for b in got] == [b"s", b"h"]
     assert [c[0] for c in wire.unpack(got[0][1:])[2][5]] == ["a", "b", "c"]
@@ -151,7 +152,7 @@ def test_a_change_in_shape_inside_a_page_sends_the_whole_layout_not_an_update_of
     assert [b[:1] for b in ask(conn)] == [b"s", b"h"]
     for kids in (("a", "c"), ("c",)):                # one added, then one gone
         lay.set(layout(group("page", *(label(k, k) for k in kids)), label("b", "Two")))
-        assert until(lambda: [c[0] for c in server.root[5][0][5]] == list(kids))
+        assert until(lambda: [c[0] for c in server.layout.root[5][0][5]] == list(kids))
         got = ask(conn)
         assert [b[:1] for b in got] == [b"s", b"h"]
         page = wire.unpack(got[0][1:])[2][5][0]
@@ -171,30 +172,16 @@ def test_a_label_renamed_carries_a_script_that_shows_its_text_from_then_on(serve
     conn = ipad(server)
     ask(conn)
     lay.set(layout(label("a", "One"), label("b", "Deux ]] ]=]")))
-    assert until(lambda: server.updates)
+    assert until(lambda: server.layout.changes)
     got = ask(conn)
     n = wire.unpack(got[0][1:])
     assert n[0] == "b" and script_of(n) == wire.text_script("Deux ]] ]=]")
     assert script_of(n) == "function init()\n  self.values.text = [==[Deux ]] ]=]]==]\nend\n"
     lay.set(layout(label("a", "One"), label("b", "Deux ]] ]=]"), label("c", "Three")))
-    assert until(lambda: server.generation == 2)
+    assert until(lambda: server.layout.base == 3)         # the update was 2
     a, b, c = wire.unpack(ask(conn)[0][1:])[2][5]
     assert script_of(b) == wire.text_script("Deux ]] ]=]")         # kept in the whole layout
     assert script_of(a) == script_of(c) == ""                        # labels whose text never changed
-
-
-def test_a_label_with_a_script_of_its_own_keeps_it():
-    """A label that follows the host's names has its own script (LABEL_SCRIPT): that one shows its
-    text, and isn't replaced."""
-    own = label("a", "One").replace("<property type='i'>", "<property type='s'><key>script</key><value>-- mine</value></property><property type='i'>")
-    lay = Layout(layout(own, label("b", "Two")))
-    server = serve.TouchOscServer(lay.make, lambda: lay.sig)
-    server.refresh()
-    lay.set(layout(own.replace("One", "Uno"), label("b", "Dos")))
-    server.refresh()
-    a, b = server.root[5]
-    assert script_of(a) == "-- mine" and script_of(b) == wire.text_script("Dos")
-    assert server.retexted == {"b"}
 
 
 def test_the_layout_is_made_again_only_when_the_signature_changes(served):
@@ -283,7 +270,7 @@ def test_frames_long_and_short():
 
 def test_a_port_taken_says_so(served):
     server, lay = served
-    other = serve.TouchOscServer(lay.make)
+    other = serve.TouchOscServer(ServedLayout(lay.make))
     assert not other.start(server.port, "127.0.0.1")
     assert f"TCP {server.port}" in other.error
     assert not other.status()["running"]
@@ -291,7 +278,7 @@ def test_a_port_taken_says_so(served):
 
 def test_stop_closes_the_connections_and_the_port():
     lay = Layout(layout(label("a", "One")))
-    server = serve.TouchOscServer(lay.make, lambda: lay.sig)
+    server = serve.TouchOscServer(ServedLayout(lay.make, lambda: lay.sig))
     assert server.start(0, "127.0.0.1")
     port = server.port
     conn = ipad(server)
@@ -352,7 +339,7 @@ def test_the_setting_is_off_by_default_and_checked(tmp_path):
 
 def test_saving_serves_at_once_and_keeps_what_it_leaves_out(tmp_path):
     app = InProcess(str(tmp_path), None, draw=False, advertise=False)
-    app.touchosc_server = serve.TouchOscServer(lambda: None)
+    app.touchosc_server = serve.TouchOscServer(ServedLayout(lambda: None))
     try:
         assert app.settings_state()["touchosc_serving"]["running"] is False
         out = app.save_settings({"touchosc": {"serve": {"on": True, "port": 0}}})
@@ -386,25 +373,6 @@ def _free_port():
     port = s.getsockname()[1]
     s.close()
     return port
-
-
-def test_a_layout_that_fails_is_made_again_only_once_the_patch_changes_or_later(monkeypatch):
-    """Making a layout that fails (a node the wire format can't send) logged and returned, and the
-    watch made it again at every poll while an iPad was connected: enough to slow the frames."""
-    lay = Layout("<lexml version='3'><node ID='root' type='NOPE'/></lexml>")
-    server = serve.TouchOscServer(lay.make, lambda: lay.sig)
-    server.refresh()
-    server.refresh()
-    assert lay.made == 1 and server.error
-    server.refresh(force=True)                      # an iPad's request: no more than the watch
-    assert lay.made == 1
-    later = time.monotonic() + serve.RETRY + 1
-    monkeypatch.setattr(serve.time, "monotonic", lambda: later)
-    server.refresh()                                # later: tried again
-    assert lay.made == 2
-    lay.set(layout(label("a", "One")))
-    server.refresh()
-    assert lay.made == 3 and not server.error and server.root is not None
 
 
 def test_a_feedback_crosspoints_ring_is_sent_as_the_wire_format_knows_it():

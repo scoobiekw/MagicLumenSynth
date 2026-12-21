@@ -15,12 +15,12 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from lumensynth import page_source
 from lumensynth.node_graph import BOX  # noqa: E402
 
 
 def page():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 def graph_pane():

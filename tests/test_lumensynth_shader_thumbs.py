@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import milkdrop_sources  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
 from lumensynth import shader_sources  # noqa: E402
 from lumensynth import shader_thumbs  # noqa: E402
@@ -243,7 +244,7 @@ def test_the_app_renders_the_rows_asked_for_and_serves_them_by_key(tmp_path):
 
 
 def test_the_pane_asks_for_the_rows_in_view_and_shows_a_placeholder_meanwhile():
-    page = open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8").read()
+    page = page_source.page_text()
     pane = page[page.index("const shaderManagerPanel"):]
     assert 'api("/api/shader_thumbs", {ids})' in pane and "inView = rows.slice(top, bottom)" in pane
     assert "/api/shader_thumb/${t.key}.png" in pane and "Thumbnails wait while an Output is on air" in pane

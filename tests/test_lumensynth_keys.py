@@ -21,15 +21,14 @@ from key_dispatch import page_code  # noqa: E402
 from key_dispatch import ran  # noqa: E402
 from lumensynth import keys  # noqa: E402
 from lumensynth import menu  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth.screens import _toggle_key  # noqa: E402
 
 NODE = shutil.which("node")
-PAGE = os.path.join(ROOT, "lumensynth", "page.html")
 
 
 def page():
-    with open(PAGE, encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 # --- The table

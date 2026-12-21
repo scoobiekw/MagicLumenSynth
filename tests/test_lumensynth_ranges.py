@@ -18,6 +18,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import looks  # noqa: E402
+from lumensynth import midimap  # noqa: E402
 from lumensynth.app import parameter  # noqa: E402
 from lumensynth.fades import Fade  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
@@ -182,7 +183,8 @@ def test_feedback_and_midi_follow_the_range(ctx, tmp_path):
         knob.send(CC, 7, 0)
         assert dial(h)["params"]["level"] == pytest.approx(2.0)
         mapping = h.midi_map.mappings()[0]
-        assert h.midi_map._state(mapping) == 0
+        reading = h.control_readings([mapping["target"]])[mapping["target"]]
+        assert midimap._state(mapping, reading) == 0
 
 
 def test_the_page_sees_the_range_and_the_manifests(host):

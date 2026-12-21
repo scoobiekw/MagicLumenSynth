@@ -68,7 +68,8 @@ function tostr(v) {                 // Lua's tostring (5.1: 3.0 is "3")
   if (typeof v === "boolean") return v ? "true" : "false";
   return String(v);
 }
-const lower = s => String(s).toLowerCase();
+const lower = s => String(s).replace(/[A-Z]/g, c => c.toLowerCase());   // Lua's string.lower: A-Z alone
+const upper = s => String(s).replace(/[a-z]/g, c => c.toUpperCase());
 const words = s => String(s || "").split(/\s+/).filter(Boolean);          // gmatch "%S+"
 const split = s => String(s || "").split("|").filter(Boolean);            // gmatch "[^|]+"
 const lines = s => String(s || "").split("\n").filter(Boolean);           // gmatch "[^\n]+"
@@ -690,7 +691,7 @@ B.LABEL = (self, env) => {
     const n = cut.length;
     if (n > 0 && text.length > n && lower(text.substr(0, n)) === lower(cut)) {
       text = text.substr(n);
-      return text.charAt(0).toUpperCase() + text.substr(1);
+      return upper(text.charAt(0)) + text.substr(1);
     }
     return text;
   }

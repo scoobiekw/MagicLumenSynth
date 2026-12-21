@@ -10,16 +10,15 @@ import subprocess
 import pytest
 
 from lumensynth import keys
+from lumensynth import page_source
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGE = os.path.join(ROOT, "lumensynth", "page.html")
 NODE = shutil.which("node")
 FUNCTIONS = ("isTyping", "keyMatches", "keyAction", "keyScopes", "keyDigit")
 
 
 def page():
-    with open(PAGE, encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 def page_code(*functions, dispatcher=False):

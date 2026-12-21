@@ -35,6 +35,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import dmx  # noqa: E402
 from lumensynth import menu  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.measurements import Measurements  # noqa: E402
@@ -438,8 +439,7 @@ def test_dmx_input_off_leaves_followers_reading(host, din, sender):
 # --- the page: the badge, the learn button's both kinds, the DMX pane's mappings
 
 def page():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 def test_the_page_has_a_dmx_badge_and_turns_the_switch_from_the_menu():

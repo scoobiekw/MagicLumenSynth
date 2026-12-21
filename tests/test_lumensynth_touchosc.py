@@ -28,6 +28,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import groups  # noqa: E402
 from lumensynth import matrix  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
@@ -2402,8 +2403,7 @@ def test_a_layout_that_cant_be_saved_says_why(tmp_path):
 
 
 def test_the_page_saves_the_layout_through_the_window_when_it_has_one():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert "winApi().save_touchosc_layout()" in page
 
 def test_every_label_shows_its_text_not_touchoscs_default():

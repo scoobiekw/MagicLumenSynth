@@ -22,6 +22,7 @@ from lumensynth import graph_history  # noqa: E402
 from lumensynth import groups  # noqa: E402
 from lumensynth import looks  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
@@ -487,8 +488,7 @@ def test_tidy_lays_out_a_group_as_one_box_and_keeps_its_inside_apart(ctx):
 
 
 def page():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 def test_the_page_groups_opens_and_shows_controls():

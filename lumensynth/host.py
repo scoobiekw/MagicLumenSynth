@@ -292,6 +292,7 @@ import threading
 import time
 import zlib
 from pathlib import Path
+from typing import NamedTuple
 
 import moderngl
 import numpy as np
@@ -411,6 +412,16 @@ class _Job:
         except Exception as e:      # handed back to the thread that asked
             self.error = e
         self.done.set()
+
+
+class ControlReading(NamedTuple):
+    """What a control address reaches, read under the lock (Host.control_readings)."""
+    trigger_args: list | None   # a Trigger's arguments (Host.triggers' "args", [] for most); None: not a Trigger
+    type: str | None            # its parameter's type (Host.resolve's); None: no parameter has the address
+    suffix: str                 # Host.resolve's suffix ("", "norm", "mod/depth", ...)
+    value: object               # the parameter's set value (real units), None without one
+    norm: float | None          # where it is set as its /norm reads it (a float or choice, or a modulator
+                                #   setting at "mod/<setting>"); None for others, or a modulator it hasn't
 
 
 log = logging.getLogger("lumensynth.control")
@@ -1582,6 +1593,99 @@ class Host:
                              or (suffix in SCALES and p.rate) or (suffix in NOW_SUFFIXES and p.type != "trigger")):
             return None
         return inst, p, suffix
+
+    # ------------------------------------------------------------ reads and edits for other modules (#724)
+    # The lock stays in here: other modules ask for what they need and get a snapshot back, or hand
+    # over a step that must see the patch hold still (read, edit). What runs under the lock must be
+    # quick and wait on nothing (no network, no other thread): the frame thread waits for it.
+    def read(self, fn):
+        """fn()'s result, run with the running patch held still: no frame, edit or control message
+        lands while it runs, so what it reads of the Host (its methods and fields) fits together."""
+        with self.lock:
+            return fn()
+
+    def edit(self, build, label=None):
+        """apply_edits(build(), label), the edits built and applied in one hold of the lock, so
+        they fit the patch they were built from. Returns build()'s edits."""
+        with self.lock:
+            edits = build()
+            self.apply_edits(edits, label=label)
+            return edits
+
+    def control_readings(self, addresses):
+        """{address: ControlReading, or None for one the host has no Trigger or parameter at}, for
+        each of `addresses` (address_key's form), all read in one hold of the lock."""
+        with self.lock:
+            takes = {address_key(t["address"]): t.get("args", []) for t in self.triggers()}
+            out = {}
+            for a in addresses:
+                found = self.resolve(a)
+                if found is None:
+                    out[a] = None if a not in takes else ControlReading(takes[a], None, "", None, None)
+                    continue
+                inst, p, suffix = found
+                out[a] = ControlReading(takes.get(a), p.type, suffix, inst.values.targets.get(p.id),
+                                        self._norm_of(inst, p, suffix))
+            return out
+
+    @staticmethod
+    def _norm_of(inst, p, suffix):
+        """ControlReading.norm (host locked)."""
+        parts = suffix.split("/")
+        if suffix == "" and p.type in ("float", "choice"):
+            try:
+                return to_norm(p, inst.values.targets[p.id], inst.values.range(p))
+            except (KeyError, ValueError, ZeroDivisionError):   # read for every target: one odd value isn't all
+                return None
+        if len(parts) == 2 and parts[0] == "mod" and parts[1] in NORM_SETTINGS:
+            mod = inst.values.mods.get(p.id)
+            return mod.norm(parts[1]) if mod is not None else None
+        return None
+
+    def coerce_value(self, address, value):
+        """`value` as a value of the parameter at `address` (Values.coerce), or None if it isn't
+        one, or the host has no parameter there."""
+        with self.lock:
+            found = self.resolve(address)
+            return None if found is None else found[0].values.coerce(found[1], [value])
+
+    def add_clock_source(self, source):
+        """Add a source to the master clock (clock.py's adapter interface)."""
+        with self.lock:
+            self.clock.add_source(source)
+
+    def instance_ids(self):
+        """The running patch's instance ids (a frozenset; empty without a patch)."""
+        with self.lock:
+            return frozenset(self.graph.instances) if self.graph is not None else frozenset()
+
+    def running_modules(self):
+        """The ids of the modules the running patch has instances of (a set)."""
+        with self.lock:
+            return {i.manifest.id for i in self.graph.instances.values()} if self.graph is not None else set()
+
+    def module_kind(self, module_id):
+        """shader_folders.kind of a registered module, or None for one not registered."""
+        with self.lock:
+            try:
+                return shader_folders.kind(self.registry.get(module_id))
+            except ValueError:                  # ManifestError: no such module
+                return None
+
+    def registry_key(self):
+        """What the registered modules and the Shaders folder are, cheaply: equal, nothing was
+        rescanned, added or moved since (Registry.revision)."""
+        with self.lock:
+            return id(self.registry), self.registry.revision, self.folder
+
+    def keep_patch(self, write):
+        """Keep the running patch: write(patch)'s result, `patch` taken and written in one hold of
+        the lock, and from then on what unsaved() compares with (the Patches library's save)."""
+        with self.lock:
+            patch = self.patch()
+            result = write(patch)
+            self.saved(patch)
+            return result
 
     def apply_control_message(self, address, args, source=None, sender=None):
         """Apply one control message (see the module docstring); True if it changed something

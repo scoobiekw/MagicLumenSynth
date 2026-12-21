@@ -1,0 +1,620 @@
+"""The web controller (scoobiekw/MagicLumenSynth#684, web_controller.py): its server, pairing code,
+protocol and feedback, with a real headless Host behind it and little WebSocket clients here
+playing the page, on 127.0.0.1; its settings (settings.read_controller) and the QR code of its link
+(qr.py, read back with OpenCV's QR detector); and two controllers at 60 messages a second on the
+Performance instrument holding the frame rate."""
+import base64
+import json
+import os
+import re
+import socket
+import struct
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+import page_probe  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import bundled  # noqa: E402
+from lumensynth import qr  # noqa: E402
+from lumensynth import settings  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
+from lumensynth import touchosc_serve  # noqa: E402
+from lumensynth import touchosc_wire  # noqa: E402
+from lumensynth import web_controller  # noqa: E402
+from lumensynth.osc import OscServer  # noqa: E402
+from lumensynth.sends import Unavailable  # noqa: E402
+from lumensynth.served_layout import ServedLayout  # noqa: E402
+from lumensynth.viewer_feed import OPCODE_CLOSE  # noqa: E402
+from lumensynth.viewer_feed import OPCODE_TEXT  # noqa: E402
+from lumensynth.viewer_feed import read_frame  # noqa: E402
+from test_lumensynth_osc_load import Frames  # noqa: E402
+
+CODE = "ABC234"
+FADE = "/lumensynth/mixer1/crossfade"
+MODE = "/lumensynth/mixer1/mode"
+PATCH = {"format": 1, "instances": [
+    {"id": "pattern1", "module": "pattern"},
+    {"id": "pattern2", "module": "pattern"},
+    {"id": "mixer1", "module": "mixer", "params": {"quantize": "immediate"}},
+    {"id": "ptz1", "module": "ptz", "name": "Stage cam"}],
+    "wires": [{"from": ["pattern1", "picture"], "to": ["mixer1", "a"]},
+              {"from": ["pattern2", "picture"], "to": ["mixer1", "b"]}],
+    "perform": [{"param": ["mixer1", "crossfade"], "name": "Fade"}, {"param": ["mixer1", "mode"]},
+                {"param": ["mixer1", "auto"]}]}
+
+
+# ------------------------------------------------------------ the QR code and the settings (no GL)
+
+def decode(text):
+    cv2 = pytest.importorskip("cv2")
+    m = qr.matrix(text)
+    img = np.full((len(m) + 8, len(m) + 8), 255, np.uint8)
+    for y, row in enumerate(m):
+        for x, dark in enumerate(row):
+            if dark:
+                img[y + 4, x + 4] = 0
+    img = cv2.resize(img, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST)
+    return cv2.QRCodeDetector().detectAndDecode(img)[0]
+
+
+@pytest.mark.parametrize("text", ["x", web_controller.controller_url("192.168.1.23", 9013, CODE),
+                                  web_controller.controller_url("10.0.0.5", 65535, CODE) + "&" + "y" * 60,  # version 7: version bits
+                                  "z" * 213])                                                       # version 10, full
+def test_the_qr_code_reads_back_as_its_text(text):
+    assert decode(text) == text
+
+
+def test_a_controller_link_is_a_small_qr_code_and_too_long_a_text_is_refused():
+    assert len(qr.matrix(web_controller.controller_url("192.168.100.200", 9013, CODE))) <= 33     # version 4 at most
+    with pytest.raises(ValueError, match="too long"):
+        qr.matrix("z" * 214)
+    svg = qr.svg("x")
+    assert svg.startswith("<svg") and 'viewBox="0 0 29 29"' in svg          # 21 modules and the quiet zone
+
+
+def test_the_controller_is_off_with_a_pairing_code_made_once_and_kept(tmp_path):
+    first = settings.read_controller(tmp_path)
+    assert first["on"] is False
+    assert len(first["code"]) == settings.CONTROLLER_CODE_LENGTH
+    assert set(first["code"]) <= set(settings.CONTROLLER_CODE_ALPHABET)
+    assert settings.read_controller(tmp_path) == first                      # the Home Screen link still works
+
+    assert settings.write_controller(tmp_path, {"on": True}) == {"on": True, "code": first["code"]}
+    assert settings.read_controller(tmp_path) == {"on": True, "code": first["code"]}
+    assert settings.write_controller(tmp_path, {"on": True, "code": CODE})["code"] == CODE
+    assert settings.new_controller_code() != settings.new_controller_code()
+
+
+@pytest.mark.parametrize("doc, why", [
+    ({"on": "yes"}, "on \\(true\\) or off"), ({"code": "abc"}, "pairing code"), ({"code": "ABC23O"}, "pairing code"),
+    ({"port": 9013}, "must have"), ([], "must have")])
+def test_a_controller_setting_that_wont_do_is_refused(tmp_path, doc, why):
+    with pytest.raises(ValueError, match=why):
+        settings.write_controller(tmp_path, doc)
+
+
+def test_a_damaged_controller_file_is_off_with_a_fresh_code(tmp_path):
+    (tmp_path / settings.CONTROLLER).write_text('{"on": "maybe"}', encoding="utf-8")
+    got = settings.read_controller(tmp_path)
+    assert got["on"] is False and len(got["code"]) == settings.CONTROLLER_CODE_LENGTH
+
+
+def test_messages_of_takes_well_formed_control_messages_alone():
+    raw = [["/lumensynth/a/b", [0.5, True, "x"]], ["/lumensynth/sync", []], ["no slash", []], [3, []],
+           ["/lumensynth/a/c", [{"x": 1}]], ["/lumensynth/a/d"], "junk"]
+    assert web_controller.messages_of(raw) == [("/lumensynth/a/b", [0.5, 1, "x"], None), ("/lumensynth/a/d", [], None)]
+    assert web_controller.messages_of({"not": "a list"}) == []
+    many = [["/lumensynth/a/b", [i]] for i in range(web_controller.MAX_BATCH + 10)]
+    assert len(web_controller.messages_of(many)) == web_controller.MAX_BATCH
+
+
+def test_the_manifest_starts_at_the_link_code_and_all():
+    m = web_controller.manifest(CODE)
+    assert m["start_url"] == f"/?k={CODE}" and m["display"] == "standalone" and m["orientation"] == "landscape"
+
+
+# ------------------------------------------------------------ the server, with a Host
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+@pytest.fixture
+def host(ctx):
+    with Host((8, 6), ctx=ctx) as h:
+        h.load_patch(PATCH)
+        yield h
+
+
+@pytest.fixture
+def osc(host):
+    return OscServer(host)                  # handle_many alone: never started
+
+
+@pytest.fixture
+def wc(host, osc, monkeypatch):
+    monkeypatch.setattr(web_controller, "FEEDBACK_HZ", 200)     # quick feedback, for short tests
+    controller = web_controller.WebController(host, osc, CODE, title=lambda: "Show")
+    assert controller.start(0, bind="127.0.0.1"), controller.error
+    yield controller
+    controller.stop()
+
+
+def get(wc, path):
+    """(status, body bytes, content type) of a GET."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{wc.port}{path}", timeout=5) as r:
+            return r.status, r.read(), r.headers.get("Content-Type")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers.get("Content-Type")
+
+
+class Page:
+    """A WebSocket client, as the controller page: masked JSON text frames out; frames in."""
+
+    def __init__(self, port, code=CODE):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET /ws?k={code} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+                           f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.sock.recv(1)
+            if not chunk:
+                break
+            head += chunk
+        self.status = int(head.split(b" ")[1]) if head else None
+        self.buffer = []
+
+    def send(self, obj):
+        payload = json.dumps(obj).encode()
+        mask = os.urandom(4)
+        n = len(payload)
+        head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n))
+        self.sock.sendall(head + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(payload)))
+
+    def _recv(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError
+            buf += chunk
+        return buf
+
+    def frame(self, timeout=2.0):
+        """The next frame: ("text", message) or ("close", code); None if none comes in time."""
+        self.sock.settimeout(timeout)
+        try:
+            opcode, payload = read_frame(self._recv, most=1 << 26)     # a layout is a megabyte or so
+        except (socket.timeout, TimeoutError, ConnectionError):
+            return None
+        if opcode == OPCODE_TEXT:
+            return ("text", json.loads(payload))
+        if opcode == OPCODE_CLOSE:
+            return ("close", struct.unpack(">H", payload[:2])[0])
+        return ("other", opcode)
+
+    def until(self, test, timeout=3.0):
+        """The first message (dict) `test` passes, reading for up to `timeout` s; None if none."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            f = self.frame(max(0.05, end - time.monotonic()))
+            if f is None:
+                continue
+            if f[0] == "close":
+                return f
+            if f[0] == "text" and test(f[1]):
+                return f[1]
+        return None
+
+    def close(self):
+        self.sock.close()
+
+
+@pytest.fixture
+def page(wc):
+    p = Page(wc.port)
+    assert p.status == 101
+    yield p
+    p.close()
+
+
+def value(host, pid):
+    with host.lock:
+        return host.graph.instances["mixer1"].values.targets[pid]
+
+
+def connected(wc, n):
+    end = time.monotonic() + 5
+    while len(wc.status()["clients"]) != n and time.monotonic() < end:
+        time.sleep(0.01)
+    return len(wc.status()["clients"]) == n
+
+
+def test_the_page_its_manifest_and_socket_need_the_pairing_code(wc):
+    for path in ("/", "/?k=WRONG1", "/manifest.json", "/ws"):
+        status, body, _ = get(wc, path)
+        assert status == 403, path
+        assert b"QR code" in body
+    status, body, kind = get(wc, f"/?k={CODE}")
+    assert status == 200 and kind.startswith("text/html")
+    assert f'href="/manifest.json?k={CODE}"'.encode() in body                 # Add to Home Screen keeps the code
+    assert get(wc, f"/?k={CODE.lower()}")[0] == 200                           # typed in lower case
+    status, body, kind = get(wc, f"/manifest.json?k={CODE}")
+    assert status == 200 and json.loads(body)["start_url"] == f"/?k={CODE}"
+    assert get(wc, f"/api/settings?k={CODE}")[0] == 404                       # nothing of the app's own API
+    refused = Page(wc.port, code="WRONG1")
+    assert refused.status == 403
+    refused.close()
+
+
+def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(web_controller.time, "monotonic", lambda: clock[0])
+    for _ in range(web_controller.FAILS):
+        assert not wc.paired("10.0.0.9", "NOPE22")
+    assert not wc.paired("10.0.0.9", CODE)
+    assert wc.paired("10.0.0.8", CODE)                                        # another tablet is fine
+    clock[0] += web_controller.FAIL_WINDOW + 1
+    assert wc.paired("10.0.0.9", CODE)
+
+
+def synced(page, have=None):
+    """hello, then the page's sync: the layout and every value it listens on. (layout, values)"""
+    hello = page.until(lambda m: "hello" in m)["hello"]
+    assert hello["protocol"] == web_controller.PROTOCOL
+    page.send({"sync": True, "have": have, "epoch": hello["epoch"]})
+    lay = page.until(lambda m: "layout" in m) if have is None else None
+    full = page.until(lambda m: m.get("full"))
+    return (lay["layout"] if lay else None), full["values"]
+
+
+def nodes(root):
+    yield root
+    for c in root[5]:
+        yield from nodes(c)
+
+
+def named(root, name):
+    return next(n for n in nodes(root) if dict((p[1], p[2]) for p in n[2]).get("name") == name)
+
+
+def test_the_layout_is_the_touchosc_layout_tree_with_its_scripts_once_each(page, host):
+    lay, values = synced(page)
+    assert lay["title"] == "Show" and lay["size"] == [1024, 768]
+    xml = web_controller.patch_layout(host, "Show")
+    root = touchosc_wire.tree(xml)
+    unpacked = json.loads(json.dumps(lay["root"]))
+    for n in nodes(unpacked):                  # each script an index into "scripts"
+        for p in n[2]:
+            if p[1] == "script" and isinstance(p[2], int):
+                p[2] = lay["scripts"][p[2]]
+    assert unpacked == json.loads(json.dumps(root))     # the tree TouchOSC is served
+    assert len(lay["scripts"]) == len(set(lay["scripts"]))
+    listened = web_controller.listened(root)
+    assert FADE + "/norm" in {a for a in values} and set(values) <= set(listened.values())
+    assert values[FADE + "/norm"] == [pytest.approx(0.5)]
+
+
+def test_feedback_sends_what_changes_among_what_the_layout_listens_on(page, host):
+    synced(page)
+    assert host.apply_control_message(MODE, ["add"])
+    changed = page.until(lambda m: "values" in m and MODE in m["values"] and not m.get("full"))
+    assert changed["values"][MODE] == ["add"]
+
+
+def test_a_pages_messages_reach_the_host_as_osc_does(page, host, osc):
+    synced(page)
+    page.send({"osc": [[FADE + "/norm", [0.25]], [MODE, ["difference"]]]})
+    end = time.monotonic() + 3
+    while value(host, "mode") != "difference" and time.monotonic() < end:
+        time.sleep(0.01)
+    assert value(host, "mode") == "difference"
+    assert value(host, "crossfade") == pytest.approx(0.25, abs=0.01)
+    osc.enabled = False                     # View > OSC input off: the page is refused as OSC is
+    page.send({"osc": [[MODE, ["add"]]]})
+    page.send({"ping": 1})
+    assert page.until(lambda m: "pong" in m)          # handled in order: the message before it is done
+    assert value(host, "mode") == "difference"
+
+
+def test_a_sync_of_a_page_that_has_the_layout_sends_the_values_alone(wc, page):
+    lay, _ = synced(page)
+    again = Page(wc.port)
+    try:
+        hello = again.until(lambda m: "hello" in m)["hello"]
+        assert (hello["version"], hello["epoch"]) == (lay["version"], lay["epoch"])
+        again.send({"sync": True, "have": lay["version"], "epoch": "another run's"})
+        assert "layout" in again.until(lambda m: "layout" in m or m.get("full"))
+        again.until(lambda m: m.get("full"))
+        again.send({"sync": True, "have": lay["version"], "epoch": lay["epoch"]})
+        first = again.until(lambda m: "layout" in m or m.get("full"))
+        assert "layout" not in first and FADE + "/norm" in first["values"]
+    finally:
+        again.close()
+
+
+def test_a_tab_rows_sync_sends_its_instances_values_alone(page):
+    synced(page)
+    page.send({"sync": ["Mixer1"]})
+    full = page.until(lambda m: m.get("full"))
+    assert full["values"] and all(a.lower().startswith("/lumensynth/mixer1/") for a in full["values"])
+
+
+def test_ping_is_answered_and_the_round_trip_shows_in_the_status(page, wc):
+    page.until(lambda m: "hello" in m)
+    page.send({"ping": 123.5})
+    assert page.until(lambda m: "pong" in m) == {"pong": 123.5}
+    page.send({"rtt": 16.25})
+    end = time.monotonic() + 3
+    while wc.status()["clients"][0]["rtt_ms"] is None and time.monotonic() < end:
+        time.sleep(0.01)
+    status = wc.status()
+    assert status["running"] and status["port"] == wc.port and status["clients"][0]["rtt_ms"] == 16.2
+    assert all(u.endswith(f"/?k={CODE}") for u in status["urls"])
+
+
+def test_a_layout_change_is_sent_to_every_page(host, osc):
+    """As touchosc_serve's: a label renamed is an update of that label alone, its text set by a
+    script (TouchOSC keeps a control's values by its id, and so does the page); a label added, the
+    whole layout again; and every page connected gets them."""
+    lay = Layout(layout(label("a", "One"), label("b", "Two")))
+    controller = web_controller.WebController(host, osc, CODE, ServedLayout(lay.make, lambda: lay.sig))
+    assert controller.start(0, bind="127.0.0.1"), controller.error
+    pages = [Page(controller.port), Page(controller.port)]
+    try:
+        for p in pages:
+            first, _ = synced(p)
+            assert [n[0] for n in first["root"][5]] == ["a", "b"]
+        lay.set(layout(label("a", "One"), label("b", "Deux")))
+        for p in pages:
+            update = p.until(lambda m: "update" in m, timeout=5)
+            assert update is not None, "no update was pushed"
+            (node,) = update["update"]["nodes"]
+            assert node[0] == "b" and update["update"]["version"] > first["version"]
+            script = next(v for k, key, v in node[2] if key == "script")
+            assert "Deux" in update["update"]["scripts"][script]          # touchosc_wire.retext
+        lay.set(layout(label("a", "One"), label("b", "Deux"), label("c", "Trois")))
+        for p in pages:
+            whole = p.until(lambda m: "layout" in m, timeout=5)
+            assert whole is not None, "no whole layout was pushed"
+            assert [n[0] for n in whole["layout"]["root"][5]] == ["a", "b", "c"]
+    finally:
+        for p in pages:
+            p.close()
+        controller.stop()
+
+
+
+def test_touchosc_and_the_page_get_one_layout_made_once_at_the_same_version(host, osc):
+    """#721: the app's one served layout, for both: made once, and the iPad and the page have the same
+    version of it."""
+    lay = Layout(layout(label("a", "One")))
+    made = []
+    shared = ServedLayout(lambda: made.append(1) or lay.make(), lambda: lay.sig)
+    server = touchosc_serve.TouchOscServer(shared, poll=0.02)
+    controller = web_controller.WebController(host, osc, CODE, shared)
+    assert server.start(0, "127.0.0.1") and controller.start(0, bind="127.0.0.1")
+    page = Page(controller.port)
+    sock = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+    ipad = touchosc_serve.Connection(sock, b"DEALER", as_server=False)
+    try:
+        ipad.handshake()
+        ipad.send(b"lx", b"17")
+        assert ipad.read_message()[2][:1] == b"s"
+        first, _ = synced(page)
+        assert len(made) == 1 and first["version"] == shared.version
+        lay.set(layout(label("a", "Uno")))
+        update = page.until(lambda m: "update" in m, timeout=5)
+        assert update is not None and update["update"]["version"] == shared.version
+        assert len(made) == 2
+    finally:
+        ipad.close()
+        page.close()
+        controller.stop()
+        server.close()
+
+def label(ident, text):
+    return (f"<node ID='{ident}' type='LABEL'><properties>"
+            f"<property type='s'><key>name</key><value>{ident}</value></property>"
+            "<property type='r'><key>frame</key><value><x>0</x><y>0</y><w>10</w><h>10</h></value></property>"
+            "<property type='b'><key>background</key><value>0</value></property>"
+            "<property type='c'><key>color</key><value><r>1</r><g>1</g><b>1</b><a>1</a></value></property>"
+            "<property type='b'><key>interactive</key><value>0</value></property>"
+            "<property type='i'><key>textSize</key><value>14</value></property></properties>"
+            f"<values><value><key>text</key><locked>0</locked><lockedDefaultCurrent>0</lockedDefaultCurrent>"
+            f"<default>{text}</default><defaultPull>0</defaultPull></value></values><messages/></node>")
+
+
+def layout(*labels):
+    return ("<lexml version='3'><node ID='root' type='GROUP'><properties>"
+            "<property type='s'><key>name</key><value>root</value></property>"
+            "<property type='r'><key>frame</key><value><x>0</x><y>0</y><w>100</w><h>100</h></value></property>"
+            "<property type='b'><key>background</key><value>1</value></property></properties>"
+            f"<values/><messages/><children>{''.join(labels)}</children></node></lexml>")
+
+
+class Layout:
+    """What the controller serves: `xml`, made again as `sig` changes."""
+
+    def __init__(self, xml):
+        self.xml, self.sig = xml, 0
+
+    def make(self):
+        return self.xml
+
+    def set(self, xml):
+        self.xml, self.sig = xml, self.sig + 1
+
+
+def test_at_most_max_clients_pages(wc):
+    pages = [Page(wc.port) for _ in range(web_controller.MAX_CLIENTS)]
+    try:
+        assert all(p.status == 101 for p in pages) and connected(wc, web_controller.MAX_CLIENTS)
+        extra = Page(wc.port)
+        assert extra.status == 503
+        extra.close()
+        pages.pop().close()
+        assert connected(wc, web_controller.MAX_CLIENTS - 1)
+        again = Page(wc.port)
+        assert again.status == 101
+        pages.append(again)
+    finally:
+        for p in pages:
+            p.close()
+
+
+def test_a_new_code_closes_the_pages_paired_with_the_old_one(wc, page):
+    page.until(lambda m: "hello" in m)
+    wc.set_code("XYZ789")
+    assert page.until(lambda m: False) == ("close", web_controller.CLOSE_CODE)
+    assert get(wc, f"/?k={CODE}")[0] == 403 and get(wc, "/?k=XYZ789")[0] == 200
+
+
+def test_a_page_left_open_with_the_old_code_is_told_so_and_never_locks_its_tablet_out(wc):
+    wc.set_code("XYZ789")
+    for _ in range(web_controller.FAILS + 5):         # a backgrounded tab, reconnecting again and again
+        old = Page(wc.port, code=CODE)
+        assert old.status == 101 and old.until(lambda m: False) == ("close", web_controller.CLOSE_CODE)
+        old.close()
+    assert wc.paired("127.0.0.1", "XYZ789")            # the new code still works from the same address
+
+
+def test_stopping_closes_every_page_and_starting_again_serves(wc, page):
+    page.until(lambda m: "hello" in m)
+    port = wc.port
+    wc.stop()
+    assert page.until(lambda m: False) == ("close", web_controller.CLOSE_GOING)
+    assert wc.status() == {"running": False, "port": None, "error": "", "urls": [], "clients": []}
+    assert wc.start(port, bind="127.0.0.1"), wc.error
+    assert get(wc, f"/?k={CODE}")[0] == 200
+
+
+def test_a_port_taken_says_so(host, osc):
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        held.listen()
+        controller = web_controller.WebController(host, osc, CODE)
+        assert not controller.start(held.getsockname()[1], bind="127.0.0.1")
+        assert "Can't serve the web controller" in controller.status()["error"]
+        controller.stop()
+        assert controller.status()["error"] == ""
+
+
+# ------------------------------------------------------------ two controllers on the Performance instrument
+
+@pytest.mark.timing
+def test_two_controllers_at_60_messages_a_second_hold_the_frame_rate(ctx):
+    """A main tablet and a backup, each sending 60 messages a second over its WebSocket (the
+    crossfader and a fader) with every value their layout listens on fed back, on the Performance
+    instrument running at 60 fps: no more frames late than without them (P0, #682, measured no
+    measurable frame work on a real canvas at 1080p60)."""
+    def no_senders(system, name):
+        raise Unavailable("the tests send nothing")
+
+    def no_devices(system, name, options, receives):
+        raise LookupError(f"no {system} source in the tests")
+
+    with Host((96, 54), ctx=ctx, senders=no_senders, receivers=no_devices) as host:
+        host.load_patch(bundled.read("Performance instrument: two sides, a crossfader and mirrors"))
+        host.run_frame()
+        controller = web_controller.WebController(host, OscServer(host), CODE)
+        assert controller.start(0, bind="127.0.0.1"), controller.error
+        fade = "/lumensynth/crossfader/crossfade"
+        pages = [Page(controller.port), Page(controller.port)]
+        frames = Frames(host)
+        try:
+            for p in pages:
+                synced(p)
+            time.sleep(1.0)                               # settle, then a quiet spell to compare with
+            t0 = time.perf_counter()
+            time.sleep(2.0)
+            t1 = time.perf_counter()
+            start, n = time.perf_counter(), 0
+            while (now := time.perf_counter()) - start < 3.0:
+                x = 0.05 + 0.9 * ((now - start) % 1.5) / 1.5
+                pages[0].send({"osc": [[fade + "/norm", [x]]]})
+                pages[1].send({"osc": [[fade + "/norm", [1 - x]]]})
+                n += 1
+                time.sleep(max(0.0, start + n / 60 - time.perf_counter()))
+            t2 = time.perf_counter()
+            fed = controller.feedback_frames
+        finally:
+            frames.close()
+            for p in pages:
+                p.close()
+            controller.stop()
+    quiet, busy = frames.late(t0, t1) * 3 / 2, frames.late(t1, t2)     # per 3 s
+    assert busy <= quiet + 3, f"{busy} frames late with two controllers playing, {quiet} without"
+    counted = len([t for t in frames.starts if t1 <= t <= t2]) / (t2 - t1)
+    assert counted >= 55, f"{counted:.1f} fps with two controllers playing"
+    assert fed > 30                                   # feedback went out the while
+
+
+def test_every_lua_script_of_the_touchosc_layout_has_its_port_on_the_page():
+
+    html = (Path(web_controller.__file__).parent / "web_controller.html").read_text(encoding="utf-8")
+    table = html[html.index("const MARKERS = ["):]
+    table = table[:table.index("];")]
+    markers = {name: json.loads(f'"{mark}"') for name, mark in re.findall(r'\["(\w+)", "((?:[^"\\]|\\.)*)"\]', table)}
+    ported = set(re.findall(r"^B\.(\w+) =", html, re.M))
+    scripts = {n[:-len("_SCRIPT")]: v for n, v in vars(touchosc_export).items()
+               if n.endswith("_SCRIPT") and isinstance(v, str)}
+    assert scripts
+    for name, text in scripts.items():
+        assert name in ported, f"no port of {name}_SCRIPT"
+        if name != "XY_SOURCE":                         # NEST_BUTTON's, told apart by its Back
+            assert name in markers and markers[name] in text, f"no marker of {name}_SCRIPT"
+    assert markers["TEXT"] in touchosc_wire.text_script("x")
+
+
+
+# On Windows, as the page's other browser tests (test_lumensynth_page_redraw.py): the Linux CI job's
+# software GL is too slow for the page to draw the layout in time.
+@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+def test_a_touched_control_keeps_the_hands_value_and_settles_on_the_hosts_after_release(wc, host, page):
+    """TouchOSC's way: the host's values don't move a control while a finger is on it (a drag
+    bounced in Safari when they did); after release the page asks for its instance's values once and
+    lands on the host's."""
+    synced(page)
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        fader = f"""(() => {{ const L = window.__lumen; let f = null;
+            const walk = n => {{ if (!f && n.type === "FADER" && n.messages.OSC.some(m => m.receive
+                                     && m.address.toLowerCase().startsWith("{FADE}"))) f = n;
+                                n.children.forEach(walk); }};
+            if (L && L.root) walk(L.root); return f; }})()"""
+        x = f"{fader}.values.x"
+        deadline = time.monotonic() + 30
+        while not b.evaluate(f"!!{fader} && document.body.className === 'on'"):
+            assert time.monotonic() < deadline, "the page never drew the layout"
+            time.sleep(0.2)
+        b.evaluate(f"{fader}.set('touch', true, 'touch')")
+        b.evaluate(f"{fader}.set('x', 0.2, 'touch')")
+        time.sleep(0.5)
+        page.send({"osc": [[FADE + "/norm", [0.9]]]})             # another controller, while the finger stays
+        end = time.monotonic() + 3
+        while value(host, "crossfade") != pytest.approx(0.9, abs=0.01) and time.monotonic() < end:
+            time.sleep(0.01)
+        time.sleep(0.5)                                          # its feedback reached the page
+        assert b.evaluate(x) == pytest.approx(0.2, abs=0.01)
+        b.evaluate(f"(() => {{ const f = {fader}; f.set('touch', false, 'touch'); window.__lumen.settle(f); }})()")
+        end = time.monotonic() + 5
+        while b.evaluate(x) != pytest.approx(0.9, abs=0.01):
+            assert time.monotonic() < end, f"never settled on the host's value: {b.evaluate(x)}"
+            time.sleep(0.05)
