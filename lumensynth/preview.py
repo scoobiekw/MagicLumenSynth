@@ -2,9 +2,10 @@
 native pipeline (the graph is never re-run in the page).
 
 Previews.request(sizes) draws each instance's main output at a preview size on the GPU and
-starts reading it back into a pixel buffer; collect() (a frame or more later, when the GPU is
-done with it, and before that frame's draws: mapping a buffer after them makes the frame thread
-wait for the GPU to finish them, #505) returns them as uint8 sRGB RGB arrays, top row first.
+starts reading it back into a pixel buffer, with a fence after (gl_sync.py); collect() (a frame or
+more later, before that frame's draws: mapping a buffer after them makes the frame thread wait for
+the GPU to finish them, #505) returns them as uint8 sRGB RGB arrays, top row first, those the GPU
+is done with: one not done waits for the next collect, unless overdue (gl_sync.overdue).
 Pixel buffers once read are kept for the next readback of their size (give_back), so a readback
 doesn't make a new one each time. Each preview pixel is the
 mean of up to 8 x 8 canvas pixels, so fine lines average to grey rather than alias into false
@@ -13,6 +14,7 @@ lumen_picture), composited over black. Must run on the thread that runs the host
 """
 import numpy as np
 
+from . import gl_sync
 from .graph import PRELUDE
 from .manifest import KINDS
 from .services import VERTEX
@@ -50,12 +52,13 @@ SPARE_SIZES = 8     # sizes kept so (a Viewer pane being resized asks for a new 
 
 
 class Previews:
-    def __init__(self, ctx):
+    def __init__(self, ctx, fences=None):
         self.ctx = ctx
+        self.fences = gl_sync.fences() if fences is None else fences
         self.program = ctx.program(vertex_shader=VERTEX, fragment_shader=DOWNSCALE)
         self.vao = ctx.vertex_array(self.program, [])
         self.targets = {}           # size -> (texture, framebuffer)
-        self.pending = []           # [(key, size, buffer, frame)] being read back
+        self.pending = []           # [(key, size, buffer, frame, fence)] being read back
         self.spare = {}             # bytes -> [pixel buffers already read], the size used last last
 
     def _target(self, size):
@@ -85,7 +88,7 @@ class Previews:
             self.vao.render(vertices=3)
             buf = self._buffer(size[0] * size[1] * 3)
             fbo.read_into(buf, components=3, alignment=1)          # into a pixel buffer: no wait
-            self.pending.append((key, size, buf, frame))
+            self.pending.append((key, size, buf, frame, self.fences.fence()))
 
     def _buffer(self, nbytes):
         spare = self.spare.pop(nbytes, None)
@@ -107,18 +110,31 @@ class Previews:
             for old in self.spare.pop(next(iter(self.spare))):
                 old.release()
 
-    def collect(self):
-        """{key: (uint8 (h, w, 3) sRGB, frame)} for what request() started. Call it before the
-        frame's draws (see above)."""
-        out = {}
-        for key, (w, h), buf, frame in self.pending:
-            out[key] = (np.frombuffer(buf.read(), np.uint8).reshape(h, w, 3)[::-1].copy(), frame)
+    def done(self, sync, asked, frame):
+        """Whether a readback asked for on frame `asked`, with fence `sync`, is mapped at `frame`:
+        the GPU is done with it, or it is overdue (its fence is forgotten). frame None: always."""
+        if frame is not None and not gl_sync.overdue(asked, frame):
+            return self.fences.done(sync)
+        self.fences.delete(sync)
+        return True
+
+    def collect(self, frame=None):
+        """{key: (uint8 (h, w, 3) sRGB, frame)} for what request() started that is done at
+        `frame` (None: all of it, waiting for the GPU if need be). Call it before the frame's
+        draws (see above)."""
+        out, keep = {}, []
+        for key, (w, h), buf, asked, sync in self.pending:
+            if not self.done(sync, asked, frame):
+                keep.append((key, (w, h), buf, asked, sync))
+                continue
+            out[key] = (np.frombuffer(buf.read(), np.uint8).reshape(h, w, 3)[::-1].copy(), asked)
             self.give_back(buf)
-        self.pending = []
+        self.pending = keep
         return out
 
     def release(self):
-        for _, _, buf, _ in self.pending:
+        for _, _, buf, _, sync in self.pending:
+            self.fences.delete(sync)
             buf.release()
         self.pending = []
         for spare in self.spare.values():

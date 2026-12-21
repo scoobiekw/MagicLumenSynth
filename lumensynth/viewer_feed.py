@@ -8,7 +8,8 @@ The page draws them with WebGL.
 The frame thread never waits on a Viewer:
   - it asks the GPU for a readback (a downscale and an asynchronous copy into a pixel buffer) and
     takes the bytes out of the buffer at the start of the next frame, before anything of that
-    frame is drawn: the GPU is long done with it, and has nothing newer queued to finish first;
+    frame is drawn, once a fence says the GPU is done with it (gl_sync.py): while the GPU is
+    behind, the page keeps the Viewer's last picture a frame more (gl_sync.MAX_SKIPS);
   - each page has its own sender thread. The frame thread leaves a Viewer's newest frame in the
     page's outbox and goes on; one still unsent there is replaced (dropped), so a page that can't
     keep up drops frames rather than delay the frames.
@@ -81,7 +82,7 @@ class GpuReadback:
 
     def __init__(self, ctx):
         self.previews = Previews(ctx)
-        self.pending = []           # [(key, size, buffer, frame)]
+        self.pending = []           # [(key, size, buffer, frame, fence)]
 
     def request(self, graph, sizes, frame):
         """sizes: {key: (instance id, box, output port)} (see Previews.request)."""
@@ -91,11 +92,12 @@ class GpuReadback:
 
     def ready(self, frame):
         """[(key, (w, h), RGB bytes bottom row first, the frame it shows)] asked for before
-        `frame`: their copies are done, so reading them doesn't wait on the GPU."""
+        `frame` whose copies the GPU is done with (or overdue: Previews.done), so reading them
+        doesn't wait on it; frame inf: all of them, waiting if need be."""
         out, keep = [], []
-        for key, size, buf, asked in self.pending:
-            if asked >= frame:
-                keep.append((key, size, buf, asked))
+        for key, size, buf, asked, sync in self.pending:
+            if asked >= frame or not self.previews.done(sync, asked, None if frame == math.inf else frame):
+                keep.append((key, size, buf, asked, sync))
                 continue
             out.append((key, size, buf.read(), asked))
             self.previews.give_back(buf)            # for the next readback of its size
@@ -103,7 +105,8 @@ class GpuReadback:
         return out
 
     def release(self):
-        for _, _, buf, _ in self.pending:
+        for _, _, buf, _, sync in self.pending:
+            self.previews.fences.delete(sync)
             buf.release()
         self.pending = []
         self.previews.release()

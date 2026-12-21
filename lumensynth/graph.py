@@ -468,6 +468,7 @@ class Graph:
         self.pre_runs = {}      # instance id -> runs of the passes before its own (manifest "passes")
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
         self.timer = None       # times each instance's passes (live.FrameCost: the Canvas wizard), or None
+        self.readbacks = []     # the services' small readbacks (readback.py), collected before each frame's draws
         self.preview_every = 1  # previews (on_air.py) run every n-th frame (the Host's: its Quality)
         self.ran = set()        # the instance ids not idle on the last frame: on air or previewed
         self.held = set()       # those of them that kept last frame's picture, with no pass (may_hold)
@@ -709,6 +710,8 @@ class Graph:
         self.clock = clock
         self.frame_time = time
         self.frame += 1
+        for readback in list(self.readbacks):     # before anything is drawn (#704, as #505 for Viewers)
+            readback.collect()
         with self.values_held():
             aired = on_air.seen(self)       # what an Output sends, for the page's tally (#396)
             if everything:
