@@ -1,0 +1,4 @@
+# What the release builds need on top of app-windows.txt or app-macos.txt (build_lumensynth.bat,
+# build_lumensynth_mac.sh; CI's compiled run). Tools only: nothing here is bundled in the app.
+pyinstaller
+cython>=3.1,<4              # compiles the graph walk (tools/compile_graph.py); none of it ships in the app

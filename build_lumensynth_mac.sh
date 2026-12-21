@@ -19,11 +19,17 @@ echo "==> Setting up build environment (.venv-lumensynth-mac)"
 "$PY" -m venv .venv-lumensynth-mac
 source .venv-lumensynth-mac/bin/activate
 python -m pip install --upgrade pip >/dev/null
-python -m pip install -r requirements/app-macos.txt pyinstaller
+python -m pip install -r requirements/app-macos.txt -r requirements/build.txt
 python -c 'import moderngl, syphon, webview, rtmidi, av; print("moderngl, syphon, webview, rtmidi and av import OK")'
 
 # The page, the modules' manifests and GLSL, the shared shaders (shaders/*.glsl), the TouchOSC layout, the bundled patches, their clips
 # (patches/media) and the third-party notices travel inside the app, where lumensynth/ finds them beside its code.
+# The graph walk (graph, params, routers, on_air) compiled with Cython, in a staging copy of the
+# package, never in the tree (#699): PyInstaller builds from build/compiled/lumensynth_app.py, so it
+# collects that copy. Without Xcode's command-line tools it stays plain Python, and says so.
+echo "==> Compiling the graph walk"
+python tools/compile_graph.py build/compiled
+
 echo "==> Building Magic LumenSynth.app"
 pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --osx-bundle-identifier com.magiclumensynth.app --icon icon.icns \
@@ -32,7 +38,7 @@ pyinstaller --noconfirm --windowed --name "Magic LumenSynth" \
   --collect-submodules lumensynth \
   --collect-all syphon --collect-all cyndilib --collect-all cv2 --collect-all cv2_enumerate_cameras --collect-all av --collect-all moderngl --collect-all glcontext --collect-all webview --collect-all rtmidi --collect-all sounddevice --collect-all link --hidden-import _link \
   --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy --exclude-module pandas \
-  lumensynth_app.py
+  build/compiled/lumensynth_app.py
 
 # macOS stops a bundled app that opens a camera or a microphone unless its Info.plist says why
 # (Camera In and the Tracker; audio in, which any input device counts as). PyInstaller, run without a .spec, writes no such key, so it is added here,
