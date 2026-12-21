@@ -77,6 +77,7 @@ SMEARS = ("focus", "spherical", "coma", "astigmatism", "field_curvature", "axial
 FPS = 1000.0       # frames back to back: paced at 60 the GPU idles down (an Asus laptop's clocks
                    # then sit at 700-1100 MHz, not ~1900), and a light case reads slower than a heavy one
 BUDGET_MS = 1000.0 / 60.0
+FULL_MHZ = 1875.0  # the Zephyrus's GPU clock under full load: times are also given scaled to it
 
 
 # ---------------------------------------------------------------- patches
@@ -333,26 +334,34 @@ def texrate(frames=120):
 
 
 # ---------------------------------------------------------------- the report
+def at_full_clock(row):
+    """A row's median frame GPU ms scaled to FULL_MHZ (ms x its clock / FULL_MHZ): a light case lets the
+    GPU sit lower even with frames back to back, and the work, in cycles, is what compares."""
+    ms, mhz = row["frame_gpu_ms"]["median"], row.get("clock_mhz")
+    return ms * mhz / FULL_MHZ if mhz else ms
+
+
 def report(result):
     rows = result.get("cases", [])
-    base = {(r["chain"], r["size"]): r["frame_gpu_ms"]["median"] for r in rows if r["kind"] == "baseline"}
+    base = {(r["chain"], r["size"]): at_full_clock(r) for r in rows if r["kind"] == "baseline"}
     lines = [f"Machine: {result.get('machine', {}).get('renderer')} ({result.get('started')}); "
              f"two passes of {result.get('seconds')} s a case (gpu, gpu-inst), frames back to back; Quality {result.get('machine', {}).get('quality')}.", ""]
     if base:
-        lines.append("The baseline (the chain with a one-read ISF shader in the Lens's place), frame GPU ms (median): "
+        lines.append(f"The baseline (the chain with a one-read ISF shader in the Lens's place), frame GPU ms at {FULL_MHZ:g} MHz: "
                      + ", ".join(f"{c} {s} {v:.2f}" for (c, s), v in base.items()))
         lines.append("")
-    lines += ["| Case | Size | Rays | Frame GPU ms, median / p99 | The Lens's own ms (less the baseline) | Lens share of 16.7 ms | GPU MHz | CI |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    lines += [f"| Case | Size | Rays | Frame GPU ms, median / p99 | GPU MHz | Frame ms at {FULL_MHZ:g} MHz | The Lens's own ms (less the baseline) | Lens share of 16.7 ms | CI |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows:
         if r["kind"] == "baseline":
             continue
         g = r["frame_gpu_ms"]
         b = base.get((r["chain"], r["size"]))
-        own = f"{g['median'] - b:.2f}" if b is not None else "-"
-        share = f"{100 * (g['median'] - b) / BUDGET_MS:.0f} %" if b is not None else "-"
+        full = at_full_clock(r)
+        own = f"{full - b:.2f}" if b is not None else "-"
+        share = f"{100 * (full - b) / BUDGET_MS:.0f} %" if b is not None else "-"
         lines.append(f"| {r['kind']} | {r['size']} | {r['rays'] or '-'} | {g['median']:.2f} / {g['p99']:.2f} | "
-                     f"{own} | {share} | {r.get('clock_mhz') or '-'} | {r['ci'] or 'quiet'} |")
+                     f"{r.get('clock_mhz') or '-'} | {full:.2f} | {own} | {share} | {r['ci'] or 'quiet'} |")
     if result.get("soak"):
         s = result["soak"]
         lines += ["", "Soak (stacked, Rays 32, 4K), a row a minute:", "",
