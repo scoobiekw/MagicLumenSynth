@@ -79,6 +79,7 @@ class Settings:
     most: float = 8.0               # the blob count that reads 1
     plate: np.ndarray = field(default=None, compare=False)     # the clean plate (plate()), or None
     previous: np.ndarray = field(default=None, compare=False)  # the frame before, as plate() makes it
+    frames: int = 1                 # frames from `previous` to this one (more after a readback skipped: flow is per frame)
     dish: tuple = (0.0, 0.0, 1.0)   # centre x, y (-1..+1) and radius (in half the frame's height)
     lost: str = "hold"              # with nothing active, x and y "hold" or go to the "centre"
 
@@ -215,9 +216,9 @@ def _dish_grid(w, h, dish):
     return xs, ys, ((xs[None, :] - dx) * w / h) ** 2 + (ys[:, None] - dy) ** 2 <= r * r
 
 
-def flow(previous, y, dish):
-    """(flow_x, flow_y, swirl) from luminance `previous` to `y` (0..1, the same shape), over
-    the dish (see the module docstring); zeros without OpenCV."""
+def flow(previous, y, dish, frames=1):
+    """(flow_x, flow_y, swirl) from luminance `previous` to `y` (0..1, the same shape), `frames`
+    frames apart, a frame's worth, over the dish (see the module docstring); zeros without OpenCV."""
     if cv2 is None:
         return 0.0, 0.0, 0.0
     h, w = y.shape
@@ -229,9 +230,9 @@ def flow(previous, y, dish):
     if not in_dish.any():
         return 0.0, 0.0, 0.0
     curl = np.gradient(v, axis=1) - np.gradient(u, axis=0)      # y down: clockwise is positive
-    full = FLOW_FULL * size[0]
+    full = FLOW_FULL * size[0] * max(1, frames)
     return tuple(float(np.clip(x, -1.0, 1.0)) for x in (
-        u[in_dish].mean() / full, v[in_dish].mean() / full, curl[in_dish].mean() / 2 / SWIRL_FULL))
+        u[in_dish].mean() / full, v[in_dish].mean() / full, curl[in_dish].mean() / 2 / SWIRL_FULL / max(1, frames)))
 
 
 def measure(frame, settings=Settings()):
@@ -243,7 +244,7 @@ def measure(frame, settings=Settings()):
     xs, ys, in_dish = _dish_grid(w, h, settings.dish)
     r, aspect = settings.dish[2], w / h
     previous = settings.previous if settings.previous is not None and settings.previous.shape == y.shape else None
-    moved = flow(previous, y, settings.dish) if previous is not None else (0.0, 0.0, 0.0)
+    moved = flow(previous, y, settings.dish, settings.frames) if previous is not None else (0.0, 0.0, 0.0)
     moved = dict(zip(("flow_x", "flow_y", "swirl"), moved))
     dish_px = int(in_dish.sum())
     threshold = settings.threshold

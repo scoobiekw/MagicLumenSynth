@@ -1,0 +1,266 @@
+{
+ "format": 1,
+ "canvas": [
+  1920,
+  1080
+ ],
+ "instances": [
+  {
+   "id": "a",
+   "module": "pattern",
+   "seed": 1,
+   "params": {
+    "flow": 0.5
+   }
+  },
+  {
+   "id": "b",
+   "module": "pattern",
+   "seed": 2,
+   "params": {
+    "flow": 0.3
+   }
+  },
+  {
+   "id": "fr",
+   "module": "interference",
+   "seed": 3
+  },
+  {
+   "id": "geometry1",
+   "module": "geometry",
+   "seed": 11
+  },
+  {
+   "id": "feedback2",
+   "module": "feedback",
+   "seed": 12,
+   "params": {
+    "half_size": true
+   }
+  },
+  {
+   "id": "edges3",
+   "module": "edges",
+   "seed": 13,
+   "params": {
+    "half_size": true
+   }
+  },
+  {
+   "id": "delay4",
+   "module": "delay",
+   "seed": 14
+  },
+  {
+   "id": "color5",
+   "module": "color",
+   "seed": 15
+  },
+  {
+   "id": "geometry6",
+   "module": "geometry",
+   "seed": 16
+  },
+  {
+   "id": "feedback7",
+   "module": "feedback",
+   "seed": 17,
+   "params": {
+    "half_size": true
+   }
+  },
+  {
+   "id": "color8",
+   "module": "color",
+   "seed": 18
+  },
+  {
+   "id": "out",
+   "module": "video_out",
+   "params": {
+    "sender": "profile heavy"
+   }
+  },
+  {
+   "id": "view0",
+   "module": "viewer",
+   "params": {
+    "follows": "its_wire"
+   }
+  },
+  {
+   "id": "view1",
+   "module": "viewer",
+   "params": {
+    "follows": "its_wire"
+   }
+  },
+  {
+   "id": "view2",
+   "module": "viewer",
+   "params": {
+    "follows": "its_wire"
+   }
+  },
+  {
+   "id": "view3",
+   "module": "viewer",
+   "params": {
+    "follows": "its_wire"
+   }
+  }
+ ],
+ "wires": [
+  {
+   "from": [
+    "a",
+    "picture"
+   ],
+   "to": [
+    "fr",
+    "beam_a"
+   ]
+  },
+  {
+   "from": [
+    "b",
+    "picture"
+   ],
+   "to": [
+    "fr",
+    "beam_b"
+   ]
+  },
+  {
+   "from": [
+    "fr",
+    "picture"
+   ],
+   "to": [
+    "geometry1",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "geometry1",
+    "picture"
+   ],
+   "to": [
+    "feedback2",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "feedback2",
+    "picture"
+   ],
+   "to": [
+    "edges3",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "edges3",
+    "picture"
+   ],
+   "to": [
+    "delay4",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "delay4",
+    "picture"
+   ],
+   "to": [
+    "color5",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "color5",
+    "picture"
+   ],
+   "to": [
+    "geometry6",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "geometry6",
+    "picture"
+   ],
+   "to": [
+    "feedback7",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "feedback7",
+    "picture"
+   ],
+   "to": [
+    "color8",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "color8",
+    "picture"
+   ],
+   "to": [
+    "out",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "fr",
+    "picture"
+   ],
+   "to": [
+    "view0",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "edges3",
+    "lines"
+   ],
+   "to": [
+    "view1",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "delay4",
+    "picture"
+   ],
+   "to": [
+    "view2",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "color8",
+    "picture"
+   ],
+   "to": [
+    "view3",
+    "picture"
+   ]
+  }
+ ]
+}

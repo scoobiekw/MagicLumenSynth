@@ -133,7 +133,7 @@ def test_an_fft_buffers_port_leaves_the_parameters_ids_as_they_were():
         ffgl.ParamInfo(1, "input", ffgl.FF_TYPE_BUFFER, 0.0, usage=ffgl.FF_USAGE_FFT),
         ffgl.ParamInfo(2, "Level", ffgl.FF_TYPE_STANDARD, 0.5)))
     m = ffgl_sources.manifest(info)
-    assert [p.id for p in m.parameters if p.id not in ("mix", "bypass")] == ["Level"]
+    assert [p.id for p in m.parameters if p.id not in ("mix", "half_size", "bypass")] == ["Level"]
     assert [(p.id, p.name) for p in m.inputs] == [("input", "Input"), ("Level_2", "Level (Spectrum)"),
                                                   ("input_2", "input (Spectrum)")]
 
@@ -540,7 +540,7 @@ def test_a_missing_plugin_is_a_placeholder_that_saves_unchanged_and_becomes_the_
         saved = h.patch()
         [t] = [i for i in saved["instances"] if i["id"] == "t"]
         assert t["module"] == LUMEN_TEST and t["version"] == "1.2.0"
-        assert t["params"] == {**patch["instances"][1]["params"], "bypass": False} and t["glide"] == {"Mix": 0.5}
+        assert t["params"] == {**patch["instances"][1]["params"], "half_size": False, "bypass": False} and t["glide"] == {"Mix": 0.5}
         assert t["mods"] == patch["instances"][1]["mods"]
         assert saved["wires"] == patch["wires"] and saved["ffgl"] == patch["ffgl"]
         shutil.copy(plugins / "LumenTest.dll", later / "LumenTest.dll")      # the plugin turns up
@@ -963,7 +963,7 @@ def test_a_plugin_that_kills_the_host_opens_named_as_the_cause_next_time_and_rel
         close(h.read_output("t"), h.read_output("rings"))           # its main input passed through
         [entry] = h.plugins_found()
         assert entry["bad"] and entry["module"] is None
-        assert h.patch()["instances"][1]["params"] == {"Mix": 0.25, "bypass": False}   # its values kept as saved
+        assert h.patch()["instances"][1]["params"] == {"Mix": 0.25, "half_size": False, "bypass": False}   # its values kept as saved
 
         h.reload_plugin("t")                                         # tries it again
         run(h, 2, 1.0)
