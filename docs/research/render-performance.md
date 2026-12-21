@@ -673,6 +673,9 @@ the burner; few samples). The real app's page poll, measured with this branch's 
 the burner (full state of the performance instrument: medians 500–718 ms against 460–703 ms on
 this loaded PC). MMCSS keeps a share of every period for normal threads (`SystemResponsiveness`,
 20 % by default), and the frame thread sleeps most of each frame. Typing wasn't checked by hand.
+**Not measured**: a patch whose frame-thread work overruns every frame, where the MMCSS thread is
+busy for most of each period. The heaviest run here, the performance instrument at 67 % of a
+core, left the page's poll as it was.
 
 ## Candidate tickets
 
