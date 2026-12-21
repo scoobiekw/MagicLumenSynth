@@ -5,7 +5,7 @@ only a person at a Mac can answer. Work down the list, mark each item **pass**, 
 **skipped**, and for any fail note the macOS version, the Mac (chip), the app version (Help >
 About) and what you saw. Paste the result on #54, the show-check issue.
 
-If something fails, the log is in the settings folder: **File > Settings > Open settings folder**.
+If something fails, attach the log: **Help > Show the log folder** opens it.
 
 ## 1. Install and first open
 
