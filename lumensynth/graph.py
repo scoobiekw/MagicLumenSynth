@@ -248,10 +248,11 @@ def _uniform(p, v):
     return v
 
 
+@functools.lru_cache(maxsize=256)
 def srgb_to_linear(hex_color):
-    """'#rrggbb' (sRGB) -> linear r, g, b."""
-    c = np.array([int(hex_color[i:i + 2], 16) / 255.0 for i in (1, 3, 5)])
-    return tuple(float(v) for v in np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4))
+    """'#rrggbb' (sRGB) -> linear r, g, b. Remembered: a colour parameter asks every frame (#707)."""
+    c = (int(hex_color[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
 
 
 @dataclass
