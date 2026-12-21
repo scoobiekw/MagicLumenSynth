@@ -1,0 +1,227 @@
+{
+  "format": 4,
+  "name": "Soap film: a draining, swirling thin film",
+  "description": "A soap film that drains and swirls: Thin film's path difference into Interference in white light gives its colours, black where it has thinned to nothing at the top. Move the stir point to stir it, or wire a field into Swirl.",
+  "category": "Pictures and effects",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.45,
+            0.55
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.5,
+                0.5
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_colours"
+                },
+                {
+                  "pane": "viewer:view_path"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.55,
+                    0.45
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "film",
+      "name": "Thin film",
+      "module": "thin_film",
+      "seed": 1,
+      "params": {
+        "thickness": 420,
+        "drain": 1.0,
+        "swirl": 0.3,
+        "scale": 0.35,
+        "speed": 2,
+        "stir_x": 0.5,
+        "stir_y": 0.55,
+        "stir_strength": 0.3,
+        "stir_size": 0.15
+      },
+      "mods": {
+        "stir_x": {
+          "shape": "sine",
+          "sync": true,
+          "rate": "16 bars",
+          "phase": 0.0,
+          "depth": 0.25
+        }
+      }
+    },
+    {
+      "id": "colours",
+      "name": "Soap film",
+      "module": "interference",
+      "seed": 2,
+      "params": {
+        "light": "white",
+        "path_offset": 275,
+        "exposure": -1
+      }
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "seed": 3,
+      "params": {
+        "sender": "Magic LumenSynth"
+      }
+    },
+    {
+      "id": "view_colours",
+      "name": "Soap film",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    },
+    {
+      "id": "view_path",
+      "name": "Thin film's path",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "film",
+        "path"
+      ],
+      "to": [
+        "colours",
+        "path"
+      ]
+    },
+    {
+      "from": [
+        "colours",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "colours",
+        "picture"
+      ],
+      "to": [
+        "view_colours",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "film",
+        "path"
+      ],
+      "to": [
+        "view_path",
+        "picture"
+      ]
+    }
+  ],
+  "perform": [
+    {
+      "param": [
+        "film",
+        "thickness"
+      ]
+    },
+    {
+      "param": [
+        "film",
+        "drain"
+      ]
+    },
+    {
+      "param": [
+        "film",
+        "swirl"
+      ]
+    },
+    {
+      "param": [
+        "film",
+        "speed"
+      ]
+    },
+    {
+      "param": [
+        "film",
+        "stir_x"
+      ]
+    },
+    {
+      "param": [
+        "film",
+        "stir_y"
+      ]
+    },
+    {
+      "param": [
+        "film",
+        "stir_strength"
+      ]
+    }
+  ]
+}
