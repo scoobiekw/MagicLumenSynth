@@ -5,7 +5,7 @@ Where shaders are found (shader_dirs): the Shaders folder's ISF and Shadertoy (s
 (shader_folders.py, docs/adr/0005; a shader added from a file or pasted lands there), subfolders
 included: each is a submenu of the add menu's Shaders > ISF or Shadertoy. The standard ISF
 folders (%ProgramData%\\ISF on Windows; /Library/Graphics/ISF and ~/Library/Graphics/ISF on
-macOS: standard_dirs) are offered by File > Import shaders, not read where they are. What
+macOS: standard_dirs) are offered by File > Scan and Import, not read where they are. What
 they can be:
   <name>.fs        an ISF shader (its JSON header in the first comment), with <name>.vs beside
                    it if it has a vertex shader; IMPORTED images are found beside it

@@ -208,7 +208,7 @@ class WindowApi:
 
     def pick_folder(self):
         """Choose a folder in the system's dialog, for a dialog's field that takes one (File >
-        FFGL plugins' and File > Import shaders' folders to add): its path, or None (cancelled)."""
+        FFGL plugins' and File > Scan and Import's folders to add): its path, or None (cancelled)."""
         import webview
         chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
         if not chosen:
