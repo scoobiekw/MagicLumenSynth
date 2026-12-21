@@ -1069,6 +1069,17 @@ class Registry:
             self._current.setdefault(m.id, m.version)
         return self._modules[m.id][m.version]
 
+    def forget(self, module_id):
+        """Drop every version of a shader's or plugin's module (its file was deleted: the Shader
+        manager's Delete, #477), so the add menu no longer offers it. The host's own modules stay."""
+        versions = self._modules.get(module_id, {})
+        if not versions or not all(m.hosted for m in versions.values()):
+            return
+        del self._modules[module_id]
+        for kept in (self._current, self._folder, self._file):
+            kept.pop(module_id, None)
+        self.revision += 1
+
     def folder(self, module_id):
         """The submenus a shader's or plugin's module is offered in: its file's now (one a patch
         carries, not on disk: none)."""

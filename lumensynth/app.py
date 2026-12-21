@@ -214,6 +214,9 @@ HTTP API (JSON in and out):
   POST /api/shader_sort       Sort into folders (shader_sort.py, #478): {"op": "move", "ids", "kind",
                               "to": [folder names]} or {"op": "new" | "rename" | "remove", "kind",
                               "folder": [names], "name"? (rename's)}; {"ok"} or {"ok": false, "error"}
+  POST /api/shader_delete     Delete (shader_delete.py, #477): {"ids", "dry"?: true}: to the recycle
+                              bin with their companions, then rescan; dry: what would go and Used
+                              by of each; {"ok", "goes": [paths], "used"? (dry's)} or {"ok": false, "error"}
   POST /api/shader_thumbs     {"ids"}: the Shader manager's rows shown now, whose thumbnails to render
                               (shader_thumbs.py, #474): {"ok", "thumbs": {id: {"key"} | {"error"} |
                               {} (not yet) | {"none": true}}, "paused": an Output is on air, so
@@ -1688,7 +1691,11 @@ class App:
         """What uses a module (GET /api/used_by, #476): the libraries' index, built again for each
         ask (used_by.Index.build reads only the files saved since), and the running patch, as it
         is now, saved or not: {"ok", "patches", "groups", "presets", "running", "text", "warning"}."""
-        module_id = str(module_id or "")
+        return {"ok": True, **self._used(host, [str(module_id or "")])[0]}
+
+    def _used(self, host, ids):
+        """Used by for each of the modules `ids`: [{"patches", "groups", "presets", "running",
+        "text", "warning"}], the libraries' index built again once for them all."""
         folder = None if host.folder is None else str(host.folder)
         with self._used_by_lock:
             if self._used_by is None or self._used_by.folder != folder:
@@ -1696,9 +1703,37 @@ class App:
             else:
                 self._used_by.build()
             index = self._used_by
-        running, kind = host.running_modules(), host.module_kind(module_id)
-        used = index.of(module_id, running)
-        return {"ok": True, **used, "text": used_by.text(used), "warning": used_by.warning(used, kind)}
+        running, out = host.running_modules(), []
+        for module_id in ids:
+            used = index.of(module_id, running)
+            out.append({**used, "text": used_by.text(used), "warning": used_by.warning(used, host.module_kind(module_id))})
+        return out
+
+    @needs_host
+    def shader_delete(self, host, body):
+        """The Shader manager's Delete (POST /api/shader_delete, #477): {"ids", "dry": true} says
+        what would go, for the confirmation: {"ok", "goes": [paths], "used": [{"id", "text",
+        "warning"}: Used by of each]}; {"ids"} sends them to the recycle bin with their companions
+        (Host.delete_shaders) and rescans: {"ok", "goes"}. {"ok": false, "error": why it was
+        refused (nothing went)} otherwise."""
+        body = body if isinstance(body, dict) else {}
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not ids:
+            return {"ok": False, "error": "ids: a list of module ids"}
+        dry = bool(body.get("dry"))
+        try:
+            goes = host.delete_shaders(ids, dry=dry)
+        except ValueError as e:                             # DeleteError
+            return {"ok": False, "error": str(e)}
+        except OSError as e:
+            return {"ok": False, "error": f"Couldn't delete: {e}"}
+        finally:
+            if not dry:
+                self._sorted += 1                           # the folders are listed again
+        if not dry:
+            return {"ok": True, "goes": goes}
+        used = [{"id": i, "text": u["text"], "warning": u["warning"]} for i, u in zip(ids, self._used(host, ids))]
+        return {"ok": True, "goes": goes, "used": used}
 
     @needs_host
     def shader_marks(self, host, body):
@@ -2650,6 +2685,8 @@ def _handler(app):
                 return self._json(app.shader_marks(body))
             if path == "/api/shader_sort":
                 return self._json(app.shader_sort(body))
+            if path == "/api/shader_delete":
+                return self._json(app.shader_delete(body))
             if path == "/api/shaders_folder":
                 return self._json(app.shaders_folder(body))
             if path == "/api/controller/code":
