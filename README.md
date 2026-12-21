@@ -321,10 +321,15 @@ and presets for each PTZ camera. It is served on TCP 9013 on every network, apar
 page, and serves the controller alone; its link carries a pairing code, and a page without it is
 refused (New code there closes the old link). At most four pages at once.
 
+The camera opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work
+(every iPad browser draws with Safari's engine): a drag on a control never scrolls, zooms or
+reloads the page, and the layout shrinks to fit while Chrome's toolbar is showing.
+
 **On an iPad for a show** (scoobiekw/MagicLumenSynth#686):
 
-- **Home Screen:** in Safari, Share > **Add to Home Screen**. It opens full screen with no Safari
-  bars, under its own icon, and keeps the pairing code.
+- **Home Screen:** in Safari, Share > **Add to Home Screen** (in Chrome, the Share button in the
+  address bar > Add to Home Screen). It opens full screen with no browser bars, under its own
+  icon, and keeps the pairing code.
 - **Screen awake:** the page keeps the screen on while it is open, from the first touch and again
   after it comes back from the background. iPadOS before 18.4 doesn't allow that from a Home
   Screen app: set **Settings > Display & Brightness > Auto-Lock** to **Never** for the show.
