@@ -84,6 +84,9 @@
   #keysDialog .keychipbox { display: inline-flex; margin: 0 4px 2px 0; }
   #keysDialog .keychip.capturing, #keysDialog .keyadd.capturing { outline: 1px solid var(--accent); }
   #keysDialog .keys-ask { padding: 4px 6px; border: 1px solid var(--accent); }
+  #keysDialog .keys-profile { margin: 4px 0 8px; }
+  #keysDialog .keys-table tr.inherited td:first-child { border-left: 2px solid var(--bad); }  /* an inherited conflict's two rows (#456) */
+  #keysDialog #keysInherited:empty { display: none; }
   dialog .paste-error { font-family: monospace; white-space: pre-wrap; }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }

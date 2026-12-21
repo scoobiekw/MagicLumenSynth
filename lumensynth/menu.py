@@ -305,15 +305,30 @@ def _help(ctx):
             _item("About MagicLumenSynth", "about")]
 
 
+CONFLICTS = "\u26a0 "        # starts a Cheat sheet row about an inherited conflict (the page shows it red)
+
+
 def shortcuts():
     """Help > Keyboard shortcuts' rows, [keys, what they do] or [heading]: the table of Actions
     (keys.py) under their Scopes, with the keys in use (File > Settings > Keys' changes too), the
-    node graph's Mouse navigation as chosen (keys.mouse_help) and the Fixed keys."""
-    rows = []
+    node graph's Mouse navigation as chosen (keys.mouse_help) and the Fixed keys. An inherited
+    conflict (#456: a change of the performer's took another Action's default key) puts a badge
+    first, [CONFLICTS + text], and says so on the Action that lost its key."""
+    rows, table = [], keys.table()
+    lost = [a for a in table if a["lost"]]
+    if lost:
+        rows.append([CONFLICTS + f"{len(lost)} key conflict{'s' if len(lost) > 1 else ''} from the Profile: a change "
+                     "of yours took another Action's key. Change… to fix it."])
     for scope in keys.SCOPES:
         rows.append([SCOPE_NAMES[scope]])
-        rows += [[", ".join(keys.display(b) for b in a["keys"]), a["label"]]
-                 for a in keys.table() if a["scope"] == scope and a["keys"]]
+        for a in table:
+            if a["scope"] != scope:
+                continue
+            if a["keys"]:
+                rows.append([", ".join(keys.display(b) for b in a["keys"]), a["label"]])
+            if a["lost"]:
+                rows.append([CONFLICTS + "none", f"{a['label']} (its {', '.join(keys.display(b) for b in a['lost'])}"
+                             " was taken by a change of yours)"])
     return (rows + [["Mouse (node graph)"]] + [list(k) for k in keys.mouse_help()]
             + [["Fixed keys"]] + [list(k) for k in keys.FIXED])
 

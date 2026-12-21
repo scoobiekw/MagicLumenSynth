@@ -14,6 +14,8 @@ for a while (FAILS within FAIL_WINDOW s).
     GET /?k=CODE               the controller page (web_controller.html)
     GET /manifest.json?k=CODE  for Add to Home Screen: standalone, landscape, starting at the link
     GET /ws?k=CODE             a WebSocket (RFC 6455; the framing is viewer_feed.py's)
+    GET /viewers?k=CODE        a WebSocket of live pictures for the page's Viewer pop-out, JPEG
+                               (controller_feed.py, #767: its messages are there)
     GET /thumb/<id>?k=CODE&v=<n>   instance <id>'s static thumbnail (thumbs.py) as a JPEG (#768), for a
                                button whose THUMB property names it (served_layout.py); `v` is its version
                                (the "thumbs" message's: this run's epoch and the frame it is from, unique to
@@ -261,11 +263,13 @@ class WebController:
     shared with the TouchOSC server; by default one of patch_layout's own); this is its adapter,
     encoding what each page is due as JSON. `title()`: the running patch's name, for the page.
     `thumb(id)`: an instance's static thumbnail (thumbs.py), (RGB uint8 array, the frame it is
-    from) or None; the frame is its version. start() returns False with `error` set if the port
-    can't be had; stop() ends it and every page."""
+    from) or None; the frame is its version. `feed`: the ControllerFeed /viewers serves (the frame
+    thread draws its pictures), or None. start() returns False with `error` set if the port can't
+    be had; stop() ends it and every page."""
 
-    def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None):
+    def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None, feed=None):
         self.host, self.osc, self.code, self.title, self.thumb = host, osc, code, title, thumb
+        self.feed = feed                # the Viewer pop-out's pictures (controller_feed.ControllerFeed), or None
         self.layout = layout or ServedLayout(lambda: patch_layout(host, title()))
         self.clients = []
         self.lock = threading.Lock()
@@ -332,6 +336,8 @@ class WebController:
             pass
         server, self.server = self.server, None
         self._close_clients(CLOSE_GOING)
+        if self.feed is not None:
+            self.feed.close(CLOSE_GOING)
         if server is not None:
             server.shutdown()
             server.server_close()
@@ -345,6 +351,8 @@ class WebController:
             self.old_code = self.code
         self.code = code
         self._close_clients(CLOSE_CODE, lambda c: c.code != code)
+        if self.feed is not None:
+            self.feed.close(CLOSE_CODE, lambda c: c.code != code)
 
     def _close_clients(self, why, which=lambda c: True):
         with self.lock:
@@ -365,12 +373,16 @@ class WebController:
         return [controller_url(ip, self.port, self.code) for ip in ips or ["127.0.0.1"]]
 
     def status(self):
-        """{"running", "port", "error", "urls", "clients": [{"peer", "rtt_ms", "messages"}]}."""
+        """{"running", "port", "error", "urls", "clients": [{"peer", "rtt_ms", "messages"}]}, and with a
+        feed "viewers": the Viewer pop-outs open (ControllerFeed.status)."""
         with self.lock:
             clients = [{"peer": c.peer, "rtt_ms": c.rtt, "messages": c.received} for c in self.clients]
         running = self.server is not None
-        return {"running": running, "port": self.port if running else None, "error": self.error,
-                "urls": self.urls() if running else [], "clients": clients}
+        out = {"running": running, "port": self.port if running else None, "error": self.error,
+               "urls": self.urls() if running else [], "clients": clients}
+        if self.feed is not None:
+            out["viewers"] = self.feed.status() if running else []
+        return out
 
     # ------------------------------------------------------------ pairing
     def paired(self, ip, code):
@@ -703,16 +715,18 @@ def _handler(controller):
                 with open(ICON, "rb") as f:
                     return self._send(200, f.read(), "image/png")
             thumb = url.path.startswith("/thumb/")
-            if url.path not in ("/", "/manifest.json", "/ws") and not thumb:
+            if url.path not in ("/", "/manifest.json", "/ws", "/viewers") and not thumb:
                 return self._send(404, b"not found", "text/plain")
             code = (parse_qs(url.query).get("k") or [""])[0]
-            if url.path == "/ws" and controller.is_old(code):
+            if url.path in ("/ws", "/viewers") and controller.is_old(code):
                 return self._socket(None)           # told so in the WebSocket, so the page stops retrying
             if not controller.paired(self.client_address[0], code):
                 self.close_connection = True
                 return self._send(403, REFUSED_PAGE.encode(), "text/html; charset=utf-8")
             if url.path == "/ws":
                 return self._socket(code.upper())
+            if url.path == "/viewers":
+                return self._viewers(code.upper())
             if thumb:
                 found = controller.thumb_jpeg(unquote(url.path[len("/thumb/"):]))
                 if found is None:
@@ -746,5 +760,25 @@ def _handler(controller):
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code)
             self.close_connection = True
+
+        def _viewers(self, code):
+            """/viewers: the Viewer pop-out's pictures (controller_feed.py), served on this thread."""
+            key = self.headers.get("Sec-WebSocket-Key")
+            if not key or "websocket" not in (self.headers.get("Upgrade") or "").lower():
+                return self._send(400, b"a WebSocket", "text/plain")
+            if controller.feed is None or controller.server is None:
+                return self._send(404, b"no viewers", "text/plain")
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", accept_key(key))
+            self.end_headers()
+            self.wfile.flush()
+            self.close_connection = True
+            client = controller.feed.attach(self.connection, f"{self.client_address[0]}:{self.client_address[1]}", code)
+            if client is None:
+                self.wfile.write(close_frame(CLOSE_FULL))
+                return
+            client.serve(controller._stop)
 
     return Handler

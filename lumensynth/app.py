@@ -341,11 +341,15 @@ HTTP API (JSON in and out):
   POST /api/keys              {"op": "add"|"clear"|"family"|"reset"|"reset_all", "action",
                               "binding", "old", "move"}: one edit (keys.edited; reset_all
                               Mouse navigation's too), or {"op": "mouse", "choice", "option"
-                              (null: the Profile's)}: a Mouse navigation choice (#455), kept in settings
-                              (keys.json: only the changes from the Profile, never the patch) and
-                              in use at once in every window (App.keys_edit); {"ok", "keys",
-                              "table"}, or {"ok": false, "taken": {...}, "error": "... Move it
-                              here?"}, or {"ok": false, "error"}
+                              (null: the Profile's)}: a Mouse navigation choice (#455), or {"op":
+                              "profile", "profile"}: the Profile (#456), or {"op": "import",
+                              "text": a keys file}: all of them replaced (#457; the answer adds
+                              "fell_back", "skipped"), kept in settings (keys.json: only the
+                              changes from the Profile, never the patch) and in use at once in
+                              every window (App.keys_edit); {"ok", "keys", "table"}, or {"ok":
+                              false, "taken": {...}, "error": "... Move it here?"}, or {"ok":
+                              false, "error"}. {"op": "export"}: {"ok", "text", "file"}, a keys
+                              file (#457), changing nothing
   POST /api/quit              stop the app (the window closes)
 """
 import base64
@@ -415,6 +419,7 @@ from .bus_router import is_bus_router
 from .clock import MAX_BEATS_PER_BAR
 from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .compositor import is_compositor
+from .controller_feed import ControllerFeed
 from .countdown import CountdownService
 from .dmx import DmxIn
 from .dmx import group_name as dmx_group
@@ -754,7 +759,7 @@ class App:
         except OSError as e:
             log.warning("couldn't move mouse.json's background drag into keys.json: %s", e)
         kept_keys = settings.read_keys(folder)
-        keys.current.set(kept_keys["changes"], kept_keys["mouse"])     # File > Settings > Keys (#454, #455)
+        keys.current.set(kept_keys["changes"], kept_keys["mouse"], kept_keys["profile"])   # File > Settings > Keys (#454-#456)
         self._keys_lock = threading.Lock()
         self.auto_rate = AutoRate()             # the Automatic frame rate's choice (live.py)
         self._auto = False                      # whether Automatic chose the last frame's rate
@@ -803,6 +808,7 @@ class App:
         self._kept, self._deltas = page_state.Kept(), page_state.Deltas()   # the page's poll (poll_state)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(self.fps, cap=kept["viewers"])     # Viewer panes' pictures (viewer_feed.py)
+        self.controller_feed = ControllerFeed(self.fps)    # the web controller's Viewer pop-out (controller_feed.py)
         self.updater = Updater.for_this_app(folder)    # the update check; __main__ starts it at launch
         self._threads = []
         self.server = None
@@ -873,7 +879,7 @@ class App:
             log.error(self.host_error)
             self._ready.set()
             return
-        previews = readback = None
+        previews = readback = controller_readback = None
         try:
             host.clock.held = self.hold_clock
             self.host = host
@@ -903,6 +909,7 @@ class App:
             self._start_inputs(host)
             previews = Previews(host.ctx)
             readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
+            controller_readback = GpuReadback(host.ctx)     # the web controller's Viewer pop-out's
             self._ready.set()
 
             self.cost = FrameCost(host.ctx)     # what a frame costs the CPU and the GPU (the Canvas wizard)
@@ -916,6 +923,7 @@ class App:
                 if host.graph is not None:
                     host.graph.timer = self.cost    # a patch loaded since has a Graph of its own
                 self.viewer_feed.collect(readback, n)
+                self.controller_feed.collect(controller_readback, n)
                 if preview_frame(n) and previews.pending:
                     self._images.update(previews.collect(n))    # asked for a preview frame ago, done
 
@@ -929,6 +937,7 @@ class App:
                 if self.oscquery is not None:
                     self.oscquery.tick()
                 self._viewers(host, readback, n)
+                self.controller_feed.request(controller_readback, host, n)
                 if preview_frame(n):
                     previews.request(host.graph, self._preview_sizes(host), n)
                 self.cost.end()
@@ -956,6 +965,8 @@ class App:
             self.viewer_feed.close()
             if readback is not None:
                 readback.release()
+            if controller_readback is not None:
+                controller_readback.release()
             if self.session is not None:
                 self.session.close()
             self._fail_jobs()
@@ -981,7 +992,8 @@ class App:
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
         self.web_controller = WebController(host, self.osc, controller["code"], layout, title=lambda: self.patch_name,
-                                            thumb=lambda iid: self._images.get(iid))     # thumbs.py's pictures (#768)
+                                            thumb=lambda iid: self._images.get(iid),     # thumbs.py's pictures (#768)
+                                            feed=self.controller_feed)
         self.serve_controller(controller)
         source = rtpmidi_source()
         host.add_clock_source(source)
@@ -1084,7 +1096,7 @@ class App:
         """Every frame: what the window shows runs (Host.watch: the Viewer panes a page shows and
         the Outputs in a full preview), and the Viewer feed asks for the pictures that are due
         (it sends them before the next frame is drawn: before_frame)."""
-        host.watch(list(self.viewer_feed.shown()) + self._full_shown())
+        host.watch(list(self.viewer_feed.shown()) + self._full_shown() + self.controller_feed.watched())
         self.viewer_feed.request(readback, host.graph, host.viewers(), n)
 
     def _preview_sizes(self, host):
@@ -1183,7 +1195,7 @@ class App:
             rate = self.auto_rate.rate(self.now(), self.meter.render_ms(), doc["headroom"])
         self._auto = self.setting() == AUTO
         if rate != self.fps:
-            self.fps = self.viewer_feed.fps = rate
+            self.fps = self.viewer_feed.fps = self.controller_feed.fps = rate
             self.meter.retarget(rate)
         if self.host is not None:
             self.host.fps_readout = fps_readout(self.meter.status(), self._auto)
@@ -1318,25 +1330,40 @@ class App:
         """An edit on File > Settings > Keys (POST /api/keys: keys.edited), kept in settings
         (keys.json, only the changes) and in use at once: the menus, every window's page (with its
         next menu) and the Full Screen windows (keys.current). {"op": "mouse", "choice", "option"}
-        sets a Mouse navigation choice (#455); reset_all drops its changes too. {"ok", "keys": the
+        sets a Mouse navigation choice (#455); reset_all drops its changes too. {"op": "profile",
+        "profile"} chooses the Profile (#456), keeping the changes on top. {"op": "export"} ->
+        {"ok", "text", "file"}: a keys file (#457, keys.export_text); {"op": "import", "text"}
+        replaces the Profile and every change with the file's (keys.import_text), adding
+        "fell_back" and "skipped" to the answer. {"ok", "keys": the
         page again, "table": keys.table(), "mouse": Mouse navigation in use}; a key another Action of the Scope has, {"ok": false, "taken":
         {"binding", "shown", "action", "label"}, "error": the question}, for the page to ask and
         send again with "move"; else {"ok": false, "error"}, changing nothing."""
-        texts = {k: body.get(k) for k in ("op", "action", "binding", "old", "choice", "option")}
+        texts = {k: body.get(k) for k in ("op", "action", "binding", "old", "choice", "option", "profile", "text")}
         if not all(v is None or isinstance(v, str) for v in texts.values()):
-            return {"ok": False, "error": "op, action, binding, old, choice and option are text"}
+            return {"ok": False, "error": "op, action, binding, old, choice, option, profile and text are text"}
+        if texts["op"] == "export":
+            text, filename = keys.export_text()
+            return {"ok": True, "text": text, "file": filename}
+        imported = None
         try:
             with self._keys_lock:               # two windows' edits at once: one after the other
-                changes, mouse = keys.current.changes, keys.current.mouse_changes
-                if texts["op"] == "mouse":
-                    mouse = keys.mouse_edited(mouse, texts["choice"], texts["option"])
+                changes, mouse, profile = keys.current.changes, keys.current.mouse_changes, keys.current.profile
+                if texts["op"] == "import":      # replaces them all (the page asked first)
+                    imported = keys.import_text(texts["text"])
+                    profile, changes, mouse = imported["profile"], imported["changes"], imported["mouse"]
+                elif texts["op"] == "profile":
+                    if texts["profile"] not in keys.PROFILES:
+                        raise ValueError(f"there is no Profile {texts['profile']!r}")
+                    profile = texts["profile"]      # the changes stay on top (written against it below)
+                elif texts["op"] == "mouse":
+                    mouse = keys.mouse_edited(mouse, texts["choice"], texts["option"], profile)
                 else:
                     changes = keys.edited(changes, texts["op"], action=texts["action"], binding=texts["binding"],
-                                          old=texts["old"], move=bool(body.get("move")))
+                                          old=texts["old"], move=bool(body.get("move")), profile=profile)
                     if texts["op"] == "reset_all":
                         mouse = {}
-                kept = settings.write_keys(self.folder, {"profile": keys.PROFILE, "changes": changes, "mouse": mouse})
-                keys.current.set(kept["changes"], kept["mouse"])
+                kept = settings.write_keys(self.folder, {"profile": profile, "changes": changes, "mouse": mouse})
+                keys.current.set(kept["changes"], kept["mouse"], kept["profile"])
         except keys.Taken as e:
             return {"ok": False, "error": str(e), "taken": {"binding": e.binding, "shown": e.shown,
                                                             "action": e.action, "label": keys.BY_ID[e.action].label}}
@@ -1344,7 +1371,10 @@ class App:
             return {"ok": False, "error": str(e)}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the keys: {e}"}
-        return {"ok": True, "keys": keys.page(), "table": keys.table(), "mouse": keys.current.mouse()}
+        out = {"ok": True, "keys": keys.page(), "table": keys.table(), "mouse": keys.current.mouse()}
+        if imported is not None:
+            out.update(fell_back=imported["fell_back"], skipped=imported["skipped"])
+        return out
 
     def menu(self, window):
         """The menu bar of the page showing `window` (menu.build)."""
