@@ -80,8 +80,9 @@ what changed goes out:
   a Trigger's control: nothing
 A CC isn't sent back the value it just sent (as with OSC feedback: motorised faders would
 fight the hand), and a port that connects is sent every one of its controls' state.
-Feedback is only decided under the host's lock (on whichever thread changed something, often
-the frame thread): the messages queue, and a thread of their own sends them, so a slow or stuck
+Feedback is decided under the map's own lock from a reading of the Host (Host.control_readings:
+the Host's lock stays in the Host, #724), on whichever thread changed something, often the frame
+thread: the messages queue, and a thread of their own sends them, so a slow or stuck
 device never holds the host up. A control's newer state replaces one still queued.
 """
 import logging
@@ -97,7 +98,6 @@ from . import gamepad
 from .messages import address_key
 from .modulators import NORM_SETTINGS
 from .params import SCALES
-from .params import to_norm
 from .store import read_json
 from .store import write_json
 
@@ -137,6 +137,7 @@ class MidiMap:
         kept in; None keeps them only while the host runs."""
         self.host = host
         self.path = None if folder is None else os.path.join(folder, MAPPINGS_FILE)
+        self._lock = threading.RLock()  # the map's own state below; the host is never asked while it's held
         self._learning = None           # a Learning while learn() waits for a control, or None
         self.clock = time.monotonic     # learning's clock (tests set their own)
         self.error = ""                 # why the saved mappings couldn't be read or written
@@ -144,7 +145,8 @@ class MidiMap:
         self._outputs = {}              # port -> send(status, d1, d2): feedback's way back
         self._sender = FeedbackSender()
         self._shown = {}                # control -> the state it was last sent
-        self._moving = None             # the control whose message is being handled
+        self._shown_at = -1             # the host's revision show() last read the state at
+        self._moving = {}               # thread id -> the control whose message it is handling
         self._pad_at = {}               # a pad axis's control -> the /norm it last put its target at (position mode)
         self._pad_speed = {}            # a pad axis's control -> (where speed mode has moved its target to,
                                         #   where the target landed: a choice's step)
@@ -156,12 +158,18 @@ class MidiMap:
         self.on_dmx_universes = None    # f(dmx_universes): told when DMX mappings change (DmxIn.watch_also)
         host.listeners.append(self.show)
 
+    def _readings(self, targets):
+        """{target: Host ControlReading or None} for `targets`, read in one go. Never called with
+        self._lock held: whoever holds the host's lock may call in here (show, as a listener), so
+        the host's lock always comes first."""
+        return self.host.control_readings(set(targets))
+
     # ------------------------------------------------------------ learning
     @property
     def learning(self):
         """The Learning learn() waits on, or None: none was asked for, it bound a control, it
         was cancelled, or LEARN_TIMEOUT passed (its .until)."""
-        with self.host.lock:            # the page's polling reads it too: a new learn() isn't cleared
+        with self._lock:                # the page's polling reads it too: a new learn() isn't cleared
             found = self._learning
             if found is not None and self.clock() >= found.until:
                 self._learning = None
@@ -175,15 +183,16 @@ class MidiMap:
         setting the parameter to that value. Raises ValueError if the running patch has no such
         parameter or Trigger, it is a parameter a CC can't set, the arguments don't fit, or
         `value` isn't one of its values."""
-        with self.host.lock:
-            target, args, value = self._target(address, args, value)
+        target, args, value = self._target(address, args, value)
+        with self._lock:
             self._learning = Learning(target, args, value, self.clock() + LEARN_TIMEOUT)
             self._dmx_base = {}         # each universe's channels as the next packet brings them
 
     def _target(self, address, args, value):
         """(target, args, value) for learn() and set_dmx(), checked (see learn's ValueErrors)."""
         target, args = address_key(str(address)), list(args or [])
-        takes = self._trigger_args(target)
+        reading = self._readings([target])[target]
+        takes = reading.trigger_args if reading is not None else None
         if value is not None:
             if args:
                 raise ValueError("a value and arguments can't both be learned")
@@ -193,21 +202,20 @@ class MidiMap:
         elif takes is None and args:
             raise ValueError(f"{address} isn't a Trigger fired with arguments")
         if takes is None:
-            found = self.host.resolve(target)
-            if found is None:
+            if reading is None or reading.type is None:
                 raise ValueError(f"no parameter or Trigger {address} in the patch")
-            inst, p, suffix = found
             if value is not None:
-                given, value = value, inst.values.coerce(p, [value]) if suffix == "" else None
+                given = value
+                value = self.host.coerce_value(target, value) if reading.suffix == "" else None
                 if value is None:
                     raise ValueError(f"{given!r} isn't a value of {address}")
-            elif self._kind(target) not in ("norm", "toggle", "trigger"):
+            elif _kind(reading) not in ("norm", "toggle", "trigger"):
                 raise ValueError(f"MIDI can't set {address}")
         return target, args, value
 
     def cancel(self):
         """Stop learning without binding anything."""
-        with self.host.lock:
+        with self._lock:
             self._learning = None
 
     def clear(self, address, args=None, value=None, kind=None):
@@ -215,7 +223,7 @@ class MidiMap:
         MIDI-or-pad control and its DMX channel, or with `kind` "midi" or "dmx" only that one;
         False if there was none."""
         target, args = address_key(str(address)), list(args or [])
-        with self.host.lock:
+        with self._lock:
             kept = [m for m in self._mappings if self._key(m) != (target, args, value)
                     or kind not in (None, _family(m))]
             if len(kept) == len(self._mappings):
@@ -233,8 +241,8 @@ class MidiMap:
         recorded. Raises ValueError if the target can't be learned or the channel doesn't fit."""
         changes = {k: v for k, v in (("port", protocol), ("universe", universe), ("channel", channel),
                                      ("fine", fine)) if v is not None}
-        with self.host.lock:
-            target, args, value = self._target(address, args, value)
+        target, args, value = self._target(address, args, value)
+        with self._lock:
             old = next((m for m in self._mappings if self._key(m) == (target, args, value) and _family(m) == DMX), None)
             if old is None:
                 if not {"port", "universe", "channel"} <= set(changes):
@@ -258,7 +266,7 @@ class MidiMap:
         ValueError if no pad axis is mapped to it, or a setting doesn't fit."""
         target, args = address_key(str(address)), list(args or [])
         changes = {k: v for k, v in (("deadzone", deadzone), ("invert", invert), ("mode", mode)) if v is not None}
-        with self.host.lock:
+        with self._lock:
             m = next((m for m in self._mappings if self._key(m) == (target, args, value)
                       and m["message"] == "axis"), None)
             if m is None:
@@ -278,7 +286,7 @@ class MidiMap:
         keys = {address_key(str(a)) for a in addresses}
         if not keys:
             return
-        with self.host.lock:
+        with self._lock:
             kept = [m for m in self._mappings if not any(m["target"] == k or m["target"].startswith(k + "/")
                                                          for k in keys)]
             if len(kept) != len(self._mappings):
@@ -291,7 +299,7 @@ class MidiMap:
         "channel", "number"} (a game controller's: "pad" and "control" for those two; a DMX
         channel's: "universe", "channel" and "fine"; see the module docstring), with "args" for a Trigger fired with arguments or "value" for a
         value's."""
-        with self.host.lock:
+        with self._lock:
             return [dict(m) for m in self._mappings]
 
     # ------------------------------------------------------------ messages
@@ -305,33 +313,47 @@ class MidiMap:
             control, pressed = ("cc", channel, d1), d2 > 0
         else:
             return                      # note offs (and note on at 0), and everything else
-        with self.host.lock:
-            self._moving = (port, *control)
-            try:
-                learning = self.learning    # read once: it may time out while this runs
-                if learning is not None and self._learn(learning, port, control, pressed):
-                    self.show()             # the new mapping's state
+        key = (port, *control)
+        with self._lock:                # what to read of the host: the learn's target, the mapping's
+            learning = self.learning
+            targets = [m["target"] for m in self._mappings if self._control(m) == key]
+        readings = self._readings(targets + ([learning.target] if learning is not None else []))
+        send = target = None
+        with self._lock:
+            learning = self.learning    # read once: it may time out while this runs
+            if learning is not None and learning.target in readings and self._learn(
+                    learning, readings[learning.target], port, control, pressed):
+                bound = True
+            else:
+                bound = False
+                m = next((m for m in self._mappings if self._control(m) == key), None)
+                if m is None or m["target"] not in readings:
                     return
-                m = next((m for m in self._mappings if self._control(m) == (port, *control)), None)
-                if m is None:
-                    return
-                target, kind = m["target"], self._kind(m["target"])
-                via = ("MIDI", port)                # for the OSC monitor (#145)
+                target, kind = m["target"], _kind(readings[m["target"]])
                 if not self.enabled:
-                    self.host.monitor.record("MIDI", target, [d2], False, OFF, port)
-                    self._moving = None
-                    self._shown.pop((port, *control), None)
-                    self.show()             # its LED or motorised fader back where the host is
-                    return
-                if "value" not in m and kind == "toggle" and control[0] == "cc":
-                    self.host.apply_control_message(target, [1 if pressed else 0], *via)
+                    self._shown.pop(key, None)
+                elif "value" not in m and kind == "toggle" and control[0] == "cc":
+                    send = target, [1 if pressed else 0]
                 elif "value" not in m and kind == "norm":
                     if control[0] == "cc":
-                        self.host.apply_control_message(target + "/norm", [d2 / 127], *via)
-                elif pressed and (press := self._press(m, kind)) is not None:
-                    self.host.apply_control_message(*press, *via)
+                        send = target + "/norm", [d2 / 127]
+                elif pressed:
+                    send = self._press(m, kind)
+        if not bound and not self.enabled:
+            self.host.monitor.record("MIDI", target, [d2], False, OFF, port)
+            self.show()                 # its LED or motorised fader back where the host is
+        elif bound or send is not None:
+            me = threading.get_ident()  # its control isn't sent back what it just sent (show)
+            with self._lock:
+                self._moving[me] = key
+            try:
+                if bound:
+                    self.show()         # the new mapping's state
+                else:
+                    self.host.apply_control_message(*send, "MIDI", port)    # via, for the OSC monitor (#145)
             finally:
-                self._moving = None
+                with self._lock:
+                    self._moving.pop(me, None)
 
     def _press(self, m, kind):
         """What a note or a button pressed, mapped by `m`, sends (address, args): fire its
@@ -346,13 +368,15 @@ class MidiMap:
             return m["target"], []                  # flips it
         return None
 
-    def _pressing(self, learning):
-        """Whether `learning` (a Learning) binds a press (a note, a button), not a CC or axis."""
-        return learning.value is not None or self._kind(learning.target) in ("trigger", "toggle")
+    @staticmethod
+    def _pressing(learning, reading):
+        """Whether `learning` (a Learning; `reading` its target's) binds a press (a note, a
+        button), not a CC or axis."""
+        return learning.value is not None or _kind(reading) in ("trigger", "toggle")
 
-    def _learn(self, learning, port, control, pressed):
+    def _learn(self, learning, reading, port, control, pressed):
         """Bind the control if it fits `learning` (a Learning); True if it did."""
-        if not pressed if self._pressing(learning) else control[0] != "cc":
+        if not pressed if self._pressing(learning, reading) else control[0] != "cc":
             return False
         self._bind(learning, {"port": port, "message": control[0], "channel": control[1], "number": control[2]})
         log.info("MIDI: %s %s %d on channel %d maps to %s", port, control[0], control[2], control[1], learning.target)
@@ -362,7 +386,7 @@ class MidiMap:
         """Map the control (its fields: port, message, and channel and number, pad and control,
         or universe, channel and fine) to what `learning` waits for, replacing that control's
         mapping and the target's mapping of the same kind (MIDI and pads one kind, DMX another),
-        and stop learning."""
+        and stop learning (self._lock held)."""
         target, args, value, _ = learning
         mapping = {"target": target, **({"args": args} if args else {}),
                    **({"value": value} if value is not None else {}), **control}
@@ -381,42 +405,57 @@ class MidiMap:
         if (not pressed and axes == self._pad_axes.get(slot) and self._learning is None
                 and not any(c[2] == slot for c in list(self._pad_speed))):
             return                      # nothing moved (a stick held over in speed mode still moves)
-        with self.host.lock:
+        with self._lock:
+            learning = self.learning
+            targets = [m["target"] for m in self._mappings if m["port"] == gamepad.PORT and m["pad"] == slot]
+        readings = self._readings(targets + ([learning.target] if learning is not None else []))
+        sends, speeds, off = [], [], []
+        with self._lock:
             self._pad_axes[slot] = dict(axes)
             learning = self.learning
-            if learning is not None and self._learn_pad(learning, slot, axes, pressed):
-                self.show()
-                return
-            if not self.enabled:
-                self._forget_pad(slot)  # back on, its axes start again from where they are
-                for m in self._mappings:
-                    if (m["port"] == gamepad.PORT and m["pad"] == slot and m["message"] == "button"
-                            and m["control"] in pressed):
-                        self.host.monitor.record("Controller", m["target"], [], False, OFF, gamepad.pad_name(slot))
-                return
-            sends, speeds = [], []
-            for m in self._mappings:
-                if m["port"] != gamepad.PORT or m["pad"] != slot:
-                    continue
-                if m["message"] == "button":
-                    if m["control"] in pressed and (press := self._press(m, self._kind(m["target"]))) is not None:
-                        sends.append(press)
-                elif "value" not in m and self._kind(m["target"]) == "norm":
-                    norm = self._pad_axis(m, axes[m["control"]], dt)
-                    if norm is not None:
-                        sends.append((m["target"] + "/norm", [norm]))
-                        if m["mode"] == "speed":
-                            speeds.append(m)
-            if sends:                   # one listener pass a read, as OSC's batches (#329)
-                self.host.apply_control_messages(sends, "Controller", gamepad.pad_name(slot))
-            for m in speeds:            # where it landed (a choice's step): a change from elsewhere differs
-                at, _ = self._pad_speed[self._control(m)]
-                self._pad_speed[self._control(m)] = (at, self._norm(m["target"]))
+            if learning is not None and learning.target in readings and self._learn_pad(
+                    learning, readings[learning.target], slot, axes, pressed):
+                bound = True
+            else:
+                bound = False
+                if not self.enabled:
+                    self._forget_pad(slot)  # back on, its axes start again from where they are
+                    off = [m["target"] for m in self._mappings
+                           if m["port"] == gamepad.PORT and m["pad"] == slot and m["message"] == "button"
+                           and m["control"] in pressed]
+                else:
+                    for m in self._mappings:
+                        if m["port"] != gamepad.PORT or m["pad"] != slot or m["target"] not in readings:
+                            continue
+                        reading = readings[m["target"]]
+                        if m["message"] == "button":
+                            if m["control"] in pressed and (press := self._press(m, _kind(reading))) is not None:
+                                sends.append(press)
+                        elif "value" not in m and _kind(reading) == "norm":
+                            norm = self._pad_axis(m, reading, axes[m["control"]], dt)
+                            if norm is not None:
+                                sends.append((m["target"] + "/norm", [norm]))
+                                if m["mode"] == "speed":
+                                    speeds.append(m)
+        if bound:
+            self.show()
+            return
+        for target in off:
+            self.host.monitor.record("Controller", target, [], False, OFF, gamepad.pad_name(slot))
+        if sends:                       # one listener pass a read, as OSC's batches (#329)
+            self.host.apply_control_messages(sends, "Controller", gamepad.pad_name(slot))
+        if speeds:                      # where it landed (a choice's step): a change from elsewhere differs
+            landed = self._readings(m["target"] for m in speeds)
+            with self._lock:
+                for m in speeds:
+                    if self._control(m) in self._pad_speed and landed[m["target"]] is not None:
+                        at, _ = self._pad_speed[self._control(m)]
+                        self._pad_speed[self._control(m)] = (at, landed[m["target"]].norm)
 
     def pad_gone(self, slot):
         """The pad in `slot` was unplugged: its mappings stay, and its axes start again from
         where it is when it comes back."""
-        with self.host.lock:
+        with self._lock:
             self._pad_axes.pop(slot, None)
             self._forget_pad(slot)
 
@@ -427,15 +466,16 @@ class MidiMap:
             for control in [c for c in d if c[2] == slot]:
                 del d[control]
 
-    def _pad_axis(self, m, raw, dt):
-        """The /norm a pad axis mapped by `m` sets its target to, or None to leave it."""
+    def _pad_axis(self, m, reading, raw, dt):
+        """The /norm a pad axis mapped by `m` sets its target to (`reading`: its target's), or
+        None to leave it."""
         control, axis = self._control(m), m["control"]
         v = gamepad.shape(axis, raw, m["deadzone"], m["invert"])
         if m["mode"] == "speed":
             if v == 0:
                 self._pad_speed.pop(control, None)      # back in the deadzone: it stays put
                 return None
-            now = self._norm(m["target"])
+            now = reading.norm
             if now is None:
                 return None
             at, landed = self._pad_speed.get(control, (now, now))
@@ -449,10 +489,10 @@ class MidiMap:
         self._pad_at[control] = norm
         return norm if before is not None and norm != before else None    # a first read only says where it is
 
-    def _learn_pad(self, learning, slot, axes, pressed):
+    def _learn_pad(self, learning, reading, slot, axes, pressed):
         """Bind the pad's control if one fits `learning`: a button pressed, or an axis moved
         gamepad.LEARN_TILT past its deadzone; True if it did."""
-        if self._pressing(learning):
+        if self._pressing(learning, reading):
             button = next((b for b in gamepad.BUTTONS if b in pressed), None)
             if button is None:
                 return False
@@ -480,25 +520,36 @@ class MidiMap:
         if not fresh and self._learning is None and all(   # most packets: nothing moved, no lock taken
                 self._dmx_at.get(self._control(m)) == _dmx_raw(row, m) for m in mapped):
             return
-        with self.host.lock:
+        with self._lock:
+            learning = self.learning
+        readings = self._readings([m["target"] for m in mapped] + ([learning.target] if learning is not None else []))
+        sends, off = [], []
+        with self._lock:
             if fresh:                   # what was heard before the quiet is no guide, nor a learn's base
                 for c in [c for c in self._dmx_at if c[0] == protocol and c[2] == universe]:
                     del self._dmx_at[c]
                 self._dmx_base.pop((protocol, universe), None)
             learning = self.learning
-            if learning is not None and self.dmx_enabled and self._learn_dmx(learning, protocol, universe, row):
+            if (learning is not None and self.dmx_enabled and learning.target in readings
+                    and self._learn_dmx(learning, readings[learning.target], protocol, universe, row)):
                 bound = True
             else:
                 bound = False
-                self._apply_dmx(protocol, universe, row)
+                sends, off = self._apply_dmx(protocol, universe, row, readings)
         if bound:
             self.show()
             self._tell_universes()
-
-    def _apply_dmx(self, protocol, universe, row):
-        """Set the targets of the universe's mappings whose channel changed (under the lock)."""
+            return
         via = f"{dmx_in.PROTOCOL_NAMES[protocol]} {universe}"     # for the OSC monitor
-        sends = []
+        for target, v in off:
+            self.host.monitor.record(DMX_SOURCE, target, [round(v, 4)], False, DMX_OFF, via)
+        if sends:
+            self.host.apply_control_messages(sends, DMX_SOURCE, via)
+
+    def _apply_dmx(self, protocol, universe, row, readings):
+        """What the universe's mappings whose channel changed send ([(address, args)]), and what
+        they would have while DMX input is off ([(target, value)]) (self._lock held)."""
+        sends, off = [], []
         for m in self._mappings:
             if m["port"] != protocol or m["message"] != DMX or m["universe"] != universe:
                 continue
@@ -510,9 +561,9 @@ class MidiMap:
             top = 65535 if m["fine"] else 255
             v, was = raw / top, before / top
             if not self.dmx_enabled:
-                self.host.monitor.record(DMX_SOURCE, m["target"], [round(v, 4)], False, DMX_OFF, via)
+                off.append((m["target"], v))
                 continue
-            kind = self._kind(m["target"])
+            kind = _kind(readings.get(m["target"]))
             if "value" not in m and kind == "norm":
                 sends.append((m["target"] + "/norm", [v]))
             elif "value" not in m and kind == "toggle":
@@ -520,10 +571,9 @@ class MidiMap:
                     sends.append((m["target"], [1 if v > 0.5 else 0]))
             elif was <= 0.5 < v and (press := self._press(m, kind)) is not None:
                 sends.append(press)
-        if sends:
-            self.host.apply_control_messages(sends, DMX_SOURCE, via)
+        return sends, off
 
-    def _learn_dmx(self, learning, protocol, universe, row):
+    def _learn_dmx(self, learning, reading, protocol, universe, row):
         """Bind a channel of the universe if one fits `learning`: moved DMX_LEARN_STEP or more
         from its value at the first packet since arming (for a press target, crossed up past half
         too); True if it did."""
@@ -533,7 +583,7 @@ class MidiMap:
             return False
         now, was = row.astype(np.int32), base.astype(np.int32)
         moved = np.abs(now - was) >= DMX_LEARN_STEP
-        if self._pressing(learning):
+        if self._pressing(learning, reading):
             moved &= (was <= 127) & (now > 127)
         found = np.flatnonzero(moved)
         if not len(found):
@@ -547,7 +597,7 @@ class MidiMap:
 
     def dmx_universes(self):
         """The (protocol, universe)s DMX mappings use: DmxIn watches them, listed or not."""
-        with self.host.lock:
+        with self._lock:
             return {(m["port"], m["universe"]) for m in self._mappings if m["message"] == DMX}
 
     def _tell_universes(self):
@@ -561,15 +611,15 @@ class MidiMap:
     def connect(self, port, send):
         """A port's way back to its controls: send(status, d1, d2) sends one message there. The
         port's controls are sent their state now."""
-        with self.host.lock:
+        with self._lock:
             self._outputs[port] = send
             self._shown = {c: v for c, v in self._shown.items() if c[0] != port}
-            self.show()
+        self.show()
 
     def disconnect(self, port):
         """The port's way back is going: nothing more is queued for it, and what is already
         being sent is let finish."""
-        with self.host.lock:
+        with self._lock:
             self._outputs.pop(port, None)
             self._sender.drop(port)
         self._sender.flush()
@@ -586,63 +636,29 @@ class MidiMap:
     def show(self):
         """Send each mapped control on a connected port its state where it changed (a Host
         listener: see the module docstring)."""
-        with self.host.lock:
+        with self._lock:
+            targets = [m["target"] for m in self._mappings if m["port"] in self._outputs]
+        if not targets:
+            return
+        revision = self.host.revision   # before the read: a later show reads at least as new a state
+        readings = self._readings(targets)
+        with self._lock:
+            if revision < self._shown_at:
+                return                  # a show that read a newer state ran first: this one's is stale
+            self._shown_at = revision
+            moving = self._moving.get(threading.get_ident())
             for m in self._mappings:
                 send = self._outputs.get(m["port"])
-                state = None if send is None else self._state(m)
+                state = None if send is None or m["target"] not in readings else _state(m, readings[m["target"]])
                 if state is None:
                     continue
                 control = self._control(m)
-                if control == self._moving and m["message"] == "cc" and "value" not in m:
+                if control == moving and m["message"] == "cc" and "value" not in m:
                     self._shown[control] = state        # it shows what it just sent
                 elif self._shown.get(control) != state:
                     self._shown[control] = state
                     status = (CC if m["message"] == "cc" else NOTE_ON) | (m["channel"] - 1)
                     self._sender.put(m["port"], send, status, m["number"], state)
-
-    def _state(self, m):
-        """What a mapped control shows (0-127); None for a Trigger's or a missing target's."""
-        kind = self._kind(m["target"])
-        if kind in (None, "trigger"):
-            return None
-        inst, p, suffix = self.host.resolve(m["target"])
-        v = inst.values.targets[p.id]
-        if "value" in m or kind == "toggle":
-            return 127 if (v == m["value"] if "value" in m else v) else 0
-        norm = self._norm(m["target"]) if kind == "norm" else None
-        return None if norm is None else min(max(round(norm * 127), 0), 127)
-
-    def _norm(self, target):
-        """Where a parameter (a "norm" target) is set, 0..1 along its curve over its Range, or its
-        modulator's setting; None while it has no modulator with that setting."""
-        inst, p, suffix = self.host.resolve(target)
-        if suffix:
-            mod = inst.values.mods.get(p.id)
-            return mod.norm(suffix.split("/")[1]) if mod is not None else None
-        return to_norm(p, inst.values.targets[p.id], inst.values.range(p))
-
-    def _kind(self, target):
-        """How MIDI drives `target`: "trigger", "toggle", "norm" (a CC, through its /norm) or
-        "value" (another parameter: only a value's control sets it); None if the running patch
-        has no such target."""
-        if self._trigger_args(target) is not None:
-            return "trigger"
-        found = self.host.resolve(target)
-        if found is None:
-            return None
-        _, p, suffix = found
-        if suffix in SCALES:            # a rate's ÷2 or ×2 (a Group's Control's too): pressed, as a Trigger
-            return "trigger"
-        if suffix in [f"mod/{k}" for k in LEARNABLE_MOD] or (suffix == "" and p.type in NORM_TYPES):
-            return "norm"
-        if suffix == "":
-            return "toggle" if p.type == "toggle" else "value"
-        return None
-
-    def _trigger_args(self, target):
-        """What the Trigger at `target` is fired with (Host.triggers() "args", [] for most), or
-        None if it isn't a Trigger."""
-        return next((t.get("args", []) for t in self.host.triggers() if address_key(t["address"]) == target), None)
 
     @staticmethod
     def _key(m):
@@ -656,7 +672,6 @@ class MidiMap:
             return m["port"], m["message"], m["universe"], m["channel"]
         return m["port"], m["message"], m["channel"], m["number"]
 
-    # ------------------------------------------------------------ the file
     def _read(self):
         if self.path is None:
             return []
@@ -678,6 +693,39 @@ class MidiMap:
         except OSError as e:
             self.error = f"can't save the MIDI mappings ({self.path}): {e}"
             log.warning(self.error)
+
+
+def _kind(reading):
+    """How MIDI drives a target (`reading`: its Host ControlReading, or None): "trigger",
+    "toggle", "norm" (a CC, through its /norm) or "value" (another parameter: only a value's
+    control sets it); None if the running patch has no such target."""
+    if reading is None:
+        return None
+    if reading.trigger_args is not None:
+        return "trigger"
+    if reading.type is None:
+        return None
+    suffix = reading.suffix
+    if suffix in SCALES:                # a rate's ÷2 or ×2 (a Group's Control's too): pressed, as a Trigger
+        return "trigger"
+    if suffix in [f"mod/{k}" for k in LEARNABLE_MOD] or (suffix == "" and reading.type in NORM_TYPES):
+        return "norm"
+    if suffix == "":
+        return "toggle" if reading.type == "toggle" else "value"
+    return None
+
+
+def _state(m, reading):
+    """What a control mapped by `m` shows (0-127; `reading`: its target's); None for a Trigger's
+    or a missing target's."""
+    kind = _kind(reading)
+    if kind in (None, "trigger"):
+        return None
+    v = reading.value
+    if "value" in m or kind == "toggle":
+        return 127 if (v == m["value"] if "value" in m else v) else 0
+    norm = reading.norm if kind == "norm" else None
+    return None if norm is None else min(max(round(norm * 127), 0), 127)
 
 
 def _family(m):

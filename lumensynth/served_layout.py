@@ -1,0 +1,139 @@
+"""The TouchOSC layout as served (#721): one module owns it for both of the app's controllers, TouchOSC
+itself (touchosc_serve.py) and the web controller (web_controller.py), so both get the same layout
+at the same version and it is made once, not once for each.
+
+It watches the layout's signature (App.served_touchosc_signature: something cheap that changes when
+the layout would) and makes the layout again only when that changes (a layout takes about 0.1 s,
+under the host's lock). It keeps the layout's tree (touchosc_wire.tree), a version that counts the
+layouts and updates made, an epoch of this run's (a version from another run is no use), and what
+changed since the last whole layout. A layout that fails to make is tried again once its signature
+changes, or after RETRY s.
+
+TouchOSC keeps a control's values by its id over an update and a whole layout, and a label's text is
+a value: a label whose text changed while served gets a script that sets it (touchosc_wire.retext),
+kept from then on. The web controller's page does as TouchOSC does.
+
+The seam: `since(have)` gives a client a whole layout, or the nodes that changed since the version
+it has. The servers are adapters that only encode and send it (MessagePack over ZeroMQ;
+JSON over a WebSocket).
+"""
+import logging
+import os
+import threading
+import time
+
+from . import touchosc_wire
+
+log = logging.getLogger(__name__)
+
+RETRY = 15.0            # s before a layout that failed is made again, its signature the same
+MAX_UPDATES = 64        # more controls changed than this: the whole layout instead
+_NONE = object()        # no signature: a layout that failed, or none made
+
+
+class Whole:
+    """A client is due the whole layout: `root` (touchosc_wire.tree's) at `version`."""
+
+    def __init__(self, version, root):
+        self.version, self.root = version, root
+
+
+class Updates:
+    """A client is due the nodes that changed since its version: `changes`, [(version, [node, ...])]
+    in order, the last at `version`."""
+
+    def __init__(self, version, changes):
+        self.version, self.changes = version, changes
+
+
+class ServedLayout:
+    """The layout as served. `make_layout()` returns its XML (touchosc_export.xml_for_patch's), or None
+    while there is none; `signature()` something cheap that changes when the layout would.
+    `listeners` are called with the new version, off the lock, when a layout or an update is made."""
+
+    def __init__(self, make_layout, signature=lambda: None, clock=time.monotonic):
+        self.make_layout, self.signature, self.clock = make_layout, signature, clock
+        self.lock = threading.Lock()            # the state below, read by every client's thread
+        self.build_lock = threading.Lock()      # one making at a time
+        self.root = None                        # the layout as served (touchosc_wire.tree)
+        self.version = 0                        # counts the layouts and updates made
+        self.epoch = os.urandom(6).hex()        # this run's
+        self.base = None                        # the version of the last whole layout
+        self.changes = []                       # [(version, [node, ...])] since it
+        self.error = ""                         # why the last making failed, until one works
+        self.listeners = []
+        self._texts = None                      # the labels' texts (touchosc_wire.texts), as made
+        self.retexted = set()                   # labels whose text changed while served
+        self._signature = _NONE                 # signature() when the layout was made
+        self._failed = (_NONE, 0.0)             # (signature(), clock()) when making it last failed
+
+    def refresh(self, force=False):
+        """Make the layout again if signature() changed (or `force`, or there is none yet): an update
+        of the nodes that changed when only those did, else a whole layout. True if a version was
+        made. Never raises."""
+        with self.build_lock:
+            sig = _NONE
+            try:
+                sig = self.signature()
+                if not force and self.root is not None and sig == self._signature:
+                    return False
+                failed_sig, failed_at = self._failed
+                if sig == failed_sig and self.clock() - failed_at < RETRY:
+                    return False            # it failed as it is: again once that changes, or later
+                xml = self.make_layout()
+                if xml is None:
+                    return False
+                root = touchosc_wire.tree(xml)
+            except Exception as e:
+                # remembered, or every poll (and every client's request) makes the layout again, and
+                # fails: enough to slow the frames (a Feedback crosspoint's ring, 0.3.05-rc.1)
+                self._failed = (sig, self.clock())
+                log.exception("the TouchOSC layout to serve")
+                self.error = f"Can't make the TouchOSC layout: {e}"
+                return False
+            self._failed = (_NONE, 0.0)
+            texts = touchosc_wire.texts(root)
+            if self._texts is not None:
+                self.retexted |= {i for i, t in texts.items() if self._texts.get(i, t) != t}
+            self._texts = texts
+            touchosc_wire.retext(root, self.retexted & texts.keys())
+            with self.lock:
+                self.error = ""
+                self._signature = sig
+                changed = None if self.root is None else touchosc_wire.changed(self.root, root)
+                self.root = root
+                if changed == []:
+                    return False
+                self.version += 1
+                # a node came or went, or a group changed (an update of a group neither adds nor
+                # removes its children in TouchOSC): all again
+                if changed is None or len(changed) > MAX_UPDATES or any(n[5] for n in changed):
+                    self.base, self.changes = self.version, []
+                else:
+                    self.changes.append((self.version, changed))
+                version = self.version
+        for listener in list(self.listeners):
+            try:
+                listener(version)
+            except Exception:
+                log.exception("a served layout's listener")
+        return True
+
+    def since(self, have, epoch=None):
+        """What a client that has version `have` (None: none) is due: a Whole, Updates, or None when it
+        is up to date or there is no layout yet. With `epoch`, a version from another run counts as
+        none."""
+        with self.lock:
+            if self.base is None:
+                return None
+            if (epoch is not None and epoch != self.epoch) or not isinstance(have, int) or isinstance(have, bool):
+                have = None
+            if have == self.version:
+                return None
+            if have is not None and self.base <= have < self.version:
+                return Updates(self.version, [(v, nodes) for v, nodes in self.changes if v > have])
+            return Whole(self.version, self.root)
+
+    def retry_now(self):
+        """Forget a failure: the next refresh makes the layout again (a server started again)."""
+        self._failed = (_NONE, 0.0)

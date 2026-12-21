@@ -3,7 +3,6 @@ the settings folder (touchosc.json, only those not the rig's) and used by the ne
 import json
 import os
 import sys
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -80,7 +79,7 @@ def test_file_settings_keeps_the_palette_and_the_export_takes_it(tmp_path, monke
         got["palette"], got["saved"] = palette, saved
         return b"layout", {}
     monkeypatch.setattr(touchosc_export, "for_patch", for_patch)
-    app.host = SimpleNamespace(lock=threading.Lock(), patch=lambda: {"instances": []},
+    app.host = SimpleNamespace(read=lambda fn: fn(), patch=lambda: {"instances": []},
                                saved_patch=lambda: {"instances": [], "saved": True},
                                graph=SimpleNamespace(instances={}))
     assert app.touchosc_layout()[0] == b"layout"

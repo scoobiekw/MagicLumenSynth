@@ -19,6 +19,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
+from lumensynth import page_source  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.manifest import load_manifest  # noqa: E402
@@ -83,8 +84,7 @@ def test_a_parameter_shown_by_a_choice_names_its_values(tmp_path, shown_by):
 
 
 def test_the_page_shows_a_choice_shown_parameter_only_for_its_values():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert "setHidden(row, !shownBy(inst, p.shown_by));" in page
     assert "s.in.includes(liveValue(inst, s.parameter))" in page
 

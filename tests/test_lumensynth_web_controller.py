@@ -29,10 +29,12 @@ from lumensynth import bundled  # noqa: E402
 from lumensynth import qr  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
+from lumensynth import touchosc_serve  # noqa: E402
 from lumensynth import touchosc_wire  # noqa: E402
 from lumensynth import web_controller  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
+from lumensynth.served_layout import ServedLayout  # noqa: E402
 from lumensynth.viewer_feed import OPCODE_CLOSE  # noqa: E402
 from lumensynth.viewer_feed import OPCODE_TEXT  # noqa: E402
 from lumensynth.viewer_feed import read_frame  # noqa: E402
@@ -372,7 +374,7 @@ def test_a_layout_change_is_sent_to_every_page(host, osc):
     script (TouchOSC keeps a control's values by its id, and so does the page); a label added, the
     whole layout again; and every page connected gets them."""
     lay = Layout(layout(label("a", "One"), label("b", "Two")))
-    controller = web_controller.WebController(host, osc, CODE, lay.make, lambda: lay.sig)
+    controller = web_controller.WebController(host, osc, CODE, ServedLayout(lay.make, lambda: lay.sig))
     assert controller.start(0, bind="127.0.0.1"), controller.error
     pages = [Page(controller.port), Page(controller.port)]
     try:
@@ -397,6 +399,35 @@ def test_a_layout_change_is_sent_to_every_page(host, osc):
             p.close()
         controller.stop()
 
+
+
+def test_touchosc_and_the_page_get_one_layout_made_once_at_the_same_version(host, osc):
+    """#721: the app's one served layout, for both: made once, and the iPad and the page have the same
+    version of it."""
+    lay = Layout(layout(label("a", "One")))
+    made = []
+    shared = ServedLayout(lambda: made.append(1) or lay.make(), lambda: lay.sig)
+    server = touchosc_serve.TouchOscServer(shared, poll=0.02)
+    controller = web_controller.WebController(host, osc, CODE, shared)
+    assert server.start(0, "127.0.0.1") and controller.start(0, bind="127.0.0.1")
+    page = Page(controller.port)
+    sock = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+    ipad = touchosc_serve.Connection(sock, b"DEALER", as_server=False)
+    try:
+        ipad.handshake()
+        ipad.send(b"lx", b"17")
+        assert ipad.read_message()[2][:1] == b"s"
+        first, _ = synced(page)
+        assert len(made) == 1 and first["version"] == shared.version
+        lay.set(layout(label("a", "Uno")))
+        update = page.until(lambda m: "update" in m, timeout=5)
+        assert update is not None and update["update"]["version"] == shared.version
+        assert len(made) == 2
+    finally:
+        ipad.close()
+        page.close()
+        controller.stop()
+        server.close()
 
 def label(ident, text):
     return (f"<node ID='{ident}' type='LABEL'><properties>"

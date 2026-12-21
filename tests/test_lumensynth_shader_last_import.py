@@ -17,6 +17,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 
 from lumensynth import Host  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import shader_folders  # noqa: E402
 from lumensynth import shader_import  # noqa: E402
 from lumensynth import shader_manager  # noqa: E402
@@ -184,7 +185,7 @@ def test_marked_keeps_only_the_last_import_when_asked():
 
 
 def test_the_import_dialog_offers_review_which_opens_the_pane_on_the_filter():
-    page = open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8").read()
+    page = page_source.page_text()
     assert "Review in Shader manager" in page
     assert "shaderManagerPanel.review()" in page and 'pane: "shaders"' in page
     assert "&last=1" in page and "Last import" in page

@@ -24,6 +24,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import on_air  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
@@ -516,8 +517,7 @@ def test_a_touchosc_export_names_the_buttons_after_the_labels(host):
 
 
 def test_the_matrix_pane_names_an_output_on_a_double_click_and_router_rows_show_labels():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert 'th.ondblclick = e => { if (!["BUTTON", "INPUT"].includes(e.target.tagName)) rename(th, o); };' in page
     assert 'api("/api/edit", {edits: [{op: "label", id: inst.id, port: o.id, label: text || null}]});' in page
     assert "(inst.input_labels || [])[k]" in page                     # a Bus router's rows
@@ -647,8 +647,7 @@ def test_a_salvo_isnt_for_other_modules(host):
 
 
 def test_the_page_offers_salvos_in_take_mode():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert "setHidden(el, !m.use_take);" in page
     assert 'CFG.control[`salvo_${action}`]' in page
 
@@ -704,16 +703,14 @@ def test_a_parameter_is_shown_by_a_toggle_of_its_module(tmp_path, shown_by):
 
 
 def test_the_page_hides_a_parameter_while_its_toggle_is_off_and_the_grid_shows_held_points():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert "setHidden(row, !shownBy(inst, p.shown_by));" in page
     assert ".param[hidden] { display: none; }" in page        # .param's display: grid would show it
     assert 'held ? "held" : ""' in page
 
 
 def test_the_page_shows_the_grid_in_the_matrix_pane_not_in_the_parameters_pane():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert "matrixPane.update(s);" in page                       # a pane of its own, placed by tiles
     assert 'box = el("div", {className: "box", id: "matrix"});' in page
     assert "popover matrix-popout" not in page                   # no longer a panel over the page

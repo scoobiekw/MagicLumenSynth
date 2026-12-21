@@ -23,6 +23,7 @@ from lumensynth import groups  # noqa: E402
 from lumensynth import layout  # noqa: E402
 from lumensynth import menu  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth.group_library import FORMAT  # noqa: E402
 from lumensynth.group_library import GroupExists  # noqa: E402
 from lumensynth.group_library import GroupLibrary  # noqa: E402
@@ -427,8 +428,7 @@ def test_osc_saves_a_group_and_places_one_onto_a_wire(ctx, tmp_path):
 # --- The page
 
 def page():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 def test_the_page_saves_places_drags_imports_and_exports_groups():

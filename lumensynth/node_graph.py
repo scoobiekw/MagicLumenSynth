@@ -3,6 +3,7 @@
 Instances are boxes, wires join their ports. describe(host) gives the pane everything it draws:
     {"instances": [{"id", "name", "short_label", "short_label_own", "module", "version", "category" (CATEGORIES), "position": [x, y] or None,
                     "inputs": [{"id", "kind", "name"}],     a Router's as it has them now
+                    "router": whether it is a Router (a drop onto it wires a new input, #717),
                     "outputs": [{"id", "kind", "name"}],    the first is the main output
                     "fields": [{"id", "name"}],             field-driven parameters: each has
                                                             its own small input port
@@ -75,6 +76,7 @@ from . import group_library
 from . import groups as groups_module
 from . import looks
 from . import page_state
+from . import routers
 from . import shader_folders
 from . import short_labels
 from .manifest import KINDS
@@ -122,39 +124,44 @@ def describe(host, kept=None):
     (page_state.Kept): the page's poll keeps the costly parts, the menu and the layout, under
     what they were built from."""
     kept = kept or page_state.Fresh()
-    with host.lock:
-        graph, registry = host.graph, host.registry
-        offered, menu = kept.listed("graph menu", lambda: _menu(host, registry),
-                                    (weakref.ref(registry), registry.revision))
-        if graph is None:
-            return {"instances": [], "wires": [], "modules": offered, "menu": menu,
-                    "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": []}
-        boxes, wires = [], []
-        shorts = short_labels.labels(short_labels.of_instances(graph.instances), groups_module.of(host.fields),
-                                     host.fields.get("name"))
-        for inst in graph.instances.values():
-            m = inst.manifest
-            position = inst.extra.get("position")
-            boxes.append({"id": inst.id, "name": inst.name, "module": m.id, "version": m.version,
-                          "short_label": shorts[inst.id],       # (#581)
-                          "short_label_own": short_labels.own(inst.extra) is not None,
-                          "category": category(m),
-                          "position": list(position) if isinstance(position, list) else None,
-                          "inputs": _ports(m.inputs), "outputs": _ports(m.outputs),
-                          "fields": [{"id": p.id, "name": p.id.replace("_", " ")} for p in m.parameters if p.field]})
-            for port, (src, out) in inst.wires.items():
-                kind = next((p.kind for p in graph.instances[src].manifest.outputs if p.id == out), None)
-                wires.append({"from": [src, out], "to": [inst.id, port], "kind": kind,
-                              "feedback": (inst.id, port) in graph.feedback})
-        records = groups_module.of(host.fields)
-        members = [list(g.get("members", [])) for g in records]
-        laid = kept.memo("graph places", (_placed_from(boxes, wires), members),
-                         lambda: places(boxes, wires, members))
-        for b, place in zip(boxes, laid):
-            b["place"] = list(place)
-        shown = _groups(records, boxes, shorts)
-        return {"instances": boxes, "wires": wires, "modules": offered, "menu": menu,
-                "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": shown}
+    return host.read(lambda: _describe(host, kept))
+
+
+def _describe(host, kept):
+    """describe's work (host held still: Host.read)."""
+    graph, registry = host.graph, host.registry
+    offered, menu = kept.listed("graph menu", lambda: _menu(host, registry),
+                                (weakref.ref(registry), registry.revision))
+    if graph is None:
+        return {"instances": [], "wires": [], "modules": offered, "menu": menu,
+                "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": []}
+    boxes, wires = [], []
+    shorts = short_labels.labels(short_labels.of_instances(graph.instances), groups_module.of(host.fields),
+                                 host.fields.get("name"))
+    for inst in graph.instances.values():
+        m = inst.manifest
+        position = inst.extra.get("position")
+        boxes.append({"id": inst.id, "name": inst.name, "module": m.id, "version": m.version,
+                      "short_label": shorts[inst.id],       # (#581)
+                      "short_label_own": short_labels.own(inst.extra) is not None,
+                      "category": category(m),
+                      "position": list(position) if isinstance(position, list) else None,
+                      "inputs": _ports(m.inputs), "outputs": _ports(m.outputs),
+                      "router": routers.of(inst) is not None,
+                      "fields": [{"id": p.id, "name": p.id.replace("_", " ")} for p in m.parameters if p.field]})
+        for port, (src, out) in inst.wires.items():
+            kind = next((p.kind for p in graph.instances[src].manifest.outputs if p.id == out), None)
+            wires.append({"from": [src, out], "to": [inst.id, port], "kind": kind,
+                          "feedback": (inst.id, port) in graph.feedback})
+    records = groups_module.of(host.fields)
+    members = [list(g.get("members", [])) for g in records]
+    laid = kept.memo("graph places", (_placed_from(boxes, wires), members),
+                     lambda: places(boxes, wires, members))
+    for b, place in zip(boxes, laid):
+        b["place"] = list(place)
+    shown = _groups(records, boxes, shorts)
+    return {"instances": boxes, "wires": wires, "modules": offered, "menu": menu,
+            "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": shown}
 
 
 def _menu(host, registry):
@@ -565,16 +572,19 @@ def tidy(host):
     graph's history (Undo Tidy puts every box back, graph_history.py): the top level with each
     Group as one box (top_level), and each Group's inside on its own. Returns {box id: its new
     position}, a Group's too."""
-    with host.lock:
+    laid = {}
+
+    def build():
         shown = describe(host)
         boxes, wires = top_level(shown)
-        laid = layout(boxes, wires)
+        laid.update(layout(boxes, wires))
         for g in shown["groups"]:
             members = set(g["members"])
             laid.update(layout([b for b in shown["instances"] if b["id"] in members],
                                [w for w in shown["wires"] if w["from"][0] in members and w["to"][0] in members],
                                [g["members"]]))
-        host.apply_edits([{"op": "place", "id": i, "position": p} for i, p in laid.items()], label="Tidy")
+        return [{"op": "place", "id": i, "position": p} for i, p in laid.items()]
+    host.edit(build, label="Tidy")
     return laid
 
 
@@ -583,7 +593,8 @@ DUPLICATE_OFFSET = (40, 40)         # where Duplicate puts the copies: right and
 
 
 def _clip(host, ids):
-    """looks.cut of the boxes `ids`, each with its position: where the graph draws it (host locked)."""
+    """looks.cut of the boxes `ids`, each with its position: where the graph draws it (host held still:
+    Host.read)."""
     clip = looks.cut(host.patch(), ids)
     drawn = {b["id"]: b["place"] for b in describe(host)["instances"]}
     for inst in clip["instances"]:
@@ -594,18 +605,25 @@ def _clip(host, ids):
 def copy_text(host, ids):
     """Copy: the boxes `ids` as the clipboard's text (looks.clipboard_text), positions included.
     Raises ManifestError for none, or one the patch hasn't."""
-    with host.lock:
-        return looks.clipboard_text(_clip(host, ids))
+    return host.read(lambda: looks.clipboard_text(_clip(host, ids)))
 
 
 def _paste(host, clip, at, offset, inputs, label, group=None):
+    """Paste `clip` (a looks.cut, or a function that gives one: read with the patch held still) as
+    one live edit; the pasted boxes' ids."""
     _check_at(at)
-    batch, ids = looks.paste_edits(host.patch(), clip, at=at, offset=offset, inputs=inputs, group=group)
-    # an input from an instance of this patch without that output (another patch's, same id) is left out
-    outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
-    batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
-                                      and e["from"][1] not in outputs[e["from"][0]])]
-    host.apply_edits(pins(host) + batch, label=label)     # one live edit: one undo step (#247)
+    ids = []
+
+    def build():
+        batch, new = looks.paste_edits(host.patch(), clip() if callable(clip) else clip, at=at, offset=offset,
+                                       inputs=inputs, group=group)
+        ids.extend(new)
+        # an input from an instance of this patch without that output (another patch's, same id) is left out
+        outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
+        batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
+                                          and e["from"][1] not in outputs[e["from"][0]])]
+        return pins(host) + batch
+    host.edit(build, label=label)       # one live edit: one undo step (#247)
     return ids
 
 
@@ -641,15 +659,13 @@ def paste(host, text, at=None, inputs=False, group=None):
     clip = looks.read_clipboard(text)
     if group_library.clipboard_clip(clip) is not None:      # a Group file's text (Export Group's)
         return place_group(host, clip, at=at, label="Paste")
-    with host.lock:
-        return _paste(host, clip, at, (0, 0), inputs, "Paste with inputs" if inputs else "Paste", group)
+    return _paste(host, clip, at, (0, 0), inputs, "Paste with inputs" if inputs else "Paste", group)
 
 
 def duplicate(host, ids, group=None):
     """Duplicate the boxes `ids` in place, DUPLICATE_OFFSET from them, as one live edit (group: a
     Group the copies join). Returns the copies' ids."""
-    with host.lock:
-        return _paste(host, _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate", group)
+    return _paste(host, lambda: _clip(host, ids), None, DUPLICATE_OFFSET, False, "Duplicate", group)
 
 
 # ---------------------------------------------------------------- the Group library (#244)
@@ -658,15 +674,15 @@ def save_group(host, gid, name, description="", replace=False):
     graph draws them, and mark it as from there: one live edit, one undo step (the file stays when
     it is undone). Returns {"name", "revision"}. Raises GroupExists for a name taken (unless
     replace), ManifestError for an id that isn't a Group's, ValueError or OSError."""
-    with host.lock:
+    def read():
         g = groups_module.find(host.patch(), gid)
         if g is None:
             raise ManifestError(f"no Group {gid!r} in the patch")
-        doc = group_library.from_clip(_clip(host, [g["id"]]), name, description)
+        return g, group_library.from_clip(_clip(host, [g["id"]]), name, description)
+    g, doc = host.read(read)
     kept = host.group_library.save(name, doc, replace=replace)
-    with host.lock:
-        host.apply_edits([group_library.mark(g["id"], kept["name"], kept["revision"])],
-                         label=f"Save {g.get('name') or g['id']} to the Group library")
+    host.apply_edits([group_library.mark(g["id"], kept["name"], kept["revision"])],
+                     label=f"Save {g.get('name') or g['id']} to the Group library")
     return kept
 
 
@@ -677,8 +693,12 @@ def place_group(host, group, at=None, on=None, into=None, label=None):
     name = group if isinstance(group, str) else None
     doc = host.group_library.read(group) if name is not None else group
     _check_at(at)
-    with host.lock:
-        batch, ids = group_library.place_edits(host.patch(), doc, name=name, at=at, on=on, into=into)
-        shown = name or (doc.get("name") if isinstance(doc, dict) else None) or "Group"
-        host.apply_edits(pins(host) + batch, label=label or f"Add {shown}")
+    shown = name or (doc.get("name") if isinstance(doc, dict) else None) or "Group"
+    ids = []
+
+    def build():
+        batch, new = group_library.place_edits(host.patch(), doc, name=name, at=at, on=on, into=into)
+        ids.extend(new)
+        return pins(host) + batch
+    host.edit(build, label=label or f"Add {shown}")
     return ids

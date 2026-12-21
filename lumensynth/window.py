@@ -39,6 +39,35 @@ MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.f
 SHADER_FILE_TYPES = ("Shaders (*.fs;*.json;*.milk;*.milk2)", "All files (*.*)")
 PLUGIN_FILE_TYPES = ("FFGL plugins (*.dll;*.bundle)", "All files (*.*)")
 NO_WINDOW_ENV = "LUMENSYNTH_NO_WINDOW"
+PATCHED = "_lumensynth_context_menus"
+
+
+def native_context_menus(edge_chrome=None):
+    """Switches WebView2's own right-click menu back on in every window (#718): pywebview turns it
+    off unless it runs in debug mode, which left no Cut, Copy or Paste in the page's text fields
+    (the Paste Shadertoy shader dialog's). The page (keys.js: nativeMenu) keeps it to text and
+    selected text. edge_chrome: pywebview's EdgeChrome (tests pass their own). False where there is
+    none (not Windows, no WebView2): there the web view's menu is as pywebview has it."""
+    if edge_chrome is None:
+        try:
+            from webview.platforms.edgechromium import EdgeChrome as edge_chrome
+        except Exception:
+            return False
+    original = edge_chrome.on_webview_ready
+    if getattr(original, PATCHED, False):
+        return True
+
+    @functools.wraps(original)
+    def on_webview_ready(self, sender, args):        # on the window's UI thread, as WebView2 needs
+        original(self, sender, args)
+        try:
+            sender.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
+        except Exception:                            # it failed to start: pywebview has said so
+            pass
+
+    setattr(on_webview_ready, PATCHED, True)
+    edge_chrome.on_webview_ready = on_webview_ready
+    return True
 
 
 def launch_mode(argv, env):
@@ -208,7 +237,7 @@ class WindowApi:
 
     def pick_folder(self):
         """Choose a folder in the system's dialog, for a dialog's field that takes one (File >
-        FFGL plugins' and File > Import shaders' folders to add): its path, or None (cancelled)."""
+        FFGL plugins' and File > Scan and Import's folders to add): its path, or None (cancelled)."""
         import webview
         chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
         if not chosen:
@@ -497,6 +526,7 @@ def run(url, stopped, stop, storage, report=None, closed=None, patches=None, pag
     except Exception as e:                       # not installed / no web view backend
         print(f"App window unavailable ({e}); opening the browser instead.", flush=True)
         return False
+    native_context_menus()
     api = WindowApi(url, closed, stopped, patches, log_folder=logfile.folder(storage))
     window = webview.create_window(TITLE, url, width=layout.WINDOW_WIDTH, height=900, min_size=(720, 480),
                                    background_color="#0b0c0e", js_api=api)

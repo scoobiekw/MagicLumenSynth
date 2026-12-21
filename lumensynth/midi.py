@@ -35,12 +35,15 @@ A reader on its own thread (the MIDI library's, rtpMIDI's sockets) feeds its sou
 Host.lock, stamping each message with `now()`, the host's clock in seconds (the one the shell
 passes to Host.set_time), so the tempo is measured from when the pulses arrived, not frames.
 """
+import contextlib
+import ctypes
 import logging
 import math
 import random
 import select
 import socket
 import struct
+import sys
 import threading
 from collections import deque
 
@@ -321,6 +324,42 @@ def usb_midi_source():
     return MidiClockSource(USB_MIDI, "local")
 
 
+class ProcessPriority:
+    """This process's priority class (Windows' GetPriorityClass and SetPriorityClass); elsewhere
+    get() is None and set() does nothing."""
+
+    def __init__(self):
+        self._k = ctypes.windll.kernel32 if sys.platform == "win32" else None
+        if self._k is not None:
+            self._k.GetCurrentProcess.restype = ctypes.c_void_p
+            self._k.GetPriorityClass.argtypes = [ctypes.c_void_p]
+            self._k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+
+    def get(self):
+        if self._k is None:
+            return None
+        return self._k.GetPriorityClass(self._k.GetCurrentProcess()) or None     # 0: it failed
+
+    def set(self, value):
+        if self._k is not None and value:
+            self._k.SetPriorityClass(self._k.GetCurrentProcess(), value)
+
+
+@contextlib.contextmanager
+def kept(priority):
+    """Puts the process priority back as it was once the block is done (#718): on Windows 11 with
+    Windows MIDI Services, winmm's MIDI driver (wdmaud2.drv) raises the whole process that opens a
+    port to High, and the app's frames, GL and web view then outran every normal program (the
+    keyboard lagged across the system)."""
+    before = priority.get()
+    try:
+        yield
+    finally:
+        if before is not None and priority.get() != before:
+            log.info("USB MIDI: the MIDI driver raised the process priority; put it back")
+            priority.set(before)
+
+
 def _rtmidi_in():
     import rtmidi
     return rtmidi.MidiIn()
@@ -341,10 +380,12 @@ class UsbMidiInput:
     """Reads one MIDI input port into `source` (a MidiClockSource on `host`'s master clock),
     and sends MIDI feedback (midimap.py) to the same device's output port, if it has one.
     `now`: the host's clock in seconds. `midi_in`, `midi_out`: make the port reader and writer
-    (python-rtmidi's MidiIn and MidiOut by default; tests pass fakes)."""
+    (python-rtmidi's MidiIn and MidiOut by default; tests pass fakes). `priority`: the process
+    priority each open leaves as it found (ProcessPriority by default; see kept)."""
 
-    def __init__(self, host, source, now, midi_in=_rtmidi_in, midi_out=_rtmidi_out):
+    def __init__(self, host, source, now, midi_in=_rtmidi_in, midi_out=_rtmidi_out, priority=None):
         self.host, self.source, self.now = host, source, now
+        self.priority = ProcessPriority() if priority is None else priority   # kept as it was (#718)
         source.listeners.append(host.midi_map.message)
         self._make = midi_in
         self._make_out = midi_out
@@ -381,7 +422,8 @@ class UsbMidiInput:
             self.error = f"there is no MIDI port {name!r}"
             return False
         try:
-            reader.open_port(names.index(name))
+            with kept(self.priority):
+                reader.open_port(names.index(name))
         except Exception as e:          # Windows lets one app at a time open a port
             self.error = f"can't open MIDI port {name!r} (another app may have it): {e}"
             return False
@@ -402,7 +444,8 @@ class UsbMidiInput:
             found = [i for i, n in enumerate(names) if device_name(n) == device_name(name)]
             if not found:
                 return
-            self._out.open_port(found[0])
+            with kept(self.priority):
+                self._out.open_port(found[0])
         except Exception as e:          # no python-rtmidi output, the port is taken, ...
             log.warning("USB MIDI: no feedback to %s: %s", name, e)
             return

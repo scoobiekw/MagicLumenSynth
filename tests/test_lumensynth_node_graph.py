@@ -156,6 +156,15 @@ def test_a_routers_growing_inputs_show_as_it_has_them_with_one_spare(ctx):
     assert [p["id"] for p in router["inputs"]] == ["input1", "input2"]
 
 
+def test_a_router_box_says_it_is_a_router_for_a_drop_onto_it(ctx):
+    """A drop onto a Router wires a new input (scoobiekw/MagicLumenSynth#717): the page asks which boxes are."""
+    with make_host(ctx) as h:
+        h.load_patch(pattern_into_router())
+        shown = node_graph.describe(h)
+    assert box(shown, "router1")["router"] is True
+    assert box(shown, "pattern1")["router"] is False
+
+
 def test_the_modules_offered_for_a_new_box_say_their_main_ports(ctx):
     with make_host(ctx) as h:
         h.load_patch(FRINGES)

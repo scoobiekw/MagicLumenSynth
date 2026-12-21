@@ -672,3 +672,145 @@ def test_camera_in_opens_the_real_camera_for_any(monkeypatch):
     with pytest.raises(RuntimeError, match="HDMI USB Camera"):
         receives.CameraReceiver("any")
     assert asked == [2]                                 # OpenCV's index of the real one
+
+
+def test_a_camera_unplugged_while_it_runs_says_so_and_is_opened_again_when_it_comes_back(ctx, monkeypatch):
+    """#716: a receiver whose camera went away (Receiver.lost) is closed, its module shows
+    nothing new and says why, and it is opened again, every RETRY_AFTER, until the camera is
+    back."""
+    monkeypatch.setattr(receives, "RETRY_AFTER", 0.1)
+    plugged = [True]
+    opened = []
+
+    def cameras(system, name, options, receives_):
+        if not plugged[0]:
+            raise LookupError(f"no camera called {name!r}")
+        feed = Feed(system, name, options, [np.full((1, 1, 4), 255, np.uint8)] * 1000)
+        opened.append(feed)
+        return feed
+
+    with Host((2, 2), ctx=ctx, receivers=cameras) as host:
+        host.load_patch(rig("camera_in", device="HDMI"))
+        host.watch(["in1"])
+        run_for(host, 0.1)
+        assert len(opened) == 1 and host.status()["sources"]["in1"]["receiving"]
+        plugged[0] = False
+        opened[0].lost = "camera 'HDMI' went away"
+        run_for(host, 0.05)
+        assert opened[0].closed
+        assert host.status()["sources"]["in1"]["error"] in ("camera 'HDMI' went away", "no camera called 'HDMI'")
+        run_for(host, 0.3)
+        assert len(opened) == 1 and host.status()["sources"]["in1"]["error"] == "no camera called 'HDMI'"
+        plugged[0] = True
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not host.status()["sources"]["in1"]["receiving"]:
+            run_for(host, 0.02)
+        assert len(opened) == 2 and host.status()["sources"]["in1"]["receiving"]
+        assert np.allclose(host.read_output("in1"), 1, atol=1e-3)
+
+
+class UnpluggableCamera(FakeCamera):
+    """A camera OpenCV reads (FakeCamera) that can be unplugged: its reads then fail, as
+    DirectShow's do. It notes a release that comes while a read is still in progress: OpenCV's
+    capture isn't safe across threads, and freeing it under a read corrupts the heap (#716)."""
+
+    def __init__(self, index, api):
+        super().__init__({"YUY2"})
+        self.plugged, self.released, self.overlapped = True, False, False
+        self.reading, self.hung, self.gate = False, False, threading.Event()
+        self.gate.set()
+
+    def isOpened(self):
+        return True
+
+    def read(self):
+        self.reading = True
+        try:
+            self.hung = not self.gate.is_set()
+            self.gate.wait()
+            time.sleep(0.002)
+            if self.released:
+                self.overlapped = True
+            return (True, np.zeros((2, 2, 3), np.uint8)) if self.plugged else (False, None)
+        finally:
+            self.reading = False
+
+    def release(self):
+        self.overlapped |= self.reading
+        self.released = True
+
+
+@pytest.fixture
+def unpluggable(monkeypatch):
+    """Camera In's OpenCV receiver on an UnpluggableCamera named "HDMI USB Camera": (the names
+    the camera list gives, a callable giving the capture once opened)."""
+    cv2 = pytest.importorskip("cv2")
+    names, caps = ["HDMI USB Camera"], []
+    monkeypatch.setattr(receives, "camera_names", lambda: list(names))
+    monkeypatch.setattr(cv2, "VideoCapture", lambda i, api: caps.append(UnpluggableCamera(i, api)) or caps[-1])
+    return names, lambda: caps[-1]
+
+
+def wait_until(done, seconds=3):
+    """Whether `done()` came true within `seconds` (asked once each time: it may take a frame)."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if done():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_an_unplugged_camera_is_lost_and_let_go_without_a_read_under_its_release(unpluggable):
+    names, cap = unpluggable
+    receiver = receives.CameraReceiver("HDMI")
+    try:
+        assert wait_until(lambda: receiver.latest() is not None)
+        assert receiver.lost is None
+        cap().plugged = False
+        names.clear()
+        assert wait_until(lambda: receiver.lost is not None)
+        assert "HDMI USB Camera" in receiver.lost
+        assert wait_until(lambda: cap().released) and not cap().overlapped      # the device is free again
+    finally:
+        receiver.close()
+
+
+def test_a_camera_still_plugged_in_that_sends_nothing_is_not_lost(unpluggable, monkeypatch):
+    monkeypatch.setattr(receives.CameraReceiver, "LOOK_EVERY", 0.05)
+    _, cap = unpluggable
+    receiver = receives.CameraReceiver("HDMI")
+    try:
+        cap().plugged = False               # no picture (an HDMI dongle with nothing on its input)
+        time.sleep(0.3)
+        assert receiver.lost is None and not cap().released
+    finally:
+        receiver.close()
+
+
+def test_a_camera_plugged_back_in_before_it_was_missed_is_still_let_go(unpluggable, monkeypatch):
+    """Unplugged and plugged back in between two looks at the list, its old capture never reads
+    again: reads failing for STALE_AFTER, it is lost though the camera is listed, and reopened."""
+    monkeypatch.setattr(receives.CameraReceiver, "LOOK_EVERY", 0.05)
+    monkeypatch.setattr(receives.CameraReceiver, "STALE_AFTER", 0.3)
+    _, cap = unpluggable
+    receiver = receives.CameraReceiver("HDMI")
+    try:
+        cap().plugged = False               # the camera list still has it: plugged back in already
+        assert wait_until(lambda: receiver.lost is not None)
+        assert "HDMI USB Camera" in receiver.lost and wait_until(lambda: cap().released)
+    finally:
+        receiver.close()
+
+
+def test_closing_a_camera_whose_read_hangs_never_frees_it_under_the_read(unpluggable, monkeypatch):
+    monkeypatch.setattr(receives.CameraReceiver, "CLOSE_WAIT", 0.1)
+    _, cap = unpluggable
+    receiver = receives.CameraReceiver("HDMI")
+    assert wait_until(lambda: receiver.latest() is not None)
+    cap().gate.clear()                      # the driver hangs in a read, as one can on an unplug
+    assert wait_until(lambda: cap().hung)
+    receiver.close()                        # returns: it doesn't wait on the driver for ever
+    assert not cap().released
+    cap().gate.set()
+    assert wait_until(lambda: cap().released) and not cap().overlapped

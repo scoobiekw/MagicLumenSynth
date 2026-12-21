@@ -13,13 +13,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from lumensynth import menu  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_menu import CTX  # noqa: E402
 from test_lumensynth_menu import item  # noqa: E402
 from test_lumensynth_menu import menu_of  # noqa: E402
-
-PAGE = os.path.join(ROOT, "lumensynth", "page.html")
 
 
 def test_the_size_is_kept_in_the_settings_folder(tmp_path):
@@ -69,8 +68,7 @@ def test_without_a_size_the_menu_checks_100():
 
 
 def test_the_page_applies_it_as_zoom_from_config_and_every_state_and_its_menu_action_keeps_it():
-    with open(PAGE, encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert "interfaceSize(CFG.interface)" in page and "interfaceSize(s.interface)" in page
     assert 'document.documentElement.style.zoom' in page
     assert re.search(r'interface_size: async a => \{\s*const r = await done\(await api\("/api/settings", '

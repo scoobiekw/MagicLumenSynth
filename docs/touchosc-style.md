@@ -10,22 +10,31 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 
 | What | Rig (800 x 600) | Export (1024 x 768) |
 |---|---|---|
-| Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | master row 44 high at y 722; everything else above y 718 |
-| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 340 high, its tab row (44) under them |
+| Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | a **top bar** 56 high (#727, the maintainer's choice over the rig's): Perform, Inputs ▾, Routing ▾, Setup ▾; nothing under y 748 |
+| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 324 high under the bar, its tab row (44) under them |
 | Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
 | Master | the composition's level, magenta, at the right | the level named Master, as the others, under its Group's tab |
-| Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, over the master row |
+| Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, the lowest control, 20 clear under it |
 | Faders | 18-40 wide; 43-80 pitch | 30-52 wide; 48-100 pitch on a page (as wide as it has room for), 55-73 on the Nest page |
 | XY pads | square, 113-240 (Cam pages: 240, bottom right) | as tall as the faders they stand with, square where they fit |
 | Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way; on Perform and Setup a button or a row's step 44 (a standard iPad's 44 pt) |
 
 ## Rules
 
-1. **Tab rows sit under what they pick.** The master row (Setup, the Nest page's slot tabs, a
-   destination Matrix's tab, Perform) runs along the screen's bottom, as the rig's master pager: Setup at its left end and
-   Perform at its right: each in a corner, the quickest places to hit (Fitts's law). Perform's tab row sits under
-   its pages, the levels under it. Setup's tab row sits at the bottom of Setup, right over the
-   master row. Each tab row spans the width between the margins (8 px), its steps equal.
+1. **A top bar picks the page; the bottom edge stays clear** (#727). The maintainer chose this over
+   the rig's master pager along the bottom (research of 2026-12-20, "Choice C"): there its tabs sat
+   10 px under the crossfader, in the iPad's bottom gesture area (#686). The bar, as iPadOS puts its
+   own tab bar, holds four labelled items 44 high: **Perform** at the left, one tap; **Inputs ▾**
+   (the Nest page's slot tabs), **Routing ▾** (each Matrix with a page of its own) and **Setup ▾**
+   at the far right (Setup's tabs), each a menu of colour tiles (at least 44 either way) that
+   closes when a page is picked or the screen under the bar is pressed. While a menu's page shows,
+   its own tab shows in the bar too, and stays there after, so going back is one tap (the
+   maintainer's default; were the slot pages used every few bars, Inputs would be tiles in the bar).
+   An item with nothing to pick is left out. The master pager and Setup's tab row are hidden tab
+   rows the bar's buttons and tiles switch by script (MENU_SCRIPT, BAR_SCRIPT). The crossfader's
+   row is the lowest control, with 20 px clear under it for the Home indicator. Perform's tab row
+   sits under its pages, the levels under it, spanning the width between the margins (8 px), its
+   steps equal.
 2. **A colour per tab.** A tab, the level under it and every control on its page share one colour
    (the rig colours a layer's tab, fader and panel alike, its Bypass too). An unpicked tab shows its
    colour at about half strength (`TAB_OFF`, the rig's `tabColorOff`), the picked one at full. A
@@ -34,7 +43,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    - Perform's tabs take the rig's Resolume tab colours in order: red, green, teal, orange, blue,
      yellow, dark green, cyan, dark blue (1, 2, FX A, Kaleido A, 5, 6, FX B, Kaleido B, Logo), then
      purple and on; the Master's Group's tab(s) take the rig's Composition magenta.
-   - The master row's slot tabs and Setup's tabs take the rig's outer pager's in order: light
+   - The menus' slot tiles and Setup's tiles take the rig's outer pager's in order: light
      blue, light green, gold (Blow, Squish, PTZ: its cameras), red, green, purple (Nest One, Nest
      Two, SpoutJam), then on; Perform the rig's Resolume teal, Setup grey.
    - A tab that continues another's page ("Logo 2" after "Logo") keeps its colour.
@@ -43,6 +52,13 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    - Labels stay white; the strip's own controls (crossfader, its rows) keep their orange.
    - What lights over a tab's colour (the input an output shows, a waiting Take's blink, a hold's
      ring) is white, so it stands apart from every colour a palette has.
+   - **Module cards** (#727): on Perform and Setup pages each instance's controls, its name and its
+     Bypass stand on a card, its tab's colour at 13% with a 50% outline, cards 8 px or more apart
+     (a common region, NN/g), so modules of one colour don't run together.
+   - **A bypassed module is not shown by colour alone** (#727, Apple's "don't rely on colour"):
+     while its Bypass is on (the host's feedback), the button's fill goes and it reads "Bypassed" in
+     a white outline, its card dims (5% fill, 25% outline) and a shade dims its controls
+     (BYPASS_SCRIPT), so a lit Bypass no longer looks like a picked Program or tab.
 3. **An X and its Y are one XY pad**, on the addresses the two faders had (feedback drives both
    axes): floats of one instance whose ids differ only in a last `x` and `y` (`position_x` and
    `position_y`, `dx` and `dy`, `iMouse.x` and `iMouse.y`, `offset_x` and `offset_y`), and a PTZ
@@ -60,13 +76,16 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    Pads are as big as their page allows (the maintainer: "Big XY pads, long faders preferred"): a
    cluster's pad first runs the cluster's full height, its rows (Mirror) beside it over the faders.
 4. **Nothing overlaps**, and nothing leaves its page or the screen.
-5. **Touch targets** are at least 20 px either way (a row's steps each, a Preview row's half
-   height included). On Perform and Setup a button (a Bypass, a Take) and a row's each step (a
+5. **Touch targets** are at least 20 px either way (a row's steps each, a Preview row included). On Perform and Setup a button (a Bypass, a Take) and a row's each step (a
    grid's lines too) are at least 44 px either way, Apple's 44 pt on a standard iPad (1024 x 768
    pt, the export's size), as the maintainer asked, a tab row's steps too (the room the looks'
-   bars held under the levels paid for it); a Preview under its Program keeps the rig's half
-   height, and a row longer than the screen is wide (more than
+   bars held under the levels paid for it); a Preview under its Program is 2/3 its height (the
+   maintainer's, over the rig's half, #727), and a row longer than the screen is wide (more than
    20 steps) narrows its steps to fit, down to the 20 px.
+   A Bus's row (#727): its Program row is unnamed, as its Preview is: full height over the
+   Preview's 2/3, which tells them apart; its Quantize unnamed too (Now, Beat and Bar say what
+   they are beside Take), its steps 48 wide (44 drawn), always showing the choice, never a
+   button that cycles; its sources take the room, up to 10 sharing the line with Quantize and Take.
 6. **Edges line up.** Faders that start together end together; the levels share one top and one
    bottom, down to the crossfader's row, the master level too, as wide and as tall as the others
    (the maintainer's choice over the rig's taller Composition fader); a tab row's steps abut.
@@ -99,10 +118,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    maintainer's choice over the rig's Bypass under the panel), so no row is kept under the group
    and its faders and pads take that height; a group too narrow for both has the Bypass as its
    name bar, the name over it; every name row on such a page is as tall.
-   A group whose controls start with buttons, after a group ending in a column of buttons with a
-   row free, puts those buttons on that free row, under the other group's last button, the ones
-   past it beside them in its own columns (the maintainer's: the Luma key's Black and White under
-   Colour's Invert on the A1/A2/B1/B2 page).
+   Each group owns its columns, on its own card (rule 2): the packing of one group's buttons under
+   another's last button (the Luma key's Black and White under Colour's Invert) went with the
+   cards (#727). A Bus's line is its own: no other row joins it.
 10. **Salvos and destinations, as a router's panel** (#632). The rig has no router, so these follow
     a broadcast router's hardware panel, the maintainer's ask, to keep the page uncluttered:
     - A Salvo is a button that loads it, lit white while the host names it the Salvo loaded last
