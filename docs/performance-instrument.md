@@ -178,10 +178,24 @@ things:
 - **Crossfade**: the slot runs the old and the new chain side by side and mixes from one to the
   other over the fade, then drops the old one. The cost is a second chain's GPU time for those
   beats.
-- **Pre-warm**: at patch load, compile the programs of every Group in the slot's library into the
-  shared program store (`lumensynth/programs.py`, #509, #513), so a swap takes compiled programs.
+- **Pre-warm** (built, #735): at launch the app compiles the programs of every Group in the
+  library into the shared program store (`Host.precompile`, `lumensynth/programs.py`, #509, #513)
+  and draws each once, so a swap takes compiled programs.
 
 The ticket measures a swap at 1080p and 4K (`tools/frame_profile.py`) and applies the gate in 3.2.
+
+**Measured, #735** (`tools/swap_bench.py --cold`, 1080p, this PC's GPU, two-module chains, each
+switch sent from another thread; measured while CI ran on the PC, so steady frames were about
+9–10 ms, p95 about 22 ms). A Swap's graph now takes its textures and framebuffers from a pool
+(`lumensynth/gl_pool.py`), is built and warmed up as the frame after the Swap arrives ends, and
+lands as the next starts (ADR 0014), and the undo history copies cheaply. The worst frame after a
+warm Swap went from about 36 ms (median of 20) to about 17–19 ms, split over two frames; the first
+Swap to each chain after launch went from about 45 ms (one of three about 350 ms, compiling) to
+about 20 ms (none over 26 ms), as later ones, after `Host.precompile` (about 0.4 s at launch for
+the built-in and four saved Groups). A Swap's own work on those frames, timed apart from the GPU,
+is now about 2 ms and 1 ms. Under that load even the two-Matrix route went over 16.7 ms on a third
+of its switches, so whether a warm Swap stays under 16.7 ms on an idle GPU is to be checked with
+the same tool; a route through Matrices (0.3 ms) is still the lightest change of chain.
 
 ### 4.3 Control slots and label feedback
 

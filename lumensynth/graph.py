@@ -119,6 +119,7 @@ host's: File > Settings). A module they would take the total over gets none: it 
 input through with the reason in `errors` (Instance.refused) and tries again each frame. A live
 edit carries them over (take_over); a new graph (a patch load, a resize) starts them empty.
 """
+import functools
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -131,6 +132,7 @@ from . import history
 from . import on_air
 from . import routers
 from .clock import ClockReading
+from .gl_pool import Pool
 from .manifest import BYPASS
 from .manifest import HISTORY_PRECISION
 from .manifest import KINDS
@@ -169,6 +171,7 @@ _KIND_INDEX = {kind: n for n, kind in enumerate(KINDS)}
 _OUTPUT = re.compile(r"layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\s+vec4\s+(\w+)\s*;")
 
 
+@functools.lru_cache(maxsize=1024)
 def _variant(fragment, n_outputs, rendered):
     """`fragment` writing only the outputs at the indices `rendered` (renumbered in order); the
     others become plain variables, so the compiler drops the work that only feeds them."""
@@ -205,6 +208,7 @@ void main()
 """
 
 
+@functools.lru_cache(maxsize=1024)
 def _mixed(fragment):
     """`fragment` (a mixed module's) with its main output blended over its main input by the Mix
     parameter: its main() becomes lumen_effect(), run from the host's (MIXED)."""
@@ -212,6 +216,25 @@ def _mixed(fragment):
     if out is None or len(_MAIN.findall(fragment)) != 1:
         raise moderngl.Error("a mixed module's shader declares its main output at location 0 and one main()")
     return _MAIN.sub("void lumen_effect()", fragment) + MIXED.format(out=out)
+
+
+def pass_sources(m, rendered):
+    """The fragment shaders (whole texts) of the pass of a module `m` (a Manifest, as grown) that
+    renders its outputs at the indices `rendered`, and of each pass before it (manifest "passes"):
+    (its own, [each pass's]). What Graph._build compiles, and Host.precompile ahead of it. Raises
+    moderngl.Error for a shader that doesn't declare its outputs as it must."""
+    drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
+    drives += history.declarations(m.history)
+    drives += "".join(f"uniform sampler2D pass_{t};\n" for t in m.targets)
+    fragment = (_variant(m.fragment, 1, (0,)) if m.per_port_pass
+                else _variant(_mixed(m.fragment) if m.mix else m.fragment, len(m.outputs), tuple(rendered)))
+    passes = []
+    for n, p in enumerate(m.prepasses, 1):
+        try:
+            passes.append(PRELUDE + drives + PASS_RUN + _variant(p.fragment, 1, (0,)))
+        except moderngl.Error as e:
+            raise moderngl.Error(f"pass {n} ({p.target}): {e}") from e
+    return PRELUDE + drives + fragment, passes
 
 
 def _uniform(p, v):
@@ -295,9 +318,11 @@ class Target:
     def texture(self):
         return self.textures[self.current]
 
-    def release(self):
-        for obj in (*self.fbos, *self.textures):
-            obj.release()
+    def release(self, pool):
+        for fbo in self.fbos:
+            pool.release_framebuffer(fbo)
+        for tex in self.textures:
+            pool.give_back(tex)
 
 
 TARGET_DTYPES = {"rgba16f": "f2", "rgba32f": "f4"}
@@ -311,6 +336,12 @@ def _code(fragment):
     return _COMMENT.sub(" ", fragment)
 
 
+@functools.lru_cache(maxsize=1024)
+def _clocked(fragment):
+    """Whether GLSL `fragment` names the clock's uniforms (its comments aside)."""
+    return bool(_CLOCK.search(_code(fragment)))
+
+
 def may_hold(manifest):
     """Whether an instance of `manifest` may keep last frame's picture while its parameters and
     inputs are unchanged (the module docstring): it draws (has outputs), is the host's own module
@@ -319,10 +350,19 @@ def may_hold(manifest):
     frame before left in it), and each of its services is still (Service.still)."""
     m = manifest
     return (bool(m.outputs) and not m.hosted and m.missing is None and not m.history
-            and not _CLOCK.search(_code(m.fragment))
-            and not any(_CLOCK.search(_code(p.fragment)) or re.search(rf"\bpass_{p.target}\b", _code(p.fragment))
+            and not _clocked(m.fragment)
+            and not any(_clocked(p.fragment) or re.search(rf"\bpass_{p.target}\b", _code(p.fragment))
                         for p in m.prepasses)
             and all(getattr(SERVICES.get(name), "still", False) for name in m.services))
+
+
+def target_shapes(m, size):
+    """(size, dtype) of the textures the passes before a module `m`'s own draw into (two per
+    target: Graph._target), on a `size` canvas."""
+    targets = {}
+    for p in m.prepasses:
+        targets.setdefault(p.target, (tuple(max(1, -(-n // p.scale)) for n in size), TARGET_DTYPES[p.format]))
+    return [shape for shape in targets.values() for _ in range(2)]
 
 
 def _still(inst):
@@ -382,13 +422,16 @@ class Graph:
     host's receivers, receives.py). A DMX In reads DMX through `dmx`: called, it gives the
     host's DMX source (Host.dmx, dmx.DmxIn), or None. Its programs come from `programs` (the
     host's Programs, programs.py: an edit's graph takes the running graph's in place of compiling
-    them again), or from its own."""
+    them again), or from its own; its wires' and pass targets' textures and framebuffers from
+    `pool` (the host's gl_pool.Pool: the graph an edit replaced gave them back), or its own."""
 
     def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None, dmx=None,
-                 picture_wires="f4", programs=None):
+                 picture_wires="f4", programs=None, pool=None):
         self.ctx, self.size = ctx, tuple(size)
         self._own_programs = programs is None
         self.programs = Programs(ctx) if programs is None else programs
+        self._own_pool = pool is None
+        self.pool = Pool(ctx) if pool is None else pool
         self.picture_wires = picture_wires      # a picture wire's texture: "f4" or "f2" (quality.py)
         self.dmx = dmx if dmx is not None else (lambda: None)
         self.measurements = Measurements() if measurements is None else measurements   # the host's
@@ -458,8 +501,7 @@ class Graph:
                 if source not in self.previous:
                     src = self.instances[source[0]].outputs[source[1]].texture
                     tex = self._texture(self.instances[source[0]].outputs[source[1]].kind)
-                    self.previous[source] = (tex, self.ctx.framebuffer(color_attachments=[tex]),
-                                             self.ctx.framebuffer(color_attachments=[src]))
+                    self.previous[source] = (tex, self.pool.framebuffer([tex]), self.pool.framebuffer([src]))
         except Exception:
             self.release()
             raise
@@ -473,15 +515,11 @@ class Graph:
             return
         if inst.error is None and inst.refused is None:
             try:
-                drives = "".join(DRIVE.format(p=p.id) for p in m.parameters if p.field)
-                drives += history.declarations(m.history)
-                drives += "".join(f"uniform sampler2D pass_{t};\n" for t in m.targets)
-                fragment = (_variant(m.fragment, 1, [0]) if m.per_port_pass
-                            else _variant(_mixed(m.fragment) if m.mix else m.fragment, len(m.outputs), rendered))
-                inst.program = self._program(PRELUDE + drives + fragment)
-                for n, p in enumerate(m.prepasses, 1):
+                fragment, passes = pass_sources(m, rendered)
+                inst.program = self._program(fragment)
+                for n, (p, text) in enumerate(zip(m.prepasses, passes), 1):
                     try:
-                        prog = self._program(PRELUDE + drives + PASS_RUN + _variant(p.fragment, 1, [0]))
+                        prog = self._program(text)
                     except moderngl.Error as e:
                         raise moderngl.Error(f"pass {n} ({p.target}): {e}") from e
                     inst.prepasses.append((prog, self.ctx.vertex_array(prog, [])))
@@ -492,15 +530,14 @@ class Graph:
             inst.program = self._program(_passthrough(m.inputs[0].id if m.inputs else None,
                                                       1 if m.per_port_pass else len(rendered)))
         inst.vao = self.ctx.vertex_array(inst.program, [])
-        for i in rendered:
-            port = m.outputs[i]
-            if port.id not in inst.outputs:
-                inst.outputs[port.id] = Wire(self._texture(port.kind), port.kind)
+        new = [m.outputs[i] for i in rendered if m.outputs[i].id not in inst.outputs]
+        for port, tex in zip(new, self._textures([port.kind for port in new])):   # taken together: an MRT
+            inst.outputs[port.id] = Wire(tex, port.kind)                            # pass's framebuffer is kept
         if m.per_port_pass:
-            inst.port_fbos = {m.outputs[i].id: self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture])
+            inst.port_fbos = {m.outputs[i].id: self.pool.framebuffer([inst.outputs[m.outputs[i].id].texture])
                               for i in rendered}
         else:
-            inst.fbo = self.ctx.framebuffer(color_attachments=[inst.outputs[m.outputs[i].id].texture for i in rendered])
+            inst.fbo = self.pool.framebuffer([inst.outputs[m.outputs[i].id].texture for i in rendered])
         inst.samplers = self._samplers(m)
         inst.sampler_names = tuple((port, "plug_" + port, "kind_" + port, "pair_" + port)
                                    for port in inst.samplers.values())
@@ -539,9 +576,12 @@ class Graph:
         return self.program(vertex_shader=VERTEX, fragment_shader=fragment)
 
     def _release_pass(self, inst):
-        for obj in (inst.fbo, inst.vao, *inst.port_fbos.values(), *(vao for _, vao in inst.prepasses)):
-            if obj is not None:
-                obj.release()
+        for fbo in (inst.fbo, *inst.port_fbos.values()):
+            if fbo is not None:
+                self.pool.release_framebuffer(fbo)
+        for vao in (inst.vao, *(vao for _, vao in inst.prepasses)):
+            if vao is not None:
+                vao.release()
         self.give_back(inst.program, *(program for program, _ in inst.prepasses))
         inst.fbo = inst.vao = inst.program = None
         inst.port_fbos, inst.prepasses, inst.uniforms, inst.sent, inst.drew = {}, [], None, None, None
@@ -553,17 +593,24 @@ class Graph:
 
     def _texture(self, kind):
         """A wire's texture, for an output of `kind` (None: any kind, 32-bit)."""
-        tex = self.ctx.texture(self.size, 4, dtype=self.picture_wires if kind == "picture" else "f4")
-        tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
-        return tex
+        return self._textures([kind])[0]
+
+    def _textures(self, kinds):
+        """Wires' textures for outputs of `kinds`, drawn by one pass."""
+        textures = self.pool.textures([(self.size, self.picture_wires if kind == "picture" else "f4") for kind in kinds])
+        for tex in textures:
+            tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        return textures
 
     def _target(self, fmt, scale=1):
         size = tuple(max(1, -(-n // scale)) for n in self.size)     # rounded up
-        textures = [self.ctx.texture(size, 4, dtype=TARGET_DTYPES[fmt]) for _ in range(2)]
+        textures = [self.pool.texture(size, TARGET_DTYPES[fmt]) for _ in range(2)]
         for tex in textures:
-            tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
             tex.repeat_x = tex.repeat_y = False
-        return Target(textures, [self.ctx.framebuffer(color_attachments=[tex]) for tex in textures])
+        fbos = [self.pool.framebuffer([tex]) for tex in textures]
+        for fbo in fbos:
+            fbo.clear()                     # (a spare holds what its last user drew)
+        return Target(textures, fbos)
 
     def _claim(self, inst):
         """Before inst's pass sets uniforms and draws: its programs' uniforms as inst left them.
@@ -604,10 +651,11 @@ class Graph:
             if inst.manifest.mix and inst.manifest.history and _still(inst):
                 inst.rested = True              # at Mix 0: its memory starts empty when it next draws
 
-    def warm_up(self, time):
+    def warm_up(self, time, wait=True):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
         cost, then clear every wire: the first live frame reads what a fresh patch would.
-        Outputs open their senders but send nothing."""
+        Outputs open their senders but send nothing. wait: until the GPU has done it all (a
+        patch load); a live edit's graph built a frame before it lands (Host) doesn't wait."""
         self.on_air, self._warming = False, True
         try:
             self.run(time, everything=True)
@@ -625,8 +673,35 @@ class Graph:
                 service.reset()
         for _, fbo, _ in self.previous.values():
             fbo.clear()
-        self.ctx.finish()
+        if wait:
+            self.ctx.finish()
         self.time = None
+
+    def shapes(self):
+        """(size, dtype) of each texture this graph draws into from the pool (gl_pool.py): its
+        wires', its pass targets' and its Outputs'."""
+        found = [w.texture for inst in self.instances.values() for w in inst.outputs.values()]
+        found += [t for inst in self.instances.values() for target in inst.targets.values() for t in target.textures]
+        found += [s.texture for inst in self.instances.values() for s in inst.services
+                  if isinstance(s, SendService) and s.texture is not None]
+        return [(tuple(t.size), t.dtype) for t in found]
+
+
+    def adopt(self, instances):
+        """Take `instances` ({id: Instance}, built from the same patch as this graph's, as
+        Host._instances builds them) as this graph's, if they are the same graph: the same ids,
+        modules as grown and wires. Their values, names, seeds and the patch's fields go to this
+        graph's instances, whose passes stay. Whether they were the same (False: nothing changed).
+        A live edit's graph built and warmed up a frame early takes the edit as it lands so."""
+        mine = self.instances
+        if set(mine) != set(instances) or any(mine[iid].manifest != inst.manifest or mine[iid].wires != inst.wires
+                                              for iid, inst in instances.items()):
+            return False
+        for iid, inst in instances.items():
+            to = mine[iid]
+            to.values, to.name, to.seed, to.extra, to.wire_extra, to.kept = (
+                inst.values, inst.name, inst.seed, inst.extra, inst.wire_extra, inst.kept)
+        return True
 
     def run(self, time, clock=ClockReading(), everything=False):
         """Run a frame at `time` seconds, the master clock reading `clock` (a ClockReading): what
@@ -672,12 +747,12 @@ class Graph:
             else:
                 texture = self.instances[shown[0]].outputs[shown[1]].texture
                 if texture.glo not in self._read_fbos:
-                    self._read_fbos[texture.glo] = self.ctx.framebuffer(color_attachments=[texture])
+                    self._read_fbos[texture.glo] = self.pool.framebuffer([texture])
                 if kept.dtype == "f2" and texture.dtype != "f2":    # a bypass passing on another kind than its
-                    kept.release()                                  # own picture: kept as exactly as it comes
-                    fbo.release()
+                    self.pool.release_framebuffer(fbo)              # own picture: kept as exactly as it comes
+                    self.pool.give_back(kept)
                     kept = self._texture(None)
-                    fbo = self.ctx.framebuffer(color_attachments=[kept])
+                    fbo = self.pool.framebuffer([kept])
                     self.previous[source] = (kept, fbo, src)
                 self.ctx.copy_framebuffer(fbo, self._read_fbos[texture.glo])
         for inst in self.order:
@@ -1200,13 +1275,13 @@ class Graph:
             to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
             if wire is None or to is None or old.time is None:
                 continue
-            src = self.ctx.framebuffer(color_attachments=[wire.texture])
-            dst = self.ctx.framebuffer(color_attachments=[to.texture])
+            src = old.pool.framebuffer([wire.texture])
+            dst = self.pool.framebuffer([to.texture])
             self.ctx.copy_framebuffer(dst, src)
             self._draws += 1                                # a new picture in it: what reads it draws again
             self.drawn[mine[0]] = self._draws
-            src.release()
-            dst.release()
+            old.pool.release_framebuffer(src)
+            self.pool.release_framebuffer(dst)
         self.time = old.time
 
     def inspect(self, ids):
@@ -1260,20 +1335,21 @@ class Graph:
 
     def release(self):
         try:
-            for objs in self.previous.values():
-                for obj in objs:
-                    obj.release()
+            for tex, *fbos in self.previous.values():
+                for fbo in fbos:
+                    self.pool.release_framebuffer(fbo)
+                self.pool.give_back(tex)
+            for fbo in self._read_fbos.values():
+                self.pool.release_framebuffer(fbo)
             for inst in self.instances.values():
                 self._release_pass(inst)
                 self._drop_history(inst)
                 for t in inst.targets.values():
-                    t.release()
+                    t.release(self.pool)
                 for w in inst.outputs.values():
-                    w.texture.release()
+                    self.pool.give_back(w.texture)
                 for service in inst.services:
                     service.release()
-            for fbo in self._read_fbos.values():
-                fbo.release()
             self.empty.release()
             self.no_history.release()
             if self._writer is not None:
@@ -1282,3 +1358,5 @@ class Graph:
             self.programs.drop(self)    # any still held: a failed build's, or a release that raised
             if self._own_programs:
                 self.programs.release()
+            if self._own_pool:
+                self.pool.release()

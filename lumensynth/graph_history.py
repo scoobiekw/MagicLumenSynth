@@ -49,8 +49,27 @@ def structure(patch):
 def _graph(patch):
     """What a step keeps of a patch: its instances, wires, Groups and Perform view (not its
     embedded shaders or other fields, which restore takes from the patch as it is)."""
-    return {"instances": copy.deepcopy(patch.get("instances", [])), "wires": copy.deepcopy(patch.get("wires", [])),
-            groups.FIELD: copy.deepcopy(groups.of(patch)), perform.FIELD: copy.deepcopy(perform.of(patch))}
+    return {"instances": _copy(patch.get("instances", [])), "wires": _copy(patch.get("wires", [])),
+            groups.FIELD: _copy(groups.of(patch)), perform.FIELD: _copy(perform.of(patch))}
+
+
+_ATOMS = (str, int, float, bool, type(None))
+
+
+def _copy(v):
+    """A deep copy of `v`, a patch's JSON-like data: several times quicker than copy.deepcopy,
+    which a swap paid on the frame it landed on (#735). Anything but dicts, lists, tuples and
+    plain values is copied by copy.deepcopy."""
+    t = type(v)
+    if t is dict:
+        return {k: _copy(x) for k, x in v.items()}
+    if t is list:
+        return [_copy(x) for x in v]
+    if t in _ATOMS:
+        return v
+    if t is tuple:
+        return tuple(_copy(x) for x in v)
+    return copy.deepcopy(v)
 
 
 def _frozen(v):

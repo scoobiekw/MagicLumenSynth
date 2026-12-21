@@ -248,6 +248,7 @@ class GroupLibrary:
     def __init__(self, folder):
         self.folder = None if folder is None else os.path.join(folder, FOLDER)
         self._listed = (None, [])           # (the files' names, sizes and times, listing()): the page polls it
+        self.on_change = None               # called after a Group is saved or removed (the Host compiles it: #735)
 
     def _own(self):
         """{name: path} of the user's Groups, names with "/" for sub-folders."""
@@ -320,7 +321,12 @@ class GroupLibrary:
         if old is not None and old != name:
             os.remove(self._own()[old])                         # "pair" over "Pair": kept as now typed
         write_json(path, kept)
+        self._changed()
         return {"name": name, "revision": revision}
+
+    def _changed(self):
+        if self.on_change is not None:
+            self.on_change()
 
     def delete(self, name):
         """Remove the user's Group called `name`; False if there was none (a built-in stays)."""
@@ -328,6 +334,7 @@ class GroupLibrary:
         if found is None:
             return False
         os.remove(self._own()[found])
+        self._changed()
         return True
 
     def listing(self):

@@ -281,6 +281,7 @@ input buttons), and the host sends their LEDs and rings back their state (feedba
 Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them too). Values out
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
+import collections
 import copy
 import dataclasses
 import logging
@@ -335,9 +336,12 @@ from . import transport as transport_module
 from .bus_router import is_bus_router
 from .clock import MasterClock
 from .fades import Fades
+from .gl_pool import Pool
 from .graph import STAGE_WHITE
 from .graph import Graph
 from .graph import Instance
+from .graph import pass_sources
+from .graph import target_shapes
 from .group_library import GroupLibrary
 from .history import GB
 from .link_clock import LinkSource
@@ -376,6 +380,7 @@ from .receives import list_sources
 from .receives import open_receiver
 from .sends import Sends
 from .sends import open_sender
+from .services import VERTEX
 from .services import CombineService
 from .services import MappingService
 from .store import read_json
@@ -397,6 +402,13 @@ SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 HOST_IDS = ("transport",)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
+
+
+class _Precompiled:
+    """Holds a library Group's programs (Host.precompile; programs.py's holder)."""
+
+    def __init__(self, name):
+        self.name = name
 
 
 class _Job:
@@ -694,6 +706,7 @@ class Host:
         self._own_ctx = ctx is None
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         self.programs = Programs(self.ctx)      # the graphs' compiled programs, kept across edits (#509)
+        self.pool = Pool(self.ctx)              # and their wires' textures and framebuffers (#735)
         if folder is not None:
             shader_import.prepare(folder)
         self._own_shader_dirs = shader_dirs is None      # the Shaders folder's: they follow it (set_shaders_folder)
@@ -745,6 +758,10 @@ class Host:
         self._salvo_loaded = {}             # a Matrix's Salvo loaded last: {id(instance): (instance, name)}
         self._filter_set_loaded = {}        # and its Filter set loaded last, the same way
         self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
+        self._staged = None                 # (edits, the graph then, its Graph or None) for the first of them that
+                                            # compiles: built and warmed up as a frame ended (_stage_pending)
+        self._ready = None                  # that Graph while its edits apply (_swap_in takes it)
+        self._in_jobs = False               # run_frame is running at_next_frame's jobs
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
         self._feedback_kept = {}            # (instance id, parameter id) -> (p, what it shows, its controls() entries)
@@ -789,6 +806,10 @@ class Host:
         self.midi_map = MidiMap(self, folder)   # MIDI learn: controls to parameters and Triggers (midimap.py)
         self.ptz_profiles = ProfileStore(folder)    # PTZ camera profiles kept in settings (ptz.py)
         self.group_library = GroupLibrary(folder)   # saved Groups, in the settings folder (group_library.py)
+        self.group_library.on_change = self._library_changed
+        self._precompiled = []              # [_Precompiled]: each library Group's programs (precompile)
+        self._precompile_due = False        # the library changed since: precompile with the next frame
+        self._pool_filled = False           # precompile has left spares for the running patch's wires
         try:                                # the retired Looks library, copied into the Group library once
             looks_module.copy_into_groups(folder)
         except OSError as e:
@@ -1005,7 +1026,7 @@ class Host:
         service's new need reaches both."""
         graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
                       lambda: self.dmx, picture_wires=quality_module.LEVELS[self.quality].wires,
-                      programs=self.programs)
+                      programs=self.programs, pool=self.pool)
         graph.stage_white = self._stage_white     # a patch load sets its own over it (stage_white's setter)
         graph.history_budget = self._history_budget
         graph.ffgl = self.ffgl
@@ -1059,6 +1080,7 @@ class Host:
             try:
                 graph.release()             # its own plugin instances too
                 self.programs.age()         # what it compiled isn't kept for good
+                self.pool.age()
             finally:
                 self.ffgl.restore(saved)    # the running patch's carry on as they were (#180)
                 self.unreadable, self.unread_text = carried
@@ -1067,6 +1089,7 @@ class Host:
             if self.graph is not None:
                 self.graph.release()
             self.programs.age()
+            self.pool.age()
             self.graph, self.size = graph, size
             self._salvo_loaded = {}             # a patch opened: none loaded yet
             self._filter_set_loaded = {}
@@ -1501,8 +1524,12 @@ class Host:
                 jobs, self._jobs = self._jobs, []
                 for job in jobs:
                     job.taken = True
-            for job in jobs:              # OSC's batches (at_next_frame): before a patch they load
-                job.run()
+            self._in_jobs = True          # a live edit they send is staged, as one from another thread's (#735)
+            try:
+                for job in jobs:          # OSC's batches (at_next_frame): before a patch they load
+                    job.run()
+            finally:
+                self._in_jobs = False
             pending, self._pending_patch = self._pending_patch, None
             if pending is not None:
                 try:
@@ -1527,6 +1554,12 @@ class Host:
             self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.show = self.transport.reading()
             self.graph.run(self.time, self.clock.reading())
+            self._stage_pending()
+            if self._precompile_due and self._staged is None:
+                try:
+                    self.precompile()
+                except Exception:           # (a driver's error drawing them): the frames go on
+                    log.exception("couldn't precompile the Group library")
         if faded:
             self._changed()                 # where an Auto ended is kept
 
@@ -3633,8 +3666,11 @@ class Host:
         frame boundary; instances it keeps keep their values, glides and rate positions, and
         feedback loops their memory. Raises ManifestError (a ValueError) for an edit that can't
         apply; the running patch is unchanged. From a thread other than the one that made the
-        host, the edits are checked now and applied at the next frame (run_frame). Edits that only
-        place or name boxes (the node graph's) apply at once, in place, compiling nothing.
+        host, the edits are checked now and applied between frames: their graph is built and
+        warmed up as the next frame ends and swapped in as the one after starts (#735), so neither
+        frame takes all of it (_apply_pending_edits). Edits that only place or name boxes (the
+        node graph's) apply at once, in place, compiling nothing (from another thread, at the next
+        frame, after any edit before them).
         A batch that changes the graph's structure or layout is one step of the node graph's
         history (graph_history.py), named `label` (else graph_history.label says what it did);
         [{"op": "undo"}] and [{"op": "redo"}], a batch of their own, take one back or again
@@ -4079,28 +4115,28 @@ class Host:
         for iid, inst in instances.items():         # a stand-in only keeps the place of one the patch
             if iid not in had and iid not in self._standins and inst.manifest.missing:     # opened with (#430)
                 raise ManifestError(inst.manifest.missing)
-        if threading.get_ident() != self._gl_thread:
+        if threading.get_ident() != self._gl_thread or self._in_jobs:     # OSC's: at_next_frame
             self._pending_edits.append((list(edits), label))
             return False
         old = self.graph
-        for iid, inst in instances.items():
-            was = old.instances.get(iid)
-            if was is not None and _placeholder(was.manifest) != _placeholder(inst.manifest):
-                # a placeholder became its plugin or shader (or back): its values as the patch
-                inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
-                # kept them (the placeholder had no parameters to carry)
-            elif was is not None:
-                inst.values = old.instances[iid].values     # where it is: glides, rate positions
-                inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
-            else:
-                inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)   # as load_patch
-        graph = self._new_graph(self.size, instances)
+        self._carry_values(instances)
+        graph, self._ready = self._ready, None
+        if graph is not None and not graph.adopt(instances):    # staged for a patch that has changed since
+            self._release_staged(graph)
+            graph = None
+        staged = graph is not None
         try:
-            graph.warm_up(self.time)                        # off air: compiles and runs once
+            if graph is None:
+                graph = self._new_graph(self.size, instances)
+                graph.warm_up(self.time)                    # off air: compiles and runs once
             graph.take_over(old)
         except Exception:
-            graph.release()
-            self.programs.age()                             # what it compiled isn't kept for good
+            if staged:
+                self._release_staged(graph)
+            else:
+                graph.release()
+                self.programs.age()                         # what it compiled isn't kept for good
+                self.pool.age()
             raise
         self.graph = graph                                  # the swap: the next frame runs it
         self._queued = [(point, graph.instances[q.id], pid, value)    # waiting Triggers and cuts
@@ -4116,7 +4152,102 @@ class Host:
                                    if graph.instances.get(q.id) is not None}
         old.release()
         self.programs.age()         # what only `old` drew with is spare for a few edits, then released
+        self.pool.age()             # and so are the textures the new graph didn't take
         return True
+
+    def _library_changed(self):
+        if self._precompiled:               # (precompiled at launch: keep it so)
+            self._precompile_due = True
+
+    def precompile(self):
+        """Compile what the Group library's Groups draw with, ahead of a Swap to them (#735): the
+        app does it at launch, and the next frame after a Group is saved or removed does it again.
+        Programs already compiled (the running patch's, a Group's that hasn't changed) aren't
+        compiled again; what each Group needs is kept (programs.py: a holder of its own) until the
+        library no longer has it. It also leaves spare textures for the running patch's wires in
+        the pool (gl_pool.py), so the first edit's graph has them as later ones do. A Group the
+        host can't build (a module it hasn't) is passed over. On the frame thread (GL)."""
+        self._precompile_due = False
+        old, self._precompiled = self._precompiled, []
+        empty = {"format": PATCH_FORMAT, "instances": [], "wires": []}
+        targets = collections.Counter()     # the pass targets a Group needs at most, by shape
+        new = []                            # (program, its outputs) compiled now
+        for name in self.group_library.names():
+            try:
+                doc = self.group_library.read(name)
+                placed, _ = group_library_module.place_edits(empty, doc, name=name)
+                patch = edits_module.apply(empty, placed, self._main_ports, self._base_name)
+                instances = self._instances(patch)
+            except Exception as e:      # a Group the host can't build (a hand-edited file, a missing module)
+                log.info("didn't precompile the Group %r: %s", name, e)
+                continue
+            holder = _Precompiled(name)
+            self._precompiled.append(holder)
+            watched = {source for inst in instances.values() for source in inst.wires.values()}
+            watched |= {tuple(p["port"]) for g in groups_module.of(patch) for p in g.get("ports", [])
+                        if p.get("dir") == groups_module.OUT}       # what it feeds outside, as placed
+            targets |= collections.Counter(shape for inst in instances.values()
+                                           for shape in target_shapes(inst.manifest, self.size))
+            for inst in instances.values():
+                m = inst.manifest
+                if not m.outputs or m.missing:
+                    continue
+                rendered = [n for n, port in enumerate(m.outputs)
+                            if n == 0 or (inst.id, port.id) in watched or any(h.port == port.id for h in m.history)]
+                try:
+                    fragment, passes = pass_sources(m, rendered)
+                    for text, outputs in ((fragment, 1 if m.per_port_pass else len(rendered)), *((p, 1) for p in passes)):
+                        compiled = self.programs.compiled
+                        program = self.programs.take(holder, vertex_shader=VERTEX, fragment_shader=text)
+                        if self.programs.compiled != compiled:
+                            new.append((program, outputs))
+                except moderngl.Error as e:         # it fails as the Swap builds it, and says so there
+                    log.info("didn't precompile %s in the Group %r: %s", inst.label, name, e)
+        self._first_draws(new)
+        for holder in old:
+            self.programs.drop(holder)
+        if self.graph is not None and not self._pool_filled:
+            self._pool_filled = True
+            shapes = collections.Counter(self.graph.shapes())
+            self.pool.reserve((shapes | targets).elements())
+
+    def _first_draws(self, programs):
+        """Draw each of `programs` [(program, outputs it writes)] once, into a pixel of its own: a
+        driver finishes compiling a program as it first draws with it (on the GPU, about as long
+        as compiling), which would otherwise fall on the frame a Swap's graph warms up in."""
+        if not programs:
+            return
+        textures = [self.ctx.texture((1, 1), 4, dtype="f2") for _ in range(max(n for _, n in programs))]
+        fbos = {}
+        try:
+            for program, n in programs:
+                if n not in fbos:
+                    fbos[n] = self.ctx.framebuffer(color_attachments=textures[:n])
+                fbos[n].use()
+                vao = self.ctx.vertex_array(program, [])
+                vao.render(moderngl.TRIANGLES, vertices=3)
+                vao.release()
+            self.ctx.finish()
+        finally:
+            for obj in (*fbos.values(), *textures):
+                obj.release()
+
+    def _carry_values(self, instances):
+        """A live edit's `instances` (_instances') take the running graph's values where it has
+        them, so each is where it was: its glides, rate positions; a new one starts as a patch
+        load starts it."""
+        old = self.graph
+        for iid, inst in instances.items():
+            was = old.instances.get(iid)
+            if was is not None and _placeholder(was.manifest) != _placeholder(inst.manifest):
+                # a placeholder became its plugin or shader (or back): its values as the patch
+                inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
+                # kept them (the placeholder had no parameters to carry)
+            elif was is not None:
+                inst.values = was.values                    # where it is: glides, rate positions
+                inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
+            else:
+                inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)   # as load_patch
 
     def _main_ports(self, raw):
         """(main input, main output) port ids of a patch instance's module (node_graph.main_ports)."""
@@ -4158,12 +4289,97 @@ class Host:
         self.apply_edits([{"op": edits_module.REMOVE_WIRE_OP, "to": list(target)}])
 
     def _apply_pending_edits(self):
-        pending, self._pending_edits = self._pending_edits, []
-        for edits, label in pending:
+        """At a frame's start: the live edits other threads sent, in order (#735). One that may
+        compile (any but in-place edits) waits, with those behind it, for its graph, built and
+        warmed up as this frame ends (_stage_pending), and lands at the start of the next, so a
+        Swap's work is split between two frames instead of falling on one."""
+        staged, self._staged = self._staged, None
+        while self._pending_edits:
+            edits, label = self._pending_edits[0]
+            mine = staged is not None and staged[0] is edits
+            if not mine and not self._in_place(edits):
+                break                                       # built as this frame ends
+            self._pending_edits.pop(0)
+            if mine and staged[1] is self.graph:
+                self._ready = staged[2]
+            elif mine and staged[2] is not None:            # built for a patch since replaced
+                self._release_staged(staged[2])
+            staged = None
             try:
                 self.apply_edits(edits, label)
             except ValueError as e:                         # the patch changed since they were checked
                 log.warning("ignored live edit %s: %s", edits, e)
+            finally:
+                self._drop_ready()
+        if staged is not None and staged[2] is not None:    # (none of its edits is left: a patch loaded)
+            self._release_staged(staged[2])
+
+    @staticmethod
+    def _in_place(edits):
+        """Whether a batch only places, names or shows boxes (edits.IN_PLACE): it compiles nothing."""
+        return bool(edits) and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits)
+
+    def _drop_ready(self):
+        graph, self._ready = self._ready, None
+        if graph is not None:                               # not taken: its edits failed, or compiled nothing
+            self._release_staged(graph)
+
+    def _release_staged(self, graph):
+        """Give up a staged graph. Its warm-up claimed the running FFGL plugin instances of the
+        instances it shares with the running graph (ffgl_host.Pool.claim): they go back to the
+        running graph's services first, so its release leaves them running."""
+        claims = getattr(graph, "ffgl_claims", {})
+        mine = {id(s) for inst in graph.instances.values() for s in inst.services}
+        claims = {iid: (r, owner) for iid, (r, owner) in claims.items() if id(r.owner) in mine}   # not claimed since
+        for r, owner in claims.values():
+            r.owner = owner
+        try:
+            graph.release()
+        finally:
+            for iid, (r, owner) in claims.items():      # one it made afresh in its place is gone with it
+                if owner is not None and iid not in self.ffgl.running:
+                    self.ffgl.running[iid] = r
+            self.programs.age()
+            self.pool.age()
+
+    def _stage_pending(self):
+        """At a frame's end: build and warm up the graph of the first live edit waiting (see
+        _apply_pending_edits), off air, without waiting for the GPU. An edit that won't apply, or
+        compiles nothing, is staged with no graph: it applies, or fails, as it lands."""
+        if not self._pending_edits or self._staged is not None:
+            return
+        edits = self._pending_edits[0][0]
+        graph = None
+        try:
+            graph = self._staged_graph(edits)
+        except Exception as e:                              # it fails again as it lands, and says why there
+            log.debug("couldn't build live edit %s ahead: %s", edits, e)
+        self._staged = (edits, self.graph, graph)
+
+    def _staged_graph(self, edits):
+        """The Graph `edits` would swap in, warmed up, or None where it swaps nothing in."""
+        before = self.patch()
+        back = self._history_op(edits)
+        if back is not None:
+            if self._graph_history.values(back) is not None:
+                return None                                 # a reset's step: values only
+            edited, _ = self._graph_history.target(before, back)
+            if self._same_graph(before, edited):
+                return None
+        else:
+            edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
+        instances = self._instances(edited)
+        for inst in instances.values():     # values of their own, as the patch has them: the running
+            inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
+        claims = {iid: (r, r.owner) for iid, r in self.ffgl.running.items()}
+        graph = self._new_graph(self.size, instances)       # instances' are theirs until it lands (adopt)
+        graph.ffgl_claims = claims          # what _release_staged hands back if it is given up
+        try:
+            graph.warm_up(self.time, wait=False)
+        except BaseException:
+            self._release_staged(graph)
+            raise
+        return graph
 
     def _library_message(self, name, args):
         """/lumensynth/library/place <name> [<instance> <input>], /lumensynth/library/save <group>
@@ -4648,10 +4864,14 @@ class Host:
         self.pulse_out.close()
         self.link.release()
         self.midi_map.close()
+        if self._staged is not None and self._staged[2] is not None:
+            self._release_staged(self._staged[2])
+        self._staged = None
         if self.graph is not None:
             self.graph.release()
             self.graph = None
         self.programs.release()
+        self.pool.release()
         self.sends.release()
         self.receives.release()
         if self._own_ctx and self.ctx is not None:
