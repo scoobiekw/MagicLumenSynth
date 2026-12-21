@@ -520,6 +520,8 @@ class CameraReceiver(CpuReceiver):
     swizzle = "BGR1"
     via = "OpenCV"
     LOOK_EVERY = 0.5        # s: reads failing this long, it looks whether the camera is still listed
+    STALE_AFTER = 5.0       # s: reads failing this long, it is lost though the camera is listed (its
+                            # capture is stale: unplugged and plugged back in between two looks)
     CLOSE_WAIT = 2.0        # s: how long close() waits for a read in progress to end
 
     def __init__(self, name, size="auto", fps="auto", decoder="auto", format="auto"):     # decoder: PyAV's only
@@ -543,10 +545,11 @@ class CameraReceiver(CpuReceiver):
 
     def _read(self):
         """Read frames until closed, or until the camera is unplugged (`lost`): reads failing for
-        LOOK_EVERY, it looks whether the camera is still listed. The capture is released here,
+        LOOK_EVERY, it looks whether the camera is still listed; failing for STALE_AFTER, it is
+        lost anyway, and reopened, as a capture that outlived its device never reads again. The capture is released here,
         never by another thread under a read in progress: OpenCV's capture isn't safe across
         threads, and freeing it under a read corrupts the heap (#716)."""
-        failing = None              # time.monotonic() reads began failing, while they fail
+        failing = looked = None     # time.monotonic() reads began failing, and it last looked
         try:
             while self._running:
                 try:
@@ -560,12 +563,15 @@ class CameraReceiver(CpuReceiver):
                     continue
                 now = time.monotonic()
                 if failing is None:
-                    failing = now
-                elif now - failing >= self.LOOK_EVERY:
+                    failing = looked = now
+                elif now - failing >= self.STALE_AFTER:
+                    self.lost = f"camera {self.source!r} stopped sending: opening it again"
+                    break
+                elif now - looked >= self.LOOK_EVERY:
                     if self._unplugged():
                         self.lost = f"camera {self.source!r} was unplugged"
                         break
-                    failing = now
+                    looked = now
                 time.sleep(0.01)
         finally:
             self.cap.release()

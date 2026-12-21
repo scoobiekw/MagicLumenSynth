@@ -788,6 +788,21 @@ def test_a_camera_still_plugged_in_that_sends_nothing_is_not_lost(unpluggable, m
         receiver.close()
 
 
+def test_a_camera_plugged_back_in_before_it_was_missed_is_still_let_go(unpluggable, monkeypatch):
+    """Unplugged and plugged back in between two looks at the list, its old capture never reads
+    again: reads failing for STALE_AFTER, it is lost though the camera is listed, and reopened."""
+    monkeypatch.setattr(receives.CameraReceiver, "LOOK_EVERY", 0.05)
+    monkeypatch.setattr(receives.CameraReceiver, "STALE_AFTER", 0.3)
+    _, cap = unpluggable
+    receiver = receives.CameraReceiver("HDMI")
+    try:
+        cap().plugged = False               # the camera list still has it: plugged back in already
+        assert wait_until(lambda: receiver.lost is not None)
+        assert "HDMI USB Camera" in receiver.lost and wait_until(lambda: cap().released)
+    finally:
+        receiver.close()
+
+
 def test_closing_a_camera_whose_read_hangs_never_frees_it_under_the_read(unpluggable, monkeypatch):
     monkeypatch.setattr(receives.CameraReceiver, "CLOSE_WAIT", 0.1)
     _, cap = unpluggable
