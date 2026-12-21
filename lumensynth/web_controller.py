@@ -258,6 +258,7 @@ class WebController:
         self.subs = {}                  # lower-case address -> spelling: what the layout listens on
         self.params = set()             # {(instance id, parameter id)} of those
         self._whole = None              # the {"layout"} message of the version it names, once made
+        self._layout_due = threading.Event()    # a new version for the feedback thread to push
         # feedback: what the frame thread noted (control_listeners), listed by the feedback thread
         self._set_lock = threading.Lock()
         self._set = set()
@@ -372,7 +373,12 @@ class WebController:
 
     # ------------------------------------------------------------ the layout
     def _on_layout(self, version):
-        """ServedLayout.listeners: a new version, brought to every page that has one."""
+        """ServedLayout.listeners: a new version, which the feedback thread brings to every page (the
+        version may be made on TouchOSC's threads, which a page's slow sends mustn't hold up)."""
+        self._layout_due.set()
+
+    def push_layout(self):
+        """Bring every page that has a layout to the version now."""
         self.follow()
         with self.lock:
             clients = [c for c in self.clients if not c.closed and c.version is not None]
@@ -596,7 +602,9 @@ class WebController:
                 if now - looked >= LAYOUT_EVERY:
                     looked = now
                     self.layout.refresh()
-                    self.follow()
+                if self._layout_due.is_set():
+                    self._layout_due.clear()
+                    self.push_layout()
                 every = now - listed >= LIST_EVERY
                 if every:
                     listed = now
