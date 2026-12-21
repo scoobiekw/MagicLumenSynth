@@ -531,6 +531,46 @@ function presetRow(inst) {
   return {row, update};
 }
 
+// ---------------------------------------------------------------- values (#144)
+// Copy values to, Swap values with and Reset to defaults (instance_values.py): an instance's menu
+// items, on its panel (Values…) and its node graph box. Copy and swap offer the patch's other
+// instances of its module; each is one step of Undo. Named apart from a Group's "Swap with", which
+// swaps a Group's inside for a library Group, and from Reset (/reset: back to the patch as saved).
+function valuesItems(inst, done) {
+  const fill = key => CFG.control[key].replace("{instance}", inst.id);
+  const said = r => { if (done) done(r); else if (r && r.ok === false) menubar.dialog("Values", r.error); };
+  const others = ((STATE && STATE.instances) || []).filter(i => i.module_id === inst.module_id && i.id !== inst.id);
+  // each named so it can't be mistaken: a starter rig's Groups each have a Pattern A and B
+  const groups = (STATE && STATE.graph && STATE.graph.groups) || [];
+  const named = o => { const g = groups.find(g => (g.members || []).includes(o.id)); return g ? `${o.name} (${g.name})` : o.name; };
+  const seen = others.map(named);
+  const label = (o, k) => seen.filter(n => n === seen[k]).length > 1 ? `${seen[k]} [${o.id}]` : seen[k];
+  const pick = (key, what) => others.map((o, k) => ({label: label(o, k), title: what(label(o, k)),
+                                                     fn: async () => said(await send(fill(key), o.id))}));
+  const none = others.length ? "" : ` (the patch has no other ${inst.module})`;
+  return [
+    {label: "Copy values to", enabled: others.length > 0,
+     title: "Give another instance of this module these values, modulators and field depths (not its wires or name)" + none,
+     items: pick("copy_to", n => `${n} takes ${inst.name}'s values`)},
+    {label: "Swap values with", enabled: others.length > 0,
+     title: "Swap values, modulators and field depths with another instance of this module (not wires or names)" + none,
+     items: pick("swap_with", n => `${inst.name} and ${n} swap values`)},
+    {label: "Reset to defaults",
+     title: "Every parameter to its module's default, modulators and field depths removed: as a new one starts "
+       + "(not the patch as saved)",
+     fn: async () => said(await send(fill("defaults")))}];
+}
+function valuesButton(inst) {
+  const b = Object.assign(document.createElement("button"), {className: "small", textContent: "Values…",
+    title: "Copy values to, Swap values with or Reset to defaults"});
+  b.onclick = () => {
+    const now = ((STATE && STATE.instances) || []).find(i => i.id === inst.id) || inst;
+    const r = b.getBoundingClientRect();
+    menubar.popup(valuesItems(now), r.left, r.bottom);
+  };
+  return b;
+}
+
 // ---------------------------------------------------------------- MIDI learn
 // Buttons beside a parameter or Trigger: learn a MIDI control for it (the next CC that moves, or
 // note or button pressed), see the control it has, clear it. Mappings are the host's (midimap.py).
