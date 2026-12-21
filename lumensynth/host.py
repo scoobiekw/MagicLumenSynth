@@ -722,7 +722,7 @@ class Host:
         self.unread_text = {}                   # and that text, {version: embedded}, which saving keeps
         self._standins = set()                  # ids of the stand-ins the patch opened with (missing.py)
         self.registry = Registry(module_dirs or (MODULES_DIR,), shader_dirs,
-                                 lambda dirs: shader_sources.find(dirs) + self.plugins.modules())
+                                 lambda dirs, passed=None: shader_sources.find(dirs, passed) + self.plugins.modules())
         self.graph = None
         self.sends = Sends(senders, platform, projectors=projectors)   # the Outputs' senders (sends.py), kept across patches
         self.sends.projectors.on_closed = self._projector_closed

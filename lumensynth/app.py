@@ -201,14 +201,17 @@ HTTP API (JSON in and out):
                               "count"}}, or {"ok", "rev", "same": true} if rev is still the latest;
                               asking keeps it recording for messages.ControlMonitor.WATCH_SECONDS
   POST /api/monitor           {"clear": true}: empty its list; {"ok"}
-  GET  /api/shaders[?q=&hidden=1&last=1]  the Shader manager pane (shader_manager.py, #472):
+  GET  /api/shaders[?q=&hidden=1&last=1&broken=1]  the Shader manager pane (shader_manager.py, #472):
                               {"ok", "shaders": the entries the words of q are found in, each
                               with "hidden", "favourite" (#473; hidden ones only with hidden=1)
                               and "last_import" (#479; only those with last=1: Last import),
                               "total": how many are listed, "hidden": how many are hidden,
                               "last_import": how many the last import brought in are listed
                               with no search (0: no filter), "folders": {kind: [[folder names],
-                              ...]} (shader_sort.folders: empty ones too, #478)}
+                              ...]} (shader_sort.folders: empty ones too, #478), "broken": how
+                              many the Broken list has (#475), and with broken=1 "broken_items":
+                              those the words of q are found in (shader_manager.broken: each
+                              {"what", "kind", "name", "file", "why", "id", "by", "retry"})}
   POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
   POST /api/shader_sort       Sort into folders (shader_sort.py, #478): {"op": "move", "ids", "kind",
@@ -750,6 +753,8 @@ class App:
         self.host = None
         self.host_error = None                  # why there is no Host (no GL 3.3 here)
         self._shaders = None                    # the Shader manager's list: ((the registry, its revision, folder), entries)
+        self._broken = None                     # and its Broken list (#475): ((registry key, the errors kept), items)
+        self._thumb_keys = None                 # and the thumbnails' keys of its entries: (registry key, {id: key})
         self._shader_folders = None             # and its folders (#478): ((the registry, its revision, folder, _sorted), folders)
         self._sorted = 0                        # counts the Shader manager's sorts (#478): its folders are listed again
         self._used_by = None                    # the Shader manager's Used by index (used_by.Index), made when first asked
@@ -1617,21 +1622,39 @@ class App:
             host.monitor.clear()
         return {"ok": True}
 
+    def _broken_list(self, host):
+        """shader_manager.broken, built again only after a rescan or an add, or once the thumbnails
+        have kept another error (#475). The thumbnails' keys of the entries are worked out once a
+        scan (a pass over every file), outside the host's lock, and only once any error is kept:
+        a shader edited since the last scan shows its compile error from then (Rescan)."""
+        kept = self.shader_thumbs.cache.errors()
+        reg = host.registry_key()
+        if self._broken is None or self._broken[0] != (reg, kept):
+            found = self._shader_entries(host)
+            if kept and (self._thumb_keys is None or self._thumb_keys[0] != reg):
+                self._thumb_keys = (reg, self.shader_thumbs.keys(found))
+            errors = self.shader_thumbs.errors(self._thumb_keys[1], kept) if kept else {}
+            items = host.read(lambda: shader_manager.broken(host.registry, host.plugins_found(), errors, found))
+            self._broken = ((reg, kept), items)
+        return self._broken[1]
+
     @needs_host
-    def shaders(self, host, text="", hidden=False, last=False):
+    def shaders(self, host, text="", hidden=False, last=False, broken=False):
         """The Shader manager's list (GET /api/shaders): {"ok", "shaders": shader_manager.search's
         for `text`, each marked (shader_manager.marked: hidden ones only if `hidden`, only the last
         import's if `last`), "total": the count of those listed with no search, "hidden": how many
         are hidden, "last_import": how many of those the last import brought in are listed with no
-        search (#479: hidden ones only if `hidden`)}."""
+        search (#479: hidden ones only if `hidden`), "broken": how many the Broken list has (#475),
+        and with `broken` "broken_items": those of them (shader_manager.broken) `text` is found in}."""
         found = self._shader_entries(host)
         folders = self._sorted_folders(host)
         marks = shader_folders.marks(shader_folders.root(host.folder)) if host.folder is not None else shader_folders.NO_MARKS
         listed = shader_manager.marked(found, marks, hidden, last)
+        bad = self._broken_list(host)
         return {"ok": True, "shaders": shader_manager.search(listed, text), "total": len(listed),
                 "hidden": sum(e["id"] in marks["hidden"] for e in found),
                 "last_import": sum(e["id"] in marks["last_import"] and (hidden or e["id"] not in marks["hidden"]) for e in found),
-                "folders": folders}
+                "folders": folders, "broken": len(bad), **({"broken_items": shader_manager.search_broken(bad, text)} if broken else {})}
 
     @needs_host
     def shader_thumbnails(self, host, body):
@@ -2563,7 +2586,7 @@ def _handler(app):
             if path == "/api/shaders":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
-                                              q.get("last", [""])[0] == "1"))
+                                              q.get("last", [""])[0] == "1", q.get("broken", [""])[0] == "1"))
             if path == "/api/canvas/wizard":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.canvas_wizard({k: v[0] for k, v in q.items()}))

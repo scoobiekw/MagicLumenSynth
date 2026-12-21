@@ -1022,8 +1022,14 @@ class Registry:
     """The modules the host can run: every folder with a manifest.json under the given folders
     (the host's own modules by default), by ID and version, and the shaders in `shader_dirs`
     (shader_sources.py) by `find` (shader_sources.find, given by the host: it builds on this
-    module). A shader's newest is the one found first (its file now), not the highest version,
-    which is only a hash of its text."""
+    module: find(dirs, passed) puts each file it can't read in `passed`, a list, as {"file",
+    "why"}). A shader's newest is the one found first (its file now), not the highest version,
+    which is only a hash of its text.
+
+    What the last scan passed over, for the Shader manager's Broken list (#475):
+      passed_over  [{"file", "why"}]: files that aren't a module, or can't take the id they have
+      shadowed     [{"id", "file", "by"}]: files whose module id a file found before has (`by`,
+                   the one offered: GLOSSARY.md, Shadowed)"""
 
     def __init__(self, folders=(MODULES_DIR,), shader_dirs=(), find=None):
         self._modules = {}
@@ -1031,6 +1037,7 @@ class Registry:
         self._folder = {}           # a shader module's id -> its submenus, from its file now (Manifest.folder)
         self._file = {}             # a shader module's id -> its file now (Manifest.file)
         self.revision = 0           # counts the changes to what it has: rescans and adds
+        self.passed_over, self.shadowed = [], []    # the last scan's (above)
         for root in folders:
             for path in sorted(Path(root).glob("*/manifest.json")):
                 m = load_manifest(path.parent)
@@ -1045,14 +1052,20 @@ class Registry:
         Shaders folder moved (shader_import.relocate), when the files it read are elsewhere."""
         self._current, self._folder, self._file = {}, {}, {}
         self.revision += 1
-        for m in (self._find(self.shader_dirs) if self._find else ()):
+        passed, shadowed = [], []
+        for m in (self._find(self.shader_dirs, passed) if self._find else ()):
             try:
                 self.add(m, replace=fresh)
                 self._folder.setdefault(m.id, m.folder)
                 if m.file:
-                    self._file.setdefault(m.id, m.file)
+                    first = self._file.setdefault(m.id, m.file)
+                    if first != m.file:         # the first found of its id is the one offered
+                        shadowed.append({"id": m.id, "file": m.file, "by": first})
             except ManifestError as e:          # a shader or plugin can't take a module's id: passed over
                 log.warning("passed over a shader or plugin: %s", e)
+                if m.file:
+                    passed.append({"file": m.file, "why": str(e)})
+        self.passed_over, self.shadowed = passed, shadowed
 
     def add(self, m, replace=False):
         """Add a module (a shader's, shader_sources.py, or an FFGL plugin's, ffgl_sources.py); the
