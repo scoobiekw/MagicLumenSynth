@@ -62,7 +62,7 @@ Every ticket carries `priority:lowest`. Blocking edges are GitHub dependencies o
 
 | # | Type | Ticket | Blocked by |
 |---|---|---|---|
-| 771 | grilling | Sync model, roles, failover trigger | |
+| 771 | grilling | Sync model, roles, failover trigger (settled, ADR 0015) | |
 | 772 | grilling | The rig: routers, projectors, who flips | |
 | 773 | research | Router protocols from vendor documents | |
 | 774 | prototype | Backup follows Primary's OSC, clock, values | |
@@ -102,11 +102,16 @@ first or alone: the router also serves a single machine feeding two projector se
   operator a notice; the operator chooses when to sync, nothing syncs by itself during a show,
   and a sync must not disturb the new Primary's performance (#775, #776, #777 to #779, #789).
 
+## Sync model (settled 2026-12-21)
+
+Recorded in `docs/adr/0015-primary-backup-sync.md` (#771): a snapshot on join, then ordered
+forwarding of every edit and control message over one TCP/WebSocket link; controllers talk to
+Primary only and are repointed at failover; hot standby by default; checksum every few seconds
+with a fresh snapshot on mismatch; a missing file shows as Missing with a notice; same app
+version only; quantised actions carry their beat; one Backup; pairing by mDNS list or typed
+address, confirmed by a code.
+
 ## Open questions for the maintainer
 
-1. **Sync model:** state mirror, command replay or a hybrid, and hot or warm standby (either
-   works). The maintainer says this **needs a deeper discussion**; #771 stays open for it.
-2. The exact model label and firmware of the Lightware router, and its protocol. (#772)
-3. How many projectors, and does each have its own router output? (#772)
-4. Should Backup follow the Transport and Master clock over the same feed, or take Link for
-   tempo and a Transport feed? (#774)
+1. The exact model label and firmware of the Lightware router, and its protocol. (#772)
+2. How many projectors, and does each have its own router output? (#772)
