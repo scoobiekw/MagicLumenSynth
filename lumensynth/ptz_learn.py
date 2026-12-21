@@ -17,7 +17,7 @@ LEGS = (("pan", -1), ("pan", 1), ("tilt", -1), ("tilt", 1), ("zoom", -1), ("zoom
 END_NAMES = {("pan", -1): "left", ("pan", 1): "right", ("tilt", -1): "down", ("tilt", 1): "up",
              ("zoom", -1): "wide", ("zoom", 1): "tele"}
 MARKS = {name: (axis, 0 if way < 0 else 1) for (axis, way), name in END_NAMES.items()}  # -> (axis, end)
-PAN_TILT_SPEED = 8      # the sweep's fastest drive speed byte (the Tongveo: ~1550 counts/s), and
+PAN_TILT_SPEED = 8      # the sweep's fastest drive speed byte (the Tongveo: ~2760 counts/s pan, ~960 tilt), and
 ZOOM_SPEED = 3          # zoom's (of 0..7): max_speed may slow it (the service picks speeds)
 STILL = 0.8             # seconds without a change in readback: at the end stop
 SETTLE = 0.6            # seconds a leg runs before stillness counts (the drive takes a moment to start)

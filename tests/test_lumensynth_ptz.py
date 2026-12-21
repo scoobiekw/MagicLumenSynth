@@ -32,6 +32,8 @@ from lumensynth.ptz import TONGVEO  # noqa: E402
 from lumensynth.ptz import Drive  # noqa: E402
 from visca_fake import FakeCamera  # noqa: E402
 
+PAN_TOP = TONGVEO.drive_table("pan")[-1][1]     # counts/s of the Tongveo's fastest pan drive
+
 # ---------------------------------------------------------------- the bytes
 
 
@@ -117,7 +119,7 @@ def test_position_glides_within_the_speed_limit():
             last = pan
             pans.append(pan)
     assert pans[-1] == TONGVEO.to_raw("pan", 0.5)               # and gets there
-    seconds = (TONGVEO.to_raw("pan", 0.5) - TONGVEO.to_raw("pan", 0.0)) / (limit * 2850)
+    seconds = (TONGVEO.to_raw("pan", 0.5) - TONGVEO.to_raw("pan", 0.0)) / (limit * PAN_TOP)
     assert len(pans) == pytest.approx(seconds * 60, abs=2)       # no faster
 
 
@@ -139,8 +141,8 @@ def test_speed_mode_drives_while_held_and_stops_on_release():
     m = d.step(held, FULL, 1 / 60, 0.1, HERE)
     cmd = m.commands["pan_tilt"]
     assert cmd[:4] == b"\x81\x01\x06\x01" and cmd[6:8] == bytes([visca.RIGHT, visca.DOWN])
-    top = TONGVEO.drive_byte("pan", 0.25 * 2850)                # max_speed caps the speed byte
-    assert TONGVEO.drive_rate("pan", cmd[4]) <= 0.25 * 2850 and cmd[4] in (top, top - 1)
+    top = TONGVEO.drive_byte("pan", 0.25 * PAN_TOP)                # max_speed caps the speed byte
+    assert TONGVEO.drive_rate("pan", cmd[4]) <= 0.25 * PAN_TOP and cmd[4] in (top, top - 1)
     assert cmd[5] <= cmd[4]                                     # half the speed
     assert d.step(held, FULL, 1 / 60, 0.2, HERE).commands == {}  # held: nothing new to send
     m = d.step({**held, "pan_speed": 0.0, "tilt_speed": 0.01}, FULL, 1 / 60, 0.3, HERE)  # 0.01: the dead zone
@@ -452,7 +454,7 @@ def test_pan_goes_where_its_set_within_max_speed(running):
     t0 = time.monotonic()
     assert r.run(WAIT, until=lambda: abs(r.cam.position()[0] - TONGVEO.to_raw("pan", 0.1)) <= 2)
     took = time.monotonic() - t0
-    assert took >= (TONGVEO.to_raw("pan", 0.1) - 12550) / 2850 * 0.8   # no faster than the camera's top
+    assert took >= (TONGVEO.to_raw("pan", 0.1) - 12550) / PAN_TOP * 0.8   # no faster than the camera's top
 
 
 def test_speed_mode_moves_while_held(running):
@@ -965,7 +967,7 @@ def test_the_sweep_keeps_within_max_speed_and_home_cancels_it(running):
     def drives():
         return [c for c in r.cam.commands_since() if c[:4] == bytes([0x81, 0x01, 0x06, 0x01]) and c[6:8] != b"\x03\x03"]
     assert r.run(WAIT, until=drives)
-    assert drives()[0][4] == TONGVEO.drive_byte("pan", 0.1 * 2850)    # slowed to max_speed
+    assert drives()[0][4] == TONGVEO.drive_byte("pan", 0.1 * PAN_TOP)    # slowed to max_speed
     r.send("home")
     assert r.run(WAIT, until=lambda: not r.report()["learning"]), (r.report()["learn"], r.cam.position())
     assert "sent elsewhere" in r.report()["learn"]

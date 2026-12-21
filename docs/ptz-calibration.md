@@ -76,7 +76,9 @@ A profile with, per camera model:
    (before the move) or at the end? If early, stillness must come from readback.
 2. Is readback live during a move?
 3. The same move at absolute speeds 01 and 18: does the speed change the motion?
-4. Drive speeds 01, 08, 18: counts per second (0.6 s bursts, then Stop).
+4. Drive speeds 01 to 18 (tilt's top may be 17), pan and tilt, both ways: steady counts per second,
+   the readback's slope from 0.6 s to 1.5 s into a 1.6 s drive (the start accelerates for about
+   half a second, so shorter bursts read slow).
 5. Minimum step: absolute moves of 1, 2, 3, 4, 5, 8 counts in pan and tilt.
 6. Zoom: start delay and rate of an absolute zoom.
 
@@ -137,7 +139,7 @@ Post the table on the camera's issue (or the PTZ module's, #274) and add the pro
 | Focus (raw) | signed 16-bit around 0 | |
 | Completion | with the ack, before the move | |
 | Absolute speed | ignored (~2000 counts/s peak) | |
-| Drive speed 01 / 08 / 18 | ~110 / 1550 / 2850 counts/s | |
+| Drive speed 01 / 08 / 18 | pan ~530 / 2760 / 5360, tilt ~210 / 960 / 2230 (17h, its top; flat from 14h) counts/s, steady (re-measured on #676; #274's 0.6 s bursts read ~110 / 1550 / 2850, the start's acceleration included) | |
 | Minimum step | 3 counts; moves in 2-count steps | |
 | Pan counts per degree | 96.5 (±3%) | |
 | Tilt counts per degree | 90.9 (±3%) | |
