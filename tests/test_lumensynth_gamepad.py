@@ -353,7 +353,7 @@ def test_an_idle_pad_costs_no_trip_through_the_mappings(host, monkeypatch):
     pad.move(left_x=0.9)
     pad.move(left_x=0.0)
     calls = []
-    monkeypatch.setattr(host.midi_map, "_kind", lambda target: calls.append(target))
+    monkeypatch.setattr(host.midi_map, "_readings", lambda targets: calls.append(targets))
     for _ in range(10):
         pad.poll()
     assert calls == []
