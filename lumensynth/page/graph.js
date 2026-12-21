@@ -1042,7 +1042,9 @@ const graphPane = (() => {
       busy = false;
       const over = m.target && m.target.dataset && m.target.dataset.dir === "in" ? m.target.dataset.key : null;
       const over_ = (snap ? snap.key : over || "").split("/");
-      const onto = over_.length > 2 ? real(over_[0], over_[1], "in") : boxUnder(m.target);   // a Group port: its member's
+      // a Group port: its member's; else a box moved onto, not the wire's own source's: a Router takes it (#717)
+      const body = moved && m.target && !m.target.classList.contains("port-hit") ? boxUnder(m.target) : null;
+      const onto = over_.length > 2 ? real(over_[0], over_[1], "in") : body && body[0] !== source[0] ? body : null;
       const into = onto && dropTarget(onto[0], onto[1], m.shiftKey, target);     // onto a Router: a new input (#717)
       const same = into && target && into[0] === target[0] && into[1] === target[1];
       if (!moved && dir === "in") return select({wire: target.join("/")});     // a click: its wire, as on the wire
