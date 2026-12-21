@@ -359,8 +359,10 @@ B.OFF = (self, env) => {
     parse();
     msgs.forEach((m, i) => { m.enabled = address !== null && Math.floor(i / per) + 1 === t; });
     self.visible = address !== null;
+    if (address === null) lit(false);       // no Mirror on this tab: nothing bypassed to show
     const l = self.parent.findByName(self.name + "_label");
     if (l) l.visible = address !== null;
+    if (env.retargeted) env.retargeted();   // BYPASS's look again, after the recolour (#736)
   };
   env.onReceiveOSC = message => {
     if (row === null) parse();

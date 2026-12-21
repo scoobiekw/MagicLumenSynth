@@ -323,8 +323,10 @@ function onReceiveNotify(key, value)
   parse()
   for i = 1, #msgs do msgs[i].enabled = address ~= nil and math.floor((i - 1) / per) + 1 == t end
   self.visible = address ~= nil
+  if address == nil then lit(false) end -- no Mirror on this tab: nothing bypassed to show
   local l = self.parent:findByName(self.name .. "_label")
   if l ~= nil then l.visible = address ~= nil end
+  if retargeted ~= nil then retargeted() end    -- BYPASS_SCRIPT's look again, after the recolour (#736)
 end
 
 function onReceiveOSC(message)

@@ -1461,6 +1461,8 @@ def test_mirrors_bypass_sends_off_and_puts_the_fold_back(instrument_export):
     assert page.sent[1:] == [(a, ["quad"])] and [c.x() for c in lines] == [-1, -1, 0]
     page.feedback(a, "off")                                 # the host (another controller) turned it off
     assert bypass.x() == 1 and [c.x() for c in lines] == [-1, -1, -1]
+    page.target(1, 4)                                       # a tab's colour: still the Bypass look (#736)
+    assert bypass.g.self.color.a == 0 and bypass.x() == 1
     lines[1].move(1)                                        # B→T picked
     assert page.sent[2:] == [(a, ["bottom_to_top"])] and bypass.x() == 0 and [c.x() for c in lines] == [-1, 1, -1]
     bypass.move(1)
