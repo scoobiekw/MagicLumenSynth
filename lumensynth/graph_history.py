@@ -18,6 +18,10 @@ the values it changed, each parameter's before and after: Undo sets them back as
 as the reset left them, as a hand move would (gliding, waiting for a quantize). It takes no graph,
 so the steps around it still check theirs.
 
+Copy to…, Swap values with… and Reset to defaults (instance_values.py, #144) are steps of the same
+kind, keeping each instance's whole state (values, field depths, per-beat rates, modulators) before
+and after (record_states): Undo gives each its state before, Redo its state after.
+
 The history is the Host's, bounded (LIMIT steps), not saved in the patch, and emptied when a patch
 loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_history, mapping.History).
 """
@@ -164,8 +168,9 @@ def label(before, edits, after=None):
 
 
 class History:
-    """The steps: each {"label", "before", "after"} (a patch's instances and wires), or a reset's
-    {"label", "values"} (record_values), newest last."""
+    """The steps: each {"label", "before", "after"} (a patch's instances and wires), a reset's
+    {"label", "values"} (record_values) or a copy's, swap's or reset to defaults' {"label",
+    "states"} (record_states), newest last."""
 
     def __init__(self):
         self.undo, self.redo = [], []
@@ -194,6 +199,22 @@ class History:
         self.undo.append({"label": label, "values": [tuple(c) for c in changes]})
         del self.undo[:-LIMIT]
         self.redo = []
+
+    def record_states(self, label, changes):
+        """Keep a copy, swap or reset to defaults (Host.copy_values ...) as a step: `changes`,
+        [(instance id, state before, state after)] (instance_values.py's states). A new step clears
+        the redo steps."""
+        self.undo.append({"label": label, "states": [tuple(c) for c in changes]})
+        del self.undo[:-LIMIT]
+        self.redo = []
+
+    def states(self, back):
+        """What Undo (back) or Redo gives when its step is a copy's, swap's or reset to defaults':
+        [(instance id, state)]; None when its step is another kind, or there is none."""
+        steps = self.undo if back else self.redo
+        if not steps or "states" not in steps[-1]:
+            return None
+        return [(i, before if back else after) for i, before, after in steps[-1]["states"]]
 
     def values(self, back):
         """What Undo (back) or Redo sets when its step is a reset's: [(instance id, parameter id,
