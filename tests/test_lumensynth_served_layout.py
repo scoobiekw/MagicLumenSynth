@@ -1,0 +1,134 @@
+"""The TouchOSC layout as served (#721, served_layout.py), without sockets: made once as its signature
+changes, versioned, a whole layout or the nodes that changed for each client, labels retexted, and a
+layout that fails tried again only once the patch changes or later."""
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from lumensynth import served_layout  # noqa: E402
+from lumensynth import touchosc_wire as wire  # noqa: E402
+from lumensynth.served_layout import ServedLayout  # noqa: E402
+from lumensynth.served_layout import Updates  # noqa: E402
+from lumensynth.served_layout import Whole  # noqa: E402
+from test_lumensynth_touchosc_serve import Layout  # noqa: E402
+from test_lumensynth_touchosc_serve import group  # noqa: E402
+from test_lumensynth_touchosc_serve import label  # noqa: E402
+from test_lumensynth_touchosc_serve import layout  # noqa: E402
+
+
+def script_of(n):
+    return next(p[2] for p in n[2] if p[1] == "script")
+
+
+def served(*labels):
+    lay = Layout(layout(*labels))
+    return ServedLayout(lay.make, lambda: lay.sig), lay
+
+
+def test_nothing_is_due_before_there_is_a_layout():
+    s = ServedLayout(lambda: None)
+    assert not s.refresh() and s.since(None) is None and s.root is None
+
+
+def test_the_first_layout_is_whole_and_a_client_that_has_it_is_due_nothing():
+    s, lay = served(label("a", "One"), label("b", "Two"))
+    assert s.refresh()
+    due = s.since(None)
+    assert isinstance(due, Whole) and due.version == s.version == s.base == 1
+    assert [c[0] for c in due.root[5]] == ["a", "b"]
+    assert s.since(1) is None
+    assert not s.refresh() and lay.made == 1                    # the signature is the same: not made again
+
+
+def test_a_label_renamed_is_an_update_of_that_label_alone_its_text_set_by_a_script():
+    s, lay = served(label("a", "One"), label("b", "Two"))
+    s.refresh()
+    lay.set(layout(label("a", "One"), label("b", "Deux")))
+    assert s.refresh()
+    due = s.since(1)
+    assert isinstance(due, Updates) and due.version == 2
+    ((version, (node,)),) = due.changes
+    assert version == 2 and node[0] == "b" and script_of(node) == wire.text_script("Deux")
+    assert s.retexted == {"b"}
+    assert isinstance(s.since(None), Whole) and s.since(None).version == 2      # one new to it: the whole
+    lay.set(layout(label("a", "Uno"), label("b", "Deux")))
+    s.refresh()
+    assert [v for v, _ in s.since(1).changes] == [2, 3]                          # every update it hasn't had
+    assert [v for v, _ in s.since(2).changes] == [3]
+
+
+def test_a_control_added_or_a_group_changed_is_the_whole_layout_again():
+    s, lay = served(group("page", label("a", "One")), label("b", "Two"))
+    s.refresh()
+    lay.set(layout(group("page", label("a", "One"), label("c", "Three")), label("b", "Two")))
+    s.refresh()
+    assert s.base == 2 and s.changes == [] and isinstance(s.since(1), Whole)
+    lay.set(layout(group("page", label("a", "One"), label("c", "Three")), label("b", "Two"), label("d", "Four")))
+    s.refresh()
+    assert isinstance(s.since(2), Whole) and s.since(2).version == 3
+
+
+def test_more_changes_than_max_updates_is_the_whole_layout(monkeypatch):
+    monkeypatch.setattr(served_layout, "MAX_UPDATES", 1)
+    s, lay = served(label("a", "One"), label("b", "Two"))
+    s.refresh()
+    lay.set(layout(label("a", "Uno"), label("b", "Dos")))
+    s.refresh()
+    assert s.base == 2 and isinstance(s.since(1), Whole)
+
+
+def test_a_version_of_another_run_or_from_before_the_whole_layout_gets_the_whole():
+    s, lay = served(label("a", "One"))
+    s.refresh()
+    assert isinstance(s.since(1, epoch="another run"), Whole)
+    assert s.since(1, epoch=s.epoch) is None
+    assert isinstance(s.since(-1), Whole) and isinstance(s.since(99), Whole) and isinstance(s.since(True), Whole)
+
+
+def test_listeners_hear_each_version_made_and_a_failing_one_doesnt_stop_it():
+    s, lay = served(label("a", "One"))
+    heard = []
+    s.listeners += [lambda v: 1 / 0, heard.append]
+    s.refresh()
+    s.refresh(force=True)                                       # made again, nothing changed: no version
+    lay.set(layout(label("a", "Uno")))
+    s.refresh()
+    assert heard == [1, 2]
+
+
+def test_a_label_with_a_script_of_its_own_keeps_it():
+    """A label that follows the host's names has its own script (LABEL_SCRIPT): that one shows its
+    text, and isn't replaced."""
+    own = label("a", "One").replace("<property type='i'>", "<property type='s'><key>script</key><value>-- mine</value></property><property type='i'>")
+    s, lay = served(own, label("b", "Two"))
+    s.refresh()
+    lay.set(layout(own.replace("One", "Uno"), label("b", "Dos")))
+    s.refresh()
+    a, b = s.root[5]
+    assert script_of(a) == "-- mine" and script_of(b) == wire.text_script("Dos")
+    assert s.retexted == {"b"}
+
+
+def test_a_layout_that_fails_is_made_again_only_once_the_patch_changes_or_later():
+    """Making a layout that fails (a node the wire format can't send) logged and returned, and the
+    watch made it again at every poll while an iPad was connected: enough to slow the frames."""
+    now = [1000.0]
+    lay = Layout("<lexml version='3'><node ID='root' type='NOPE'/></lexml>")
+    s = ServedLayout(lay.make, lambda: lay.sig, clock=lambda: now[0])
+    s.refresh()
+    s.refresh()
+    assert lay.made == 1 and "Can't make the TouchOSC layout" in s.error
+    s.refresh(force=True)                       # a client's request: no more than the watch
+    assert lay.made == 1
+    now[0] += served_layout.RETRY + 1
+    s.refresh()                                 # later: tried again
+    assert lay.made == 2
+    s.retry_now()                               # a server started again: tried again at once
+    s.refresh()
+    assert lay.made == 3
+    lay.set(layout(label("a", "One")))
+    s.refresh()
+    assert lay.made == 4 and not s.error and s.root is not None
