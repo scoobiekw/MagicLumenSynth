@@ -218,7 +218,7 @@ def test_edits_arrive_as_single_control_messages(ctx):
         assert not h.apply_control_message("/lumensynth/wire/add", ["left", "phase"])
 
 
-def test_an_edit_from_another_thread_is_checked_at_once_and_applied_at_the_next_frame(ctx):
+def test_an_edit_from_another_thread_is_checked_at_once_and_lands_on_the_frame_after_next(ctx):
     with make_host(ctx) as h:
         h.load_patch(one_pattern())
         answers = []
@@ -232,7 +232,9 @@ def test_an_edit_from_another_thread_is_checked_at_once_and_applied_at_the_next_
         t.join()
         assert answers == [True, False]
         assert {i["id"] for i in h.patch()["instances"]} == {"fringes", "left"}     # not yet
-        h.run_frame()
+        h.run_frame()                                       # its graph is built as this frame ends (#735)
+        assert {i["id"] for i in h.patch()["instances"]} == {"fringes", "left"}
+        h.run_frame()                                       # and lands as the next one starts
         assert {i["id"] for i in h.patch()["instances"]} == {"fringes", "left", "right"}
 
 

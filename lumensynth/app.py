@@ -868,6 +868,9 @@ class App:
                 except (OSError, ValueError) as e:      # ManifestError is a ValueError
                     self.session.error = f"can't open the patch: {e}"
                     print(self.session.error, flush=True)
+            began = time.perf_counter()
+            host.precompile()                   # the Group library's programs: a first Swap compiles nothing (#735)
+            log.info("precompiled the Group library in %.0f ms", (time.perf_counter() - began) * 1000)
             self._start_inputs(host)
             previews = Previews(host.ctx)
             readback = GpuReadback(host.ctx)    # the Viewer feed's, on the frame thread
