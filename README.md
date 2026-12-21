@@ -359,6 +359,12 @@ Message (Chataigne's generic OSC module).
 on the Mac (Apple Silicon or Intel, macOS 14 or later, which the app needs too). Both bundle the
 page, the modules, the TouchOSC layout, the shared shaders (`shaders/*.glsl`) and
 `THIRD_PARTY_NOTICES.md`.
+Both compile the graph walk (`graph.py`, `params.py`, `routers.py`, `on_air.py`) with Cython first
+(`tools/compile_graph.py`; 0.3–1 ms less a frame on the performance rig, docs/research/render-performance.md), in a staging copy under
+`build\compiled`, never in the tree, and build the app from that copy. That needs a C compiler:
+Visual Studio's C++ build tools on Windows, Xcode's command-line tools on macOS. Without one the
+build says so and goes on in plain Python. `--self-test` reports which form the app runs
+(`"graph_walk"` in `self-test.json`: `compiled` or `python`), and `release.ps1` prints it.
 
 **Releasing:** write the release notes (`powershell -File release.ps1 -DraftNotes -Notes notes.md`
 drafts them from the pull requests merged since the last release, for you to rewrite), then on
@@ -380,8 +386,9 @@ Publishing starts the **MagicLumenSynth release builds** workflow
 (`.github/workflows/host-release.yml`), which attaches `MagicLumenSynth-mac-arm64.zip` and
 `MagicLumenSynth-mac-x86_64.zip`; the script waits for it and checks all three files are there.
 So that a broken Mac build shows up before a release stalls on it, a pull request that changes the
-Mac build (`build_lumensynth_mac.sh`, `requirements/app-macos.txt`, `host-release.yml`,
-`lumensynth_app.py`, `tools/link_ndi_runtime_mac.sh` or `icon.icns`) runs the same workflow's Mac jobs as its **Mac app build**
+Mac build (`build_lumensynth_mac.sh`, `requirements/app-macos.txt`, `requirements/build.txt`,
+`host-release.yml`, `lumensynth_app.py`, `tools/compile_graph.py`, `tools/link_ndi_runtime_mac.sh`
+or `icon.icns`) runs the same workflow's Mac jobs as its **Mac app build**
 checks: they build and self-test the pull request's code and attach nothing.
 The update check (`lumensynth/updater.py`) looks only at `magiclumensynth-v*` releases and
 finds them by these file names. It runs when the app starts (in the background; not with

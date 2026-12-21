@@ -14,6 +14,14 @@ os.environ["LUMENSYNTH_OMT_DOWNLOAD"] = "0"
 REFERENCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reference")
 sys.path.append(REFERENCE)
 
+# CI's compiled run (scoobiekw/MagicLumenSynth#699): LUMENSYNTH_COMPILED names a staging folder
+# tools/compile_graph.py built, and the graph walk's modules come from it, the rest of lumensynth
+# from the tree as always. Set before anything imports lumensynth. Copies of the app a test starts
+# in a process of its own run plain Python.
+if os.environ.get("LUMENSYNTH_COMPILED"):
+    from compiled_build import use_compiled  # noqa: E402
+    use_compiled(os.environ["LUMENSYNTH_COMPILED"])
+
 from lumensynth import quality  # noqa: E402
 from lumensynth import settings  # noqa: E402
 

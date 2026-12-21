@@ -28,7 +28,8 @@ on:
         required: false
         default: ""
   # The files the Mac build reads besides the app's own code: its script, the requirements it
-  # installs, this workflow, PyInstaller's entry point, the NDI tool and the app icon. lumensynth/ and the data the
+  # installs, this workflow, PyInstaller's entry point, the graph walk's compile step, the NDI tool
+  # and the app icon. lumensynth/ and the data the
   # build bundles (shaders, patches, notices) are left out: the tests and the
   # Windows build read them too, and nearly every pull request changes them.
   # pull_request, never pull_request_target: a fork's pull request gets a read-only token and no
@@ -37,8 +38,10 @@ on:
     paths:
       - build_lumensynth_mac.sh
       - requirements/app-macos.txt
+      - requirements/build.txt
       - .github/workflows/host-release.yml
       - lumensynth_app.py
+      - tools/compile_graph.py
       - tools/link_ndi_runtime_mac.sh
       - icon.icns
 
