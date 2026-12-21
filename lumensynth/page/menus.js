@@ -872,8 +872,13 @@ const menubar = (() => {
       if (wc.qr) wcBox.append(Object.assign(document.createElement("div"), {className: "qr", id: "controllerQr", innerHTML: wc.qr}));
       wc.urls.forEach((url, k) => wcBox.append(Object.assign(document.createElement("p"), {className: "selectable",
         textContent: url + (k === 0 && wc.urls.length > 1 ? "  (the QR code's)" : ""), ...(k === 0 ? {id: "controllerUrl"} : {})})));
+      // each tablet: its round trip, touch to Output (the median of its last touches) and whether its
+      // screen is kept awake (scoobiekw/MagicLumenSynth#686)
+      const told = c => [c.rtt_ms !== null && c.rtt_ms !== undefined ? `${Math.round(c.rtt_ms)} ms` : "",
+                         c.touch_ms !== null && c.touch_ms !== undefined ? `touch to Output ${Math.round(c.touch_ms)} ms` : "",
+                         c.awake === false ? "screen may sleep" : c.awake ? "screen kept awake" : ""].filter(Boolean).join(", ");
       line(wc.clients.length ? "Connected: " + wc.clients.map(c => c.peer.split(":")[0]
-             + (c.rtt_ms !== null ? ` (${Math.round(c.rtt_ms)} ms)` : "")).join(", ")
+             + (told(c) ? ` (${told(c)})` : "")).join("; ")
            : "No controller connected yet.");
     };
     sayController(st.controller_serving);

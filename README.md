@@ -346,18 +346,21 @@ running.
 - **No stray gestures:** turn on **Guided Access** (**Settings > Accessibility > Guided
   Access**), open the controller, then triple-click the top (or Home) button and tap **Start**.
   The Home Screen gesture, the Control Center and notifications then can't take the page away
-  mid-set; triple-click again and enter the passcode to leave. The layout keeps its lowest
-  controls clear of the bottom edge, where iPadOS's own gesture sits.
+  mid-set; triple-click again and enter the passcode to leave. On a touch screen the page keeps
+  the layout's lowest controls 20 px clear of the bottom edge, where iPadOS's own gesture sits.
 - **Wi-Fi:** use a dedicated access point for the laptop and tablets rather than the venue's
   network. After a drop or a trip to the background, the page reconnects and takes the app's
-  values; the dot at the top right turns red while it is offline. A drop that closes nothing
-  (out of the access point's reach) is noticed within 6 seconds, when the page's pings go
-  unanswered. Up to four tablets can play at once, and each sees what the others play.
-- **Latency:** at soundcheck, on the show network, run
+  values, without a reload; the dot at the top right turns red while it is offline. A tablet
+  that reconnects takes back its own place, so a main tablet and a backup can both drop and
+  return at once.
+- **Check it:** with the tablets connected, open **File > Settings > Web controller**: each tablet
+  shows its round trip, **touch to Output** (from a touch on the tablet to the frame with it going
+  to the Outputs, the median of its last 20 touches; move a control a few times first) and whether
+  its screen is kept awake.
+- **Latency on the show network:** besides Settings, at soundcheck run
   `python tools/controller_latency.py "<the QR code's link>"` on a laptop beside the tablets. Never
   run it mid-set: it moves a control back and forth. It reports the round trip and the time from a
-  control message to its feedback, and estimates touch to Output. In the app, a message reaches the
-  Output within two frames.
+  control message to its feedback.
 
 ## Chataigne and other OSCQuery clients
 
