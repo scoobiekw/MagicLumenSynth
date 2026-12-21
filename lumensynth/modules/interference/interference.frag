@@ -136,8 +136,8 @@ void main()
     vec3 cross = 2.0 * sqrt(a.intensity * b.intensity * wa * wb) * min(a.cover, b.cover);
     float alpha = max(a.cover, b.cover);
     float covers = a.cover * wa + b.cover * wb;     // the coverage-weighted mean of the beams
-    float sign = reflected == 1 ? -1.0 : 1.0;          // half a wave at every wavelength
-    vec3 rgb = (light_color * (i1 + i2) + sign * cross * fades * fringe)
+    float turn_over = reflected == 1 ? -1.0 : 1.0;     // half a wave at every wavelength
+    vec3 rgb = (light_color * (i1 + i2) + turn_over * cross * fades * fringe)
              * (covers > 0.0 ? alpha / covers : 0.0) * exp2(exposure);
 
     rgb = lumen_in_range(rgb);                      // outside the display: towards white, same luminance
