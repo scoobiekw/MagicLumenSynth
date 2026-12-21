@@ -1408,7 +1408,8 @@ class LuaPage:
                 self.rt, self.name = lua51.LuaRuntime(), prop(n, "name")
                 g = self.rt.globals()
                 g.sendOSC = lambda path, *args: page.sent.append((path, list(args)))
-                self.rt.execute("self = {values = {x = 0}, messages = {OSC = {}}, visible = true}")
+                self.rt.execute("function Color(r, g, b, a) return {r = r, g = g, b = b, a = a} end "
+                                "self = {values = {x = 0}, messages = {OSC = {}}, visible = true, color = Color(1, 0, 0, 1)}")
                 g.self.tag, g.self.name, g.self.parent = prop(n, "tag"), prop(n, "name"), Parent()
                 for k, m in enumerate(n.findall("messages/osc"), 1):
                     g.self.messages.OSC[k] = self.rt.table(enabled=m.findtext("enabled") == "1")
@@ -1578,7 +1579,7 @@ def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instr
     blob, _ = instrument_layout(instrument)
     both = [prop(n, "script") for n in tree(blob).iter("node")
             if "function retargeted()" in (prop(n, "script") or "") and "onReceiveNotify" in (prop(n, "script") or "")
-            and "Remembered values" not in prop(n, "script")]
+            and "Remembered values" not in prop(n, "script") and "A grid's Bypass" not in prop(n, "script")]
     assert not any("Remembered values" in s and "armed" in s for s in
                    (prop(n, "script") or "" for n in tree(blob).iter("node")))  # both define retargeted()
     assert both
@@ -2873,18 +2874,42 @@ def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
       card = make("b_card", page, {{color = Color(1, 0, 0, {te.CARD_FILL})}})
       edge = make("b_card_edge", page, {{color = Color(1, 0, 0, {te.CARD_EDGE})}})
       b = make("b", page); l = make("b_label", page, {{values = {{text = "Bypass"}}, outline = false}})
-      shade = make("b_card_shade", page, {{visible = false}})
+      shade = make("b_card_shade", page, {{visible = false}}); hatch = make("b_card_hatch", page, {{visible = false}})
     """)
     g = lua.globals()
     env = lua.eval("run")(te.TARGET_SCRIPT + te.BYPASS_SCRIPT, g.b)
     g.b["values"]["x"] = 1
     env.onValueChanged("x")
-    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible) == (0, "Bypassed", True, True)
+    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible, g.hatch.visible) == (0, "Bypassed", True, True, True)
     assert (g.card.color.a, g.edge.color.a) == (0.05, 0.25)
     g.b["values"]["x"] = 0
     env.onValueChanged("x")
-    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible) == (1, "Bypass", False, False)
+    assert (g.b.color.a, g.l["values"]["text"], g.l.outline, g.shade.visible, g.hatch.visible) == (1, "Bypass", False, False, False)
     assert (g.card.color.a, g.edge.color.a) == (te.CARD_FILL, te.CARD_EDGE)
     card = lua.eval("run")(te.CARD_SCRIPT, g.card)
     card.onReceiveNotify("target", lua.table(2, 2, 0.0, 1.0, 0.0))
     assert (g.card.color.g, g.card.color.a) == (1.0, te.CARD_FILL)
+
+
+def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(instrument_export):
+    """#736: each card with a Bypass has a hatch, a label of faint slashes over the whole card,
+    hidden till the Bypass is on (BYPASS_SCRIPT), drawn over the controls, touches passing through.
+    Mirror's Off-as-Bypass is a Bypass as the others: the Bypass look in its script, "Bypassed" in an
+    outline box, and while on, a shade and a hatch over its grid's lines (Mirror stands in
+    Geometry's card, which its own Bypass dims)."""
+    blob, _ = instrument_export
+    kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
+    hatches = [n for name, n in kids.items() if name.endswith("_card_hatch") and name[:-len("_hatch")] in kids]
+    assert len(hatches) == 3                                                    # Colour, Luma key, Geometry
+    for h in hatches:
+        card = kids[prop(h, "name")[:-len("_hatch")]]
+        assert (prop(h, "visible"), prop(h, "interactive"), prop(h, "textClip")) == ("0", "0", "1")
+        assert frame(h) == frame(card) and "/ /" in h.find("values/value/default").text
+    order = list(kids)
+    row = "page1_m3_mirror_bypass"                                              # inside Geometry's card:
+    assert "page1_m3_mirror_bypass_card" not in kids                             # its lines dim, not the card
+    for part in ("_card_shade", "_card_hatch"):
+        assert prop(kids[row + part], "visible") == "0"
+        assert order.index(row + part) > order.index("page1_m3_mirror_line3"), part     # over its lines
+    assert "-- A module's Bypass for MagicLumenSynth" in prop(kids[row], "script")
+    assert prop(kids[row + "_label"], "outlineStyle") == "0"

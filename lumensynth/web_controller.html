@@ -585,8 +585,10 @@ B.BYPASS = (self, env, text) => {   // a module's Bypass (#727): shown by more t
       const b = self.parent.findByName(self.name + suffix);
       if (b) { const k = b.color; b.color = Color(k.r, k.g, k.b, on ? dim : off); }
     }
-    const shade = self.parent.findByName(self.name + "_card_shade");
-    if (shade) shade.visible = on;
+    for (const part of ["_card_shade", "_card_hatch"]) {         // and its hatch (#736)
+      const b = self.parent.findByName(self.name + part);
+      if (b) b.visible = on;
+    }
   }
   env.init = () => show();
   env.onValueChanged = key => { if (beforeChanged) beforeChanged(key); if (key === "x") show(); };
