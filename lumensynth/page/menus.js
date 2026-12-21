@@ -855,7 +855,8 @@ const menubar = (() => {
         + `Default: off, port ${serveDefault.port}.`}));
     // The web controller (#684, web_controller.py): served on every network or not, at once; its
     // link, with the pairing code, as a QR code and as text (st.controller_serving: the host's,
-    // null before frames run); New code pairs afresh, closing the pages paired with the old one.
+    // null before frames run). Ticking the box serves, or stops, there and then, without Save, so the
+    // QR code is drawn where it is scanned; New code pairs afresh, closing the pages paired with the old one.
     const wcKept = st.controller, wcBox = Object.assign(document.createElement("div"), {id: "controllerNow"});
     const wcOn = Object.assign(document.createElement("input"), {type: "checkbox", id: "controllerOn", checked: wcKept.on});
     const wcTable = document.createElement("table");
@@ -884,16 +885,27 @@ const menubar = (() => {
     sayController(st.controller_serving);
     const wcNew = Object.assign(document.createElement("button"), {textContent: "New code", id: "controllerNewCode",
       title: "Pair with a fresh code: tablets paired with the old one must scan the QR code again"});
-    wcNew.onclick = async () => {
-      const r = await api("/api/controller/code", {});
-      if (!r.ok) { error.textContent = r.error; return; }
-      wcKept.code = r.controller.code;
-      sayController(r.controller_serving);
+    const changeController = async (path, body) => {
+      wcOn.disabled = wcNew.disabled = true;        // one change at a time: an earlier one's answer never lands last
+      const r = await api(path, body).catch(e => ({ok: false, error: `The app didn't answer: ${e.message}`}));
+      wcOn.disabled = wcNew.disabled = false;
+      error.textContent = r.ok ? "" : r.error;
+      if (r.ok) {
+        Object.assign(wcKept, r.controller);
+        sayController(r.controller_serving);
+      }
+      return r.ok;
     };
+    wcOn.onchange = async () => {
+      if (!await changeController("/api/settings", {controller: {on: wcOn.checked}})) wcOn.checked = wcKept.on;
+    };
+    wcNew.onclick = () => changeController("/api/controller/code", {});
     section("Web controller", wcTable, wcBox, wcNew, Object.assign(document.createElement("p"), {textContent:
       "Scan the QR code with the tablet's camera, or type the link into its browser (Safari: Share > Add to Home Screen, "
       + "for the page full screen). The tablet must be on the same network as this computer. The link carries a pairing "
-      + "code; a page without it is refused. Its port is under Connections > Ports. Default: off."}));
+      + "code; a page without it is refused. Ticking Serve starts it at once, and unticking stops it, "
+      + "without Save; Reset to defaults waits for Save. "
+      + "Its port is under Connections > Ports. Default: off."}));
     const palette = () => Object.fromEntries(PALETTE_ROWS.map(([key]) =>
       [key, Array.isArray(rigPalette[key]) ? swatches[key].map(el => el.value) : swatches[key][0].value]));
     box.append(error);                              // under the tabs: seen whichever is open
