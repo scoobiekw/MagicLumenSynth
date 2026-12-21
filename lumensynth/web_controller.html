@@ -1719,7 +1719,12 @@ function settle(node) {
 window.__lumen.touched = touched; window.__lumen.settle = settle;
 function heard(vals, full) {
   const now = getMillis();
-  if (full) for (const a in vals) settling.delete(owner(lower(a)));   // the host's answer: settled
+  if (full) {                                                        // the host's answer: settled
+    const asked = answers.shift();
+    if (asked === true) settling.clear();
+    else if (asked) for (const id of asked) settling.delete(lower(id));
+    else for (const a in vals) settling.delete(owner(lower(a)));
+  }
   for (const a in vals) {
     const k = lower(a), t = sentAt.get(k);
     if (touched(k)) continue;                                        // a finger on it: the hand wins, as in TouchOSC
@@ -1739,7 +1744,13 @@ const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its
 const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
 function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function send(obj) { wsSend(obj); }
-function askSync(ids) { wsSend({sync: ids}); }
+const answers = [];                 // what each sync on this socket asked for (true: every value), in order:
+                                    // the host answers each with one "full", in the order asked
+function askSync(ids, more) {
+  if (!ws || ws.readyState !== 1) return;
+  answers.push(ids);
+  wsSend(Object.assign({sync: ids}, more));
+}
 function badge(text) { $("conn").textContent = text; }
 function offline(text) {
   online = false; document.body.className = "off"; badge(text);
@@ -1778,7 +1789,8 @@ function connect() {
     if (m.shown !== undefined) { shown(m); return; }
     if (m.hello) {
       online = true; document.body.className = "on"; badge("Connected");
-      wsSend({sync: true, have: version, epoch});
+      answers.length = 0;
+      askSync(true, {have: version, epoch});
       return;
     }
     if (m.layout) layout(m.layout);
@@ -1809,7 +1821,7 @@ function back(fresh) {
   if (!paired) return;              // an old code: its note says to scan the QR code again
   backoff = 250;
   if (fresh && ws) { abandon(); offline("Reconnecting…"); }
-  if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) wsSend({sync: true, have: version, epoch});
+  if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) askSync(true, {have: version, epoch});
 }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") { hiddenAt = performance.now(); return; }
