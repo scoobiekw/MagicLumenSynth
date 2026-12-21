@@ -338,3 +338,33 @@ def test_nvidias_decoder_gives_the_same_picture_as_software(ctx):
     finally:
         upload.release()
     assert np.abs(got - want).mean() < 1.0 and np.abs(got - want).max() <= 8
+
+
+def test_a_camera_unplugged_under_pyav_is_lost_and_closes(monkeypatch):
+    """#716: the camera's packets ending (DirectShow's error on an unplug) makes the receiver
+    `lost`, which Receives closes and opens again later; closing closes its container."""
+    av = pytest.importorskip("av")
+
+    class Container:
+        closed = False
+
+        class streams:
+            video = [type("Stream", (), {"codec_context": type("Codec", (), {"name": "mjpeg"})()})()]
+
+        def demux(self, stream):
+            raise OSError("I/O error")
+            yield
+
+        def close(self):
+            self.closed = True
+
+    container = Container()
+    monkeypatch.setattr(receives, "camera_names", lambda: ["HDMI USB Camera"])
+    monkeypatch.setattr(av, "open", lambda *a, **k: container)
+    receiver = receives.PyavCameraReceiver("HDMI", "1080p", decoder="software")
+    deadline = time.monotonic() + 5
+    while receiver.lost is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert receiver.lost == "camera 'HDMI USB Camera' stopped: I/O error"
+    receiver.close()
+    assert container.closed
