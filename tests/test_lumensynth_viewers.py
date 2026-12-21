@@ -24,6 +24,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import looks  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
@@ -156,8 +157,7 @@ def test_no_performer_facing_text_says_last_preview():
         with open(path, encoding="utf-8") as f:
             for p in json.load(f).get("parameters", []):
                 assert not said.search(json.dumps({k: v for k, v in p.items() if k != "renamed_choices"})), path
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     quoted = re.findall(r"\"[^\"\n]*\"|'[^'\n]*'|`[^`]*`", page)            # what the page can put on screen
     assert not [q for q in quoted if said.search(q) and "/api/last_preview" not in q]
 

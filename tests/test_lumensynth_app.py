@@ -36,6 +36,7 @@ from lumensynth import live  # noqa: E402
 from lumensynth import menu  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import osc  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import scan  # noqa: E402
 from lumensynth import scanner  # noqa: E402
@@ -1043,8 +1044,7 @@ def test_tidy_lays_out_every_box_and_its_undo_puts_back_exactly_what_was_there(t
 
 def test_the_node_graph_pane_undoes_on_ctrl_z_and_its_tidy_button_always_tidies():
     # #247: the graph pane's keys send the host's undo and redo; the old Undo Tidy button is gone
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     start = page.index("const graphPane = (() => {")
     pane = page[start:page.index("\n})();", start)]
     assert "Undo Tidy" not in page
@@ -1510,8 +1510,7 @@ def test_an_edit_marks_the_patch_unsaved_and_opening_another_then_asks_first(tmp
         assert a.json("/api/state")["unsaved"] is False
     finally:
         a.close()
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert '(s.unsaved ? " •" : "")' in page                                 # the header's marker
 
 
@@ -1520,8 +1519,7 @@ def test_an_edit_marks_the_patch_unsaved_and_opening_another_then_asks_first(tmp
 def test_the_page_opens_its_dialogs_through_the_menu_bar_outside_it():
     # dialog() is the menu bar's own; outside it the global `dialog` is the <dialog id="dialog">
     # element, so a bare call there throws instead of showing anything (FFGL Reload's error did)
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     start = page.index("const menubar = (() => {")
     end = page.index("\n})();", start)
     outside = page[:start] + page[end:]
@@ -1531,8 +1529,7 @@ def test_the_page_opens_its_dialogs_through_the_menu_bar_outside_it():
 
 def test_an_armed_midi_learn_is_amber_says_what_it_waits_for_and_esc_cancels_it_on_the_host():
     # #408: an armed learn showed only "…" and stayed armed until a control came
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     assert re.search(r"button\.learning \{[^}]*background: var\(--warn\)", page)       # filled amber
     assert '<footer><span id="learning"></span>' in page                          # the status line's start
     assert "`Learning: ${learningWhat(midi, instances)} (Esc cancels${left})`" in page
@@ -1548,8 +1545,7 @@ def test_nothing_in_a_parameter_row_covers_its_modulator_or_midi_buttons():
     # The value cell holds the number box, the unit ('deg', 'turns/bar') and the ~ button. In a
     # fixed-width column a unit pushed ~ out under the MIDI buttons, so a click there started MIDI
     # learn instead of opening the modulator: that column must size to what it holds.
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     columns = dict(re.findall(r"\n\s*(\.param(?:\.learnable)?) \{[^}]*?grid-template-columns: ([^;]+);", page))
     assert set(columns) == {".param", ".param.learnable"}
     for selector, tracks in columns.items():

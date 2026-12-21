@@ -20,6 +20,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import keys  # noqa: E402
 from lumensynth import menu  # noqa: E402
 from lumensynth import osc  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth.blackout import Blackout  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
@@ -28,9 +29,6 @@ from test_lumensynth_outputs import FakeScreens  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
 from test_lumensynth_touchosc import controls  # noqa: E402
 from test_lumensynth_touchosc import prop_of  # noqa: E402
-
-PAGE = os.path.join(ROOT, "lumensynth", "page.html")
-
 
 # --- The fade's level over beats
 
@@ -92,8 +90,7 @@ def test_help_lists_the_key_and_the_osc_address():
 
 
 def test_the_page_toggles_it_by_the_key_tables_blackout_action():
-    with open(PAGE, encoding="utf-8") as f:
-        page = f.read()
+    page = page_source.page_text()
     # the Global scope's dispatcher (keyBindings: capture phase, before any pane's own) runs it
     assert 'keyBindings.on("blackout", () => send(CFG.control.blackout));' in page
     assert 'id="blackoutBadge"' in page

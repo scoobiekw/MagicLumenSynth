@@ -35,6 +35,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import app as app_module  # noqa: E402
 from lumensynth import menu  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth.feedback import OscFeedback  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
@@ -43,8 +44,7 @@ from lumensynth.osc import build_message  # noqa: E402
 
 
 def page():
-    with open(os.path.join(ROOT, "lumensynth", "page.html"), encoding="utf-8") as f:
-        return f.read()
+    return page_source.page_text()
 
 
 # --- settings.py: kept in inputs.json
