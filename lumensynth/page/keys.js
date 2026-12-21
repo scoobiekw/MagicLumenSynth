@@ -17,8 +17,12 @@ function nativeMenu(t, selected) {
   if (t.isContentEditable || t.tagName === "TEXTAREA") return true;
   return t.tagName === "INPUT" && /^(|text|search|url|email|password|number|tel)$/.test((t.type || "").toLowerCase());
 }
+function selectedAt(t) {    // the selected text, if the right-click is on it (not a selection elsewhere)
+  const s = window.getSelection();
+  return s && !s.isCollapsed && t && s.containsNode(t, true) ? String(s) : "";
+}
 document.addEventListener("contextmenu", e => {     // after the page's own menus, which prevent it
-  if (window.pywebview && !e.defaultPrevented && !nativeMenu(e.target, String(window.getSelection() || ""))) e.preventDefault();
+  if (window.pywebview && !e.defaultPrevented && !nativeMenu(e.target, selectedAt(e.target))) e.preventDefault();
 });
 // Whether a keydown is `binding` (keys.py: "Mod+Shift+S"): exactly its modifiers held (Mod: Cmd
 // on a Mac, else Ctrl); a letter by the character, a digit by the key (top row or number pad),

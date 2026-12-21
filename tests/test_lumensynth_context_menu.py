@@ -93,3 +93,20 @@ def test_the_page_keeps_the_native_menu_to_text_in_the_app_window_and_leaves_a_b
     handler = text[text.index('document.addEventListener("contextmenu"'):][:400]
     assert "defaultPrevented" in handler           # the page's own menus have already taken theirs
     assert "nativeMenu(" in handler and "window.pywebview" in handler
+
+
+def selected_at(selection, target):
+    return node(page_code("selectedAt") + f"""
+const sel = {json.dumps(selection)};
+globalThis.window = {{getSelection: () => sel && Object.assign({{toString: () => sel.text,
+  containsNode: n => sel.holds.includes(n.id)}}, sel)}};
+console.log(JSON.stringify(selectedAt({json.dumps(target)})));
+""")
+
+
+def test_selected_text_counts_only_where_the_right_click_is_on_it():
+    sel = {"text": "glow", "isCollapsed": False, "holds": ["label"]}
+    assert selected_at(sel, {"id": "label"}) == "glow"
+    assert selected_at(sel, {"id": "mapping"}) == ""           # a selection elsewhere: not this click's
+    assert selected_at(dict(sel, isCollapsed=True), {"id": "label"}) == ""
+    assert selected_at(None, {"id": "label"}) == ""
