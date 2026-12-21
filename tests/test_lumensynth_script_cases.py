@@ -80,6 +80,10 @@ LUA_DRIFTS = [
     ("NEST_BUTTON", "if count == place then return n end", "if count == place then return n + 1 end"),
     ("TAB", 'kept[#kept + 1] = self.name .. ":" .. step', 'kept[#kept + 1] = self.name .. "=" .. step'),
     ("JOYSTICK", "m = math.min(m * m, 1)", "m = math.min(m, 1)"),
+    ("CARD", "value[5], self.color.a)", "value[5], 1)"),
+    ("BYPASS", 'l.values.text = "Bypassed"', 'l.values.text = "Off"'),
+    ("MENU", "m.visible = not m.visible", "m.visible = true"),
+    ("BAR", "local DIM = 0.45", "local DIM = 0.5"),
 ]
 JS_DRIFTS = [
     ("LIT", "Color(0.85, 0.12, 0.12)", "Color(0.85, 0.12, 0.2)"),
@@ -87,6 +91,10 @@ JS_DRIFTS = [
     ("NEST_BUTTON", "if (count === place) return n;", "if (count === place) return n + 1;"),
     ("TAB", 'kept.push(self.name + ":" + step);', 'kept.push(self.name + "=" + step);'),
     ("JOYSTICK", "m = Math.min(m * m, 1);", "m = Math.min(m, 1);"),
+    ("CARD", "value[4], self.color.a);", "value[4], 1);"),
+    ("BYPASS", '"Bypassed" : "Bypass"', '"Off" : "Bypass"'),
+    ("MENU", "menu.visible = !menu.visible", "menu.visible = true"),
+    ("BAR", "item === page[1] ? 1 : DIM", "item === page[1] ? DIM : 1"),
 ]
 
 

@@ -11,7 +11,7 @@ script sees: self (its tag, values, colour, messages...), its parent and root, g
 
 expect's keys: "sent", what it sent since the expect before, [[address, [args]]]; "took", whether
 onReceiveOSC took each message heard since (returned true); a property of the control ("x", "y", "text",
-"touch", "color" [r, g, b], "visible", "interactive", "steps", "textSize", "frame" [x, y, w, h],
+"touch", "color" [r, g, b] (a node's may give a 4th, its alpha), "alpha", "visible", "interactive", "steps", "textSize", "frame" [x, y, w, h],
 "enabled", each message's flag) or of another control by name ("<name>.<property>"); and
 "<name>.notified", the notifies it got since the expect before, [[key, value]]."""
 from lumensynth import matrix
@@ -414,3 +414,57 @@ case("TAB", "a layout sent whole again: takes the step noted in the root's memor
          init(), update(), expect({"page_a.visible": True, "tab_memory.text": "other:1 tabs_main:1"}, x=1,
                                   sent=[[SYNC, ["fx3"]]])],
      elsewhere=[label("tab_memory", text="other:1 tabs_main:1"), *TAB_TREE[1:]])
+
+
+# ------------------------------------------------------------ the top bar, menus and module cards (#727)
+case("CARD", "a tab's target recolours it, as opaque as it was; other notifies leave it", node("ctl", color=(*BASE, 0.5)), [
+    init(), target(2, 1), expect(color=[0.5, 0.3, 0.7], alpha=0.5),
+    notify("target", [1, 1]), expect(color=[0.5, 0.3, 0.7]), notify("other", 3), expect(color=[0.5, 0.3, 0.7])])
+
+CARD_AROUND = [label("ctl_label"), node("ctl_card"), node("ctl_card_edge"), node("ctl_card_shade", visible=False)]
+case("BYPASS", "on, the fill goes, the label reads Bypassed outlined, the card dims and its shade shows",
+     node("ctl", color=BASE), [
+         init(), expect({"ctl_label.text": "Bypass", "ctl_label.outline": False, "ctl_card.alpha": 0.13,
+                         "ctl_card_edge.alpha": 0.5, "ctl_card_shade.visible": False}, alpha=1),
+         press(), expect({"ctl_label.text": "Bypassed", "ctl_label.outline": True, "ctl_card.alpha": 0.05,
+                          "ctl_card_edge.alpha": 0.25, "ctl_card_shade.visible": True}, alpha=0, color=BASE),
+         release(), expect({"ctl_label.text": "Bypass", "ctl_card.alpha": 0.13, "ctl_card_shade.visible": False}, alpha=1)],
+     around=CARD_AROUND)
+
+MENUS = [node("menu_inputs", "GROUP", visible=False), node("menu_setup", "GROUP"), node("master", "RADIO", steps=8),
+         node("page_setup", "GROUP", children=[node("setup_tabs", "RADIO", steps=4)])]
+case("MENU", "open: shows its menu and closes the others; pressed again, hides it", node("ctl", tag="open:menu_inputs"), [
+    press(), expect({"menu_inputs.visible": True, "menu_setup.visible": False}), release(),
+    press(), expect({"menu_inputs.visible": False, "menu_setup.visible": False, "master.x": 0})], elsewhere=MENUS)
+case("MENU", "go: closes the menus and picks the master's step", node("ctl", tag="go:3"), [
+    press(), expect({"menu_setup.visible": False, "master.x": 3, "setup_tabs.x": 0})], elsewhere=MENUS)
+case("MENU", "go: with a row picks the inner tab first", node("ctl", tag="go:5:setup_tabs:2"), [
+    press(), expect({"master.x": 5, "setup_tabs.x": 2}), release(), expect({"master.x": 5})], elsewhere=MENUS)
+
+
+def bar(master, setup=0):
+    items = [node("bar_perform_box"), node("bar_inputs_box"), node("bar_tab_box", visible=False),
+             node("bar_tab", visible=False), label("bar_tab_label", visible=False)]
+    return (node("ctl", "GROUP", tag="0 perform ff0000 Perform\n2 inputs 00ff00 Cam 1\n5:setup_tabs:1 setup 0000ff Dest",
+                 children=items),
+            [node("master", "RADIO", steps=8, x=master),
+             node("page_setup", "GROUP", children=[node("setup_tabs", "RADIO", steps=4, x=setup)])])
+
+
+control, around = bar(0)
+case("BAR", "on Perform: its box lit, the others dim, the page tab kept dim", control, [
+    init(), update(), expect({"bar_perform_box.alpha": 1, "bar_inputs_box.alpha": 0.45, "bar_tab_box.alpha": 0.45,
+                              "bar_tab_box.visible": False})], elsewhere=around)
+control, around = bar(2)
+case("BAR", "a menu's page: its item lit, its own tab in the bar", control, [
+    init(), update(), expect({"bar_perform_box.alpha": 0.45, "bar_inputs_box.alpha": 1, "bar_tab_box.color": [0, 1, 0],
+                              "bar_tab_box.alpha": 1, "bar_tab_label.text": "Cam 1", "bar_tab.tag": "go:2",
+                              "bar_tab_box.visible": True, "bar_tab.visible": True, "bar_tab_label.visible": True})],
+     elsewhere=around)
+control, around = bar(5, 1)
+case("BAR", "a page of a tab row inside the master's step", control, [
+    init(), update(), expect({"bar_inputs_box.alpha": 0.45, "bar_tab_box.color": [0, 0, 1], "bar_tab_label.text": "Dest",
+                              "bar_tab.tag": "go:5:setup_tabs:1"})], elsewhere=around)
+control, around = bar(5, 0)
+case("BAR", "a step none of its pages is: nothing changes", control, [
+    init(), update(), expect({"bar_perform_box.alpha": 1, "bar_tab_box.visible": False})], elsewhere=around)

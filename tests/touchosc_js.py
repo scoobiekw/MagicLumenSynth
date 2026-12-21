@@ -36,7 +36,7 @@ class N {
     this.visible = spec.visible; this.interactive = spec.interactive; this.steps = spec.steps;
     this.textSize = spec.textSize; this.props = {script: ""}; this.env = null; this.notified = [];
     const c = spec.color, f = spec.frame;
-    this.rgb = Color(c[0], c[1], c[2]);
+    this.rgb = Color(c[0], c[1], c[2], c[3]);
     this.frame = {x: f[0], y: f[1], w: f[2], h: f[3]};
     this.vals = Object.assign({}, spec.values);
     this.messages = {OSC: spec.messages.map(on => ({enabled: on}))};
@@ -83,6 +83,7 @@ function run(c) {
     if (what === "notified") return n.notified;
     if (["x", "y", "touch", "text"].includes(what)) return n.vals[what];
     if (what === "color") return [n.rgb.r, n.rgb.g, n.rgb.b];
+    if (what === "alpha") return n.rgb.a;
     if (what === "frame") return [n.frame.x, n.frame.y, n.frame.w, n.frame.h];
     if (what === "enabled") return n.messages.OSC.map(m => m.enabled);
     return n[what];

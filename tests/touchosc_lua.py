@@ -98,7 +98,7 @@ function scene_node(spec, parent)
   local c, f = spec.color, spec.frame
   local n = {name = spec.name, tag = spec.tag, type = spec.type, visible = spec.visible,
              interactive = spec.interactive, steps = spec.steps, textSize = spec.textSize,
-             color = Color(c[1], c[2], c[3]), frame = {x = f[1], y = f[2], w = f[3], h = f[4]},
+             color = Color(c[1], c[2], c[3], c[4]), frame = {x = f[1], y = f[2], w = f[3], h = f[4]},
              parent = parent, children = {}, _notified = {}, findByName = find, notify = notify}
   local store = {}
   for k, v in pairs(spec.values) do store[k] = v end
@@ -180,6 +180,8 @@ class Scene:
             return n._store[what]
         if what == "color":
             return [n.color.r, n.color.g, n.color.b]
+        if what == "alpha":
+            return n.color.a
         if what == "frame":
             return [n.frame.x, n.frame.y, n.frame.w, n.frame.h]
         if what == "enabled":
