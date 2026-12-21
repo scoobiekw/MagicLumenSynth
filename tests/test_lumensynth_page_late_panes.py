@@ -23,6 +23,11 @@ from lumensynth.app import App  # noqa: E402
 PATCH = os.path.join(ROOT, "patches", "mapping_two_projector_blend.json")    # has the Mapping and Canvas panes too
 
 needs_browser = pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+# As in test_lumensynth_page_redraw.py: on the Linux CI job's software GL (Mesa llvmpipe) the patch's
+# 12 instances didn't reach the page within the 120 s settle time. Where a pane goes doesn't depend on
+# the platform, so Windows, which has a GPU, checks it.
+on_windows = pytest.mark.skipif(sys.platform != "win32",
+                                reason="checked on Windows: on software GL the patch doesn't reliably reach the page in time")
 
 # each tile: its pane, whether the pane's element is in the tile's body, and whether it is on screen
 TILES = ("[...document.querySelectorAll('#tiles .tile')].map(t => { const body = t.querySelector('.tile-body');"
@@ -70,6 +75,7 @@ def tiles_once_laid_out(page, want, timeout=30):
 
 
 @needs_browser
+@on_windows
 def test_a_page_loaded_with_every_pane_shown_has_each_pane_in_its_tile(app):
     for pane in layout.STARTS_HIDDEN:                  # the Shader manager, DMX, Audio and OSC monitor start hidden
         shown = app.edit_layout({"op": "show", "pane": pane})
