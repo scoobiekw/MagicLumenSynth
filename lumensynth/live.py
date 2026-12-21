@@ -1,12 +1,15 @@
 """The live run: frames paced at 60 fps, the clock following the wall clock (#55). The app
 (app.py) and the headless run (python -m lumensynth --headless) both run frames through it."""
 import collections
+import contextlib
 import ctypes
 import sys
 import threading
 import time
 
 import numpy as np
+
+from . import frame_timing
 
 FPS = 60
 YIELD = 0.001           # seconds a late frame waits for control messages before it takes Host.lock
@@ -279,13 +282,16 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     took (before_frame, the frame and each_frame). After that, with the lock free, the frame
     is presented (Host.present: the projector windows' swaps, which wait for a screen's refresh),
     so that wait is neither in the meter's time nor in anyone's wait for the lock (#506).
+    On Windows the calling thread runs the frames as an MMCSS task (frame_timing, #703).
     Returns (frames run, frames late)."""
     rate = fps if callable(fps) else (lambda: fps)
     frames, late = 0, 0
     fine_timer = sys.platform == "win32"
     if fine_timer:
         ctypes.windll.winmm.timeBeginPeriod(1)          # 1 ms sleeps, not 15.6 ms
+    raised = contextlib.ExitStack()
     try:
+        raised.enter_context(frame_timing.frame_thread())   # an MMCSS task: starts on time under load (#703)
         start = due = time.perf_counter()
         period = 1.0 / rate()
         if clock is None:
@@ -326,6 +332,7 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     except KeyboardInterrupt:
         pass
     finally:
+        raised.close()
         if fine_timer:
             ctypes.windll.winmm.timeEndPeriod(1)
     return frames, late
