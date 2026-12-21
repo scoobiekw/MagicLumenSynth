@@ -1541,7 +1541,8 @@ function flush() {
     const now = getMillis();
     for (const [a] of out) if (!a.endsWith("/reset")) sentAt.set(lower(a), now);
     send({osc: out});
-  } else if (!online) { queue = []; pending.clear(); }
+  } else if (!online) { queue = []; pending.clear(); asking.clear(); settling.clear(); }
+  if (online && asking.size) { askSync([...asking]); asking.clear(); }
   for (const n of updating) n.env.update();
   for (const n of dirty) draw(n);
   dirty.clear();
@@ -1551,25 +1552,34 @@ requestAnimationFrame(flush);
 
 // ------------------------------------------------------------ the host's feedback
 function touched(k) { const l = listeners.get(k); return !!l && l.some(n => n.vals.touch); }
-// After a release, once the echoes have passed, the host's own value of the control's instances
-// (a full sync of them): it settles there in one step, never back through older echoes
-const settling = new Map();         // owner id -> timer
+// After a release, the host's own value of the control's instances (a full sync of them), asked
+// once the hand's last value is sent: the host applies a page's messages in order, so its answer
+// comes after them. Until it does, no other feedback of those instances is shown: a late echo of
+// an earlier value (Wi-Fi holds them back) would move the control back, then forward (#686)
+const settling = new Map();         // owner id -> when the host's answer stops being waited for
+const asking = new Set();           // owner ids to ask for after the next send
+const SETTLE_WAIT = 2000;           // ms: the answer lost (a reconnect asks for every value anyway)
+function owner(k) { const parts = k.split("/"); return parts.length >= 4 && parts[1] === "lumensynth" ? parts[2] : null; }
 function settle(node) {
   for (const m of node.messages.OSC) {
-    const parts = lower(m.address || "").split("/");
-    if (parts.length < 4 || parts[1] !== "lumensynth") continue;
-    const id = parts[2];
-    clearTimeout(settling.get(id));
-    settling.set(id, setTimeout(() => { settling.delete(id); if (online) askSync([id]); }, QUIET));
+    const id = owner(lower(m.address || ""));
+    if (id === null) continue;
+    settling.set(id, getMillis() + SETTLE_WAIT);
+    asking.add(id);
   }
 }
 window.__lumen.touched = touched; window.__lumen.settle = settle;
 function heard(vals, full) {
   const now = getMillis();
+  if (full) for (const a in vals) settling.delete(owner(lower(a)));   // the host's answer: settled
   for (const a in vals) {
     const k = lower(a), t = sentAt.get(k);
     if (touched(k)) continue;                                        // a finger on it: the hand wins, as in TouchOSC
     if (!full && t !== undefined && now - t < QUIET) continue;       // a late echo of what the hand sent
+    if (!full && settling.has(owner(k))) {                           // released, the host's answer still to come
+      if (now < settling.get(owner(k))) continue;
+      settling.delete(owner(k));
+    }
     receive(a, vals[a]);
   }
 }

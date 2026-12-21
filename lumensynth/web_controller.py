@@ -264,6 +264,9 @@ class WebController:
         self._layout_due = threading.Event()    # a new version for the feedback thread to push
         # feedback: what the frame thread noted (control_listeners), listed by the feedback thread
         self.noted = Noted()
+        # a full sync and a feedback pass, one at a time: a pass that read the values before a full
+        # sync and diffed them after would send the older values last (a fader bounced, #686)
+        self.feed_lock = threading.Lock()
         self.pace = Pace(0.0)           # the thread's own period paces what moves; every value each FULL_EVERY
         self._listener = None
 
@@ -544,13 +547,14 @@ class WebController:
     def send_full(self, client, only=None):
         """Every value the layout listens on, "full"; with `only` (lower-case ids), those under
         them (/lumensynth/<id>/...) alone."""
-        values = self._listed(self.host.controls(breathe=True))
-        if only is not None:
-            values = {a: v for a, v in values.items() if _owner(a) in only}
-        subs = self.subs
-        with client.lock:
-            client.last.update(values)
-        client.send({"values": {subs.get(a, a): v for a, v in values.items()}, "full": True})
+        with self.feed_lock:
+            values = self._listed(self.host.controls(breathe=True))
+            if only is not None:
+                values = {a: v for a, v in values.items() if _owner(a) in only}
+            subs = self.subs
+            with client.lock:
+                client.last.update(values)
+            client.send({"values": {subs.get(a, a): v for a, v in values.items()}, "full": True})
 
     def feedback_once(self, every=False):
         """Send each page what changed among the values the layout listens on since it was last
@@ -560,15 +564,16 @@ class WebController:
             clients = [c for c in self.clients if not c.closed]
         if not clients or not self.subs:
             return
-        params, edited = self.noted.take()
-        values = list(self._listed(listing(self.host, params & self.params, every or edited, moving=True)).items())
-        subs = self.subs
-        for c in clients:
-            with c.lock:
-                diff = changed(c.last, values)
-            if diff:
-                c.send({"values": {subs.get(a, a): v for a, v in diff}})
-                self.feedback_frames += 1
+        with self.feed_lock:
+            params, edited = self.noted.take()
+            values = list(self._listed(listing(self.host, params & self.params, every or edited, moving=True)).items())
+            subs = self.subs
+            for c in clients:
+                with c.lock:
+                    diff = changed(c.last, values)
+                if diff:
+                    c.send({"values": {subs.get(a, a): v for a, v in diff}})
+                    self.feedback_frames += 1
 
     def _feedback_loop(self, stop):
         period, looked = 1.0 / FEEDBACK_HZ, 0.0
