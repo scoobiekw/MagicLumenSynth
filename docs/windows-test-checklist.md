@@ -73,6 +73,9 @@ If something fails, attach the log: **Help > Show the log folder** opens it.
       the layout draws; faders, XY pads and buttons work. Drag the crossfader and lift your finger:
       it stays where you left it, with no jump back and forth. Turn the iPad round and back: the
       layout still fits.
+- [ ] **Web controller Viewers:** on the iPad, tap **Viewers**: Side A, Side B and Selected move live;
+      pick another source in a tile, reload the page: it is kept. Tap a tile for it larger. Turn
+      Wi-Fi off and on, and send the page to the background and back: the pictures come back.
 - [ ] **Two controllers at once** (a main and a backup tablet): both follow each other's changes.
 - [ ] **DMX:** a console's Art-Net or sACN fader, mapped with Learn (#605), drives its control; View > DMX input turns it off.
 - [ ] **PTZ** (if you have one): VISCA over IP and NDI PTZ pan, tilt and zoom the camera; small
