@@ -211,6 +211,15 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            does nothing. One of a parameter called reset (Feedback's
                                            Trigger) is that parameter's. An instance added since
                                            the patch was saved has nothing to go back to: unchanged
+    /lumensynth/<instance>/copy_to <other>     Copy to… (instance_values.py, #144): the other instance,
+    /lumensynth/<instance>/swap_with <other>   of the same module, takes its values, field depths,
+                                           per-beat rates and modulators (never wires or names), or
+                                           the two swap them
+    /lumensynth/<instance>/defaults        Reset to defaults: as a new one of its module starts, its
+                                           Ranges and glide times its module's too (not /reset: the
+                                           patch as saved). Each is one step of Undo,
+                                           gliding and waiting for its quantize as a hand move does;
+                                           a 0 to /defaults (a button's release) does nothing
     /lumensynth/instance/add <module> [<id>]   live edits (edits.py, apply_edits): compiled off
     /lumensynth/instance/remove <id>           air and swapped in on a frame boundary; from
     /lumensynth/instance/rename <id> <new id>  another thread, checked at once and applied at
@@ -309,6 +318,7 @@ from . import ffgl_sources
 from . import graph_history
 from . import group_library as group_library_module
 from . import groups as groups_module
+from . import instance_values
 from . import layout as layout_module
 from . import looks as looks_module
 from . import mapping as mapping_module
@@ -520,6 +530,9 @@ PTZ_ACTIONS = ("learn", "mark", "edit", "save", "use", "degrees")
 LOOK = "look"                       # /lumensynth/<router>/look[/save] <input> <name>: the deprecated alias (swap.py)
 LOOK_ADDRESS = PREFIX + "/{instance}/" + LOOK
 SWAP_ADDRESS = PREFIX + "/{instance}/swap"      # /lumensynth/<group>/swap <name> (swap.py)
+COPY_TO_ADDRESS = PREFIX + "/{instance}/" + instance_values.COPY_TO       # <other instance> (#144)
+SWAP_WITH_ADDRESS = PREFIX + "/{instance}/" + instance_values.SWAP_WITH   # <other instance>
+DEFAULTS_ADDRESS = PREFIX + "/{instance}/" + instance_values.DEFAULTS     # Reset to defaults
 PICK = "pick"                       # /lumensynth/<tracker or key>/pick <x> <y>: its hue (a Key's colour) there
 PICK_ADDRESS = PREFIX + "/{instance}/" + PICK
 SURFACE_ADDRESS = PREFIX + "/{instance}/surface/{surface}/{which}/{n}"   # a Mapping's corner (feedback too)
@@ -1089,6 +1102,7 @@ class Host:
         with self.lock:
             if self.graph is not None:
                 self.graph.release()
+            self.sends.release_unused()     # what only the old patch sent: the new one's senders open from these (#701)
             self.programs.age()
             self.pool.age()
             self.graph, self.size = graph, size
@@ -1990,6 +2004,147 @@ class Host:
             return False, str(e)
         return True, ""
 
+    # ------------------------------------------------------------ Copy to, Swap values with, Reset to defaults (#144)
+    def copy_values(self, source, target):
+        """Copy to…: instance `target` takes instance `source`'s state (instance_values.py: values,
+        field depths, per-beat rates, modulators; not wires or names). One step of Undo, none when
+        nothing changes; values glide and wait for their quantize as a hand move's. Returns whether
+        anything changed. Raises ValueError: no such instance, the same one, or another module."""
+        with self.lock:
+            a, b = self._value_pair(source, target)
+            changed = self._record_states(instance_values.menu_label(instance_values.COPY_TO, a.name, b.name),
+                                          {b.id: self._state(a)})
+        if changed:
+            self._changed()
+        return changed
+
+    def swap_values(self, a, b):
+        """Swap values with…: instances `a` and `b` take each other's state, as copy_values carries
+        it, in one step of Undo. Returns whether anything changed. Raises ValueError as copy_values."""
+        with self.lock:
+            a, b = self._value_pair(a, b)
+            changed = self._record_states(instance_values.menu_label(instance_values.SWAP_WITH, a.name, b.name),
+                                          {a.id: self._state(b), b.id: self._state(a)})
+        if changed:
+            self._changed()
+        return changed
+
+    def reset_to_defaults(self, target):
+        """Reset to defaults: the instance as a new one of its module starts (instance_values.default:
+        every parameter its default, no depths, per-beat rates or modulators, and the module's
+        whole range and glide times: no Ranges or glides of the patch's), in one step of Undo.
+        Not reset (#652), which goes back to the patch as saved. Returns whether anything changed.
+        Raises ValueError for no such instance."""
+        with self.lock:
+            inst = self._known_instance(str(target))
+            fresh = instance_values.default(inst.manifest, lambda p: _routes(inst, p))
+            changed = self._record_states(instance_values.menu_label(instance_values.DEFAULTS, inst.name),
+                                          {inst.id: fresh})
+        if changed:
+            self._changed()
+        return changed
+
+    def _value_pair(self, a, b):
+        """The two instances a copy or swap names (host locked). Raises ValueError."""
+        if self.graph is None:
+            raise ValueError("no patch loaded")
+        a, b = self._known_instance(str(a)), self._known_instance(str(b))
+        instance_values.check(a, b)
+        return a, b
+
+    def _carried(self, inst):
+        return instance_values.carried(inst.manifest, lambda p: _routes(inst, p))
+
+    def _state(self, inst, controls=False):
+        """Instance inst's state as instance_values.py has it (host locked): each value where it is
+        set (_now_value: waiting for its quantize or held for Take included). `controls`: its
+        Ranges and glide times too (what Reset to defaults clears, and so its undo step keeps)."""
+        v = inst.values
+        state = {"params": {p.id: copy.deepcopy(self._now_value(inst, p)) for p in self._carried(inst)},
+                 "depth": dict(v.depths), "per_beat": sorted(v.per_beat), "mods": v.mod_settings()}
+        if controls:
+            state.update(ranges=v.range_settings(), glide=dict(v.glide_override))
+        return state
+
+    def _put_state(self, inst, state):
+        """Give instance inst a state (host locked): a value as a hand move sets it, skipping one
+        already there and one its module hasn't; the rest as a Preset recall does. Whether
+        anything changed."""
+        v, changed = inst.values, False
+        if "ranges" in state and state["ranges"] != v.range_settings():     # before the values it clamps
+            for pid in list(v.ranges):
+                v.set_range(pid, [])
+            for pid, span in state["ranges"].items():
+                v.set_range(pid, list(span))
+            changed = True
+        if "glide" in state and state["glide"] != v.glide_override:        # before the values that glide
+            for pid in list(v.glide_override):
+                v.set_glide(pid, [])
+            for pid, seconds in state["glide"].items():
+                v.set_glide(pid, [seconds])
+            changed = True
+        for p in self._carried(inst):
+            if p.id not in state["params"]:
+                continue
+            want, was = state["params"][p.id], self._now_value(inst, p)
+            if want is FOLLOWS or was is FOLLOWS:
+                if want is was:
+                    continue
+            else:
+                coerced = v.coerce(p, [want])
+                if coerced is None or coerced == v.coerce(p, [was]):
+                    continue
+            changed = self._put_value(inst, p, want) or changed
+        for pid, d in state["depth"].items():
+            if v.depths.get(pid) != d:
+                changed = v.set_depth(pid, [d]) or changed
+        rates = {p.id for p in inst.manifest.parameters if p.rate}
+        per_beat = {k for k in state["per_beat"] if k in rates}
+        if per_beat != v.per_beat:
+            v.per_beat, changed = per_beat, True
+        mods = {pid: m for pid, m in state["mods"].items()     # those its module has (rows grown apart)
+                if v.modulatable(inst.manifest.parameter(pid))}
+        if mods != v.mod_settings():
+            v.set_mods(mods)
+            changed = True
+        self._stop_fade(inst)                           # as a hand on its values would
+        return changed
+
+    def _record_states(self, label, wanted):
+        """Give each instance id of `wanted` its state, as one step of Undo (host locked), each
+        state taken before any is put (a swap). Whether anything changed (no step if not)."""
+        before = {iid: self._state(self.graph.instances[iid], controls="ranges" in wanted[iid]) for iid in wanted}
+        changed = False
+        for iid, state in wanted.items():
+            changed = self._put_state(self.graph.instances[iid], state) or changed
+        if changed:
+            self._graph_history.record_states(label, [(iid, before[iid], copy.deepcopy(wanted[iid]))
+                                                      for iid in wanted])
+        return changed
+
+    def _values_message(self, name, args):
+        """/lumensynth/<instance>/copy_to <other>, /lumensynth/<instance>/swap_with <other> and
+        /lumensynth/<instance>/defaults, else None: a parameter of that name keeps its address."""
+        parts = name.strip("/").split("/")
+        if not (len(parts) == 3 and parts[0] == PREFIX.strip("/") and parts[2] in instance_values.ACTIONS):
+            return None
+        inst = self._instance(parts[1])
+        if inst is None or inst.manifest.parameter(parts[2]) is not None:
+            return None
+        action = parts[2]
+        try:
+            if action == instance_values.DEFAULTS:
+                if args and (args[0] is False or first_number(args) == 0):
+                    return True, ""                 # a button's release
+                self.reset_to_defaults(inst.id)
+                return True, ""
+            if len(args) != 1 or not isinstance(args[0], str):
+                return False, "not another instance's id"
+            (self.copy_values if action == instance_values.COPY_TO else self.swap_values)(inst.id, args[0])
+        except ValueError as e:
+            return False, str(e)
+        return True, ""
+
     def _unconfirmed(self, inst, p, suffix, args):
         """Whether a control message sets a Matrix's crosspoint to a Feedback crosspoint
         (matrix.feedback) without "confirm" after its value: one the host refuses. Its Range,
@@ -2039,6 +2194,9 @@ class Host:
         mapped = self._mapping_message(name, args)
         if mapped is not None:
             return mapped
+        values = self._values_message(name, args)
+        if values is not None:
+            return values
         reset = self._reset_message(name, args)
         if reset is not None:
             return reset
@@ -3740,6 +3898,12 @@ class Host:
                     if p is not None:
                         self._put_value(inst, p, v)
                 self._graph_history.moved(back)
+            elif back is not None and self._graph_history.states(back) is not None:
+                for iid, state in self._graph_history.states(back):     # a copy's, swap's or reset to defaults'
+                    inst = self.graph.instances.get(iid)
+                    if inst is not None:
+                        self._put_state(inst, state)
+                self._graph_history.moved(back)
             elif back is not None:
                 edited, _ = self._graph_history.target(before, back)    # raises: nothing changes
                 if not self._apply_edited(before, edited, edits, label, in_place=self._same_graph(before, edited)):
@@ -4413,8 +4577,8 @@ class Host:
         before = self.patch()
         back = self._history_op(edits)
         if back is not None:
-            if self._graph_history.values(back) is not None:
-                return None                                 # a reset's step: values only
+            if self._graph_history.values(back) is not None or self._graph_history.states(back) is not None:
+                return None                                 # a reset's, copy's or swap's step: values only
             edited, _ = self._graph_history.target(before, back)
             if self._same_graph(before, edited):
                 return None

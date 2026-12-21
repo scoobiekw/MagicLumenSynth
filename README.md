@@ -151,7 +151,10 @@ plugins with `tools/build_ffgl.py` (CMake and Visual Studio's C++ tools).
 play; MilkDrop 3's `.milk2` as its first preset) run as modules, drawn by the host itself
 (docs/adr/0006): their per-frame and per-pixel equations, warp mesh, custom waves and shapes,
 and their HLSL warp and composite shaders, translated to GLSL. Their base values (zoom, rotation,
-warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**; `bass`, `mid`
+warp, decay, gamma, echo...) are parameters, with a time speed and **Audio response**, and NestDrop's
+deck controls: **Speeds** (how fast the preset's own zoom, rotation, warp, motion and stretch run),
+**Bass**, **Mid** and **Treble gain**, and a **Wave mode** (picking presets is the Group library's
+Swap: each preset saved as a library Group); `bass`, `mid`
 and `treb` and the waves come from the audio input (File > Settings, Audio). A picture wired to
 **Picture in** is drawn into the preset's feedback, as NestDrop's sprites are. They live in the
 Shaders folder's `MilkDrop` (subfolders are submenus of **Shaders > MilkDrop**), with the
@@ -290,6 +293,18 @@ two quick taps that barely move it, the second within about 0.3 s of the first (
 move doesn't count); on a shared page it resets the Group its tab picked. Each fader's TouchOSC
 default is its saved value too.
 
+**Copy, swap and reset to defaults.** An instance's panel (its **Values…** button, beside Preset) and
+its box's right-click menu in the node graph have **Copy values to** and **Swap values with**, which
+list the patch's other instances of the same module, and **Reset to defaults**. A copy gives the
+other instance this one's parameter values, modulators, field depths and per-beat rates; a swap
+trades them; Reset to defaults makes the instance as a new one of its module starts, every
+parameter its default with no modulators or field depths, and its Ranges (Min/Max) and glide times
+back to its module's. Copy and swap leave Ranges and glide times alone, and none of them touches
+wires, names, Bypass or a Matrix's routing. Each is one step of Undo, and values glide as a
+hand move's do. Over OSC: `/lumensynth/<instance>/copy_to <other>`, `/lumensynth/<instance>/swap_with
+<other>` and `/lumensynth/<instance>/defaults` (a 0, a button's release, does nothing). Reset to
+defaults is not `/reset` above, which goes back to the patch as saved.
+
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
 radios driven by a short Lua script: their tag holds the address and the choice for each step.
 `python tools/touchosc_layout.py` rebuilds the file from the rig's modules;
@@ -306,10 +321,15 @@ and presets for each PTZ camera. It is served on TCP 9013 on every network, apar
 page, and serves the controller alone; its link carries a pairing code, and a page without it is
 refused (New code there closes the old link). At most four pages at once.
 
+The camera opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work
+(every iPad browser draws with Safari's engine): a drag on a control never scrolls, zooms or
+reloads the page, and the layout shrinks to fit while Chrome's toolbar is showing.
+
 **On an iPad for a show** (scoobiekw/MagicLumenSynth#686):
 
-- **Home Screen:** in Safari, Share > **Add to Home Screen**. It opens full screen with no Safari
-  bars, under its own icon, and keeps the pairing code.
+- **Home Screen:** in Safari, Share > **Add to Home Screen** (in Chrome, the Share button in the
+  address bar > Add to Home Screen). It opens full screen with no browser bars, under its own
+  icon, and keeps the pairing code.
 - **Screen awake:** the page keeps the screen on while it is open, from the first touch and again
   after it comes back from the background. iPadOS before 18.4 doesn't allow that from a Home
   Screen app: set **Settings > Display & Brightness > Auto-Lock** to **Never** for the show.
@@ -359,6 +379,12 @@ Message (Chataigne's generic OSC module).
 on the Mac (Apple Silicon or Intel, macOS 14 or later, which the app needs too). Both bundle the
 page, the modules, the TouchOSC layout, the shared shaders (`shaders/*.glsl`) and
 `THIRD_PARTY_NOTICES.md`.
+Both compile the graph walk (`graph.py`, `params.py`, `routers.py`, `on_air.py`) with Cython first
+(`tools/compile_graph.py`; 0.3–1 ms less a frame on the performance rig, docs/research/render-performance.md), in a staging copy under
+`build\compiled`, never in the tree, and build the app from that copy. That needs a C compiler:
+Visual Studio's C++ build tools on Windows, Xcode's command-line tools on macOS. Without one the
+build says so and goes on in plain Python. `--self-test` reports which form the app runs
+(`"graph_walk"` in `self-test.json`: `compiled` or `python`), and `release.ps1` prints it.
 
 **Releasing:** write the release notes (`powershell -File release.ps1 -DraftNotes -Notes notes.md`
 drafts them from the pull requests merged since the last release, for you to rewrite), then on
@@ -380,8 +406,9 @@ Publishing starts the **MagicLumenSynth release builds** workflow
 (`.github/workflows/host-release.yml`), which attaches `MagicLumenSynth-mac-arm64.zip` and
 `MagicLumenSynth-mac-x86_64.zip`; the script waits for it and checks all three files are there.
 So that a broken Mac build shows up before a release stalls on it, a pull request that changes the
-Mac build (`build_lumensynth_mac.sh`, `requirements/app-macos.txt`, `host-release.yml`,
-`lumensynth_app.py`, `tools/link_ndi_runtime_mac.sh` or `icon.icns`) runs the same workflow's Mac jobs as its **Mac app build**
+Mac build (`build_lumensynth_mac.sh`, `requirements/app-macos.txt`, `requirements/build.txt`,
+`host-release.yml`, `lumensynth_app.py`, `tools/compile_graph.py`, `tools/link_ndi_runtime_mac.sh`
+or `icon.icns`) runs the same workflow's Mac jobs as its **Mac app build**
 checks: they build and self-test the pull request's code and attach nothing.
 The update check (`lumensynth/updater.py`) looks only at `magiclumensynth-v*` releases and
 finds them by these file names. It runs when the app starts (in the background; not with

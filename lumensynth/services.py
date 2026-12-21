@@ -576,8 +576,11 @@ class FullScreenService(SendService):
     def after(self, inst, params, on_air):
         self._encode(inst, params)
         sends = self.graph.sends
-        if on_air and params["on"]:
+        if params["on"]:
             name = screens.sender_name(inst.id)
+            if not on_air:                      # the warm-up: its sender stays, or opens at its first send
+                sends.open("spout", name, inst.id)
+                return
             sends.send("spout", name, self.texture, inst.id)
             sends.screens.show(inst.id, params["display"], params["scaling"], name)
 
@@ -802,6 +805,7 @@ class MappingService(SendService):
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self.blank = ctx.texture((1, 1), 4)     # bound for a blend check on a surface with no wire
         self._raw, self._surfaces = None, None  # the mapping as last drawn, and its surfaces' geometry
+        self._checked = (None, None)            # (field, normalized) as last checked: see _mapping (#707)
         self._meshes = []                       # the mesh vertex buffers and arrays it made
         self.mask_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
         self.apply_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + APPLY_MASK)
@@ -828,17 +832,28 @@ class MappingService(SendService):
         """The Mapping's output, (width, height) px."""
         return max(1, int(round(params["width"]))), max(1, int(round(params["height"])))
 
+    def _mapping(self, raw):
+        """mapping.normalize of the instance's mapping field `raw`, checked again only when the
+        Host gives the field a new value (an edit, a load, an undo: it never changes one in
+        place), not every frame (#707). The result is shared: read it, never change it."""
+        field, normalized = self._checked
+        if raw is not field or normalized is None:
+            normalized = mapping_module.normalize(raw)
+            self._checked = (raw, normalized)
+        return normalized
+
     def _geometry(self, raw):
-        """[(surface, box, to_unit, to_input, mesh vertex array or None)] for the surfaces of the
-        instance's mapping field `raw` that can be drawn. Made again only when the Host gives the
-        field a new value (an edit), so a dense mesh costs nothing on a frame it doesn't change."""
+        """[(surface, mesh vertex array or None, its uniforms that don't change from frame to
+        frame as ((name, value), ...))] for the surfaces of the instance's mapping field `raw`
+        that can be drawn. Made again only when the Host gives the field a new value (an edit),
+        so a dense mesh costs nothing on a frame it doesn't change."""
         if raw is self._raw and self._surfaces is not None:
             return self._surfaces
         for obj in self._meshes:
             obj.release()
         self._meshes = []
         out = []
-        for s in mapping_module.normalize(raw)["surfaces"]:
+        for s in self._mapping(raw)["surfaces"]:
             pin, region = regions.homography(regions.UNIT, s["to"]), regions.homography(regions.UNIT, s["from"])
             if pin is None or region is None:
                 continue                        # a degenerate quad: nothing to draw
@@ -854,7 +869,10 @@ class MappingService(SendService):
                 vao = self.graph.ctx.vertex_array(self.surface_program, [(buffer, "4f 2f", "in_position", "in_grid")])
                 self._meshes += [vao, buffer]
             if vao is not None or (box[0] < box[2] and box[1] < box[3]):
-                out.append((s, box, _gl_matrix(to_unit), _gl_matrix(region), vao))
+                fixed = (("box", box), ("to_unit", _gl_matrix(to_unit)), ("to_input", _gl_matrix(region)),
+                         ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
+                         ("meshed", int(vao is not None)), ("soft", tuple(float(v) for v in s["soft"])))
+                out.append((s, vao, tuple((n, v) for n, v in fixed if self.surface_program.get(n, None) is not None)))
         self._raw, self._surfaces = raw, out
         return out
 
@@ -882,7 +900,7 @@ class MappingService(SendService):
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
         try:
-            for s, box, to_unit, to_input, mesh_vao in surfaces:
+            for s, mesh_vao, fixed in surfaces:
                 opacity = params.get(f"{s['id']}_opacity", 1.0) if params.get(f"{s['id']}_visible", True) else 0.0
                 wire = self.graph.wire_texture(inst, f"picture{s['input']}")
                 if (wire is None and check < 0) or opacity <= 0.0:
@@ -890,12 +908,12 @@ class MappingService(SendService):
                 texture, kind = wire if wire is not None else (self.blank, 0)     # a check samples nothing
                 texture.use(0)
                 self.sampler.use(0)
-                for name, value in (("source", 0), ("source_kind", kind), ("check", check), ("box", box), ("to_unit", to_unit),
-                                    ("to_input", to_input), ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
-                                    ("opacity", float(min(opacity, 1.0))), ("meshed", int(mesh_vao is not None)),
-                                    ("soft", tuple(float(v) for v in s["soft"]))):
+                for name, value in (("source", 0), ("source_kind", kind), ("check", check),
+                                    ("opacity", float(min(opacity, 1.0)))):
                     if prog.get(name, None) is not None:
                         prog[name].value = value
+                for name, value in fixed:
+                    prog[name].value = value
                 if mesh_vao is not None:
                     mesh_vao.render(moderngl.TRIANGLES)
                 else:
@@ -948,7 +966,7 @@ class MappingService(SendService):
         if not masks:
             return
         ctx = self.graph.ctx
-        key = repr((size, masks))
+        key = (size, masks)     # the cached masks (_mapping): == is quick on the same dicts
         if key != self._mask_key or self.coverage is None or self.coverage.size != size:
             if self.coverage is None or self.coverage.size != size:
                 for obj in (self.coverage_fbo, self.coverage):
@@ -1038,7 +1056,7 @@ class MappingService(SendService):
         """Every surface's outline and handles at its corner pin, the selected one last, then a
         crosshair on each point the editor has selected (Graph.map_marks)."""
         ctx, prog = self.graph.ctx, self.overlay_program
-        mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+        mapping = self._mapping(inst.extra.get(mapping_module.FIELD))
         surfaces = mapping["surfaces"]
         picked = self.graph.map_selected.get(inst.id)
         scale = max(1.0, min(size) / 1080.0)
@@ -1097,7 +1115,7 @@ class MappingService(SendService):
             self.picture_fbo.use()
             self._scan_pattern(pattern, size)
         elif not params["blackout"]:            # else black, under the edit overlay
-            mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
+            mapping = self._mapping(inst.extra.get(mapping_module.FIELD))
             if params["test_card"]:
                 self.picture_fbo.use()
                 self._test_card(inst, size)     # instead of the picture
@@ -1587,8 +1605,10 @@ class TrackerService(Service):
         self.previous_fbo = ctx.framebuffer(color_attachments=[self.previous_texture])
         self.has_previous = False               # the GPU keeps the frame before (the motion key)
         self._previous_y = None                 # the analysis's frame before (tracking.plate)
+        self._previous_at = None                # the graph frame it was read on
         self.plate = None                       # the analysis's (tracking.plate), or None
-        self._plate_buffer = None               # the readback that becomes the analysis's plate
+        self._plate_read = None                 # the read (Readback.read's number) that becomes the analysis's plate
+        self._plate_wanted = False              # a clean plate whose read hasn't started (both buffers waiting)
         self._fired = None                      # the plate Triggers' counts, as last seen
         self.last_frame = None                  # the last small frame mapped (BGR), for pick
         self.name = None                        # the instance name its Measurements are under
@@ -1629,11 +1649,11 @@ class TrackerService(Service):
         frame = self.last_frame
         return None if frame is None else tracking.hue_at(frame, x, y)
 
-    def _settings(self, params, previous=None):
+    def _settings(self, params, previous=None, frames=1):
         return tracking.Settings(
             key=params["key"], threshold=float(params["threshold"]), auto=bool(params["auto"]),
             invert=bool(params["invert"]), hue=float(params["hue"]), tolerance=float(params["tolerance"]),
-            most=float(params["most"]), plate=self.plate, previous=previous, lost=params["lost"],
+            most=float(params["most"]), plate=self.plate, previous=previous, frames=frames, lost=params["lost"],
             dish=(float(params["dish_x"]), float(params["dish_y"]), float(params["dish_radius"])))
 
     def after(self, inst, params, on_air):
@@ -1643,17 +1663,17 @@ class TrackerService(Service):
         clean, clear = (self._fired is not None and a != b for a, b in zip(counts, self._fired or counts))
         self._fired = counts
         if clear:
-            self.plated, self.plate, self._plate_buffer = False, None, None
+            self.plated, self.plate, self._plate_read, self._plate_wanted = False, None, None, False
         if not on_air:                          # the warm-up, or an inspection: nothing to measure
             return
-        plate_read = self.readback.pending is not None and self.readback.pending is self._plate_buffer
-        frame = self.readback.take()            # last frame's read: done by now
+        frame = self.readback.take()            # mapped before the frame's draws, once the GPU was done
         if frame is not None:
-            if plate_read:
-                self.plate, self._plate_buffer = tracking.plate(frame), None
+            if self._plate_read is not None and self.readback.taken >= self._plate_read:
+                self.plate, self._plate_read = tracking.plate(frame), None
             self.last_frame, before = frame, self._previous_y
-            self._previous_y = tracking.plate(frame)
-            self.tracker.hand(frame, self._settings(params, before))
+            frames = 1 if self._previous_at is None else max(1, self.readback.taken_frame - self._previous_at)
+            self._previous_y, self._previous_at = tracking.plate(frame), self.readback.taken_frame
+            self.tracker.hand(frame, self._settings(params, before, frames))
         wire = self.graph.wire_texture(inst, "picture")
         openings = self.graph.openings(inst, "picture")
         if any(n > self._openings.get(iid, n) for iid, n in openings.items()):   # one opened: #186, #190
@@ -1665,13 +1685,14 @@ class TrackerService(Service):
         if clean:
             self.readback.draw(texture, kind, self.plate_fbo, 1)
             self.plated = True
-        buffer = self.readback.read(texture, kind)
+        read = self.readback.read(texture, kind)    # None: both buffers still waiting for the GPU
         motion = params["key"] == "motion"
         if motion:                              # the frame before, for the next frame's pass
             self.readback.draw(texture, kind, self.previous_fbo, 1)
         self.has_previous = motion
-        if clean:
-            self._plate_buffer = buffer
+        self._plate_wanted |= clean
+        if self._plate_wanted and read is not None:
+            self._plate_read, self._plate_wanted = read, False
 
     def release(self):
         self.tracker.stop()
@@ -1752,9 +1773,12 @@ class FeedbackService(Service):
         g = self.graph
         if not self._steering(params) or self.frozen or self.measured == g.frame or "loop" not in inst.outputs:
             return
-        if self.small is None:                  # half the canvas's size, then its mips
+        source = g.drawn_texture(inst, "loop")  # as drawn: at half size (graph.Half), before it is scaled up
+        w, h = max(source.width // 2, 1), max(source.height // 2, 1)
+        if self.small is not None and tuple(self.small.size) != (w, h):
+            self.release()                      # Half size switched: measured at the new size
+        if self.small is None:                  # half the loop's size, then its mips
             ctx = g.ctx
-            w, h = max(g.size[0] // 2, 1), max(g.size[1] // 2, 1)
             self.level = next(k for k in range(32) if max(w >> k, h >> k) <= self.SMALL)
             self.small = ctx.texture((w, h), 4, dtype="f2")
             self.small_fbo = ctx.framebuffer(color_attachments=[self.small])
@@ -1763,7 +1787,7 @@ class FeedbackService(Service):
             program = g.program(vertex_shader=VERTEX, fragment_shader=HALVE)
             self.copy = (program, ctx.vertex_array(program, []))
         program, vao = self.copy                # drawn, not copied: a copy clamps to 0 .. 1
-        inst.outputs["loop"].texture.use(0)
+        source.use(0)
         program["source"].value = 0
         self.small_fbo.use()
         vao.render(moderngl.TRIANGLES, vertices=3)

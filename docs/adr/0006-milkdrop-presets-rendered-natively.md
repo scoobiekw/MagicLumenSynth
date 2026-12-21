@@ -55,7 +55,8 @@ Option 3, with option 1 noted in the docs as the way to use NestDrop itself.
   NestDrop: NestDrop, Winamp, projectM, BeatDrop and MilkDrop 3 all play MilkDrop presets, and
   a folder named after one app would mislead about the rest. The add menu's greyed NestDrop entry
   goes, replaced by Shaders > MilkDrop, with subfolders as nested submenus (as for the other kinds).
-- A preset is a module (`milkdrop_<name>`, version `1.0.<crc32 of its text>`). A patch carries its
+- A preset is a module (`milkdrop_<name>`, version `1.0.<crc32 of its text>`; `1.1.` since NestDrop's
+  controls, scoobiekw/MagicLumenSynth#535, with a pin to `1.0.` of the same text opening at `1.1.`). A patch carries its
   text (`embedded` / `from_embedded`, as it does a shader's text), so a patch opens elsewhere as it was.
 - Its parameters (through declared_inputs.py): the base values a preset sets and its per-frame
   equations start from each frame (zoom, rot, warp, cx, cy, dx, dy, sx, sy, decay, gamma, echo), so

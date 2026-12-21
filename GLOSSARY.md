@@ -222,6 +222,14 @@ _Avoid_: event, cue (a point on a Show that fires Triggers), bang
 One instance's saved parameter values, recalled onto that instance or another of the same module. Every module also has the built-in Default Preset: its starting values. File > Export presets… and Import presets… move them all between computers as one presets file; importing renames a name in use ("Red spiral (2)") and overwrites nothing.
 _Avoid_: look (a whole chain), patch, scene
 
+**Copy values to** / **Swap values with**:
+One instance's parameter values, modulators, field depths and per-beat rates given to another instance of the same module, or traded with it, as one undo step (`/lumensynth/<instance>/copy_to <other>`, `.../swap_with <other>`). Never wires, names, Ranges, glide times or Bypass. Named apart from a Group's **Swap**, which replaces the Group's inside with a library Group.
+_Avoid_: swap (a Group's), copy (Ctrl+C copies boxes), duplicate, paste values
+
+**Reset to defaults**:
+An instance made as a new one of its module starts: every parameter its default, modulators and field depths removed, and its Ranges and glide times back to its module's, as one undo step (`/lumensynth/<instance>/defaults`). Not a reset (`/lumensynth/<instance>/reset`, #652), which puts it back to the patch as saved, the show's home; that address was there first, so this one has its own word and address.
+_Avoid_: reset (the patch as saved), clear, init, recall Default (the Default Preset sets the same values but isn't a step of Undo)
+
 ## Light
 
 **Light**:
@@ -429,6 +437,10 @@ _Avoid_: filter, FX
 **Bypass**:
 The host's off switch on a module, the parameter `bypass`: while on, the module does no work and its main input goes on to its main output untouched (a source gives nothing). Every module that draws has it except an Output. It is kept in the patch, not in a Preset. An instance whose module is missing when its patch opens (a shader whose file is gone and whose text the patch doesn't carry, a module this build lacks) opens bypassed, its error saying what is missing, while the rest of the patch runs (scoobiekw/MagicLumenSynth#430).
 _Avoid_: mute, disable, solo; Mix at 0 (an Effect at rest: not drawn either, but its memory starts empty when it comes back, and it still draws while another of its outputs is read)
+
+**Half size**:
+The host's per-instance switch for a costly module, the parameter `half_size`, off by default, shown just above Bypass on every module that has Bypass (scoobiekw/MagicLumenSynth#705). While on, the instance draws at half the canvas's width and height (rounded up), its pass targets and histories too, so the GPU shades a quarter of the pixels; its inputs are made smaller first and its outputs scaled up to the canvas, so whatever reads it (the next module, Viewers, thumbnails, Outputs) reads canvas-size pictures as ever. The picture is softer, and the module's sizes in px (Edges' line width) are of the smaller picture. Like Bypass it is kept in the patch, not in a Preset; a patch without it opens at full size. A module that can't (a Router, a per-port pass, an FFGL plugin, a module whose host service works at the canvas's size: MilkDrop, imported shaders, Kaleidoscope, the receivers) draws at full size and says why in its error. Switching it starts its memory (a Feedback's trails) again.
+_Avoid_: low-res, draft, downscale, render scale (the canvas's own size: Canvas wizard); Quality (File > Settings', for the whole patch)
 
 **Perform view**:
 The Perform pane: the parameters picked for the show, from any instance, set large in the order they were picked (right-click a parameter > Show in Perform view; right-click it there to move it or take it out). Like a Control it is the parameter itself, at its own OSC address, so its MIDI map and tally are its instance's. It is kept in the patch; the pane joins the layout with the first pick. File > Export TouchOSC layout lays out the same parameters.

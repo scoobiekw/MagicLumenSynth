@@ -237,6 +237,16 @@ def version_key(version):
     return tuple(int(p) for p in version.split("."))
 
 
+def _same_text(versions, version):
+    """A shader module's version whose PATCH (the crc32 of its text) and MAJOR are `version`'s and
+    whose MINOR is later, the latest such: the same text with controls the host added since
+    (milkdrop_sources.version), whose defaults change nothing. None where there is none."""
+    major, minor, patch = version_key(version)
+    later = [v for v, m in versions.items() if m.shader is not None and _VERSION.match(v)
+             and version_key(v)[0] == major and version_key(v)[2] == patch and version_key(v)[1] > minor]
+    return max(later, key=version_key) if later else None
+
+
 @dataclass(frozen=True)
 class Port:
     id: str
@@ -333,6 +343,15 @@ HISTORY_PRECISION = Parameter("history_precision", "choice", history_module.FLOA
 BYPASS = Parameter("bypass", "toggle", False, group="Bypass",
                    tip="Bypass: the module does no work, and its main input goes on to its main output "
                        "untouched (a source gives nothing)")
+# Half size (graph.py, scoobiekw/MagicLumenSynth#705): the host adds it, before Bypass, to every module that
+# has the host's Bypass. While on, the instance draws at half the canvas's width and height (its pass
+# targets and histories too), and its outputs are scaled up to the canvas for what reads them; a
+# module that can't is refused (graph.half_refusal) and draws at full size. A module with a
+# parameter of its own called half_size keeps that one.
+HALF_SIZE = Parameter("half_size", "toggle", False, group="Bypass",
+                      tip="Half size: draws at half the canvas's width and height, about a quarter of the "
+                          "GPU's time, and is scaled up for what reads it: softer, and its sizes in px are "
+                          "of the smaller picture")
 OUTPUT_SERVICES = frozenset({"video", "ndi_out", "omt_out", "fullscreen", "mapping", "combine"})    # the Outputs' (services.py)
 
 
@@ -362,7 +381,10 @@ class Manifest:
         own = any(p is not BYPASS and p.id.lower() == BYPASS.id for p in self.parameters)
         if self.outputs and not own and not OUTPUT_SERVICES & set(self.services) and self.missing is None \
                 and (not self.parameters or self.parameters[-1] is not BYPASS):
-            object.__setattr__(self, "parameters", (*(p for p in self.parameters if p is not BYPASS), BYPASS))  # last
+            half = () if any(p is not HALF_SIZE and p.id.lower() == HALF_SIZE.id for p in self.parameters) \
+                else (HALF_SIZE,)
+            object.__setattr__(self, "parameters", (*(p for p in self.parameters if p is not BYPASS and p is not HALF_SIZE),
+                                                    *half, BYPASS))     # Bypass last, Half size before it
 
     @cached_property
     def unread(self):
@@ -374,6 +396,11 @@ class Manifest:
     def bypass(self):
         """Whether it has the host's Bypass (BYPASS)."""
         return any(p is BYPASS for p in self.parameters)
+
+    @cached_property
+    def half_size(self):
+        """Whether it has the host's Half size (HALF_SIZE)."""
+        return any(p is HALF_SIZE for p in self.parameters)
 
     @cached_property
     def input_ids(self):
@@ -1109,7 +1136,8 @@ class Registry:
 
     def get(self, module_id, version=None):
         """The module, at `version` if given (a patch's pin), else the newest. A replaced
-        module's id (RENAMED), at any version, gives the module that replaced it."""
+        module's id (RENAMED), at any version, gives the module that replaced it. A shader's pin to
+        an earlier MINOR of the same text gives it at the later one (_same_text)."""
         if module_id in RENAMED:
             module_id, version = RENAMED[module_id]
         versions = self._modules.get(module_id)
@@ -1117,6 +1145,10 @@ class Registry:
             raise ManifestError(f"unknown module {module_id!r}")
         if version is None:
             return versions[self._current.get(module_id) or max(versions, key=version_key)]
+        if version not in versions and _VERSION.match(str(version)):
+            newer = _same_text(versions, version)
+            if newer is not None:
+                return versions[newer]
         if version not in versions and module_id in self._current:
             raise ManifestError(f"this patch needs the shader {module_id} as it was at {version}, and doesn't "
                                 f"carry its text")
