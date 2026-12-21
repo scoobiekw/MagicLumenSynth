@@ -1762,7 +1762,6 @@ function connect() {
   ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(CODE)}&c=${PAGE}`);
   const me = ws;
   me.onopen = () => {
-    if (me !== ws) return;
     backoff = 250; lastPong = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => { if (me.readyState !== 1) return;
@@ -1770,7 +1769,6 @@ function connect() {
       wsSend({ping: performance.now()}); }, 2000);
   };
   me.onmessage = e => {
-    if (me !== ws) return;                                         // a socket given up for dead
     const m = JSON.parse(e.data);
     if (m.pong !== undefined) { lastPong = performance.now(); const rtt = lastPong - m.pong;
       badge(`${Math.round(rtt)} ms`); wsSend({rtt, awake: !!lock}); return; }

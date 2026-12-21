@@ -1012,6 +1012,7 @@ def test_a_wifi_drop_that_says_nothing_reconnects_and_takes_the_hosts_values(wc,
     finally:
         gone.set()
 
+
 def drawn(b):
     """Wait for the page to draw the layout and connect."""
     deadline = time.monotonic() + 30
