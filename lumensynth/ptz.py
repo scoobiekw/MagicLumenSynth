@@ -39,7 +39,13 @@ other than what it took (so a camera reading outside its profile's range, a wron
 pulled in). A drive needs fresh readback to keep within the limits: without it (readback late
 or lost) it stops. A camera that refuses an inquiry (visca.Client.unread) has that axis
 driven blind: it starts at the parameter's value, without moving, and a drive's position is
-reckoned from its speed.
+reckoned from its speed. A reading far outside the profile's range (fits: a wrong profile, as a
+Tongveo on the Sony profile, #676) places no limit on a drive, which goes every way.
+
+VISCA or NDI (#676, docs/adr/0014): a camera that takes both is moved over VISCA first, since
+readback keeps the drives within the limits and shows controllers where it is; the two answer
+a stick as quickly as each other (tools/ptz_latency.py). While the head's camera doesn't answer
+over VISCA (no address yet), its moves go to the NDI In in its Group over NDI instead (Handover).
 
 Profiles (ProfileStore): built in (PROFILES), or kept in settings by name (ptz_profiles/<name>.json),
 a saved one over a built-in one of its name. The patch keeps a copy of the profile its module uses
@@ -85,6 +91,7 @@ SETTINGS = ("focus_mode", "exposure", "white_balance", "gain", "shutter", "iris"
 MODES = {"focus_mode": visca.FOCUS_MODES, "exposure": visca.EXPOSURE_MODES,
          "white_balance": visca.WHITE_BALANCE_MODES}
 TAKE_SETTINGS = 1.5     # seconds to wait for the camera's settings before going on without them
+PROFILE_SLACK = 0.05    # a reading this far past its profile's ends (a share of the range) still fits
 DEADZONE = 0.02         # |speed| below this is still
 LOOKAHEAD = 0.35        # seconds of travel a drive stops short of a limit: readback's lag
 ADOPT_AFTER = 1.0       # seconds without a move before readback is taken into a position
@@ -203,14 +210,20 @@ SONY = Profile("Sony", pan=(-2267, 2267), tilt=(-400, 1200), zoom=(0, 0x4000),
                notes="Sony BRC/SRG: pan +-170 deg, tilt -20..+90 deg, zoom 0..0x4000")
 TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), focus=(-1973, -3178),
                   signed=frozenset({"focus"}),
-                  pan_drive=((1, 110.0), (8, 1550.0), (24, 2850.0)),
-                  tilt_drive=((1, 110.0), (8, 1550.0), (23, 2750.0)),
+                  pan_drive=((1, 532.0), (2, 1064.0), (3, 1592.0), (4, 1913.0), (6, 2231.0), (8, 2758.0),
+                             (10, 2972.0), (12, 3399.0), (14, 3700.0), (16, 3899.0), (18, 4117.0),
+                             (20, 4413.0), (22, 4848.0), (24, 5363.0)),
+                  tilt_drive=((1, 213.0), (2, 320.0), (3, 426.0), (4, 533.0), (6, 744.0), (8, 958.0),
+                              (10, 1172.0), (12, 1380.0), (14, 1590.0), (16, 1811.0), (18, 2013.0),
+                              (20, 2228.0), (23, 2230.0)),
                   zoom_rate=350.0, step=2, gain=(0, 99), shutter=(7, 22),
                   supports=frozenset(FEATURES) - {"focus_position"},
                   pan_degrees=(-25100 / 96.5 / 2, 25100 / 96.5 / 2),
                   tilt_degrees=(-12480 / 90.9 / 2, 12480 / 90.9 / 2),
                   focal=((0, 3700.0), (1198, 26600.0), (1437, 56500.0)),
-                  notes="Measured on #274 (2026-12-12): pan 96.5 counts/deg, tilt 90.9; "
+                  notes="Measured on #274 (2026-12-12): pan 96.5 counts/deg, tilt 90.9; drive speeds "
+                        "re-measured 2026-12-21 (#676): steady counts/s 0.6-1.5 s into a drive, both ways "
+                        "agreeing within 1%; tilt tops out at ~2230 from speed 20; "
                         "absolute moves ignore their speed and clamp at the end stops; gain takes 0..99, "
                         "shutter 7..22; focus only drives (a direct position is ignored), ~50 units/s "
                         "at speed 7, and its white balance mode reads EE. Presets: a Sony-style preset reset "
@@ -279,6 +292,14 @@ def glide(at, want, lo, hi, reach):
     (from outside it, from its nearest end). NDI In's PTZ (ndi_ptz.py) glides with it too."""
     inside = min(max(at, lo), hi)
     return inside + max(-reach, min(min(max(want, lo), hi) - inside, reach))
+
+
+def fits(axis, v):
+    """Whether a reading in module units is within its profile's range (and a little): one far past
+    it means the profile isn't the camera's, as a Tongveo on the Sony profile reads its middle as
+    pan 5.5, tilt 7.3 (#676), so it tells nothing about where the limits are."""
+    lo = -1.0 if axis in ("pan", "tilt") else 0.0
+    return lo - PROFILE_SLACK <= v <= 1.0 + PROFILE_SLACK
 
 
 def ranges(inst, ids=AXES):
@@ -395,7 +416,8 @@ class Drive:
                     self.cmd[axis] = at
                     rate = self._rate(axis, abs(s), limit)
                     edge = hi if s > 0 else lo
-                    if s and (at + math.copysign(rate * LOOKAHEAD, s) - edge) * math.copysign(1, s) >= 0:
+                    if (s and fits(axis, at)      # a reading past the profile's ends places no limit (#676)
+                            and (at + math.copysign(rate * LOOKAHEAD, s) - edge) * math.copysign(1, s) >= 0):
                         self.blocked[axis] = 1 if s > 0 else -1
                 if self.blocked[axis] and (s == 0 or (s > 0) != (self.blocked[axis] > 0)):
                     self.blocked[axis] = 0      # released, or turned back
@@ -644,6 +666,36 @@ def _feature(param):
     return next(f for f, ps in FEATURES.items() if param in ps)
 
 
+class Handover:
+    """VISCA has priority, NDI is the fallback (#676, docs/adr/0014): while a PTZ head's camera
+    doesn't answer over VISCA (no address, or not answering), what is done to the head is done to
+    the NDI In in its Group (the performance instrument's NDI PTZ), whose source takes PTZ over
+    NDI. Only changes go over, as they happen, so handing over never moves the camera by itself;
+    once the camera answers over VISCA, NDI In's drives are stopped and it is left alone. No I/O:
+    step() says what to set on the partner."""
+    MIRRORED = ("pan_mode", "tilt_mode", "zoom_mode", "pan", "tilt", "zoom", "pan_speed", "tilt_speed",
+                "zoom_speed", "max_speed", "focus_mode", "focus", "focus_speed", "preset")
+    TRIGGERS = ("recall", "store", "stop", "focus_one_push")
+    SPEEDS = ("pan_speed", "tilt_speed", "zoom_speed", "focus_speed")
+    FIRE = object()                         # step()'s value for a Trigger to fire
+
+    def __init__(self):
+        self.last = None                    # the head's values as last seen while handing over
+
+    def step(self, params, handing):
+        """{partner parameter: value, or FIRE} for this frame: the head's changes while `handing`,
+        and the speeds back to 0 the frame it stops handing."""
+        if not handing:
+            out = dict.fromkeys(self.SPEEDS, 0.0) if self.last is not None else {}
+            self.last = None
+            return out
+        now = {k: params[k] for k in (*self.MIRRORED, *self.TRIGGERS) if k in params}
+        last, self.last = self.last, now
+        if last is None:                    # just began: from here on
+            return {}
+        return {k: (self.FIRE if k in self.TRIGGERS else v) for k, v in now.items() if last.get(k) != v}
+
+
 class PtzService:
     """The PTZ module's service ("services": ["ptz"]; see the module docstring). Sets nothing."""
     watched = False
@@ -665,6 +717,7 @@ class PtzService:
         self._stops = None                  # the stop Trigger's count as last seen
         self._time = None
         self._handed = False
+        self.handover = Handover()
 
     # The graph's Service interface (services.py)
     def uniforms(self, params, unit):
@@ -694,6 +747,7 @@ class PtzService:
         address = visca.parse_address(params["address"])
         if address != self.opened or profile != self.profile:
             self._open(address, profile)
+        self._hand_over(inst, params)
         if self.client is None:
             return
         self.client.rate = float(params["command_rate"])
@@ -728,6 +782,16 @@ class PtzService:
         for kind, payload in move.commands.items():
             self.client.send(kind, payload)
         self._adopt(inst, move.adopt)
+
+    def _hand_over(self, inst, params):
+        """NDI as the fallback (Handover): the NDI In in the head's Group, if any, gets the head's
+        changes while its camera doesn't answer over VISCA."""
+        partner_of = getattr(self.graph, "ptz_partner", None)
+        partner = partner_of(inst.id) if partner_of is not None else None
+        answering = self.client is not None and self.client.status()["answering"]
+        for pid, v in self.handover.step(params, partner is not None and not answering).items():
+            if partner is not None and partner.manifest.parameter(pid) is not None:
+                partner.values.set(pid, [] if v is Handover.FIRE else [v], now=True)
 
     # ---------------------------------------------------------------- profiles
     def _store(self):
@@ -904,7 +968,7 @@ class PtzService:
     def take_over(self, old):
         """Carry on with the old service's camera (a live edit)."""
         for k in ("client", "opened", "drive", "settings", "profile", "profile_known", "profile_state",
-                  "learn", "marks", "note", "_stops", "_time"):
+                  "learn", "marks", "note", "_stops", "_time", "handover"):
             setattr(self, k, getattr(old, k))
         old._handed = True
 
@@ -932,7 +996,7 @@ class PtzService:
         if "focus" in s["readback"] and "focus_position" in self.profile.supports:
             where += f"  focus {self.profile.from_raw('focus', s['readback']['focus']):.3f}"
         state = "answering" if s["answering"] else "not answering"
-        outside = [a for a, v in rb.items() if not (-1.05 if a != "zoom" else -0.05) <= v <= 1.05]
+        outside = [a for a, v in rb.items() if not fits(a, v)]
         if outside:
             state += f"; {' and '.join(outside)} read outside the profile's range: is it the right profile?"
         profile = self.profile.name if self.profile_known else f"{self.profile.name} (profile not found)"

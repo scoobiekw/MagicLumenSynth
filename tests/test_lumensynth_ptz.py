@@ -32,6 +32,8 @@ from lumensynth.ptz import TONGVEO  # noqa: E402
 from lumensynth.ptz import Drive  # noqa: E402
 from visca_fake import FakeCamera  # noqa: E402
 
+PAN_TOP = TONGVEO.drive_table("pan")[-1][1]     # counts/s of the Tongveo's fastest pan drive
+
 # ---------------------------------------------------------------- the bytes
 
 
@@ -117,7 +119,7 @@ def test_position_glides_within_the_speed_limit():
             last = pan
             pans.append(pan)
     assert pans[-1] == TONGVEO.to_raw("pan", 0.5)               # and gets there
-    seconds = (TONGVEO.to_raw("pan", 0.5) - TONGVEO.to_raw("pan", 0.0)) / (limit * 2850)
+    seconds = (TONGVEO.to_raw("pan", 0.5) - TONGVEO.to_raw("pan", 0.0)) / (limit * PAN_TOP)
     assert len(pans) == pytest.approx(seconds * 60, abs=2)       # no faster
 
 
@@ -139,8 +141,8 @@ def test_speed_mode_drives_while_held_and_stops_on_release():
     m = d.step(held, FULL, 1 / 60, 0.1, HERE)
     cmd = m.commands["pan_tilt"]
     assert cmd[:4] == b"\x81\x01\x06\x01" and cmd[6:8] == bytes([visca.RIGHT, visca.DOWN])
-    top = TONGVEO.drive_byte("pan", 0.25 * 2850)                # max_speed caps the speed byte
-    assert TONGVEO.drive_rate("pan", cmd[4]) <= 0.25 * 2850 and cmd[4] in (top, top - 1)
+    top = TONGVEO.drive_byte("pan", 0.25 * PAN_TOP)                # max_speed caps the speed byte
+    assert TONGVEO.drive_rate("pan", cmd[4]) <= 0.25 * PAN_TOP and cmd[4] in (top, top - 1)
     assert cmd[5] <= cmd[4]                                     # half the speed
     assert d.step(held, FULL, 1 / 60, 0.2, HERE).commands == {}  # held: nothing new to send
     m = d.step({**held, "pan_speed": 0.0, "tilt_speed": 0.01}, FULL, 1 / 60, 0.3, HERE)  # 0.01: the dead zone
@@ -166,6 +168,24 @@ def test_a_drive_stops_short_of_the_limit_and_lands_on_it():
     assert d.step(held, tight, 1 / 60, 0.3, {**HERE, "pan": 0.2}).commands == {}  # still pushing: held
     back = d.step({**held, "pan_speed": -1.0}, tight, 1 / 60, 0.4, {**HERE, "pan": 0.2})
     assert back.commands["pan_tilt"][6] == visca.LEFT           # the other way is free
+
+
+def test_a_drive_goes_both_ways_when_readback_is_outside_the_profile():
+    """scoobiekw/MagicLumenSynth#676: a Tongveo on the default Sony profile reads its middle (raw
+    12550, 6240) as pan 5.5 and tilt 7.3, far past Max, so only left and down drove. A reading
+    outside the profile's own range says nothing about the limits: the stick drives every way
+    (the page says the profile looks wrong)."""
+    far = {"pan": SONY.from_raw("pan", 12550), "tilt": SONY.from_raw("tilt", 6240), "zoom": 0.0}
+    assert far["pan"] > 5 and far["tilt"] > 7
+    d = Drive(SONY)
+    d.step(DEFAULTS, FULL, 0.0, 0.0, far)                       # first contact: takes it (clamped to Max)
+    up_right = {**DEFAULTS, "pan_mode": "speed", "tilt_mode": "speed", "pan_speed": 1.0, "tilt_speed": 1.0}
+    m = d.step(up_right, FULL, 1 / 60, 0.1, far)
+    assert m.commands["pan_tilt"][6:8] == bytes([visca.RIGHT, visca.UP])
+    m = d.step({**up_right, "pan_speed": -1.0, "tilt_speed": -1.0}, FULL, 1 / 60, 0.2, far)
+    assert m.commands["pan_tilt"][6:8] == bytes([visca.LEFT, visca.DOWN])
+    assert d.step({**up_right, "pan_speed": 0.0, "tilt_speed": 0.0}, FULL, 1 / 60, 0.3, far).commands["pan_tilt"] \
+        == visca.pan_tilt_stop()
 
 
 def test_zoom_speed_mode_drives_and_stops():
@@ -435,6 +455,63 @@ def running(ctx):
         r.cam.close()
 
 
+def _beside_ndi(ctx, address):
+    """A Host with a PTZ head and an NDI In in one Group, as the performance instrument's NDI PTZ."""
+    host = Host((8, 4), ctx=ctx, module_dirs=[MODULES_DIR])
+    host.load_patch({"format": 5, "instances": [
+        {"id": "ndi1", "module": "ndi_in", "params": {"source": "none"}},
+        {"id": "ptz1", "module": "ptz", "params": {"address": address, "profile": "Tongveo"}}],
+        "groups": [{"id": "cam", "name": "Cam", "members": ["ndi1", "ptz1"], "ports": [], "controls": []}]})
+    return host
+
+
+def _frames(host, seconds, t0, until=None):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        host.set_time(time.monotonic() - t0)
+        host.run_frame()
+        if until is not None and until():
+            return True
+        time.sleep(1 / 120)
+    return until is None
+
+
+def test_a_head_with_no_camera_answering_moves_it_over_ndi(ctx):
+    """#676: VISCA has priority, NDI is the fallback. A PTZ head whose camera doesn't answer (no
+    address here) hands its moves to the NDI In in its Group: a stick on the head drives NDI In."""
+    host, t0 = _beside_ndi(ctx, "none"), time.monotonic()
+    try:
+        ndi = host.graph.instances["ndi1"]
+        host.apply_control_message("/lumensynth/ndi1/pan_mode", ["position"])
+        _frames(host, 0.1, t0)
+        host.apply_control_message("/lumensynth/ptz1/pan_mode", ["speed"])
+        host.apply_control_message("/lumensynth/ptz1/pan_speed", [0.5])
+        _frames(host, 0.2, t0)
+        values = host.graph.values(ndi)
+        assert values["pan_mode"] == "speed" and values["pan_speed"] == pytest.approx(0.5)
+        stops = values["stop"]
+        host.apply_control_message("/lumensynth/ptz1/stop", [])
+        _frames(host, 0.1, t0)
+        assert host.graph.values(ndi)["stop"] != stops            # Stop goes over too
+    finally:
+        host.release()
+
+
+def test_a_head_whose_camera_answers_keeps_ndi_out_of_it(ctx):
+    """With the camera answering over VISCA, the head drives it and NDI In is left alone."""
+    cam = FakeCamera()
+    host, t0 = _beside_ndi(ctx, cam.address), time.monotonic()
+    try:
+        assert _frames(host, WAIT, t0, until=lambda: host.service("ptz1", "ptz").report().get("answering"))
+        host.apply_control_message("/lumensynth/ptz1/pan_mode", ["speed"])
+        host.apply_control_message("/lumensynth/ptz1/pan_speed", [0.5])
+        _frames(host, 0.2, t0)
+        assert host.graph.values(host.graph.instances["ndi1"])["pan_speed"] == 0.0
+    finally:
+        host.release()
+        cam.close()
+
+
 def test_connecting_takes_the_cameras_position_and_moves_nothing(running):
     r = running(FakeCamera(pan=20080, tilt=3120, zoom=718))
     # pan, tilt and zoom come back in separate inquiries: wait for all three
@@ -452,7 +529,7 @@ def test_pan_goes_where_its_set_within_max_speed(running):
     t0 = time.monotonic()
     assert r.run(WAIT, until=lambda: abs(r.cam.position()[0] - TONGVEO.to_raw("pan", 0.1)) <= 2)
     took = time.monotonic() - t0
-    assert took >= (TONGVEO.to_raw("pan", 0.1) - 12550) / 2850 * 0.8   # no faster than the camera's top
+    assert took >= (TONGVEO.to_raw("pan", 0.1) - 12550) / PAN_TOP * 0.8   # no faster than the camera's top
 
 
 def test_speed_mode_moves_while_held(running):
@@ -965,7 +1042,7 @@ def test_the_sweep_keeps_within_max_speed_and_home_cancels_it(running):
     def drives():
         return [c for c in r.cam.commands_since() if c[:4] == bytes([0x81, 0x01, 0x06, 0x01]) and c[6:8] != b"\x03\x03"]
     assert r.run(WAIT, until=drives)
-    assert drives()[0][4] == TONGVEO.drive_byte("pan", 0.1 * 2850)    # slowed to max_speed
+    assert drives()[0][4] == TONGVEO.drive_byte("pan", 0.1 * PAN_TOP)    # slowed to max_speed
     r.send("home")
     assert r.run(WAIT, until=lambda: not r.report()["learning"]), (r.report()["learn"], r.cam.position())
     assert "sent elsewhere" in r.report()["learn"]

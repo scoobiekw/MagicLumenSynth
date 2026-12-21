@@ -1014,7 +1014,14 @@ class Host:
         graph.map_marks = self._map_marks           # and marks these with crosshairs
         graph.scan_patterns = self._scan_patterns   # a scan's pattern, in place of the picture
         graph.ptz_profiles = self.ptz_profiles      # the PTZ modules' profiles (ptz.ProfileStore)
+        graph.ptz_partner = self._ptz_partner       # NDI, a PTZ head's fallback (ptz.Handover)
         return graph
+
+    def _ptz_partner(self, iid):
+        """The NDI In in the same Group as PTZ head `iid` (the instrument's NDI PTZ), or None."""
+        group = groups_module.owner(self.fields, iid)
+        members = (self.graph.instances.get(m) for m in group.get("members", [])) if group else ()
+        return next((m for m in members if m is not None and m.manifest.id == "ndi_in"), None)
 
     def load_patch(self, patch, opened=True):
         """Replace the running patch. Raises ManifestError (a ValueError) for a patch the host
