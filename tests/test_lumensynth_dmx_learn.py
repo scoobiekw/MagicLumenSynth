@@ -500,25 +500,27 @@ def test_the_app_drives_a_mapping_over_art_net_keeps_it_and_switches_dmx_off(tmp
         mark = next(marks) % 255 + 1
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.sendto(artdmx(net=0, subuni=7, data=[0, 0, v, 0, mark, 0]), ("127.0.0.1", port))
+            sent = time.monotonic()
         seen = settle(lambda: app.json("/api/dmx?protocol=artnet&universe=7")["monitor"]["channels"][4], mark, 20)
         assert seen == mark, "the app never took the packet"
+        return sent
 
     def heard(app, port, v):
         """Send channel 3 = v, and wait until the mappings have had it: they run on the receiving
         thread after the packet is taken, so before the next packet is."""
         taken(app, port, v)
-        taken(app, port, v)
+        return taken(app, port, v)
 
     def drive(app, port, base, v):
         """Channel 3 from base to v, the change a mapping applies. A sender quiet for longer than
         dmx.QUIET between the two (a loaded runner) is back from quiet, so its v is only recorded:
-        try again."""
+        then, and only then, try again."""
         for _ in range(5):
-            heard(app, port, base)
+            base_sent = heard(app, port, base)
             before = value(app)
             heard(app, port, v)
-            if value(app) != pytest.approx(before):
-                return value(app)
+            if value(app) != pytest.approx(before) or time.monotonic() - base_sent <= dmx.QUIET:
+                break
         return value(app)
 
     # Port 0: the app binds a free port itself and says which (#613). A port picked here and handed

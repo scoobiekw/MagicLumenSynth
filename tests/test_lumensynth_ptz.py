@@ -635,10 +635,17 @@ class _WatchedSocket:
         return call
 
 
-def test_a_silent_camera_never_stalls_a_frame(running):
+def test_a_silent_camera_never_stalls_a_frame(running, monkeypatch):
     """A camera that never answers can't hold up the frame: the frame thread never touches the
-    camera's socket, which only the client's own thread sends on and waits at (#608). Checked by
-    who calls the socket rather than by timing frames, which a loaded runner slows anyway."""
+    camera's socket, which only the client's own thread sends on and waits at, nor looks up its
+    name (#608). Checked by who calls them rather than by timing frames, which a loaded runner
+    slows anyway."""
+    lookups, resolve = [], visca.socket.gethostbyname
+
+    def gethostbyname(name):
+        lookups.append(threading.get_ident())
+        return resolve(name)
+    monkeypatch.setattr(visca.socket, "gethostbyname", gethostbyname)
     r = running()
     r.cam.answering = False
     r.run(0.1)
@@ -653,6 +660,7 @@ def test_a_silent_camera_never_stalls_a_frame(running):
         r.send("pan", math.sin(s))
         frames += 1
     assert [name for ident, name in watched.calls if ident == frame_thread] == []
+    assert frame_thread not in lookups and lookups                   # the client's thread found the camera
     sent = [name for ident, name in watched.calls if ident != frame_thread]
     assert "sendto" in sent and "recvfrom" in sent           # the client's thread: sends, and waits for replies
     assert "not answering" in r.host.service("ptz1", "ptz").report()["status"]
