@@ -8,7 +8,9 @@
 // replaces the wired one; #717); drag a wired input off into space to unwire it; select a box or
 // a wire and press Delete (or Remove) to remove it; drag a box by its head to move it, anywhere (above or left of the others too). Drag the background to draw a box:
 // the boxes it touches are selected (Shift+drag adds them, Ctrl+drag takes them out; #260), a click
-// there selects none; Shift-click a box to add it or take it out (Ctrl+A: every box). Selected boxes
+// there selects none; Shift-click a box to add it or take it out (Ctrl+A: every box). Which drag
+// selects and which pans, what the wheel does and which modifier adds are Mouse navigation's
+// (File > Settings > Keys, #455: mouseNav); the LumenSynth Profile's are described here. Selected boxes
 // move together, as one edit, and Delete removes them as one edit. Ctrl+C copies them to the clipboard as text (POST /api/graph/copy: JSON, see
 // looks.cut); Ctrl+V pastes such text at the pointer, from this patch or another, Ctrl+Shift+V with
 // the wires into them from outside too (POST /api/graph/paste), Ctrl+D duplicates them beside
@@ -16,8 +18,9 @@
 // Every change is a live edit (POST /api/edit). Clicking a box makes its instance
 // the last Preview and brings its parameters into view (POST /api/select). Double-click a box's
 // title (or Edit > Rename selected) to name it: Enter keeps the name, Esc doesn't; its id stays its
-// address. Middle-drag or Alt+drag pans (View > Background drag > Pan: a plain drag on the
-// background too, as before #260), the wheel zooms about the pointer, Fit (F) shows every box;
+// address. Middle-drag or Alt+drag pans (or Middle-drag and Right-drag; Background drag > Pan: a
+// plain drag on the background too, as before #260), the wheel zooms about the pointer (or pans,
+// Ctrl+wheel or a pinch zooming), Fit (F) shows every box;
 // that view is this window's own. Boxes are drawn where node_graph.places puts them (a box without
 // a position: the layout's place, below the placed ones). Tidy (View > Tidy node graph) lays out
 // every box (POST /api/graph/tidy) and fits the view. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), while the
@@ -31,26 +34,55 @@
 // deletes (its members) as a box does; wires drawn to its ports are the patch's own wires into and
 // out of the members inside. Each is one live edit, one undo step.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
-// What a mousedown in the node graph starts (#260): "pan", a selection box that "select"s, "add"s
-// or "remove"s, or null (the box, port or wire under it has it). Middle-drag and Alt+drag pan
-// anywhere in the graph; the others start only on its background, a plain drag as View >
-// Background drag (drag: bgDrag) says.
-function graphDrag(e, onBackground, drag) {
-  if (e.button === 1 || (e.button === 0 && e.altKey)) return "pan";
+// What a mousedown in the node graph starts (#260, #455): "pan", a selection box that "select"s,
+// "add"s or "remove"s, or null (the box, port or wire under it has it), as Mouse navigation (nav:
+// mouseNav) says. The pan drags (middle, and Alt or right) pan anywhere in the graph; the others
+// start only on its background, a plain drag as Background drag says.
+function graphDrag(e, onBackground, nav) {
+  const rightPans = nav && nav.pan === "middle_right";
+  if (e.button === 1 || (rightPans ? e.button === 2 : e.button === 0 && e.altKey)) return "pan";
   if (e.button !== 0 || !onBackground) return null;
-  if (e.shiftKey) return "add";
-  if (e.ctrlKey || e.metaKey) return "remove";
-  return drag === "pan" ? "pan" : "select";
+  return selectMode(e, nav) || (nav && nav.background_drag === "pan" ? "pan" : "select");
 }
-// the node graph's hint (#260): how to add, select and pan, as View > Background drag says
-function graphHint(drag) {
-  return drag === "pan" ? ["Right-click or Tab to add a module; drag to pan, Shift+drag adds to the selection",
-                           "Drag the background to pan (View > Background drag); Shift+drag selects the boxes it touches, "
-                           + "Ctrl+drag takes them out; middle-drag or Alt+drag pans too; the wheel zooms"]
-    : ["Right-click or Tab to add a module; drag to select, Alt+drag to pan",
-       "Drag the background to select the boxes it touches (a click there selects none); Shift+drag adds them, "
-       + "Ctrl+drag takes them out; drag a selected box to move them all; middle-drag or Alt+drag pans "
-       + "(View > Background drag > Pan: a plain drag too); the wheel zooms"];
+// What the wheel does over the node graph (#455): "zoom", or "pan" as Mouse navigation's Wheel
+// says, a pinch (a wheel with ctrlKey, as browsers send it) or Ctrl/Cmd+wheel zooming then
+function wheelDoes(e, nav) {
+  return nav && nav.wheel === "pan" && !e.ctrlKey && !e.metaKey ? "pan" : "zoom";
+}
+// How far a panning wheel moves the view, [dx, dy] in screen pixels: a line's deltaMode counts 16
+// pixels a line; Shift with a plain wheel pans sideways
+function wheelPan(e) {
+  const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  let dx = e.deltaX * k, dy = e.deltaY * k;
+  if (e.shiftKey && !dx) [dx, dy] = [dy, 0];
+  return [-dx, -dy];
+}
+// the node graph's hint (#260, #455): how to add, select and pan, as Mouse navigation says;
+// [the line, its tooltip]
+function graphHint(nav) {
+  nav = nav || {};
+  const mod = typeof navigator !== "undefined" && /Mac/.test(navigator.platform || "") ? "Cmd" : "Ctrl";
+  const [adds, removes] = nav.selection === "mod_adds" ? [mod, "Shift"] : ["Shift", mod];
+  const panDrag = nav.pan === "middle_right" ? "right-drag" : "Alt+drag";
+  const pans = `middle-drag or ${panDrag} pans` + (nav.pan === "middle_right" ? " (a right click still adds)" : "");
+  const wheel = nav.wheel === "pan" ? `the wheel pans, ${mod}+wheel or a pinch zooms` : "the wheel zooms";
+  const text = nav.background_drag === "pan"
+    ? `Right-click or Tab to add a module; drag to pan, ${adds}+drag adds to the selection`
+    : `Right-click or Tab to add a module; drag to select, ${panDrag[0].toUpperCase() + panDrag.slice(1)} to pan`;
+  const tip = (nav.background_drag === "pan"
+    ? `Drag the background to pan; ${adds}+drag selects the boxes it touches, ${removes}+drag takes them out; `
+    : `Drag the background to select the boxes it touches (a click there selects none); ${adds}+drag adds them, `
+      + `${removes}+drag takes them out; drag a selected box to move them all; `)
+    + `${adds}+click adds a box or takes it out, ${removes}+click takes it out; ${pans}; ${wheel} `
+    + "(File > Settings > Keys > Mouse navigation)";
+  return [text, tip];
+}
+// the selection a click on box `id` with a selectMode of `mode` ("add" or "remove") leaves: add
+// toggles it in or out, remove takes it out
+function clickPick(mode, was, id) {
+  const now = new Set(was);
+  if (mode === "remove" || now.has(id)) now.delete(id); else now.add(id);
+  return [...now];
 }
 // the boxes a selection box of `mode` leaves selected: those it touches (hit), or was with them
 // added or taken out
@@ -111,6 +143,7 @@ const graphPane = (() => {
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
   let selected = new Set(), wire = null, pending = null, pointer = null, pointerAt = null, pasteInputs = false;
   let busy = false, clicked = null, panned = false;
+  let rightDrag = null, rightPanned = false;     // a right press panning, and whether the last one moved (#455)
   // added: the box just added from the add menu, chosen (Parameters shows it) once it is drawn (#436)
   let added = null;
   // opened: the Group shown opened, or null (the top level); shown: what is drawn (scene());
@@ -271,15 +304,23 @@ const graphPane = (() => {
   function pan(e) {                         // a drag pans; a left click on the background selects nothing
     const start = {x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty};
     let moved = false;
+    if (e.button === 2) rightDrag = {moved: false, menu: null};
     const move = m => {
       const dx = m.clientX - start.x, dy = m.clientY - start.y;
       if (!moved && Math.hypot(dx, dy) < 3) return;
       moved = true; view.classList.add("panning");
+      if (rightDrag) rightDrag.moved = true;
       look(cam.k, start.tx + unzoom(dx), start.ty + unzoom(dy));
     };
     const up = () => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up);
       view.classList.remove("panning");
+      if (e.button === 2) {                 // a right drag pans; a right click still opens the add menu (#455)
+        const menu = rightDrag && rightDrag.menu;
+        rightDrag = null; rightPanned = moved;
+        if (menu && !moved) menu.target.dispatchEvent(new MouseEvent("contextmenu", menu));   // held back from the press (macOS, Linux)
+        return;
+      }
       if (!moved && e.button === 0 && e.target === svg) select(null);
       if (moved || e.target !== svg) {      // an Alt+drag or Alt+click on a box: its click doesn't choose it
         panned = true; setTimeout(() => { panned = false; });
@@ -410,6 +451,10 @@ const graphPane = (() => {
     let wheel = null;
     view.addEventListener("wheel", e => {
       e.preventDefault();
+      if (wheelDoes(e, mouseNav) === "pan") {     // Mouse navigation's Wheel: Pan (#455)
+        const [dx, dy] = wheelPan(e);
+        return look(cam.k, cam.tx + unzoom(dx), cam.ty + unzoom(dy));
+      }
       const factor = Math.exp(-e.deltaY * 0.0015);
       if (wheel) { wheel.factor *= factor; wheel.e = e; return; }
       wheel = {e, factor};
@@ -427,6 +472,15 @@ const graphPane = (() => {
       e.preventDefault();
       addMenu(e);
     });
+    // Pan: Middle-drag + Right-drag (#455), before any box's or wire's own menu: a contextmenu
+    // that comes with a right press (macOS, Linux) waits for its release, shown then only if it
+    // didn't pan; after a right drag that panned (Windows: the menu comes after the release) none
+    view.addEventListener("contextmenu", e => {
+      if (rightPanned) { rightPanned = false; e.preventDefault(); e.stopPropagation(); return; }
+      if (!rightDrag) return;
+      e.preventDefault(); e.stopPropagation();
+      rightDrag.menu = {bubbles: true, cancelable: true, button: 2, clientX: e.clientX, clientY: e.clientY, target: e.target};
+    }, true);
     view.addEventListener("dragover", e => {
       if (graph && e.dataTransfer.types.includes(MODULE_DRAG)) {   // a shader from the Shader manager (#472)
         e.preventDefault(); e.dataTransfer.dropEffect = "copy";
@@ -459,7 +513,8 @@ const graphPane = (() => {
     // it, which leave a press this took (defaultPrevented); it goes on up, so an open menu closes
     view.addEventListener("mousedown", e => {
       if (e.target === view.querySelector(".rename") || e.target.closest(".graph-scroll")) return;   // a scrollbar's own
-      const how = graphDrag(e, e.target === svg, bgDrag);
+      rightPanned = false;
+      const how = graphDrag(e, e.target === svg, mouseNav);
       if (!how) return;
       e.preventDefault();
       if (how === "pan") pan(e); else marquee(e, how);
@@ -653,11 +708,8 @@ const graphPane = (() => {
     g.addEventListener("click", e => {
       if (edge) return;
       if (g.dataset.moved) { delete g.dataset.moved; return; }
-      if (e.shiftKey) {                     // add it to the selection, or take it out
-        const now = new Set(selected);
-        now.has(b.id) ? now.delete(b.id) : now.add(b.id);
-        return selectBoxes([...now]);
-      }
+      const mode = selectMode(e, mouseNav);  // add it to the selection, or take it out (#455)
+      if (mode) return selectBoxes(clickPick(mode, selected, b.id));
       choose(b.id);
     });
     boxesG.append(g);
@@ -1067,9 +1119,10 @@ const graphPane = (() => {
       else fitIfLost();                     // another patch, an undo: what it shows, in view
     }
     removeBtn.disabled = !(selected.size || wire);
-    [hint.textContent, hint.title] = graphHint(bgDrag);
+    [hint.textContent, hint.title] = graphHint(mouseNav);
     if (s.thumbs_paused) { hint.textContent += " · Thumbnails paused: an Output is on air"; hint.title += ". Thumbnails don't update while an Output is on air (File > Settings > Thumbnails)"; }
-    fitBtn.title = `Every box in view (F); middle-drag or Alt+drag pans, the wheel zooms, a drag on the background ${bgDrag === "pan" ? "pans" : "selects"}`;
+    fitBtn.title = `Every box in view (F); middle-drag or ${mouseNav.pan === "middle_right" ? "right-drag" : "Alt+drag"} pans, `
+      + `the wheel ${mouseNav.wheel === "pan" ? "pans" : "zooms"}, a drag on the background ${mouseNav.background_drag === "pan" ? "pans" : "selects"}`;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));
     for (const g of boxesG.children) {
       const id = g.dataset.thumb, inst = byId[id];     // a Group's: its first output's instance

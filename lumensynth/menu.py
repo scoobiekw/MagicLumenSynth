@@ -26,7 +26,6 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           "layout": layout.py's layout, "pane_names": {pane id: name},
           "check_updates_on_start": bool,
           "interface_size": View > Interface size's percentage (settings.INTERFACE_SIZES),
-          "background_drag": View > Background drag's choice (settings.BACKGROUND_DRAGS),
           "input_switches": {"midi", "osc", "dmx"}, View > MIDI input's, OSC input's and DMX input's
           (settings.read_inputs),
           "unsaved": bool, the running patch has changed since it was opened or saved (Host.unsaved):
@@ -40,7 +39,6 @@ from .node_graph import TIDY_TIP
 from .projectors import Monitor
 from .projectors import place
 from .projectors import wanted
-from .settings import BACKGROUND_DRAGS
 from .settings import DEFAULT_INPUTS
 from .settings import INTERFACE_SIZES
 
@@ -52,7 +50,7 @@ PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
            "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
            "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
-           "pane_to_window", "layout_reset", "interface_size", "background_drag",
+           "pane_to_window", "layout_reset", "interface_size",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "check_updates", "check_updates_on_start", "log_folder", "about")
 SCOPE_NAMES = keys.SCOPE_NAMES
@@ -230,9 +228,6 @@ def _view(window, ctx):
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),
             _item("Tidy node graph", "graph_tidy", title=TIDY_TIP),     # no key: T is kept for the Mapping's test card (#68)
-            _item("Background drag", items=background_drag_items(ctx.get("background_drag", BACKGROUND_DRAGS[0])),
-                  title="What a drag on the node graph's background does: draw the selection box, or pan "
-                        "(middle-drag and Alt+drag always pan)"),
             SEPARATOR,
             *input_items(ctx.get("input_switches") or DEFAULT_INPUTS),
             # checked: the page's own setting (each window's page sets the check as it shows the menu)
@@ -248,7 +243,6 @@ def _view(window, ctx):
                   title="The text and controls of every window, bigger for a dark stage at arm's length")]
 
 
-BACKGROUND_DRAG_LABELS = {"select": "Select boxes", "pan": "Pan"}
 MIDI_INPUT_TIP = ("Mapped MIDI controls and game controllers move parameters. Off: they move nothing, for safety "
                   "and while editing; MIDI learn still binds, and feedback still lights the controller")
 OSC_INPUT_TIP = ("OSC messages (TouchOSC, Chataigne...) move parameters. Off: they move nothing, for safety and "
@@ -267,12 +261,6 @@ def input_items(switches):
                   title=OSC_INPUT_TIP),
             _item("DMX input", "dmx_input", {"on": not switches["dmx"]}, checked=switches["dmx"],
                   title=DMX_INPUT_TIP)]
-
-
-def background_drag_items(drag):
-    """View > Background drag's submenu (#260): select or pan, the one in use checked."""
-    return [_item(BACKGROUND_DRAG_LABELS[d], "background_drag", {"drag": d}, checked=d == drag)
-            for d in BACKGROUND_DRAGS]
 
 
 def interface_items(size):
@@ -317,13 +305,13 @@ def _help(ctx):
 def shortcuts():
     """Help > Keyboard shortcuts' rows, [keys, what they do] or [heading]: the table of Actions
     (keys.py) under their Scopes, with the keys in use (File > Settings > Keys' changes too), the
-    node graph's mouse and the Fixed keys."""
+    node graph's Mouse navigation as chosen (keys.mouse_help) and the Fixed keys."""
     rows = []
     for scope in keys.SCOPES:
         rows.append([SCOPE_NAMES[scope]])
         rows += [[", ".join(keys.display(b) for b in a["keys"]), a["label"]]
                  for a in keys.table() if a["scope"] == scope and a["keys"]]
-    return (rows + [["Mouse (node graph)"]] + [list(k) for k in keys.MOUSE]
+    return (rows + [["Mouse (node graph)"]] + [list(k) for k in keys.mouse_help()]
             + [["Fixed keys"]] + [list(k) for k in keys.FIXED])
 
 

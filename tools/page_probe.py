@@ -350,7 +350,7 @@ def layout_reads(page):
 # render()'s parts timed: the page's own functions (global, so replacing window[name] reaches its
 # calls) and its panels' update methods. A name the page doesn't have is left out.
 PARTS = ["buildInstances", "updateGroupPanels", "updateMidiLearn", "renderClock", "renderLink", "renderFps",
-         "dimIdle", "showTally", "interfaceSize", "backgroundDrag", "blackoutBadge"]
+         "dimIdle", "showTally", "interfaceSize", "mouseNavigation", "blackoutBadge"]
 PANELS = ["groupLibraryPanel", "dmxPanel", "oscMonitorPanel", "audioPanel", "mappingPane", "canvasPane",
           "matrixPane", "performPane", "viewerPanes", "graphPane", "tiles"]
 

@@ -552,11 +552,24 @@ function interfaceSize(doc) {
   document.documentElement.style.zoom = n === 100 ? "" : String(n / 100);
   dispatchEvent(new Event("resize"));       // the panes that fit themselves to the window
 }
-// View > Background drag (#260): what a plain drag on the node graph's background does, "select"
-// (draw the selection box) or "pan", as the host keeps it (settings.py's mouse.json; state's
-// "mouse"), so every window follows it.
-let bgDrag = "select", bgDragHeld = 0;     // bgDragHeld: as uiHeld
-function backgroundDrag(doc) { bgDrag = doc && doc.background_drag === "pan" ? "pan" : "select"; }
+// Mouse navigation (#455, keys.py's MOUSE_CHOICES): how the node graph answers the mouse, as the
+// host keeps it (File > Settings > Keys; config's and state's "mouse"), so every window follows it.
+// Each choice's first option is the LumenSynth Profile's, and what an unknown value falls back to.
+const MOUSE_OPTIONS = {background_drag: ["select", "pan"], pan: ["middle_alt", "middle_right"],
+                       wheel: ["zoom", "pan"], selection: ["shift_adds", "mod_adds"]};
+let mouseNav = {background_drag: "select", pan: "middle_alt", wheel: "zoom", selection: "shift_adds"};
+let mouseNavHeld = 0;                      // as uiHeld
+function mouseNavigation(doc) {
+  mouseNav = Object.fromEntries(Object.entries(MOUSE_OPTIONS).map(([k, opts]) =>
+    [k, doc && opts.includes(doc[k]) ? doc[k] : opts[0]]));
+}
+// What a click or drag with modifiers does to a selection, as Mouse navigation's Selection
+// modifiers say: "add", "remove", or null (none held). The node graph's and the Mapping stage's.
+function selectMode(e, nav) {
+  const mod = e.ctrlKey || e.metaKey, adds = nav && nav.selection === "mod_adds" ? mod : e.shiftKey;
+  if (adds) return "add";
+  return (nav && nav.selection === "mod_adds" ? e.shiftKey : mod) ? "remove" : null;
+}
 window.interfaceReport = () => ({size: uiSize, zoom: document.documentElement.style.zoom || "1"});
 const MIDI_LEARN_KEY = "lumensynth.midi_learn";
 const midiLearnShown = () => localStorage.getItem(MIDI_LEARN_KEY) !== "off";
