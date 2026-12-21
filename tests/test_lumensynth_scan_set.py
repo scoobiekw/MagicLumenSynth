@@ -23,6 +23,7 @@ from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.receives import CpuReceiver  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
+from test_lumensynth_scan_host import FrameTimed  # noqa: E402
 
 SIZE = (125, 9)
 OVERLAP = 25
@@ -68,11 +69,20 @@ def patch(*mappings):
         {"id": "ptz1", "module": "ptz", "params": {"address": "none", "exposure": "shutter_priority"}}]}
 
 
+
+def frame_timed(monkeypatch):
+    """Scans and sets timed by camera frames (test_lumensynth_scan_host.FrameTimed), not wall-clock
+    seconds, which a loaded runner draws few frames in: 3 frames' settle, a latency of up to 9, a
+    flash of 6."""
+    monkeypatch.setattr(scanner, "FrameTap", FrameTimed)
+    monkeypatch.setattr(scanner, "SETTLE", 3 / FrameTimed.FPS)
+    monkeypatch.setattr(scanner, "LATENCY_MOST", 9 / FrameTimed.FPS)
+    monkeypatch.setattr(scanner, "FLASH", 6 / FrameTimed.FPS)
+
+
 @pytest.fixture
 def make(ctx, tmp_path, monkeypatch):
-    monkeypatch.setattr(scanner, "SETTLE", 0.1)
-    monkeypatch.setattr(scanner, "LATENCY_MOST", 0.3)
-    monkeypatch.setattr(scanner, "FLASH", 0.2)
+    frame_timed(monkeypatch)
     hosts = []
 
     def make(both=True):

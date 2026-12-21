@@ -105,6 +105,12 @@ class FrameTimed(scanner.FrameTap):
         self.frames += 1                # the frame thread's alone
         super().put(image, swizzle)
 
+    def next_after(self, t, timeout=None, cancel=None):
+        """As FrameTap's, but a wait spans frames, which a loaded runner may take seconds to draw:
+        the scan's FRAME_WAIT (2 s of wall clock) would fail a 9-frame latency watch at 0.25 s a
+        frame. 30 s here only catches a scan that hangs."""
+        return super().next_after(t, 30.0 if timeout is None else timeout, cancel)
+
 
 @pytest.fixture
 def frame_timed(monkeypatch):

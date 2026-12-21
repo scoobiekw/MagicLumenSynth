@@ -20,6 +20,7 @@ from lumensynth.receives import CpuReceiver  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_mapping_blend import TEST_MODULES  # noqa: E402
 from test_lumensynth_scan_set import SIZE as MAP_SIZE  # noqa: E402
+from test_lumensynth_scan_set import frame_timed  # noqa: E402
 from test_lumensynth_scan_set import lit  # noqa: E402
 from test_lumensynth_scan_set import mapping  # noqa: E402
 from test_lumensynth_scan_set import patch  # noqa: E402
@@ -49,9 +50,7 @@ class Wall3(CpuReceiver):
 
 def test_the_host_scans_projectors_apart_together(tmp_path, monkeypatch):
     ctx = standalone_context(330)
-    monkeypatch.setattr(scanner, "SETTLE", 0.1)
-    monkeypatch.setattr(scanner, "LATENCY_MOST", 0.3)
-    monkeypatch.setattr(scanner, "FLASH", 0.2)
+    frame_timed(monkeypatch)
     holder = {}
     host = holder["host"] = Host((64, 64), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], senders=Senders(),
                                  receivers=lambda *a: Wall3(holder["host"]), folder=str(tmp_path))
