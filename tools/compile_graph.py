@@ -27,6 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # lumensynth/compiled.py's MODULES (a test keeps the two the same): this tool doesn't import
 # lumensynth, whose package imports numpy and moderngl
 MODULES = ("graph", "params", "routers", "on_air")
+MARKER = "compile_graph.txt"            # in a staging folder this tool made, and may empty again
 
 SETUP = """
 from setuptools import setup
@@ -37,10 +38,29 @@ setup(name="lumensynth_compiled", packages=[], script_args=["build_ext", "--inpl
 """
 
 
+def refusal(out):
+    """Why out mustn't be emptied, or None. stage() empties it, so it must be a folder of its own:
+    never the tree, a folder holding it, or one inside its sources, and if it exists, one this tool
+    made (it holds MARKER)."""
+    root, target = os.path.normcase(ROOT), os.path.normcase(os.path.abspath(out))
+    if root == target or root.startswith(target.rstrip(os.sep) + os.sep):
+        return "it holds the source tree"
+    if target.startswith(os.path.join(root, "lumensynth")):
+        return "it is inside the source tree's package"
+    if os.path.exists(out) and not os.path.isfile(os.path.join(out, MARKER)):
+        return f"it exists and this tool didn't make it (no {MARKER})"
+    return None
+
+
 def stage(out):
-    """A fresh plain-Python copy of the entry point and the package in out."""
+    """A fresh plain-Python copy of the entry point and the package in out (emptied first)."""
+    why = refusal(out)
+    if why:
+        sys.exit(f"compile_graph: won't empty {out}: {why}. Give a staging folder of its own, such as build/compiled")
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
+    with open(os.path.join(out, MARKER), "w", encoding="utf-8") as f:
+        f.write("Made by tools/compile_graph.py, which empties this folder each time it runs.\n")
     shutil.copy2(os.path.join(ROOT, "lumensynth_app.py"), out)
     shutil.copytree(os.path.join(ROOT, "lumensynth"), os.path.join(out, "lumensynth"),
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyd", "*.so", "*.c"))

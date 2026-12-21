@@ -44,3 +44,13 @@ def test_without_a_compiler_the_build_goes_on_in_plain_python_and_says_so(tool, 
 def test_ci_fails_rather_than_test_plain_python_as_compiled(tool, tmp_path, monkeypatch):
     monkeypatch.setattr(tool, "no_compiler", lambda: "no compiler here")
     assert tool.main([str(tmp_path / "compiled"), "--require"]) == 1
+
+
+def test_it_refuses_to_empty_a_folder_it_did_not_make(tool, tmp_path):
+    # refusal() only: nothing here ever asks stage() to empty the tree
+    assert tool.refusal(ROOT) and tool.refusal(os.path.dirname(ROOT))
+    assert tool.refusal(os.path.join(ROOT, "lumensynth", "staging"))
+    assert tool.refusal(str(tmp_path))                     # exists, and the tool didn't make it
+    assert tool.refusal(str(tmp_path / "new")) is None
+    (tmp_path / tool.MARKER).write_text("")
+    assert tool.refusal(str(tmp_path)) is None
