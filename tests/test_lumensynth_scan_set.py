@@ -13,6 +13,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
+import scan_frames  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
@@ -70,9 +71,7 @@ def patch(*mappings):
 
 @pytest.fixture
 def make(ctx, tmp_path, monkeypatch):
-    monkeypatch.setattr(scanner, "SETTLE", 0.1)
-    monkeypatch.setattr(scanner, "LATENCY_MOST", 0.3)
-    monkeypatch.setattr(scanner, "FLASH", 0.2)
+    scan_frames.frame_timed(monkeypatch)          # not the wall clock (#748)
     hosts = []
 
     def make(both=True):
