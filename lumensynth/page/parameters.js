@@ -374,6 +374,7 @@ function buildBody(inst, u) {
   const box = u.box;
   const presets = presetRow(inst);
   box.append(presets.row);
+  presets.row.append(valuesButton(inst));
   if (inst.params.some(p => p.type === "float" && !p.hidden)) presets.row.append(rangeButton(box, inst.id));
   const isRouter = isBusRouter(inst);
   const buses = isRouter ? routerBuses(inst) : null;

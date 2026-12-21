@@ -11,7 +11,7 @@ const tiles = (() => {
   const L = () => CFG.layout;               // pane ids, names, a Viewer pane's prefix, the default layout (layout.py)
   const DOM = {parameters: "instances"};    // a pane whose element id isn't the pane's own
   const el = (tag, cls) => Object.assign(document.createElement(tag), cls ? {className: cls} : {});
-  let sig = "", shownWith = {}, dragging = false, synced = "", sentBounds = "", windowIds = [];
+  let sig = "", shownWith = {}, waiting = [], dragging = false, synced = "", sentBounds = "", windowIds = [];
   const change = op => api("/api/layout", op);
   function element(id) {
     if (id.startsWith(L().viewer_prefix)) return viewerPanes.box(id.slice(L().viewer_prefix.length));
@@ -95,6 +95,7 @@ const tiles = (() => {
     };
     const content = element(id);
     if (content) { body.append(content); shownWith[id] = content; }
+    else waiting.push(id);                  // its box is built later (lazily, in its first update): place it then
     box.append(bar, body, mark);
     return box;
   }
@@ -188,7 +189,7 @@ const tiles = (() => {
     if (s.layout) reportBounds(layout);
     const names = JSON.stringify((s.viewers || []).map(v => [v.id, v.name]));
     const now = JSON.stringify([mine ? mine.root : null, windowIds, names]);
-    const stale = Object.entries(shownWith).some(([id, e]) => element(id) !== e);
+    const stale = Object.entries(shownWith).some(([id, e]) => element(id) !== e) || waiting.some(element);
     window.layoutShown = true;
     if (dragging || (now === sig && !stale)) return;
     if (sig) menubar.refresh();              // Window's checks follow at once
@@ -196,6 +197,7 @@ const tiles = (() => {
     const parked = $("parked"), root = $("tiles");
     for (const [id, e] of Object.entries(shownWith)) if (element(id) === e) parked.append(e);   // not a removed Viewer's
     shownWith = {};
+    waiting = [];
     root.textContent = "";
     if (mine && mine.root) root.append(node(mine.root, [], s));
     else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is hidden or in another window: Window shows them"

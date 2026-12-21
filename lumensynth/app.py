@@ -27,7 +27,8 @@ HTTP API (JSON in and out):
   GET  /api/config            what the page needs once: title, canvas sizes, Stage white range,
                               beats per bar's limit, the control addresses it sends to
                               ("param" has {instance} and {param} to fill in, "preset_save",
-                              "preset_recall", "swap" (a Group's) and the deprecated
+                              "preset_recall", "swap" (a Group's), "copy_to", "swap_with",
+                              "defaults" (#144) and the deprecated
                               "look" and "look_save" {instance}), the OSC
                               addresses' help, host_error (why there is no Host: no GL here),
                               what MIDI learn takes ("midi_learn": midimap.learnable), the panes
@@ -427,6 +428,8 @@ from .host import BEATS_PER_BAR
 from .host import BLACKOUT_ADDRESS
 from .host import CANVAS_ADDRESS
 from .host import CLOCK_PRIORITY
+from .host import COPY_TO_ADDRESS
+from .host import DEFAULTS_ADDRESS
 from .host import FILTER_ADDRESS
 from .host import FILTER_SET_ADDRESS
 from .host import FULL_SCREEN_TOGGLE
@@ -444,6 +447,7 @@ from .host import SALVO_ADDRESS
 from .host import STAGE_WHITE_ADDRESS
 from .host import STAGE_WHITE_RANGE
 from .host import SWAP_ADDRESS
+from .host import SWAP_WITH_ADDRESS
 from .host import TAP
 from .host import Host
 from .host import armable
@@ -553,6 +557,8 @@ CONTROL_ADDRESSES = {           # the control addresses the page sends to (the H
     "filter_set": FILTER_SET_ADDRESS,                                 # {instance}, {action}; <name>
     "ptz": PTZ_ADDRESS,                                                   # a PTZ's: {instance}, {action}
     "swap": SWAP_ADDRESS,                                                   # {instance}: a Group; <name>
+    "copy_to": COPY_TO_ADDRESS, "swap_with": SWAP_WITH_ADDRESS,             # {instance}; <other> (#144)
+    "defaults": DEFAULTS_ADDRESS,                                           # {instance}: Reset to defaults
     "look": LOOK_ADDRESS, "look_save": LOOK_ADDRESS + "/save",             # deprecated: <input> <name>
     "pick": PICK_ADDRESS}                                                    # <x> <y>: a Tracker's dye
 log = logging.getLogger("lumensynth.app")
