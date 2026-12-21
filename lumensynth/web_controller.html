@@ -1692,7 +1692,9 @@ document.addEventListener("pointerdown", awake, true);
 const AWAY = 3000;
 let hiddenAt = null;
 function back(fresh) {
-  awake(); backoff = 250;
+  awake();
+  if (!paired) return;              // an old code: its note says to scan the QR code again
+  backoff = 250;
   if (fresh && ws) { abandon(); offline("Reconnecting…"); }
   if (!ws || ws.readyState > 1) connect(); else if (ws.readyState === 1) wsSend({sync: true, have: version, epoch});
 }

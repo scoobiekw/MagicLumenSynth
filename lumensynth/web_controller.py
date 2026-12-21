@@ -219,6 +219,11 @@ def _median(samples):
     return s[len(s) // 2]
 
 
+def _close(client, why):
+    client.send_raw(close_frame(why))
+    client.drop()
+
+
 def _owner(address):
     """The id an address is under (/lumensynth/<id>/...), lower case, or None."""
     parts = address.lower().split("/")
@@ -489,9 +494,8 @@ class WebController:
                 client.send_raw(close_frame(CLOSE_FULL))
                 return False
             self.clients.append(client)
-        for c in old:
-            c.send_raw(close_frame(CLOSE_REPLACED))
-            c.drop()
+        for c in old:       # on a thread of its own: a dead socket's send may block SEND_WAIT s, and hello waits
+            threading.Thread(target=_close, args=(c, CLOSE_REPLACED), daemon=True, name="web controller close").start()
         log.info("web controller: %s connected", peer)
         try:
             sock.settimeout(SEND_WAIT)
