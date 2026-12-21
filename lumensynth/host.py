@@ -750,6 +750,7 @@ class Host:
         self._staged = None                 # (edits, the graph then, its Graph or None) for the first of them that
                                             # compiles: built and warmed up as a frame ended (_stage_pending)
         self._ready = None                  # that Graph while its edits apply (_swap_in takes it)
+        self._in_jobs = False               # run_frame is running at_next_frame's jobs
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
         self._feedback_kept = {}            # (instance id, parameter id) -> (p, what it shows, its controls() entries)
@@ -1505,8 +1506,12 @@ class Host:
                 jobs, self._jobs = self._jobs, []
                 for job in jobs:
                     job.taken = True
-            for job in jobs:              # OSC's batches (at_next_frame): before a patch they load
-                job.run()
+            self._in_jobs = True          # a live edit they send is staged, as one from another thread's (#735)
+            try:
+                for job in jobs:          # OSC's batches (at_next_frame): before a patch they load
+                    job.run()
+            finally:
+                self._in_jobs = False
             pending, self._pending_patch = self._pending_patch, None
             if pending is not None:
                 try:
@@ -1533,7 +1538,10 @@ class Host:
             self.graph.run(self.time, self.clock.reading())
             self._stage_pending()
             if self._precompile_due and self._staged is None:
-                self.precompile()
+                try:
+                    self.precompile()
+                except Exception:           # (a driver's error drawing them): the frames go on
+                    log.exception("couldn't precompile the Group library")
         if faded:
             self._changed()                 # where an Auto ended is kept
 
@@ -3996,24 +4004,28 @@ class Host:
         for iid, inst in instances.items():         # a stand-in only keeps the place of one the patch
             if iid not in had and iid not in self._standins and inst.manifest.missing:     # opened with (#430)
                 raise ManifestError(inst.manifest.missing)
-        if threading.get_ident() != self._gl_thread:
+        if threading.get_ident() != self._gl_thread or self._in_jobs:     # OSC's: at_next_frame
             self._pending_edits.append((list(edits), label))
             return False
         old = self.graph
         self._carry_values(instances)
         graph, self._ready = self._ready, None
         if graph is not None and not graph.adopt(instances):    # staged for a patch that has changed since
-            graph.release()
+            self._release_staged(graph)
             graph = None
+        staged = graph is not None
         try:
             if graph is None:
                 graph = self._new_graph(self.size, instances)
                 graph.warm_up(self.time)                    # off air: compiles and runs once
             graph.take_over(old)
         except Exception:
-            graph.release()
-            self.programs.age()                             # what it compiled isn't kept for good
-            self.pool.age()
+            if staged:
+                self._release_staged(graph)
+            else:
+                graph.release()
+                self.programs.age()                         # what it compiled isn't kept for good
+                self.pool.age()
             raise
         self.graph = graph                                  # the swap: the next frame runs it
         self._queued = [(point, graph.instances[q.id], pid, value)    # waiting Triggers and cuts
@@ -4055,7 +4067,7 @@ class Host:
                 placed, _ = group_library_module.place_edits(empty, doc, name=name)
                 patch = edits_module.apply(empty, placed, self._main_ports, self._base_name)
                 instances = self._instances(patch)
-            except (ValueError, KeyError, TypeError) as e:     # ManifestError is a ValueError
+            except Exception as e:      # a Group the host can't build (a hand-edited file, a missing module)
                 log.info("didn't precompile the Group %r: %s", name, e)
                 continue
             holder = _Precompiled(name)
@@ -4202,9 +4214,22 @@ class Host:
             self._release_staged(graph)
 
     def _release_staged(self, graph):
-        graph.release()
-        self.programs.age()
-        self.pool.age()
+        """Give up a staged graph. Its warm-up claimed the running FFGL plugin instances of the
+        instances it shares with the running graph (ffgl_host.Pool.claim): they go back to the
+        running graph's services first, so its release leaves them running."""
+        claims = getattr(graph, "ffgl_claims", {})
+        mine = {id(s) for inst in graph.instances.values() for s in inst.services}
+        claims = {iid: (r, owner) for iid, (r, owner) in claims.items() if id(r.owner) in mine}   # not claimed since
+        for r, owner in claims.values():
+            r.owner = owner
+        try:
+            graph.release()
+        finally:
+            for iid, (r, owner) in claims.items():      # one it made afresh in its place is gone with it
+                if owner is not None and iid not in self.ffgl.running:
+                    self.ffgl.running[iid] = r
+            self.programs.age()
+            self.pool.age()
 
     def _stage_pending(self):
         """At a frame's end: build and warm up the graph of the first live edit waiting (see
@@ -4235,7 +4260,9 @@ class Host:
         instances = self._instances(edited)
         for inst in instances.values():     # values of their own, as the patch has them: the running
             inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
+        claims = {iid: (r, r.owner) for iid, r in self.ffgl.running.items()}
         graph = self._new_graph(self.size, instances)       # instances' are theirs until it lands (adopt)
+        graph.ffgl_claims = claims          # what _release_staged hands back if it is given up
         try:
             graph.warm_up(self.time, wait=False)
         except BaseException:
@@ -4727,7 +4754,7 @@ class Host:
         self.link.release()
         self.midi_map.close()
         if self._staged is not None and self._staged[2] is not None:
-            self._staged[2].release()
+            self._release_staged(self._staged[2])
         self._staged = None
         if self.graph is not None:
             self.graph.release()

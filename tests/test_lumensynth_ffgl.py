@@ -1041,3 +1041,26 @@ def test_the_plugins_dialog_browses_to_a_plugin_and_adds_a_folder_that_is_then_s
         r = dialog({"action": "remove_folder", "path": str(elsewhere)})
         assert r["ok"] and r["added"] == [] and {e["module"] for e in r["found"]} == {LUMEN_TEST}
         assert str(elsewhere) not in r["folders"]
+
+
+def test_a_staged_edit_given_up_leaves_the_running_plugin_instance_running(ctx, plugins, monkeypatch):
+    """#735: an edit from another thread is built and warmed up a frame early, claiming the running
+    plugin instance; if it fails as it lands, the instance stays the running patch's."""
+    with make_host(ctx, [plugins]) as h:
+        h.load_patch({"instances": [{"id": "t", "module": LUMEN_TEST}]})
+        run(h, 2)
+        before = running(h, "t")
+        t = threading.Thread(target=lambda: h.apply_edits([{"op": "add_instance", "instance": {"id": "p", "module": "pattern"}}]))
+        t.start()
+        t.join()
+        run(h, 1, 1.0)                                          # staged: its warm-up claims t's instance
+
+        def changed(edited):
+            raise ManifestError("the patch changed since")      # as it lands (the patch moved on)
+        monkeypatch.setattr(h, "_check_controls", changed)
+        run(h, 1, 2.0)                                          # it fails; its graph is given up
+        assert "p" not in h.graph.instances
+        assert running(h, "t") is before and before.context is not None
+        frames = before.frames
+        run(h, 1, 3.0)
+        assert before.frames > frames

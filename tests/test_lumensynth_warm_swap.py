@@ -177,3 +177,25 @@ def test_a_staged_graph_for_a_patch_since_replaced_is_released(host):
     frame(host)                                 # its edits no longer apply; its graph is given back
     assert len(host.pool) > spares
     assert modules(host) == sorted(["pattern", "video_out", *CHAINS[2]])
+
+
+def test_a_swap_osc_sends_is_staged_too(host):
+    """OSC's batches run on the frame thread at a frame's start (Host.at_next_frame), so a swap
+    they send would land whole on that frame: it is staged as one from another thread is."""
+    frames, ran_in, after = [0], [], []
+
+    def batch():
+        ran_in.append(frames[0])                # the frame running it
+        return host.apply_control_message("/lumensynth/fx/swap", ["Chain 1"])
+    answers = []
+    t = threading.Thread(target=lambda: answers.append(host.at_next_frame(batch)))
+    t.start()
+    while t.is_alive() or len(after) < (ran_in[0] if ran_in else 0) + 2:
+        frames[0] += 1
+        frame(host)
+        after.append(modules(host))             # as frame n left it: after[n - 1]
+    t.join()
+    assert answers == [True]
+    n = ran_in[0]
+    assert after[n - 1] == sorted(["pattern", "video_out", *CHAINS[0]])     # not on the frame that ran it
+    assert after[n] == sorted(["pattern", "video_out", *CHAINS[1]])         # it lands on the next
