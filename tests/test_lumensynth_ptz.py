@@ -720,8 +720,8 @@ def test_connecting_takes_the_cameras_settings_and_sends_none(running):
     r = running()
     assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     assert r.value("gain") == pytest.approx(3 / 99)                     # the fake's gain 3 of 0..99
-    assert r.value("shutter") == pytest.approx((10 - 7) / 15)           # shutter 10 of 7..22
-    assert r.value("iris") == pytest.approx(8 / 17)
+    assert r.value("shutter") == pytest.approx((10 - 9) / 18)           # shutter 10 of 9..27
+    assert r.value("iris") == pytest.approx(8 / 15)
     assert r.value("focus_mode") == "auto" and r.value("exposure") == "auto"
     assert r.value("white_balance") == "auto"                           # it reads EE: left as it was
     assert not any(p[:3] == b"\x81\x01\x04" and p[3] != 0x47 for p in r.cam.commands_since())
@@ -736,7 +736,7 @@ def test_each_setting_sends_its_command(running):
     r.send("white_balance", "manual")
     r.send("red_gain", 0.25)
     r.send("focus_mode", "manual")
-    want = {0x39: 0x03, 0x4C: round(0.6 * 99), 0x4A: 22, 0x35: 0x05, 0x43: round(0.25 * 255), 0x38: 0x03}
+    want = {0x39: 0x03, 0x4C: round(0.6 * 99), 0x4A: 27, 0x35: 0x05, 0x43: round(0.25 * 99), 0x38: 0x03}
     assert r.run(WAIT, until=lambda: all(r.cam.settings.get(k) == v for k, v in want.items()))
     r.send("focus_one_push")
     r.send("white_balance", "one_push")
@@ -782,7 +782,8 @@ def test_stop_and_leaving_the_camera_stop_the_focus_drive_too(running):
 
 
 def test_autofocus_is_followed_and_manual_starts_where_it_left_off(running):
-    r = running(FakeCamera(direct_focus=True, focus_range=(0, 0xFFFF), focus=0x1000), profile="Sony")
+    r = running(FakeCamera(pan=0, tilt=0, pan_range=SONY.pan, tilt_range=SONY.tilt, zoom_range=SONY.zoom,
+                           direct_focus=True, focus_range=(0, 0xFFFF), focus=0x1000), profile="Sony")
     assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.cam.focus = SONY.to_raw("focus", 0.3)                             # the camera focuses
     assert r.run(WAIT, until=lambda: abs(r.value("focus") - 0.3) < 0.001)
@@ -1057,6 +1058,40 @@ def test_a_profile_found_in_settings_becomes_the_patchs_copy(running):
     r = running()
     r.run(0.3)
     assert r.copy() == TONGVEO.to_dict() and r.report()["profile_state"] == "same"
+
+
+def test_a_camera_outside_its_profile_is_matched_to_the_one_other_it_fits():
+    known = [SONY, TONGVEO]
+    middle = {"pan": 13341, "tilt": 6745, "zoom": 0}                       # the Tongveo's, as read
+    assert ptz.matching(SONY, middle, known) == TONGVEO
+    assert ptz.matching(TONGVEO, {"pan": -900 & 0xFFFF, "tilt": 100, "zoom": 9000}, known) == SONY
+    assert ptz.matching(TONGVEO, middle, known) is None                     # it fits
+    assert ptz.matching(SONY, {"pan": 13341, "tilt": 6745}, known) is None  # the zoom isn't read yet
+    assert ptz.matching(SONY, {"pan": 30000, "tilt": 30000, "zoom": 0}, known) is None     # nothing fits
+    other = dataclasses.replace(TONGVEO, name="Studio B")
+    assert ptz.matching(SONY, middle, [*known, other]) is None              # which of the two?
+    edited = dataclasses.replace(SONY, zoom=(0, 9999))
+    assert ptz.matching(edited, middle, known) is None                      # someone's own numbers
+
+
+def test_a_tongveo_on_the_default_profile_gets_its_own_and_the_zoom_its_whole_fader(running):
+    r = running(profile="Sony", extra={"ptz_profile": SONY.to_dict()}, max_speed=1.0)      # as such a patch was saved
+    r.ready()
+    assert r.run(WAIT, until=lambda: r.value("profile") == "Tongveo" and r.copy() == TONGVEO.to_dict())
+    assert "using Tongveo" in r.report()["note"]
+    r.ready()
+    r.run(0.5)
+    assert r.cam.position() == (12550, 6240, 0)                             # matching moved nothing
+    r.send("zoom", 0.5)
+    assert r.run(WAIT * 2, until=lambda: abs(r.cam.position()[2] - 718) <= 2)      # half the fader, half the zoom
+    r.send("profile", "Sony")                                               # picked by hand: kept
+    r.run(1.0)
+    assert r.value("profile") == "Sony"
+
+
+def test_the_tongveos_picture_settings_reach_their_measured_ends():
+    ends = {n: (TONGVEO.to_raw(n, 0.0), TONGVEO.to_raw(n, 1.0)) for n in visca.SETTING_CODES}
+    assert ends == {"gain": (0, 99), "shutter": (9, 27), "iris": (0, 15), "red_gain": (0, 99), "blue_gain": (0, 99)}
 
 
 def test_pan_and_tilt_can_be_set_in_degrees(running):

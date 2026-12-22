@@ -8,7 +8,7 @@
     {"id": "address", "type": "text", "default": "none", "group": "Camera",
      "tip": "The camera's VISCA over IP address: host, or host:port (port 52381 by default). none: no camera"},
     {"id": "profile", "type": "text", "default": "Sony", "group": "Camera",
-     "tip": "The camera's profile by name: its ranges, angles, speeds and what it can do. Built in: Sony, Tongveo; more are kept in settings (Profile, Learn)"},
+     "tip": "The camera's profile by name: its ranges, angles, speeds and what it can do. Built in: Sony, Tongveo; more are kept in settings (Profile, Learn). A camera that reads outside a built-in profile and fits one other is given that one"},
     {"id": "command_rate", "type": "float", "unit": "/s", "whole": true, "range": [1, 50], "default": 20, "group": "Camera",
      "tip": "The most commands a second sent to the camera; the newest value always wins"},
     {"id": "pan", "perform": true, "type": "float", "range": [-1, 1], "default": 0, "glide": 0, "group": "Pan and tilt",

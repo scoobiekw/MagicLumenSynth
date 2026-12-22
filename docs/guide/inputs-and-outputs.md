@@ -25,6 +25,10 @@ NDI needs the NDI 6 Runtime on the computer ([Windows](https://ndi.link/NDIRedis
 The **PTZ** module drives a pan, tilt and zoom camera over VISCA. When the camera doesn't answer there, it uses NDI,
 through the NDI In in the same Group. **Learn** finds how far the camera can move.
 
+The camera's **profile** holds how far each control goes, so a fader's whole travel is the camera's whole range. Sony and
+Tongveo are built in. A camera that doesn't fit the Sony profile a new PTZ starts with, but fits one other profile you
+have, is given that one when it connects. If a fader works over only part of its travel, check the profile first.
+
 ### Follow something in a picture
 
 The **Tracker** looks for a colour, brightness or movement in its picture. It publishes where that is and how much
