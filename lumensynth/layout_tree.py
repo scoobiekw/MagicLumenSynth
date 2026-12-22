@@ -56,6 +56,11 @@ def _frame(n, ox=0, oy=0):
     return [x + ox, y + oy, w, h]
 
 
+def _across(n):
+    """Whether a fader or a row of steps lies across (TouchOSC's orientation: 1 and 3; 0 and 2 stand)."""
+    return _prop(n, "orientation") in (1, 3)
+
+
 def _label_text(n):
     return next((v[3] for v in n[3] if v[0] == "text"), "")
 
@@ -158,6 +163,8 @@ class _Reader:
         text = "" if named is None or follows else _label_text(named)      # a name that follows feedback: the renderer's
         if type_ == "RADIO" and e.TAB_SCRIPT in script:
             w.update(kind="tab_row", settings={"tabs": list(self.tabs)})
+            if not _across(n):
+                w["settings"]["orientation"] = "vertical"
             w.pop("colour")
             key = "tabs"
         elif type_ == "RADIO" or (words[:1] == ["off"] and e.OFF_SCRIPT in script):
@@ -189,7 +196,7 @@ class _Reader:
                 w["bind"] = {"x": self.per_tab(values[0], tabs), "y": self.per_tab(values[1], tabs)}
             else:
                 w["kind"], w["bind"] = "fader", {"address": self.per_tab(values[0], tabs)}
-                if frame[2] > frame[3]:
+                if _across(n):
                     settings["orientation"] = "horizontal"
                 if e.SPRING_SCRIPT in script:
                     settings["spring"] = True
@@ -512,6 +519,39 @@ def _move(entry, was, now, widget, to=None):
         _set(first, "tag", "\n".join(lines))
 
 
+def _turned(entry, widget, frame, shapes):
+    """Turn the nodes of one widget (`entry`, moved to `frame` on the canvas already) to the
+    direction `widget` says, where that isn't the generator's. A fader's name lies on it (across:
+    over it all, as the crossfader's; standing: in its foot, as high as it was made); a tab row's
+    steps, each its text and its colour's box, go down it or along it. `shapes`: {id(node): its
+    frame as the generator made it}."""
+    _, (ox, oy), nodes = entry
+    first = nodes[0]
+    if widget["kind"] not in ("fader", "tab_row"):
+        return
+    usual = "horizontal" if widget["kind"] == "tab_row" else "vertical"
+    across = (widget.get("settings") or {}).get("orientation", usual) == "horizontal"
+    if across == _across(first):
+        return
+    _set(first, "orientation", 1 if across else 0)
+    x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
+    if widget["kind"] == "tab_row":
+        steps = max(1, int(_prop(first, "steps", 1)))
+        for n in nodes[1:]:
+            number, _, box = _name(n)[len(_name(first)) + 1:].partition("_")
+            if not number.isdigit():
+                continue
+            k, inset = int(number) - 1, 1 if box else 0     # its box stands a point clear of the next
+            a, b = (x + k * w / steps, x + (k + 1) * w / steps) if across else (y + k * h / steps, y + (k + 1) * h / steps)
+            a, b = round(a) + inset, round(b) - inset
+            _set(n, "frame", _placed([a, y, b - a, h] if across else [x, a, w, b - a]))
+        return
+    for n in nodes[1:]:
+        if _name(n) == _name(first) + "_name":
+            high = min(shapes[id(n)][3], h)
+            _set(n, "frame", _placed([x, y, w, h] if across else [x, y + h - high, w, high]))
+
+
 def _renewed(n, wid, base, own):
     """Node `n` and its children as a copy's: ids of its own (the same for the same widget, so a
     controller keeps its values over an update), and names that start with `base` with `own`."""
@@ -631,7 +671,10 @@ def arrange(root, section, palette=None, reading=None):
             if like is None:
                 notes.append(f'"{wid}" on page "{page["id"]}" is not one the generator makes')
                 continue
-            ids[wid] = [n[0] for n in _copied(nodes[like], w, frame, nodes[(PAGE, theirs["id"])])]
+            home, corner, _ = nodes[(PAGE, theirs["id"])]
+            copies = _copied(nodes[like], w, frame, (home, corner, []))
+            _turned((home, corner, copies), w, frame, {id(c): _rect(n) for c, n in zip(copies, nodes[like][2])})
+            ids[wid] = [n[0] for n in copies]
         shown, showed = controller_layout.scopes(page), controller_layout.scopes(theirs)
         both = {t["id"] for t in page.get("tabs", [])} & {t["id"] for t in theirs.get("tabs", [])}
         for wid, (w, frame) in was.items():
@@ -647,6 +690,10 @@ def arrange(root, section, palette=None, reading=None):
                 continue
             if not all(_plays_as(now[i][0], w) for i in parts):
                 notes.append(f'"{wid}" on page "{page["id"]}" plays something else than the generator\'s')
-            if _stands(*mine) != _stands(w, frame) and all(math.isfinite(v) for v in mine[1]):
+            if not all(math.isfinite(v) for v in mine[1]):
+                continue
+            shapes = {id(n): _rect(n) for n in nodes[wid][2]}
+            if _stands(*mine) != _stands(w, frame):
                 _move(nodes[wid], frame, mine[1], mine[0])
+            _turned(nodes[wid], mine[0], mine[1], shapes)
     return notes

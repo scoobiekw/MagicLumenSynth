@@ -31,8 +31,11 @@ from lumensynth.host import Host  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
 from lumensynth.served_layout import ServedLayout  # noqa: E402
 from test_lumensynth_controller_layout import INSTRUMENT  # noqa: E402
+from test_lumensynth_controller_layout import document  # noqa: E402
 from test_lumensynth_controller_layout import instrument_layout  # noqa: E402
 from test_lumensynth_controller_layout import no_devices  # noqa: E402
+from test_lumensynth_controller_layout import page as a_page  # noqa: E402
+from test_lumensynth_controller_layout import widget  # noqa: E402
 from test_lumensynth_outputs import Senders  # noqa: E402
 from test_lumensynth_web_controller import CODE  # noqa: E402
 from test_lumensynth_web_controller import Page  # noqa: E402
@@ -291,6 +294,54 @@ def test_what_cant_be_added_yet_says_why(instrument):
     assert offered[setup_fader(fresh)[1]["id"]]["why"] == ""
 
 
+# --- a control changed: its direction (docs/controller-layout-document.md "Changing a control")
+
+def made_up(*widgets):
+    """A document of one generated page holding `widgets`, as a generator might make it: no
+    instrument's shapes."""
+    return document(a_page(ownership=controller_layout.GENERATED, source="perform", widgets=list(widgets)))
+
+
+def test_a_fader_turned_lies_across_about_its_centre_and_a_second_turn_stands_it_up(instrument):
+    fresh = instrument[2]
+    _, (x, y, w, h) = placed(fresh, "perform")[SATURATION]
+    section, did = layout_builder.edit(None, fresh, {"do": "turn", "page": "perform", "id": SATURATION})
+    assert did == "Turn Saturation"
+    assert {s for s, o in owned(section, "perform").items() if o == controller_layout.EDITED} == set(SIDES)
+    turned, at = placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")[SATURATION]
+    assert turned["settings"]["orientation"] == "horizontal" and at[2:] == [h, w]
+    assert at[0] % 8 == 0 and at[1] % 8 == 0 and 0 <= at[0] <= 1024 - h and 0 <= at[1] <= 768 - w    # on the grid and the canvas
+    section, _ = layout_builder.edit(section, fresh, {"do": "turn", "page": "perform", "id": SATURATION})
+    back, at = placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")[SATURATION]
+    assert "orientation" not in back.get("settings", {}) and at[2:] == [w, h]
+    assert back["bind"] == placed(fresh, "perform")[SATURATION][0]["bind"]
+
+
+def test_a_turned_control_is_kept_on_the_canvas_and_a_tab_row_turns_too():
+    fresh = made_up(widget("mid", frame=(403, 300, 42, 248), bind={"address": "/lumensynth/made/mid"}),
+                    widget("edge", frame=(976, 64, 48, 248), bind={"address": "/lumensynth/made/up"}, label="Wobble"),
+                    widget("low", frame=(8, 740, 400, 24), bind={"address": "/lumensynth/made/low"},
+                           settings={"orientation": "horizontal", "double_tap": "reset"}),
+                    widget("row", kind="tab_row", frame=(8, 8, 1008, 48), settings={"tabs": []}),
+                    widget("press", kind="button", frame=(500, 300, 48, 48), bind={"address": "/lumensynth/made/go"}))
+    section, did = layout_builder.edit(None, fresh, {"do": "turn", "page": "p", "id": "mid"})
+    assert did == "Turn Mid" and placed(section, "p")["mid"][1] == [304, 400, 248, 42]      # about its centre (424, 424), on the grid
+    section, did = layout_builder.edit(section, fresh, {"do": "turn", "page": "p", "id": "edge"})
+    turned = placed(section, "p")
+    assert did == "Turn Wobble" and turned["edge"][1] == [776, 168, 248, 48]        # at the right edge: moved in
+    section, _ = layout_builder.edit(section, fresh, {"do": "turn", "page": "p", "id": "low"})
+    low = placed(section, "p")["low"]
+    assert low[1] == [200, 368, 24, 400] and low[0]["settings"] == {"double_tap": "reset"}     # up from the bottom edge
+    section, did = layout_builder.edit(section, fresh, {"do": "turn", "page": "p", "id": "row"})
+    row = placed(section, "p")["row"]
+    assert did == "Turn Tab row" and row[0]["settings"]["orientation"] == "vertical"
+    assert row[1] == [488, 0, 48, 768]                                  # no longer than the canvas is high
+    section, _ = layout_builder.edit(section, fresh, {"do": "turn", "page": "p", "id": "row"})
+    assert "orientation" not in placed(section, "p")["row"][0]["settings"]
+    with pytest.raises(controller_layout.LayoutDocumentError, match="Go has no direction to turn"):
+        layout_builder.edit(section, fresh, {"do": "turn", "page": "p", "id": "press"})
+
+
 @pytest.mark.parametrize("op, why", [
     ({"do": "move", "page": "nowhere", "id": SATURATION, "frame": [0, 0, 8, 8]}, 'no page "nowhere"'),
     ({"do": "move", "page": "perform", "id": "nothing", "frame": [0, 0, 8, 8]}, 'no widget "nothing"'),
@@ -322,6 +373,20 @@ def test_an_added_widget_is_drawn_as_a_copy_of_the_generators_control(instrument
     again = copy.deepcopy(root)
     layout_tree.arrange(again, section, None, second := {})
     assert second["nodes"] == reading["nodes"]                        # the same ids each time it is made
+
+
+def test_an_added_fader_turned_is_served_lying_across(instrument):
+    root, _, fresh = instrument
+    home, source = setup_fader(fresh)
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "perform", "from": source["id"], "at": [400, 300]})
+    added = next(i for i in placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform") if i.startswith("added/fader/"))
+    section, did = layout_builder.edit(section, fresh, {"do": "turn", "page": "perform", "id": added})
+    tree, reading = copy.deepcopy(root), {}
+    assert layout_tree.arrange(tree, section, None, reading) == []
+    copied, original = (every(tree)[reading["nodes"][i][0]] for i in (added, source["id"]))
+    assert (layout_tree._prop(original, "orientation"), layout_tree._prop(copied, "orientation")) == (0, 1)
+    width, height = layout_tree._prop(copied, "frame")[2:]
+    assert width == 256 and height == layout_tree._prop(original, "frame")[2]
 
 
 # --- one host's edit mode
@@ -491,3 +556,28 @@ def test_the_page_moves_resizes_removes_and_undoes_a_widget_by_touch(served):
     while builder.editor is not None and time.monotonic() < end:
         time.sleep(0.02)
     assert builder.editor is None
+
+
+@in_a_browser
+def test_the_page_turns_a_fader_from_its_bar(served):
+    host, builder, controller = served
+    shape = ("(() => { const n = window.__lumen.root && [...document.querySelectorAll('.n')].map(e => e.__node)"
+             ".find(n => n.id === '%s'); return n ? [n.props.orientation, n.frame.w, n.frame.h] : null; })()")
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        assert b.evaluate("document.getElementById('eturn').disabled")                  # nothing selected
+        node = builder.reading["nodes"][HUE][0]
+        _, w, h = b.evaluate(shape % node)
+        b.evaluate(f"{BUILDER}.select('{HUE}')")
+        assert not b.evaluate("document.getElementById('eturn').disabled")
+        b.evaluate("document.getElementById('eturn').click()")
+        until_true(b, f"{BUILDER}.state.undo === 'Turn Hue shift'", why="the turn never came back from the host")
+        until_true(b, f"JSON.stringify({shape % node}) === '{json.dumps([1, h, w], separators=(',', ':'))}'",
+                   why="the fader isn't drawn lying across")
+        assert b.evaluate(f"{BUILDER}.selected") == HUE
+        card = next(w["id"] for w in builder.reading["doc"]["pages"][0]["widgets"] if w["kind"] == "container")
+        b.evaluate(f"{BUILDER}.select('{card}')")
+        assert b.evaluate("document.getElementById('eturn').disabled")                  # a card has no direction

@@ -92,6 +92,7 @@ function render() {
   $("earrange").classList.toggle("on", !playing); $("eplay").classList.toggle("on", playing);
   for (const [id, step] of [["eundo", state.undo], ["eredo", state.redo]]) { $(id).disabled = !step; $(id).title = step || ""; }
   $("edelete").disabled = !it || playing;
+  $("eturn").disabled = !it || playing || !state.turns.includes(it.w.kind);
   $("eaddb").disabled = playing || !here.page;
   $("eregen").disabled = playing || !here.page || !editedHere();
   const warned = here.page ? state.warnings.filter(w => w.page === here.page.id).length : 0, cant = state.notes.length;
@@ -190,6 +191,10 @@ function remove() {
   const it = items.find(i => i.id === sel);
   if (it) ask({do: "remove", page: it.page.id, id: it.id});
 }
+function turn() {                       // a fader's or a tab row's direction: the other
+  const it = items.find(i => i.id === sel);
+  if (it) ask({do: "turn", page: it.page.id, id: it.id});
+}
 function nudge(dx, dy) {
   const it = items.find(i => i.id === sel);
   if (!it) return;
@@ -245,6 +250,7 @@ $("eplay").addEventListener("click", () => { playing = true; sel = null; closePa
 $("eundo").addEventListener("click", () => ask({do: "undo"}));
 $("eredo").addEventListener("click", () => ask({do: "redo"}));
 $("edelete").addEventListener("click", remove);
+$("eturn").addEventListener("click", turn);
 $("eaddb").addEventListener("click", () => pane(addPane, fillAdd));
 $("efind").addEventListener("input", fillAdd);
 $("eregen").addEventListener("click", () => pane(menu, fillRegenerate));

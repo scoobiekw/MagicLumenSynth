@@ -11,6 +11,9 @@ store, and what it did, for Undo.
         a copy of a widget the generator makes, of any page, added to this one where every tab
         shows it, on the canvas and at most a third of it either way; not yet a container, a Nest
         control, or one that plays something else on each tab
+    {"do": "turn", "page": id, "id": widget id}
+        a fader's or a tab row's direction, the other of vertical and horizontal: its frame's
+        width and height change places about its centre, on the grid and kept on the canvas
     {"do": "regenerate", "page": id, "tab": tab id or None}
         the page, or one of its tabs, as the generator makes it: what was edited there is gone
 An edit to a widget is one to every tab that shows it, and to every tab that shows the card it
@@ -24,6 +27,7 @@ as a step of its undo history (Host.apply_edits).
 """
 import copy
 import logging
+import math
 import secrets
 import threading
 
@@ -36,6 +40,8 @@ log = logging.getLogger(__name__)
 LEAST = controller_layout.GRID                  # a widget's least width and height
 ADDED = "added/"                                # how the id of a widget made here starts: added/<kind>/<six random hex digits>
 Error = controller_layout.LayoutDocumentError
+ORIENTATION = "orientation"                     # the setting Turn changes
+STANDS = {"fader": "vertical", "tab_row": "horizontal"}     # the kinds with a direction: each one's when it doesn't say
 
 
 def _whole(frame, n):
@@ -118,6 +124,30 @@ def _move(doc, page, op):
     return f"{'Resize' if resized else 'Move'} {_called(parts[0][0])}"
 
 
+def _turn(doc, page, op):
+    parts = _parts(page, op.get("id"))
+    first, _, (ox, oy), _ = parts[0]
+    if first["kind"] not in STANDS:
+        raise Error(f"{_called(first)} has no direction to turn: a fader or a tab row has")
+    usual = STANDS[first["kind"]]
+    other = next(o for o in ("vertical", "horizontal") if o != (first.get("settings") or {}).get(ORIENTATION, usual))
+    x, y, width, height = first["frame"]
+    grid, canvas = doc["grid"], doc["canvas"]
+    size = [min(height, canvas[0]), min(width, canvas[1])]              # no longer than the canvas
+    centre = (x + ox + width / 2, y + oy + height / 2)
+    at = [max(0, min(math.floor((c - v / 2) / grid + 0.5) * grid, most - v)) for c, v, most in zip(centre, size, canvas)]   # a half goes up, as the page snaps
+    scopes = _edited(page, parts)
+    for w, _, (px, py), _ in parts:
+        settings = {k: v for k, v in (w.get("settings") or {}).items() if k != ORIENTATION}
+        if other != usual:
+            settings[ORIENTATION] = other
+        w.update(frame=[at[0] - px, at[1] - py, *size], settings=settings)
+        if not settings:
+            del w["settings"]
+    controller_layout.mark_edited(page, scopes)
+    return f"Turn {_called(first)}"
+
+
 def _remove(page, op):
     parts = _parts(page, op.get("id"))
     scopes = _edited(page, parts)
@@ -163,6 +193,8 @@ def edit(section, fresh, op):
         did = f"Regenerate {(tab or {}).get('label') or page['title']}"
     elif do == "move":
         did = _move(doc, page, op)
+    elif do == "turn":
+        did = _turn(doc, page, op)
     elif do == "remove":
         did = _remove(page, op)
     elif do == "add":
@@ -269,7 +301,8 @@ class Builder:
         ids of its nodes in the served layout, its control first}, "names": {widget id: what to
         call it}, "warnings" (controller_layout.warnings),
         "notes": what of the document the served layout can't show yet, "palette" (`palette`),
-        "undo", "redo": what Undo and Redo would do here (`steps`), or None, "grid"}."""
+        "undo", "redo": what Undo and Redo would do here (`steps`), or None, "grid", "turns": the
+        kinds Turn turns}."""
         reading = self.reading
         if reading is None:
             raise ValueError("The layout couldn't be read for editing" + (f": {self.layout.error}" if self.layout.error else ""))
@@ -278,7 +311,7 @@ class Builder:
         return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names,
                 "warnings": controller_layout.warnings(reading["doc"]), "notes": list(self.layout.notes),
                 "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
-                "grid": controller_layout.GRID}
+                "grid": controller_layout.GRID, "turns": list(STANDS)}
 
     def edit(self, who, op):
         """`who`, editing, does `op`: an edit (`edit`), or {"do": "undo"} or {"do": "redo"}, the

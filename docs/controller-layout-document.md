@@ -313,7 +313,8 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - **Arrange / Play**: in Arrange a touch selects a widget and a drag moves it, or resizes it by
   a corner, on the 8 px grid (the arrow keys nudge, Shift for 1 px), kept on the canvas; in Play
   touches play the layout, to change page or tab;
-- **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
+- **Turn** (a fader's or a tab row's direction: Changing a control, below),
+  **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
   makes that plays one thing, found by name; what can't be added yet says why), **Regenerate…**
   (this tab, or the whole page, back to what the generator makes: an overwrite);
 - **Undo / Redo**: the patch's own (Edit > Undo in the app's page too): each edit is one step,
@@ -322,7 +323,7 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - the warnings of the page shown (the style rules, above), a warned widget's box in amber.
 
 The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
-"add" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
+"add" | "turn" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
 full, and kept by the running patch as the live edit `{"op": "controller_layout", "section"}`
 (edits.py: the section set whole, nothing compiled). An edit to a widget is one to every tab that
 shows it, so moving a control the four sides share makes those four tabs edited and leaves the
@@ -340,8 +341,7 @@ changes under it (an edit in the app, a module added).
 Not built yet:
 
 - rebinding a widget, its label, colour and settings; pages and tabs of the user's own;
-- turning a control (a fader's direction) and swapping its kind, and the wheel, a kind still to
-  add (Changing a control, below);
+- swapping a control's kind, and the wheel, a kind still to add (Changing a control, below);
 - adding a card, a Group or a module whole (below), a control that follows the tabs, a Nest
   control, or one kept off the layout by `on_controller` (the palette is what the generator
   made); a menu item for `on_controller`;
@@ -363,9 +363,12 @@ What the user asked of the builder on 2026-12-22: "Controls should be resizable,
 limited rotary, I like the edge-on feel, like using a scroll wheel)."
 
 - **Size**: built. The selected widget's corner resizes it on the grid.
-- **Direction**: to build. A fader's `orientation` (`vertical` or `horizontal`) set in the
-  builder, its frame's width and height changing places about its centre, kept on the canvas.
-  The same for a `tab_row`.
+- **Direction**: built (`{"do": "turn"}`, the bar's **Turn**). A fader's `orientation` becomes
+  the other of `vertical` and `horizontal` (the setting says only what isn't the kind's usual: a
+  fader's `horizontal`, a tab row's `vertical`), and its frame's width and height change places
+  about its centre, on the grid and kept on the canvas. The same for a `tab_row`. One Undo step
+  ("Turn Hue shift"). Both controllers are served it: the fader's own orientation, its name over
+  it as the crossfader's is; a tab row's steps, each with its text and colour, down the row.
 - **Kind**: to build. A control's `kind` changed for another that plays the same thing, its
   `bind`, label and colour kept and its settings carried where the new kind has them: a float as
   a `fader`, a `wheel` or a `zoom_rocker`; a choice as a row or a grid (`columns`); a toggle as a

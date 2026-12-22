@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import controller_layout  # noqa: E402
+from lumensynth import layout_builder  # noqa: E402
 from lumensynth import layout_tree  # noqa: E402
 from test_lumensynth_controller_layout import instrument_layout  # noqa: E402
 from test_lumensynth_controller_layout import widget  # noqa: E402
@@ -145,6 +146,56 @@ def test_a_nest_pad_moved_stands_there_whatever_its_output_routes(instrument):
     doc, section = edit(fresh, 1, crosspoint, lambda widget: widget.update(frame=[26, 58, 100, 44]))
     shown, notes, _ = arranged(root, section)
     assert notes == [] and frames(shown) == frames(doc)
+
+
+def built(root, fresh, *ops):
+    """The builder's edits `ops` done one after another to the generator's document `fresh`: (the
+    document in full, the tree arranged by it read back, the notes, the tree, {widget id: its
+    nodes' names, the control first})."""
+    section = None
+    for op in ops:
+        section, _ = layout_builder.edit(section, fresh, op)
+    tree, reading = copy.deepcopy(root), {}
+    notes = layout_tree.arrange(tree, section, None, reading)
+    ids = {n[0]: name for name, n in names(tree).items()}
+    return (controller_layout.drawn(controller_layout.check(section), fresh), layout_tree.from_tree(tree), notes, tree,
+            {wid: [ids[i] for i in nodes] for wid, nodes in reading["nodes"].items()})
+
+
+def test_a_fader_turned_is_served_lying_across_with_its_name_on_it(instrument):
+    root, _, fresh = instrument
+    wid = alone(fresh, "fader")
+    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "turn", "page": "perform", "id": wid})
+    assert notes == [] and frames(shown) == frames(doc)
+    read = next(w for w, _ in controller_layout.placed(shown["pages"][0]) if w["id"] == wid)
+    assert read["settings"]["orientation"] == "horizontal"             # read back from the served tree
+    before, after, control = names(root), names(tree), nodes[wid][0]
+    assert layout_tree._prop(before[control], "orientation") == 0 and layout_tree._prop(after[control], "orientation") == 1
+    assert before[control][3:5] == after[control][3:5]                  # it plays what it played
+    x, y, w, h = layout_tree._prop(after[control], "frame")
+    lx, ly, lw, lh = layout_tree._prop(after[control + "_name"], "frame")
+    assert w > h and lh >= 12 and x <= lx and lx + lw <= x + w and y <= ly and ly + lh <= y + h    # its name, readable, on it
+    doc, shown, notes, tree, _ = built(root, fresh, *[{"do": "turn", "page": "perform", "id": wid}] * 2)
+    assert notes == [] and frames(shown) == frames(doc)                 # stood up again: as the generator's, where it stands now
+    assert layout_tree._prop(names(tree)[control], "orientation") == 0
+
+
+def test_a_tab_row_turned_is_served_as_a_column_of_its_tabs(instrument):
+    root, _, fresh = instrument
+    wid = next(w["id"] for w in fresh["pages"][0]["widgets"] if w["kind"] == "tab_row")
+    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "turn", "page": "perform", "id": wid},
+                                           {"do": "move", "page": "perform", "id": wid, "frame": [8, 64, 96, 480]})
+    assert notes == [] and frames(shown) == frames(doc)
+    read = next(w for w in shown["pages"][0]["widgets"] if w["id"] == wid)
+    assert read["settings"]["orientation"] == "vertical"
+    after, row = names(tree), nodes[wid][0]
+    steps = layout_tree._prop(after[row], "steps")
+    assert steps > 1 and layout_tree._prop(after[row], "orientation") == 0
+    assert layout_tree._prop(after[row], "frame") == [8.0, 64.0, 96.0, 480.0]
+    for k in range(steps):                                              # each tab's text and colour on its own step, down the row
+        for part in (f"{row}_{k + 1}", f"{row}_{k + 1}_tab"):
+            x, y, w, h = layout_tree._prop(after[part], "frame")
+            assert 8 <= x and x + w <= 104 and abs(y - (64 + k * 480 / steps)) <= 2 and abs(h - 480 / steps) <= 3
 
 
 def test_what_the_tree_cant_show_yet_is_noted_and_left_as_the_generator_made_it(instrument):
