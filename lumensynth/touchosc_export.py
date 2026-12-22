@@ -4722,7 +4722,12 @@ def for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=Non
     opened or saved (Host.saved_patch), whose values are the faders' and XY pads' TouchOSC defaults,
     where a double-tap puts them back (#652); None: `patch`'s."""
     xml, info = xml_for_patch(patch, instances, title, palette, saved)
-    return zlib.compress(xml.encode("utf-8"), 9), info
+    return packed(xml), info
+
+
+def packed(xml):
+    """A layout's XML (text) as a .tosc file's bytes."""
+    return zlib.compress(xml.encode("utf-8"), 9)
 
 
 def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=None, thumbs=False):

@@ -399,6 +399,7 @@ from . import groups
 from . import history as history_module
 from . import keys
 from . import layout
+from . import layout_tree
 from . import logfile
 from . import mapping as mapping_module
 from . import menu
@@ -2254,16 +2255,17 @@ class App:
     def touchosc_layout(self):
         """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view on a
         strip, its Groups' Controls and its Routers' and Matrices' basics on pages), in File >
-        Settings > TouchOSC's colours: (bytes,
-        {"laid_out", "left_out", "pages", "controls"}, file name),
+        Settings > TouchOSC's colours, arranged by the patch's Layout document as the served
+        layout is (layout_tree.for_patch, #838): (bytes,
+        {"laid_out", "left_out", "pages", "controls", "notes"}, file name),
         or None without a Host."""
         host = self.host
         if host is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         title = self.patch_name or "MagicLumenSynth"
-        data, info = host.read(lambda: touchosc_export.for_patch(host.patch(), dict(host.graph.instances), title,
-                                                                 palette, host.saved_patch()))
+        data, info = host.read(lambda: layout_tree.for_patch(host.patch(), dict(host.graph.instances), title,
+                                                             palette, host.saved_patch()))
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):
@@ -2374,7 +2376,7 @@ class App:
 
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
-        {"ok", "path", "laid_out", "left_out", "pages", "controls"} or {"ok": False, "error"}."""
+        {"ok", "path", "laid_out", "left_out", "pages", "controls", "notes"} or {"ok": False, "error"}."""
         made = self.touchosc_layout()
         if made is None:
             return {"ok": False, "error": self.host_error}
