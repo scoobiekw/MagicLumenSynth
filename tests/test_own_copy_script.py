@@ -19,7 +19,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "tools", "own_copy_lib.ps1")
 POWERSHELL = shutil.which("powershell") or shutil.which("pwsh")
-USER_DEFAULTS = {8775, 9010, 9011, 5004, 5005, 9012, 9013}
+USER_DEFAULTS = {8775, 9010, 9011, 5004, 5005, 9109, 9110}
 OLD_FIXED = {8796, 9097, 9098, 5097, 5098}
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32" or not POWERSHELL, reason="own_copy.ps1 runs on Windows")

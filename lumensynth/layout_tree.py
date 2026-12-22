@@ -4,11 +4,13 @@ reads that tree into a Layout document (controller_layout.py: every page generat
 written out), and `arrange` changes the tree to show what a patch's "controller_layout" has
 edited, so an edit shows on both controllers.
 
-Each widget of the document was read from nodes of the generated tree (from_tree says which), and keeps their behaviour: their scripts, tags and messages are the generator's
-still. What the document decides is where a widget stands, how big it is, and whether it is there:
+Each widget of the document was read from nodes of the generated tree (from_tree says which), and
+keeps their behaviour: their scripts, tags and messages are the generator's still. What the
+document decides is where a widget stands, how big it is, and whether it is there:
 
 - a widget moved or resized has its nodes moved and scaled with it (its name, ring and box too; a
-  Nest control's place for each routed input, its "moves");
+  Nest control's place for each routed input, its "moves"; a PTZ camera's panel there goes with
+  its card, and a control moved off that card gets a group of its own, shown for the same input);
 - a widget of the generator's that an edited tab or page no longer has is taken out;
 - a widget the generator doesn't make is a copy of the nodes of the generator's widget of its kind
   that plays the same, where it makes one (the builder's Add), else a control made for it;
@@ -19,9 +21,13 @@ still. What the document decides is where a widget stands, how big it is, and wh
 
 What it can't show yet is returned as notes, and the layout is the generator's there: a widget
 that stands differently on some of the tabs that share it (the tree has one control for them all).
+
+`exported` is the .tosc file File > Export writes: the generated layout arranged the same way, so
+a tablet that loads the file shows what the served layout shows (scoobiekw/MagicLumenSynth#838).
 """
 import copy
 import json
+import logging
 import math
 import re
 import uuid
@@ -31,6 +37,8 @@ from . import layout_controls
 from . import touchosc_export
 from . import touchosc_palette
 from . import touchosc_wire
+
+log = logging.getLogger(__name__)
 
 PAGE = "page"                           # from_tree's nodes: (PAGE, a page's id) is where its widgets are children
 GROUPS = "groups"                       # and (GROUPS, a page's id), the groups its tabs show: ([(group, its corner, its tabs in order)], None, [])
@@ -112,6 +120,19 @@ def _steps_of(radio):
     return [(w[0], int(w[1]) - 1, int(w[2]), touchosc_palette.from_hex(w[3])) for w in words]
 
 
+def _routed(nodes):
+    """[(Matrix input, the group shown while a Nest page's tab's output routes it, the box that
+    shows it)] among `nodes`, a page's: each group beside its box, <group>_routes
+    (touchosc_export.CAMERA_SCRIPT), whose tag's last line says "input <n>"."""
+    named = {_name(n): n for n in nodes}
+    out = []
+    for n in nodes:
+        shown = named.get(_name(n).removesuffix("_routes"))
+        if _prop(n, "script") == touchosc_export.CAMERA_SCRIPT and shown is not None and shown is not n:
+            out.append((int((_prop(n, "tag") or "").rsplit("input ", 1)[-1]), shown, n))
+    return out
+
+
 class _Reader:
     """One page group of the generated tree, read into widgets."""
 
@@ -120,6 +141,7 @@ class _Reader:
         self.page_id, self.tabs, self.page_colour = page_id, tabs, page_colour
         self.ids = set()
         self.nodes = nodes                          # {widget id: what it was read from} (keep), or None
+        self.inputs = None                          # the Matrix inputs the widgets read now show for (a PTZ camera's panel)
 
     def id_for(self, kind, key):
         base = f"{self.page_id}/{kind}/{key}"
@@ -185,6 +207,8 @@ class _Reader:
                     settings = {"labels": kind, "steps": int(_prop(n, "steps"))}
                 if kind == "grid":
                     settings["columns"] = len(choices)
+                elif not _across(n):                # its steps down it: a column
+                    settings["columns"] = 1
                 if _name(n).endswith("_preview"):
                     settings["preview"] = True
         elif type_ in ("FADER", "XY"):
@@ -262,6 +286,8 @@ class _Reader:
         """Widget `w` with its id, its fields in the format's order, on `tabs` where those aren't all the page's."""
         if len(tabs) != len(self.tabs):
             w["tabs"] = list(tabs)
+        if self.inputs:
+            w["settings"] = {**w.get("settings", {}), "inputs": list(self.inputs)}
         w["id"] = self.id_for(w["kind"], key)
         return {k: w[k] for k in ("id", "kind", "frame", "bind", "label", "colour", "settings", "tabs", "widgets") if k in w}
 
@@ -392,6 +418,12 @@ class _Reader:
             g = self.made({"kind": controller_layout.CONTAINER, "frame": frame, "colour": self.colour(card, len(tabs) > 1),
                            "settings": {"card": True}, "widgets": inner}, instance, tabs)
             out.append(self.keep(g, home, at, [card] + [m for m in nodes if m is not card and _name(m).startswith(_name(card))]))
+        for n, panel, _ in _routed(nodes):          # a PTZ camera's panel (#840): its controls as on Setup, shown for its input
+            self.inputs = [n]
+            out += self.read(panel, at, tabs)
+            self.inputs = None
+            if self.nodes is not None:
+                self.nodes[(PAGE, self.page_id)] = (home, at, [])
         return out
 
 
@@ -401,7 +433,8 @@ def from_tree(root, palette=None, nodes=None):
     and has its widgets and tabs written out (`stored` leaves stubs): Perform, one page with a tab
     for each of its tab row's; the Nest page, one page with a tab for each output, each place of
     its grid, each Re-entry and each mark a widget of its own that plays what its tab's output
-    routes; each Router page and each of Setup's pages. A module's card is a container holding its
+    routes, and a PTZ camera's panel there the widgets its Setup page has, each showing for the
+    camera's input; each Router page and each of Setup's pages. A module's card is a container holding its
     controls; a control on a page several tabs share binds an address for each.
     What only TouchOSC needs (scripts, tags, rings, hatches) is the renderers' and isn't read.
     `nodes`, a dict, is filled with what each widget was read from, {widget id: (the group its
@@ -590,23 +623,37 @@ def _formed(entry, widget, frame, shapes):
     """Draw the nodes of one choice (`entry`, moved to `frame` on the canvas already) as the row
     or the grid `widget` is, where that isn't the generator's: its lines' rows (the first, then
     <row>_line2, ..., made or taken away as its lines need), each with its steps of the choices,
-    and each step's name on its step. Its own name keeps its size: over a grid, left of a row
+    and each step's name on its step. A column (`columns` 1) is one row turned: its steps, and
+    their names, down it. Its own name keeps its size: over a grid or a column, left of a row
     where there is room. `shapes`: {id(node): its frame as the generator made it}. A choice
-    whose steps aren't names (a Router's inputs) is left as it is."""
+    whose steps aren't names (a Router's inputs, as many as it offers) is a row or a column,
+    its steps' names (<row>_1, ...) along it or down it: its script spreads them so again when
+    the inputs' count comes."""
     home, (ox, oy), nodes = entry
     first = nodes[0]
     rows = [n for n in nodes if _TYPES[n[1]] == "RADIO"]
     tags = [_words(n) for n in rows]
-    if widget["kind"] != "choice" or tags[0][0] not in ("names", "grid"):
+    if widget["kind"] != "choice" or tags[0][0] not in ("names", "grid", "inputs"):
+        return
+    column = (widget.get("settings") or {}).get("columns") == 1
+    x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
+    if tags[0][0] == "inputs":
+        if column == _across(first):
+            steps = max(1, int(_prop(first, "steps", 1)))
+            _set(first, "orientation", 0 if column else 1)
+            for n in nodes[1:]:
+                number = _name(n)[len(_name(first)) + 1:]
+                if number.isdigit():
+                    k = min(int(number), steps) - 1         # those past its steps: hidden, on the last
+                    _set(n, "frame", _placed([x, y + k * h / steps, w, h / steps] if column else [x + k * w / steps, y, w / steps, h]))
         return
     choices = [c for words in tags for c in words[2:]]
-    wanted = controller_layout.lines(len(choices), (widget.get("settings") or {}).get("columns"))
-    if wanted == [len(words) - 2 for words in tags] and (tags[0][0] == "grid") == (len(wanted) > 1):
+    wanted = [len(choices)] if column else controller_layout.lines(len(choices), (widget.get("settings") or {}).get("columns"))
+    if wanted == [len(words) - 2 for words in tags] and (tags[0][0] == "grid") == (len(wanted) > 1) and column != _across(first):
         return
     labels = {(_name(n), c): m for n, words in zip(rows, tags) for c in words[2:]
               for m in nodes if _name(m) == f"{_name(n)}_{c}"}          # each step's name, by its line and choice
     line_of = {c: _name(n) for n, words in zip(rows, tags) for c in words[2:]}
-    x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
     gap, grid, base = controller_layout.GRID_GAP, len(wanted) > 1, _name(first)
     pitch, across = (h + gap) / len(wanted), max(wanted[:-1] or wanted)
     at = next(k for k, n in enumerate(home[5]) if n is first)
@@ -625,6 +672,7 @@ def _formed(entry, widget, frame, shapes):
         top, bottom = round(y + k * pitch), round(y + (k + 1) * pitch) - gap
         width = w * min(count, across) / across
         for key, value in (("name", name), ("frame", _placed([x, top, width, bottom - top])), ("steps", count),
+                           ("orientation", 0 if column else 1),
                            ("tag", " ".join(["grid" if grid else "names", tags[0][1], *part]))):
             _set(row, key, value)
         for v in row[3]:                            # a grid's line shows none till the host says which line has it
@@ -634,14 +682,15 @@ def _formed(entry, widget, frame, shapes):
             label = labels.get((line_of[c], c))
             if label is not None:
                 _set(label, "name", f"{name}_{c}")
-                _set(label, "frame", _placed([x + i * width / count, top, width / count, bottom - top]))
+                high = (bottom - top) / count
+                _set(label, "frame", _placed([x, top + i * high, width, high] if column else [x + i * width / count, top, width / count, bottom - top]))
     for row in rows[len(wanted):]:                  # a line too many
         home[5][:] = [n for n in home[5] if n is not row]
         nodes[:] = [n for n in nodes if n is not row]
     own = next((n for n in nodes if _name(n) == base + "_name"), None)
     if own is not None:
         _, _, wide, high = shapes[id(own)]
-        beside = not grid and x - wide - gap >= 0
+        beside = not grid and not column and x - wide - gap >= 0
         _set(own, "frame", _placed([x - wide - 3 * gap, y, wide, h] if beside else [x, y - NAME_OVER, min(wide, w), NAME_OVER]))
 
 
@@ -943,6 +992,66 @@ def _homes(page, w, shown, nodes, source):
     return [g for g in groups if set(g[2]) & set(on)]
 
 
+# A PTZ camera's panel on a Nest page (scoobiekw/MagicLumenSynth#840) is a group, shown by the box
+# beside it while a tab's output routes the camera's input (_routed). TouchOSC draws a group's
+# controls inside its frame, and the generator keeps that frame clear of the grid's touches, so
+# the group goes where its card goes, and a control moved off it gets a group of its own.
+
+def _held(group, was, nodes):
+    """The ids of the generator's widgets (`was`) read from the children of `group`."""
+    return [wid for wid, (home, _, ns) in nodes.items() if home is group and ns and wid in was]
+
+
+def _carried(groups, page, was, now, nodes):
+    """Move each of `groups` [(a group _routed found on `page` (its (PAGE, id) entry), its box)]
+    with its card, the container read from it: to where the document has that now, as big as it
+    has it. Its widgets are then where the group took them, so their entries in `nodes` and their
+    frames in `was` are changed to say so, for each to be placed from there."""
+    _, (px, py), _ = page
+    for group, box in groups:
+        held = _held(group, was, nodes)
+        card = next((wid for wid in held if was[wid][0]["kind"] == controller_layout.CONTAINER), None)
+        if card not in now or now[card][1] == was[card][1] or not all(math.isfinite(v) for v in now[card][1]):
+            continue
+        (ax, ay, aw, ah), (bx, by, bw, bh) = was[card][1], now[card][1]
+        (ox, oy), (_, _, gw, gh) = nodes[card][1], _rect(group)
+        sx, sy = (bw / aw if aw else 1), (bh / ah if ah else 1)
+        corner = round(bx - (ax - ox) * sx), round(by - (ay - oy) * sy)
+        _set(group, "frame", _placed([corner[0] - px, corner[1] - py, gw * sx, gh * sy]))
+        _set(box, "frame", _placed([corner[0] - px, corner[1] - py, *_rect(box)[2:]]))
+        for wid in held:
+            w, (x, y, width, height) = was[wid]
+            nodes[wid] = (group, corner, nodes[wid][2])
+            was[wid] = (w, [x + corner[0] - ox, y + corner[1] - oy, width, height])
+
+
+def _apart(entry, wid, box, page):
+    """Take the nodes of widget `wid` (`entry`, placed already) out of their group, one a
+    Matrix's routing shows, where they don't stand inside it: into a group of their own among
+    `page`'s (its (PAGE, id) entry), no bigger than they are, which a copy of `box`, the box that
+    shows their group, shows for the same input."""
+    group, (ox, oy), ns = entry
+    _, _, width, height = _rect(group)
+    x, y, w, h = _union([_rect(n) for n in ns])
+    still = {id(c) for c in group[5]}
+    if not all(id(n) in still for n in ns) or (0 <= x and 0 <= y and x + w <= width and y + h <= height):
+        return                                      # removed, or where the group shows them
+    home, (px, py), _ = page
+    x, y, right, bottom = math.floor(x), math.floor(y), math.ceil(x + w), math.ceil(y + h)
+    name = f"{_name(group)}_{re.sub(r'[^0-9A-Za-z]+', '_', wid)}"
+    own, shows = copy.deepcopy(group[:5]) + [ns], copy.deepcopy(box)
+    for n, called, size in ((own, name, (right - x, bottom - y)), (shows, name + "_routes", _rect(box)[2:])):
+        n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{wid}"))      # the same each time the layout is made
+        _set(n, "name", called)
+        _set(n, "frame", _placed([x + ox - px, y + oy - py, *size]))
+    for n in ns:
+        nx, ny, nw, nh = _rect(n)
+        _set(n, "frame", _placed([nx - x, ny - y, nw, nh]))
+    taken = {id(n) for n in ns}
+    group[5][:] = [c for c in group[5] if id(c) not in taken]
+    home[5].extend([shows, own])
+
+
 def arrange(root, section, palette=None, reading=None, maker=None):
     """Change `root`, the generated layout's tree (touchosc_wire.tree's), to show Layout document
     `section` (a patch's "controller_layout", as stored; None for a patch without one). `palette`:
@@ -973,7 +1082,7 @@ def arrange(root, section, palette=None, reading=None, maker=None):
     for p in fresh["pages"]:
         for w, _ in controller_layout.placed(p):
             kinds[w["id"]] = w
-            if w.get("bind") or w["kind"] in (controller_layout.CONTAINER, "label"):
+            if (w.get("bind") or w["kind"] in (controller_layout.CONTAINER, "label")) and not uncopied(w):
                 alike.setdefault(_plays(w), w["id"])
     notes = []
     asmade = {}                                     # a widget's nodes as the generator made them, kept where its kind is changed: what a later page's copy of it is made of
@@ -1022,6 +1131,18 @@ def arrange(root, section, palette=None, reading=None, maker=None):
                 notes.append(f'"{wid}" on page "{page["id"]}": {why}')
             ids[wid] = [n[0] for n in copies]
         both = {t["id"] for t in page.get("tabs", [])} & {t["id"] for t in theirs.get("tabs", [])}
+        here = nodes[(PAGE, theirs["id"])]
+        routed = []                                 # a PTZ camera's panels
+        for n, group, box in _routed(here[0][5]):
+            held = _held(group, was, nodes)
+            if any(i.rstrip("~") in held for i in now):
+                routed.append((group, box))
+                continue
+            for wid in held:                        # none of it here: a page edited before the panel was read (#840)
+                del was[wid]
+            notes.append(f'the PTZ camera\'s panel for input {n} on page "{page["id"]}" is not in the page\'s layout: '
+                         "it is as the generator made it until the page is regenerated")
+        _carried(routed, here, was, now, nodes)
         for wid, (w, frame) in was.items():
             # the widget, and the "~" parts a tab keeps of it when its tabs aren't edited together
             # (controller_layout.mark_edited): the tree has one control for them all
@@ -1064,4 +1185,37 @@ def arrange(root, section, palette=None, reading=None, maker=None):
                 notes.append(f'"{wid}" on page "{page["id"]}": {why}')
             for i in parts:
                 ids[i] = [n[0] for n in nodes[wid][2]]
+        for group, box in routed:
+            for wid in _held(group, was, nodes):
+                _apart(nodes[wid], wid, box, here)
     return notes
+
+
+# --- the .tosc file of a patch, arranged (scoobiekw/MagicLumenSynth#838)
+def count(root):
+    """How many nodes tree `root` is, itself one of them: what rule 7's budget counts
+    (docs/touchosc-style.md, controller_layout.NODE_BUDGET)."""
+    return 1 + sum(count(c) for c in root[5])
+
+
+def exported(xml, info, section, palette=None, maker=None):
+    """The .tosc file File > Export writes: generated layout `xml` and what it holds, `info`
+    (touchosc_export.xml_for_patch's, made in `palette`), arranged by `section`, the patch's
+    Layout document (None: none), as the served layout is (`arrange`), so a tablet that loads the
+    file shows every edit. (bytes, info): `info` with its "controls" the file's own count, and
+    "notes": arrange's, what the document has that the file can't show yet. Where the document
+    changes nothing (a patch without one, nothing edited, one a newer app wrote) the file is the
+    generator's, byte for byte (touchosc_export.for_patch's); and so it is, with a note of why,
+    when the layout can't be arranged or written. `maker` as `arrange`'s. Needs nothing else of
+    the Host: the app runs it off the Host's lock, as the served layout is arranged."""
+    if not controller_layout.edited(section):
+        return touchosc_export.packed(xml), {**info, "notes": []}
+    try:
+        root = touchosc_wire.tree(xml)
+        notes = arrange(root, section, palette, maker=maker)
+        if touchosc_wire.changed(touchosc_wire.tree(xml), root) == []:
+            return touchosc_export.packed(xml), {**info, "notes": notes}
+        return touchosc_export.packed(touchosc_wire.xml(root)), {**info, "controls": count(root), "notes": notes}
+    except Exception as e:                          # as the served layout does (ServedLayout): the generator's, and why
+        log.exception("arranging the TouchOSC layout to export")
+        return touchosc_export.packed(xml), {**info, "notes": [f"The patch's controller layout can't be shown: {e}"]}

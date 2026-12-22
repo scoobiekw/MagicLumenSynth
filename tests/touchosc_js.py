@@ -34,7 +34,7 @@ class N {
   constructor(spec, parent) {
     this.parent = parent; this.name = spec.name; this.tag = spec.tag; this.type = spec.type;
     this.visible = spec.visible; this.interactive = spec.interactive; this.steps = spec.steps;
-    this.textSize = spec.textSize; this.props = {script: ""}; this.env = null; this.notified = [];
+    this.textSize = spec.textSize; this.orientation = spec.orientation; this.props = {script: ""}; this.env = null; this.notified = [];
     const c = spec.color, f = spec.frame;
     this.rgb = Color(c[0], c[1], c[2], c[3]);
     this.frame = {x: f[0], y: f[1], w: f[2], h: f[3]};

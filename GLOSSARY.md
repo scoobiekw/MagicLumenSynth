@@ -425,11 +425,11 @@ The picture a patch sends to its Outputs.
 _Avoid_: master, final output
 
 **OSCQuery**:
-The host's parameter tree served over HTTP on TCP 9012 (`oscquery.py`), for show controllers such as Chataigne: every parameter's OSC address with its type, range and choices, its value streamed over a WebSocket while a client listens, and paths added, removed and renamed as instances come and go. Values are still set over OSC on 9010; it is read-only.
+The host's parameter tree served over HTTP on TCP 9109 (`oscquery.py`; 9012 until 0.3.22), for show controllers such as Chataigne: every parameter's OSC address with its type, range and choices, its value streamed over a WebSocket while a client listens, and paths added, removed and renamed as instances come and go. Values are still set over OSC on 9010; it is read-only.
 _Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
 
 **Web controller**:
-The controller page the host serves to tablets and phones on TCP 9013 (`web_controller.py`, MagicLumenSynth#684), opened from the QR code in File > Settings > Web controller: the Perform view, Tap and the PTZ cameras, over a WebSocket. Its link carries a **pairing code**; a page without it is refused. Its control messages go the OSC server's way; its feedback is its own (one sender thread), not OSC feedback.
+The controller page the host serves to tablets and phones on TCP 9110 (`web_controller.py`, MagicLumenSynth#684; 9013 until 0.3.22), opened from the QR code in File > Settings > Web controller: the Perform view, Tap and the PTZ cameras, over a WebSocket. Its link carries a **pairing code**; a page without it is refused. Its control messages go the OSC server's way; its feedback is its own (one sender thread), not OSC feedback.
 _Avoid_: web remote, browser controller
 
 **Served layout**:

@@ -153,7 +153,7 @@ the builder and inert on stage, and binds again if the address comes back.
 | `joystick` | two floats, sprung to the centre | `modes` (`x`, `y`: the parameters saying rate or position for each axis) | XY pad with the joystick script |
 | `wheel` | a float nudged by a drag along it, endlessly | `sensitivity` (how much of the value's range a drag from one end of it to the other covers, 0.5), `orientation`, `double_tap` (`reset`) | a fader with the wheel script, its handle back at its middle when let go, and a fader that takes no touch: it sends the value and shows it, a bar along its side |
 | `zoom_rocker` | a float nudged up and down | `step` (how much of the value's range a press moves it, 0.05), `repeat` (seconds between nudges while it is held, 0.1; 0: a hold nudges once) | two buttons with the rocker script, + over − (taller than wide) or − left of + (wider), and a fader that takes no touch: it sends the value and shows it, a bar along their side |
-| `choice` | a choice parameter, as a row or a grid | `choices` (the steps, in order), `columns`, `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
+| `choice` | a choice parameter, as a row, a column or a grid | `choices` (the steps, in order), `columns` (how many across: 1 a column, none a row), `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
 | `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s), `role` (`bypass`: its module's Bypass, which shades its card; with `off`, a choice's Off, where the layout draws that apart from the row; `auto`: the routed camera's `param`, an auto setting, its two `labels`), `armed` (a Take: it blinks while it waits), `readout` (an address whose value it shows: Tap's BPM) | button |
 | `preset` | recalls a Preset, or the routed PTZ camera's preset (`bind.matrix`, `bind.output`) | `slot`, `store_on_hold` | button with the preset script |
 | `crosspoint` | one Crosspoint of a Matrix | `matrix`, `output`, and `input` (that input, as a Re-entry's button) or `place` (the output's Filter's Source in that place, 1 on, as a Nest grid's button); the Feedback hold comes from the Matrix | button with the crosspoint script |
@@ -178,7 +178,10 @@ A Nest page's widgets play whatever their tab's Matrix output routes, so their s
 they show and where:
 
 - `inputs`: the Matrix inputs the widget shows for (the ones that have that mark, the camera with
-  presets). While the output routes another, it is hidden.
+  presets). While the output routes another, it is hidden. Any kind may have it: a PTZ camera's
+  panel there is its card and its controls as on its Setup page (a `container`, a `joystick`,
+  `fader`s, `choice`s), each bound to the camera's own addresses and showing for the one input
+  that plays the camera.
 - `moves`: `{"<input>": [x, y, width, height]}`, its frame while that input is routed, where it
   isn't `frame`. Today's generator puts an input's XY pads and presets after that input's own
   faders, so they stand in a different place for each; a widget moved in the builder loses its
@@ -228,8 +231,11 @@ as ever. A tray entry whose address goes is dropped.
 The style rules (`docs/touchosc-style.md`) are checked on the document and shown as warnings in
 the builder, never refusals: widgets overlapping (rule 4), a frame leaving the canvas, a touch
 target under 44 points on a `perform` or `setup` page or under 20 elsewhere (rule 5), a widget on
-a template page off its tab's colour (rule 2), the compiled layout over the 2,500-node budget
-(rule 7: not checked until the TouchOSC compile exists to count). A label or a container is not
+a template page off its tab's colour (rule 2), two module cards under 8 points apart (rule 2: on
+a tab they share; a card inside a card aside), the compiled layout over the 2,500-node budget
+(rule 7). The budget is of the layout both controllers are served, as arranged by the document
+(`layout_tree.count`), so its warning names no page or widget and the builder shows it on every
+page. A label or a container is not
 played, so it overlaps nothing; widgets overlap only on a tab they share, and those that follow
 the routing only for an input both show for, each where it stands for that input. The TouchOSC compile is
 tested the same way, plus structural checks (every widget
@@ -249,8 +255,11 @@ document itself (ADR 0016's order of work, step 1):
   (`side_a_src1`), its widgets on the tabs that show them, the strip on all.
 - **The Nest page** is one page, a tab for each output it routes, and every control a widget of
   its own (the maintainer, 2026-12-22): a `crosspoint` for each place of the grid and each
-  Re-entry, a `mark_fader` or `mark_xy` for each mark, and a `preset` for each of a camera's (a
-  PTZ camera's own panel there is not read yet: "The builder", below). **A Router page**'s panel is one `xy_router`, its Salvos a `salvo` each.
+  Re-entry, a `mark_fader` or `mark_xy` for each mark, and a `preset` for each of a camera's. A
+  PTZ camera's own panel there (its controls laid out as on its Setup page, shown while its
+  input is routed) is a `container` with `card` holding a widget for each control, as a Setup
+  page's card does, every one of them with `inputs`, the input that plays the camera; a camera
+  two inputs play has a panel for each, the second's ids ending `#2`. **A Router page**'s panel is one `xy_router`, its Salvos a `salvo` each.
 - **A module's card** is a `container` with `card`, holding the module's controls and its name,
   each a widget of its own.
 - **Ids** come from the page, the kind and the binding (`perform/fader/crossfader/crossfade`),
@@ -258,7 +267,7 @@ document itself (ADR 0016's order of work, step 1):
 - What only TouchOSC needs (scripts, tags, rings, hatches, a control's remembered values) is not
   read: it is the renderers' own.
 
-The Performance instrument reads to 10 pages and 386 widgets, with no warning.
+The Performance instrument reads to 10 pages and 394 widgets, with no warning.
 
 ## Drawn by both controllers
 
@@ -270,6 +279,13 @@ it is and whether it is there:
 
 - a widget moved or resized is drawn so, with its name, ring and box, and a card with its
   controls; a Nest control moved in the builder stands in that one place whatever is routed;
+- a PTZ camera's panel on a Nest page is one group in the generated layout, shown while its
+  input is routed: it goes where its card goes, and a control moved off the card gets a group of
+  its own, no bigger than the control and its name, shown for the same input (TouchOSC draws a
+  group's controls inside its frame, and a bigger group would lie over the grid). A panel an
+  edited page has none of (a page edited before the panel was read into the document, or its
+  card removed whole) is left as the generator made it, and noted: Regenerate the page to
+  arrange it;
 - a widget of the generator's that an edited tab or page no longer has is not drawn;
 - what is generated is as the generator made it, and a patch with nothing edited is not touched.
 
@@ -289,7 +305,9 @@ it is and whether it is there:
   value; the wheel, made beside it, moves that value by each move of the finger
   (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset;
 - a choice made a grid or a row has its rows of steps made again from the generator's: a line's
-  row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step.
+  row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step; made a column
+  it is one row with TouchOSC's orientation turned (read back as `columns` 1), its steps'
+  names down it.
 
 A change to the section is served as a whole layout, never as an update of the controls that
 moved: a control drawn again starts its script again, and only a whole layout has the tab rows
@@ -306,22 +324,41 @@ generator's layout standing there meanwhile:
   alone): the generated layout has one control for them all;
 - a page the user made, and a page's title, menu, order or colour: the top bar is the generator's.
 
-The `.tosc` file File > Export writes is the generator's too. So the web controller does not yet
-draw the document by itself, kind by kind, as ADR 0016 has it: that comes with the kinds' own
-renderers, and this is what makes an edit visible on both controllers until then.
+So the web controller does not yet draw the document by itself, kind by kind, as ADR 0016 has
+it: that comes with the kinds' own renderers, and this is what makes an edit visible on both
+controllers until then.
+
+### The exported file
+
+The `.tosc` file File > Export TouchOSC layout for this patch writes is arranged the same way
+(`layout_tree.exported`): the generated layout, arranged by the patch's section, written back as
+a `.tosc` (`touchosc_wire.xml`, which `touchosc_wire.tree` reads back as the same tree). So a
+tablet that loads the file shows what the served layout shows, every edit with it, and what is
+not drawn yet (above) is the generator's in the file too: the app's "saved" message lists it.
+Where the section changes nothing (a patch without one, nothing edited, one a newer app wrote)
+the file is the generator's own, byte for byte, and so it is when the section can't be arranged,
+with a note of why. An arranged file differs from the generator's in its writing, not in what
+TouchOSC reads of it: each property the generator leaves at TouchOSC's default is left out, and
+numbers are written as 32 bits hold them.
 
 ## The builder
 
 The web controller's edit mode (`lumensynth/layout_builder.py`, and the page's
 `lumensynth/controller_page/builder.js`). **File > Settings > Web controller > Allow editing** offers it, off by default: the page
 then shows **Edit layout**. One page edits at a time, the others see each edit as it lands, and
-TouchOSC is served the same layout.
+TouchOSC is served the same layout. Switching the setting tells every open page at once
+(`{"edit": true | false}`): Edit layout comes or goes without a reload, and a page in edit mode
+leaves it, told why.
+
+A page left in edit mode keeps the turn, so a page refused because another has it is offered
+**Take over** (`{"edit": "take"}`): it starts editing, and the page that had the turn is told and
+drops back to playing. Nothing is lost by it: every edit is the patch's as it is made.
 
 It is refused while an Output is on air. That is one the app can tell is watched: a Full Screen
 or a Mapping's projector showing on a display, or an NDI or OMT Output with a receiver. An Output
 over Spout or Syphon sends whether or not anything receives it (a Full Screen with no display
-does too), so it doesn't count, and the setting is its guard. An Output that goes on air, or the
-setting switched off, under a page that edits ends its editing at its next edit.
+does too), so it doesn't count, and the setting is its guard. An Output that goes on air under a
+page that edits ends its editing at its next edit.
 
 In edit mode a box stands over each widget the layout shows now, and a bar offers:
 
@@ -336,7 +373,9 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
   (this tab, or the whole page, back to what the generator makes: an overwrite);
 - **Undo / Redo**: the patch's own (Edit > Undo in the app's page too): each edit is one step,
   named for what it did ("Move Saturation"). The builder takes back steps of the Layout document
-  only: with a step of the node graph on top its Undo is off, and the app's takes that one;
+  only: with a step of the node graph on top its Undo is off, and the app's takes that one.
+  Which step is on top is looked at as it is taken, so an edit made in the app as Undo is pressed
+  on the page is never the step taken back;
 - the warnings of the page shown (the style rules, above), a warned widget's box in amber.
 
 The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
@@ -347,7 +386,9 @@ shows it, so moving a control the four sides share makes those four tabs edited 
 rest generated; one to a widget in a card is one to every tab the card shows on, a card being
 kept whole. Both controllers have one control for a widget whatever tabs show it, so where a
 widget's tabs were edited apart (it is two in the document, the second with "~" after its id) an
-edit is done to every part of it. The section is saved with the patch (File > Save), and a
+edit is done to every part of it. An edit is worked out on the page's own thread, never the
+frame's, and set only if the section is still the one it was worked out from: with the app's Undo
+or Redo of a layout step in between it is worked out again, from the layout as that left it. The section is saved with the patch (File > Save), and a
 patch with nothing edited has none, again once everything edited is regenerated. (A section that holds
 something else of the user's, a page's title say, is kept.) A section a newer app wrote is shown
 and never edited: the builder refuses, and says why.
@@ -366,18 +407,15 @@ Not built yet:
   tab shows goes back to generated only with the whole page;
 - one tab alone of several that share a control: Regenerate for one such tab makes it generated
   in the document, and both controllers show the generator's place on all of them until the
-  others are regenerated or the control is moved again (noted when the layout is made);
-- a PTZ camera's panel on a Nest page (its controls laid out as on its Setup page, shown while
-  its input is routed): it is not read into the document yet, so it is drawn as generated and
-  the builder can't select it;
-- telling open pages that Allow editing changed (a page learns it when it connects: reload it),
-  and taking the turn from a page left in edit mode (it ends when that page goes).
+  others are regenerated or the control is moved again (noted when the layout is made).
 
 ## Changing a control: its size, direction and kind
 
 What the user asked of the builder on 2026-12-22: "Controls should be resizable, reorientable
 (change fader direction) and swappable (for example a radial encoder for a fader. Rather than a
-limited rotary, I like the edge-on feel, like using a scroll wheel)."
+limited rotary, I like the edge-on feel, like using a scroll wheel)." And later that day:
+"rotation of button groups too, a 10x1 should be viewable as a 1x10. Perhaps also allow a 'Fit
+inside 5x2 matrix'".
 
 - **Size**: built. The selected widget's corner resizes it on the grid.
 - **Direction**: built (`{"do": "turn"}`, the bar's **Turn**). A fader's or a wheel's
@@ -387,16 +425,33 @@ limited rotary, I like the edge-on feel, like using a scroll wheel)."
   about its centre, on the grid and kept on the canvas. The same for a `tab_row`. One Undo step
   ("Turn Hue shift"). Both controllers are served it: the fader's own orientation, its name over
   it as the crossfader's is; a tab row's steps, each with its text and colour, down the row.
+  - *A row of buttons turns too* (a `choice`, whatever its steps are: names, numbers or a
+    Router's inputs). A row becomes a column, its `columns` 1 (10 × 1 as 1 × 10), and a column
+    a row again; a grid's lines become its columns (5 × 2 as 2 × 5). The frame changes as a
+    fader's does. A column is the row's own control with its steps down it and each step's
+    name on its step, so it plays, follows the host and its tab as the row did; a Router's
+    inputs' names are spread down it again by the choice script when the inputs' count comes.
+  - Not built: turning a run of buttons that are widgets of their own. In what the generator
+    makes, each `preset`, `salvo` and `crosspoint` is one button, so a row of them is several
+    widgets (the `xy_router` is one, with no direction); turning the run takes a container
+    that turns what it holds.
 - **Kind**: built (`{"do": "kind", "kind", "columns"}`, the bar's **Kind…**, which lists what the
   selected control can become). A control's `kind` changed for another that plays the same
   thing, its `bind`, label, colour and frame kept, and of its settings those the new kind has,
   the rest as that kind is made (`controller_layout.MADE`): a float as a `fader`, a `wheel` or
-  a `zoom_rocker`; a choice as a row, or with `columns` a grid
-  that many across (2 to 4 offered, where that makes more than one line of its steps), its frame changed so its steps stay the size they were. A
-  toggle or a Trigger has one kind, a `button`. Refused, saying why: a kind that plays something
-  else (that is a rebind, not a swap), a fader that springs back, a grid of steps that aren't names (a Router's inputs).
+  a `zoom_rocker`; a choice as a row, a column (`columns` 1), or with `columns` a grid that
+  many across, its frame changed so its steps stay the size they were. A toggle or a Trigger
+  has one kind, a `button`. Refused, saying why: a kind that plays something else (that is a
+  rebind, not a swap), a fader that springs back, a grid of steps that aren't names (a
+  Router's inputs are a row or a column).
   One Undo step ("Make Hue shift a zoom rocker", "Make Blend a row"). Both controllers are
   served it (Drawn by both controllers, above).
+  - *Fit in a grid*: for a choice **Kind…** lists the shapes it fits, columns × lines: "Row,
+    10 × 1", "Fit in 5 × 2", "Fit in 4 × 3", "Fit in 2 × 5", "Column, 1 × 10" (but the one it
+    is). The grids offered are, for each number of lines, the fewest columns that hold its
+    steps, where its lines come out that many (an odd last step joins the line before it: 7
+    steps 3 across are 2 lines, so only 4 × 2 is offered). The edit takes any `columns` that
+    makes more than one line.
 - **The wheel**: built (the kind `wheel`; **Kind…** offers it for any float that doesn't
   spring back). An endless control seen edge-on, turned by dragging along it as a scroll wheel
   is: it has no end stops and no position of its own, each move of the finger nudges the value

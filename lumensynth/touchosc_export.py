@@ -152,12 +152,18 @@ local function resize(n)
   quiet = true
   self.steps = n
   quiet = false
+  local down = self.orientation == 0 or self.orientation == 2     -- a column (the builder's Turn): its steps' names down it
+  if Orientation ~= nil then down = down or self.orientation == Orientation.NORTH or self.orientation == Orientation.SOUTH end
   local x, w = self.frame.x, self.frame.w / n
+  if down then x, w = self.frame.y, self.frame.h / n end
   for i = 1, MAX do
     local label = self.parent:findByName(self.name .. "_" .. i)
     if label ~= nil then
       label.visible = i <= n
-      if i <= n then
+      if i <= n and down then
+        label.frame.y = math.floor(x + (i - 1) * w + 0.5)
+        label.frame.h = math.floor(w + 0.5)
+      elseif i <= n then
         label.frame.x = math.floor(x + (i - 1) * w + 0.5)
         label.frame.w = math.floor(w + 0.5)
       end
@@ -5040,7 +5046,12 @@ def for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=Non
     opened or saved (Host.saved_patch), whose values are the faders' and XY pads' TouchOSC defaults,
     where a double-tap puts them back (#652); None: `patch`'s."""
     xml, info = xml_for_patch(patch, instances, title, palette, saved)
-    return zlib.compress(xml.encode("utf-8"), 9), info
+    return packed(xml), info
+
+
+def packed(xml):
+    """A layout's XML (text) as a .tosc file's bytes."""
+    return zlib.compress(xml.encode("utf-8"), 9)
 
 
 def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=None, thumbs=False):

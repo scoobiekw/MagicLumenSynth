@@ -46,15 +46,21 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     Lock, shown in File > Settings.
       {"touch": ms}     touch to Output, from a probe's answer: shown in File > Settings (the median
                     of the last TOUCH_KEPT).
-      {"edit": "begin" | "end" | {"do": ...}}   the builder (layout_builder.py, #688): start editing
-                    the layout, stop, or one edit (layout_builder.edit's, or {"do": "undo" | "redo"}).
+      {"edit": "begin" | "take" | "end" | {"do": ...}}   the builder (layout_builder.py, #688): start
+                    editing the layout, start by taking the turn from the page that has it (#841),
+                    stop, or one edit (layout_builder.edit's, or {"do": "undo" | "redo"}).
                     Answered with {"editing"}; one page edits at a time.
     host -> page
       {"hello": {"protocol", "version", "epoch", "edit"}}   on connect; the page answers with a sync
                     and "have". "edit": whether pages may edit the layout (the setting).
-      {"editing": state | null, "error"?: text}   the builder's state (layout_builder.Builder.state)
-                    while this page edits, after the layout as the edit left it; null once it
-                    doesn't; "error" when what it asked was refused or couldn't be done.
+      {"edit": bool}    whether pages may edit the layout now, to every page when the setting
+                    changes (tell_editing, #841): Edit layout comes or goes without a reload.
+      {"editing": state | null, "error"?: text, "held"?: true}   the builder's state
+                    (layout_builder.Builder.state) while this page edits, after the layout as the
+                    edit left it; null once it doesn't; "error" when what it asked was refused or
+                    couldn't be done, or says why its editing ended (the setting switched off,
+                    another page took the turn); "held" when it was refused only because another
+                    page has the turn, which {"edit": "take"} takes.
       {"layout": {"version", "epoch", "title", "size", "root", "scripts"}}   the whole layout: the root node
                     as touchosc_wire.tree gives it ([id, type, properties, values, messages,
                     children]), each script property's text an index into "scripts" (they repeat
@@ -86,7 +92,6 @@ import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
-from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs
 from urllib.parse import quote
 from urllib.parse import unquote
@@ -95,6 +100,7 @@ from urllib.parse import urlsplit
 from PIL import Image
 
 from . import page_source
+from . import tcp_port
 from . import touchosc_export
 from . import touchosc_wire
 from .advertise import lan_addresses
@@ -104,6 +110,7 @@ from .control_feedback import Pace
 from .control_feedback import changed
 from .control_feedback import listing
 from .host import PARAM_ADDRESS
+from .layout_builder import Held
 from .messages import PREFIX
 from .osc import SYNC
 from .osc import address_key
@@ -123,7 +130,7 @@ from .viewer_feed import read_frame
 
 log = logging.getLogger(__name__)
 
-PORT = 9013                     # after OSCQuery's 9012 (settings.DEFAULT_PORTS["controller"])
+PORT = 9110                     # after OSCQuery's 9109 (settings.DEFAULT_PORTS["controller"]); 9013 until 0.3.22
 PROTOCOL = 2                    # 2: the TouchOSC layout's tree (#685); 1 drew the Perform view alone
 MAX_CLIENTS = 4                 # a main and a backup, with room to spare
 FEEDBACK_HZ = 30
@@ -142,6 +149,7 @@ REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'
                 "<p>Open this controller from the QR code in MagicLumenSynth's File &gt; Settings &gt; Web controller. "
                 "Its link carries the pairing code; a link without it, or with an old one, is refused.</p>")
 SCRIPT = "script"
+TAKEN = "Another controller took over editing the layout"   # what the page whose turn was taken is told
 THUMB_QUALITY = 80              # a thumbnail's JPEG quality: 240 x 135 in a few kB, over the venue's Wi-Fi
 THUMB_CACHE = "private, max-age=31536000, immutable"    # a thumbnail's URL changes with its picture (v)
 
@@ -343,14 +351,14 @@ class WebController:
     # ------------------------------------------------------------ the server
     def start(self, port, bind="0.0.0.0"):
         """Serve on `port` (0: any free one) on every network (`bind`: tests give 127.0.0.1).
-        True if it serves."""
+        True if it serves. A port another program has on any of this computer's addresses,
+        127.0.0.1 alone included, is refused (tcp_port.py), so every link of urls() is this page's."""
         self.stop()
         try:
-            server = ThreadingHTTPServer((bind, port), _handler(self))
+            server = tcp_port.HttpServer((bind, port), _handler(self))
         except OSError as e:
-            self.error = f"Can't serve the web controller on TCP port {port}: {e}"
+            self.error = f"Can't serve the web controller on TCP port {port}: {tcp_port.refusal(e)}"
             return False
-        server.daemon_threads = True
         self.server, self.port, self.error = server, server.server_address[1], ""
         self._stop = threading.Event()
         self._listener = self.noted
@@ -655,7 +663,7 @@ class WebController:
     def _edit(self, client, asked):
         """A page's {"edit"} (the module docstring): done by the builder, then the page is brought
         to the layout as it is now and told the builder's state."""
-        builder, error = self.builder, None
+        builder, error, held = self.builder, None, False
         try:
             if asked == "begin":
                 with self.lock:
@@ -664,13 +672,17 @@ class WebController:
                 if holder is not None and holder is not client and (holder.closed or holder not in here):
                     builder.end(holder)         # a page that has gone (this one's old socket, often): its turn is over
                 state = builder.begin(client)
+            elif asked == "take":
+                state, was = builder.take(client)
+                if was is not None:
+                    was.send({"editing": None, "error": TAKEN})     # it drops back to playing
             elif asked == "end":
                 builder.end(client)
                 state = None
             else:
                 state = builder.edit(client, asked)
         except ValueError as e:                 # refused, or an edit that can't be done: as it was
-            error = str(e)
+            error, held = str(e), isinstance(e, Held)
             if not builder.offered() or builder.on_air():
                 builder.end(client)             # editing went off, or an Output on air, under it: its turn is over
             state = builder.state() if builder.editor is client and builder.reading is not None else None
@@ -680,7 +692,24 @@ class WebController:
             builder.end(client)
         self.follow()
         self._send_layout(client)
-        client.send({"editing": state, **({"error": error} if error else {})})
+        client.send({"editing": state, **({"error": error} if error else {}), **({"held": True} if held else {})})
+
+    def tell_editing(self):
+        """Tell every page whether it may edit the layout now: File > Settings > Web controller >
+        Allow editing changed (#841). Switched off under a page that edits, that page is told
+        first that its editing is over, and why."""
+        builder = self.builder
+        if builder is None:
+            return
+        offered = bool(builder.offered())
+        if not offered:
+            holder = builder.stop()
+            if holder is not None:
+                holder.send({"editing": None, "error": builder.refused(holder)})
+        with self.lock:
+            clients = [c for c in self.clients if not c.closed]
+        for c in clients:
+            c.send({"edit": offered})
 
     def _probe(self, client, t, came):
         """Answer a latency probe once the frame its messages landed in has gone to Output: the next

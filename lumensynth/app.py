@@ -7,7 +7,7 @@
 
 One thread runs the frames (run_live at File > Settings' frame rate) and owns the GL context: the Host is made
 there, and the patch is reopened there (settings.Session). Around it:
-  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py); OSCQuery on TCP 9012, on every
+  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py); OSCQuery on TCP 9109, on every
   network (oscquery.py: the parameter tree for Chataigne and other OSCQuery clients)
   the TouchOSC layout served to TouchOSC, when File > Settings > TouchOSC turns it on (TCP 6667,
   touchosc_serve.py, #583)
@@ -291,7 +291,9 @@ HTTP API (JSON in and out):
   GET  /api/settings          File > Settings: {"ports": the ports kept for the next start
                               (settings.read_ports), "running": those this run uses (the HTTP
                               server's as it found one free), "from_flags": the ones the command
-                              line gave this run, "defaults"; "frame_rate": {"rate", "headroom",
+                              line gave this run, "defaults", "not_serving": {"oscquery",
+                              "controller"}: why each can't serve on its port (one another program
+                              has: tcp_port.py), of those that can't; "frame_rate": {"rate", "headroom",
                               "viewers"} (settings.read_frame_rate), "frame_rate_defaults", "rates",
                               "auto", "headroom_range", "viewer_rate_range", "fps_pinned" (a rate this run was given); "history":
                               {"budget_gb"} (settings.read_history), "history_defaults",
@@ -392,6 +394,7 @@ from . import audio_host
 from . import bundled
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
+from . import controller_layout
 from . import devices
 from . import first_run
 from . import fonts as fonts_module
@@ -399,6 +402,7 @@ from . import groups
 from . import history as history_module
 from . import keys
 from . import layout
+from . import layout_tree
 from . import logfile
 from . import mapping as mapping_module
 from . import menu
@@ -474,6 +478,7 @@ from .host import Host
 from .host import armable
 from .host import canvas_size
 from .layout_builder import Builder
+from .layout_builder import Locked
 from .link_clock import open_session as open_link_session
 from .live import AUTO
 from .live import FPS
@@ -1228,7 +1233,9 @@ class App:
         running = dict(self.ports)
         if self.server is not None:
             running["http"] = self.server.server_address[1]
-        return {"ports": settings.read_ports(self.folder), "running": running,
+        not_serving = {key: part.error for key, part in (("oscquery", self.oscquery), ("controller", self.web_controller))
+                       if part is not None and part.error}
+        return {"ports": settings.read_ports(self.folder), "running": running, "not_serving": not_serving,
                 "from_flags": sorted(self.port_flags), "defaults": dict(settings.DEFAULT_PORTS),
                 "frame_rate": dict(self.frame_rate), "frame_rate_defaults": dict(settings.DEFAULT_FRAME_RATE),
                 "rates": list(RATES), "auto": AUTO, "headroom_range": list(settings.HEADROOM_RANGE),
@@ -2254,16 +2261,22 @@ class App:
     def touchosc_layout(self):
         """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view on a
         strip, its Groups' Controls and its Routers' and Matrices' basics on pages), in File >
-        Settings > TouchOSC's colours: (bytes,
-        {"laid_out", "left_out", "pages", "controls"}, file name),
+        Settings > TouchOSC's colours, arranged by the patch's Layout document as the served
+        layout is (layout_tree.exported, #838): (bytes,
+        {"laid_out", "left_out", "pages", "controls", "notes"}, file name),
         or None without a Host."""
         host = self.host
         if host is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         title = self.patch_name or "MagicLumenSynth"
-        data, info = host.read(lambda: touchosc_export.for_patch(host.patch(), dict(host.graph.instances), title,
-                                                                 palette, host.saved_patch()))
+
+        def generated():
+            patch = host.patch()
+            return (*touchosc_export.xml_for_patch(patch, dict(host.graph.instances), title, palette, host.saved_patch()),
+                    controller_layout.of(patch))
+        xml, info, section = host.read(generated)
+        data, info = layout_tree.exported(xml, info, section, palette, Locked(host))    # off the lock, as the served layout is arranged
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):
@@ -2336,7 +2349,8 @@ class App:
 
     def serve_controller(self, setting):
         """Serve the web controller, or stop, as `setting` ({"on", "code"}: settings.
-        read_controller) says, on this run's controller port. Returns controller_status()."""
+        read_controller) says, on this run's controller port, and tell its open pages whether
+        they may edit the layout now (its "editing", #841). Returns controller_status()."""
         wc = self.web_controller
         if wc is None:                      # no frames running yet: _start_inputs serves it
             return None
@@ -2350,6 +2364,7 @@ class App:
                 print(wc.error, flush=True)
         elif not setting["on"]:
             wc.stop()
+        wc.tell_editing()
         return self.controller_status()
 
     def controller_status(self):
@@ -2374,7 +2389,7 @@ class App:
 
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
-        {"ok", "path", "laid_out", "left_out", "pages", "controls"} or {"ok": False, "error"}."""
+        {"ok", "path", "laid_out", "left_out", "pages", "controls", "notes"} or {"ok": False, "error"}."""
         made = self.touchosc_layout()
         if made is None:
             return {"ok": False, "error": self.host_error}

@@ -132,7 +132,7 @@ def test_each_network_is_told_only_its_own_address():
     assert a == [bytes([192, 168, 1, 20])]
 
 
-OSCQUERY = Advert("MagicLumenSynth on STUDIO", "STUDIO-lumensynth.local", 9012, ["192.168.1.20"], OSCQUERY_SERVICE)
+OSCQUERY = Advert("MagicLumenSynth on STUDIO", "STUDIO-lumensynth.local", 9109, ["192.168.1.20"], OSCQUERY_SERVICE)
 BOTH = [ADVERT, OSCQUERY]
 
 
@@ -142,7 +142,7 @@ def test_browsing_for_oscquery_finds_its_own_port_on_the_same_host():
     by_type = {t: (n, rd) for n, t, _, _, rd in rrs}
     assert answers == 1
     assert read_name(by_type[PTR][1], 0)[0] == "MagicLumenSynth on STUDIO._oscjson._tcp.local"
-    assert struct.unpack("!HHH", by_type[SRV][1][:6])[2] == 9012
+    assert struct.unpack("!HHH", by_type[SRV][1][:6])[2] == 9109
     assert by_type[A][1] == bytes([192, 168, 1, 20])
 
 
@@ -151,5 +151,5 @@ def test_the_list_of_service_types_has_both_and_announcing_lists_both():
     assert {read_name(rd, 0)[0] for _, _, _, _, rd in rrs} == {"_osc._udp.local", "_oscjson._tcp.local"}
     _, _, _, rrs, _ = parse(announcement(BOTH))
     ports = {struct.unpack("!HHH", rd[:6])[2] for _, t, _, _, rd in rrs if t == SRV}
-    assert ports == {9010, 9012}
+    assert ports == {9010, 9109}
     assert sum(1 for _, t, _, _, _ in rrs if t == A) == 1       # the host name's address once

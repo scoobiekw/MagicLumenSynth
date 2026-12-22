@@ -39,6 +39,7 @@ import struct
 import threading
 import uuid
 
+from . import tcp_port
 from . import touchosc_wire
 from .matrix import USE_TAKE
 from .served_layout import Whole
@@ -212,23 +213,20 @@ class TouchOscServer:
 
     # ------------------------------------------------------------ lifecycle
     def start(self, port=PORT, bind="0.0.0.0"):
-        """Serve on TCP `port` (0: any free one). False, with `error` saying why, if it can't."""
+        """Serve on TCP `port` (0: any free one). False, with `error` saying why, if it can't: a
+        port another program has on any of this computer's addresses is refused (tcp_port.py)."""
         self.stop()
         self.error = ""
         s = None
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):       # Windows: no other server on our port
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            else:
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            s.bind((bind, int(port)))
+            tcp_port.bind(s, (bind, int(port)))
             s.listen(4)
             s.settimeout(0.5)
         except OSError as e:
             if s is not None:
                 s.close()
-            self.error = f"Can't serve the TouchOSC layout on TCP {port}: {e}"
+            self.error = f"Can't serve the TouchOSC layout on TCP {port}: {tcp_port.refusal(e)}"
             return False
         self.sock, self.port = s, s.getsockname()[1]
         self.stopping = threading.Event()

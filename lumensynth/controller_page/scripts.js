@@ -65,12 +65,14 @@ B.CHOICE = (self, env, text) => {
     for (let i = 1; i <= n; i++) choices.push(String(i));
     quiet = true; self.steps = n; quiet = false;
     pictured();
-    const x = self.frame.x, w = self.frame.w / n;
+    const down = self.orientation === 0 || self.orientation === 2;     // a column (the builder's Turn): its steps' names down it
+    const x = down ? self.frame.y : self.frame.x, w = (down ? self.frame.h : self.frame.w) / n;
     for (let i = 1; i <= MAX; i++) {
       const label = self.parent.findByName(self.name + "_" + i);
       if (label) {
         label.visible = i <= n;
-        if (i <= n) { label.frame.x = Math.floor(x + (i - 1) * w + 0.5); label.frame.w = Math.floor(w + 0.5); }
+        if (i <= n && down) { label.frame.y = Math.floor(x + (i - 1) * w + 0.5); label.frame.h = Math.floor(w + 0.5); }
+        else if (i <= n) { label.frame.x = Math.floor(x + (i - 1) * w + 0.5); label.frame.w = Math.floor(w + 0.5); }
       }
     }
     if (current !== null) select(current);

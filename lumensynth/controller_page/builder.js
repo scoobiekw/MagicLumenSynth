@@ -17,12 +17,14 @@ const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
 function ask(edit) {
   asked = asked || typeof edit === "object";
-  if (typeof edit === "string") wanted = edit === "begin";
+  if (typeof edit === "string") wanted = edit !== "end";
   wsSend({edit});
 }
-function say(text) {
+function say(text, take) {              // take: another page has the turn at editing, so with a button that takes it
   toast.textContent = text; toast.classList.add("on");
-  clearTimeout(say.timer); say.timer = setTimeout(() => toast.classList.remove("on"), 5000);
+  if (take) toast.append(Object.assign(document.createElement("button"), {type: "button", id: "etake", textContent: "Take over",
+    onclick: () => { toast.classList.remove("on"); ask("take"); }}));
+  clearTimeout(say.timer); say.timer = setTimeout(() => toast.classList.remove("on"), take ? 15000 : 5000);
 }
 // every widget of the document: its frame on the canvas, the tabs that show it (null: every tab), its page, its container
 function widgets() {
@@ -65,6 +67,8 @@ function where() {                      // the page, and the tab if one is known
 }
 // a warning in the widgets' names, not their ids
 const told = w => w.widgets.reduce((text, id) => text.split(`"${id}"`).join(state.names[id] || id), w.text);
+// the warnings to show now: the page's, and the whole layout's (no page: over the node budget)
+const warnedHere = () => state.warnings.filter(w => w.page === null || (!!here.page && w.page === here.page.id));
 const editedHere = () => !!here.page && (here.page.ownership === "edited" || (here.tab ? (here.tab.ownership || here.page.ownership) === "edited"
   : (here.page.tabs || []).some(t => t.ownership === "edited")));
 function release() { for (const el of held) el.style.transform = ""; held = []; }
@@ -100,7 +104,7 @@ function render() {
   $("eedit").disabled = !it || playing || !(state.can[it.id] || []).length;
   $("eaddb").disabled = playing || !here.page;
   $("eregen").disabled = playing || !here.page || !editedHere();
-  const warned = here.page ? state.warnings.filter(w => w.page === here.page.id).length : 0, cant = state.notes.length;
+  const warned = warnedHere().length, cant = state.notes.length;
   $("ewarn").textContent = warned + cant ? `⚠ ${warned + cant}` : "";
   $("ewarn").style.display = warned + cant ? "" : "none";
 }
@@ -316,8 +320,10 @@ function fillPick() {                   // the patch's parameters to pick from: 
 }
 function fillWarnings() {
   menu.textContent = "";
-  for (const w of state.warnings.filter(w => here.page && w.page === here.page.id))
-    choice(menu, told(w), () => { if (items.some(i => i.id === w.widgets[0])) select(w.widgets[0]); else say("It is on another tab of this page"); });
+  for (const w of warnedHere()) {
+    if (!w.widgets.length) menu.append(Object.assign(document.createElement("p"), {textContent: told(w)}));   // the whole layout's: nothing to select
+    else choice(menu, told(w), () => { if (items.some(i => i.id === w.widgets[0])) select(w.widgets[0]); else say("It is on another tab of this page"); });
+  }
   if (state.notes.length) menu.append(Object.assign(document.createElement("p"), {textContent: "Not shown yet:"}));
   for (const n of state.notes) menu.append(Object.assign(document.createElement("p"), {textContent: n}));
 }
@@ -361,12 +367,16 @@ window.addEventListener("keydown", e => {
   e.preventDefault();
 });
 // ---- what the host says
+builder.offered = may => {              // whether pages may edit: on connect, and whenever the setting changes
+  document.documentElement.classList.toggle("can-edit", !!may);
+  if (!may && on) leave();
+};
 builder.hello = h => {
-  document.documentElement.classList.toggle("can-edit", !!h.edit);
+  builder.offered(h.edit);
   if (on) ask("begin");                 // back on a new socket: the turn at editing went with the old one
 };
 builder.heard = m => {
-  if (m.error) say(m.error);
+  if (m.error) say(m.error, m.held);
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.editing;

@@ -80,10 +80,19 @@ instead (the tests' real-library checks use it). Linux has no libomt release.
 Its settings live in its own folder (`LUMENSYNTH_CONFIG_DIR` overrides it, for tests and
 development). The page is on http://127.0.0.1:8775 (or the next free port); OSC comes in on 9010,
 feedback goes out on 9011, rtpMIDI listens on 5004 and 5005, and OSCQuery serves the parameter tree
-on TCP 9012, and the web controller (while it is on) on TCP 9013. **File > Settings…** changes these
+on TCP 9109, and the web controller (while it is on) on TCP 9110. **File > Settings…** changes these
 ports for the next start (kept in the settings folder's `ports.json`); `--port`, `--osc-port`,
 `--feedback-port`, `--rtpmidi-port`, `--oscquery-port` and `--controller-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
+OSCQuery, the web controller and the layout served to TouchOSC never share a TCP port: one that another
+program has on any of this computer's addresses, 127.0.0.1 alone included, is refused, and File > Settings
+says so (`lumensynth/tcp_port.py`); the port kept is never swapped for another, since tablets keep the
+link, port and all, on their Home Screens. ASUS's Armoury Crate holds 9012, 9013 and 9014 on 127.0.0.1,
+which is why OSCQuery and the web controller left 9012 and 9013, their ports until 0.3.22: a settings
+folder that kept those two is read as 9109 and 9110 (`settings.FORMER_PORTS`). **After updating from
+0.3.22 or earlier,** scan the web controller's QR code again on each tablet (a link on its Home Screen
+carries the old port: remove it and add the new one), and set port 9109 in Chataigne or any other
+OSCQuery client that was given 9012 by hand.
 
 **Your cameras in the bundled patches.** A local build (from source, or an exe from `build_lumensynth.bat`) keeps
 the camera, NDI source and PTZ settings you give a bundled patch in the settings folder's `device_settings.json`,
@@ -326,7 +335,7 @@ A tablet or phone can play the patch from its browser, beside TouchOSC or instea
 to buy (scoobiekw/MagicLumenSynth#681). Turn it on in **File > Settings > Web controller** and scan the
 QR code there with the tablet's camera (in Safari, Share > Add to Home Screen opens it full screen).
 The page shows the Perform view's faders and choices, the crossfader, Tap, and a joystick, zoom rocker
-and presets for each PTZ camera. It is served on TCP 9013 on every network, apart from the app's own
+and presets for each PTZ camera. It is served on TCP 9110 on every network, apart from the app's own
 page, and serves the controller alone; its link carries a pairing code, and a page without it is
 refused (New code there closes the old link). At most four pages at once.
 
@@ -383,10 +392,10 @@ running.
 To run a show from Chataigne (sequences, cues, Link, timecode), see
 [docs/chataigne.md](docs/chataigne.md), which has an example project.
 
-MagicLumenSynth serves its parameter tree over **OSCQuery** on TCP **9012**, on every network (the
+MagicLumenSynth serves its parameter tree over **OSCQuery** on TCP **9109**, on every network (the
 page itself stays on 127.0.0.1), and lists it on the network as `_oscjson._tcp` beside `_osc._udp`.
 In Chataigne, add the generic **OSCQuery** module and pick **MagicLumenSynth on <computer>**, or
-set its remote host to the computer's address and its port to 9012: it builds every instance's
+set its remote host to the computer's address and its port to 9109: it builds every instance's
 parameters with their ranges and units, choices as drop-downs (a module's Presets under
 `preset/recall`, the Group library under a Group's `swap`, a Router's inputs under `program` and
 `preview`), and Triggers as buttons. Values go to MagicLumenSynth over OSC on 9010; switch on a

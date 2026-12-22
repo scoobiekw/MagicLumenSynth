@@ -470,12 +470,12 @@ def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
                     widget("input", kind="choice", frame=(8, 400, 600, 44), bind={"address": "/lumensynth/made/input"},
                            settings={"labels": "inputs", "steps": 6}))
     mode = placed(fresh, "p")["mode"][0]
-    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(mode)] == [("Grid, 2 across", 2), ("Grid, 3 across", 3), ("Grid, 4 across", 4)]
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(mode)] == [("Fit in 3 × 2", 3), ("Fit in 2 × 3", 2), ("Column, 1 × 6", 1)]
     section, did = layout_builder.edit(None, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": 3})
     grid = placed(section, "p")["mode"][0]
     assert did == "Make Mode a grid" and grid["settings"] == {**modes, "columns": 3} and grid["kind"] == "choice"
     assert grid["frame"] == [8, 300, 300, 90]                           # its steps as big as they were: two lines of three, 2 apart
-    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(grid)] == [("Row", None), ("Grid, 2 across", 2), ("Grid, 4 across", 4)]
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(grid)] == [("Row, 6 × 1", None), ("Fit in 2 × 3", 2), ("Column, 1 × 6", 1)]
     with pytest.raises(controller_layout.LayoutDocumentError, match="Mode is a grid 3 across already"):
         layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": 3})
     section, did = layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice"})
@@ -485,9 +485,9 @@ def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
                           settings={**modes, "choices": modes["choices"] + ["glow"], "columns": 2}))
     row = placed(layout_builder.edit(None, wide, {"do": "kind", "page": "p", "id": "mode", "kind": "choice"})[0], "p")["mode"]
     assert row[1] == [604, 700, 420, 19]                                # three lines (2, 2, and the odd one with the last 2): kept on the canvas
-    with pytest.raises(controller_layout.LayoutDocumentError, match="Input's steps are a Router's inputs, as many as it offers: it stays a row"):
+    with pytest.raises(controller_layout.LayoutDocumentError, match="Input's steps are a Router's inputs, as many as it offers: it is a row or a column"):
         layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "input", "kind": "choice", "columns": 2})
-    assert layout_builder.forms(placed(fresh, "p")["input"][0]) == []
+    assert layout_builder.forms(placed(fresh, "p")["input"][0]) == [{"kind": "choice", "label": "Column", "columns": 1}]
     for columns in (0, -1, 2.5, "3", 9, True, 5):                         # 6 choices 5 across: the odd one joins them, one line
         with pytest.raises(controller_layout.LayoutDocumentError, match="columns"):
             layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": columns})
@@ -499,10 +499,46 @@ def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
                          settings={"labels": "numbers", "choices": list("1234567")}),
                   widget("bare", kind="choice", frame=(8, 600, 300, 44), bind={"address": "/lumensynth/made/bare"}, settings={"labels": "names", "steps": 6}))
     offered = {wid: [f.get("columns") for f in layout_builder.forms(w)] for wid, (w, _) in placed(few, "p").items()}
-    assert offered == {"four": [2], "three": [], "count": [], "bare": []}
-    for wid, columns, why in (("four", 3, "columns"), ("three", 2, "columns"), ("count", 3, "Count's steps aren't names: it stays a row"), ("bare", 2, "columns")):
+    assert offered == {"four": [2, 1], "three": [1], "count": [1], "bare": [1]}             # a column whatever its steps are
+    for wid, columns, why in (("four", 3, "columns"), ("three", 2, "columns"), ("count", 3, "Count's steps aren't names: it is a row or a column"), ("bare", 2, "columns")):
         with pytest.raises(controller_layout.LayoutDocumentError, match=why):
             layout_builder.edit(None, few, {"do": "kind", "page": "p", "id": wid, "kind": "choice", "columns": columns})
+
+
+def test_a_row_of_buttons_turns_to_a_column_and_fits_the_grids_that_hold_its_steps():
+    """The user, 2026-12-22: "rotation of button groups too, a 10x1 should be viewable as a 1x10. Perhaps also allow a
+    'Fit inside 5x2 matrix'"."""
+    ten = {"labels": "names", "choices": [f"c{i}" for i in range(10)]}
+    fresh = made_up(widget("pick", kind="choice", frame=(200, 360, 640, 48), bind={"address": "/lumensynth/made/pick"}, label="Pick", settings=ten),
+                    widget("input", kind="choice", frame=(8, 64, 560, 40), bind={"address": "/lumensynth/made/input"}, label="Input",
+                           settings={"labels": "inputs", "steps": 7}),
+                    widget("go", kind="button", frame=(900, 64, 64, 64), bind={"address": "/lumensynth/made/go"}, label="Go"))
+    assert "choice" in layout_builder.TURNS
+    pick = placed(fresh, "p")["pick"][0]
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(pick)] == \
+           [("Fit in 5 × 2", 5), ("Fit in 4 × 3", 4), ("Fit in 2 × 5", 2), ("Column, 1 × 10", 1)]       # 10 × 1 is what it is
+    turn = {"do": "turn", "page": "p", "id": "pick"}
+    section, did = layout_builder.edit(None, fresh, turn)
+    column, frame = placed(section, "p")["pick"]
+    assert did == "Turn Pick" and column["settings"] == {**ten, "columns": 1}
+    assert frame == [496, 64, 48, 640]                                  # 10 × 1 as 1 × 10: its width and height change places about its centre
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(column)][0] == ("Row, 10 × 1", None)
+    section, did = layout_builder.edit(section, fresh, turn)
+    assert placed(section, "p")["pick"] == (pick, [200, 360, 640, 48])   # and back: a row again, where it was
+    section, did = layout_builder.edit(None, fresh, {"do": "kind", "page": "p", "id": "pick", "kind": "choice", "columns": 5})
+    grid, frame = placed(section, "p")["pick"]
+    assert did == "Make Pick a grid" and frame == [200, 360, 320, 98]   # 5 × 2: its steps the size they were, 2 apart
+    section, did = layout_builder.edit(section, fresh, turn)             # a grid turned: 5 × 2 as 2 × 5
+    turned, frame = placed(section, "p")["pick"]
+    assert turned["settings"]["columns"] == 2 and frame == [312, 248, 98, 320]
+    section, did = layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "pick", "kind": "choice", "columns": 1})
+    assert did == "Make Pick a column" and placed(section, "p")["pick"][0]["settings"]["columns"] == 1
+    # a Router's inputs, as many as it offers: a row or a column
+    section, did = layout_builder.edit(None, fresh, {"do": "turn", "page": "p", "id": "input"})
+    assert did == "Turn Input" and placed(section, "p")["input"][0]["settings"] == {"labels": "inputs", "steps": 7, "columns": 1}
+    assert placed(section, "p")["input"][1] == [272, 0, 40, 560]         # kept on the canvas
+    with pytest.raises(controller_layout.LayoutDocumentError, match="Go has no direction to turn: a fader, a wheel, a row of buttons or a tab row has"):
+        layout_builder.edit(None, fresh, {"do": "turn", "page": "p", "id": "go"})
 
 
 @pytest.mark.parametrize("op, why", [
@@ -576,6 +612,43 @@ def test_an_edit_is_kept_by_the_patch_shown_by_the_served_layout_and_undone(runn
     assert builder.editor is None
 
 
+PANEL_ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"         # the PTZ camera's panel on the Nest page: its Zoom
+
+
+def test_a_ptz_panels_control_is_moved_removed_and_undone_like_any_other_widget(running):
+    """scoobiekw/MagicLumenSynth#840: the camera's panel on the Nest page is widgets of the
+    document, so the builder moves and removes its controls, and both controllers are served it:
+    the control where the document has it, still shown only while its input is routed."""
+    host, builder = running
+    state = builder.begin("tablet")
+    zoom, was = placed(state["doc"], "nest:sources")[PANEL_ZOOM]
+    assert state["names"][PANEL_ZOOM] == "Zoom" and zoom["settings"]["inputs"] == [3]
+    fader = state["nodes"][PANEL_ZOOM][0]
+    before = every(copy.deepcopy(builder.layout.root))
+    why = {w["id"]: w["why"] for p in state["palette"] for w in p["widgets"]}
+    assert "follows its output's routing" in why[PANEL_ZOOM]            # not one to add elsewhere yet
+
+    state = builder.edit("tablet", {"do": "move", "page": "nest:sources", "id": PANEL_ZOOM, "frame": [600, 96, 40, 202]})
+    assert state["undo"] == "Move Zoom" and state["notes"] == [] and state["nodes"][PANEL_ZOOM][0] == fader
+    moved, at = placed(state["doc"], "nest:sources")[PANEL_ZOOM]
+    assert at == [600, 96, 40, 202] and moved["settings"]["inputs"] == [3]
+    kept = owned(host.patch()[controller_layout.FIELD], "nest:sources")
+    assert [s for s, o in kept.items() if o == controller_layout.EDITED] == [None]      # the page's own: every tab shows it
+    served = placed(layout_tree.from_tree(builder.layout.root), "nest:sources")[PANEL_ZOOM]
+    assert served[1] == [600, 96, 40, 202] and served[0]["settings"]["inputs"] == [3]
+    assert every(builder.layout.root)[fader][3:5] == before[fader][3:5]                 # it plays what it played
+
+    state = builder.edit("tablet", {"do": "remove", "page": "nest:sources", "id": PANEL_ZOOM})
+    assert state["undo"] == "Remove Zoom" and PANEL_ZOOM not in placed(state["doc"], "nest:sources")
+    assert fader not in every(builder.layout.root)                      # nor served
+    for step in ("Remove Zoom", "Move Zoom"):
+        assert builder.steps()["undo"] == step
+        state = builder.edit("tablet", {"do": "undo"})
+    assert controller_layout.FIELD not in host.patch() and placed(state["doc"], "nest:sources")[PANEL_ZOOM][1] == was
+    assert every(builder.layout.root)[fader] == before[fader]           # served as the generator made it again
+    builder.end("tablet")
+
+
 def test_the_builder_undoes_layout_edits_and_leaves_the_node_graphs_steps_to_the_app(running):
     host, builder = running
     host.apply_edits([{"op": "rename", "id": "crossfader", "name": "Crossfade"}])
@@ -589,6 +662,107 @@ def test_the_builder_undoes_layout_edits_and_leaves_the_node_graphs_steps_to_the
     assert state["undo"] == "Remove Saturation"
     state = builder.edit("tablet", {"do": "undo"})
     assert state["undo"] is None and state["redo"] == "Remove Saturation"
+    builder.end("tablet")
+
+
+def test_an_undo_that_arrives_as_the_app_edits_the_node_graph_leaves_that_step_alone(running, monkeypatch):
+    # scoobiekw/MagicLumenSynth#841: the page's Undo is done on the frame thread, a frame after it
+    # was asked. An edit of the app's that lands in between is then the patch's last step, and
+    # the builder takes back steps of the Layout document only.
+    host, builder = running
+    state = builder.begin("tablet")
+    _, was = placed(state["doc"], "perform")[SATURATION]
+    builder.edit("tablet", {"do": "move", "page": "perform", "id": SATURATION, "frame": [was[0] + 40, was[1], was[2], was[3]]})
+    at_next_frame = host.at_next_frame
+
+    def after_the_apps_edit(fn, *args, **kwargs):          # the app's page renames a box before the frame takes the Undo
+        monkeypatch.setattr(host, "at_next_frame", at_next_frame)
+        host.apply_edits([{"op": "rename", "id": "crossfader", "name": "Crossfade"}])
+        return at_next_frame(fn, *args, **kwargs)
+    monkeypatch.setattr(host, "at_next_frame", after_the_apps_edit)
+    with pytest.raises(ValueError, match="Nothing of the layout to undo"):
+        builder.edit("tablet", {"do": "undo"})
+    assert host.history()["undo"] not in (None, "Move Saturation")      # the app's step: still the patch's last
+    assert next(i for i in host.patch()["instances"] if i["id"] == "crossfader")["name"] == "Crossfade"
+    assert controller_layout.edited(host.patch()[controller_layout.FIELD])          # and the move still stands
+    host.undo()                                                         # the app's Undo takes its own step back,
+    assert builder.edit("tablet", {"do": "undo"})["redo"] == "Move Saturation"      # and then the builder's is next
+    assert controller_layout.FIELD not in host.patch()
+    builder.end("tablet")
+
+
+def moved(wid, was, by):
+    return {"do": "move", "page": "perform", "id": wid, "frame": [was[0] + by, was[1], was[2], was[3]]}
+
+
+def test_an_edit_that_arrives_as_the_apps_undo_takes_a_layout_step_is_made_to_the_layout_as_that_left_it(running, monkeypatch):
+    # scoobiekw/MagicLumenSynth#841: an edit is worked out from the patch's section, then set whole
+    # a frame later. Set as worked out, it would bring back a step the app's Undo took in between.
+    host, builder = running
+    state = builder.begin("tablet")
+    _, saturation = placed(state["doc"], "perform")[SATURATION]
+    _, hue = placed(state["doc"], "perform")[HUE]
+    builder.edit("tablet", moved(SATURATION, saturation, 40))
+    at_next_frame = host.at_next_frame
+
+    def after_the_apps_undo(fn, *args, **kwargs):           # Edit > Undo in the app before the frame takes the edit
+        monkeypatch.setattr(host, "at_next_frame", at_next_frame)
+        host.undo()
+        return at_next_frame(fn, *args, **kwargs)
+    monkeypatch.setattr(host, "at_next_frame", after_the_apps_undo)
+    state = builder.edit("tablet", moved(HUE, hue, 40))
+    assert placed(state["doc"], "perform")[SATURATION][1] == saturation          # the app's Undo stands
+    assert placed(state["doc"], "perform")[HUE][1][0] == hue[0] + 40 and state["undo"] == "Move Hue shift"
+    stored = placed(controller_layout.drawn(host.patch()[controller_layout.FIELD], builder.reading["fresh"]), "perform")
+    assert stored[SATURATION][1] == saturation and stored[HUE][1][0] == hue[0] + 40
+    builder.edit("tablet", {"do": "undo"})
+    assert controller_layout.FIELD not in host.patch()      # one step, from the layout as the app's Undo left it
+    builder.end("tablet")
+
+
+def test_an_edit_the_layout_keeps_changing_under_is_refused_and_nothing_is_set(running, monkeypatch):
+    host, builder = running
+    state = builder.begin("tablet")
+    _, saturation = placed(state["doc"], "perform")[SATURATION]
+    _, hue = placed(state["doc"], "perform")[HUE]
+    builder.edit("tablet", moved(SATURATION, saturation, 40))
+    at_next_frame, steps = host.at_next_frame, [host.undo, host.redo] * 4
+
+    def as_the_app_undoes_and_redoes(fn, *args, **kwargs):  # each time the edit is worked out, the layout is another
+        steps.pop(0)()
+        return at_next_frame(fn, *args, **kwargs)
+    monkeypatch.setattr(host, "at_next_frame", as_the_app_undoes_and_redoes)
+    with pytest.raises(ValueError, match="changed as the edit was made"):
+        builder.edit("tablet", moved(HUE, hue, 40))
+    monkeypatch.setattr(host, "at_next_frame", at_next_frame)
+    assert host.history()["undo"] in (None, "Move Saturation") and host.history()["redo"] in (None, "Move Saturation")
+    assert builder.edit("tablet", moved(HUE, hue, 40))["undo"] == "Move Hue shift"     # and the next one is made
+    builder.end("tablet")
+
+
+def test_the_builder_warns_of_cards_too_close_and_of_a_layout_over_the_node_budget(running, monkeypatch):
+    """scoobiekw/MagicLumenSynth#838: rule 2's 8 points between cards, on the document; rule 7's
+    budget, on the count of the layout both controllers are served."""
+    host, builder = running
+    state = builder.begin("tablet")
+    assert state["warnings"] == []
+    perform = state["doc"]["pages"][0]
+    where = controller_layout.scopes(perform)
+    cards = [w for w in perform["widgets"] if w["kind"] == "container" and w["settings"].get("card")]
+    a, b = next((a, b) for i, a in enumerate(cards) for b in cards[i + 1:] if where[a["id"]] == where[b["id"]] != [None])
+    (ax, ay, aw, _), (_, _, bw, bh) = a["frame"], b["frame"]
+    state = builder.edit("tablet", {"do": "move", "page": "perform", "id": b["id"], "frame": [ax + aw + 4, ay, bw, bh]})
+    close = [w for w in state["warnings"] if w["rule"] == 2 and set(w["widgets"]) == {a["id"], b["id"]}]
+    assert len(close) == 1 and close[0]["page"] == "perform" and "4 apart" in close[0]["text"]
+    assert not any(w["rule"] == 7 for w in state["warnings"])            # the instrument is well under 2,500
+    state = builder.edit("tablet", {"do": "undo"})
+    assert state["warnings"] == []
+    count = layout_tree.count(builder.layout.root)
+    monkeypatch.setattr(controller_layout, "NODE_BUDGET", count - 1)
+    over = builder.edit("tablet", {"do": "redo"})["warnings"]
+    assert (over[0]["rule"], over[0]["page"], over[0]["widgets"]) == (7, None, []) and f"{count:,} nodes" in over[0]["text"]
+    monkeypatch.setattr(controller_layout, "NODE_BUDGET", count)
+    assert not any(w["rule"] == 7 for w in builder.edit("tablet", {"do": "undo"})["warnings"])
     builder.end("tablet")
 
 
@@ -608,6 +782,25 @@ def test_one_page_edits_at_a_time_and_only_while_it_is_allowed(running):
     with pytest.raises(ValueError, match="on air"):
         builder.begin("phone")
     assert builder.editor is None
+
+
+def test_a_page_takes_the_turn_from_one_left_in_edit_mode(running):
+    # scoobiekw/MagicLumenSynth#841: a tablet left in edit mode doesn't keep the other from editing
+    host, builder = running
+    builder.begin("tablet")
+    with pytest.raises(layout_builder.Held, match="Another controller is editing"):
+        builder.begin("phone")
+    state, was = builder.take("phone")
+    assert was == "tablet" and builder.editor == "phone"
+    assert state["names"][SATURATION] == "Saturation"       # the builder's state, as begin gives it
+    with pytest.raises(layout_builder.Held):
+        builder.edit("tablet", {"do": "remove", "page": "perform", "id": SATURATION})
+    assert controller_layout.FIELD not in host.patch()
+    assert builder.take("phone")[1] is None                 # its own turn already: nobody's taken
+    builder.on_air = lambda: "Video Out is on air"
+    with pytest.raises(ValueError, match="on air") as refused:
+        builder.take("tablet")
+    assert not isinstance(refused.value, layout_builder.Held) and builder.editor == "phone"
 
 
 # --- over the web controller's socket
@@ -673,6 +866,61 @@ def test_pages_are_told_whether_they_may_edit_and_refused_when_they_may_not(serv
         page.close()
 
 
+def test_a_second_page_takes_the_edit_turn_over_its_socket_and_the_first_is_told(served):
+    host, builder, controller = served
+    tablet, phone = Page(controller.port), Page(controller.port)
+    try:
+        for p in (tablet, phone):
+            synced(p)
+        tablet.send({"edit": "begin"})
+        state = tablet.until(lambda m: "editing" in m, timeout=10)["editing"]
+        _, was = placed(state["doc"], "perform")[SATURATION]
+        phone.send({"edit": "begin"})
+        refused = phone.until(lambda m: "editing" in m, timeout=10)
+        assert refused["editing"] is None and refused["held"] is True       # the page offers to take the turn
+        phone.send({"edit": "take"})
+        taken = phone.until(lambda m: "editing" in m, timeout=10)
+        assert "error" not in taken and taken["editing"]["names"][SATURATION] == "Saturation"
+        told = tablet.until(lambda m: "editing" in m, timeout=10)
+        assert told["editing"] is None and "took over" in told["error"] and "held" not in told
+        move = {"do": "move", "page": "perform", "id": SATURATION, "frame": [was[0] + 40, was[1], was[2], was[3]]}
+        tablet.send({"edit": move})                         # the first page's turn is over
+        late = tablet.until(lambda m: "editing" in m, timeout=10)
+        assert late["editing"] is None and late["held"] is True and controller_layout.FIELD not in host.patch()
+        phone.send({"edit": move})
+        assert phone.until(lambda m: "editing" in m, timeout=10)["editing"]["undo"] == "Move Saturation"
+    finally:
+        tablet.close()
+        phone.close()
+
+
+def test_open_pages_are_told_when_allow_editing_changes_and_the_one_that_edits_stops(served):
+    # scoobiekw/MagicLumenSynth#841: no reload to see Edit layout come or go
+    host, builder, controller = served
+    allowed = [False]
+    builder.offered = lambda: allowed[0]
+    tablet, phone = Page(controller.port), Page(controller.port)
+    try:
+        for p in (tablet, phone):
+            assert p.until(lambda m: "hello" in m)["hello"]["edit"] is False
+        allowed[0] = True
+        controller.tell_editing()
+        for p in (tablet, phone):
+            assert p.until(lambda m: "edit" in m)["edit"] is True
+        tablet.send({"edit": "begin"})
+        assert tablet.until(lambda m: "editing" in m, timeout=10)["editing"]
+        allowed[0] = False
+        controller.tell_editing()
+        over = tablet.until(lambda m: "editing" in m)       # the page that edits: its editing is over, and why
+        assert over["editing"] is None and "Allow editing" in over["error"]
+        for p in (tablet, phone):
+            assert p.until(lambda m: "edit" in m)["edit"] is False
+        assert builder.editor is None
+    finally:
+        tablet.close()
+        phone.close()
+
+
 # --- the page's edit mode, in a browser
 
 BUILDER = "window.__lumen.builder"
@@ -719,6 +967,69 @@ def test_the_page_moves_resizes_removes_and_undoes_a_widget_by_touch(served):
     while builder.editor is not None and time.monotonic() < end:
         time.sleep(0.02)
     assert builder.editor is None
+
+
+SHOWN = "getComputedStyle(document.getElementById('%s')).display !== 'none'"
+EDITING = f"{BUILDER}.on && {BUILDER}.items.length > 20"
+PLAYING = f"!{BUILDER}.on && !document.getElementById('eov')"
+
+
+@in_a_browser
+def test_the_page_shows_and_hides_edit_layout_as_allow_editing_changes_without_a_reload(served):
+    # scoobiekw/MagicLumenSynth#841
+    host, builder, controller = served
+    allowed = [False]
+    builder.offered = lambda: allowed[0]
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        assert not b.evaluate(SHOWN % "ebtn")
+        b.evaluate("window.__sameLoad = true")              # gone if the page were loaded again
+        allowed[0] = True
+        controller.tell_editing()
+        until_true(b, SHOWN % "ebtn", why="Edit layout never appeared when editing was allowed")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, EDITING, why="the page never started editing")
+        allowed[0] = False
+        controller.tell_editing()                           # under a page in edit mode: it leaves it
+        until_true(b, f"{PLAYING} && !document.documentElement.classList.contains('can-edit')",
+                   why="the page stayed in edit mode with editing switched off")
+        assert not b.evaluate(SHOWN % "ebtn") and not b.evaluate(SHOWN % "ebar")
+        assert "Allow editing" in b.evaluate("document.getElementById('etoast').textContent")
+        assert b.evaluate("window.__sameLoad === true")
+    assert builder.editor is None
+
+
+@in_a_browser
+def test_a_second_page_takes_the_edit_turn_from_one_left_in_edit_mode_which_drops_back_to_play(served):
+    # scoobiekw/MagicLumenSynth#841: two tablets, the first left in edit mode
+    host, builder, controller = served
+    url = f"http://127.0.0.1:{controller.port}/?k={CODE}"
+    frame = f"(() => {{ const b = {BUILDER}, it = b.items.find(i => i.id === '{HUE}'); return it ? b.frameOf(it) : null; }})()"
+    with page_probe.Browser(url, size=(1024, 768), gpu=False) as first, \
+            page_probe.Browser(url, size=(1024, 768), gpu=False) as second:
+        for b in (first, second):
+            wait_for_the_layout(b)
+            until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        first.evaluate("document.getElementById('ebtn').click()")
+        until_true(first, EDITING, why="the first page never started editing")
+        second.evaluate("document.getElementById('ebtn').click()")
+        until_true(second, "!!document.getElementById('etake')", why="the second page isn't offered the turn")
+        assert "Another controller is editing" in second.evaluate("document.getElementById('etoast').textContent")
+        assert not second.evaluate(f"{BUILDER}.on") and first.evaluate(f"{BUILDER}.on")
+        second.evaluate("document.getElementById('etake').click()")
+        until_true(second, EDITING, why="the second page never took the turn")
+        until_true(first, PLAYING, why="the first page stayed in edit mode after its turn was taken")
+        assert "took over" in first.evaluate("document.getElementById('etoast').textContent")
+        assert first.evaluate(SHOWN % "ebtn") and not first.evaluate(SHOWN % "ebar")    # back to Play, Edit layout offered
+        assert not second.evaluate(SHOWN % "etoast")
+        x, y, w, h = second.evaluate(frame)                 # and the second edits: both pages are served it
+        canvas_drag(second, [x + w / 2, y + h / 2], [x + w / 2 + 40, y + h / 2])
+        until_true(second, f"{BUILDER}.state.undo === 'Move Hue shift'", why="the second page's move never came back from the host")
+        node = builder.reading["nodes"][HUE][0]
+        moved = ("(() => { const n = [...document.querySelectorAll('.n')].map(e => e.__node).find(n => n.id === '%s');"
+                 " return n ? n.frame.x : null; })()" % node)
+        at = second.evaluate(moved)
+        until_true(first, f"{moved} === {at}", why="the first page was never served the second's edit")
 
 
 @in_a_browser
@@ -806,3 +1117,24 @@ def test_the_page_adds_a_modules_card_whole_from_add(served):
         until_true(b, f"{json.dumps([builder.reading['nodes'][i][0] for i in [card, *inner]])}.every(i => {drawn}.includes(i))",
                    why="the card and its controls aren't drawn")
         assert b.evaluate(f"{BUILDER}.state.undo").startswith("Add ")
+
+
+@in_a_browser
+def test_the_page_lists_a_warning_of_the_whole_layout_on_every_page(served, monkeypatch):
+    """The node budget's warning (scoobiekw/MagicLumenSynth#838) is no one page's: the bar counts
+    it and the warnings' list shows it whichever page is shown."""
+    host, builder, controller = served
+    monkeypatch.setattr(controller_layout, "NODE_BUDGET", 100)
+    shown = "[...document.querySelectorAll('#emenu p, #emenu button')].map(e => e.textContent)"
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        assert b.evaluate(f"{BUILDER}.state.warnings.map(w => w.rule)") == [7]
+        assert b.evaluate("document.getElementById('ewarn').textContent") == "\u26a0 1"
+        b.evaluate("document.getElementById('ewarn').click()")
+        listed = b.evaluate(shown)
+        assert len(listed) == 1 and "nodes, over the 100" in listed[0]
+        b.evaluate("document.getElementById('edone').click()")
+        until_true(b, f"!{BUILDER}.on", why="Done never left edit mode")

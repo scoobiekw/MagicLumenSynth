@@ -137,7 +137,7 @@ showing the host's values: a fader moved while off is sent the host's value back
 and the TouchOSC layout server (touchosc_serve.py, its own TCP port) and OSCQuery's reads go on.
 
 OSCQuery clients (Chataigne, ossia score) read these addresses with their types, ranges and choices
-from the OSCQuery server (oscquery.py, TCP 9012), and set them here. A numeric value may come as
+from the OSCQuery server (oscquery.py, TCP 9109), and set them here. A numeric value may come as
 text ("2"), as an OSCQuery choice of a Router's input does.
 
 Adapted from Magic Moire Studio's osc_control.py (copied, not imported: the host never imports

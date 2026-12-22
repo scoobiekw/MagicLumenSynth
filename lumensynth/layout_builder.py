@@ -15,10 +15,13 @@ store, and what it did, for Undo.
         Nest control, or one that plays something else on each tab (or a card with one)
     {"do": "turn", "page": id, "id": widget id}
         a fader's, a wheel's or a tab row's direction, the other of vertical and horizontal: its frame's
-        width and height change places about its centre, on the grid and kept on the canvas
+        width and height change places about its centre, on the grid and kept on the canvas. A
+        choice too: its row of buttons a column (10 × 1 as 1 × 10) and back, a grid's lines its
+        columns (5 × 2 as 2 × 5)
     {"do": "kind", "page": id, "id": widget id, "kind": kind, "columns": n or absent}
         another kind that plays the same thing (`forms` lists them): a float as a fader, a
-        wheel or a zoom rocker; a choice as a row, or with "columns" a grid that many across. Its binding,
+        wheel or a zoom rocker; a choice as a row, or with "columns" a grid that many across (1: a
+        column), its frame made to fit with its steps the size they were. Its binding,
         label, colour and frame are kept, and the settings the new kind has; a kind that plays
         something else is refused
     {"do": "bind", "page": id, "id": widget id, "bind": {"address": a} or {"x": a, "y": a}}
@@ -38,9 +41,9 @@ is in (controller_layout.mark_edited); the rest of the page stays generated. Bot
 have one control for a widget whatever tabs show it, so every part of it is edited alike.
 
 `Builder` is one host's edit mode: who may edit and when (ADR 0016: allowed by a setting, off by
-default; never while an Output is on air; one page at a time), the served layout arranged by the
-document (layout_tree.arrange, for both controllers), and each edit applied to the running patch
-as a step of its undo history (Host.apply_edits).
+default; never while an Output is on air; one page at a time, whose turn another may take), the
+served layout arranged by the document (layout_tree.arrange, for both controllers), and each edit
+applied to the running patch as a step of its undo history (Host.apply_edits).
 """
 import copy
 import logging
@@ -63,7 +66,7 @@ ADDED = "added/"                                # how the id of a widget made he
 Error = controller_layout.LayoutDocumentError
 ORIENTATION = "orientation"                     # the setting Turn changes
 STANDS = {"fader": "vertical", "wheel": "vertical", "tab_row": "horizontal"}     # the kinds with a direction: each one's when it doesn't say
-GRID_MOST = 4                                   # the most columns the bar offers a choice as a grid of
+TURNS = (*STANDS, "choice")                     # the kinds Turn turns: those, and a row of buttons (its `columns`)
 
 _ON = [(None, "Off"), ("reset", "Resets it")]
 _SHARES = [0.1, 0.25, 0.5, 1, 2]
@@ -176,13 +179,32 @@ def _move(doc, page, op):
     return f"{'Resize' if resized else 'Move'} {_called(parts[0][0])}"
 
 
+def _formed(columns):
+    """What a choice drawn `columns` across is called."""
+    return "a row" if columns is None else "a column" if columns == 1 else "a grid"
+
+
+def _columns(columns):
+    """Settings -> the same with a choice's `columns` (None: a row's, which has none)."""
+    def made(old, frame=None):
+        return {**{k: v for k, v in old.items() if k != "columns"}, **({"columns": columns} if columns else {})}
+    return made
+
+
 def _turn(doc, page, op):
     parts = _parts(page, op.get("id"))
     first, _, (ox, oy), _ = parts[0]
-    if first["kind"] not in STANDS:
-        raise Error(f"{_called(first)} has no direction to turn: a fader, a wheel or a tab row has")
-    usual = STANDS[first["kind"]]
-    other = next(o for o in ("vertical", "horizontal") if o != (first.get("settings") or {}).get(ORIENTATION, usual))
+    if first["kind"] not in TURNS:
+        raise Error(f"{_called(first)} has no direction to turn: a fader, a wheel, a row of buttons or a tab row has")
+    if first["kind"] == "choice":                   # a row a column, a column a row, a grid its lines its columns (5 × 2: 2 × 5)
+        now = {None: 1, 1: None}.get(_grid(first), _shape(first, _grid(first))[1])
+        turned = _columns(now)
+    else:
+        usual = STANDS[first["kind"]]
+        other = next(o for o in ("vertical", "horizontal") if o != (first.get("settings") or {}).get(ORIENTATION, usual))
+
+        def turned(old):
+            return {**{k: v for k, v in old.items() if k != ORIENTATION}, **({ORIENTATION: other} if other != usual else {})}
     x, y, width, height = first["frame"]
     grid, canvas = doc["grid"], doc["canvas"]
     size = [min(height, canvas[0]), min(width, canvas[1])]              # no longer than the canvas
@@ -190,9 +212,7 @@ def _turn(doc, page, op):
     at = [max(0, min(math.floor((c - v / 2) / grid + 0.5) * grid, most - v)) for c, v, most in zip(centre, size, canvas)]   # a half goes up, as the page snaps
     scopes = _edited(page, parts)
     for w, _, (px, py), _ in parts:
-        settings = {k: v for k, v in (w.get("settings") or {}).items() if k != ORIENTATION}
-        if other != usual:
-            settings[ORIENTATION] = other
+        settings = turned(w.get("settings") or {})
         w.update(frame=[at[0] - px, at[1] - py, *size], settings=settings)
         if not settings:
             del w["settings"]
@@ -220,6 +240,32 @@ def _grids(w):
     return [n for n in range(2, count) if len(controller_layout.lines(count, n)) > 1]
 
 
+def _fits(w):
+    """The grids the bar offers choice `w` to fit in, as columns, the most first: for each number
+    of lines the fewest columns that hold its steps (10 steps: 5 × 2, 4 × 3, 2 × 5), where the
+    lines come out so (7 steps 3 across are 2 lines, 3 and 4: not offered)."""
+    count = _count(w)
+    return [n for n in reversed(_grids(w))
+            if len(controller_layout.lines(count, n)) == math.ceil(count / n) and n == math.ceil(count / math.ceil(count / n))]
+
+
+def _count(w):
+    """How many steps choice `w` has: its choices, or as many as it says (a Router's inputs: the most)."""
+    settings = w.get("settings") or {}
+    v = settings.get("choices") if isinstance(settings.get("choices"), list) else settings.get("steps")
+    return len(v) if isinstance(v, list) else v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 1
+
+
+def _shape(w, columns):
+    """(Steps across, lines, the gap between its lines) of choice `w` drawn `columns` across: None
+    a row, 1 a column (one control, its steps down it), more a grid (a row to the line)."""
+    count = _count(w)
+    if columns == 1:
+        return 1, count, 0
+    lines = controller_layout.lines(count, columns)
+    return max(lines[:-1] or lines), len(lines), controller_layout.GRID_GAP
+
+
 def forms(w):
     """What widget `w` can become and still play the same thing (the builder's swap), but what it
     is: [{"kind", "label": the bar's text, "columns": a choice's as a grid}]."""
@@ -227,19 +273,20 @@ def forms(w):
     if w["kind"] in controller_layout.FLOATS and not settings.get("spring"):
         return [{"kind": k, "label": k.replace("_", " ").capitalize()} for k in controller_layout.FLOATS if k != w["kind"]]
     if w["kind"] == "choice":
-        row = [{"kind": "choice", "label": "Row"}] if _grid(w) else []
-        return row + [{"kind": "choice", "label": f"Grid, {n} across", "columns": n} for n in _grids(w) if n <= GRID_MOST and n != _grid(w)]
+        count = _count(w) if isinstance(settings.get("choices"), list) else None      # a Router's inputs: as many as it offers
+        row = [{"kind": "choice", "label": f"Row, {count} × 1" if count else "Row"}] if _grid(w) else []
+        fits = [{"kind": "choice", "label": f"Fit in {n} × {math.ceil(count / n)}", "columns": n} for n in _fits(w) if n != _grid(w)]
+        column = [{"kind": "choice", "label": f"Column, 1 × {count}" if count else "Column", "columns": 1}] if _grid(w) != 1 else []
+        return row + fits + column
     return []
 
 
 def _reformed(frame, was, now, corner, canvas):
-    """A choice's frame as its lines change from `was` to `now` (controller_layout.lines), its steps
-    as big as they were: its top left corner where it was, kept on the canvas (`corner`: its
-    container's)."""
-    gap = controller_layout.GRID_GAP
+    """A choice's frame as its shape changes from `was` to `now` (`_shape`), its steps as big as
+    they were: its top left corner where it was, kept on the canvas (`corner`: its container's)."""
     x, y, width, height = frame
-    step = width / max(was[:-1] or was), (height + gap) / len(was) - gap      # a step's width (a full line's), a line's height
-    size = [max(LEAST, int(round(v))) for v in (step[0] * max(now[:-1] or now), (step[1] + gap) * len(now) - gap)]
+    step = width / was[0], (height + was[2]) / was[1] - was[2]          # a step's width (a full line's), a line's height
+    size = [max(LEAST, int(round(v))) for v in (step[0] * now[0], (step[1] + now[2]) * now[1] - now[2])]
     size = [min(v, most) for v, most in zip(size, canvas)]
     at = [max(0, min(v + o, most - s)) - o for v, o, s, most in zip((x, y), corner, size, canvas)]
     return [*at, *size]
@@ -251,19 +298,19 @@ def _kind(doc, page, op):
     name, settings = _called(first), first.get("settings") or {}
     if first["kind"] == "choice" and kind == "choice":
         count = len(settings["choices"]) if isinstance(settings.get("choices"), list) else 0
-        if columns is not None and settings.get("labels") == "inputs":
-            raise Error(f"{name}'s steps are a Router's inputs, as many as it offers: it stays a row")
-        if columns is not None and settings.get("labels", "names") != "names":
-            raise Error(f"{name}'s steps aren't names: it stays a row")
-        if columns is not None and (isinstance(columns, bool) or columns not in _grids(first)):
+        grid = columns is not None and (isinstance(columns, bool) or columns != 1)     # a row and a column are one control: any steps
+        if grid and settings.get("labels") == "inputs":
+            raise Error(f"{name}'s steps are a Router's inputs, as many as it offers: it is a row or a column")
+        if grid and settings.get("labels", "names") != "names":
+            raise Error(f"{name}'s steps aren't names: it is a row or a column")
+        if grid and (isinstance(columns, bool) or columns not in _grids(first)):
             raise Error(f"a grid's columns are a whole number that makes more than one line of its {count} choices "
                         f"({', '.join(map(str, _grids(first))) or 'none does'}), not {columns!r}")
         if columns == _grid(first):
-            raise Error(f"{name} is {f'a grid {columns} across' if columns else 'a row'} already")
-        def made(old, frame):
-            return {**{k: v for k, v in old.items() if k != "columns"}, **({"columns": columns} if columns else {})}
-        did = f"Make {name} a {'grid' if columns else 'row'}"
-        reform = (controller_layout.lines(count, _grid(first)), controller_layout.lines(count, columns))
+            raise Error(f"{name} is {_formed(columns)}{f' {columns} across' if grid else ''} already")
+        made = _columns(columns)
+        did = f"Make {name} {_formed(columns)}"
+        reform = (_shape(first, _grid(first)), _shape(first, columns))
     elif first["kind"] in controller_layout.FLOATS:
         can = ", ".join(_a(k) for k in controller_layout.FLOATS[:-1]) + f" or {_a(controller_layout.FLOATS[-1])}"
         if kind not in controller_layout.FLOATS:
@@ -646,23 +693,38 @@ def palette(fresh):
     return [p for p in pages if p["widgets"]]
 
 
-class _Locked:
+class Locked:
     """layout_controls.Maker for a running patch, each control made in a hold of the host's lock of
-    its own, and the Maker only once one is asked for."""
+    its own, and the Maker only once one is asked for. `thumbs`: as touchosc_export.xml_for_patch's."""
 
-    def __init__(self, host):
-        self.host, self.maker = host, None
+    def __init__(self, host, thumbs=False):
+        self.host, self.thumbs, self.maker = host, thumbs, None
 
     def _maker(self):
         host = self.host
         if host.graph is None:
             raise layout_controls.Unbound("no patch")
         if self.maker is None:
-            self.maker = layout_controls.Maker(host.patch(), dict(host.graph.instances), host.saved_patch(), thumbs=True)
+            self.maker = layout_controls.Maker(host.patch(), dict(host.graph.instances), host.saved_patch(), self.thumbs)
         return self.maker
 
     def make(self, *args):
         return self.host.read(lambda: self._maker().make(*args))
+
+
+HELD = "Another controller is editing the layout"     # why a page is refused while another has the turn
+
+
+class Held(ValueError):
+    """Refused because another page has the turn at editing, and for that alone: the turn can be
+    taken (Builder.take)."""
+
+
+TRIES = 3               # times an edit is worked out while the patch's section keeps changing under it
+
+
+class _Changed(Exception):
+    """The patch's section is no longer the one an edit was worked out from (Builder._set)."""
 
 
 class Builder:
@@ -670,14 +732,15 @@ class Builder:
     `arrange` hook is this one's `arrange`; `colours()`: the palette the layout is generated in;
     `offered()`: whether pages may edit at all (File > Settings > Web controller > Allow editing);
     `on_air()`: why editing is refused now, or "" (an Output on air). One page edits at a time:
-    `begin(who)` takes the turn, `end(who)` gives it back."""
+    `begin(who)` takes the turn when nobody has it, `end(who)` gives it back, and `take(who)`
+    takes it from whoever has it (a tablet left in edit mode)."""
 
     def __init__(self, host, colours=lambda: None, offered=lambda: True, on_air=lambda: ""):
         self.host, self.colours, self.offered, self.on_air = host, colours, offered, on_air
         self.lock = threading.RLock()   # one begin, edit or end at a time (each page has its thread)
         self.layout = None              # set by whoever makes the served layout with self.arrange
         self.editor = None              # who edits now
-        self.reading = None             # what arrange read of the layout it last arranged while someone edits
+        self.reading = None             # what arrange read of the layout it last arranged while someone edits, and "size": its nodes
         self.told = None                # the modules the page that edits was last told of (state)
         self.arranged = None            # the section the served layout was last arranged by
 
@@ -698,34 +761,50 @@ class Builder:
         if self.editor is None and not controller_layout.edited(section):
             return []
         reading = {} if self.editor is not None else None
-        notes = layout_tree.arrange(root, section, self.colours(), reading, _Locked(self.host))
+        notes = layout_tree.arrange(root, section, self.colours(), reading, Locked(self.host, thumbs=True))
         if reading is not None:
             reading["offered"] = Offered(self.host.read(
                 lambda: layout_controls.catalogue(self.host.patch(), dict(self.host.graph.instances)) if self.host.graph is not None else []))
         if reading is not None and self.editor is not None:    # not one read as the editing ended
+            reading["size"] = layout_tree.count(root)          # the layout as arranged: what rule 7's budget counts (#838)
             self.reading = reading
         for note in notes:
             log.warning("the controller layout: %s", note)
         return notes
 
-    def refused(self, who):
-        """Why `who` can't edit now, or ""."""
+    def refused(self, who, taking=False):
+        """Why `who` can't edit now, or ""; `taking`: nor take the turn from whoever has it."""
         if not self.offered():
             return "Editing is off: File > Settings > Web controller > Allow editing switches it on"
-        if self.editor is not None and self.editor is not who:
-            return "Another controller is editing the layout"
+        if not taking and self.editor is not None and self.editor is not who:
+            return HELD
         return self.on_air()
 
+    def _allowed(self, who, taking=False):
+        """Raises ValueError saying why `who` can't edit now (`refused`): Held when it is only
+        that another has the turn."""
+        why = self.refused(who, taking)
+        if why:
+            raise Held(why) if why == HELD else ValueError(why)
+
     def begin(self, who):
-        """`who` starts editing: the builder's state (`state`). Raises ValueError saying why not."""
+        """`who` starts editing: the builder's state (`state`). Raises ValueError saying why not,
+        Held when another has the turn."""
+        return self._start(who, False)[0]
+
+    def take(self, who):
+        """`who` starts editing, taking the turn from whoever has it: (the builder's state, who
+        had the turn until now, or None). Raises ValueError saying why not."""
+        return self._start(who, True)
+
+    def _start(self, who, taking):
         with self.lock:
-            why = self.refused(who)
-            if why:
-                raise ValueError(why)
+            self._allowed(who, taking)
+            was = self.editor if self.editor is not who else None
             self.editor, self.reading, self.told = who, None, None
             try:
                 self.layout.refresh(force=True)     # read for the builder (arrange, above)
-                return self.state()
+                return self.state(), was
             except Exception:
                 self.end(who)
                 raise
@@ -734,6 +813,12 @@ class Builder:
         with self.lock:
             if self.editor is who:
                 self.editor, self.reading = None, None
+
+    def stop(self):
+        """End the turn of whoever edits (editing was switched off): who it was, or None."""
+        with self.lock:
+            who, self.editor, self.reading = self.editor, None, None
+            return who
 
     def steps(self):
         """{"undo": what the patch's Undo would take back, when that is a step of the Layout
@@ -745,7 +830,8 @@ class Builder:
     def state(self):
         """What the builder's page draws: {"doc": the document in full, "nodes": {widget id: the
         ids of its nodes in the served layout, its control first}, "names": {widget id: what to
-        call it}, "warnings" (controller_layout.warnings),
+        call it}, "warnings" (controller_layout.warnings: the document's, and the served layout's
+        over the node budget, which is no page's: its "page" None),
         "notes": what of the document the served layout can't show yet, "palette" (`palette`),
         "undo", "redo": what Undo and Redo would do here (`steps`), or None, "grid", "turns": the
         kinds Turn turns, "forms": {widget id: what it can become (`forms`)} of those that can,
@@ -763,9 +849,9 @@ class Builder:
         every = [w for p in reading["doc"]["pages"] for w, _ in controller_layout.placed(p)]
         names = {w["id"]: _called(w) for w in every}
         return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names,
-                "warnings": controller_layout.warnings(reading["doc"]), "notes": list(self.layout.notes),
+                "warnings": controller_layout.warnings(reading["doc"], reading["size"]), "notes": list(self.layout.notes),
                 "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
-                "grid": controller_layout.GRID, "turns": list(STANDS),
+                "grid": controller_layout.GRID, "turns": list(TURNS),
                 "forms": {w["id"]: some for w, some in ((w, forms(w)) for w in every) if some},
                 "can": {w["id"]: some for w, some in ((w, can(w, reading["offered"])) for w in every) if some},
                 "settings": {kind: [{"key": key, "label": text, "options": [{"value": v, "label": t} for v, t in options]}
@@ -777,21 +863,57 @@ class Builder:
         patch's own while its step is one of the Layout document's (`steps`). The builder's state
         after it. Raises ValueError for one that can't be done."""
         with self.lock:
-            why = self.refused(who) or ("" if self.editor is who else "Start editing first")
-            if why:
-                raise ValueError(why)
+            self._allowed(who)
+            if self.editor is not who:
+                raise ValueError("Start editing first")
             host, do = self.host, op.get("do") if isinstance(op, dict) else None
-            if do in (graph_history.UNDO, graph_history.REDO):
-                if self.steps()[do] is None:
-                    raise ValueError(f"Nothing of the layout to {do}: the patch's last step is the app's to {do}")
-                edits, did = [{"op": do}], None
-            else:
-                reading = self.reading
-                if reading is None:
-                    raise ValueError("The layout couldn't be read for editing")
-                section, did = edit(self.section(), reading["fresh"], op, reading["offered"])
-                edits = [{"op": controller_layout.OP, "section": section}]
             # on the frame thread, and applied when it returns: a step of the Layout document compiles nothing
-            host.at_next_frame(lambda: host.apply_edits(edits, did))
+            if do in (graph_history.UNDO, graph_history.REDO):
+                host.at_next_frame(lambda: self._take_back(do))
+            else:
+                self._make(op)
             self.layout.refresh()
             return self.state()
+
+    def _make(self, op):
+        """Do the edit `op` to the patch's section. It is worked out here, on the asking page's
+        thread (tens of ms on a big layout: never the frame's), and the frame sets it only if the
+        section is still the one it was worked out from (`_set`): the app's Undo or Redo of a
+        layout step may land in between, and the section is set whole, so an edit set as worked
+        out would bring that step back (#841). Then it is worked out again from the layout as it
+        is now, TRIES times at most."""
+        for left in reversed(range(TRIES)):
+            reading = self.reading
+            if reading is None:
+                raise ValueError("The layout couldn't be read for editing")
+            was = self.section()
+            section, did = edit(was, reading["fresh"], op, reading["offered"])
+            try:
+                self.host.at_next_frame(lambda: self._set(was, section, did))    # noqa: B023 (run before the next turn)
+                return
+            except _Changed:
+                if not left:
+                    raise ValueError("The layout changed as the edit was made: try it again") from None
+                self.layout.refresh()               # read again, as it is now
+
+    def _set(self, was, section, did):
+        """Set the patch's section to `section`, a step named `did`, if it is still `was`, looked
+        at and set in one hold of the host's lock (Host.edit). Raises _Changed if it isn't."""
+        host = self.host
+
+        def step():
+            if host.fields.get(controller_layout.FIELD) != was:
+                raise _Changed
+            return [{"op": controller_layout.OP, "section": section}]
+        host.edit(step, did)
+
+    def _take_back(self, do):
+        """Undo or redo (`do`) the patch's last step, if it is one of the Layout document's. Which
+        step that is is looked at as it is taken, in one hold of the host's lock (Host.edit):
+        looked at when the page asked, an edit of the app's that landed before the frame took this
+        one would be the step taken back, a node graph's (#841). Raises ValueError when it isn't."""
+        def step():
+            if self.steps()[do] is None:
+                raise ValueError(f"Nothing of the layout to {do}: the patch's last step is the app's to {do}")
+            return [{"op": do}]
+        self.host.edit(step)
