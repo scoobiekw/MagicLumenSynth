@@ -455,8 +455,10 @@ def test_it_may_hold_and_answers_over_osc(ctx):
         assert "fx" not in host.graph.held
 ```
 
-Scanlines lives in `docs/examples`, so this test adds that folder to `module_dirs`. For a module in
-`lumensynth/modules`, leave `EXAMPLES` out.
+**Take `EXAMPLES` out of `module_dirs` to test your own copy.** The repo's Scanlines lives in
+`docs/examples`, so its test adds that folder. When two folders hold the same id and version, the
+later one wins without a word (`manifest.py:1068`), so with `EXAMPLES` there the test would run the
+finished example and not the files you wrote in `lumensynth/modules`.
 
 `tests/lumensynth_modules/` has small modules made for tests. `swatch` is a flat colour, `markers`
 is a picture with coloured squares at known places, and `phase_source` gives a field whose value you know at every pixel.
@@ -650,6 +652,8 @@ shader:
 | `seed` | The instance's own whole number. Start any randomness from it, so two instances differ and a patch always looks the same. |
 | `time`, `beat`, `bpm`, `beats_per_bar` | The clocks. Naming one stops the module holding ([below](#holding-still)). Use a rate parameter for movement. |
 | `in_<port>`, `plug_<port>`, `kind_<port>`, `pair_<port>` | An input's wire, whether it is wired, its `KIND_...`, and whether it carries two phases. |
+| `in_<row>1`, `in_<row>2`, ... | A growing input's ports, numbered from 1, each with its own `plug_`, `kind_` and `pair_`. A `per_port` parameter on that row is numbered the same way: `<parameter>1`, `<parameter>2`. |
+| `port_index`, `port_<parameter>` | On a growing output, the pass runs once for each port that is read: the port's number, from 1, and its copy of a `per_port` parameter. Declare one output, at `location = 0`. A growing output is its module's only output, with one pass. |
 | `<parameter>` | Each parameter but text. |
 | `drive_<parameter>(v)` | `v` plus the depth times the wired field at this pixel. |
 | `pass_<target>`, `pass_index`, `pass_count` | A target, and which run this is of how many (in the passes before the last). |
