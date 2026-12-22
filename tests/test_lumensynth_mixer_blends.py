@@ -107,6 +107,10 @@ def test_composite_alpha_is_b_over_a_and_the_blend_only_where_they_overlap():
     np.testing.assert_allclose(got, [0.31, 0.31, 0.31, 0.75])
 
 
+def test_light_past_1_counts_as_1_so_screen_never_darkens():
+    assert blends.blend(np.array([3.0]), np.array([3.0]), "screen")[0] == 1.0
+
+
 def test_an_unknown_mode_is_refused():
     with pytest.raises(ValueError):
         blends.blend(np.array([0.5]), np.array([0.5]), "burn")
@@ -235,3 +239,9 @@ def test_a_compositor_layers_opacity_scales_its_coverage(host):
     # multiply at opacity 0.5 over opaque 0.6: 0.5 x 0.24 + 0.5 x 0.6 = 0.42, alpha 1
     host.load_patch(stack("multiply", 0.5))
     assert composited(host) == pytest.approx((0.42, 1.0), abs=1e-4)
+
+
+@pytest.mark.parametrize("mode, want", [("screen", 1.0), ("overlay", 1.0), ("multiply", 1.0)])
+def test_the_mixer_blends_light_past_1_as_1(host, mode, want):
+    host.load_patch(patch(mode, 0.5, a=(3.0, 1.0), b=(3.0, 1.0)))
+    assert mixed(host) == pytest.approx((want, 1.0), abs=1e-4)

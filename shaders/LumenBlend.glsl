@@ -18,8 +18,12 @@ bool lumen_is_blend(int mode)
     return mode >= LUMEN_BLEND_FIRST && mode < LUMEN_BLEND_FIRST + 7;
 }
 
+// a and b clamped to 0..1 first, as blendLayers() clamps Add: linear light past 1 (a glow) would
+// turn screen and overlay dark or negative.
 vec3 lumen_blend_function(vec3 a, vec3 b, int m)
 {
+    a = clamp(a, 0.0, 1.0);
+    b = clamp(b, 0.0, 1.0);
     if (m == 0) return a * b;
     if (m == 1) return a + b - a * b;
     if (m == 2) return max(a - b, vec3(0.0));

@@ -29,8 +29,10 @@ FIRST = SHARED.index(MODES[0])         # 13: the first blend's index
 
 
 def blend(a, b, mode):
-    """The blend function of straight colours `a` (beneath) and `b` (on top), 0..1, in `mode`."""
-    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    """The blend function of straight colours `a` (beneath) and `b` (on top) in `mode`, each clamped to
+    0..1 first (as blendLayers() clamps Add): light past 1 would turn screen and overlay dark."""
+    a = np.clip(np.asarray(a, dtype=np.float64), 0.0, 1.0)
+    b = np.clip(np.asarray(b, dtype=np.float64), 0.0, 1.0)
     if mode == "multiply":
         return a * b
     if mode == "screen":
