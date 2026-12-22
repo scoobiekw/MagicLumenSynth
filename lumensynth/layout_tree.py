@@ -890,7 +890,7 @@ def _coloured(nodes, rgb, follows):
     for n in nodes:
         card = _TYPES[n[1]] == "BOX" and _name(n).endswith(("_card", "_card_edge"))
         if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON") or card:
-            _set(n, "color", [*rgb, _prop(n, "color")[3]])
+            _set(n, "color", [*map(touchosc_wire.Float, rgb), _prop(n, "color")[3]])      # as the file holds it
             script = _prop(n, "script") or ""
             if not follows and script and touchosc_export.COLOUR_SCRIPT not in script:
                 _set(n, "script", script + touchosc_export.COLOUR_SCRIPT)

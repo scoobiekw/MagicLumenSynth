@@ -366,9 +366,10 @@ def test_an_added_control_is_served_playing_its_parameter_on_every_tab(rig, type
     address = of_type(rig, type_)
     section, did = do(rig, None, do="add", bind={"address": address}, centre=[512, 400])
     (w, _), = added(rig, section)
-    _, nodes, notes = serve(rig, section)
+    tree, nodes, notes = serve(rig, section)
     mine = nodes[w["id"]]
     assert notes == [] and did.startswith("Add ") and "tabs" not in w
+    assert touchosc_wire.changed(touchosc_wire.tree(touchosc_wire.xml(tree)), tree) == []       # exported, it is the same
     assert address in " ".join(a for n in mine for a in hears(n) + sends(n)) + layout_tree._prop(mine[0], "tag")
     assert type_ == "text" or layout_tree._prop(mine[0], "interactive") is not False
 
