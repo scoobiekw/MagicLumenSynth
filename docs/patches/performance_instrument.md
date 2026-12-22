@@ -183,7 +183,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   (scoobiekw/MagicLumenSynth#589). They are the Kaleido tab's page in the rig's order: Repetitions,
   Texture, Spike, Move, Blur at the right. To fit that one page, `kaleido_zoom`, `kaleido_rotate`,
   `kaleido_source_x`/`y`, `kaleido_source_spin`, `kaleido_ratio` and `kaleido_polar` are Controls
-  left off it (`"touchosc": false`): the rig has no faders for them either (its zoom and rotation
+  left off it (`"on_controller": false`): the rig has no faders for them either (its zoom and rotation
   are automation, here the Zoom LFO and Spin, and its page has no Shift, Ratio or Polar); they
   still answer over OSC and MIDI.
 - **The logo's blend on the Logo page, the composition's colour in its place**

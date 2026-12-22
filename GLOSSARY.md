@@ -437,7 +437,7 @@ The controller layout a patch carries as its versioned `"controller_layout"` sec
 _Avoid_: layout (the window's panes: **Layout**), .tosc (one output compiled from it), template (a **Page template** is one page of it)
 
 **Widget kind**:
-One of the fixed set of controls a Layout document's widgets are made of (fader, XY pad, joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label, Destination panel, XY router, Viewer tile, thumbnail button, Group picker, and the group, which holds widgets and is a module's card), each with its settings. A widget's behaviour comes only from its kind, which the renderers own; the document never holds code. A kind may be web-only: TouchOSC gets a labelled placeholder or nothing.
+One of the fixed set of controls a Layout document's widgets are made of (fader, XY pad, joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label, mark fader, mark XY pad, Destination panel, XY router, Viewer tile, thumbnail button, Group picker, and the container, which holds widgets and is a module's card), each with its settings. A widget's behaviour comes only from its kind, which the renderers own; the document never holds code. A kind may be web-only: TouchOSC gets a labelled placeholder or nothing.
 _Avoid_: control type, component, script
 
 **Generated page**, **edited page**:
@@ -445,11 +445,11 @@ A Layout document's page is generated (rebuilt from the patch whenever what it s
 _Avoid_: auto page, custom page, locked page
 
 **Page template**:
-A Layout document's page that several tabs share: each tab names a Group (Side A, Side B) or a Matrix router output (the Nest page's), and the page's widgets bind to "this tab's" one, so one edit changes every tab.
+A Layout document's page that several tabs share: each tab names a Group (Side A, Side B) or a Matrix router output (the Nest page's), and the page's widgets bind to "this tab's" one, so one edit changes every tab. A widget may also show on some of the page's tabs only, with an address for each (the Perform page, whose tabs each show their own modules' cards).
 _Avoid_: shared page, copy, Group (the tab's context, not the page)
 
 **Destination panel**:
-A Widget kind bound to one Matrix router output, as the Nest page's pickers play: that output's Filter's Sources as a 5x5 grid, the routed one lit, Take and the Feedback hold as the Matrix requires, the Sources after 25 in a row, and the routed input's Performance marks. The generator builds the Nest page from them.
+A Widget kind bound to one Matrix router output, as the Nest page's pickers play: that output's Filter's Sources as a 5x5 grid, the routed one lit, Take and the Feedback hold as the Matrix requires, the Sources after 25 in a row, and the routed input's Performance marks. The Nest page read from today's layout has those as widgets of their own instead (a crosspoint for each place, a mark fader or mark XY pad for each mark), so each can be moved.
 _Avoid_: router panel (the hardware), Nest picker (one use of it), Matrix grid (the pane's)
 
 **Unbound widget**:

@@ -15,6 +15,7 @@ it doesn't read, and both controllers still draw touchosc_export's tree.
 """
 import copy
 import math
+import re
 
 from . import touchosc_export
 from . import touchosc_palette
@@ -27,12 +28,13 @@ GRID = 8                                # the builder's snap
 MENUS = ("perform", "inputs", "routing", "setup")       # where the top bar offers a page
 GENERATED = "generated"
 EDITED = "edited"
-GROUP = "group"                         # the kind that holds widgets
+CONTAINER = "container"                 # the kind that holds widgets
 KINDS = ("fader", "xy", "joystick", "zoom_rocker", "choice", "button", "preset", "crosspoint", "salvo",
-         "tab_row", "label", "destination_panel", "xy_router", "viewer_tile", "thumbnail_button",
-         "group_picker", GROUP)
-UNTOUCHED = ("label", GROUP)            # kinds nothing is played on: they may lie under or over others
-BUTTONS = ("button", "preset", "crosspoint", "salvo", "thumbnail_button", "choice", "tab_row")   # rule 5's 44 points
+         "tab_row", "label", "mark_fader", "mark_xy", "destination_panel", "xy_router", "viewer_tile",
+         "thumbnail_button", "group_picker", CONTAINER)
+UNTOUCHED = ("label", CONTAINER)            # kinds nothing is played on: they may lie under or over others
+BUTTONS = ("button", "preset", "crosspoint", "salvo", "thumbnail_button", "choice", "tab_row", "zoom_rocker",
+           "group_picker")              # rule 5's 44 points
 ROLES = ("tab", "layer", "master", "slot", "strip", "setup")
 INDEXED = ("layer", "slot")             # roles that are a list: which of it, "index"
 ADDRESSES = ("address", "x", "y")       # a binding's fields that are OSC addresses
@@ -83,19 +85,12 @@ def _colour(colour, what):
         raise LayoutDocumentError(f"{what}'s colour, a {colour['role']} role, needs its index (0 the first)")
 
 
-def _bound(value, tabs):
-    """Whether a binding's `value` is one thing, or one for each of some of the page's `tabs`."""
-    if isinstance(value, dict):
-        return all(_bound(v, ()) for v in value.values()), [t for t in value if t not in tabs]
-    return _text(value) or _whole(value), []
-
-
 def _widget(w, where, tabs, seen):
     if not isinstance(w, dict) or not _text(w.get("id")):
         raise LayoutDocumentError(f"{where}: a widget must be an object with an id")
     what = f'{where}, widget "{w["id"]}"'
     if w["id"] in seen:
-        raise LayoutDocumentError(f'the layout document has two widgets "{w["id"]}"')
+        raise LayoutDocumentError(f'the Layout document has two widgets "{w["id"]}"')
     seen.add(w["id"])
     if w.get("kind") not in KINDS:
         raise LayoutDocumentError(f'{what}: no widget kind "{w.get("kind")}" (the kinds: {", ".join(KINDS)})')
@@ -109,21 +104,21 @@ def _widget(w, where, tabs, seen):
             raise LayoutDocumentError(f"{what}: its {key} must be an object")
     if "label" in w and not isinstance(w["label"], str):
         raise LayoutDocumentError(f"{what}: its label must be text")
-    for key, value in w.get("bind", {}).items():
-        ok, missing = _bound(value, tabs)
+    for key, value in w.get("bind", {}).items():          # each one thing, or one for each of some of the page's tabs
+        missing = [t for t in value if t not in tabs] if isinstance(value, dict) else []
         if missing:
             raise LayoutDocumentError(f'{what}: its binding names a tab "{missing[0]}" its page doesn\'t have')
         each = list(value.values()) if isinstance(value, dict) else [value]
-        if not ok or (key in ADDRESSES and not all(isinstance(v, str) and v.startswith("/") for v in each)):
+        if not all(isinstance(v, str) and v.startswith("/") if key in ADDRESSES else _text(v) or _whole(v) for v in each):
             raise LayoutDocumentError(f"{what}: its binding's {key} must be {'an OSC address' if key in ADDRESSES else 'text or a number'}"
                                       f", or one for each tab, not {value!r}")
     shown = w.get("tabs", [])
     if not isinstance(shown, list) or [t for t in shown if t not in tabs]:
         missing = next((t for t in shown if t not in tabs), shown) if isinstance(shown, list) else shown
         raise LayoutDocumentError(f'{what}: it shows on a tab "{missing}" its page doesn\'t have')
-    if (w["kind"] == GROUP) != ("widgets" in w):
-        raise LayoutDocumentError(f"{what}: a group, and only a group, has widgets")
-    if w["kind"] == GROUP:
+    if (w["kind"] == CONTAINER) != ("widgets" in w):
+        raise LayoutDocumentError(f"{what}: a container, and only a container, has widgets")
+    if w["kind"] == CONTAINER:
         _widgets(w["widgets"], what, tabs, seen)
 
 
@@ -156,27 +151,27 @@ def check(doc):
     document of a newer version is given back as it is, unchecked: it is never edited (`editable`)
     and every page is drawn generated. Raises LayoutDocumentError saying what's wrong."""
     if not isinstance(doc, dict):
-        raise LayoutDocumentError("a layout document must be an object")
+        raise LayoutDocumentError("a Layout document must be an object")
     version = doc.get("version")
     if not _whole(version) or version < 1:
-        raise LayoutDocumentError(f"a layout document needs its version, a whole number from 1, not {version!r}")
+        raise LayoutDocumentError(f"a Layout document needs its version, a whole number from 1, not {version!r}")
     out = copy.deepcopy(doc)
     if version > VERSION:
         return out
     canvas = out.setdefault("canvas", list(CANVAS))
     if not (isinstance(canvas, list) and len(canvas) == 2 and all(_whole(v) and v > 0 for v in canvas)):
-        raise LayoutDocumentError(f"the layout document's canvas must be [width, height] in whole points, not {canvas!r}")
+        raise LayoutDocumentError(f"the Layout document's canvas must be [width, height] in whole points, not {canvas!r}")
     if not (_whole(out.setdefault("grid", GRID)) and out["grid"] > 0):
-        raise LayoutDocumentError(f"the layout document's grid must be a whole number over 0, not {out['grid']!r}")
+        raise LayoutDocumentError(f"the Layout document's grid must be a whole number over 0, not {out['grid']!r}")
     if not isinstance(out.get("pages"), list):
-        raise LayoutDocumentError("the layout document's pages must be a list")
+        raise LayoutDocumentError("the Layout document's pages must be a list")
     ids, widgets = [], set()
     for p in out["pages"]:
         if not isinstance(p, dict) or not _text(p.get("id")) or not isinstance(p.get("title"), str):
-            raise LayoutDocumentError("a layout document's page must be an object with an id and a title")
-        where = f'the layout document\'s page "{p["id"]}"'
+            raise LayoutDocumentError("a Layout document's page must be an object with an id and a title")
+        where = f'the Layout document\'s page "{p["id"]}"'
         if p["id"] in ids:
-            raise LayoutDocumentError(f'the layout document has two pages "{p["id"]}"')
+            raise LayoutDocumentError(f'the Layout document has two pages "{p["id"]}"')
         ids.append(p["id"])
         if p.get("menu") not in MENUS:
             raise LayoutDocumentError(f"{where}: its menu must be one of {', '.join(MENUS)}, not {p.get('menu')!r}")
@@ -188,11 +183,11 @@ def check(doc):
             raise LayoutDocumentError(f"{where}: its source must be text")
         _widgets(p.get("widgets", []), where, _tabs(p, where), widgets)
     if sum(p["menu"] == "perform" for p in out["pages"]) > 1:
-        raise LayoutDocumentError("a layout document has one Perform page: the top bar's Perform item shows it")
+        raise LayoutDocumentError("a Layout document has one Perform page: the top bar's Perform item shows it")
     unplaced = out.setdefault("unplaced", [])
     if not isinstance(unplaced, list) or not all(isinstance(u, dict) and isinstance(u.get("address"), str)
                                                  and u["address"].startswith("/") for u in unplaced):
-        raise LayoutDocumentError("the layout document's unplaced tray must be a list of {address, page}")
+        raise LayoutDocumentError("the Layout document's unplaced tray must be a list of {address, page}")
     return out
 
 
@@ -207,12 +202,12 @@ def stored(doc):
 
 
 def placed(page):
-    """Each widget of `page`, a group's after it, in drawing order: (widget, its frame on the canvas)."""
+    """Each widget of `page`, a container's after it, in drawing order: (widget, its frame on the canvas)."""
     def walk(widgets, ox, oy):
         for w in widgets:
             x, y, width, height = w["frame"]
             yield w, [x + ox, y + oy, width, height]
-            if w["kind"] == GROUP:
+            if w["kind"] == CONTAINER:
                 yield from walk(w["widgets"], x + ox, y + oy)
     yield from walk(page.get("widgets", []), 0, 0)
 
@@ -220,7 +215,7 @@ def placed(page):
 # --- the style rules, as warnings (docs/touchosc-style.md)
 
 def _shown(page):
-    """{widget id: the page's tabs it shows on} (a group's widgets on its tabs at most); every
+    """{widget id: the page's tabs it shows on} (a container's widgets on its tabs at most); every
     widget on the one "tab" None of a page without tabs."""
     every = [t["id"] for t in page.get("tabs", [])] or [None]
     out = {}
@@ -232,37 +227,65 @@ def _shown(page):
                 if isinstance(value, dict):
                     on = [t for t in on if t in value]
             out[w["id"]] = on
-            if w["kind"] == GROUP:
+            if w["kind"] == CONTAINER:
                 walk(w["widgets"], on)
     walk(page.get("widgets", []), every)
     return out
+
+
+def _count(v):
+    """How many steps a setting says: a list's, or a whole number; 0 for anything else."""
+    return len(v) if isinstance(v, list) else v if _whole(v) and v > 0 else 0
 
 
 def _steps(w, page):
     """(columns, lines) of a widget that is a row or grid of steps; (1, 1) of any other."""
     settings = w.get("settings", {})
     if w["kind"] == "tab_row":
-        count = len(settings.get("tabs") or page.get("tabs", [])) or 1
+        count = _count(settings.get("tabs")) or len(page.get("tabs", [])) or 1
         return (1, count) if settings.get("orientation") == "vertical" else (count, 1)
     if w["kind"] == "choice":
-        count = len(settings.get("choices") or []) or 1
-        columns = settings.get("columns") if _whole(settings.get("columns")) and settings.get("columns") > 0 else count
-        return min(columns, count), math.ceil(count / columns)
+        count = _count(settings.get("choices")) or _count(settings.get("steps")) or 1
+        columns = min(_count(settings.get("columns")) or count, count)
+        return columns, math.ceil(count / columns)
     return 1, 1
 
 
-def _off_colour(colour, page):
+def _off_colour(colour, page, on):
+    """Whether `colour` is none of the tabs' it shows on (`on`), nor the page's: an rgb, or another tab's."""
     if "rgb" in colour:
         return True
-    own = [t.get("colour") for t in page["tabs"]] + [page.get("colour")]
+    own = [t.get("colour") for t in page["tabs"] if t["id"] in on] + [page.get("colour")]
     return colour["role"] in INDEXED and colour not in own
+
+
+def _stands(w, frame):
+    """Where a played widget stands, `frame` its frame on the canvas: {None: there}; one that
+    follows a Matrix's routing (its settings' "inputs"), {input: where while that input is routed}."""
+    settings = w.get("settings", {})
+    if not isinstance(settings.get("inputs"), list):
+        return {None: frame}
+    moves = settings.get("moves") if isinstance(settings.get("moves"), dict) else {}
+    dx, dy = frame[0] - w["frame"][0], frame[1] - w["frame"][1]
+    out = {}
+    for n in settings["inputs"]:
+        to = moves.get(str(n))
+        moved = isinstance(to, list) and len(to) == 4 and all(_number(v) for v in to)
+        out[str(n)] = [to[0] + dx, to[1] + dy, to[2], to[3]] if moved else frame
+    return out
+
+
+def _meet(a, b):
+    """Whether two played widgets (their _stands) ever overlap: for an input both show for, when both follow the routing."""
+    pairs = [(a[n], b[n]) for n in a if n in b] if None not in a and None not in b else [(f, g) for f in a.values() for g in b.values()]
+    return any(not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay) for (ax, ay, aw, ah), (bx, by, bw, bh) in pairs)
 
 
 def warnings(doc):
     """What the style rules (docs/touchosc-style.md) find in `doc` (check's), for the builder to
     show: [{"rule": its number, "page": id, "widgets": [ids], "text": the warning}], in page and
-    drawing order. Rule 4: widgets that are played overlapping on a tab they share, a frame leaving
-    the canvas. Rule 5: a touch target under 20 points either way, and under 44 a button's or a
+    drawing order. Rule 4: widgets that are played overlapping on a tab they share (and, of those
+    that follow a Matrix's routing, for an input they share), a frame leaving the canvas. Rule 5: a touch target under 20 points either way, and under 44 a button's or a
     row's step on a Perform or Setup page (a Preview row aside). Rule 2: on a page with tabs, a
     widget in a colour that is none of its tabs'. A newer version's document: none."""
     if not editable(doc):
@@ -272,13 +295,13 @@ def warnings(doc):
     for page in doc["pages"]:
         def warn(rule, ids, text, page=page):
             out.append({"rule": rule, "page": page["id"], "widgets": ids, "text": text})
-        shown, frames, played = _shown(page), {}, []
+        shown, stands, played = _shown(page), {}, []
         for w, frame in placed(page):
-            frames[w["id"]] = frame
-            x, y, fw, fh = frame
-            if x < 0 or y < 0 or x + fw > width or y + fh > height:
+            stands[w["id"]] = _stands(w, frame)
+            _, _, fw, fh = frame
+            if any(x < 0 or y < 0 or x + sw > width or y + sh > height for x, y, sw, sh in [frame, *stands[w["id"]].values()]):
                 warn(4, [w["id"]], f'"{w["id"]}" leaves the {width} x {height} canvas')
-            if page.get("tabs") and "colour" in w and _off_colour(w["colour"], page):
+            if page.get("tabs") and "colour" in w and _off_colour(w["colour"], page, shown[w["id"]]):
                 warn(2, [w["id"]], f'"{w["id"]}" is in a colour that is none of its page\'s tabs\'')
             if w["kind"] in UNTOUCHED:
                 continue
@@ -294,17 +317,19 @@ def warnings(doc):
             on = [w for w in played if tab in shown[w["id"]]]
             for i, a in enumerate(on):
                 for b in on[i + 1:]:
-                    (ax, ay, aw, ah), (bx, by, bw, bh) = frames[a["id"]], frames[b["id"]]
-                    apart = ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay
-                    if not apart and (a["id"], b["id"]) not in told:
+                    if (a["id"], b["id"]) not in told and _meet(stands[a["id"]], stands[b["id"]]):
                         told.add((a["id"], b["id"]))
                         warn(4, [a["id"], b["id"]], f'"{a["id"]}" and "{b["id"]}" overlap')
-    return sorted(out, key=lambda w: [p["id"] for p in doc["pages"]].index(w["page"]))
+    return out
 
 
 # --- today's generated layout, read into a document
 
 _TYPES = {v: k for k, v in touchosc_wire.TYPES.items()}     # a tree node's type, by its number
+def _words(n):
+    return (_prop(n, "tag") or "").split()
+
+
 _NORM = "/norm"                         # a fader's normalised address: the parameter's, with this after it
 _STRIP = "strip"
 
@@ -365,7 +390,7 @@ def _role(colour, palette, order, hint=None):
 
 def _steps_of(radio):
     """A tab row's steps from its tag ("tabs page:t:n:rrggbb ..."): [(page, target from 0, targets, colour)]."""
-    words = [w.split(":") for w in (_prop(radio, "tag") or "").split()[1:]]
+    words = [w.split(":") for w in _words(radio)[1:]]
     return [(w[0], int(w[1]) - 1, int(w[2]), touchosc_palette.from_hex(w[3])) for w in words]
 
 
@@ -401,15 +426,15 @@ class _Reader:
 
     def targets(self, n, tabs):
         """A control's addresses for each of `tabs`: [[the first value's, one per tab], [the second's]]."""
-        script, tag = _prop(n, "script") or "", (_prop(n, "tag") or "").split()
+        script, words = _prop(n, "script") or "", _words(n)
         sends = [a for a, send, _ in _messages(n) if send]
         if touchosc_export.TARGET_SCRIPT not in script:
             return [[a] for a in sends[:2]]
-        named = {w.split("=", 1)[0]: w.split("=", 1)[1].split("|") for w in tag[1:] if "=" in w and not w.startswith("reset:")}
+        named = {w.split("=", 1)[0]: w.split("=", 1)[1].split("|") for w in words[1:] if "=" in w and not w.startswith("reset:")}
         if named:
             return [named[k] for k in ("x", "y") if k in named]
-        there = iter(sends)                         # a Take: a message for each target that has one (its mask)
-        return [[next(there, None) if c == "1" else None for c in tag[0]]]
+        # a Take: a message for every tab, one without it repeating another's; its mask says which have it
+        return [[a if c == "1" else None for c, a in zip(words[0], sends)]]
 
     def control(self, n, frame, tabs, decor):
         """The widget a control node is, or None for one this reader leaves out."""
@@ -418,7 +443,9 @@ class _Reader:
         words = tag.split()
         w = {"kind": None, "frame": frame, "colour": self.colour(n, len(tabs) > 1)}
         settings = {}
-        text = next((_label_text(d) for d in decor if _name(d) in (_name(n) + "_label", _name(n) + "_name")), "")
+        named = next((d for d in decor if _name(d) in (_name(n) + "_label", _name(n) + "_name")), None)
+        follows = named is not None and any(not send for _, send, _ in _messages(named))
+        text = "" if named is None or follows else _label_text(named)      # a name that follows feedback: the renderer's
         if type_ == "RADIO" and e.TAB_SCRIPT in script:
             w.update(kind="tab_row", settings={"tabs": list(self.tabs)})
             w.pop("colour")
@@ -427,7 +454,7 @@ class _Reader:
             kind, addresses = words[0], words[1].split("|")
             w["bind"] = {"address": self.per_tab(addresses, tabs)}
             key = next(_param(a) for a in addresses if a != "-")
-            if kind == "off":                       # a choice's Off as its group's Bypass (rule 9)
+            if kind == "off":                       # a choice's Off as its module's Bypass (rule 9)
                 w["kind"], settings = "button", {"role": "bypass", "off": True}
             else:
                 w["kind"] = "choice"
@@ -441,9 +468,11 @@ class _Reader:
                     settings["preview"] = True
         elif type_ in ("FADER", "XY"):
             values = self.targets(n, tabs)
-            stick = next((x[len("joystick:"):].split(",") for x in words if x.startswith("joystick:")), None)
+            stick = next((x[len("joystick:"):].split("|") for x in words if x.startswith("joystick:")), None)
             if stick:                               # a joystick plays its axes' speeds, each in its mode (rate or position)
-                values, settings = [[stick[0]], [stick[1]]], {"modes": {"x": stick[2], "y": stick[3]}}
+                axes = [[None] * 4 if block == "-" else block.split(",") for block in stick]
+                values = [[a[0] for a in axes], [a[1] for a in axes]]
+                settings = {"modes": {"x": self.per_tab([a[2] for a in axes], tabs), "y": self.per_tab([a[3] for a in axes], tabs)}}
             key = next(_param(a) for a in values[0] if a not in (None, "-"))
             if type_ == "XY":
                 w["kind"] = "joystick" if e.JOYSTICK_SCRIPT in script else "xy"
@@ -459,11 +488,17 @@ class _Reader:
         elif type_ == "BUTTON" and e.SALVO_SCRIPT in script:
             load, _, hold = words[:3]
             name = tag.split("\n", 1)[1] if "\n" in tag else text
-            w.update(kind="salvo", bind={"matrix": load.split("/")[2]}, settings={"salvo": name})
+            what = "filter_set" if "/filterset/" in load else "salvo"      # a Filter set's button is a Salvo's (#640)
+            w.update(kind="salvo", settings={"matrix": load.split("/")[2], what: name})
             if float(hold) > 0:                     # a Safe Salvo: held, in the renderer's red
                 w["settings"]["hold"] = float(hold)
                 w.pop("colour")
             key = f"{load.split('/')[2]}/{name}"
+        elif type_ == "BUTTON" and script == e.CROSSPOINT_SCRIPT:
+            address, number = words[:2]             # its hold, a Feedback crosspoint's, comes from the Matrix
+            w.update(kind="crosspoint", settings={"matrix": address.split("/")[2], "output": address.rsplit("/", 1)[1],
+                                                  "input": int(number)})
+            key = f"{address.removeprefix('/lumensynth/')}/{number}"
         elif type_ == "BUTTON":
             values = self.targets(n, tabs)
             if not values:
@@ -475,7 +510,7 @@ class _Reader:
                 settings["role"] = "bypass"
             if e.ARMED_SCRIPT in script:
                 settings["armed"] = True
-            readout = [a for d in decor if type(d) is list and _TYPES[d[1]] == "LABEL" for a, send, _ in _messages(d)
+            readout = [a for d in decor if _TYPES[d[1]] == "LABEL" for a, send, _ in _messages(d)
                        if not send and not a.endswith("/label")]
             if readout:
                 settings["readout"] = readout[0]
@@ -485,10 +520,14 @@ class _Reader:
             w["label"] = text
         if settings:
             w["settings"] = {**settings, **w.get("settings", {})}
-        if len(tabs) != len(self.tabs):             # a page some of the tabs show
+        return self.made(w, key.removeprefix("/lumensynth/"), tabs)
+
+    def made(self, w, key, tabs):
+        """Widget `w` with its id, its fields in the format's order, on `tabs` where those aren't all the page's."""
+        if len(tabs) != len(self.tabs):
             w["tabs"] = list(tabs)
-        w["id"] = self.id_for(w["kind"], key.removeprefix("/lumensynth/") if isinstance(key, str) else key)
-        return {k: w[k] for k in ("id", "kind", "frame", "bind", "label", "colour", "settings", "tabs") if k in w}
+        w["id"] = self.id_for(w["kind"], key)
+        return {k: w[k] for k in ("id", "kind", "frame", "bind", "label", "colour", "settings", "tabs", "widgets") if k in w}
 
     def label(self, n, frame, tabs):
         text = _label_text(n)
@@ -496,9 +535,45 @@ class _Reader:
         follows = [a for a, send, _ in _messages(n) if not send]
         if follows:
             w["settings"]["follow"] = self.per_tab(follows, tabs) if len(follows) == len(tabs) else follows[0]
-        if len(tabs) != len(self.tabs):
-            w["tabs"] = list(tabs)
-        return {"id": self.id_for("label", (follows[0].removeprefix("/lumensynth/") if follows else text) or _name(n)), **w}
+        return self.made(w, (follows[0].removeprefix("/lumensynth/") if follows else text) or _name(n), tabs)
+
+    def routed(self, n, ox, oy):
+        """The widget of a Nest page's control, which plays whatever its tab's Matrix output routes:
+        a place of the grid or the Re-entries' row (a crosspoint), or one of the routed input's
+        Performance marks (a fader, an XY pad), camera presets or auto buttons. Those show for the
+        inputs that have them ("inputs"), and stand where that input's own faders leave room ("moves")."""
+        e = touchosc_export
+        script, lines = _prop(n, "script") or "", (_prop(n, "tag") or "").split("\n")
+        w = {"frame": _frame(n, ox, oy), "colour": {"role": "tab"}}
+        if script.startswith(e.NEST_BUTTON_SCRIPT):
+            where = lines[0].split()[4]             # "<grid place>:<the row's inputs>" or "row:<input>"
+            place = {"input": int(where[4:])} if where.startswith("row:") else {"place": int(where.split(":")[0])}
+            w.update(kind="crosspoint", settings={"matrix": "{matrix}", "output": "{output}", **place})
+            return self.made(w, "".join(f"{k}{v}" for k, v in place.items()), self.tabs)
+        last = lines[-1].split()
+        number = int(re.search(r"(\d+)$", _name(n)).group(1)) if re.search(r"(\d+)$", _name(n)) else 0
+        if e.PRESET_SCRIPT in script:
+            kind, key, settings = "preset", last[1], {"slot": int(last[1]), "store_on_hold": True}
+        elif e.AUTO_SCRIPT in script:
+            kind, key, settings = "button", f"auto/{last[1]}", {"role": "auto", "param": last[1], "labels": last[2:4]}
+        else:
+            kind = "mark_fader" if _TYPES[n[1]] == "FADER" else "mark_xy"
+            key, settings = str(number), {"mark": number}
+            if e.DOUBLE_TAP_SCRIPT in script:
+                settings["double_tap"] = "reset"
+        settings["inputs"] = [int(line.split("=")[0]) for line in lines[1:] if line.split("=")[0].isdigit()]
+        at = {}
+        for line in lines:
+            if line.startswith("at "):
+                x, y, width, height = (int(v) for v in line.split("=")[1].split())
+                at[int(line[3:].split("=")[0])] = [x + ox, y + oy, width, height]
+        if at:                                      # its frame: where it stands for the first input that has it
+            w["frame"] = at[min(at)]
+            moves = {str(i): f for i, f in sorted(at.items()) if f != w["frame"]}
+            if moves:
+                settings["moves"] = moves
+        w.update(kind=kind, bind={"matrix": "{matrix}", "output": "{output}"}, settings=settings)
+        return self.made(w, key, self.tabs)
 
     def read(self, group, origin, tabs):
         """The widgets of page `group` (its frame's corner at `origin` on the canvas) for `tabs`."""
@@ -513,36 +588,37 @@ class _Reader:
             base, _, line = _name(n).rpartition("_line")
             if _TYPES[n[1]] == "RADIO" and line.isdigit() and any(_name(m) == base for m in played):
                 lines.setdefault(base, []).append(n)
-        merged = {id(n) for group_ in lines.values() for n in group_}
-        controls = [n for n in played if id(n) not in merged]
+        merged = {id(n) for more in lines.values() for n in more}
         names = sorted((_name(n) for n in played), key=len, reverse=True)
 
         def owner(n):                               # the control a label, ring or box is drawn with
             return next((c for c in names if _name(n).startswith(c + "_")), None)
 
-        out, panel, cards, router = [], [], [], []
+        out, cards, taken = [], [], {id(n) for n in played}
         decor = {}
         for n in nodes:
-            type_ = _TYPES[n[1]]
-            if type_ == "GROUP" and e.XY_PANEL_SCRIPT in script_of[id(n)]:
-                router.append(n)
+            if _TYPES[n[1]] == "GROUP" and e.XY_PANEL_SCRIPT in script_of[id(n)]:
+                # a Router page's XY router panel: its destinations' group, then this one, their sources'
+                matrix, destinations = _words(n)[:2]
+                parts = [n] + [m for m in nodes if _name(m) == destinations]
+                taken |= {id(m) for m in parts}
+                sources = [m for m in n[5] if (_prop(m, "script") or "") == e.XY_SOURCE_SCRIPT]
+                outputs = _words(sources[0])[0].split("|") if sources else []
+                w = {"kind": "xy_router", "frame": _union([_frame(m, ox, oy) for m in parts]), "bind": {"matrix": matrix},
+                     "colour": self.colour(sources[0], len(tabs) > 1) if sources else {"role": "tab"},
+                     "settings": {"outputs": [a.rsplit("/", 1)[1] for a in outputs], "inputs": len(sources)}}
+                out.append(self.made(w, matrix, tabs))
             elif "_card" in _name(n):
                 if _name(n).endswith("_card"):
                     cards.append(n)
-            elif n not in played and owner(n) and not _name(n).endswith("_group"):
+            elif id(n) not in taken and owner(n) and not _name(n).endswith("_group"):
                 decor.setdefault(owner(n), []).append(n)
-        for n in router:                            # a Matrix's XY router panel: its destinations, then their sources
-            parts = [n] + [m for m in nodes if _name(m) == (_prop(n, "tag") or "").split()[1]]
-            matrix = (_prop(n, "tag") or "").split()[0]
-            sources = [m for m in n[5] if e.XY_SOURCE_SCRIPT == (_prop(m, "script") or "")]
-            outputs = (_prop(sources[0], "tag") or "").split()[0].split("|") if sources else []
-            out.append({"id": self.id_for("xy_router", matrix), "kind": "xy_router", "frame": _union([_frame(p, ox, oy) for p in parts]),
-                        "bind": {"matrix": matrix}, "colour": self.colour(sources[0], len(tabs) > 1) if sources else {"role": "tab"},
-                        "settings": {"outputs": [a.rsplit("/", 1)[1] for a in outputs], "inputs": len(sources)}})
-        routed = {id(m) for n in router for m in [n] + [m for m in nodes if _name(m) == (_prop(n, "tag") or "").split()[1]]}
-        for n in controls:
-            if any(s and s in script_of[id(n)] for s in nest) or script_of[id(n)].startswith(e.NEST_BUTTON_SCRIPT):
-                panel.append(n)
+        taken |= {id(d) for ds in decor.values() for d in ds}
+        for n in played:
+            if id(n) in merged:
+                continue
+            if any(s in script_of[id(n)] for s in nest):
+                out.append(self.routed(n, ox, oy))
                 continue
             frame = _frame(n, ox, oy)
             if _name(n) in lines:
@@ -550,43 +626,24 @@ class _Reader:
             w = self.control(n, frame, tabs, decor.get(_name(n), []))
             if w is not None:
                 if _name(n) in lines:
-                    w["settings"]["choices"] += [c for m in lines[_name(n)] for c in (_prop(m, "tag") or "").split()[2:]]
+                    w["settings"]["choices"] += [c for m in lines[_name(n)] for c in _words(m)[2:]]
                 out.append(w)
-        if panel:                                   # the Nest page's pickers and marks: one Destination panel
-            frames = [_frame(n, ox, oy) for n in panel] + [_frame(d, ox, oy) for n in panel for d in decor.get(_name(n), [])]
-            buttons = [n for n in panel if script_of[id(n)].startswith(e.NEST_BUTTON_SCRIPT)]
-            marks = {"faders": sum(_TYPES[n[1]] == "FADER" for n in panel), "pads": any(_TYPES[n[1]] == "XY" for n in panel)}
-            presets = sum(e.PRESET_SCRIPT in script_of[id(n)] for n in panel)
-            if presets:
-                marks["presets"] = presets
-            out.insert(0, {"id": self.id_for("destination_panel", "panel"), "kind": "destination_panel", "frame": _union(frames),
-                           "bind": {"matrix": "{matrix}", "output": "{output}"}, "colour": {"role": "tab"},
-                           "settings": {"grid": [e.NEST_GRID, e.NEST_GRID], "re_entries": len(buttons) > e.NEST_GRID ** 2,
-                                        "marks": marks}})
-        taken = {id(d) for ds in decor.values() for d in ds} | {id(n) for n in played} | routed
         for n in nodes:                             # the labels that stand alone: a heading, a module's name
             if _TYPES[n[1]] == "LABEL" and id(n) not in taken and "_card" not in _name(n) and _label_text(n).strip():
-                frame = _frame(n, ox, oy)
-                if not (panel and _inside(frame, out[0]["frame"])):
-                    out.append(self.label(n, frame, tabs))
-        for card in cards:                          # rule 2's card: a group holding what stands on it
+                out.append(self.label(n, _frame(n, ox, oy), tabs))
+        for card in cards:                          # rule 2's card: a container holding what stands on it
             frame = _frame(card, ox, oy)
             inner = [w for w in out if _inside(w["frame"], frame)]
             if not inner:
                 continue
             out = [w for w in out if not _inside(w["frame"], frame)]
-            title = next((w for w in inner if w["kind"] == "label"), None)
             for w in inner:
                 w["frame"] = [w["frame"][0] - frame[0], w["frame"][1] - frame[1], *w["frame"][2:]]
+                w.pop("tabs", None)                 # its card's
             instance = _name(card).removesuffix("_card").removesuffix("_bypass")
             instance = instance.split("_", 1)[1] if instance.startswith("page") and "_" in instance else instance
-            g = {"id": self.id_for(GROUP, instance), "kind": GROUP, "frame": frame, "colour": self.colour(card, len(tabs) > 1),
-                 "settings": {"card": True}, "widgets": inner}
-            if title is not None and title["settings"].get("text"):
-                g["label"] = title["settings"]["text"]
-            if len(tabs) != len(self.tabs):
-                g["tabs"] = list(tabs)
-            out.append(g)
+            out.append(self.made({"kind": CONTAINER, "frame": frame, "colour": self.colour(card, len(tabs) > 1),
+                                  "settings": {"card": True}, "widgets": inner}, instance, tabs))
         return out
 
 
@@ -594,12 +651,12 @@ def from_tree(root, palette=None):
     """The Layout document of a generated layout: `root`, touchosc_wire.tree of the XML
     touchosc_export.xml_for_patch made (with `palette`, as it was given). Every page is generated
     and has its widgets and tabs written out (`stored` leaves stubs): Perform, one page with a tab
-    for each of its tab row's; the Nest page, one page with a tab for each output, its pickers and
-    marks one Destination panel; each Router page and each of Setup's pages. A module's card is a
-    group holding its controls; a control on a page several tabs share binds an address for each.
+    for each of its tab row's; the Nest page, one page with a tab for each output, each place of
+    its grid, each Re-entry and each mark a widget of its own that plays what its tab's output
+    routes; each Router page and each of Setup's pages. A module's card is a container holding its
+    controls; a control on a page several tabs share binds an address for each.
     What only TouchOSC needs (scripts, tags, rings, hatches) is the renderers' and isn't read."""
-    export = touchosc_export
-    palette = {**touchosc_palette.PALETTE, **{k: v for k, v in (palette or {}).items() if v}, _STRIP: export.STRIP_COLOUR}
+    palette = {**touchosc_palette.PALETTE, **{k: v for k, v in (palette or {}).items() if v}, _STRIP: touchosc_export.STRIP_COLOUR}
     perform_order = (_STRIP, "master", "layers", "setup", "slots")
     other_order = ("setup", "slots", "layers", "master", _STRIP)
     kids = {_name(n): n for n in root[5]}
@@ -617,11 +674,15 @@ def from_tree(root, palette=None):
     # Perform: its pages under one tab row, and the strip under them
     perform = kids["perform"]
     subpages = {_name(n): n for n in perform[5] if _TYPES[n[1]] == "GROUP"}
-    row = next((n for n in perform[5] if _TYPES[n[1]] == "RADIO" and export.TAB_SCRIPT in (_prop(n, "script") or "")), None)
+    row = next((n for n in perform[5] if _TYPES[n[1]] == "RADIO" and touchosc_export.TAB_SCRIPT in (_prop(n, "script") or "")), None)
     steps = _steps_of(row) if row is not None else []
     texts = {_name(n): _label_text(n) for n in perform[5] if _TYPES[n[1]] == "LABEL"}
-    tabs = [{"id": first_instance(subpages[p], t) or f"{p}.{t + 1}", "label": texts.get(f"{_name(row)}_{k + 1}", ""),
-             "colour": _role(c, palette, ("master", "layers"), k)} for k, (p, t, _, c) in enumerate(steps)]
+    tabs = []
+    for k, (p, t, _, c) in enumerate(steps):        # named by the first instance it plays, a second page of it "+"
+        tab = first_instance(subpages[p], t) or f"{p}.{t + 1}"
+        while any(other["id"] == tab for other in tabs):
+            tab += "+"
+        tabs.append({"id": tab, "label": texts.get(f"{_name(row)}_{k + 1}", ""), "colour": _role(c, palette, ("master", "layers"), k)})
     go = next(g for g, (menu, _, _) in tiles.items() if menu == "perform")
     page = {"id": "perform", "title": tiles[go][2], "menu": "perform", "colour": _role(tiles[go][1], palette, perform_order),
             "ownership": GENERATED, "source": "perform", "tabs": tabs, "widgets": []}
@@ -642,16 +703,16 @@ def from_tree(root, palette=None):
     def add(group, origin, menu, title, colour, source, targets):
         """A page of its own: `targets` [(tab text, colour)] when several tabs share it."""
         instance = first_instance(group)
-        nest = any((_prop(n, "script") or "").startswith(export.NEST_BUTTON_SCRIPT) for n in group[5])
+        nest = any((_prop(n, "script") or "").startswith(touchosc_export.NEST_BUTTON_SCRIPT) for n in group[5])
         source = f"{'nest' if nest else source}:{instance or title.lower()}"
         page = {"id": source, "title": "Nest" if nest else title, "menu": menu,
                 "colour": _role(colour, palette, other_order), "ownership": GENERATED, "source": source}
         while any(p["id"] == page["id"] for p in doc["pages"]):     # a second page of one module's (its controls over two)
             page["id"] += "+"
         tab_ids = []
-        if len(targets) > 1:
-            button = next((n for n in group[5] if (_prop(n, "script") or "").startswith(export.NEST_BUTTON_SCRIPT)), None)
-            outputs = (_prop(button, "tag") or "").split()[0].split("|") if button is not None else []
+        if len(targets) > 1 or nest:                # a Nest page's widgets play its tab's output, had it one tab
+            button = next((n for n in group[5] if (_prop(n, "script") or "").startswith(touchosc_export.NEST_BUTTON_SCRIPT)), None)
+            outputs = _words(button)[0].split("|") if button is not None else []
             page["tabs"] = []
             for t, (text, c) in enumerate(targets):
                 tab = {"id": outputs[t].rsplit("/", 1)[1] if t < len(outputs) else str(t + 1), "label": text,

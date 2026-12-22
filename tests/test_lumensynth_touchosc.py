@@ -436,11 +436,11 @@ def instrument_layout(h):
 
 def everything_picked(h):
     """What the old one-page export picked (#398): every Bus router's basics, the Perform view, the
-    Groups' Controls (but those marked "touchosc": false, #589); a Matrix's Take only while its Use
+    Groups' Controls (but those marked "on_controller": false, #589); a Matrix's Take only while its Use
     take is on (Routing ▾'s Router pages, GLOSSARY.md)."""
     patch = h.patch()
     out = {tuple(e["param"]) for e in patch["perform"]}
-    out |= {tuple(c["param"]) for g in patch["groups"] for c in g["controls"] if groups.on_touchosc(c)}
+    out |= {tuple(c["param"]) for g in patch["groups"] for c in g["controls"] if groups.on_controller(c)}
     out |= {(i["id"], p) for i in patch["instances"] for p in touchosc_export.basics(h.graph.instances[i["id"]])}
     return {(iid, p) for iid, p in out if p != matrix.TAKE or not matrix.is_matrix(h.graph.instances[iid])
             or h.graph.instances[iid].values.targets.get(matrix.USE_TAKE)}
@@ -536,7 +536,7 @@ def test_a_control_marked_touchosc_false_is_left_off_the_page_but_still_answers(
     (#589) but have no fader: the rig's Texture pad is the source's stretch instead, and its page
     has no Ratio or Polar."""
     blob, _ = instrument_layout(instrument)
-    off = [c["param"] for g in instrument.patch()["groups"] for c in g["controls"] if not groups.on_touchosc(c)]
+    off = [c["param"] for g in instrument.patch()["groups"] for c in g["controls"] if not groups.on_controller(c)]
     assert {pid for _, pid in off} == {"zoom", "rotate", "source_x", "source_y", "source_spin", "ratio", "polar"}
     laid_out = {m["path"] for _, _, msgs, _, _ in controls(blob) for m in msgs}
     for iid, pid in off:

@@ -92,8 +92,10 @@ def test_a_newer_version_is_kept_as_it_is_and_never_edited():
     (document(page(widgets=[widget(bind={"address": {"a": "/lumensynth/x/y"}})])), 'tab "a"'),
     (document(page(widgets=[widget(tabs=["a"])])), 'tab "a"'),
     (document(page(tabs=[{"id": "a", "label": "A"}, {"id": "a", "label": "B"}])), 'two tabs "a"'),
-    (document(page(widgets=[widget(widgets=[])])), "group"),
-    (document(page(widgets=[widget(kind="group")])), "widgets"),
+    (document(page(widgets=[widget(widgets=[])])), "container"),
+    (document(page(widgets=[widget(kind="container")])), "widgets"),
+    (document(page(tabs=[{"id": "a", "label": "A"}], widgets=[widget(bind={"matrix": {"a": [1, None]}})])), "text or a number"),
+    (document(page(widgets=[widget(bind={"matrix": None})])), "text or a number"),
     (document(unplaced=[{"page": "p"}]), "address"),
 ])
 def test_a_document_that_isnt_one_is_refused_saying_why(broken, says):
@@ -117,12 +119,13 @@ def test_a_template_pages_widget_binds_by_its_tabs_context_or_an_address_per_tab
     assert controller_layout.check(doc) == doc
 
 
-def test_a_group_holds_widgets_placed_from_its_own_corner():
-    """A grouping primitive (the maintainer, 2026-12-22): a group moves and is copied with what it
-    holds, and may hold groups; with "card" it is drawn as a module's card (touchosc-style.md rule 2)."""
-    card = widget("colour", "group", (8, 64, 176, 232), settings={"card": True}, widgets=[
+def test_a_container_holds_widgets_placed_from_its_own_corner():
+    """A grouping primitive (the maintainer, 2026-12-22): a container moves and is copied with what
+    it holds, each still a widget of its own, and may hold containers; with "card" it is drawn as a
+    module's card (touchosc-style.md rule 2)."""
+    card = widget("colour", "container", (8, 64, 176, 232), settings={"card": True}, widgets=[
         widget("colour/hue", frame=(16, 48, 28, 176), bind={"address": "/lumensynth/colour1/hue"}),
-        widget("colour/more", "group", (64, 48, 100, 176), widgets=[
+        widget("colour/more", "container", (64, 48, 100, 176), widgets=[
             widget("colour/invert", "button", (8, 8, 44, 44), bind={"address": "/lumensynth/colour1/invert"})])])
     doc = controller_layout.check(document(page(widgets=[card])))
     placed = {w["id"]: frame for w, frame in controller_layout.placed(doc["pages"][0])}
@@ -185,8 +188,8 @@ def test_widgets_on_different_tabs_share_a_place_without_overlapping():
     assert rules(doc) == [(4, "p", ["a", "both"]), (4, "p", ["b", "both"])]
 
 
-def test_a_widget_in_its_group_doesnt_overlap_it_but_may_overlap_its_neighbour():
-    doc = document(page(widgets=[widget("card", "group", (8, 64, 176, 232), widgets=[
+def test_a_widget_in_its_container_doesnt_overlap_it_but_may_overlap_its_neighbour():
+    doc = document(page(widgets=[widget("card", "container", (8, 64, 176, 232), widgets=[
         widget("a", frame=(8, 8, 48, 200)), widget("b", frame=(30, 8, 48, 200))])]))
     assert rules(doc) == [(4, "p", ["a", "b"])]
 
@@ -201,9 +204,38 @@ def test_a_button_under_44_points_is_warned_of_on_perform_and_setup_and_under_20
              widget("tiny", "fader", (128, 64, 16, 176)),
              widget("modes", "choice", (200, 64, 150, 100), settings={"choices": ["a", "b", "c", "d"], "columns": 2}),
              widget("row", "choice", (400, 64, 120, 44), settings={"choices": ["a", "b", "c"]}),
+             widget("inputs", "choice", (8, 300, 800, 44), settings={"labels": "inputs", "steps": 8}),
+             widget("many", "choice", (8, 400, 320, 44), settings={"labels": "inputs", "steps": 8}),
              widget("preview", "choice", (560, 64, 400, 29), settings={"choices": ["a", "b"], "preview": True})]
-    assert rules(document(page(menu="setup", widgets=small))) == [(5, "p", ["bypass"]), (5, "p", ["tiny"]), (5, "p", ["row"])]
+    assert rules(document(page(menu="setup", widgets=small))) == [
+        (5, "p", ["bypass"]), (5, "p", ["tiny"]), (5, "p", ["row"]), (5, "p", ["many"])]
     assert rules(document(page(menu="inputs", widgets=small))) == [(5, "p", ["tiny"])]
+
+
+def test_settings_of_the_wrong_shape_warn_of_nothing_and_stop_nothing():
+    """The rules warn, never refuse: a setting a later app wrote otherwise is only not counted."""
+    doc = document(page(widgets=[widget("row", "choice", (8, 64, 400, 44), settings={"choices": 3, "columns": "two"}),
+                                 widget("tabs", "tab_row", (8, 200, 400, 44), settings={"tabs": 3}),
+                                 widget("mark", "mark_fader", (8, 300, 48, 200), settings={"inputs": "all", "moves": [1]})]))
+    assert rules(doc) == []
+
+
+def test_widgets_that_follow_the_routing_overlap_only_for_an_input_they_share():
+    """A Nest page's marks: each shows for the inputs that have it, and may stand elsewhere for one."""
+    def mark(id_, frame, inputs, **settings):
+        return widget(id_, "mark_fader", frame, bind={"matrix": "m", "output": "output1"}, settings={"inputs": inputs, **settings})
+    fader = mark("fader 7", (356, 455, 23, 256), [17, 18])
+    preset = widget("preset", "preset", (356, 455, 45, 59), settings={"slot": 1, "inputs": [3]})
+    assert rules(document(page(widgets=[fader, preset]))) == []                         # no input has both
+    assert rules(document(page(widgets=[fader, mark("pad", (360, 455, 256, 256), [3, 17])]))) == [(4, "p", ["fader 7", "pad"])]
+    moved = mark("pad", (360, 455, 256, 256), [3, 17], moves={"17": [521, 455, 256, 256]})
+    assert rules(document(page(widgets=[fader, moved]))) == []                          # for 17 it stands aside
+    fixed = widget("salvo", "salvo", (521, 716, 100, 44), settings={"matrix": "m", "salvo": "Show"})
+    assert rules(document(page(widgets=[moved, fixed]))) == []
+    low = mark("pad", (360, 455, 256, 256), [3, 17], moves={"17": [521, 455, 256, 300]})
+    assert rules(document(page(widgets=[low, fixed]))) == [(4, "p", ["pad", "salvo"])]   # where it stands for 17
+    off = mark("pad", (360, 455, 256, 256), [3, 17], moves={"17": [900, 455, 256, 256]})
+    assert rules(document(page(widgets=[off]))) == [(4, "p", ["pad"])]
 
 
 def test_a_widget_off_its_tabs_colour_is_warned_of_on_a_template_page():
@@ -213,8 +245,9 @@ def test_a_widget_off_its_tabs_colour_is_warned_of_on_a_template_page():
         widget("follows", colour={"role": "tab"}), widget("level b", frame=(64, 64, 48, 248), colour={"role": "layer", "index": 1}),
         widget("fade", frame=(128, 64, 48, 248), colour={"role": "strip"}),
         widget("odd", frame=(192, 64, 48, 248), colour={"role": "layer", "index": 5}),
-        widget("own", frame=(256, 64, 48, 248), colour={"rgb": "#ff00ff"})]))
-    assert rules(doc) == [(2, "p", ["odd"]), (2, "p", ["own"])]
+        widget("own", frame=(256, 64, 48, 248), colour={"rgb": "#ff00ff"}),
+        widget("b's on a", frame=(320, 64, 48, 248), colour={"role": "layer", "index": 1}, tabs=["a"])]))
+    assert rules(doc) == [(2, "p", ["odd"]), (2, "p", ["own"]), (2, "p", ["b's on a"])]
 
 
 # --- today's generated layout, read into a document
@@ -248,6 +281,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert controller_layout.from_tree(root) == doc             # the same layout: the same ids
+    assert (len(doc["pages"]), len(by_id(doc))) == (10, 386)
 
 
 def test_its_pages_are_the_top_bars_perform_then_each_menus(instrument):
@@ -269,7 +303,7 @@ def test_the_strips_controls_are_where_the_export_put_them(instrument):
     lowest control, the levels under their tabs)."""
     _, _, doc = instrument
     widgets = by_id(doc)
-    fade, frame, _ = widgets["perform/fader/crossfader/crossfade"]
+    fade, frame, _ = widgets["perform/fader/crossfader/crossfade"]         # its name baked in: no feedback names it
     assert fade == {"id": "perform/fader/crossfader/crossfade", "kind": "fader", "frame": [196, 696, 586, 52],
                     "bind": {"address": "/lumensynth/crossfader/crossfade"}, "label": "Crossfader",
                     "colour": {"role": "strip"}, "settings": {"orientation": "horizontal", "double_tap": "reset"}}
@@ -281,17 +315,20 @@ def test_the_strips_controls_are_where_the_export_put_them(instrument):
     assert row["frame"] == [8, 384, 1008, 44] and row["settings"]["tabs"] == [t["id"] for t in doc["pages"][0]["tabs"]]
 
 
-def test_a_shared_pages_control_binds_an_address_for_each_tab_on_its_modules_card(instrument):
+def test_a_page_templates_control_binds_an_address_for_each_tab_on_its_modules_card(instrument):
     _, _, doc = instrument
     widgets = by_id(doc)
     sides = ["side_a_src1", "side_a_src2", "side_b_src1", "side_b_src2"]        # A1, A2, B1, B2: one page of four
     fader, frame, _ = widgets["perform/fader/side_a_s1_color/saturation"]
     assert fader["bind"] == {"address": {t: f"/lumensynth/{i}/saturation" for t, i in zip(
         sides, ["side_a_s1_color", "side_a_s2_color", "side_b_s1_color", "side_b_s2_color"])}}
-    assert (fader["tabs"], fader["colour"], frame) == (sides, {"role": "tab"}, [22, 196, 28, 176])
-    card = widgets["perform/group/side_a_s1_color"][0]
-    assert (card["frame"], card["label"], card["settings"], card["tabs"]) == ([5, 143, 174, 232], "Colour", {"card": True}, sides)
+    assert (fader["colour"], frame) == ({"role": "tab"}, [22, 196, 28, 176])
+    assert "label" not in fader and "tabs" not in fader         # named by its parameter, shown where its card is
+    card = widgets["perform/container/side_a_s1_color"][0]
+    assert (card["frame"], card["settings"], card["tabs"]) == ([5, 143, 174, 232], {"card": True}, sides)
     assert fader in card["widgets"] and fader["frame"] == [17, 53, 28, 176]
+    name = next(w for w in card["widgets"] if w["kind"] == "label")
+    assert name["settings"]["text"] == "Colour" and name["settings"]["follow"]["side_b_src2"] == "/lumensynth/side_b_s2_color/short_label"
     bypass = next(w for w in card["widgets"] if w.get("settings", {}).get("role") == "bypass")
     assert bypass["bind"]["address"]["side_b_src2"] == "/lumensynth/side_b_s2_color/bypass"
     blend = widgets["perform/choice/side_a_blend/mode3"][0]                     # only A2 and B2 blend into the side
@@ -301,22 +338,50 @@ def test_a_shared_pages_control_binds_an_address_for_each_tab_on_its_modules_car
     assert pad["bind"]["y"]["side_a_src1"] == "/lumensynth/side_a_s1_geo/position_y"
 
 
-def test_the_routers_pages_are_a_destination_panel_and_an_xy_router(instrument):
+def test_the_nest_pages_places_and_marks_are_widgets_of_their_own(instrument):
+    """The maintainer, 2026-12-22: the Nest page's source buttons and faders are editable too. Each
+    plays whatever its tab's Matrix output routes; frames as the rig's positions scaled put them."""
     _, _, doc = instrument
-    nest, dest = doc["pages"][1:3]
-    panel = nest["widgets"][0]
-    assert (panel["kind"], panel["bind"], panel["colour"]) == (
-        "destination_panel", {"matrix": "{matrix}", "output": "{output}"}, {"role": "tab"})
-    assert panel["settings"]["grid"] == [5, 5] and panel["settings"]["re_entries"] is True
-    assert panel["settings"]["marks"] == {"faders": 12, "pads": True, "presets": 8}    # with two pads, the rig's 14 places
+    nest = doc["pages"][1]
+    kinds = [w["kind"] for w in nest["widgets"]]
+    assert {k: kinds.count(k) for k in dict.fromkeys(kinds)} == {
+        "crosspoint": 30, "mark_fader": 12, "mark_xy": 2, "preset": 8, "button": 2}
+    widgets = {w["id"]: w for w in nest["widgets"]}
+    here = {"matrix": "{matrix}", "output": "{output}"}
+    first = widgets["nest:sources/crosspoint/place1"]
+    assert first == {"id": "nest:sources/crosspoint/place1", "kind": "crosspoint", "frame": [26, 58, 154, 44],
+                     "colour": {"role": "tab"}, "settings": {**here, "place": 1}}
+    assert [widgets[f"nest:sources/crosspoint/place{k}"]["settings"]["place"] for k in range(1, 26)] == list(range(1, 26))
+    re_entry = widgets["nest:sources/crosspoint/input26"]                   # the row under the grid: an input each
+    assert (re_entry["frame"], re_entry["settings"]) == ([26, 378, 154, 44], {**here, "input": 26})
+    fader = widgets["nest:sources/mark_fader/1"]
+    assert (fader["frame"], fader["bind"], fader["settings"]["mark"], fader["settings"]["double_tap"]) == (
+        [26, 455, 23, 256], here, 1, "reset")
+    assert fader["settings"]["inputs"][:5] == [1, 2, 3, 4, 5] and "moves" not in fader["settings"]
+    assert widgets["nest:sources/mark_fader/7"]["settings"]["inputs"] == [17, 18, 19, 26, 27, 28, 29, 30]
+    pad = widgets["nest:sources/mark_xy/1"]                                 # after each input's own faders
+    assert pad["frame"] == [301, 455, 256, 256] and pad["settings"]["moves"]["3"] == [509, 455, 256, 256]
+    assert "1" not in pad["settings"]["moves"] and 3 in pad["settings"]["inputs"]
+    preset = widgets["nest:sources/preset/1"]                               # the PTZ camera's, input 3
+    assert (preset["frame"], preset["bind"], preset["settings"]) == (
+        [356, 455, 45, 59], here, {"slot": 1, "store_on_hold": True, "inputs": [3]})
+    auto = widgets["nest:sources/button/auto/focus_mode"]
+    assert auto["settings"] == {"role": "auto", "param": "focus_mode", "labels": ["AF", "MF"], "inputs": [3]}
+
+
+def test_a_router_page_is_its_salvos_and_an_xy_router(instrument):
+    _, _, doc = instrument
+    dest = doc["pages"][2]
     kinds = [w["kind"] for w in dest["widgets"]]
     assert kinds.count("salvo") == 4 and kinds.count("xy_router") == 1
     router = next(w for w in dest["widgets"] if w["kind"] == "xy_router")
     assert router["bind"] == {"matrix": "destinations"} and router["frame"] == [0, 186, 1024, 138]
     assert router["settings"] == {"outputs": ["output1", "output2", "output3", "output4"], "inputs": 8}
-    safe = [w for w in dest["widgets"] if w["kind"] == "salvo" and "hold" in w["settings"]]
-    assert [(w["settings"]["salvo"], w["settings"]["hold"], "colour" in w) for w in safe] == [
-        ("Safe: Logo", 0.6, False), ("Safe: Cam 1", 0.6, False)]
+    salvos = [w for w in dest["widgets"] if w["kind"] == "salvo"]
+    assert [w["settings"] for w in salvos] == [
+        {"matrix": "destinations", "salvo": "Show"}, {"matrix": "destinations", "salvo": "Clean"},
+        {"matrix": "destinations", "salvo": "Safe: Logo", "hold": 0.6}, {"matrix": "destinations", "salvo": "Safe: Cam 1", "hold": 0.6}]
+    assert ["colour" in w for w in salvos] == [True, True, False, False]    # a Safe Salvo's red is the renderer's
     joystick = [w for w, _, p in by_id(doc).values() if w["kind"] == "joystick"]
     assert [(w["bind"], w["settings"]["modes"]) for w in joystick] == [
         ({"x": "/lumensynth/ndi_ptz_head/pan_speed", "y": "/lumensynth/ndi_ptz_head/tilt_speed"},

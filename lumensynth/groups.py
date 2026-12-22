@@ -18,10 +18,12 @@ patch's "groups" field (format 5; a build that predates Groups keeps it untouche
 - controls, its Controls: inner parameters shown on the Group under a name of their own, in
   their order. A Control is the inner parameter, not a copy: it also answers at
   /lumensynth/<group>/<control> (and /norm, /depth, /mod/...), which the Host forwards
-  (Host.resolve). Its id is the parameter's, told apart like a port's. One with "touchosc": false
-  stays a Control but is left off the Group's page in the TouchOSC export (touchosc_export.py),
-  where the page has no room for it and the rig it follows has no control for it (the
-  performance instrument's Kaleidoscope Zoom and Rotate, scoobiekw/MagicLumenSynth#589). One with
+  (Host.resolve). Its id is the parameter's, told apart like a port's. One with "on_controller": false
+  stays a Control but is left off the Group's page of the controller layout (touchosc_export.py,
+  and what a Layout document's builder adds with its Group, controller_layout.py), where the page
+  has no room for it and the rig it follows has no control for it (the performance instrument's
+  Kaleidoscope Zoom and Rotate, scoobiekw/MagicLumenSynth#589). A patch saved before the Layout
+  document (MagicLumenSynth#688) says "touchosc": false, which is still read. One with
   "touchosc_page": <another Group's id> is laid out on that Group's page instead (the performance
   instrument's Logo blend, a Compositor layer's blend on the Logo page, MagicLumenSynth#654); the
   rest of the app ignores it, and an id that isn't a Group's leaves it on its own page.
@@ -53,7 +55,8 @@ from .manifest import ManifestError
 
 FIELD = "groups"                    # the patch's field
 PREFIX = "group"                    # a new Group's id: group<n> (edits.free_id)
-TOUCHOSC = "touchosc"               # a Control's: false leaves it off the TouchOSC export's page
+ON_CONTROLLER = "on_controller"     # a Control's: false leaves it off its Group's page of the controller layout
+TOUCHOSC = "touchosc"               # that flag's name before #688: read, never written
 TOUCHOSC_PAGE = "touchosc_page"     # a Control's: the Group whose page the TouchOSC export puts it on
 IN, OUT = "in", "out"
 GROUP, UNGROUP, SHOW, HIDE, RENAME_CONTROL = (
@@ -229,7 +232,7 @@ def make(patch, edit, free_id, find_instance):
     for c in _list(edit.get("controls") or [], "controls"):
         if not (isinstance(c, dict) and _pair(c.get("param")) and c["param"][0] in members):
             raise ManifestError(f"a Control is {{id, name, param: [member, parameter]}}, not {c!r}")
-        _show(group, c["param"], c.get("name"), c.get("id"), c.get(TOUCHOSC, True), c.get(TOUCHOSC_PAGE))
+        _show(group, c["param"], c.get("name"), c.get("id"), on_controller(c), c.get(TOUCHOSC_PAGE))
     if short_labels.own(edit):                  # its own short label (#581), from a library or a paste
         group[short_labels.FIELD] = short_labels.own(edit)
     patch.setdefault(FIELD, []).append(group)
@@ -252,19 +255,20 @@ def _shown(gid):
     return f"{words} {m.group(2)}".strip() if words else gid
 
 
-def _show(group, param, name=None, cid=None, touchosc=True, page=None):
+def _show(group, param, name=None, cid=None, shown=True, page=None):
     controls = group.setdefault("controls", [])
     if any(list(c["param"]) == list(param) for c in controls):
         raise ManifestError(f"{param[0]}/{param[1]} is already a Control of {group.get('name')}")
     cid = _unique(str(cid or param[1]), [c["id"] for c in controls])
     controls.append({"id": cid, "name": name.strip() if isinstance(name, str) and name.strip() else readable(param[1]),
-                     "param": list(param), **({TOUCHOSC: False} if touchosc is False else {}),
+                     "param": list(param), **({} if shown else {ON_CONTROLLER: False}),
                      **({TOUCHOSC_PAGE: page} if isinstance(page, str) and page else {})})
 
 
-def on_touchosc(control):
-    """Whether a Control is laid out on its Group's page in the TouchOSC export (not "touchosc": false)."""
-    return control.get(TOUCHOSC, True) is not False
+def on_controller(control):
+    """Whether a Control is laid out on its Group's page of the controller layout: not
+    "on_controller": false, nor "touchosc": false as a patch saved before #688 has it."""
+    return control.get(ON_CONTROLLER, control.get(TOUCHOSC, True)) is not False
 
 
 def touchosc_page(control):

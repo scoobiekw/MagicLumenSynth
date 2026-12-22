@@ -4231,7 +4231,7 @@
             "side_a_kaleido",
             "zoom"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_rotate",
@@ -4240,7 +4240,7 @@
             "side_a_kaleido",
             "rotate"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_spin",
@@ -4273,7 +4273,7 @@
             "side_a_kaleido",
             "source_x"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_source_y",
@@ -4282,7 +4282,7 @@
             "side_a_kaleido",
             "source_y"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_source_zoom",
@@ -4299,7 +4299,7 @@
             "side_a_kaleido",
             "source_spin"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_spike_x",
@@ -4324,7 +4324,7 @@
             "side_a_kaleido",
             "ratio"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_polar",
@@ -4333,7 +4333,7 @@
             "side_a_kaleido",
             "polar"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_x",
@@ -4833,7 +4833,7 @@
             "side_b_kaleido",
             "zoom"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_rotate",
@@ -4842,7 +4842,7 @@
             "side_b_kaleido",
             "rotate"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_spin",
@@ -4875,7 +4875,7 @@
             "side_b_kaleido",
             "source_x"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_source_y",
@@ -4884,7 +4884,7 @@
             "side_b_kaleido",
             "source_y"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_source_zoom",
@@ -4901,7 +4901,7 @@
             "side_b_kaleido",
             "source_spin"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_spike_x",
@@ -4926,7 +4926,7 @@
             "side_b_kaleido",
             "ratio"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_polar",
@@ -4935,7 +4935,7 @@
             "side_b_kaleido",
             "polar"
           ],
-          "touchosc": false
+          "on_controller": false
         },
         {
           "id": "kaleido_x",

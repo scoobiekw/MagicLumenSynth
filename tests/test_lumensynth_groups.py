@@ -155,13 +155,23 @@ def test_controls_are_shown_named_renamed_and_removed():
         show(patch, "media1", "speed")
 
 
-def test_a_control_kept_off_the_touchosc_page_keeps_its_flag_through_a_group_op():
-    """"touchosc": false (#589) rides a grouping (a library or a paste) and only when false."""
-    patch = grouped(controls=[{"param": ["key1", "tolerance"], "touchosc": False},
-                              {"param": ["color1", "hue_shift"], "touchosc": True}])
+def test_a_control_kept_off_the_controller_layout_keeps_its_flag_through_a_group_op():
+    """"on_controller": false (#589) rides a grouping (a library or a paste) and only when false."""
+    patch = grouped(controls=[{"param": ["key1", "tolerance"], "on_controller": False},
+                              {"param": ["color1", "hue_shift"], "on_controller": True}])
     tolerance, hue = patch["groups"][0]["controls"]
-    assert tolerance["touchosc"] is False and not groups.on_touchosc(tolerance)
-    assert "touchosc" not in hue and groups.on_touchosc(hue)
+    assert tolerance["on_controller"] is False and not groups.on_controller(tolerance)
+    assert "on_controller" not in hue and groups.on_controller(hue)
+
+
+def test_the_flags_old_name_is_still_read_and_kept_under_the_new_one():
+    """Before the Layout document (#688) the flag was "touchosc": a patch saved then still keeps
+    its Control off the page, and a grouping writes it under the name it has now."""
+    assert not groups.on_controller({"touchosc": False}) and groups.on_controller({"touchosc": True})
+    assert groups.on_controller({"touchosc": False, "on_controller": True})         # the new name wins
+    patch = grouped(controls=[{"param": ["key1", "tolerance"], "touchosc": False}])
+    assert patch["groups"][0]["controls"][0] == {"id": "tolerance", "name": "Tolerance", "param": ["key1", "tolerance"],
+                                                 "on_controller": False}
 
 
 def test_a_control_laid_out_on_another_groups_page_keeps_its_placement_through_a_group_op():

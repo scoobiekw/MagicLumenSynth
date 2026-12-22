@@ -2917,7 +2917,7 @@ def _parts(pp, g, pickers):
     its page takes ("touchosc_page", #654), so a choice among them can be a grid. A Control of one input's port
     (a Compositor's mode3, of layer3) goes with the chain feeding that input (into_<id>), as the
     rig's Layer 2 has its blend mode."""
-    controls = [(c, pp.resolve(*c["param"])) for c in pp.controls_on(g) if groups.on_touchosc(c)]
+    controls = [(c, pp.resolve(*c["param"])) for c in pp.controls_on(g) if groups.on_controller(c)]
     controls = [(c, ip) for c, ip in controls if ip is not None]
     shown = {tuple(c["param"]) for c, _ in controls}
     chains = pp.chains(g, pickers)
