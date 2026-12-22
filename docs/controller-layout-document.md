@@ -248,8 +248,8 @@ document itself (ADR 0016's order of work, step 1):
   (`side_a_src1`), its widgets on the tabs that show them, the strip on all.
 - **The Nest page** is one page, a tab for each output it routes, and every control a widget of
   its own (the maintainer, 2026-12-22): a `crosspoint` for each place of the grid and each
-  Re-entry, a `mark_fader` or `mark_xy` for each mark, a `preset` and an auto `button` for each of
-  a camera's. **A Router page**'s panel is one `xy_router`, its Salvos a `salvo` each.
+  Re-entry, a `mark_fader` or `mark_xy` for each mark, and a `preset` for each of a camera's (a
+  PTZ camera's own panel there is not read yet: "The builder", below). **A Router page**'s panel is one `xy_router`, its Salvos a `salvo` each.
 - **A module's card** is a `container` with `card`, holding the module's controls and its name,
   each a widget of its own.
 - **Ids** come from the page, the kind and the binding (`perform/fader/crossfader/crossfade`),
@@ -346,6 +346,9 @@ Not built yet:
 - one tab alone of several that share a control: Regenerate for one such tab makes it generated
   in the document, and both controllers show the generator's place on all of them until the
   others are regenerated or the control is moved again (noted when the layout is made);
+- a PTZ camera's panel on a Nest page (its controls laid out as on its Setup page, shown while
+  its input is routed): it is not read into the document yet, so it is drawn as generated and
+  the builder can't select it;
 - telling open pages that Allow editing changed (a page learns it when it connects: reload it),
   and taking the turn from a page left in edit mode (it ends when that page goes).
 

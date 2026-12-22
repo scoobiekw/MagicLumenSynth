@@ -2093,7 +2093,7 @@ def nest_camera(pp, name, inst, port, camera, salvos):
     gid = pp.group_of.get(src)
     if gid is not None and gid != pp.group_of.get(inst.id):
         controls = [(c.get("name") or _readable(c["id"]), pp.resolve(*c["param"]))
-                    for c in pp.controls_on(pp.by_id[gid]) if groups.on_touchosc(c) and c["param"][0] == camera.id]
+                    for c in pp.controls_on(pp.by_id[gid]) if groups.on_controller(c) and c["param"][0] == camera.id]
     else:
         controls = [(p.name or _readable(p.id), (camera, p)) for p in camera.manifest.parameters
                     if p.id in first]
