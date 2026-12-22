@@ -43,8 +43,8 @@ what the generator does well (a usable instrument from any patch, rebuilt as the
   ("Allow editing"); it is refused while any Output is on air; one tablet edits at a time, and the
   others see its edits live. *Amended 2026-12-22, as built:* "on air" is an Output the app can
   tell is watched, a Full Screen or projector showing on a display or an NDI or OMT Output with a
-  receiver. A Spout or Syphon sender always sends, received or not (the Performance instrument's
-  Projector does with no display), so counting it would refuse editing on any patch with an
+  receiver. An Output over Spout or Syphon always sends, received or not (the Performance
+  instrument's Projector does with no display), so counting it would refuse editing on any patch with an
   Output; the setting is its guard. The maintainer may tighten this.
 - **Behaviour comes only from a fixed set of widget kinds**, each with settings: fader, XY pad,
   joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label,

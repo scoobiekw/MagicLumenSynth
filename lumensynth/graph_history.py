@@ -53,8 +53,9 @@ def structure(patch):
 
 
 def _graph(patch):
-    """What a step keeps of a patch: its instances, wires, Groups and Perform view (not its
-    embedded shaders or other fields, which restore takes from the patch as it is)."""
+    """What a step keeps of a patch: its instances, wires, Groups, Perform view and Layout
+    document (not its embedded shaders or other fields, which restore takes from the patch as
+    it is)."""
     return {"instances": _copy(patch.get("instances", [])), "wires": _copy(patch.get("wires", [])),
             groups.FIELD: _copy(groups.of(patch)), perform.FIELD: _copy(perform.of(patch)),
             controller_layout.FIELD: _copy(controller_layout.of(patch))}
@@ -188,6 +189,17 @@ class History:
         """{"undo": the label of the step Undo takes back, or None; "redo": likewise}."""
         return {UNDO: self.undo[-1]["label"] if self.undo else None,
                 REDO: self.redo[-1]["label"] if self.redo else None}
+
+    def only(self, field):
+        """{"undo": whether the step Undo takes back changed nothing of the patch but its `field`
+        (False with no step); "redo": likewise}."""
+        def just(steps):
+            step = steps[-1] if steps else {}
+            if "before" not in step:
+                return False
+            before, after = ({k: v for k, v in step[side].items() if k != field} for side in ("before", "after"))
+            return before == after
+        return {UNDO: just(self.undo), REDO: just(self.redo)}
 
     def record(self, label, before, after):
         """Keep a batch that changed `before` into `after` as a step, if it changed the graph's

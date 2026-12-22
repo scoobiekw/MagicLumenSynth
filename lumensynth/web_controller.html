@@ -2067,7 +2067,7 @@ const ov = Object.assign(document.createElement("div"), {id: "eov"});
 const HANDLE = 16, SLOP = 3;            // canvas px: a corner handle's reach, and how far a touch moves before it drags
 let state = null, on = false, playing = false, sel = null, drag = null, items = [], here = null, held = [], addedFrom = null;
 let asked = false;                      // an edit was asked, and its answer hasn't come
-const grid = () => (state && state.grid) || 8;
+const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
 function ask(edit) { asked = asked || typeof edit === "object"; wsSend({edit}); }
 function say(text) {
@@ -2225,6 +2225,7 @@ function drop(e, cancelled) {
 }
 ov.addEventListener("pointerup", e => drop(e, false));
 ov.addEventListener("pointercancel", e => drop(e, true));
+ov.addEventListener("lostpointercapture", e => drop(e, true));   // after a pointerup this finds no drag; alone, the drag is over
 
 // ---- the bar
 function enter() {
@@ -2233,7 +2234,7 @@ function enter() {
   stage.append(ov);
 }
 function leave() {
-  on = false; state = null; sel = null; drag = null;
+  on = false; state = null; sel = null; drag = null; asked = false;
   release(); closePanes();
   document.documentElement.classList.remove("editing");
   ov.remove();
@@ -2245,6 +2246,7 @@ function remove() {
 function nudge(dx, dy) {
   const it = items.find(i => i.id === sel);
   if (!it) return;
+  if (asked) return;                    // a held key repeats: each step from where the last one landed
   const [x, y, w, h] = frameOf(it);
   ask({do: "move", page: it.page.id, id: it.id, frame: [x + dx, y + dy, w, h]});
 }
@@ -2321,6 +2323,7 @@ builder.heard = m => {
   if (!m.editing) { if (on) leave(); return; }
   state = m.editing;
   if (!on) enter();
+  if (drag && !asked) return;           // the patch changed elsewhere mid-drag: drawn when the drag ends
   release();
   if (addedFrom) { const made = widgets().find(i => !addedFrom.has(i.id)); addedFrom = null; if (made) sel = made.id; }
   // a control the layout update drew again has lost what the host's feedback had set (a colour, a name's fit): all of it again
@@ -2329,7 +2332,7 @@ builder.heard = m => {
   render();
   later();
 };
-builder.drawn = () => { if (on) { stage.append(ov); render(); later(); } };
+builder.drawn = () => { if (on && !drag) { stage.append(ov); render(); later(); } };   // never under a drag: its box and pointer go with the overlay
 window.__lumen = window.__lumen || {};
 window.__lumen.builder = {get on() { return on; }, get state() { return state; }, get selected() { return sel; }, get here() { return here; },
   get items() { return items; }, frameOf, select, ask};

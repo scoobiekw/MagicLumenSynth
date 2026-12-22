@@ -103,7 +103,8 @@ class ServedLayout:
     """The layout as served. `make_layout()` returns its XML (touchosc_export.xml_for_patch's), or None
     while there is none; `signature()` something cheap that changes when the layout would.
     `arrange(root)`, when given, changes the layout's tree before it is served and returns notes
-    ([text]) of what it couldn't show: the patch's Layout document (layout_tree.arrange, #688),
+    ([text]) of what it couldn't show, and may set `whole` to have that version served as a whole
+    layout, never as updates: the patch's Layout document (layout_tree.arrange, #688),
     so both controllers show its edits. One that fails leaves the layout as it was generated.
     `listeners` are called with the new version, off the lock, when a layout or an update is made."""
 

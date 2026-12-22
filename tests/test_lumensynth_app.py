@@ -322,7 +322,7 @@ def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pa
     assert got["controller_serving"]["running"] is False and got["controller_serving"]["qr"] is None
     try:
         saved = app.post("/api/settings", {"controller": {"on": True}})
-        assert saved["ok"] and saved["controller"] == {"on": True, "code": code}
+        assert saved["ok"] and saved["controller"] == {"on": True, "code": code, "editing": False}
         serving = saved["controller_serving"]
         assert serving["running"] and serving["port"] == app.controller_port, serving
         assert serving["urls"][0].endswith(f":{app.controller_port}/?k={code}")

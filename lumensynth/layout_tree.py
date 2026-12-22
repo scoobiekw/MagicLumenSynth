@@ -557,6 +557,34 @@ def _plays(w):
     return w["kind"], json.dumps(w.get("bind"), sort_keys=True)
 
 
+def uncopied(w):
+    """Why a widget like `w`, which the generator doesn't make, can't be drawn as a copy of one it
+    makes yet, or "" when it can."""
+    if w["kind"] == controller_layout.CONTAINER:
+        return "a card can't be added whole yet"
+    if "inputs" in (w.get("settings") or {}):
+        return "a Nest control follows its output's routing: it can't be added yet"
+    if any(isinstance(v, dict) for v in (w.get("bind") or {}).values()):
+        return "it plays a different parameter on each tab: it can't be added yet"
+    if not w.get("bind"):
+        return "it plays nothing"
+    return ""
+
+
+def _on_tabs(page, where, ids):
+    """The tabs of `page` that show any of the widgets `ids` (`where`: controller_layout.scopes)."""
+    every = {t["id"] for t in page.get("tabs", [])}
+    return set().union(*(every if where[i] == [None] else set(where[i]) for i in ids))
+
+
+def _plays_as(part, w):
+    """Whether `part`, a widget as some tabs show it, plays what the generator's `w` does there."""
+    if part["kind"] != w["kind"] or set(part.get("bind") or {}) != set(w.get("bind") or {}):
+        return False
+    return all(mine == theirs or isinstance(mine, dict) and isinstance(theirs, dict) and mine.items() <= theirs.items()
+               for mine, theirs in ((v, w["bind"][k]) for k, v in (part.get("bind") or {}).items()))
+
+
 def arrange(root, section, palette=None, reading=None):
     """Change `root`, the generated layout's tree (touchosc_wire.tree's), to show Layout document
     `section` (a patch's "controller_layout", as stored; None for a patch without one). `palette`:
@@ -599,21 +627,24 @@ def arrange(root, section, palette=None, reading=None):
             if wid.rstrip("~") in was:
                 ids[wid] = ids[wid.rstrip("~")]
                 continue
-            like = alike.get(_plays(w)) if w.get("bind") and not w.get("tabs") else None
-            if like is None or any(isinstance(v, dict) for v in w["bind"].values()) or "inputs" in (w.get("settings") or {}):
+            like = None if uncopied(w) or w.get("tabs") else alike.get(_plays(w))
+            if like is None:
                 notes.append(f'"{wid}" on page "{page["id"]}" is not one the generator makes')
                 continue
             ids[wid] = [n[0] for n in _copied(nodes[like], w, frame, nodes[(PAGE, theirs["id"])])]
+        shown, showed = controller_layout.scopes(page), controller_layout.scopes(theirs)
         for wid, (w, frame) in was.items():
-            mine, rest = now.get(wid), now.get(wid + "~")
-            if mine is None and rest is None:
+            # the widget, and the "~" parts a tab keeps of it when its tabs aren't edited together
+            # (controller_layout.mark_edited): the tree has one control for them all
+            parts = [i for i in now if i.rstrip("~") == wid]
+            if not parts:
                 _remove(nodes[wid])
                 continue
-            if mine is None or rest is not None:    # its tabs are some edited, some generated: one control in the tree
-                if mine is None or _stands(*mine) != _stands(*rest):
-                    notes.append(f'"{wid}" on page "{page["id"]}" differs between the tabs that share it')
+            mine = now[parts[0]]
+            if _on_tabs(page, shown, parts) != _on_tabs(theirs, showed, [wid]) or any(_stands(*now[i]) != _stands(*mine) for i in parts):
+                notes.append(f'"{wid}" on page "{page["id"]}" differs between the tabs that share it')
                 continue
-            if mine[0].get("bind") != w.get("bind") or mine[0]["kind"] != w["kind"]:
+            if not all(_plays_as(now[i][0], w) for i in parts):
                 notes.append(f'"{wid}" on page "{page["id"]}" plays something else than the generator\'s')
             if _stands(*mine) != _stands(w, frame) and all(math.isfinite(v) for v in mine[1]):
                 _move(nodes[wid], frame, mine[1], mine[0])

@@ -13,8 +13,9 @@ store, and what it did, for Undo.
         control, or one that plays something else on each tab
     {"do": "regenerate", "page": id, "tab": tab id or None}
         the page, or one of its tabs, as the generator makes it: what was edited there is gone
-An edit to a widget is one to every tab that shows it (controller_layout.mark_edited); the rest of
-the page stays generated.
+An edit to a widget is one to every tab that shows it, and to every tab that shows the card it
+is in (controller_layout.mark_edited); the rest of the page stays generated. Both controllers
+have one control for a widget whatever tabs show it, so every part of it is edited alike.
 
 `Builder` is one host's edit mode: who may edit and when (ADR 0016: allowed by a setting, off by
 default; never while an Output is on air; one page at a time), the served layout arranged by the
@@ -23,6 +24,8 @@ as a step of its undo history (Host.apply_edits).
 """
 import copy
 import logging
+import secrets
+import threading
 
 from . import controller_layout
 from . import graph_history
@@ -31,6 +34,7 @@ from . import layout_tree
 log = logging.getLogger(__name__)
 
 LEAST = controller_layout.GRID                  # a widget's least width and height
+ADDED = "added/"                                # how the id of a widget made here starts: added/<kind>/<six random hex digits>
 Error = controller_layout.LayoutDocumentError
 
 
@@ -49,21 +53,29 @@ def _page(doc, page_id):
     return page
 
 
-def _find(page, wid):
-    """(the widget, the list it is in, its container's corner on the canvas) of widget `wid`."""
-    def walk(widgets, ox, oy):
+def _parts(page, wid):
+    """[(the widget, the list it is in, its container's corner on the canvas, the page's own widget
+    it is or is in)] of widget `wid` and of the "~" parts other tabs keep of it (a widget whose
+    tabs weren't edited together is one for each, controller_layout.mark_edited): `wid`'s first."""
+    base, found = str(wid).rstrip("~"), []
+
+    def walk(widgets, ox, oy, top):
         for w in widgets:
-            if w["id"] == wid:
-                return w, widgets, (ox, oy)
-            if w["kind"] == controller_layout.CONTAINER:
-                found = walk(w["widgets"], ox + w["frame"][0], oy + w["frame"][1])
-                if found is not None:
-                    return found
-        return None
-    found = walk(page.get("widgets", []), 0, 0)
-    if found is None:
+            if w["id"].rstrip("~") == base:
+                found.append((w, widgets, (ox, oy), top or w))
+            elif w["kind"] == controller_layout.CONTAINER:
+                walk(w["widgets"], ox + w["frame"][0], oy + w["frame"][1], top or w)
+    walk(page.get("widgets", []), 0, 0, None)
+    if not any(w["id"] == wid for w, *_ in found):
         raise Error(f'page "{page["id"]}" has no widget "{wid}"')
-    return found
+    return sorted(found, key=lambda part: part[0]["id"] != wid)
+
+
+def _edited(page, parts):
+    """Mark what the widgets `parts` (`_parts`) show on as edited: the tabs of the page's own
+    widget each is or is in, since a card is kept whole (read before the edit changes them)."""
+    scopes = controller_layout.scopes(page)
+    return sorted({s for *_, top in parts for s in scopes[top["id"]]}, key=str)
 
 
 def _plays(w):
@@ -88,53 +100,44 @@ def _called(w):
     return (w["kind"].replace("_", " ") + (f" {last}" if last.isdigit() else "")).capitalize()
 
 
-def _move(page, op):
-    w, _, (ox, oy) = _find(page, op.get("id"))
+def _move(doc, page, op):
+    parts = _parts(page, op.get("id"))
     x, y, width, height = _whole(op.get("frame"), 4)
-    frame = [x - ox, y - oy, max(LEAST, width), max(LEAST, height)]
-    resized = frame[2:] != list(w["frame"][2:])
-    scopes = controller_layout.scopes(page)[w["id"]]
-    w["frame"] = frame
-    if "moves" in (w.get("settings") or {}):        # a Nest control: one place now, whatever is routed
-        w["settings"] = {k: v for k, v in w["settings"].items() if k != "moves"}
+    width, height = (min(max(LEAST, v), most) for v, most in zip((width, height), doc["canvas"]))
+    x, y = (max(0, min(v, most - size)) for v, size, most in zip((x, y), (width, height), doc["canvas"]))   # kept on the canvas
+    resized = [width, height] != list(parts[0][0]["frame"][2:])
+    scopes = _edited(page, parts)
+    for w, _, (ox, oy), _ in parts:
+        w["frame"] = [x - ox, y - oy, width, height]
+        if "moves" in (w.get("settings") or {}):    # a Nest control: one place now, whatever is routed
+            w["settings"] = {k: v for k, v in w["settings"].items() if k != "moves"}
     controller_layout.mark_edited(page, scopes)
-    return f"{'Resize' if resized else 'Move'} {_called(w)}"
+    return f"{'Resize' if resized else 'Move'} {_called(parts[0][0])}"
 
 
 def _remove(page, op):
-    w, among, _ = _find(page, op.get("id"))
-    scopes = controller_layout.scopes(page)[w["id"]]
-    among.remove(w)
+    parts = _parts(page, op.get("id"))
+    scopes = _edited(page, parts)
+    for w, among, *_ in parts:
+        among.remove(w)
     controller_layout.mark_edited(page, scopes)
-    return f"Remove {_called(w)}"
-
-
-def addable(w):
-    """Why widget `w` of the generator's can't be added as a copy yet, or "" when it can."""
-    if w["kind"] == controller_layout.CONTAINER:
-        return "a card can't be added whole yet"
-    if "inputs" in (w.get("settings") or {}):
-        return "a Nest control follows its output's routing: it can't be added yet"
-    if any(isinstance(v, dict) for v in (w.get("bind") or {}).values()):
-        return "it plays a different control on each tab: it can't be added yet"
-    if not w.get("bind"):
-        return "it plays nothing"
-    return ""
+    return f"Remove {_called(parts[0][0])}"
 
 
 def _add(doc, fresh, page, op):
     source = next((w for p in fresh["pages"] for w, _ in controller_layout.placed(p) if w["id"] == op.get("from")), None)
     if source is None:
         raise Error(f'the generator makes no widget "{op.get("from")}"')
-    if addable(source):
-        raise Error(f"{_called(source)}: {addable(source)}")
+    why = layout_tree.uncopied(source)
+    if why:
+        raise Error(f"{_called(source)}: {why}")
     x, y = _whole(op.get("at"), 2)
     used = {w["id"] for p in doc["pages"] for w, _ in controller_layout.placed(p)}
-    n = next(n for n in range(1, len(used) + 2) if f"added/{source['kind']}/{n}" not in used)
+    wid = next(i for i in iter(lambda: f"{ADDED}{source['kind']}/{secrets.token_hex(3)}", None) if i not in used)
     w = {k: copy.deepcopy(v) for k, v in source.items() if k != "tabs"}
     width, height = (min(v, most // 3) for v, most in zip(source["frame"][2:], doc["canvas"]))    # a Setup page's fader is the page high
-    w.update(id=f"added/{source['kind']}/{n}", frame=[max(0, min(x, doc["canvas"][0] - width)), max(0, min(y, doc["canvas"][1] - height)),
-                                                      width, height])
+    w.update(id=wid, frame=[max(0, min(x, doc["canvas"][0] - width)), max(0, min(y, doc["canvas"][1] - height)),
+               width, height])
     page.setdefault("widgets", []).append(w)
     controller_layout.mark_edited(page, [None])
     return f"Add {_called(w)}"
@@ -154,7 +157,7 @@ def edit(section, fresh, op):
         tab = next((t for t in page.get("tabs", []) if t["id"] == op.get("tab")), None)
         did = f"Regenerate {(tab or {}).get('label') or page['title']}"
     elif do == "move":
-        did = _move(page, op)
+        did = _move(doc, page, op)
     elif do == "remove":
         did = _remove(page, op)
     elif do == "add":
@@ -162,7 +165,7 @@ def edit(section, fresh, op):
     else:
         raise Error(f"the builder has no edit {do!r}")
     kept = controller_layout.stored(controller_layout.check(doc))
-    return (kept if controller_layout.edited(kept) or section is not None else None), did
+    return (kept if controller_layout.edited(kept) else None), did       # a patch with nothing edited has none
 
 
 def palette(fresh):
@@ -176,7 +179,7 @@ def palette(fresh):
             elif w["kind"] != "label" and w.get("bind"):
                 of = _plays(w)[:-1]             # the instance, or the Matrix and its output
                 yield {"id": w["id"], "label": " · ".join([" ".join(of).replace("_", " "), _called(w)] if of else [_called(w)]),
-                       "kind": w["kind"], "why": addable(w)}
+                       "kind": w["kind"], "why": layout_tree.uncopied(w)}
     pages = [{"page": p["title"], "widgets": list(offered(p.get("widgets", [])))} for p in fresh["pages"]]
     return [p for p in pages if p["widgets"]]
 
@@ -185,11 +188,12 @@ class Builder:
     """One host's edit mode. `layout`: the served layout (served_layout.ServedLayout), whose
     `arrange` hook is this one's `arrange`; `colours()`: the palette the layout is generated in;
     `offered()`: whether pages may edit at all (File > Settings > Web controller > Allow editing);
-    `allowed()`: why editing is refused now, or "" (an Output on air). One page edits at a time:
+    `on_air()`: why editing is refused now, or "" (an Output on air). One page edits at a time:
     `begin(who)` takes the turn, `end(who)` gives it back."""
 
-    def __init__(self, host, colours=lambda: None, offered=lambda: True, allowed=lambda: ""):
-        self.host, self.colours, self.offered, self.allowed = host, colours, offered, allowed
+    def __init__(self, host, colours=lambda: None, offered=lambda: True, on_air=lambda: ""):
+        self.host, self.colours, self.offered, self.on_air = host, colours, offered, on_air
+        self.lock = threading.RLock()   # one begin, edit or end at a time (each page has its thread)
         self.layout = None              # set by whoever makes the served layout with self.arrange
         self.editor = None              # who edits now
         self.reading = None             # what arrange read of the layout it last arranged while someone edits
@@ -213,7 +217,7 @@ class Builder:
             return []
         reading = {} if self.editor is not None else None
         notes = layout_tree.arrange(root, section, self.colours(), reading)
-        if reading is not None:
+        if reading is not None and self.editor is not None:    # not one read as the editing ended
             self.reading = reading
         for note in notes:
             log.warning("the controller layout: %s", note)
@@ -225,35 +229,44 @@ class Builder:
             return "Editing is off: File > Settings > Web controller > Allow editing switches it on"
         if self.editor is not None and self.editor is not who:
             return "Another controller is editing the layout"
-        return self.allowed()
+        return self.on_air()
 
     def begin(self, who):
         """`who` starts editing: the builder's state (`state`). Raises ValueError saying why not."""
-        why = self.refused(who)
-        if why:
-            raise ValueError(why)
-        self.editor = who
-        try:
-            self.layout.refresh(force=True)         # read for the builder (arrange, above)
-            return self.state()
-        except Exception:
-            self.end(who)
-            raise
+        with self.lock:
+            why = self.refused(who)
+            if why:
+                raise ValueError(why)
+            self.editor, self.reading = who, None
+            try:
+                self.layout.refresh(force=True)     # read for the builder (arrange, above)
+                return self.state()
+            except Exception:
+                self.end(who)
+                raise
 
     def end(self, who):
-        if self.editor is who:
-            self.editor, self.reading = None, None
+        with self.lock:
+            if self.editor is who:
+                self.editor, self.reading = None, None
+
+    def steps(self):
+        """{"undo": what the patch's Undo would take back, when that is a step of the Layout
+        document alone, else None; "redo": likewise}: the builder takes back its own kind of
+        edit, never one to the node graph (the app's Edit > Undo takes any)."""
+        labels, ours = self.host.history(), self.host.history_only(controller_layout.FIELD)
+        return {k: labels[k] if ours[k] else None for k in (graph_history.UNDO, graph_history.REDO)}
 
     def state(self):
         """What the builder's page draws: {"doc": the document in full, "nodes": {widget id: the
         ids of its nodes in the served layout, its control first}, "names": {widget id: what to
         call it}, "warnings" (controller_layout.warnings),
         "notes": what of the document the served layout can't show yet, "palette" (`palette`),
-        "undo", "redo": what the patch's Undo and Redo would do, or None, "grid"}."""
+        "undo", "redo": what Undo and Redo would do here (`steps`), or None, "grid"}."""
         reading = self.reading
         if reading is None:
             raise ValueError("The layout couldn't be read for editing" + (f": {self.layout.error}" if self.layout.error else ""))
-        steps = self.host.history()
+        steps = self.steps()
         names = {w["id"]: _called(w) for p in reading["doc"]["pages"] for w, _ in controller_layout.placed(p)}
         return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names,
                 "warnings": controller_layout.warnings(reading["doc"]), "notes": list(self.layout.notes),
@@ -262,16 +275,24 @@ class Builder:
 
     def edit(self, who, op):
         """`who`, editing, does `op`: an edit (`edit`), or {"do": "undo"} or {"do": "redo"}, the
-        patch's own. The builder's state after it. Raises ValueError for one that can't be done."""
-        why = self.refused(who) or ("" if self.editor is who else "Start editing first")
-        if why:
-            raise ValueError(why)
-        host, do = self.host, op.get("do") if isinstance(op, dict) else None
-        if do in (graph_history.UNDO, graph_history.REDO):
-            edits, did = [{"op": do}], None
-        else:
-            section, did = edit(self.section(), self.reading["fresh"], op)
-            edits = [{"op": controller_layout.OP, "section": section}]
-        host.at_next_frame(lambda: host.apply_edits(edits, did))    # on the frame thread: applied when it returns
-        self.layout.refresh()
-        return self.state()
+        patch's own while its step is one of the Layout document's (`steps`). The builder's state
+        after it. Raises ValueError for one that can't be done."""
+        with self.lock:
+            why = self.refused(who) or ("" if self.editor is who else "Start editing first")
+            if why:
+                raise ValueError(why)
+            host, do = self.host, op.get("do") if isinstance(op, dict) else None
+            if do in (graph_history.UNDO, graph_history.REDO):
+                if self.steps()[do] is None:
+                    raise ValueError(f"Nothing of the layout to {do}: the patch's last step is the app's to {do}")
+                edits, did = [{"op": do}], None
+            else:
+                reading = self.reading
+                if reading is None:
+                    raise ValueError("The layout couldn't be read for editing")
+                section, did = edit(self.section(), reading["fresh"], op)
+                edits = [{"op": controller_layout.OP, "section": section}]
+            # on the frame thread, and applied when it returns: a step of the Layout document compiles nothing
+            host.at_next_frame(lambda: host.apply_edits(edits, did))
+            self.layout.refresh()
+            return self.state()

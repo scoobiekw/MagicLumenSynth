@@ -92,7 +92,7 @@ SIDES = ["side_a_src1", "side_a_src2", "side_b_src1", "side_b_src2"]
 def setup_fader(fresh):
     """A fader of a Setup page that plays one control: (its page's id, the widget)."""
     return next((p["id"], w) for p in fresh["pages"] if p["menu"] == "setup" and "tabs" not in p
-                for w, _ in controller_layout.placed(p) if w["kind"] == "fader" and not layout_builder.addable(w))
+                for w, _ in controller_layout.placed(p) if w["kind"] == "fader" and not layout_tree.uncopied(w))
 
 
 # --- an edit, done to the document
@@ -143,17 +143,84 @@ def test_a_widget_removed_is_gone_from_its_tabs_and_regenerating_brings_it_back(
     for tab in SIDES[:-1]:
         section, did = layout_builder.edit(section, fresh, {"do": "regenerate", "page": "perform", "tab": tab})
         assert owned(section, "perform")[tab] == controller_layout.GENERATED
-    assert did == "Regenerate A2" or did.startswith("Regenerate ")
+    assert did == "Regenerate B1"
     assert owned(section, "perform")[SIDES[-1]] == controller_layout.EDITED
     section, _ = layout_builder.edit(section, fresh, {"do": "regenerate", "page": "perform", "tab": None})
-    assert not controller_layout.edited(section)
-    assert SATURATION in placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")
+    assert section is None                          # nothing edited: the patch has no section again
+
+
+def test_a_widget_dragged_off_the_canvas_is_kept_on_it(instrument):
+    fresh = instrument[2]
+    _, was = placed(fresh, "perform")[SATURATION]
+    section, _ = layout_builder.edit(None, fresh, {"do": "move", "page": "perform", "id": SATURATION, "frame": [5000, -300, was[2], was[3]]})
+    assert placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")[SATURATION][1] == [1024 - was[2], 0, was[2], was[3]]
+    section, _ = layout_builder.edit(None, fresh, {"do": "move", "page": "perform", "id": SATURATION, "frame": [0, 0, 4000, 4000]})
+    assert placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")[SATURATION][1] == [0, 0, 1024, 768]
+
+
+EDGES = ["side_a_edges", "side_b_edges"]
+DELAY = "perform/container/side_a_delay"                # a card both Edges tabs show
+
+
+def one_tab_edited(fresh, tab):
+    """The instrument's section with Perform's `tab` edited alone, nothing moved: a widget it
+    shares with another tab is two now, the other tab's with "~" after its id."""
+    doc = copy.deepcopy(fresh)
+    controller_layout.mark_edited(doc["pages"][0], [tab])
+    return controller_layout.stored(controller_layout.check(doc))
+
+
+def test_an_edit_to_a_widget_is_one_to_every_part_of_it_when_its_tabs_were_edited_apart(instrument):
+    """Both controllers have one control for a widget, whatever tabs show it: when one of its tabs
+    was edited alone, moving or removing it does so on the other tab too, and both show it."""
+    root, _, fresh = instrument
+    section = one_tab_edited(fresh, EDGES[0])
+    parts = placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")
+    assert DELAY in parts and DELAY + "~" in parts and owned(section, "perform")[EDGES[1]] == controller_layout.GENERATED
+    x, y, w, h = parts[DELAY][1]
+    moved, _ = layout_builder.edit(section, fresh, {"do": "move", "page": "perform", "id": DELAY, "frame": [x + 16, y + 8, w, h]})
+    assert [owned(moved, "perform")[t] for t in EDGES] == [controller_layout.EDITED] * 2
+    now = placed(controller_layout.drawn(controller_layout.check(moved), fresh), "perform")
+    assert now[DELAY][1] == now[DELAY + "~"][1] == [x + 16, y + 8, w, h]
+    tree, reading = copy.deepcopy(root), {}
+    assert layout_tree.arrange(tree, moved, None, reading) == []        # the one control stands there
+    card = every(tree)[reading["nodes"][DELAY][0]]
+    was = every(root)[reading["nodes"][DELAY][0]]
+    assert layout_tree._prop(card, "frame")[:2] == [v + d for v, d in zip(layout_tree._prop(was, "frame")[:2], (16, 8))]
+    gone, _ = layout_builder.edit(section, fresh, {"do": "remove", "page": "perform", "id": DELAY})
+    assert not [i for i in placed(controller_layout.drawn(controller_layout.check(gone), fresh), "perform") if i.rstrip("~") == DELAY]
+    tree, reading = copy.deepcopy(root), {}
+    assert layout_tree.arrange(tree, gone, None, reading) == []
+    assert card[0] not in every(tree)
+
+
+def test_an_edit_to_a_widget_in_a_card_is_kept_when_the_card_shows_on_more_tabs_than_it(instrument):
+    """A card is kept whole, so an edit to one of its widgets is one to every tab the card shows
+    on: here a card every tab shows, with a fader only the four sides' tabs play."""
+    fresh = copy.deepcopy(instrument[2])
+    page = fresh["pages"][0]
+    card = next(w for w in page["widgets"] if w["kind"] == controller_layout.CONTAINER and any(c["id"] == SATURATION for c in w["widgets"]))
+    del card["tabs"]
+    for w in card["widgets"]:
+        w.pop("tabs", None)
+    controller_layout.check(fresh)
+    scopes = controller_layout.scopes(page)
+    assert scopes[card["id"]] == [None] and scopes[SATURATION] == SIDES
+    _, was = placed(fresh, "perform")[SATURATION]
+    section, _ = layout_builder.edit(None, fresh, {"do": "move", "page": "perform", "id": SATURATION, "frame": [was[0] + 16, was[1], was[2], was[3]]})
+    assert owned(section, "perform")[None] == controller_layout.EDITED
+    assert placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")[SATURATION][1][0] == was[0] + 16
+    section, _ = layout_builder.edit(section, fresh, {"do": "remove", "page": "perform", "id": SATURATION})
+    assert SATURATION not in placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")
 
 
 def test_a_patch_without_a_layout_document_has_none_again_once_nothing_is_edited(instrument):
     fresh = instrument[2]
     section, _ = layout_builder.edit(None, fresh, {"do": "regenerate", "page": "perform", "tab": None})
     assert section is None
+    section, _ = layout_builder.edit(None, fresh, {"do": "remove", "page": "perform", "id": SATURATION})
+    section, _ = layout_builder.edit(section, fresh, {"do": "regenerate", "page": "perform", "tab": None})
+    assert section is None                          # edited, then regenerated: none either
 
 
 def test_a_widget_of_another_page_is_added_as_a_copy_that_plays_the_same(instrument):
@@ -164,11 +231,12 @@ def test_a_widget_of_another_page_is_added_as_a_copy_that_plays_the_same(instrum
     assert owned(section, "perform")[None] == controller_layout.EDITED
     assert all(o == controller_layout.GENERATED for s, o in owned(section, "perform").items() if s is not None)
     drawn = placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")
-    added, frame = drawn["added/fader/1"]
-    assert frame == [400, 300, min(source["frame"][2], 1024 // 3), min(source["frame"][3], 768 // 3)]
+    (first, (added, frame)), = ((i, at) for i, at in drawn.items() if i.startswith("added/fader/"))
+    assert source["frame"][3] > 256 and frame == [400, 300, source["frame"][2], 256]    # a third of the canvas at most
     assert (added["kind"], added["bind"], added.get("settings")) == (source["kind"], source["bind"], source.get("settings"))
     section, _ = layout_builder.edit(section, fresh, {"do": "add", "page": "perform", "from": source["id"], "at": [500, 300]})
-    assert "added/fader/2" in placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")
+    both = [i for i in placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform") if i.startswith("added/fader/")]
+    assert len(both) == 2 and first in both         # each has an id of its own, and keeps it
 
 
 def test_what_cant_be_added_yet_says_why(instrument):
@@ -203,11 +271,12 @@ def test_an_added_widget_is_drawn_as_a_copy_of_the_generators_control(instrument
     tree, reading = copy.deepcopy(root), {}
     assert layout_tree.arrange(tree, section, None, reading) == []
     perform = next(n for n in tree[5] if layout_tree._name(n) == "perform")
-    copied = next(n for n in perform[5] if n[0] == reading["nodes"]["added/fader/1"][0])
+    added = next(i for i in reading["nodes"] if isinstance(i, str) and i.startswith("added/fader/"))
+    copied = next(n for n in perform[5] if n[0] == reading["nodes"][added][0])
     original = every(tree)[reading["nodes"][source["id"]][0]]
     assert copied[4] == original[4] and copied[0] != original[0]            # it plays the same, a control of its own
     width, height = layout_tree._prop(original, "frame")[2:]
-    assert layout_tree._prop(copied, "frame") == [400.0, 300.0, min(width, 1024 // 3), min(height, 768 // 3)]
+    assert height > 256 and layout_tree._prop(copied, "frame") == [400.0, 300.0, width, 256.0]
     again = copy.deepcopy(root)
     layout_tree.arrange(again, section, None, second := {})
     assert second["nodes"] == reading["nodes"]                        # the same ids each time it is made
@@ -237,6 +306,22 @@ def test_an_edit_is_kept_by_the_patch_shown_by_the_served_layout_and_undone(runn
     assert builder.editor is None
 
 
+def test_the_builder_undoes_layout_edits_and_leaves_the_node_graphs_steps_to_the_app(running):
+    host, builder = running
+    host.apply_edits([{"op": "rename", "id": "crossfader", "name": "Crossfade"}])
+    assert host.history()["undo"] is not None           # a step of the node graph's
+    state = builder.begin("tablet")
+    assert state["undo"] is None
+    with pytest.raises(ValueError, match="Nothing of the layout to undo"):
+        builder.edit("tablet", {"do": "undo"})
+    assert host.history()["undo"] is not None           # still there
+    state = builder.edit("tablet", {"do": "remove", "page": "perform", "id": SATURATION})
+    assert state["undo"] == "Remove Saturation"
+    state = builder.edit("tablet", {"do": "undo"})
+    assert state["undo"] is None and state["redo"] == "Remove Saturation"
+    builder.end("tablet")
+
+
 def test_one_page_edits_at_a_time_and_only_while_it_is_allowed(running):
     host, builder = running
     builder.begin("tablet")
@@ -249,7 +334,7 @@ def test_one_page_edits_at_a_time_and_only_while_it_is_allowed(running):
     builder.end("tablet")
     with pytest.raises(ValueError, match="Start editing first"):
         builder.edit("phone", {"do": "undo"})
-    builder.allowed = lambda: "Video Out is on air"
+    builder.on_air = lambda: "Video Out is on air"
     with pytest.raises(ValueError, match="on air"):
         builder.begin("phone")
     assert builder.editor is None
@@ -292,7 +377,7 @@ def test_a_page_edits_over_its_socket_and_every_page_is_sent_the_layout_as_it_le
         again = phone.until(lambda m: "update" in m or "layout" in m, timeout=10)
         assert layout_tree._prop(every(again["layout"]["root"])[fader], "frame")[0] == before[0] + 40
         tablet.send({"edit": {"do": "move", "page": "perform", "id": "nothing", "frame": [0, 0, 8, 8]}})
-        failed = tablet.until(lambda m: "editing" in m, timeout=10)
+        failed = tablet.until(lambda m: "error" in m, timeout=10)
         assert 'no widget "nothing"' in failed["error"] and failed["editing"]["undo"] == "Move Saturation"
         tablet.close()                              # a page that goes gives its turn back
         end = time.monotonic() + 5
@@ -324,6 +409,14 @@ BUILDER = "window.__lumen.builder"
 HUE = "perform/fader/side_a_s1_color/hue_shift"
 
 
+WAIT = 30.0                             # for the page to hear back, on a machine running the whole suite
+
+
+def snapped(v):
+    """`v` on the 8 px grid, as the page snaps it (Math.round: a half goes up)."""
+    return int((v / 8 + 0.5) // 1) * 8
+
+
 def drag(b, start, end):
     """A pointer pressed on the edit mode's overlay at `start`, moved to `end` and let go (canvas px)."""
     b.evaluate("""(() => {
@@ -342,32 +435,32 @@ def test_the_page_moves_resizes_removes_and_undoes_a_widget_by_touch(served):
     host, builder, controller = served
     frame = f"(() => {{ const b = {BUILDER}, it = b.items.find(i => i.id === '{HUE}'); return it ? b.frameOf(it) : null; }})()"
     with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
-        until_true(b, "document.body.className === 'on' && document.documentElement.classList.contains('can-edit')",
+        until_true(b, "document.body.className === 'on' && document.documentElement.classList.contains('can-edit')", WAIT,
                    why="the page isn't offered Edit layout")
         b.evaluate("document.getElementById('ebtn').click()")
-        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", WAIT, why="the page never started editing")
         assert b.evaluate(f"{BUILDER}.here.page.id + '/' + {BUILDER}.here.tab.id") == "perform/side_a_src1"
         x, y, w, h = b.evaluate(frame)
         node = builder.reading["nodes"][HUE][0]
         served_at = layout_tree._prop(every(builder.layout.root)[node], "frame")
         drag(b, [x + w / 2, y + h / 2], [x + w / 2 + 43, y + h / 2 + 2])              # a move snaps to the 8 px grid
-        until_true(b, f"{BUILDER}.state.undo === 'Move Hue shift'", why="the move never came back from the host")
-        moved = [round((x + 43) / 8) * 8, round((y + 2) / 8) * 8, w, h]
+        until_true(b, f"{BUILDER}.state.undo === 'Move Hue shift'", WAIT, why="the move never came back from the host")
+        moved = [snapped(x + 43), snapped(y + 2), w, h]
         assert b.evaluate(frame) == moved and b.evaluate(f"{BUILDER}.selected") == HUE
         assert layout_tree._prop(every(builder.layout.root)[node], "frame")[0] == served_at[0] + moved[0] - x   # the served layout's
         drag(b, [moved[0] + w, moved[1] + h], [moved[0] + w + 17, moved[1] + h - 30])     # by its bottom right corner
-        until_true(b, f"{BUILDER}.state.undo === 'Resize Hue shift'", why="the resize never came back")
-        right, bottom = round((moved[0] + w + 17) / 8) * 8, round((moved[1] + h - 30) / 8) * 8
+        until_true(b, f"{BUILDER}.state.undo === 'Resize Hue shift'", WAIT, why="the resize never came back")
+        right, bottom = snapped(moved[0] + w + 17), snapped(moved[1] + h - 30)
         assert b.evaluate(frame) == [moved[0], moved[1], right - moved[0], bottom - moved[1]]
         b.evaluate("document.getElementById('edelete').click()")
-        until_true(b, f"{BUILDER}.state.undo === 'Remove Hue shift' && {frame} === null", why="the widget was never removed")
+        until_true(b, f"{BUILDER}.state.undo === 'Remove Hue shift' && {frame} === null", WAIT, why="the widget was never removed")
         for _ in range(3):
             b.evaluate("document.getElementById('eundo').click()")
         until_true(b, f"{BUILDER}.state.undo === null && JSON.stringify({frame}) === '{json.dumps([x, y, w, h], separators=(',', ':'))}'",
-                   why="Undo never put the widget back")
+                   WAIT, why="Undo never put the widget back")
         assert controller_layout.FIELD not in host.patch()
         b.evaluate("document.getElementById('edone').click()")
-        until_true(b, f"!{BUILDER}.on && !document.getElementById('eov')", why="Done never left edit mode")
+        until_true(b, f"!{BUILDER}.on && !document.getElementById('eov')", WAIT, why="Done never left edit mode")
     end = time.monotonic() + 5
     while builder.editor is not None and time.monotonic() < end:
         time.sleep(0.02)

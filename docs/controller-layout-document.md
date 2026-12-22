@@ -303,20 +303,22 @@ then shows **Edit layout**. One page edits at a time, the others see each edit a
 TouchOSC is served the same layout.
 
 It is refused while an Output is on air. That is one the app can tell is watched: a Full Screen
-or a Mapping's projector showing on a display, or an NDI or OMT Output with a receiver. A Spout
-or Syphon sender sends whether or not anything receives it (a Full Screen with no display sends
-one too), so it doesn't count, and the setting is its guard.
+or a Mapping's projector showing on a display, or an NDI or OMT Output with a receiver. An Output
+over Spout or Syphon sends whether or not anything receives it (a Full Screen with no display
+does too), so it doesn't count, and the setting is its guard. An Output that goes on air, or the
+setting switched off, under a page that edits ends its editing at its next edit.
 
 In edit mode a box stands over each widget the layout shows now, and a bar offers:
 
 - **Arrange / Play**: in Arrange a touch selects a widget and a drag moves it, or resizes it by
-  a corner, on the 8 px grid (the arrow keys nudge, Shift for 1 px); in Play touches play the
-  layout, to change page or tab;
+  a corner, on the 8 px grid (the arrow keys nudge, Shift for 1 px), kept on the canvas; in Play
+  touches play the layout, to change page or tab;
 - **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
   makes that plays one thing, found by name; what can't be added yet says why), **Regenerate…**
   (this tab, or the whole page, back to what the generator makes: an overwrite);
 - **Undo / Redo**: the patch's own (Edit > Undo in the app's page too): each edit is one step,
-  named for what it did ("Move Saturation");
+  named for what it did ("Move Saturation"). The builder takes back steps of the Layout document
+  only: with a step of the node graph on top its Undo is off, and the app's takes that one;
 - the warnings of the page shown (the style rules, above), a warned widget's box in amber.
 
 The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
@@ -324,12 +326,28 @@ The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" 
 full, and kept by the running patch as the live edit `{"op": "controller_layout", "section"}`
 (edits.py: the section set whole, nothing compiled). An edit to a widget is one to every tab that
 shows it, so moving a control the four sides share makes those four tabs edited and leaves the
-rest generated. The section is saved with the patch (File > Save), and a patch with nothing
-edited has none.
+rest generated; one to a widget in a card is one to every tab the card shows on, a card being
+kept whole. Both controllers have one control for a widget whatever tabs show it, so where a
+widget's tabs were edited apart (it is two in the document, the second with "~" after its id) an
+edit is done to every part of it. The section is saved with the patch (File > Save), and a
+patch with nothing edited has none, again once everything edited is regenerated.
 
-Not built yet: rebinding a widget, its label, colour and settings; pages and tabs of the user's
-own; adding a card, a Group or a module whole (below), a control that follows the tabs, or a Nest
-control; editing one tab alone of several that share a control; a menu item for `on_controller`.
+The page that edits is told the builder's state after each of its edits, and when the layout
+changes under it (an edit in the app, a module added).
+
+Not built yet:
+
+- rebinding a widget, its label, colour and settings; pages and tabs of the user's own;
+- adding a card, a Group or a module whole (below), a control that follows the tabs, a Nest
+  control, or one kept off the layout by `on_controller` (the palette is what the generator
+  made); a menu item for `on_controller`;
+- adding to the tab shown alone: an added widget shows on every tab of its page, and what every
+  tab shows goes back to generated only with the whole page;
+- one tab alone of several that share a control: Regenerate for one such tab makes it generated
+  in the document, and both controllers show the generator's place on all of them until the
+  others are regenerated or the control is moved again (noted when the layout is made);
+- telling open pages that Allow editing changed (a page learns it when it connects: reload it),
+  and taking the turn from a page left in edit mode (it ends when that page goes).
 
 ## Adding a Group or a module whole
 

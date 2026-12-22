@@ -1005,7 +1005,7 @@ class App:
         # one layout served to both TouchOSC and the web controller: made once, the same version (#721)
         # the builder (#688): the layout arranged by the patch's Layout document, and its edit mode
         builder = Builder(host, colours=lambda: touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"]),
-                          offered=lambda: settings.read_controller(self.folder)["editing"], allowed=self.editing_refused)
+                          offered=lambda: settings.read_controller(self.folder)["editing"], on_air=self.editing_refused)
         layout = builder.layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature,
                                                arrange=builder.arrange)
         self.touchosc_server = TouchOscServer(layout)
@@ -2284,8 +2284,8 @@ class App:
         """Why a web controller page can't edit the layout now (the builder, ADR 0016), or "":
         never while an Output is on air. Here that is one the app can tell is watched: a Full
         Screen or a Mapping's projector showing on a display, or an NDI or OMT Output with a
-        receiver. A Spout or Syphon sender sends whether or not anything receives it, so it
-        doesn't count (a Full Screen with no display still sends one): the setting is its guard."""
+        receiver. An Output over Spout or Syphon sends whether or not anything receives it, so
+        it doesn't count (a Full Screen with no display still sends so): the setting is its guard."""
         host = self.host
         if host is None or host.graph is None:
             return "No patch is running"
@@ -2296,7 +2296,10 @@ class App:
         live = sorted(iid for iid, o in host.status()["outputs"].items() if watched(o))
         if not live:
             return ""
-        names = host.read(lambda: [host.graph.instances[i].name if i in host.graph.instances else i for i in live])
+        def named():
+            instances = host.graph.instances if host.graph is not None else {}     # a patch may have closed since
+            return [instances[i].name if i in instances else i for i in live]
+        names = host.read(named)
         return f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} on air: the layout is edited while no Output is shown or received"
 
     def served_touchosc_signature(self):

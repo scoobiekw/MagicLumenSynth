@@ -4005,6 +4005,12 @@ class Host:
         with self.lock:
             return self._graph_history.labels()
 
+    def history_only(self, field):
+        """Whether the step Undo, and the one Redo, would take changed only the patch's `field`:
+        {"undo": bool, "redo": bool} (graph_history.History.only)."""
+        with self.lock:
+            return self._graph_history.only(field)
+
     @staticmethod
     def _history_op(edits):
         """True for an undo batch, False for a redo one, None for any other. Raises ManifestError

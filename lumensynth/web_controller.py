@@ -467,8 +467,13 @@ class WebController:
         self.follow()
         with self.lock:
             clients = [c for c in self.clients if not c.closed and c.version is not None]
+        builder = self.builder
         for c in clients:
-            self._send_layout(c)
+            if self._send_layout(c) and builder is not None and builder.editor is c and builder.reading is not None:
+                try:                    # the patch changed under the page that edits: what it edits, as it is now
+                    c.send({"editing": builder.state()})
+                except ValueError:
+                    pass
 
     def follow(self):
         """The addresses (and the parameters) the layout listens on, as of its version now."""
@@ -508,7 +513,8 @@ class WebController:
 
     def _send_layout(self, client, have=None):
         """Bring `client` to the layout's version (`have`: the one it says it has, else the one it
-        was last sent): the updates since, if it has the whole layout they follow, else the whole."""
+        was last sent): the updates since, if it has the whole layout they follow, else the whole.
+        Whether anything was sent."""
         with client.llock:              # the socket's thread and the feedback thread both bring it
             with client.lock:
                 has = client.version if have is None else have
@@ -517,15 +523,16 @@ class WebController:
                 if self.layout.base is not None:
                     with client.lock:
                         client.version = has        # up to date
-                return
+                return False
             with client.lock:
                 client.version = due.version
             if isinstance(due, Whole):
                 client.send(self.whole(due))
-                return
+                return True
             for v, nodes_changed in due.changes:
                 nodes, scripts = packed(nodes_changed)
                 client.send({"update": {"version": v, "nodes": nodes, "scripts": scripts}})
+            return True
 
     # ------------------------------------------------------------ a page's WebSocket
     def full(self, page=""):
@@ -651,6 +658,11 @@ class WebController:
         builder, error = self.builder, None
         try:
             if asked == "begin":
+                with self.lock:
+                    here = list(self.clients)
+                holder = builder.editor
+                if holder is not None and holder is not client and (holder.closed or holder not in here):
+                    builder.end(holder)         # a page that has gone (this one's old socket, often): its turn is over
                 state = builder.begin(client)
             elif asked == "end":
                 builder.end(client)
@@ -659,6 +671,8 @@ class WebController:
                 state = builder.edit(client, asked)
         except ValueError as e:                 # refused, or an edit that can't be done: as it was
             error = str(e)
+            if not builder.offered() or builder.on_air():
+                builder.end(client)             # editing went off, or an Output on air, under it: its turn is over
             state = builder.state() if builder.editor is client and builder.reading is not None else None
         except Exception:
             log.exception("web controller: a page's edit")
