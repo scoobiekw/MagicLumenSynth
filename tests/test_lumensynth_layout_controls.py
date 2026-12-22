@@ -435,7 +435,7 @@ def test_a_pad_is_added_for_two_numbers_that_go_together_and_no_others(rig):
 NEST = "nest:sources"
 
 
-@pytest.mark.parametrize("kind", ["mark_fader", "mark_xy", "preset", "container"])
+@pytest.mark.parametrize("kind", ["mark_fader", "mark_xy", "preset", "crosspoint", "container"])
 def test_a_nest_control_is_added_to_its_own_page_and_follows_the_routing_as_its_original_does(rig, kind):
     page = next(p for p in rig.fresh["pages"] if p["id"] == NEST)
     source = next(w for w, _ in controller_layout.placed(page) if w["kind"] == kind and layout_tree.uncopied(w))
@@ -449,6 +449,52 @@ def test_a_nest_control_is_added_to_its_own_page_and_follows_the_routing_as_its_
     assert len(set(places)) <= 1                                    # wherever its input is routed, it stands where it was put
     with pytest.raises(Error, match="only be added to its own page"):
         do(rig, None, do="add", **{"from": source["id"]}, at=[0, 0])
+
+
+def test_every_crosspoint_and_salvo_is_offered_and_a_salvos_button_goes_on_any_page(rig):
+    offered = {w["id"]: w for p in layout_builder.palette(rig.fresh) for w in p["widgets"]}
+    mine = [w for p in rig.fresh["pages"] for w, _ in controller_layout.placed(p) if w["kind"] in ("crosspoint", "salvo")]
+    assert len(mine) > 30 and all(w["id"] in offered for w in mine)
+    source = next(w for w in mine if w["kind"] == "salvo")
+    assert offered[source["id"]] == {"id": source["id"], "label": f"destinations · {source['settings']['salvo']}", "kind": "salvo", "why": ""}
+    section, _ = do(rig, None, do="add", **{"from": source["id"]}, at=[400, 300])
+    (w, _), = added(rig, section)
+    _, nodes, notes = serve(rig, section)
+    assert notes == [] and layout_tree._prop(nodes[w["id"]][0], "tag") == layout_tree._prop(nodes[source["id"]][0], "tag")
+
+
+@pytest.mark.parametrize("only", [None, SIDES[1]])
+def test_a_matrix_output_added_is_held_to_confirm_an_input_that_feeds_back(rig, only):
+    section, _ = do(rig, None, do="add", bind={"address": "/lumensynth/sources/output1"}, at=[8, 300], **({"only": only} if only else {}))
+    (w, _), = added(rig, section)
+    _, nodes, notes = serve(rig, section)
+    assert notes == [] and any('"confirm"' in (layout_tree._prop(n, "script") or "") for n in nodes[w["id"]])
+
+
+def test_a_copy_that_stands_in_two_groups_one_edited_apart_has_ids_of_its_own_in_each(rig):
+    """serve() refuses two nodes of one id."""
+    page = rig.fresh["pages"][0]
+    edges = [t["id"] for t in page["tabs"] if t["id"].endswith("_edges")]
+    section, _ = do(rig, None, do="add", bind={"address": HUE}, at=[400, 300])
+    doc = controller_layout.drawn(section, rig.fresh)
+    w = next(w for w in doc["pages"][0]["widgets"] if w["id"].startswith("added/"))
+    w["tabs"] = [*SIDES, *edges]
+    controller_layout.mark_edited(doc["pages"][0], w["tabs"])
+    section = controller_layout.stored(doc)
+    x, y, wide, high = drawn(rig, rig.fresh)[SATURATION][1]
+    section, _ = do(rig, section, do="move", id=SATURATION, frame=[x + 8, y, wide, high], only=SIDES[0])
+    _, nodes, notes = serve(rig, section)
+    assert notes == [] and len(nodes[w["id"]]) == 6                 # it and its name, in the edges' group and both of the sides'
+
+
+def test_a_joystick_that_would_follow_the_tabs_isnt_offered():
+    """It plays one camera, so what each tab's own would need is refused."""
+    offered = layout_builder.Offered([{"id": i, "label": i, "params": [{"address": f"/lumensynth/{i}/zoom", "name": "Zoom", "type": "float"}],
+                                       "pads": [{"kind": "joystick", "name": "Pan / Tilt", "x": f"/lumensynth/{i}/pan_speed", "y": f"/lumensynth/{i}/tilt_speed"}]}
+                                      for i in ("cam1", "cam2")])
+    zoom = {"id": "z", "kind": "fader", "frame": [0, 0, 40, 200], "bind": {"address": {t: f"/lumensynth/{i}/zoom" for t, i in (("a", "cam1"), ("b", "cam2"))}}}
+    (only,) = layout_builder.follows({"id": "p", "tabs": [{"id": "a"}, {"id": "b"}], "widgets": [zoom]}, offered)
+    assert only["pads"] == [] and [p["name"] for p in only["params"]] == ["Zoom"]
 
 
 def test_a_nest_control_is_added_to_one_output_alone(rig):

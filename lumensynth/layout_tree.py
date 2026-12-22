@@ -751,19 +751,18 @@ def _own(base, wid):
     return f"{base}~{re.sub(r'[^0-9A-Za-z]+', '_', wid)}"
 
 
-def _copied(entry, widget, frame, page, named=None, key=None):
+def _copied(entry, widget, frame, page, key, named=None):
     """A copy of the nodes of one of the generator's widgets (`entry`), for `widget` of the
     document, standing at `frame` on the canvas among `page`'s (its (PAGE, id) entry). The copy
     plays what the original plays; its first node is the control. `named`: (the start of its
     nodes' names, what the copy's have there), where that isn't the control's name with the
-    widget's id (a card's: `_card_named`). `key`: what its nodes' ids are made from, its own id
-    but for a second copy of it."""
+    widget's id (a card's: `_card_named`). `key`: what its nodes' ids are made from."""
     _, (ox, oy), nodes = entry
     home, corner, _ = page
     made = copy.deepcopy(nodes)
     base, own = named or (_name(nodes[0]), _own(_name(nodes[0]), widget["id"]))
     for n in made:
-        _renewed(n, key or widget["id"], base, own)
+        _renewed(n, key, base, own)
     x, y, w, h = _rect(nodes[0])
     _move((home, (ox, oy), made), [x + ox, y + oy, w, h], frame, widget, to=corner)
     home[5].extend(made)
@@ -813,7 +812,9 @@ def uncopied(w):
     if w["kind"] == "label":                        # a heading: its text, or the name the host sends it
         follow = (w.get("settings") or {}).get("follow")
         return "it shows a different name on each tab: it can only be added to its own page" if isinstance(follow, dict) else ""
-    if "inputs" in (w.get("settings") or {}):
+    if w["kind"] == "salvo":                        # it names what it loads itself
+        return ""
+    if w["kind"] == "crosspoint" or "inputs" in (w.get("settings") or {}):
         return "a Nest control follows its output's routing: it can only be added to its own page"
     if any(isinstance(v, dict) for v in (w.get("bind") or {}).values()):
         return "it plays a different parameter on each tab: it can only be added to its own page"
@@ -840,6 +841,7 @@ def _plays_as(part, w):
 
 # --- what a widget has of its own: what it plays, its settings, its label, its colour
 MAKES = (*controller_layout.FLOATS, "xy", "joystick", "choice", "button", "colour_pad", "text")   # the kinds a control is made of (layout_controls.Maker)
+NAMING = ("crosspoint", "salvo")                        # the kinds that name what they play in their settings, not a "bind"
 REMADE = ("double_tap", "spring", "mode", "hold")       # the settings a control is made with (layout_controls.Maker)
 ROLES = {"layer": "layers", "slot": "slots"}            # the colour roles that are a list, as the palette names them
 
@@ -1386,7 +1388,7 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
     box = next((box for group, box in routed if like in nodes and group is nodes[like][0]), None) if not makes else None
     if box is not None:                             # of a PTZ camera's panel: shown with it
         homes = [(*nodes[like][:2], [])]
-    for k, (home, corner, tabs) in enumerate(homes):
+    for home, corner, tabs in homes:
         if makes:
             try:
                 made = _made(maker, (home, corner, tabs), page, [w], shown, frame, colours, _own("made", wid), f"{wid}|{_name(home)}")
@@ -1396,7 +1398,7 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
             home[5].extend(made)
             was, shapes = "fader" if w["kind"] in controller_layout.FLOATS else w["kind"], {id(n): _rect(n) for n in made}
         else:
-            made = _copied(source, w, frame, (home, corner, []), named, key=f"{wid}|{_name(home)}" if k else wid)
+            made = _copied(source, w, frame, (home, corner, []), f"{wid}|{_name(home)}", named)
             was, shapes = rig.kinds[like]["kind"], {id(c): _rect(n) for c, n in zip(made, source[2])}
         why = _shaped((home, corner, made), was, w, frame, shapes)
         _finished((home, corner, made), w, None if makes else rig.kinds[like], page, colours, tabs)

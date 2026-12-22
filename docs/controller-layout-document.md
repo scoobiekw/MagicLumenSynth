@@ -455,8 +455,8 @@ Undo step ("Add Hue shift").
 - It shows on every tab of the page, or, one that follows the tabs, on those it has a parameter
   for; with **This tab** picked, on the tab shown alone, which plays its own parameter.
 - A copy (`"from"`: the generator's widget) of what follows its page's tabs or its output's
-  routing, a Perform side's control or card or a Nest control, is added to that page alone, on the
-  tabs its original shows on; its `"of"` setting names the original. A Nest control's copy
+  routing, a Perform side's control or card or a Nest control (a crosspoint too), is added to that
+  page alone, on the tabs its original shows on; a Salvo's button goes on any page. Its `"of"` setting names the original. A Nest control's copy
   stands in the one place it was put, whatever its output routes. On any other page the row
   is greyed and says so.
 

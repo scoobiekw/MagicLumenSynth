@@ -615,7 +615,7 @@ def _copy_of(doc, fresh, page, op):
     def follows_on(w):                              # which of the generator's each one that follows its tabs is a copy of
         w.pop("tabs", None)
         settings = {k: v for k, v in (w.get("settings") or {}).items() if k != "moves"}     # a Nest control stands in one place
-        if w["kind"] == controller_layout.CONTAINER or why and layout_tree.uncopied(w):
+        if w["kind"] in (controller_layout.CONTAINER, *layout_tree.NAMING) or why and layout_tree.uncopied(w):
             settings["of"] = w["id"]
         if settings:
             w["settings"] = settings
@@ -779,7 +779,7 @@ def follows(page, offered):
         there = {(p["kind"], p["x"], p["y"]) for i in tabs.values() for p in of[i]["pads"]}
         pads = [{"kind": p["kind"], "name": p["name"],
                  "bind": {f: {t: at(p[f], i) for t, i in tabs.items() if (p["kind"], at(p["x"], i), at(p["y"], i)) in there} for f in ("x", "y")}}
-                for p in of[first]["pads"]]
+                for p in of[first]["pads"] if p["kind"] != "joystick"]           # which plays one camera
         called = [of[i]["label"] for i in tabs.values()]
         alike = touchosc_export._common(called)     # "Side A · S1 colour" and "Side B · S2 colour": "colour"
         label = alike.lstrip(" ·") if all(c.endswith(alike) for c in called) else " / ".join(dict.fromkeys(called))
@@ -798,6 +798,14 @@ def swatches(palette):
     return out + [{"colour": {"role": k}, "label": k.capitalize(), "rgb": touchosc_palette.to_hex(c)} for k, c in singles.items()]
 
 
+def _named(w):
+    """What the palette calls a widget that names what it plays in its settings (layout_tree.NAMING)."""
+    s = w.get("settings") or {}
+    if w["kind"] == "salvo":
+        return f"{str(s.get('matrix', '')).replace('_', ' ')} · {s.get('salvo') or s.get('filter_set') or _called(w)}"
+    return f"Source {s['place']}" if "place" in s else f"Input {s['input']}" if "input" in s else _called(w)
+
+
 def palette(fresh):
     """What the builder offers to add: [{"page": a page's title, "widgets": [{"id", "label",
     "kind", "why": why it can't be added yet, or ""}]}] of the generator's document `fresh`: every
@@ -808,6 +816,8 @@ def palette(fresh):
             if w["kind"] == controller_layout.CONTAINER:
                 yield {"id": w["id"], "label": f"{_called(w).lower()} · the whole card", "kind": w["kind"], "why": layout_tree.uncopied(w)}
                 yield from offered(w["widgets"])
+            elif w["kind"] in layout_tree.NAMING:
+                yield {"id": w["id"], "label": _named(w), "kind": w["kind"], "why": layout_tree.uncopied(w)}
             elif w["kind"] != "label" and w.get("bind"):
                 of = _plays(w)[:-1]             # the instance, or the Matrix and its output
                 yield {"id": w["id"], "label": " · ".join([" ".join(of).replace("_", " "), _called(w)] if of else [_called(w)]),

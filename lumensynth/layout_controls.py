@@ -143,6 +143,8 @@ class Maker:
         elif kind in PADS:
             nodes = [e._xy_nodes(self.pp, name, *slots, frame, colour), e._under(name, text, (x, y + h, w, e.LABEL_H), follow)]
         elif kind == "choice":
+            if len(set(slot.addresses())) == 1 and e._crosspoint(*slot.params[0]):
+                slot = e.Slot(slot.key, slot.text, slot.params[:1], slot.names)     # one crosspoint on every tab: its row holds to confirm a Feedback one
             nodes = e._row_nodes(self.pp, name, slot, frame, colour, named=False)
             nodes.append(e.label(name + "_name", text, (x, y - e.HEAD_H, w, e.HEAD_H), 12, follow=follow))
         elif kind == "colour_pad":

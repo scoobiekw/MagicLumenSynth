@@ -371,7 +371,9 @@ let lift = null, lifted = false;        // the row under the pointer; whether th
 addPane.addEventListener("pointerdown", e => {
   lifted = false;
   const button = e.target.closest("button");
-  if (addPane.filled === fillAdd && button && button.row && !button.disabled) lift = {pointer: e.pointerId, button, start: [e.clientX, e.clientY], ghost: null};
+  if (addPane.filled !== fillAdd || !button || !button.row || button.disabled) return;
+  lift = {pointer: e.pointerId, button, start: [e.clientX, e.clientY], ghost: null};
+  button.setPointerCapture(e.pointerId);        // a quick drag has left the pane by its first move
 });
 addPane.addEventListener("pointermove", e => {
   if (!lift || e.pointerId !== lift.pointer) return;
@@ -379,7 +381,6 @@ addPane.addEventListener("pointermove", e => {
     const dx = Math.abs(e.clientX - lift.start[0]), dy = Math.abs(e.clientY - lift.start[1]);
     if (Math.hypot(dx, dy) < 8 || e.pointerType === "touch" && dx < dy) return;
     lifted = true;
-    lift.button.setPointerCapture(e.pointerId);
     lift.ghost = Object.assign(document.createElement("div"), {id: "eghost", textContent: lift.button.row.name});
     document.body.append(lift.ghost);
     addPane.classList.add("away");      // out of sight, not gone: it holds the pointer
@@ -411,7 +412,7 @@ $("edelete").addEventListener("click", remove);
 $("eturn").addEventListener("click", turn);
 $("ekind").addEventListener("click", () => pane(menu, fillKind));
 $("eedit").addEventListener("click", () => pane(menu, fillEdit));
-$("eaddb").addEventListener("click", () => { opened = null; pane(addPane, fillAdd); });
+$("eaddb").addEventListener("click", () => { opened = null; lifted = false; pane(addPane, fillAdd); });
 $("efind").addEventListener("input", () => addPane.filled());
 $("eregen").addEventListener("click", () => pane(menu, fillRegenerate));
 $("ewarn").addEventListener("click", () => pane(menu, fillWarnings));

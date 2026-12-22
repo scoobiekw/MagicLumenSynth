@@ -1170,10 +1170,10 @@ def test_a_parameter_dragged_from_add_onto_the_page_is_a_control_that_plays_it_a
         assert b.evaluate(f"{rows}.length") > modules                                   # a line for each, and what follows the tabs
         b.evaluate("(() => { const f = document.getElementById('efind'); f.value = 'uvc1_color hue'; f.dispatchEvent(new Event('input')); })()")
 
-        def drag_out(x, y):                                                             # a point of the canvas
+        def drag_out(x, y, steps=6):                                                    # a point of the canvas
             left, top, width, height = b.evaluate(f"(() => {{ const r = {rows}[0].getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
             to = b.evaluate(f"(() => {{ const r = document.getElementById('eov').getBoundingClientRect(); return [r.left + {x} * r.width / 1024, r.top + {y} * r.height / 768]; }})()")
-            b.drag([left + width / 2, top + height / 2], to, steps=6)
+            b.drag([left + width / 2, top + height / 2], to, steps=steps)
         drag_out(304, 304)
         until_true(b, f"({BUILDER}.selected || '').startsWith('added/fader/')", why="the control never came back selected")
         wid = b.evaluate(f"{BUILDER}.selected")
@@ -1196,10 +1196,13 @@ def test_a_parameter_dragged_from_add_onto_the_page_is_a_control_that_plays_it_a
         assert controller_layout.FIELD not in host.patch()                              # the one step it was
         b.evaluate("document.getElementById('eonly').click()")
         b.evaluate("document.getElementById('eaddb').click()")
-        drag_out(304, 304)
+        drag_out(304, 304, steps=1)                                                     # so quick its first move is outside the list
         until_true(b, f"({BUILDER}.state.undo || '').endsWith(' alone')", why="the control never came back added to the tab alone")
         tab = b.evaluate(f"{BUILDER}.here.tab.id")
         assert [w["tabs"] for i, (w, _) in placed(builder.reading["doc"], "perform").items() if i.startswith("added/")] == [[tab]]
+        b.evaluate("document.getElementById('eaddb').click()")
+        b.evaluate(f"{rows}[0].click()")                                                # by keyboard, after a drag: with no pointer down before it
+        until_true(b, f"{BUILDER}.items.filter(i => i.id.startsWith('added/')).length === 2", why="a row activated after a drag added nothing")
 
 
 @in_a_browser
