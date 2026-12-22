@@ -154,7 +154,12 @@ if ($LASTEXITCODE) {
 Unlock
 
 Step "Building the Windows exe"
-Native cmd /c "$PSScriptRoot\$BuildScript"   # its full path: cmd may not start in this folder; it moves a copy running from dist\ aside
+$env:LUMENSYNTH_RELEASE = "1"            # not a local build (lumensynth\devices.py)
+try {
+    Native cmd /c "$PSScriptRoot\$BuildScript"   # its full path: cmd may not start in this folder; it moves a copy running from dist\ aside
+} finally {
+    Remove-Item Env:LUMENSYNTH_RELEASE   # a build by hand in this window afterwards is a local one
+}
 
 Step "Self-testing the exe (it opens its window for a few seconds)"
 foreach ($exe in $Exes) {

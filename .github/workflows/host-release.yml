@@ -209,6 +209,7 @@ jobs:
         shell: cmd
         run: |
           set PYTHON=python
+          set LUMENSYNTH_RELEASE=1
           build_lumensynth.bat
 
       - name: Self-test (exit 2 here, as the runner has no GL 3.3 to draw with)

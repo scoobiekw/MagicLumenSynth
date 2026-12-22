@@ -253,7 +253,8 @@ and a geometry cluster (an XY pad) stands on the left with its rows inside it, s
 beside it stand taller; a row that fits its own cluster goes inside it too. Groups of one design (the same Controls) that the
 Perform view plays get a tab per chain and per effect for each copy (A1, A2, A FX, B1, B2, B FX), but
 tabs of the same kind share one set of controls, which the tab points at its Group, as Resolume's
-`/selected` does; a control a Group lacks is hidden on that tab. A Control of one input of a module
+`/selected` does; a control a Group lacks is hidden on that tab. Copies that differ a little stay
+one design, so an effect removed, added or replaced on one side leaves the pages as they were. A Control of one input of a module
 (a Compositor's blend mode for layer 3) goes with the chain feeding that input, so layer 2's blend
 mode sits on A2's page. Every other Group gets a tab, in patch
 order. Along the bottom, a master row: a page of its own for each Group feeding the source pickers (an

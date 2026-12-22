@@ -391,6 +391,7 @@ from . import audio_host
 from . import bundled
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
+from . import devices
 from . import first_run
 from . import fonts as fonts_module
 from . import groups
@@ -2210,7 +2211,8 @@ class App:
                 return {"ok": False, "error": f"there is no bundled patch called {name!r}"}
             except (OSError, ValueError) as e:
                 return {"ok": False, "error": f"can't read the patch: {e}"}
-            result = self._load(lambda: self.host.load_patch(doc), None)
+            local = devices.local_build()       # this computer's cameras put back (devices.py)
+            result = self._load(lambda: self.host.load_patch(devices.restore(self.folder, doc) if local else doc), None)
             if result["ok"]:
                 result["about"] = bundled.about(name)
             return result
@@ -2356,6 +2358,12 @@ class App:
 
     def _load(self, load, name):
         def run():
+            if devices.local_build() and self.host.graph is not None:
+                try:                        # the running patch's cameras, for the next time it opens
+                    devices.remember(self.folder, self.host.patch(),
+                                     lambda module, pid: self.host.registry.get(module).parameter(pid).default)
+                except Exception:           # never in the way of opening a patch
+                    log.warning("couldn't keep the patch's camera settings", exc_info=True)
             load()
             return self.frame
         ok, result = self.on_frame_thread(run)
