@@ -52,7 +52,9 @@ def test_a_physics_group_is_built_of_the_modules_the_app_has(name, tmp_path):
         m = manifest(i["module"])                             # no new module: each is one the app ships
         assert i["version"] == m["version"]
         params = {p["id"]: p for p in m["parameters"]}
-        assert set(i["params"]) <= set(params)
+        per_port = {pid for pid, p in params.items() if p.get("per_port")}       # a Compositor's mode<n>
+        assert {pid.rstrip("0123456789") if pid.rstrip("0123456789") in per_port else pid
+                for pid in i["params"]} <= set(params)
         for pid, (lo, hi) in i.get("range", {}).items():      # a Control's narrowed Range stays in the module's
             assert params[pid]["range"][0] <= lo < hi <= params[pid]["range"][1]
     controls = doc["group"]["controls"]
@@ -92,3 +94,40 @@ def test_a_physics_group_swaps_in_and_draws_a_frame_that_isnt_empty_or_flat(ctx,
     lum = picture[..., :3] @ LUMA
     assert lum.mean() > 0.03                                  # not empty
     assert lum.std() > 0.03 and np.ptp(lum) > 0.2             # not flat
+
+
+def _draw(ctx, tmp_path, name, size=(320, 180)):
+    with Host(size, ctx=ctx, folder=str(tmp_path)) as h:
+        h.load_patch(copy.deepcopy(STARTER_PATCH))
+        assert h.apply_control_message("/lumensynth/group1/swap", [name])
+        (out,) = [p["port"] for p in groups.find(h.patch(), "group1")["ports"] if p["dir"] == "out"]
+        h.run_frame()
+        return h.read_output(*out)
+
+
+def test_newtons_rings_are_reflected_light_so_the_centre_where_the_lens_touches_is_black(ctx, tmp_path):
+    doc = group_library.GroupLibrary(str(tmp_path)).read("Physics/Newton's rings")
+    gap = {i["id"]: i for i in doc["instances"]}["gap"]
+    assert gap["params"]["reflected"] and gap["params"]["path_offset"] == 0
+    picture = _draw(ctx, tmp_path, "Physics/Newton's rings")
+    h, w = picture.shape[:2]
+    centre = picture[h // 2 - 2:h // 2 + 3, w // 2 - 2:w // 2 + 3, :3]
+    assert centre.max() < 0.03                                # black at every wavelength, not dark blue
+    assert (picture[..., :3] @ LUMA).max() > 0.5              # and bright rings round it
+
+
+def test_the_wire_mesh_is_light_through_two_meshes_multiplied(ctx, tmp_path):
+    doc = group_library.GroupLibrary(str(tmp_path)).read("Physics/Wire mesh")
+    by_id = {i["id"]: i for i in doc["instances"]}
+    layers = {w["to"][1]: w["from"][0] for w in doc["wires"] if w["to"][0] == "overlay"}
+    assert by_id["overlay"]["module"] == "compositor"
+    assert by_id[layers["layer1"]]["module"] == "solid"       # the light behind
+    for n in (2, 3):                                          # each mesh multiplies it: its wires block the light
+        assert by_id[layers[f"layer{n}"]]["module"] == "pattern"
+        assert by_id["overlay"]["params"][f"mode{n}"] == "multiply"
+    light = by_id[layers["layer1"]]["params"]["color"]
+    picture = _draw(ctx, tmp_path, "Physics/Wire mesh")
+    lum = picture[..., :3] @ LUMA
+    assert lum.min() < 0.1                                    # dark where the wires are (smoothed at this size)
+    light_lum = np.array([int(light[i:i + 2], 16) / 255 for i in (1, 3, 5)]) @ LUMA
+    assert 0.7 < lum.max() <= light_lum + 0.01                # multiplying only takes light away
