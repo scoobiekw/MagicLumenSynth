@@ -344,13 +344,13 @@
       "id": "gen_spiral_bloom",
       "module": "milkdrop_lumensynth_spiral_bloom",
       "name": "Spiral Bloom",
-      "version": "1.0.3022104589"
+      "version": "1.1.3022104589"
     },
     {
       "id": "gen_shader_tide",
       "module": "milkdrop_lumensynth_shader_tide",
       "name": "Shader Tide",
-      "version": "1.0.3414879673"
+      "version": "1.1.3414879673"
     },
     {
       "id": "gen_plasma",
@@ -493,7 +493,7 @@
         "source_mix": 0.5,
         "zoom": 1.02
       },
-      "version": "1.0.3022104589"
+      "version": "1.1.3022104589"
     },
     {
       "id": "fx_loop_color",
@@ -5516,14 +5516,14 @@
       }
     },
     "milkdrop_lumensynth_spiral_bloom": {
-      "1.0.3022104589": {
+      "1.1.3022104589": {
         "dialect": "milkdrop",
         "name": "LumenSynth - Spiral Bloom",
         "text": "[preset00]\nfRating=3.000000\nfGammaAdj=1.000000\nfDecay=0.930000\nfVideoEchoZoom=1.000000\nfVideoEchoAlpha=0.000000\nnVideoEchoOrientation=0\nnWaveMode=0\nbAdditiveWaves=0\nbWaveDots=0\nbWaveThick=1\nbModWaveAlphaByVolume=0\nbMaximizeWaveColor=1\nbTexWrap=0\nbDarkenCenter=1\nfWaveAlpha=0.700000\nfWaveScale=1.000000\nfWaveSmoothing=0.500000\nfWaveParam=0.000000\nfZoomExponent=1.000000\nzoom=1.030000\nrot=0.020000\ncx=0.500000\ncy=0.500000\ndx=0.000000\ndy=0.000000\nwarp=0.200000\nsx=1.000000\nsy=1.000000\nwave_r=1.000000\nwave_g=0.600000\nwave_b=0.200000\nwave_x=0.500000\nwave_y=0.500000\nob_size=0.010000\nob_r=0.100000\nob_g=0.000000\nob_b=0.300000\nob_a=1.000000\nib_size=0.000000\nib_a=0.000000\nnMotionVectorsX=12\nnMotionVectorsY=9\nmv_a=0.000000\nshapecode_0_enabled=1\nshapecode_0_sides=6\nshapecode_0_additive=1\nshapecode_0_thickOutline=1\nshapecode_0_textured=0\nshapecode_0_num_inst=3\nshapecode_0_x=0.5\nshapecode_0_y=0.5\nshapecode_0_rad=0.12\nshapecode_0_ang=0\nshapecode_0_r=0.2\nshapecode_0_g=0.4\nshapecode_0_b=1\nshapecode_0_a=0.5\nshapecode_0_r2=0\nshapecode_0_g2=0\nshapecode_0_b2=0.5\nshapecode_0_a2=0\nshapecode_0_border_r=1\nshapecode_0_border_g=1\nshapecode_0_border_b=1\nshapecode_0_border_a=0.5\nshape_0_per_frame1=x = 0.5 + 0.3*cos(time*0.7 + instance*2.094);\nshape_0_per_frame2=y = 0.5 + 0.3*sin(time*0.7 + instance*2.094);\nshape_0_per_frame3=ang = time + q1;\nwavecode_0_enabled=1\nwavecode_0_samples=128\nwavecode_0_sep=0\nwavecode_0_bSpectrum=0\nwavecode_0_bUseDots=0\nwavecode_0_bDrawThick=0\nwavecode_0_bAdditive=1\nwavecode_0_scaling=1.0\nwavecode_0_smoothing=0.5\nwavecode_0_r=0.3\nwavecode_0_g=1.0\nwavecode_0_b=0.6\nwavecode_0_a=0.8\nwave_0_init1=t1 = 0.25;\nwave_0_per_point1=n = n + 1; // carried from point to point\nwave_0_per_point2=x = sample;\nwave_0_per_point3=y = t1 + 0.1*sin(sample*20 + time) + value1*0.2;\nwave_0_per_point4=g = if(above(sample, 0.5), 1, 0.4);\nper_frame_init_1=q1 = 0.5; mem = 0;\nper_frame_1=wave_r = 0.5 + 0.5*sin(time*1.13);\nper_frame_2=wave_g = 0.5 + 0.5*sin(time*1.37 + 1);\nper_frame_3=zoom = zoom + 0.02*(bass - 1);\nper_frame_4=megabuf(3) = megabuf(3) + 1; mem = megabuf(3);\nper_frame_5=loop(3, q2 = q2 + 1);\nper_pixel_1=rot = rot + 0.05*rad*sin(ang*3 + time);\nper_pixel_2=zoom = zoom + 0.01*equal(rad, 0) + 0.02*(1 - rad);\n"
       }
     },
     "milkdrop_lumensynth_shader_tide": {
-      "1.0.3414879673": {
+      "1.1.3414879673": {
         "dialect": "milkdrop",
         "name": "LumenSynth - Shader Tide",
         "text": "MILKDROP_PRESET_VERSION=201\nPSVERSION=2\nPSVERSION_WARP=2\nPSVERSION_COMP=2\n[preset00]\nfDecay=1.000000\nfGammaAdj=1.000000\nnWaveMode=6\nfWaveAlpha=1.0\nfWaveParam=0.3\nwave_r=0.9\nwave_g=0.9\nwave_b=1.0\nwave_x=0.5\nwave_y=0.3\nzoom=0.990000\nrot=0.000000\nwarp=0.000000\nper_frame_1=q1 = time*0.5;\nper_frame_2=q2 = 0.5 + 0.4*sin(time);\nper_frame_3=wave_mystery = 0.3 + 0.4*sin(time*0.8);\nper_pixel_1=dx = 0.003*sin(y*10 + q1);\nwarp_1=`sampler sampler_pw_noise_lq;\nwarp_2=`float4 texsize_noise_lq;\nwarp_3=`float3 tint(float3 c) { return lerp(c, c.zxy, 0.02); }\nwarp_4=`shader_body\nwarp_5=`{\nwarp_6=`    float2 d = 0.002 * (tex2D(sampler_pw_noise_lq, uv * 0.5 + q1 * 0.01).xy - 0.5);\nwarp_7=`    float3 c = tex2D(sampler_main, uv + d);\nwarp_8=`    ret = tint(c) * 0.97 + 0.02 * GetBlur1(uv);\nwarp_9=`    ret -= 0.004;\nwarp_10=`}\ncomp_1=`shader_body\ncomp_2=`{\ncomp_3=`    float3 c = tex2D(sampler_main, uv).xyz;\ncomp_4=`    float glow = saturate(lum(GetBlur1(uv)) * 2);\ncomp_5=`    ret = c + float3(0.1, 0.2, 0.4) * glow * q2;\ncomp_6=`    ret *= 1 + 0.2*frac(time);\ncomp_7=`}\n"
