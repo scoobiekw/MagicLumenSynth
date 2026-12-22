@@ -30,7 +30,10 @@ what the generator does well (a usable instrument from any patch, rebuilt as the
 - **Ownership is per page.** A page is **generated** (rebuilt from the patch as today's export
   does) or **edited** (kept as the user left it). Editing a generated page makes it edited;
   "regenerate this page" makes it generated again. A page's menu, order and colour can change
-  without making it edited.
+  without making it edited. *Amended 2026-12-22:* on a page with tabs each tab is generated or
+  edited apart (and what shows on every tab apart from them), since Perform reads as one page of
+  eleven tabs and one moved fader would otherwise freeze them all. Regenerating a tab or a page
+  overwrites the edit there; it is not merged (`docs/controller-layout-document.md`).
 - **The web controller is the primary renderer.** TouchOSC is compiled from the same document as
   a secondary output and gets what it can express. A widget kind may be web-only (the Viewer
   tile, thumbnails): TouchOSC gets a labelled placeholder or nothing. The compile is one-way:

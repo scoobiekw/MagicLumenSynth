@@ -79,6 +79,7 @@ def test_a_newer_version_is_kept_as_it_is_and_never_edited():
     (document(page(), page()), 'two pages "p"'),
     (document(page(menu="extras")), "menu"),
     (document(page(ownership="locked")), "ownership"),
+    (document(page(tabs=[{"id": "a", "label": "A", "ownership": "locked"}])), "ownership"),
     (document(page(id="a", menu="perform"), page(id="b", menu="perform")), "one Perform page"),
     (document(page(colour={"role": "layer"})), "index"),
     (document(page(colour={"role": "plaid"})), "role"),
@@ -139,6 +140,123 @@ def test_a_generated_page_is_stored_as_a_stub_and_an_edited_one_whole():
     drawn["pages"][0]["widgets"] = [widget("perform/crossfader", frame=(196, 696, 586, 52))]
     drawn["pages"][0]["tabs"] = [{"id": "a1", "label": "A1"}]
     assert controller_layout.stored(drawn) == doc
+
+
+# --- generated or edited, each tab apart (the maintainer, 2026-12-22)
+
+def tabbed(**fields):
+    """A generated page of three tabs: a strip on them all, a fader of a's, one that a and b
+    share with an address each, and a card of c's."""
+    return page(**{"id": "perform", "ownership": "generated", "source": "perform",
+                   "tabs": [{"id": t, "label": t.upper()} for t in "abc"],
+                   "widgets": [widget("strip", frame=(8, 600, 900, 52), bind={"address": "/lumensynth/x/fade"}),
+                               widget("a's", bind={"address": "/lumensynth/a/hue"}, tabs=["a"]),
+                               widget("shared", frame=(64, 64, 48, 248),
+                                      bind={"address": {"a": "/lumensynth/a/mix", "b": "/lumensynth/b/mix"}}),
+                               widget("card", "container", (200, 64, 176, 232), tabs=["c"], widgets=[
+                                   widget("c's", frame=(8, 8, 48, 200), bind={"address": "/lumensynth/c/hue"})])],
+                   **fields})
+
+
+def owned(p):
+    return [controller_layout.ownership(p)] + [controller_layout.ownership(p, t["id"]) for t in p.get("tabs", [])]
+
+
+def test_a_tab_is_generated_or_edited_as_its_page_until_it_says():
+    p = tabbed()
+    assert owned(p) == ["generated"] * 4
+    p["tabs"][1]["ownership"] = "edited"
+    assert owned(controller_layout.check(document(p))["pages"][0]) == ["generated", "generated", "edited", "generated"]
+    assert owned(tabbed(ownership="edited")) == ["edited"] * 4
+
+
+def test_a_widget_belongs_to_the_tabs_it_shows_on_or_to_the_page_when_that_is_all_of_them():
+    assert controller_layout.scopes(tabbed()) == {"strip": [None], "a's": ["a"], "shared": ["a", "b"], "card": ["c"], "c's": ["c"]}
+    assert controller_layout.scopes(page(widgets=[widget()])) == {"w": [None]}
+
+
+def test_an_edit_to_a_widget_makes_its_tabs_edited_and_leaves_the_rest_generated():
+    p = tabbed()
+    controller_layout.mark_edited(p, controller_layout.scopes(p)["c's"])
+    assert owned(p) == ["generated", "generated", "generated", "edited"]
+    assert [w["id"] for w in p["widgets"]] == ["strip", "a's", "shared", "card"]      # nothing shared: nothing split
+    controller_layout.mark_edited(p, controller_layout.scopes(p)["shared"])
+    assert owned(p) == ["generated", "edited", "edited", "edited"]
+    controller_layout.mark_edited(p, controller_layout.scopes(p)["strip"])              # the page's own: its tabs as they were
+    assert owned(p) == ["edited"] * 4 and all("ownership" not in t for t in p["tabs"])
+    assert controller_layout.check(document(p))
+
+
+def test_a_tab_edited_alone_takes_its_own_copy_of_a_widget_it_shares():
+    """Tab a edited, b still generated: the widget they share becomes a's, kept, and b's, the
+    generator's still, which gives up the id."""
+    p = tabbed()
+    controller_layout.mark_edited(p, ["a"])
+    assert owned(p) == ["generated", "edited", "generated", "generated"]
+    by = {w["id"]: w for w in p["widgets"]}
+    assert list(by) == ["strip", "shared~", "card", "a's", "shared"]                   # the generator's, then the edited tab's
+    assert by["shared"]["bind"] == {"address": {"a": "/lumensynth/a/mix"}}
+    assert by["shared~"]["bind"] == {"address": {"b": "/lumensynth/b/mix"}}
+    assert controller_layout.scopes(p)["shared"] == ["a"] and controller_layout.scopes(p)["shared~"] == ["b"]
+    assert controller_layout.check(document(p)) and controller_layout.warnings(document(p)) == []
+
+
+def test_a_patch_stores_the_edited_tabs_widgets_and_draws_the_rest_from_the_generator():
+    fresh = document(tabbed())
+    doc = copy.deepcopy(fresh)
+    controller_layout.mark_edited(doc["pages"][0], ["a"])
+    doc["pages"][0]["widgets"][3]["frame"] = [300, 300, 48, 248]                        # a's fader, moved
+    kept = controller_layout.stored(doc)["pages"][0]
+    assert [w["id"] for w in kept["widgets"]] == ["a's", "shared"] and [t["id"] for t in kept["tabs"]] == ["a", "b", "c"]
+    assert controller_layout.drawn(controller_layout.stored(doc), fresh) == doc
+    assert controller_layout.drawn(controller_layout.stored(fresh), fresh) == fresh     # all generated: all the generator's
+    # the patch changes under it: the generator moves the strip, renames tab b and gives the page a tab d
+    later = copy.deepcopy(fresh)
+    made = later["pages"][0]
+    made["widgets"][0]["frame"] = [8, 640, 900, 52]
+    made["tabs"][1]["label"] = "Bee"
+    made["tabs"].append({"id": "d", "label": "D"})
+    made["widgets"].append(widget("d's", bind={"address": "/lumensynth/d/hue"}, tabs=["d"]))
+    now = controller_layout.drawn(controller_layout.stored(doc), later)["pages"][0]
+    by = {w["id"]: w for w in now["widgets"]}
+    assert by["strip"]["frame"] == [8, 640, 900, 52] and by["a's"]["frame"] == [300, 300, 48, 248]
+    assert [(t["id"], t["label"]) for t in now["tabs"]] == [("a", "A"), ("b", "Bee"), ("c", "C"), ("d", "D")]
+    assert owned(now) == ["generated", "edited", "generated", "generated", "generated"] and "d's" in by
+
+
+def test_an_edited_page_is_kept_whole_and_a_generated_one_the_generator_dropped_is_gone():
+    mine = page(id="mine", widgets=[widget("w-1")])
+    edited = page(id="old", source="setup:gone", widgets=[widget("old/w")])
+    stub = {"id": "s", "title": "My title", "menu": "setup", "ownership": "generated", "source": "setup:left"}
+    fresh = document(tabbed(), page(id="new", ownership="generated", source="setup:new", widgets=[widget("new/w")]))
+    doc = document(mine, edited, stub, {"id": "perform", "title": "Play", "menu": "perform", "ownership": "generated",
+                                        "source": "perform"})
+    now = controller_layout.drawn(doc, fresh)
+    assert [p["id"] for p in now["pages"]] == ["mine", "old", "perform", "new"]         # the user's order, then what is new
+    assert now["pages"][0] == mine and now["pages"][1] == edited
+    assert now["pages"][2]["title"] == "Play" and now["pages"][2]["widgets"] == fresh["pages"][0]["widgets"]
+    assert controller_layout.check(now)
+
+
+def test_regenerating_throws_the_edit_away_for_a_tab_or_for_the_whole_page():
+    """Back to generated is an overwrite, never a merge (the maintainer, 2026-12-22)."""
+    fresh = document(tabbed())
+    doc = copy.deepcopy(fresh)
+    p = doc["pages"][0]
+    controller_layout.mark_edited(p, ["a", "c", None])
+    next(w for w in p["widgets"] if w["id"] == "a's")["frame"] = [300, 300, 48, 248]
+    next(w for w in p["widgets"] if w["id"] == "card")["frame"] = [500, 64, 176, 232]
+    back = controller_layout.regenerated(doc, fresh, "perform", "a")
+    assert owned(back["pages"][0]) == ["edited", "generated", "generated", "edited"]
+    by = {w["id"]: w for w in back["pages"][0]["widgets"]}
+    assert by["a's"]["frame"] == [8, 64, 48, 248] and by["card"]["frame"] == [500, 64, 176, 232]
+    assert controller_layout.scopes(back["pages"][0])["shared"] == ["a", "b"]         # one widget again, under its own id
+    assert controller_layout.regenerated(doc, fresh, "perform") == fresh
+    assert doc["pages"][0]["ownership"] == "edited"                                     # a copy: `doc` is as it was
+    with pytest.raises(controller_layout.LayoutDocumentError, match="nothing generates"):
+        controller_layout.regenerated(document(page(id="mine")), fresh, "mine")
+    with pytest.raises(controller_layout.LayoutDocumentError, match="no tab"):
+        controller_layout.regenerated(doc, fresh, "perform", "z")
 
 
 # --- in the patch
@@ -282,6 +400,30 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert controller_layout.from_tree(root) == doc             # the same layout: the same ids
     assert (len(doc["pages"]), len(by_id(doc))) == (10, 386)
+
+
+def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
+    """Per tab, not per page (the maintainer, 2026-12-22): a control of one tab's alone makes
+    that tab edited; one a Group's copies share (A1's Saturation, which A2, B1 and B2 play too)
+    makes those four."""
+    _, _, fresh = instrument
+    doc = copy.deepcopy(fresh)
+    perform = doc["pages"][0]
+    where = controller_layout.scopes(perform)
+    alone = next(w for w, on in where.items() if len(on) == 1 and on != [None])
+    controller_layout.mark_edited(perform, where[alone])
+    edited = [t["id"] for t in perform["tabs"] if controller_layout.ownership(perform, t["id"]) == "edited"]
+    assert edited == where[alone] and controller_layout.ownership(perform) == "generated"
+    kept = controller_layout.stored(doc)
+    assert {tuple(on) for on in controller_layout.scopes(kept["pages"][0]).values()} == {tuple(edited)}
+    assert all("widgets" not in p for p in kept["pages"][1:])
+    assert controller_layout.drawn(kept, fresh) == doc
+    assert controller_layout.regenerated(doc, fresh, "perform", edited[0]) == fresh
+    sides = ["side_a_src1", "side_a_src2", "side_b_src1", "side_b_src2"]
+    assert where["perform/fader/side_a_s1_color/saturation"] == sides
+    controller_layout.mark_edited(perform, sides)
+    assert sum(controller_layout.ownership(perform, t["id"]) == "edited" for t in perform["tabs"]) == 5
+    assert controller_layout.warnings(controller_layout.check(doc)) == []
 
 
 def test_its_pages_are_the_top_bars_perform_then_each_menus(instrument):

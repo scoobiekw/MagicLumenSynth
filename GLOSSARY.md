@@ -445,7 +445,7 @@ One of the fixed set of controls a Layout document's widgets are made of (fader,
 _Avoid_: control type, component, script
 
 **Generated page**, **edited page**:
-A Layout document's page is generated (rebuilt from the patch whenever what it shows changes, as the TouchOSC export always was) or edited (kept as the user left it). Moving, resizing, binding, adding or removing a widget makes it edited; "regenerate this page" makes it generated again. Its title, menu, order and colour change without either.
+A Layout document's page is generated (rebuilt from the patch whenever what it shows changes, as the TouchOSC export always was) or edited (kept as the user left it). Moving, resizing, binding, adding or removing a widget makes it edited; "regenerate this page" makes it generated again, throwing the edit away (an overwrite, never a merge). Its title, menu, order and colour change without either. On a page with tabs each tab is generated or edited apart, and what shows on every tab (Perform's strip) apart from them: an edit to a widget makes edited the tabs that show it, so the Composition tab edited leaves A1 generated, and a tab can be regenerated alone.
 _Avoid_: auto page, custom page, locked page
 
 **Page template**:

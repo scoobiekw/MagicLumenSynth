@@ -62,8 +62,8 @@ patch; a later version may hold a list of named layouts, each this shape.
 | `colour` | A palette role (below): the page's tile and, unless a tab or widget says otherwise, its widgets' colour. |
 | `ownership` | `generated`: rebuilt from the patch whenever what it shows changes, its widgets not stored (a generated page in the section is a stub keeping its id, menu, order and colour). `edited`: kept as the user left it, widgets and all. Moving, resizing, binding, adding or removing a widget makes a page edited; changing its title, menu, order or colour does not. "Regenerate this page" sets it back to generated. |
 | `source` | Which page of the generator's this is (`perform`, `setup:<tab>`, `routing:<matrix>`, `nest:<matrix>`), so a page can be regenerated; absent for a page the user made. |
-| `tabs` | Present on a **page template** only: its tabs, each giving the context its widgets bind to, or showing widgets of its own (a widget's `tabs`). |
-| `widgets` | An edited page's widgets, in drawing order. |
+| `tabs` | Present on a **page template** only: its tabs, each giving the context its widgets bind to, or showing widgets of its own (a widget's `tabs`). A tab may carry its own `ownership` (below). |
+| `widgets` | The widgets of what is edited of it, in drawing order. |
 
 ### Page templates
 
@@ -90,6 +90,28 @@ tabs it names. A widget's `"tabs": ["<tab id>", ...]` says the same for one with
 label, a container): it shows on those tabs alone. Tabs are so the format's paging inside a page: the
 Perform page is one page whose tab row's tabs each show their own widgets over the strip, which
 shows on them all.
+
+### Generated or edited, each tab apart
+
+Ownership is kept for a page's tabs apart (the maintainer, 2026-12-22), so an edit on one
+Perform tab leaves the others to the generator:
+
+- A page's `ownership` is for what it shows on every tab (the strip; all of a page without tabs).
+  A tab's own `"ownership"` is for what that tab shows; a tab that doesn't say is as its page.
+- A widget belongs to the tabs it shows on, or to the page when that is all of them
+  (`controller_layout.scopes`). **An edit to a widget is an edit to every tab that shows it**
+  (`mark_edited`): one to a control of the Composition tab's alone makes that tab edited; one to
+  A1's Saturation, which A2, B1 and B2 play through the same widget, makes those four. The
+  builder can instead edit one tab alone: a widget it shares with a tab still generated then
+  becomes two, the edited tab's keeping the id and the generator's taking `~` after it.
+- **Stored** (`stored`): a page generated all through is a stub; an edited one is whole; one of
+  both keeps its tabs and the widgets of its edited tabs only.
+- **Drawn** (`drawn`): what is generated comes from the document the generator makes of the patch
+  now, what is edited from the section. A generated tab's label and colour follow the patch, a
+  tab the generator adds appears, generated, and a generated tab or page it no longer makes goes.
+- **Regenerate** (`regenerated`), a tab or a whole page: back to generated, and the edit there is
+  thrown away. It is an overwrite, never a merge of the edit with what the generator makes now
+  (a merge may come later). A page the user made has no `source` and nothing to regenerate.
 
 ## Widgets
 
@@ -195,8 +217,8 @@ A colour is a palette role, so File > Settings > TouchOSC palettes recolour ever
 ]
 ```
 
-A parameter the generator would place on an edited page lands here instead (`page` says where it
-would have gone): the builder's tray lists them to drag onto a page. Generated pages take theirs
+A parameter the generator would place on an edited page or tab lands here instead (`page`, and
+`tab` on a page with tabs, say where it would have gone): the builder's tray lists them to drag onto a page. Generated pages take theirs
 as ever. A tray entry whose address goes is dropped.
 
 ## Warnings

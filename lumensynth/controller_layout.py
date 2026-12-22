@@ -142,6 +142,8 @@ def _tabs(page, where):
         ids.append(t["id"])
         if "colour" in t:
             _colour(t["colour"], f'{where}, tab "{t["id"]}"')
+        if t.get("ownership", GENERATED) not in (GENERATED, EDITED):
+            raise LayoutDocumentError(f'{where}, tab "{t["id"]}": its ownership must be {GENERATED} or {EDITED}, not {t["ownership"]!r}')
     return ids
 
 
@@ -192,13 +194,20 @@ def check(doc):
 
 
 def stored(doc):
-    """`doc` as a patch saves it: a generated page as a stub (its id, title, menu, colour and
-    source: its widgets and tabs are made again from the patch), an edited page whole."""
+    """`doc` as a patch saves it: what is generated left out, to be made again from the patch
+    (`drawn`). A page generated all through is a stub (its id, title, menu, colour and source); an
+    edited one is whole; one with tabs of both keeps its tabs and its edited tabs' widgets."""
     out = copy.deepcopy(doc)
     if editable(out):
-        out["pages"] = [p if p.get("ownership") == EDITED else {k: v for k, v in p.items() if k not in ("widgets", "tabs")}
-                        for p in out["pages"]]
+        out["pages"] = [_stored(p) for p in out["pages"]]
     return out
+
+
+def _stored(page):
+    own = _owned(page).values()
+    if EDITED not in own:
+        return {k: v for k, v in page.items() if k not in ("widgets", "tabs")}
+    return page if GENERATED not in own else {**page, "widgets": _part(page, EDITED)}
 
 
 def placed(page):
@@ -231,6 +240,160 @@ def _shown(page):
                 walk(w["widgets"], on)
     walk(page.get("widgets", []), every)
     return out
+
+
+# --- Generated or edited (docs/controller-layout-document.md "Generated or edited"): a page's own
+# widgets (what shows on every tab; all of a page without tabs) and each tab's apart, so an edit
+# on one tab leaves the rest to the generator (the maintainer, 2026-12-22).
+
+def ownership(page, tab=None):
+    """GENERATED or EDITED: what `page` shows on every tab (all of a page without tabs), or with
+    `tab` what that tab alone shows. A tab that doesn't say is as its page."""
+    return _owned(page)[tab]
+
+
+def _owned(page):
+    """{None: the page's own ownership, tab id: that tab's}."""
+    return {None: page["ownership"], **{t["id"]: t.get("ownership", page["ownership"]) for t in page.get("tabs", [])}}
+
+
+def _own(page, owned):
+    """Write `owned` (as _owned gives it) on `page`: a tab says only where it differs from its page."""
+    page["ownership"] = owned[None]
+    for t in page.get("tabs", []):
+        t.pop("ownership", None)
+        if owned[t["id"]] != owned[None]:
+            t["ownership"] = owned[t["id"]]
+
+
+def scopes(page):
+    """{widget id: what it belongs to}: [None], the page itself, for one that shows on every tab
+    (any, on a page without tabs), else the ids of the tabs it shows on. An edit to a widget is an
+    edit to those (`mark_edited`)."""
+    every = [t["id"] for t in page.get("tabs", [])]
+    return {wid: [None] if on in (every, [None]) else on for wid, on in _shown(page).items()}
+
+
+def _on(w, tabs):
+    """Widget `w` as it shows on `tabs` alone (a container's widgets with it), or None when it
+    shows on none of them. A copy where it changes."""
+    w = dict(w)
+    if "tabs" in w:
+        w["tabs"] = [t for t in w["tabs"] if t in tabs]
+        if not w["tabs"]:
+            return None
+    for key, value in w.get("bind", {}).items():
+        if isinstance(value, dict):
+            value = {t: a for t, a in value.items() if t in tabs}
+            if not value:
+                return None
+            w["bind"] = {**w["bind"], key: value}
+    if w["kind"] == CONTAINER:
+        w["widgets"] = [c for c in (_on(c, tabs) for c in w["widgets"]) if c is not None]
+    return w
+
+
+def _part(page, wanted):
+    """The widgets of `page` that belong to what is `wanted` (GENERATED or EDITED) of it: one whose
+    tabs are some of each, as it shows on the wanted ones (_on)."""
+    owned, where = _owned(page), scopes(page)
+    out = []
+    for w in page.get("widgets", []):
+        on = where[w["id"]]
+        keep = [s for s in on if owned[s] == wanted]
+        if keep:
+            out.append(w if keep == on else _on(w, keep))
+    return out
+
+
+def _joined(made, kept):
+    """The generator's widgets `made`, then the edited ones `kept`: one of `made` whose id a kept
+    one has (a widget an edited tab shared with a generated one) gives it up, taking "~" after it."""
+    taken = {w["id"] for w, _ in placed({"widgets": kept})}
+    made = copy.deepcopy(made)
+    for w, _ in placed({"widgets": made}):
+        while w["id"] in taken:
+            w["id"] += "~"
+        taken.add(w["id"])
+    return made + kept
+
+
+def mark_edited(page, which):
+    """Make `which` of `page` edited, in place: None for what it shows on every tab, a tab's id
+    for what that tab shows. `scopes(page)[widget id]` for an edit to that widget, which is one to
+    every tab that shows it; [a tab's id] to edit that tab alone. A widget an edited tab shares
+    with a generated one becomes two: the edited tab's keeps the id, the generator's is the rest."""
+    owned = _owned(page)
+    missing = [s for s in which if s not in owned]
+    if missing:
+        raise LayoutDocumentError(f'page "{page["id"]}" has no tab "{missing[0]}"')
+    _own(page, {s: EDITED if s in which else was for s, was in owned.items()})
+    if GENERATED in _owned(page).values():
+        page["widgets"] = _joined(_part(page, GENERATED), _part(page, EDITED))
+
+
+def _drawn(page, made):
+    """`page` as stored, with what is generated of it drawn from `made`, the generator's page of
+    its source now. An edited tab and its widgets are kept; a generated tab is the generator's (so
+    its label and colour follow the patch), gone when the generator has none, and a tab the
+    generator has added comes after them. The stub's title, menu and colour are kept."""
+    owned = _owned(page)
+    kept = {k: page[k] for k in ("id", "title", "menu", "colour", "ownership") if k in page}
+    if EDITED not in owned.values():
+        return {**made, **kept}
+    if GENERATED not in owned.values():
+        return page
+    new = {t["id"]: t for t in made.get("tabs", [])}
+    tabs = [t if owned[t["id"]] == EDITED else dict(new[t["id"]]) for t in page.get("tabs", [])
+            if owned[t["id"]] == EDITED or t["id"] in new]
+    tabs += [dict(t) for t in made.get("tabs", []) if t["id"] not in owned]
+    owned = {None: owned[None], **{t["id"]: owned.get(t["id"], GENERATED) for t in tabs}}
+    out = {**made, **kept, "tabs": tabs}
+    _own(out, owned)
+    theirs = {**made, "ownership": owned[None],                 # the generator's page, owned as this one is
+              "tabs": [{**t, "ownership": owned[t["id"]]} for t in made.get("tabs", [])]}
+    out["widgets"] = _joined(_part(theirs, GENERATED), _part(page, EDITED))
+    if not tabs:
+        del out["tabs"]
+    return out
+
+
+def drawn(doc, fresh):
+    """`doc` as a patch stored it (`stored`), drawn in full: every generated page and tab from
+    `fresh`, the document the generator makes of the patch now, every edited one as it is. Pages
+    stay in `doc`'s order, a generated page of a source the generator no longer makes is left out,
+    and one it makes that `doc` hasn't comes last. A newer version's is drawn all generated."""
+    fresh = copy.deepcopy(fresh)
+    if not editable(doc):
+        return fresh
+    out = copy.deepcopy(doc)
+    made = {p["source"]: p for p in fresh["pages"] if "source" in p}
+    pages = []
+    for p in out["pages"]:
+        theirs = made.pop(p.get("source"), None)
+        if theirs is not None:
+            pages.append(_drawn(p, theirs))
+        elif "source" not in p or EDITED in _owned(p).values():
+            pages.append(p)
+    out["pages"] = pages + list(made.values())
+    return out
+
+
+def regenerated(doc, fresh, page_id, tab=None):
+    """`doc` with page `page_id`, or its tab `tab` alone, back to generated and drawn from `fresh`
+    (`drawn`). What was edited there is thrown away, never merged with what the generator makes
+    (the maintainer, 2026-12-22: an overwrite; a merge may come later). Raises
+    LayoutDocumentError for a page the user made (no "source") or a tab the page hasn't."""
+    out = stored(doc)
+    page = next((p for p in out["pages"] if p["id"] == page_id), None)
+    if page is None or "source" not in page:
+        raise LayoutDocumentError(f'page "{page_id}" is one the user made: nothing generates it')
+    owned = _owned(page)
+    if tab is not None and tab not in owned:
+        raise LayoutDocumentError(f'page "{page_id}" has no tab "{tab}"')
+    _own(page, {s: GENERATED if tab in (None, s) else was for s, was in owned.items()})
+    out["pages"] = [_stored(p) for p in out["pages"]]
+    return drawn(out, fresh)
 
 
 def _count(v):
