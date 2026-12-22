@@ -62,6 +62,8 @@ function where() {                      // the page, and the tab if one is known
 }
 // a warning in the widgets' names, not their ids
 const told = w => w.widgets.reduce((text, id) => text.split(`"${id}"`).join(state.names[id] || id), w.text);
+// the warnings to show now: the page's, and the whole layout's (no page: over the node budget)
+const warnedHere = () => state.warnings.filter(w => w.page === null || (!!here.page && w.page === here.page.id));
 const editedHere = () => !!here.page && (here.page.ownership === "edited" || (here.tab ? (here.tab.ownership || here.page.ownership) === "edited"
   : (here.page.tabs || []).some(t => t.ownership === "edited")));
 function release() { for (const el of held) el.style.transform = ""; held = []; }
@@ -95,7 +97,7 @@ function render() {
   $("eturn").disabled = !it || playing || !state.turns.includes(it.w.kind);
   $("eaddb").disabled = playing || !here.page;
   $("eregen").disabled = playing || !here.page || !editedHere();
-  const warned = here.page ? state.warnings.filter(w => w.page === here.page.id).length : 0, cant = state.notes.length;
+  const warned = warnedHere().length, cant = state.notes.length;
   $("ewarn").textContent = warned + cant ? `⚠ ${warned + cant}` : "";
   $("ewarn").style.display = warned + cant ? "" : "none";
 }
@@ -225,8 +227,10 @@ function fillRegenerate() {
 }
 function fillWarnings() {
   menu.textContent = "";
-  for (const w of state.warnings.filter(w => here.page && w.page === here.page.id))
-    choice(menu, told(w), () => { if (items.some(i => i.id === w.widgets[0])) select(w.widgets[0]); else say("It is on another tab of this page"); });
+  for (const w of warnedHere()) {
+    if (!w.widgets.length) menu.append(Object.assign(document.createElement("p"), {textContent: told(w)}));   // the whole layout's: nothing to select
+    else choice(menu, told(w), () => { if (items.some(i => i.id === w.widgets[0])) select(w.widgets[0]); else say("It is on another tab of this page"); });
+  }
   if (state.notes.length) menu.append(Object.assign(document.createElement("p"), {textContent: "Not shown yet:"}));
   for (const n of state.notes) menu.append(Object.assign(document.createElement("p"), {textContent: n}));
 }
