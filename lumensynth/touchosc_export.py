@@ -703,7 +703,7 @@ BYPASS_SCRIPT = """\
 -- A module's Bypass for MagicLumenSynth (#727), shown by more than colour while it is on (the
 -- host's feedback): the button's fill goes and its label (<name>_label) reads "Bypassed" in a white
 -- outline; its card dims (<name>_card, <name>_card_edge), a shade (<name>_card_shade) dims its
--- controls and a hatch (<name>_card_hatch, #736) crosses the card. After any other script of the
+-- controls and a hatch (<name>_card_hatch, #736) crosses them, clear of their names. After any other script of the
 -- button: theirs run first.
 local CARD = {{"_card", %(fill)s, %(dim_fill)s}, {"_card_edge", %(edge)s, %(dim_edge)s}}
 local before_changed, before_retargeted = onValueChanged, retargeted
@@ -852,6 +852,7 @@ end
 SHADE = (0.0, 0.0, 0.0, 0.55)           # a bypassed card's shade over its controls (#727)
 HATCH = (1.0, 1.0, 1.0, 0.22)           # a bypassed card's hatch: faint white slashes (#736)
 HATCH_SIZE, HATCH_PITCH, HATCH_LINE = 16, 9, 17     # its text size, and about how wide a "/ " and how tall a row
+HATCH_CLEAR = 2                         # and how far it stays from a line of text
 
 ROOT_SCRIPT = """\
 -- MagicLumenSynth's layout: ask the host for every value as it opens (/lumensynth/sync), so the
@@ -3924,7 +3925,8 @@ def _grid_nodes(pp, name, slot, frame, colour, bypassed=False):
         shade = node("BOX", name + "_bypass_card_shade", lines_frame,
                      [prop("color", "c", SHADE), prop("background", "b", True), prop("outline", "b", False),
                       prop("interactive", "b", False), prop("visible", "b", False)])
-        out += [shade, _hatch(name + "_bypass_card_hatch", lines_frame)]
+        rest, texts = _texts_apart(out, lines_frame)
+        out = [*rest, shade, _hatch(name + "_bypass_card_hatch", lines_frame, texts), *texts]
     return out
 
 
@@ -4076,31 +4078,67 @@ def _card_nodes(page, item, frame, colour):
 def _card_shade(page, item, frame):
     """A bypassed card's shade over its controls, under its name row, hidden till its Bypass is on
     (BYPASS_SCRIPT, <card>_shade): drawn after the page's controls, touches passing through it."""
-    x, y, w, h = frame
-    top = CARD_PAD + BYPASS_H
-    return node("BOX", _card_name(page, item) + "_shade", (x, y + top, w, h - top),
+    return node("BOX", _card_name(page, item) + "_shade", _under_head(frame),
                 [prop("color", "c", SHADE), prop("background", "b", True), prop("outline", "b", False),
                  prop("interactive", "b", False), prop("visible", "b", False)])
 
 
-def _card_hatch(page, item, frame):
+def _card_hatch(page, item, frame, texts):
     """A bypassed card's hatch (#736: not by colour alone, from across a dark room): rows of faint
-    white slashes over the whole card, hidden till its Bypass is on (BYPASS_SCRIPT, <card>_hatch).
-    A group of one-line labels, a row each: TouchOSC draws a label's text on one line alone."""
-    return _hatch(_card_name(page, item) + "_hatch", frame)
+    white slashes over its controls, under its name row and clear of its `texts` (labels' nodes),
+    hidden till its Bypass is on (BYPASS_SCRIPT, <card>_hatch)."""
+    return _hatch(_card_name(page, item) + "_hatch", _under_head(frame), texts)
 
 
-def _hatch(name, frame):
-    """A hatch (_card_hatch), hidden: a GROUP of rows of slashes, each a label (<name>_<k>) a line
-    high, every other row shifted half a step; the last row clipped to the frame."""
+def _under_head(frame):
+    """A card's frame but its name row: what its shade and hatch cover."""
     x, y, w, h = frame
-    row = "/ " * (w // HATCH_PITCH + 2)
-    rows = [node("LABEL", f"{name}_{k + 1}", (0, k * HATCH_LINE, w, min(HATCH_LINE, h - k * HATCH_LINE)),
-                 [prop("outline", "b", False), prop("textSize", "i", HATCH_SIZE), prop("interactive", "b", False),
-                  prop("background", "b", False), prop("textClip", "b", True), prop("textAlignH", "i", 1),
-                  prop("color", "c", HATCH), prop("textColor", "c", HATCH)],
-                 values=value("text", row[k % 2:]))
-            for k in range(-(-h // HATCH_LINE))]
+    top = CARD_PAD + BYPASS_H
+    return x, y + top, w, h - top
+
+
+def _texts_apart(nodes, frame):
+    """(the other nodes, the labels whose text is in `frame`): a card's labels are drawn over its shade
+    and hatch, so its controls' names stay bright and clear while it is bypassed."""
+    x, y, w, h = frame
+    texts = []
+    for n in nodes:
+        if " type='LABEL'>" in n[:n.index(">") + 1]:
+            tx, ty, tw, th = _text_line(n)
+            if tx < x + w and tx + tw > x and ty < y + h and ty + th > y:
+                texts.append(n)
+    return [n for n in nodes if n not in texts], texts
+
+
+def _text_line(text):
+    """Where a label's node has its line of text: its frame's width, its middle's height (any text: a
+    label that follows a name changes it)."""
+    x, y, w, h = (int(float(v)) for v in re.search(r"<x>([-\d.]+)</x><y>([-\d.]+)</y><w>([-\d.]+)</w><h>([-\d.]+)</h>", text).groups())
+    tall = min(h, round(1.2 * int(re.search(r"<key>(?:<!\[CDATA\[)?textSize(?:\]\]>)?</key><value>(\d+)", text).group(1))))
+    return x, y + (h - tall) // 2, w, tall
+
+
+def _hatch(name, frame, texts=()):
+    """A hatch (_card_hatch), hidden: a GROUP of rows of slashes, each a label (<name>_<k>) a line high
+    (TouchOSC draws a label's text on one line alone), every other row shifted half a step, the last
+    clipped to the frame. A row stops short of the text lines of `texts` it would cross: a label for
+    each stretch between them."""
+    x, y, w, h = frame
+    lines, rows = [_text_line(t) for t in texts], []
+    for k in range(-(-h // HATCH_LINE)):
+        top, tall = k * HATCH_LINE, min(HATCH_LINE, h - k * HATCH_LINE)
+        start, stretches = 0, []
+        for tx, _, tw, _ in sorted(t for t in lines if t[1] < y + top + tall and t[1] + t[3] > y + top):
+            stretches.append((start, tx - x - HATCH_CLEAR))
+            start = max(start, tx + tw - x + HATCH_CLEAR)
+        for a, b in [*stretches, (start, w)]:
+            a, b = max(a, 0), min(b, w)
+            if b - a >= 2 * HATCH_PITCH:
+                rows.append(node("LABEL", f"{name}_{len(rows) + 1}", (a, top, b - a, tall),
+                                 [prop("outline", "b", False), prop("textSize", "i", HATCH_SIZE), prop("interactive", "b", False),
+                                  prop("background", "b", False), prop("textClip", "b", True), prop("textAlignH", "i", 1),
+                                  prop("color", "c", HATCH), prop("textColor", "c", HATCH)],
+                                 values=value("text", ("/ " * ((b - a) // HATCH_PITCH + 2))[k % 2:])))
     return node("GROUP", name, frame, [prop("visible", "b", False), prop("interactive", "b", False),
                                        prop("background", "b", False), prop("outline", "b", False)],
                 children=rows)
@@ -4734,14 +4772,16 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
             mid, own_slots = page["matrix"]
             children = _matrix_page_nodes(pp, names[n], instances[mid], own_slots, colour)
             laid |= {(ip[0].id, ip[1].id) for s in own_slots for ip in s.present}
-        shades = []
+        cards = []
         for item, frame in _beside_names(pp, page["items"]):
             children += _item_nodes(pp, names[n], item, frame, colour)
             if item[0] == "card" and len(item) > 2:
-                shades += [_card_shade(names[n], item, frame), _card_hatch(names[n], item, frame)]
+                cards.append((item, frame))
             if item[0] not in ("bypass", "name_bar", "card"):      # an effect's Bypass made for its group: not a Control laid out
                 laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
-        children += shades                          # over the controls: a bypassed card's (#727)
+        for item, frame in cards:                   # over the controls: a bypassed card's shade and hatch (#727),
+            children, texts = _texts_apart(children, _under_head(frame))            # and its names over those
+            children += [_card_shade(names[n], item, frame), _card_hatch(names[n], item, frame, texts), *texts]
         if "settings" in page:                      # Setup's Routing settings: a line per Router
             children = _settings_page_nodes(pp, names[n], page["settings"], colour)
             laid |= {(ip[0].id, ip[1].id) for _, line in page["settings"] for s in line for ip in s.present}

@@ -62,8 +62,10 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    - **A bypassed module is not shown by colour alone** (#727, Apple's "don't rely on colour"):
      while its Bypass is on (the host's feedback), the button's fill goes and it reads "Bypassed" in
      a white outline, its card dims (5% fill, 25% outline), a shade dims its controls and a hatch
-     of faint white slashes crosses the card (#736: it reads from across a dark room; one label,
-     so both renderers draw it) (BYPASS_SCRIPT), so a lit Bypass no longer looks like a picked
+     of faint white slashes crosses them (#736: it reads from across a dark room; labels, so both
+     renderers draw it) (BYPASS_SCRIPT). **No slash crosses a name**: the hatch keeps off the name
+     row and stops either side of each label, and the labels stand over the shade, as bright as
+     before, so a lit Bypass no longer looks like a picked
      Program or tab. A grid's Bypass (Geometry's Mirror, its Off) looks and acts the same, but as
      it stands in its instance's card, its shade and hatch cover its grid alone.
 3. **An X and its Y are one XY pad**, on the addresses the two faders had (feedback drives both

@@ -3095,8 +3095,9 @@ def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
 
 
 def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(instrument_export):
-    """#736: each card with a Bypass has a hatch, rows of faint slashes over the whole card,
-    hidden till the Bypass is on (BYPASS_SCRIPT), drawn over the controls, touches passing through.
+    """#736: each card with a Bypass has a hatch, rows of faint slashes over the card's controls,
+    hidden till the Bypass is on (BYPASS_SCRIPT), touches passing through. No slash crosses a label's
+    text, and the labels are drawn over the shade and the hatch, so a bypassed card still reads.
     Mirror's Off-as-Bypass is a Bypass as the others: the Bypass look in its script, "Bypassed" in an
     outline box, and while on, a shade and a hatch over its grid's lines (Mirror stands in
     Geometry's card, which its own Bypass dims)."""
@@ -3108,10 +3109,27 @@ def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(ins
         card = kids[prop(h, "name")[:-len("_hatch")]]
         assert (h.get("type"), prop(h, "visible"), prop(h, "interactive")) == ("GROUP", "0", "0")
         rows = h.findall("children/node")                       # a label a row: TouchOSC draws one line
-        assert frame(h) == frame(card) and len(rows) > 5
+        assert frame(h) == frame(kids[prop(card, "name") + "_shade"]) and len(rows) > 5     # under the name row
         assert all(prop(r, "textClip") == "1" and "/ /" in r.find("values/value/default").text for r in rows)
-        assert sum(frame(r)[3] for r in rows) == frame(h)[3]                   # the rows fill it, clipped
+        assert max(frame(r)[1] + frame(r)[3] for r in rows) <= frame(h)[3]
     order = list(kids)
+    covers = [n for name, n in kids.items() if name.endswith("_card_hatch")]
+    labels = [n for n in kids.values() if n.get("type") == "LABEL"]
+    crossed = 0
+    for h in covers:
+        hx, hy, hw, hh = frame(h)
+        for n in labels:
+            x, y, w, tall = frame(n)
+            line = float(prop(n, "textSize")) / 2                               # its text: half a line about its middle
+            top, bottom = y + tall / 2 - line, y + tall / 2 + line
+            if x + w <= hx or x >= hx + hw or bottom <= hy or top >= hy + hh:
+                continue
+            crossed += 1
+            assert order.index(prop(n, "name")) > order.index(prop(h, "name")), prop(n, "name")
+            for r in h.findall("children/node"):
+                rx, ry, rw, rh = frame(r)
+                assert hx + rx >= x + w or hx + rx + rw <= x or hy + ry >= bottom or hy + ry + rh <= top, prop(n, "name")
+    assert crossed > 10
     row = "page1_m3_mirror_bypass"                                              # inside Geometry's card:
     assert "page1_m3_mirror_bypass_card" not in kids                             # its lines dim, not the card
     for part in ("_card_shade", "_card_hatch"):
