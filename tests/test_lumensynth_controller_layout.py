@@ -566,6 +566,49 @@ def test_every_parameter_the_layout_plays_is_bound_by_a_widget_and_no_other(inst
     assert bound == played
 
 
+PLAYED = ("FADER", "XY", "RADIO", "BUTTON", "RADIAL", "ENCODER")     # the node types a hand plays
+NOT_READ_YET = re.compile(r"_camera\d+$")       # a PTZ camera's panel on a Nest page: docs/controller-layout-document.md, "Not built yet"
+
+
+def unread(root):
+    """The controls of generated layout `root` that no widget of its document holds, as
+    {"navigation": the top bar's and its menus', which are the document's pages, not widgets;
+    "not read yet": NOT_READ_YET's; "lost": any other} of names."""
+    nodes, held = {}, set()
+    layout_tree.from_tree(root, None, nodes)
+
+    def hold(n):
+        held.add(n[0])
+        for c in n[5]:
+            hold(c)
+    for _, _, ns in nodes.values():
+        for n in ns:
+            hold(n)
+    types = {v: k for k, v in touchosc_wire.TYPES.items()}
+    out = {"navigation": [], "not read yet": [], "lost": []}
+
+    def walk(n, above):
+        name = layout_tree._name(n)
+        if types[n[1]] in PLAYED and n[0] not in held and layout_tree._prop(n, "interactive") is not False:
+            where = ("navigation" if any(a == "bar" or a.startswith("menu_") for a in above)
+                     else "not read yet" if any(NOT_READ_YET.search(a) for a in above) else "lost")
+            out[where].append(name)
+        for c in n[5]:
+            walk(c, above + [name])
+    walk(root, [])
+    return out
+
+
+def test_every_control_the_generator_makes_is_a_widgets_of_the_document(instrument):
+    """A control the generator makes that the reader doesn't know is left out of the document
+    without a word: the builder can't select it, and nothing fails. (A PTZ camera's panel went so
+    when the generator gained it, 2026-12-22.) So every control a hand plays is held by a widget,
+    but for the navigation and what NOT_READ_YET names, which is still needed while it is here."""
+    found = unread(instrument[0])
+    assert found["lost"] == []
+    assert found["navigation"] and found["not read yet"]
+
+
 def test_the_generated_layout_passes_its_own_style_rules_as_a_document(instrument):
     """The style tests on the document (#688's step 1): what tests/test_lumensynth_touchosc.py
     holds the export's tree to (rules 2, 4 and 5), the document's warnings find nothing against."""
@@ -580,6 +623,7 @@ def test_the_starter_rigs_layout_reads_too(ctx, tmp_path):
     root = touchosc_wire.tree(xml)
     doc = layout_tree.from_tree(root)
     assert controller_layout.check(doc) == doc and doc["pages"][0]["menu"] == "perform"
+    assert unread(root)["lost"] == []
     bound = {v for w, _, _ in by_id(doc).values() for k in controller_layout.ADDRESSES
              for v in ([w["bind"][k]] if isinstance(w.get("bind", {}).get(k), str) else (w.get("bind", {}).get(k) or {}).values())}
     assert bound == sent(root) and bound

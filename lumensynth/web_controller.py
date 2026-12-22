@@ -11,7 +11,7 @@ can quit the app and change settings. Every request carries the pairing code (?k
 code's link); one without it is refused, and an address that keeps guessing is refused outright
 for a while (FAILS within FAIL_WINDOW s).
 
-    GET /?k=CODE               the controller page (web_controller.html)
+    GET /?k=CODE               the controller page (web_controller.html, its scripts in controller_page/: page_source.py)
     GET /manifest.json?k=CODE  for Add to Home Screen: standalone, landscape, starting at the link
     GET /ws?k=CODE&c=PAGE      a WebSocket (RFC 6455; the framing is viewer_feed.py's). PAGE: the page's
                                own id, made once each time it loads: its new socket replaces an old
@@ -94,6 +94,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
+from . import page_source
 from . import touchosc_export
 from . import touchosc_wire
 from .advertise import lan_addresses
@@ -135,7 +136,6 @@ FAILS, FAIL_WINDOW = 10, 60.0   # wrong pairing codes from one address before it
 CLOSE_GOING, CLOSE_FULL, CLOSE_CODE, CLOSE_REPLACED = 1001, 1013, 4001, 4002
 #                               WebSocket close codes: stopping, too many, new code, the page's new socket
 ROUTE_PROBE = "10.255.255.255"  # an address no packet goes to: asks which network the default route takes
-PAGE = os.path.join(os.path.dirname(__file__), "web_controller.html")
 ICON = os.path.join(os.path.dirname(__file__), "web_controller_icon.png")   # the Home Screen's icon (180 x 180)
 REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'><title>MagicLumenSynth controller</title>"
                 "<body style='font:18px system-ui;background:#101010;color:#eee;padding:2em'><h1>Not paired</h1>"
@@ -852,9 +852,9 @@ def _handler(controller):
                 asked = (parse_qs(url.query).get("v") or [""])[0]
                 return self._send(200, data, "image/jpeg", THUMB_CACHE if asked == version else "no-store")
             if url.path == "/":
-                with open(PAGE, "rb") as f:         # its manifest link carries the code (a known-good one)
-                    page = f.read().replace(b"__CODE__", quote(controller.code).encode())
-                return self._send(200, page, "text/html; charset=utf-8")
+                # its manifest link carries the code (a known-good one)
+                page = page_source.controller_text().replace("__CODE__", quote(controller.code))
+                return self._send(200, page.encode(), "text/html; charset=utf-8")
             self._send(200, json.dumps(manifest(controller.code)).encode(), "application/manifest+json")
 
         def _socket(self, code):

@@ -9,15 +9,15 @@ import subprocess
 
 import pytest
 
+from lumensynth import page_source
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGE = os.path.join(ROOT, "lumensynth", "web_controller.html")
 NODE = shutil.which("node")
 RULE = "// ------------------------------------------------------------ "
 
 
 def page():
-    with open(PAGE, encoding="utf-8") as f:
-        return f.read()
+    return page_source.controller_text()            # as it is served: its script files joined
 
 
 def port_code(html):

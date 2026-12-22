@@ -1,0 +1,103 @@
+// ------------------------------------------------------------ the layout: whole, or a node's update
+function index(node) {
+  byId.set(node.id, node);
+  for (const m of node.messages.OSC) {
+    if (!m.receive) continue;
+    const key = lower(m.address);
+    const list = listeners.get(key) || [];
+    if (!list.includes(node)) list.push(node);
+    listeners.set(key, list);
+  }
+  for (const c of node.children) index(c);
+}
+function each(node, fn) { fn(node); for (const c of node.children) each(c, fn); }
+function start(nodes) {             // their scripts, init() each, in the tree's order
+  for (const n of nodes) attach(n);
+  for (const n of nodes) if (n.env && n.env.init) n.env.init();
+  updating = [];
+  each(root, n => { if (n.env && n.env.update) updating.push(n); });
+}
+function layout(l) {
+  scripts = l.scripts || [];
+  const kept = new Map();           // TouchOSC keeps each control's values by its id
+  if (root) each(root, n => kept.set(n.id, n.vals));
+  const fresh = new Node(l.root, null);
+  each(fresh, n => {
+    const was = kept.get(n.id);
+    if (was) for (const k in n.vals) if (k in was && k !== "touch") n.vals[k] = was[k];
+  });
+  root = fresh; version = l.version; epoch = l.epoch; title = l.title || title;
+  document.title = title + " · controller";
+  [W, H] = l.size || [1024, 768];
+  stage.innerHTML = "";
+  stage.style.width = W + "px"; stage.style.height = H + "px";
+  byId = new Map(); listeners = new Map(); dirty.clear();
+  index(root);
+  build(root, stage);
+  const all = []; each(root, n => all.push(n));
+  start(all);
+  fit();
+}
+function update(u) {
+  scripts = u.scripts || [];
+  const changed = [];
+  for (const raw of u.nodes) {      // a node's own properties and messages; its children come as nodes of their own
+    const node = byId.get(raw[0]);
+    if (!node) continue;
+    node.load(raw, false);
+    changed.push(node);
+    redraw(node);
+  }
+  listeners = new Map(); index(root);
+  version = u.version;
+  start(changed);
+}
+function fit() {
+  // Chrome on the iPad (scoobiekw/MagicLumenSynth#711): its toolbar shows and hides over the page, so the
+  // layout is scaled to what is seen (the visual viewport), never to the screen behind the toolbar
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+  const s = $("screen"), v = window.visualViewport, r = s.getBoundingClientRect();
+  let w = s.clientWidth, h = s.clientHeight;
+  if (v) { w = Math.min(w, v.offsetLeft + v.width - r.left); h = Math.min(h, v.offsetTop + v.height - r.top); }
+  w = Math.max(1, w); h = Math.max(1, h);
+  const k = Math.min(w / W, h / H);
+  stage.style.transform = `translate(${(w - W * k) / 2}px,${(h - H * k) / 2}px) scale(${k})`;
+  placeViewersButton();
+}
+// The Viewers button sits in the margin right of the layout; where there is none (a 4:3 iPad, the layout
+// fills the width) it moves left along the top into the first gap between the layout's controls (left of
+// Setup, on the instrument), centred on the control it passed, so it never covers a control
+function placeViewersButton() {
+  const b = $("vbtn");
+  b.style.right = b.style.top = "";
+  const r = b.getBoundingClientRect(), vw = window.innerWidth;
+  const controls = [...stage.querySelectorAll(".n.i")].map(el => el.getBoundingClientRect())
+    .filter(e => e.width && e.height && e.top < r.bottom && r.top < e.bottom);
+  let right = r.right, passed = null;
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const e of controls) if (e.left < right && right - r.width < e.right) { right = e.left - 8; passed = e; moved = true; }
+  }
+  if (!passed) return;                                              // nothing under it: as the stylesheet has it
+  if (right - r.width < 0) return;                                  // no gap anywhere along the top
+  b.style.right = `${vw - right}px`;
+  const top = passed.top + (passed.height - r.height) / 2;
+  if (!controls.some(e => e.left < right && right - r.width < e.right && e.top < top + r.height && top < e.bottom))
+    b.style.top = `${Math.max(0, top)}px`;
+}
+// A rotation on the iPad fires resize while the sizes are still the old orientation's, and nothing after
+// it: fit again once the rotation has settled, or the layout stays scaled for the other way round
+let refits = [];
+function refit() {
+  fit();
+  requestAnimationFrame(fit);
+  for (const t of refits) clearTimeout(t);
+  refits = [150, 400, 1000].map(ms => setTimeout(fit, ms));
+}
+window.addEventListener("resize", refit);
+window.addEventListener("orientationchange", refit);
+if (screen.orientation) screen.orientation.addEventListener("change", refit);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", refit);
+  window.visualViewport.addEventListener("scroll", fit);
+}

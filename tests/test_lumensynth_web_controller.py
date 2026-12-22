@@ -29,8 +29,12 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 import controller_latency  # noqa: E402
 import page_probe  # noqa: E402
+from controller_browser import in_a_browser  # noqa: E402
+from controller_browser import until_true  # noqa: E402
+from controller_browser import wait_for_the_layout  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import qr  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
@@ -288,6 +292,7 @@ def test_the_home_screens_icon_needs_no_code_and_is_no_guess(wc):
 def test_the_builds_bundle_the_home_screens_icon(script, sep):
     text = (Path(web_controller.__file__).parent.parent / script).read_text(encoding="utf-8")
     assert f'--add-data "lumensynth/web_controller_icon.png{sep}lumensynth"' in text
+    assert f'--add-data "lumensynth/controller_page{sep}lumensynth/controller_page"' in text     # the page's scripts
 
 
 def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monkeypatch):
@@ -754,7 +759,7 @@ def test_two_controllers_at_60_messages_a_second_hold_the_frame_rate(ctx):
 
 def test_every_lua_script_of_the_touchosc_layout_has_its_port_on_the_page():
 
-    html = (Path(web_controller.__file__).parent / "web_controller.html").read_text(encoding="utf-8")
+    html = page_source.controller_text()
     table = html[html.index("const MARKERS = ["):]
     table = table[:table.index("];")]
     markers = {name: json.loads(f'"{mark}"') for name, mark in re.findall(r'\["(\w+)", "((?:[^"\\]|\\.)*)"\]', table)}
@@ -768,19 +773,6 @@ def test_every_lua_script_of_the_touchosc_layout_has_its_port_on_the_page():
             assert name in markers and markers[name] in text, f"no marker of {name}_SCRIPT"
     assert markers["TEXT"] in touchosc_wire.text_script("x")
 
-
-
-# The page's browser tests run on Windows, as the app page's do (test_lumensynth_page_redraw.py): on the
-# Linux job's software GL the host behind the page doesn't reliably keep time
-in_a_browser = pytest.mark.skipif(sys.platform != "win32" or page_probe.find_browser() is None,
-                                  reason="the page's browser tests run on Windows, in headless Edge or Chrome")
-
-
-def wait_for_the_layout(b):
-    deadline = time.monotonic() + 30
-    while not b.evaluate("!!(window.__lumen && window.__lumen.root) && document.body.className === 'on'"):
-        assert time.monotonic() < deadline, "the page never drew the layout"
-        time.sleep(0.2)
 
 
 @in_a_browser
@@ -1113,13 +1105,6 @@ WAKE_LOCK = """(() => {
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (d) { window.__sent.push(String(d)); return send.call(this, d); };
 })()"""
-
-
-def until_true(b, expression, timeout=5.0, why=""):
-    end = time.monotonic() + timeout
-    while not b.evaluate(expression):
-        assert time.monotonic() < end, why or f"never: {expression}"
-        time.sleep(0.05)
 
 
 @in_a_browser

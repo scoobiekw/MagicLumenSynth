@@ -16,6 +16,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import page_probe  # noqa: E402
+from controller_browser import canvas_drag  # noqa: E402
+from controller_browser import in_a_browser  # noqa: E402
+from controller_browser import until_true  # noqa: E402
+from controller_browser import wait_for_the_layout  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import controller_layout  # noqa: E402
@@ -33,7 +37,6 @@ from test_lumensynth_outputs import Senders  # noqa: E402
 from test_lumensynth_web_controller import CODE  # noqa: E402
 from test_lumensynth_web_controller import Page  # noqa: E402
 from test_lumensynth_web_controller import synced  # noqa: E402
-from test_lumensynth_web_controller import until_true  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -409,58 +412,42 @@ BUILDER = "window.__lumen.builder"
 HUE = "perform/fader/side_a_s1_color/hue_shift"
 
 
-WAIT = 30.0                             # for the page to hear back, on a machine running the whole suite
-
-
 def snapped(v):
     """`v` on the 8 px grid, as the page snaps it (Math.round: a half goes up)."""
     return int((v / 8 + 0.5) // 1) * 8
 
 
-def drag(b, start, end):
-    """A pointer pressed on the edit mode's overlay at `start`, moved to `end` and let go (canvas px)."""
-    b.evaluate("""(() => {
-      const ov = document.getElementById('eov'), s = document.getElementById('stage').getBoundingClientRect(), k = s.width / 1024;
-      const at = (type, [x, y]) => ov.dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 7,
-        clientX: s.left + x * k, clientY: s.top + y * k}));
-      ov.setPointerCapture = () => {};
-      const [a, z] = %s;
-      at('pointerdown', a); at('pointermove', [(a[0] + z[0]) / 2, (a[1] + z[1]) / 2]); at('pointermove', z); at('pointerup', z);
-    })()""" % json.dumps([start, end]))
-
-
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_the_page_moves_resizes_removes_and_undoes_a_widget_by_touch(served):
     host, builder, controller = served
     frame = f"(() => {{ const b = {BUILDER}, it = b.items.find(i => i.id === '{HUE}'); return it ? b.frameOf(it) : null; }})()"
     with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
-        until_true(b, "!!document.body && document.body.className === 'on' && document.documentElement.classList.contains('can-edit')", WAIT,
-                   why="the page isn't offered Edit layout")
+        wait_for_the_layout(b)
+        until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
         b.evaluate("document.getElementById('ebtn').click()")
-        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", WAIT, why="the page never started editing")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
         assert b.evaluate(f"{BUILDER}.here.page.id + '/' + {BUILDER}.here.tab.id") == "perform/side_a_src1"
         x, y, w, h = b.evaluate(frame)
         node = builder.reading["nodes"][HUE][0]
         served_at = layout_tree._prop(every(builder.layout.root)[node], "frame")
-        drag(b, [x + w / 2, y + h / 2], [x + w / 2 + 43, y + h / 2 + 2])              # a move snaps to the 8 px grid
-        until_true(b, f"{BUILDER}.state.undo === 'Move Hue shift'", WAIT, why="the move never came back from the host")
+        canvas_drag(b, [x + w / 2, y + h / 2], [x + w / 2 + 43, y + h / 2 + 2])              # a move snaps to the 8 px grid
+        until_true(b, f"{BUILDER}.state.undo === 'Move Hue shift'", why="the move never came back from the host")
         moved = [snapped(x + 43), snapped(y + 2), w, h]
         assert b.evaluate(frame) == moved and b.evaluate(f"{BUILDER}.selected") == HUE
         assert layout_tree._prop(every(builder.layout.root)[node], "frame")[0] == served_at[0] + moved[0] - x   # the served layout's
-        drag(b, [moved[0] + w, moved[1] + h], [moved[0] + w + 17, moved[1] + h - 30])     # by its bottom right corner
-        until_true(b, f"{BUILDER}.state.undo === 'Resize Hue shift'", WAIT, why="the resize never came back")
+        canvas_drag(b, [moved[0] + w, moved[1] + h], [moved[0] + w + 17, moved[1] + h - 30])     # by its bottom right corner
+        until_true(b, f"{BUILDER}.state.undo === 'Resize Hue shift'", why="the resize never came back")
         right, bottom = snapped(moved[0] + w + 17), snapped(moved[1] + h - 30)
         assert b.evaluate(frame) == [moved[0], moved[1], right - moved[0], bottom - moved[1]]
         b.evaluate("document.getElementById('edelete').click()")
-        until_true(b, f"{BUILDER}.state.undo === 'Remove Hue shift' && {frame} === null", WAIT, why="the widget was never removed")
+        until_true(b, f"{BUILDER}.state.undo === 'Remove Hue shift' && {frame} === null", why="the widget was never removed")
         for _ in range(3):
             b.evaluate("document.getElementById('eundo').click()")
         until_true(b, f"{BUILDER}.state.undo === null && JSON.stringify({frame}) === '{json.dumps([x, y, w, h], separators=(',', ':'))}'",
-                   WAIT, why="Undo never put the widget back")
+                   why="Undo never put the widget back")
         assert controller_layout.FIELD not in host.patch()
         b.evaluate("document.getElementById('edone').click()")
-        until_true(b, f"!{BUILDER}.on && !document.getElementById('eov')", WAIT, why="Done never left edit mode")
+        until_true(b, f"!{BUILDER}.on && !document.getElementById('eov')", why="Done never left edit mode")
     end = time.monotonic() + 5
     while builder.editor is not None and time.monotonic() < end:
         time.sleep(0.02)

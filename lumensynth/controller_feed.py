@@ -1,7 +1,7 @@
 """The web controller's Viewers (scoobiekw/MagicLumenSynth#767, part of #681): live pictures of any
 instance, a Group's output or Selected, sent to the controller page as JPEG frames.
 
-The page (web_controller.html) opens a pop-out from its top row with tiles, Side A, Side B and
+The page (web_controller.html, controller_page/viewers.js) opens a pop-out from its top row with tiles, Side A, Side B and
 Selected by default; while it is open and the page is seen, it holds a WebSocket at /viewers on the
 web controller's own server (web_controller.py: pairing code required, never the app's page server)
 and says what each tile shows. Closed, or the page hidden, it closes the socket: nothing is read

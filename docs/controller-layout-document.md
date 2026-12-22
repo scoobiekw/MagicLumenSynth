@@ -297,8 +297,8 @@ renderers, and this is what makes an edit visible on both controllers until then
 
 ## The builder
 
-The web controller's edit mode (`lumensynth/layout_builder.py`, and the page's "the builder"
-script). **File > Settings > Web controller > Allow editing** offers it, off by default: the page
+The web controller's edit mode (`lumensynth/layout_builder.py`, and the page's
+`lumensynth/controller_page/builder.js`). **File > Settings > Web controller > Allow editing** offers it, off by default: the page
 then shows **Edit layout**. One page edits at a time, the others see each edit as it lands, and
 TouchOSC is served the same layout.
 

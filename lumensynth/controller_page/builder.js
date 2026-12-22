@@ -1,0 +1,281 @@
+// ------------------------------------------------------------ the builder: the page's edit mode
+// (layout_builder.py, scoobiekw/MagicLumenSynth#688). The host does every edit: this draws a box over each widget of the
+// patch's Layout document that the layout shows now, takes a drag as a move or a resize on the document's grid, and
+// asks ({"edit"}); the layout as the edit left it comes back as any layout change does, then the builder's state
+// ({"editing"}). Arrange: touches select and move widgets. Play: they play the layout, to change page or tab.
+{
+const bar = $("ebar"), ebtn = $("ebtn"), toast = $("etoast"), addPane = $("eadd"), menu = $("emenu"), what = $("ewhat");
+const ov = Object.assign(document.createElement("div"), {id: "eov"});
+const HANDLE = 16, SLOP = 3;            // canvas px: a corner handle's reach, and how far a touch moves before it drags
+let state = null, on = false, playing = false, sel = null, drag = null, items = [], here = null, held = [], addedFrom = null;
+let asked = false;                      // an edit was asked, and its answer hasn't come
+const grid = () => state.grid;
+const snap = v => Math.round(v / grid()) * grid();
+function ask(edit) { asked = asked || typeof edit === "object"; wsSend({edit}); }
+function say(text) {
+  toast.textContent = text; toast.classList.add("on");
+  clearTimeout(say.timer); say.timer = setTimeout(() => toast.classList.remove("on"), 5000);
+}
+// every widget of the document: its frame on the canvas, the tabs that show it (null: every tab), its page, its container
+function widgets() {
+  const out = [];
+  for (const page of state.doc.pages) {
+    const walk = (list, ox, oy, tabs, parent) => {
+      for (const w of list) {
+        const [x, y, width, height] = w.frame, own = w.tabs || tabs;
+        const it = {w, page, id: w.id, frame: [x + ox, y + oy, width, height], tabs: own, parent, kids: []};
+        out.push(it);
+        if (parent) parent.kids.push(it);
+        if (w.kind === "container") walk(w.widgets || [], x + ox, y + oy, own, it);
+      }
+    };
+    walk(page.widgets || [], 0, 0, null, null);
+  }
+  return out;
+}
+const drawn = it => (state.nodes[it.id] || []).map(id => byId.get(id)).filter(n => n && n.el && n.el.getClientRects().length);
+const control = it => byId.get((state.nodes[it.id] || [])[0]);
+const showing = it => drawn(it).length > 0;
+function onCanvas(el) {
+  const s = stage.getBoundingClientRect(), k = s.width / W || 1, r = el.getBoundingClientRect();
+  return [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k].map(Math.round);
+}
+// where a widget stands now: the document's frame, but for a Nest control, which stands where its output's routing puts it
+const frameOf = it => (it.w.settings && it.w.settings.inputs && drawn(it)[0]) ? onCanvas(drawn(it)[0].el) : it.frame;
+function where() {                      // the page, and the tab if one is known, that the layout shows now
+  const count = new Map();
+  for (const it of items) count.set(it.page, (count.get(it.page) || 0) + 1);
+  const page = [...count].sort((a, b) => b[1] - a[1]).map(e => e[0])[0] || null;
+  const all = (page && page.tabs) || [];
+  // the page's tab row says which: its picked step; without one, the one tab every widget shown is on
+  const row = items.find(it => it.page === page && it.w.kind === "tab_row" && it.w.settings && it.w.settings.tabs);
+  let tabs = null;
+  for (const it of items) if (it.page === page && it.tabs) tabs = tabs ? tabs.filter(t => it.tabs.includes(t)) : it.tabs.slice();
+  const tab = row ? all.find(t => t.id === row.w.settings.tabs[Math.round(control(row).vals.x)]) || null
+            : tabs && tabs.length === 1 ? all.find(t => t.id === tabs[0]) || null : null;
+  return {page, tab};
+}
+// a warning in the widgets' names, not their ids
+const told = w => w.widgets.reduce((text, id) => text.split(`"${id}"`).join(state.names[id] || id), w.text);
+const editedHere = () => !!here.page && (here.page.ownership === "edited" || (here.tab ? (here.tab.ownership || here.page.ownership) === "edited"
+  : (here.page.tabs || []).some(t => t.ownership === "edited")));
+function release() { for (const el of held) el.style.transform = ""; held = []; }
+function render() {
+  ov.textContent = "";
+  ov.classList.toggle("play", playing);
+  items = on && state ? widgets().filter(showing) : [];
+  here = where();
+  if (sel && !(on && state && state.names[sel] !== undefined)) sel = null;    // kept while the document has it, shown or not
+  const amber = new Set(on && state ? state.warnings.flatMap(w => w.widgets) : []);
+  if (!playing) for (const it of items) {
+    const [x, y, w, h] = frameOf(it);
+    const box = Object.assign(document.createElement("div"), {className: "eb" + (it.w.kind === "container" ? " c" : "")
+      + (amber.has(it.id) ? " w" : "") + (it.id === sel ? " s" : "")});
+    box.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+    if (it.id === sel) for (const [l, t] of [[0, 0], [100, 0], [0, 100], [100, 100]])
+      box.append(Object.assign(document.createElement("div"), {className: "eh", style: `left:${l}%;top:${t}%`}));
+    it.box = box;
+    ov.append(box);
+  }
+  if (!on || !state) return;
+  const it = items.find(i => i.id === sel), mine = it ? state.warnings.filter(w => w.widgets.includes(it.id)) : [];
+  const f = it ? frameOf(it) : null;
+  what.textContent = playing ? "Play: change page or tab, then Arrange"
+    : it ? `${state.names[it.id] || it.w.kind} · ${f[0]}, ${f[1]} · ${f[2]} × ${f[3]}` + (mine.length ? ` · ⚠ ${told(mine[0])}` : "")
+    : here.page ? `${here.page.title}${here.tab && here.tab.label ? " · " + here.tab.label : ""}: ${editedHere() ? "edited" : "generated"}` : "";
+  what.title = what.textContent;
+  $("earrange").classList.toggle("on", !playing); $("eplay").classList.toggle("on", playing);
+  for (const [id, step] of [["eundo", state.undo], ["eredo", state.redo]]) { $(id).disabled = !step; $(id).title = step || ""; }
+  $("edelete").disabled = !it || playing;
+  $("eaddb").disabled = playing || !here.page;
+  $("eregen").disabled = playing || !here.page || !editedHere();
+  const warned = here.page ? state.warnings.filter(w => w.page === here.page.id).length : 0, cant = state.notes.length;
+  $("ewarn").textContent = warned + cant ? `⚠ ${warned + cant}` : "";
+  $("ewarn").style.display = warned + cant ? "" : "none";
+}
+const later = () => requestAnimationFrame(() => requestAnimationFrame(render));   // once the layout's changes are drawn
+function select(id) { sel = id; closePanes(); render(); }
+function closePanes() { menu.classList.remove("open"); addPane.classList.remove("open"); }
+
+// ---- a drag: a move by the widget's body, a resize by a corner of the one selected
+function at(e) { const s = stage.getBoundingClientRect(), k = s.width / W || 1; return [(e.clientX - s.left) / k, (e.clientY - s.top) / k]; }
+function under([px, py]) {              // the smallest widget there: a control before the card it is on
+  let best = null;
+  for (const it of items) {
+    const [x, y, w, h] = frameOf(it);
+    if (px >= x && px <= x + w && py >= y && py <= y + h && (!best || w * h < best.area)) best = {it, area: w * h};
+  }
+  return best && best.it;
+}
+function corner(it, [px, py]) {
+  const [x, y, w, h] = frameOf(it);
+  for (const [name, cx, cy] of [["nw", x, y], ["ne", x + w, y], ["sw", x, y + h], ["se", x + w, y + h]])
+    if (Math.abs(px - cx) <= HANDLE && Math.abs(py - cy) <= HANDLE) return name;
+  return null;
+}
+function dragged(d, [px, py]) {
+  const [x, y, w, h] = d.from, dx = px - d.start[0], dy = py - d.start[1], g = grid();
+  if (d.mode === "move") return [snap(x + dx), snap(y + dy), w, h];
+  let left = x, top = y, right = x + w, bottom = y + h;
+  if (d.mode[1] === "w") left = Math.min(snap(x + dx), right - g); else right = Math.max(snap(right + dx), left + g);
+  if (d.mode[0] === "n") top = Math.min(snap(y + dy), bottom - g); else bottom = Math.max(snap(bottom + dy), top + g);
+  return [left, top, right - left, bottom - top];
+}
+function nodesOf(it) { return [...(state.nodes[it.id] || []), ...it.kids.flatMap(nodesOf)]; }
+function preview(d) {
+  const [x, y, w, h] = d.to;
+  d.it.box.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+  if (d.mode !== "move") return;
+  release();                            // the widget's own controls ride along, each moved once (not inside one that moves)
+  const els = new Set(nodesOf(d.it).map(id => byId.get(id)).filter(n => n && n.el).map(n => n.el));
+  for (const el of els) {
+    let up = el.parentElement, inside = false;
+    for (; up && up !== stage; up = up.parentElement) if (els.has(up)) inside = true;
+    if (inside) continue;
+    el.style.transform = `translate(${x - d.from[0]}px,${y - d.from[1]}px)`;
+    held.push(el);
+  }
+}
+ov.addEventListener("pointerdown", e => {
+  if (drag || playing || !state) return;
+  e.preventDefault();
+  const p = at(e), cur = items.find(i => i.id === sel);
+  let mode = cur ? corner(cur, p) : null;
+  if (!mode) {
+    const hit = under(p);
+    select(hit ? hit.id : null);
+    if (!hit) return;
+    mode = "move";
+  }
+  const it = items.find(i => i.id === sel);
+  drag = {pointer: e.pointerId, mode, start: p, from: frameOf(it).slice(), to: null, it};
+  ov.setPointerCapture(e.pointerId);
+});
+ov.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  const p = at(e);
+  if (!drag.to && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) < SLOP) return;
+  drag.to = dragged(drag, p);
+  preview(drag);
+});
+function drop(e, cancelled) {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  const d = drag;
+  drag = null;
+  if (cancelled || !d.to || d.to.every((v, k) => v === d.from[k])) { release(); render(); return; }
+  ask({do: "move", page: d.it.page.id, id: d.it.id, frame: d.to});     // the nodes stay moved until the host's answer
+}
+ov.addEventListener("pointerup", e => drop(e, false));
+ov.addEventListener("pointercancel", e => drop(e, true));
+ov.addEventListener("lostpointercapture", e => drop(e, true));   // after a pointerup this finds no drag; alone, the drag is over
+
+// ---- the bar
+function enter() {
+  on = true; playing = false; sel = null;
+  document.documentElement.classList.add("editing");
+  stage.append(ov);
+}
+function leave() {
+  on = false; state = null; sel = null; drag = null; asked = false;
+  release(); closePanes();
+  document.documentElement.classList.remove("editing");
+  ov.remove();
+}
+function remove() {
+  const it = items.find(i => i.id === sel);
+  if (it) ask({do: "remove", page: it.page.id, id: it.id});
+}
+function nudge(dx, dy) {
+  const it = items.find(i => i.id === sel);
+  if (!it) return;
+  if (asked) return;                    // a held key repeats: each step from where the last one landed
+  const [x, y, w, h] = frameOf(it);
+  ask({do: "move", page: it.page.id, id: it.id, frame: [x + dx, y + dy, w, h]});
+}
+function pane(el, fill) {             // open it with what `fill` lists, or close it when it shows that already
+  const again = el.classList.contains("open") && el.filled === fill;
+  closePanes();
+  if (!again) { fill(); el.filled = fill; el.classList.add("open"); }
+}
+function choice(into, text, act, small) {
+  const b = Object.assign(document.createElement("button"), {type: "button", textContent: text});
+  if (small) b.append(document.createElement("br"), Object.assign(document.createElement("small"), {textContent: small}));
+  if (act) b.addEventListener("click", () => { closePanes(); act(); }); else b.disabled = true;
+  into.append(b);
+  return b;
+}
+function fillRegenerate() {
+  menu.textContent = "";
+  menu.append(Object.assign(document.createElement("p"), {textContent: "As the app generates it: what was edited there is thrown away (Undo brings it back)."}));
+  const {page, tab} = here;
+  if (tab && (tab.ownership || page.ownership) === "edited")
+    choice(menu, `This tab: ${tab.label || tab.id}`, () => ask({do: "regenerate", page: page.id, tab: tab.id}));
+  choice(menu, `The whole page: ${page.title}`, () => ask({do: "regenerate", page: page.id, tab: null}));
+}
+function fillWarnings() {
+  menu.textContent = "";
+  for (const w of state.warnings.filter(w => here.page && w.page === here.page.id))
+    choice(menu, told(w), () => { if (items.some(i => i.id === w.widgets[0])) select(w.widgets[0]); else say("It is on another tab of this page"); });
+  if (state.notes.length) menu.append(Object.assign(document.createElement("p"), {textContent: "Not shown yet:"}));
+  for (const n of state.notes) menu.append(Object.assign(document.createElement("p"), {textContent: n}));
+}
+function fillAdd() {
+  const list = $("elist"), find = $("efind").value.trim().toLowerCase();
+  list.textContent = "";
+  for (const group of state.palette) {
+    const found = group.widgets.filter(w => !find || `${group.page} ${w.label} ${w.kind}`.toLowerCase().includes(find));
+    if (!found.length) continue;
+    list.append(Object.assign(document.createElement("p"), {textContent: group.page}));
+    for (const w of found.slice(0, 60)) choice(list, `${w.label} (${w.kind.replace("_", " ")})`, w.why ? null : () => {
+      addedFrom = new Set(widgets().map(i => i.id));
+      ask({do: "add", page: here.page.id, from: w.id, at: [snap(W / 2), snap(H / 2 - 80)]});
+    }, w.why);
+  }
+}
+ebtn.addEventListener("click", () => ask("begin"));
+$("edone").addEventListener("click", () => { ask("end"); leave(); });
+$("earrange").addEventListener("click", () => { playing = false; render(); });
+$("eplay").addEventListener("click", () => { playing = true; sel = null; closePanes(); render(); });
+$("eundo").addEventListener("click", () => ask({do: "undo"}));
+$("eredo").addEventListener("click", () => ask({do: "redo"}));
+$("edelete").addEventListener("click", remove);
+$("eaddb").addEventListener("click", () => pane(addPane, fillAdd));
+$("efind").addEventListener("input", fillAdd);
+$("eregen").addEventListener("click", () => pane(menu, fillRegenerate));
+$("ewarn").addEventListener("click", () => pane(menu, fillWarnings));
+$("eflip").addEventListener("click", () => bar.classList.toggle("top"));
+window.addEventListener("keydown", e => {
+  if (!on || playing || e.target === $("efind")) return;
+  const step = e.shiftKey ? 1 : grid(), move = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[e.key];
+  const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z", y = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y";
+  if (move && sel) nudge(...move);
+  else if ((e.key === "Delete" || e.key === "Backspace") && sel) remove();
+  else if (z || y) ask({do: y || e.shiftKey ? "redo" : "undo"});
+  else if (e.key === "Escape") select(null);
+  else return;
+  e.preventDefault();
+});
+// ---- what the host says
+builder.hello = h => {
+  document.documentElement.classList.toggle("can-edit", !!h.edit);
+  if (on) ask("begin");                 // back on a new socket: the turn at editing went with the old one
+};
+builder.heard = m => {
+  if (m.error) say(m.error);
+  if (!m.editing) { if (on) leave(); return; }
+  state = m.editing;
+  if (!on) enter();
+  if (drag && !asked) return;           // the patch changed elsewhere mid-drag: drawn when the drag ends
+  release();
+  if (addedFrom) { const made = widgets().find(i => !addedFrom.has(i.id)); addedFrom = null; if (made) sel = made.id; }
+  // a control the layout update drew again has lost what the host's feedback had set (a colour, a name's fit): all of it again
+  if (asked) askSync(true);
+  asked = false;
+  render();
+  later();
+};
+builder.drawn = () => { if (on && !drag) { stage.append(ov); render(); later(); } };   // never under a drag: its box and pointer go with the overlay
+window.__lumen = window.__lumen || {};
+window.__lumen.builder = {get on() { return on; }, get state() { return state; }, get selected() { return sel; }, get here() { return here; },
+  get items() { return items; }, frameOf, select, ask};
+}
