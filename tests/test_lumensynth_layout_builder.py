@@ -697,15 +697,16 @@ def test_the_page_turns_a_fader_and_swaps_its_kind_from_its_bar(served):
         assert value == node
         turned = f"[...document.querySelectorAll('.n')].map(e => e.__node).find(n => n.id === '{wheel}')"
         until_true(b, f"!!{turned} && {turned}.turned === 0 && {turned}.props.orientation === 1", why="the wheel isn't drawn lying across")
-        b.evaluate(f"{turned}.parent.findByName({turned}.name.slice(0, -6)).values.x = 0.25")
         b.evaluate("document.getElementById('eplay').click()")
         left, top, width, height = b.evaluate(
             f"(() => {{ const r = {turned}.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
-        b.drag([left + width * 0.25, top + height / 2], [left + width * 0.75, top + height / 2], steps=8)
-        until_true(b, f"Math.abs({x} - 0.5) < 0.02 && {turned}.turned > 0.4 && {turned}.vals.x === 0.5",
+        was = b.evaluate(x)                                                             # where the rocker left it: the host's too
+        way = 1 if was <= 0.5 else -1                                                   # the way it has room to go
+        b.drag([left + width * (0.5 - way * 0.25), top + height / 2], [left + width * (0.5 + way * 0.25), top + height / 2], steps=8)
+        until_true(b, f"Math.abs({x} - {was + way * 0.25}) < 0.02 && {way} * {turned}.turned > 0.4 && {turned}.vals.x === 0.5",
                    why="a drag half along the wheel never moved the value a quarter of its range")
-        b.drag([left + width * 0.9, top + height / 2], [left + width * 0.1, top + height / 2], steps=8)    # no end stop: on from there
-        until_true(b, f"Math.abs({x} - 0.1) < 0.02", why="a second stroke didn't go on from where the value was")
+        b.drag([left + width * (0.5 + way * 0.4), top + height / 2], [left + width * (0.5 - way * 0.4), top + height / 2], steps=8)    # no end stop: on from there
+        until_true(b, f"Math.abs({x} - {max(0.0, min(1.0, was - way * 0.15))}) < 0.02", why="a second stroke didn't go on from where the value was")
         b.evaluate("document.getElementById('earrange').click()")
         card = next(w["id"] for w in builder.reading["doc"]["pages"][0]["widgets"] if w["kind"] == "container")
         b.evaluate(f"{BUILDER}.select('{card}')")
