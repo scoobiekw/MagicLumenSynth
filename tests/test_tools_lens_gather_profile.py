@@ -85,3 +85,16 @@ def test_ci_is_quiet_only_with_roger_idle_and_no_windows_job_waiting():
 def test_jobs_queued_for_tiny_alone_leave_it_quiet():
     off_ci = {"roger": "online", "windows_queued": 2, "takes_jobs": False, "at": "x"}
     assert lgp.ci_note(off_ci, off_ci) == ""
+
+
+def test_a_blend_of_n_frames_settles_on_their_mean():
+    frames = [np.full((1, 1, 3), float(i % 2)) for i in range(200)]
+    assert lgp.blended(frames, 1) is frames
+    assert abs(lgp.blended(frames, 8)[-1].item(0) - 0.5) < 0.1
+
+
+def test_each_turn_case_names_controls_the_shader_has():
+    turns = [c for c in lgp.cases({"turn"}, [32]) if c["kind"] != "baseline"]
+    assert {c["kind"] for c in turns} == {"turn-" + k for k in lgp.TURNS}
+    for _, params, _ in lgp.LOOKS:
+        assert set(params) <= set(lgp.DEFAULTS)

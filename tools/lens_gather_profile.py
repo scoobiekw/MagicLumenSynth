@@ -14,6 +14,10 @@ in the host's own pipeline with tools/frame_profile.py's gpu and gpu-inst passes
                 rather than noise, but neighbouring pixels read neighbouring texels
     spectral    stacked, Rays 32, with each ray's colour worked out in every pixel (Per-pixel colour)
                 rather than read as the CPU would build it once per ray: what not tabling it costs
+    turn        stacked, Rays 32 and 64: where the spiral's random turn changes. pixel (each pixel
+                its own, as above), tile8 and tile16 (one per 8x8 or 16x16 tile), tile8-blue (the
+                same with interleaved gradient noise across tiles), frame (one turn for the whole
+                frame, moved on each frame)
     soak        the stacked Lens, Rays 32 at 4K, for --soak minutes, a minute a run, with the GPU's
                 clock, temperature and power read every 5 s (nvidia-smi): does it hold its clocks?
     texrate     a bare moderngl test: 32 bilinear reads a pixel at 4K from an RGBA8, RGBA16F and
@@ -35,6 +39,7 @@ With --wait-idle it waits for ROGER to be idle with no Windows job queued before
     python tools/lens_gather_profile.py --wait-idle --json lens.json
     python tools/lens_gather_profile.py --only alone,fast --seconds 10      # a quick look
     python tools/lens_gather_profile.py --report lens.json                  # the tables again
+    python tools/lens_gather_profile.py --pictures folder                   # how each turn looks
 
 It never touches the performer's settings or running copy: frame_profile runs each case in a
 throwaway settings folder, with Outputs of its own.
@@ -51,10 +56,13 @@ import time
 
 import moderngl
 import numpy as np
+from PIL import Image
+from PIL import ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from lumensynth import Host  # noqa: E402
 from lumensynth import shader_sources  # noqa: E402
 
 SHADER = os.path.join(ROOT, "tools", "profile_patches", "lens_gather.fs")
@@ -78,6 +86,83 @@ FPS = 1000.0       # frames back to back: paced at 60 the GPU idles down (an Asu
                    # then sit at 700-1100 MHz, not ~1900), and a light case reads slower than a heavy one
 BUDGET_MS = 1000.0 / 60.0
 FULL_MHZ = 1875.0  # the Zephyrus's GPU clock under full load: times are also given scaled to it
+
+
+# ---------------------------------------------------------------- pictures
+LOOKS = [  # name, the Lens's turn controls, frames blended (1: none)
+    ("no turn (rings)", {"spin": 0.0}, 1),
+    ("per pixel", {}, 1),
+    ("per 8x8 tile", {"turn_tile": 8.0}, 1),
+    ("per 16x16 tile", {"turn_tile": 16.0}, 1),
+    ("per 8x8 tile, blue noise", {"turn_tile": 8.0, "turn_noise": 1.0}, 1),
+    ("per frame", {"turn_tile": 100000.0, "turn_frame": 1.0}, 1),
+    ("per frame, blended", {"turn_tile": 100000.0, "turn_frame": 1.0}, 8),
+    ("per 8x8 tile, blue, per frame, blended", {"turn_tile": 8.0, "turn_noise": 1.0, "turn_frame": 1.0}, 8),
+]
+
+
+def frames_of(params, size, count, moving, folder):
+    """The Lens's picture (sRGB, 0-1) for `count` frames at 60 fps, the stacked chain, Rays 32."""
+    p = patch(size, "stacked", {"rays": 32, **params})
+    if not moving:
+        p["instances"][0]["params"]["flow"] = 0.0
+    out = []
+    with Host(size, shader_dirs=[], folder=folder) as host:
+        host.load_patch(p)
+        host.watch(["lens"])
+        for f in range(count):
+            host.set_time(1.0 + f / 60)
+            host.run_frame()
+            lin = np.clip(host.read_output("lens")[..., :3], 0.0, 1.0)
+            out.append(np.where(lin <= 0.0031308, 12.92 * lin, 1.055 * lin ** (1 / 2.4) - 0.055))
+        assert not host.status()["errors"], host.status()["errors"]
+    return out
+
+
+def blended(frames, n):
+    """What a temporal blend of the last n frames would show at each frame (exponential, 1/n)."""
+    if n <= 1:
+        return frames
+    acc, out = frames[0], []
+    for f in frames:
+        acc = acc + (f - acc) / n
+        out.append(acc)
+    return out
+
+
+def pictures(folder, size=(1920, 1080), crop=(320, 180), frames=24):
+    """A still (the source not moving, after the blend settles) and an animated GIF (moving) of the
+    Lens's corner for each turn in LOOKS, side by side, zoomed 2x, into `folder`."""
+    os.makedirs(folder, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="lens-pictures-")
+    w, h = crop
+    tiles_still, tiles_moving = [], []
+    try:
+        for name, params, n in LOOKS:
+            still = blended(frames_of(params, size, frames, False, work), n)[-1][:h, :w]
+            moving = [f[:h, :w] for f in blended(frames_of(params, size, frames, True, work), n)]
+            tiles_still.append((name, still))
+            tiles_moving.append((name, moving))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+    def sheet(tiles):
+        cols = 4
+        rows = (len(tiles) + cols - 1) // cols
+        img = Image.new("RGB", (cols * 2 * w, rows * (2 * h + 20)), "black")
+        draw = ImageDraw.Draw(img)
+        for i, (name, a) in enumerate(tiles):
+            x, y = (i % cols) * 2 * w, (i // cols) * (2 * h + 20)
+            tile = Image.fromarray((a * 255 + 0.5).astype(np.uint8)).resize((2 * w, 2 * h), Image.NEAREST)
+            img.paste(tile, (x, y + 20))
+            draw.text((x + 4, y + 4), name, fill="white")
+        return img
+
+    paths = [os.path.join(folder, "lens-turns-still.png"), os.path.join(folder, "lens-turns-moving.gif")]
+    sheet(tiles_still).save(paths[0])
+    gif = [sheet([(name, seq[f]) for name, seq in tiles_moving]) for f in range(frames)]
+    gif[0].save(paths[1], save_all=True, append_images=gif[1:], duration=1000 // 30, loop=0)
+    return paths
 
 
 # ---------------------------------------------------------------- patches
@@ -120,10 +205,19 @@ def cases(only, rays_list):
         for n in rays_list:
             out.append(dict(kind="nospin", size=size, chain="stacked", params={"rays": n, "spin": 0.0}))
     for size in SIZES:
+        for n in (32, 64):
+            for name, params in TURNS.items():
+                out.append(dict(kind="turn-" + name, size=size, chain="stacked", params={"rays": n, **params}))
+    for size in SIZES:
         out.append(dict(kind="spectral", size=size, chain="stacked", params={"rays": 32, "per_pixel_colour": 1.0}))
     for size in SIZES:
         out.append(dict(kind="fast", size=size, chain="stacked", params={k: 0.0 for k in SMEARS}))
-    return [c for c in out if not only or c["kind"] in only or c["kind"] == "baseline"]
+    return [c for c in out if not only or c["kind"] in only or c["kind"].split("-")[0] in only
+            or c["kind"] == "baseline"]
+
+
+TURNS = {"pixel": {}, "tile8": {"turn_tile": 8.0}, "tile16": {"turn_tile": 16.0},
+         "tile8-blue": {"turn_tile": 8.0, "turn_noise": 1.0}, "frame": {"turn_tile": 100000.0, "turn_frame": 1.0}}
 
 
 def defaults():
@@ -399,19 +493,24 @@ def main(argv=None):
                                  epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seconds", type=float, default=20.0, help="per case (default 20)")
     ap.add_argument("--rays", default="16,32,64", help="the ray counts (default 16,32,64)")
-    ap.add_argument("--only", help="which kinds, comma-separated: alone, stacked, wide, nospin, spectral, fast (the baselines always run)")
+    ap.add_argument("--only", help="which kinds, comma-separated: alone, stacked, wide, nospin, turn, spectral, fast (the baselines always run)")
     ap.add_argument("--soak", type=int, default=10, help="minutes of the soak run (default 10; 0 skips it)")
     ap.add_argument("--no-texrate", action="store_true", help="skip the texture-rate test")
     ap.add_argument("--wait-idle", action="store_true", help="wait for ROGER to be idle and no CI runs before starting")
     ap.add_argument("--python", default=sys.executable, help="the Python that runs frame_profile (default this one)")
     ap.add_argument("--json", help="write every result to this file")
     ap.add_argument("--report", help="print the tables from a --json file, and run nothing")
+    ap.add_argument("--pictures", help="save how each turn of the spiral looks (a still and a GIF) to this folder, and time nothing")
     args = ap.parse_args(argv)
     with contextlib.suppress(Exception):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.report:
         with open(args.report, encoding="utf-8") as f:
             print(report(json.load(f)))
+        return 0
+    if args.pictures:
+        for path in pictures(args.pictures):
+            print(path)
         return 0
     args.rays = [int(n) for n in args.rays.split(",") if n]
     args.only = set(args.only.split(",")) if args.only else None

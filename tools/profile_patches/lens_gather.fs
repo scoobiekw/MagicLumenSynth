@@ -1,5 +1,5 @@
 /*{
-  "DESCRIPTION": "A throwaway Lens gather for timing (scoobiekw/MagicLumenSynth#11), not the Lens module (#761). One pass: Rays rays on a golden-angle spiral over the lens opening, each moved by the Seidel transverse ray aberration (the gradient of the wavefront: Focus, Spherical, Coma, Astigmatism, Field curvature, Distortion), each with its own wavelength. Colours: by default a cheap per-ray weight standing in for colours the CPU builds once per ray from Interference's spectral table (what the module would pass as a uniform array); Per-pixel colour 1 works each one out in every pixel with the Wyman-Sloan-Shirley fit to CIE 1931, to show what that costs. Each control is the smear at the frame's corner, as a share of the frame's height. Spin turns each pixel's spiral by a random angle (noise rather than rings; neighbouring pixels then read far apart); 0 reads the same spiral everywhere. With every blur term at 0 it takes the fast path: Distortion and lateral colour only, 3 reads.",
+  "DESCRIPTION": "A throwaway Lens gather for timing (scoobiekw/MagicLumenSynth#11), not the Lens module (#761). One pass: Rays rays on a golden-angle spiral over the lens opening, each moved by the Seidel transverse ray aberration (the gradient of the wavefront: Focus, Spherical, Coma, Astigmatism, Field curvature, Distortion), each with its own wavelength. Colours: by default a cheap per-ray weight standing in for colours the CPU builds once per ray from Interference's spectral table (what the module would pass as a uniform array); Per-pixel colour 1 works each one out in every pixel with the Wyman-Sloan-Shirley fit to CIE 1931, to show what that costs. Each control is the smear at the frame's corner, as a share of the frame's height. Spin turns the spiral by a random angle (noise rather than rings); 0 reads the same spiral everywhere. Where the turn changes: Turn tile 0 gives each pixel its own (neighbouring pixels then read far apart, which the texture cache doesn't like); N gives each N x N tile one turn, which reads coherently; a tile bigger than the frame gives the whole frame one. Turn noise 1 draws the turns from interleaved gradient noise (blue-ish: neighbours differ more evenly) rather than a white hash. Turn per frame 1 moves every turn on by the golden ratio each frame, for a temporal blend to average. With every blur term at 0 it takes the fast path: Distortion and lateral colour only, 3 reads.",
   "CREDIT": "MagicLumenSynth",
   "CATEGORIES": ["Effect"],
   "INPUTS": [
@@ -14,6 +14,9 @@
     {"NAME": "axial_colour", "TYPE": "float", "DEFAULT": 0.005, "MIN": 0.0, "MAX": 0.05, "LABEL": "Axial colour"},
     {"NAME": "lateral_colour", "TYPE": "float", "DEFAULT": 0.005, "MIN": 0.0, "MAX": 0.05, "LABEL": "Lateral colour"},
     {"NAME": "spin", "TYPE": "float", "DEFAULT": 1.0, "MIN": 0.0, "MAX": 1.0, "LABEL": "Spin"},
+    {"NAME": "turn_tile", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 100000.0, "LABEL": "Turn tile"},
+    {"NAME": "turn_noise", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 1.0, "LABEL": "Turn noise"},
+    {"NAME": "turn_frame", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 1.0, "LABEL": "Turn per frame"},
     {"NAME": "per_pixel_colour", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 1.0, "LABEL": "Per-pixel colour"}
   ]
 }*/
@@ -52,6 +55,11 @@ float hash(vec2 p)
     return fract((q.x + q.y) * q.z);
 }
 
+float ign(vec2 p)                   // interleaved gradient noise (Jimenez 2014): blue-ish
+{
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
 void main()
 {
     float aspect = RENDERSIZE.x / RENDERSIZE.y;
@@ -84,7 +92,11 @@ void main()
     float d = 0.5 * astigmatism;
 
     int n = int(rays);
-    float turned = 6.2831853 * spin * hash(gl_FragCoord.xy);   // a turn of the spiral per pixel: noise, not rings
+    vec2 cell = turn_tile >= 1.0 ? floor(gl_FragCoord.xy / turn_tile) : floor(gl_FragCoord.xy);
+    float pick = turn_noise > 0.5 ? ign(cell) : hash(cell);
+    if (turn_frame > 0.5)
+        pick = fract(pick + 0.6180340 * float(FRAMEINDEX));
+    float turned = 6.2831853 * spin * pick;                     // a turn of the spiral per cell: noise, not rings
     vec2 turn = vec2(cos(turned + 1.1999816), sin(turned + 1.1999816));    // the first ray's angle (golden angle x 0.5)
     const vec2 golden = vec2(-0.7373688, 0.6754903);           // cos, sin of the golden angle: each ray turns by it
     bool spectral = per_pixel_colour > 0.5;
