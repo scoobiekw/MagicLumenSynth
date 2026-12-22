@@ -41,6 +41,7 @@ from PIL import Image
 from . import compiled
 from . import ffgl
 from . import logfile
+from . import process_end
 from . import settings
 from . import window
 from .app import HTTP_PORT
@@ -188,13 +189,10 @@ def run_app(args, argv, size):
         report["version"] = APP_VERSION          # release.ps1 checks the built app's version
         report["graph_walk"] = compiled.form()   # "compiled" in a release build made with a C compiler (#699)
         result = window.write_report(report, os.path.join(folder, "self-test.json"))
-        sys.stdout.flush()
-        sys.stderr.flush()
-        # Exit now: on macOS pywebview can leave a thread waiting for ever on a script the page
-        # never answered, and Python would wait for it before exiting. os._exit skips atexit, so
-        # deinitialise the FFGL plugins first: one may wait on a thread of its own as it unloads.
-        ffgl.Library.deinitialise_all()
-        os._exit(result)
+        # End now: on macOS pywebview can leave a thread waiting for ever on a script the page
+        # never answered, and Python would wait for it before exiting. That skips atexit, so the
+        # FFGL plugins are deinitialised first: one may wait on a thread of its own as it unloads.
+        process_end.end(result, before=(ffgl.Library.deinitialise_all,))
     return 0
 
 
@@ -245,4 +243,4 @@ def render_one(host, args):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    process_end.run(main, before=(ffgl.Library.deinitialise_all,))
