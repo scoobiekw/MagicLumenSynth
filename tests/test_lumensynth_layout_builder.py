@@ -1198,6 +1198,7 @@ def test_a_parameter_dragged_from_add_onto_the_page_is_a_control_that_plays_it_a
         b.evaluate("document.getElementById('eaddb').click()")
         drag_out(304, 304, steps=1)                                                     # so quick its first move is outside the list
         until_true(b, f"({BUILDER}.state.undo || '').endsWith(' alone')", why="the control never came back added to the tab alone")
+        until_true(b, f"({BUILDER}.selected || '').startsWith('added/fader/')", why="another control was selected than the one added")
         tab = b.evaluate(f"{BUILDER}.here.tab.id")
         assert [w["tabs"] for i, (w, _) in placed(builder.reading["doc"], "perform").items() if i.startswith("added/")] == [[tab]]
         b.evaluate("document.getElementById('eaddb').click()")

@@ -446,7 +446,8 @@ builder.heard = m => {
   if (!on) enter();
   if (drag && !asked) return;           // the patch changed elsewhere mid-drag: drawn when the drag ends
   release();
-  if (addedFrom) { const made = widgets().find(i => !addedFrom.has(i.id)); addedFrom = null; if (made) sel = made.id; }
+  if (addedFrom) {     // not a "~" part, new too when a tab is first edited alone
+    const made = widgets().find(i => i.id.startsWith("added/") && !addedFrom.has(i.id)); addedFrom = null; if (made) sel = made.id; }
   // a control the layout update drew again has lost what the host's feedback had set (a colour, a name's fit): all of it again
   if (asked) askSync(true);
   asked = false;
