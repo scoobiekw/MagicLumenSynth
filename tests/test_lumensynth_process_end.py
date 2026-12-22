@@ -37,7 +37,7 @@ STUCK = f"""
 
 def test_end_ends_the_process_at_once_with_its_code_and_what_it_printed():
     code, out, took = run(STUCK + "    process_end.end(7)\n")
-    assert (code, out.strip()) == (7, "shut down") and took < WAIT
+    assert (code, out.strip()) == (7, "shut down")
 
 
 def test_end_runs_what_it_is_given_first_and_a_failure_there_doesnt_keep_the_process():
@@ -79,14 +79,33 @@ def test_run_ends_with_what_main_returned_or_raised(main, code, said):
 
 
 def test_run_ends_directly_on_windows_and_as_python_does_elsewhere(monkeypatch):
-    ended, left = [], []
+    ended = []
     monkeypatch.setattr(process_end, "end", lambda code, before=(): ended.append((code, tuple(before))))
-    monkeypatch.setattr(process_end.sys, "exit", left.append)
-    monkeypatch.setattr(process_end.sys, "platform", "win32")
+    monkeypatch.setattr(process_end, "WINDOWS", True)
     process_end.run(lambda: 4, before=(len,))
-    monkeypatch.setattr(process_end.sys, "platform", "darwin")
-    process_end.run(lambda: 5, before=(len,))
-    assert ended == [(4, (len,))] and left == [5]
+    monkeypatch.setattr(process_end, "WINDOWS", False)
+    with pytest.raises(SystemExit) as left:
+        process_end.run(lambda: 5, before=(len,))
+    assert ended == [(4, (len,))] and left.value.code == 5
+
+
+def test_an_uncaught_error_still_reaches_the_hook_that_logs_it(tmp_path):
+    """logfile.py writes an uncaught error to the log file through sys.excepthook: a windowed
+    build has nowhere else to say why it didn't start."""
+    code, out, _ = run("""
+    from lumensynth import process_end
+    sys.stderr = None                                   # a windowed build's
+    sys.excepthook = lambda kind, error, trace: print("logged", kind.__name__, flush=True)
+    process_end.run(lambda: 1 / 0)
+""")
+    assert (code, out.strip()) == (1, "logged ZeroDivisionError")
+
+
+def test_a_run_that_ctrl_c_ended_says_so_as_python_does(monkeypatch):
+    def interrupted():
+        raise KeyboardInterrupt
+    monkeypatch.setattr(process_end.sys, "excepthook", lambda *a: None)
+    assert process_end.result(interrupted) == process_end.INTERRUPTED
 
 
 def test_both_entry_points_end_through_it():

@@ -19,7 +19,9 @@ import ctypes
 import logging
 import os
 import sys
-import traceback
+
+WINDOWS = sys.platform == "win32"
+INTERRUPTED = 0xC000013A        # the exit code Windows gives a process that Ctrl+C ended, as Python's own exit does
 
 
 def _quietly(fn):
@@ -39,7 +41,7 @@ def end(code, before=()):
             _quietly(stream.flush)
     _quietly(logging.shutdown)              # the log file's last lines
     code = int(code or 0) & 0xFFFFFFFF
-    if sys.platform == "win32":
+    if WINDOWS:
         kernel32 = ctypes.WinDLL("kernel32")
         kernel32.GetCurrentProcess.restype = ctypes.c_void_p
         kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
@@ -48,25 +50,28 @@ def end(code, before=()):
 
 
 def result(main):
-    """main()'s exit code: what it returned, or what it left with (sys.exit, an uncaught error:
-    printed, 1), as Python itself would have made it."""
+    """main()'s exit code, as Python itself would have made it: what it returned, or what it left
+    with. An uncaught error goes to sys.excepthook as it would have (logfile.py's writes it to
+    the log file: a windowed build has no stderr to print it on)."""
     try:
         return main() or 0
     except SystemExit as e:
         if e.code is None or isinstance(e.code, int):
             return e.code or 0
-        print(e.code, file=sys.stderr)
+        if sys.stderr is not None:
+            print(e.code, file=sys.stderr)
         return 1
-    except BaseException:
-        traceback.print_exc()
-        return 1
+    except BaseException as e:
+        try:
+            sys.excepthook(type(e), e, e.__traceback__)
+        except Exception:       # the hook's own failure: the process ends all the same
+            pass
+        return INTERRUPTED if isinstance(e, KeyboardInterrupt) else 1
 
 
 def run(main, before=()):
     """Run main() and end the process with its exit code: directly on Windows (end), and as
     Python does it elsewhere, where no library's unload has been seen to wait."""
-    code = result(main)
-    if sys.platform == "win32":
-        end(code, before)
-    else:
-        sys.exit(code)
+    if not WINDOWS:
+        sys.exit(main())
+    end(result(main), before)
