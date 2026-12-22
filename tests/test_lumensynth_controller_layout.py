@@ -374,18 +374,21 @@ def no_devices(system, name, options, receives):
     raise LookupError(f"no {system} source in the tests")
 
 
-@pytest.fixture(scope="module")
-def instrument(ctx, tmp_path_factory):
+def instrument_layout(ctx, folder):
     """The Performance instrument's generated layout: (its tree, what the export says it holds,
     its document)."""
-    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32",
-              folder=str(tmp_path_factory.mktemp("instrument"))) as h:
+    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(folder)) as h:
         h.load_patch(bundled.read(INSTRUMENT))
         h.set_time(0.1)
         h.run_frame()
         xml, info = touchosc_export.xml_for_patch(h.patch(), dict(h.graph.instances), "Performance instrument")
     root = touchosc_wire.tree(xml)
     return root, info, controller_layout.from_tree(root)
+
+
+@pytest.fixture(scope="module")
+def instrument(ctx, tmp_path_factory):
+    return instrument_layout(ctx, tmp_path_factory.mktemp("instrument"))
 
 
 def by_id(doc):

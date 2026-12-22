@@ -437,7 +437,7 @@ The running patch's TouchOSC layout as the app serves it to TouchOSC itself (`to
 _Avoid_: live layout, pushed layout
 
 **Layout document**:
-The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; MagicLumenSynth#688: its format, warnings and the reading of a generated layout into it are built, `lumensynth/controller_layout.py`, the rest to come). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder.
+The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; MagicLumenSynth#688: its format, warnings and the reading of a generated layout into it are built, `lumensynth/controller_layout.py`, and the layout served to both controllers is arranged by it, `lumensynth/layout_tree.py`: a widget moved, resized or removed; the rest to come). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder.
 _Avoid_: layout (the window's panes: **Layout**), .tosc (one output compiled from it), template (a **Page template** is one page of it)
 
 **Widget kind**:

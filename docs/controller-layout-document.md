@@ -3,12 +3,13 @@
 The format of a patch's `"controller_layout"`: the one layout both controllers show, the web
 controller drawing it and TouchOSC compiled from it. Why it is this way is ADR 0016
 (`docs/adr/0016-the-controller-layout-is-a-document-in-the-patch.md`); the build is
-scoobiekw/MagicLumenSynth#688. Its first step is built, on a branch kept off main until the
+scoobiekw/MagicLumenSynth#688. Its first steps are built, on a branch kept off main until the
 Performance rig is fully usable: `lumensynth/controller_layout.py` checks a document (`check`),
-warns on it (`warnings`) and reads today's generated layout into one (`from_tree`, below). The
-Host keeps a patch's section untouched, with its other fields it doesn't read; neither controller
-draws it yet, and nothing edits it. Details may still move while the rest is built (a change after
-that is a new `version`).
+warns on it (`warnings`) and reads today's generated layout into one (`from_tree`, below), and
+`lumensynth/layout_tree.py` arranges the layout both controllers are served by a patch's section
+("Drawn by both controllers", below). The Host keeps a patch's section untouched, with its other
+fields it doesn't read; nothing edits it yet but a hand. Details may still move while the rest is
+built (a change after that is a new `version`).
 
 The builder it serves has two uses (the maintainer, 2026-12-22): a quick change to a generated
 layout, and a whole layout built by hand, any module's any control dragged from a palette onto
@@ -257,6 +258,33 @@ document itself (ADR 0016's order of work, step 1):
   read: it is the renderers' own.
 
 The Performance instrument reads to 10 pages and 386 widgets, with no warning.
+
+## Drawn by both controllers
+
+The web controller and TouchOSC are served one layout (`served_layout.py`), and it is arranged by
+the patch's section before it is served (`layout_tree.arrange`), so an edit shows on both and a
+change to the section is served like any change to the patch. Each widget was read from controls
+of the generated layout and keeps their behaviour; the document decides where it stands, how big
+it is and whether it is there:
+
+- a widget moved or resized is drawn so, with its name, ring and box, and a card with its
+  controls; a Nest control moved in the builder stands in that one place whatever is routed;
+- a widget of the generator's that an edited tab or page no longer has is not drawn;
+- what is generated is as the generator made it, and a patch with nothing edited is not touched.
+
+Not drawn yet, each noted when the layout is made (`ServedLayout.notes`, and the log), the
+generator's layout standing there meanwhile:
+
+- a widget the generator doesn't make: one added in the builder, of any kind;
+- a binding, a label, a colour or a setting changed: a moved widget still plays what the
+  generator bound it to;
+- a widget that stands differently on some of the tabs that share it (one side's tab edited
+  alone): the generated layout has one control for them all;
+- a page the user made, and a page's title, menu, order or colour: the top bar is the generator's.
+
+The `.tosc` file File > Export writes is the generator's too. So the web controller does not yet
+draw the document by itself, kind by kind, as ADR 0016 has it: that comes with the kinds' own
+renderers, and this is what makes an edit visible on both controllers until then.
 
 ## Adding a Group or a module whole
 

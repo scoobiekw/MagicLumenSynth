@@ -102,10 +102,14 @@ class Updates:
 class ServedLayout:
     """The layout as served. `make_layout()` returns its XML (touchosc_export.xml_for_patch's), or None
     while there is none; `signature()` something cheap that changes when the layout would.
+    `arrange(root)`, when given, changes the layout's tree before it is served and returns notes
+    ([text]) of what it couldn't show: the patch's Layout document (layout_tree.arrange, #688),
+    so both controllers show its edits. One that fails leaves the layout as it was generated.
     `listeners` are called with the new version, off the lock, when a layout or an update is made."""
 
-    def __init__(self, make_layout, signature=lambda: None, clock=time.monotonic):
-        self.make_layout, self.signature, self.clock = make_layout, signature, clock
+    def __init__(self, make_layout, signature=lambda: None, clock=time.monotonic, arrange=None):
+        self.make_layout, self.signature, self.clock, self.arrange = make_layout, signature, clock, arrange
+        self.notes = []                         # what arrange() couldn't show of the layout as served
         self.lock = threading.Lock()            # the state below, read by every client's thread
         self.build_lock = threading.Lock()      # one making at a time
         self.root = None                        # the layout as served (touchosc_wire.tree)
@@ -136,7 +140,7 @@ class ServedLayout:
                 xml = self.make_layout()
                 if xml is None:
                     return False
-                root = touchosc_wire.tree(xml)
+                root, notes = self._arranged(xml)
             except Exception as e:
                 # remembered, or every poll (and every client's request) makes the layout again, and
                 # fails: enough to slow the frames (a Feedback crosspoint's ring, 0.3.05-rc.1)
@@ -145,6 +149,7 @@ class ServedLayout:
                 self.error = f"Can't make the TouchOSC layout: {e}"
                 return False
             self._failed = (_NONE, 0.0)
+            self.notes = notes
             texts = touchosc_wire.texts(root)
             if self._texts is not None:
                 self.retexted |= {i for i, t in texts.items() if self._texts.get(i, t) != t}
@@ -171,6 +176,18 @@ class ServedLayout:
             except Exception:
                 log.exception("a served layout's listener")
         return True
+
+    def _arranged(self, xml):
+        """(the tree of layout `xml`, arranged; arrange's notes): the generated tree, with a note
+        of why, when it can't be arranged."""
+        root = touchosc_wire.tree(xml)
+        if self.arrange is None:
+            return root, []
+        try:
+            return root, list(self.arrange(root) or [])
+        except Exception as e:
+            log.exception("arranging the served layout")
+            return touchosc_wire.tree(xml), [f"The patch's controller layout can't be shown: {e}"]
 
     def since(self, have, epoch=None):
         """What a client that has version `have` (None: none) is due: a Whole, Updates, or None when it

@@ -132,3 +132,22 @@ def test_a_layout_that_fails_is_made_again_only_once_the_patch_changes_or_later(
     lay.set(layout(label("a", "One")))
     s.refresh()
     assert lay.made == 4 and not s.error and s.root is not None
+
+
+def test_the_layout_is_arranged_before_it_is_served_and_one_that_cant_be_is_served_as_generated():
+    """scoobiekw/MagicLumenSynth#688: the patch's Layout document arranges the tree both
+    controllers draw (layout_tree.arrange); its notes are kept, and it never fails the layout."""
+    lay = Layout(layout(label("a", "One"), label("b", "Two")))
+
+    def arrange(root):
+        root[5][:] = [c for c in root[5] if c[0] != "b"]
+        return ["b is gone"]
+    s = ServedLayout(lay.make, lambda: lay.sig, arrange=arrange)
+    assert s.refresh() and [c[0] for c in s.since(None).root[5]] == ["a"] and s.notes == ["b is gone"]
+
+    def broken(root):
+        del root[5][:]
+        raise ValueError("not a Layout document")
+    s = ServedLayout(lay.make, lambda: lay.sig, arrange=broken)
+    assert s.refresh() and [c[0] for c in s.since(None).root[5]] == ["a", "b"]
+    assert s.notes == ["The patch's controller layout can't be shown: not a Layout document"] and s.error == ""

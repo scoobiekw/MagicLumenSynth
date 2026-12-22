@@ -560,10 +560,11 @@ def _steps_of(radio):
 class _Reader:
     """One page group of the generated tree, read into widgets."""
 
-    def __init__(self, palette, order, page_id, tabs, page_colour):
+    def __init__(self, palette, order, page_id, tabs, page_colour, nodes=None):
         self.palette, self.order = palette, order
         self.page_id, self.tabs, self.page_colour = page_id, tabs, page_colour
         self.ids = set()
+        self.nodes = nodes                          # {widget id: what it was read from} (keep), or None
 
     def id_for(self, kind, key):
         base = f"{self.page_id}/{kind}/{key}"
@@ -685,6 +686,13 @@ class _Reader:
             w["settings"] = {**settings, **w.get("settings", {})}
         return self.made(w, key.removeprefix("/lumensynth/"), tabs)
 
+    def keep(self, w, home, origin, nodes):
+        """Remember what widget `w` was read from: (the group its nodes are children of, that
+        group's corner on the canvas, the nodes, the control first)."""
+        if self.nodes is not None:
+            self.nodes[w["id"]] = (home, origin, nodes)
+        return w
+
     def made(self, w, key, tabs):
         """Widget `w` with its id, its fields in the format's order, on `tabs` where those aren't all the page's."""
         if len(tabs) != len(self.tabs):
@@ -738,11 +746,12 @@ class _Reader:
         w.update(kind=kind, bind={"matrix": "{matrix}", "output": "{output}"}, settings=settings)
         return self.made(w, key, self.tabs)
 
-    def read(self, group, origin, tabs):
-        """The widgets of page `group` (its frame's corner at `origin` on the canvas) for `tabs`."""
+    def read(self, group, origin, tabs, home=None):
+        """The widgets of page `group` (its frame's corner at `origin` on the canvas) for `tabs`.
+        `home`: the node its children are really children of, where `group` is a part of one."""
         e = touchosc_export
         ox, oy = origin[0] + _frame(group)[0], origin[1] + _frame(group)[1]
-        nodes = group[5]
+        nodes, home, at = group[5], home or group, (ox, oy)
         script_of = {id(n): _prop(n, "script") or "" for n in nodes}
         nest = (e.NEST_BUTTON_SCRIPT, e.NEST_FADER_SCRIPT, e.PRESET_SCRIPT, e.AUTO_SCRIPT)
         played = [n for n in nodes if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON")]
@@ -770,7 +779,7 @@ class _Reader:
                 w = {"kind": "xy_router", "frame": _union([_frame(m, ox, oy) for m in parts]), "bind": {"matrix": matrix},
                      "colour": self.colour(sources[0], len(tabs) > 1) if sources else {"role": "tab"},
                      "settings": {"outputs": [a.rsplit("/", 1)[1] for a in outputs], "inputs": len(sources)}}
-                out.append(self.made(w, matrix, tabs))
+                out.append(self.keep(self.made(w, matrix, tabs), home, at, parts))
             elif "_card" in _name(n):
                 if _name(n).endswith("_card"):
                     cards.append(n)
@@ -781,19 +790,20 @@ class _Reader:
             if id(n) in merged:
                 continue
             if any(s in script_of[id(n)] for s in nest):
-                out.append(self.routed(n, ox, oy))
+                out.append(self.keep(self.routed(n, ox, oy), home, at, [n] + decor.get(_name(n), [])))
                 continue
             frame = _frame(n, ox, oy)
             if _name(n) in lines:
                 frame = _union([frame] + [_frame(m, ox, oy) for m in lines[_name(n)]])
             w = self.control(n, frame, tabs, decor.get(_name(n), []))
             if w is not None:
-                if _name(n) in lines:
-                    w["settings"]["choices"] += [c for m in lines[_name(n)] for c in _words(m)[2:]]
-                out.append(w)
+                more = lines.get(_name(n), [])
+                if more:
+                    w["settings"]["choices"] += [c for m in more for c in _words(m)[2:]]
+                out.append(self.keep(w, home, at, [n, *more, *(d for m in [n, *more] for d in decor.get(_name(m), []))]))
         for n in nodes:                             # the labels that stand alone: a heading, a module's name
             if _TYPES[n[1]] == "LABEL" and id(n) not in taken and "_card" not in _name(n) and _label_text(n).strip():
-                out.append(self.label(n, _frame(n, ox, oy), tabs))
+                out.append(self.keep(self.label(n, _frame(n, ox, oy), tabs), home, at, [n]))
         for card in cards:                          # rule 2's card: a container holding what stands on it
             frame = _frame(card, ox, oy)
             inner = [w for w in out if _inside(w["frame"], frame)]
@@ -805,12 +815,13 @@ class _Reader:
                 w.pop("tabs", None)                 # its card's
             instance = _name(card).removesuffix("_card").removesuffix("_bypass")
             instance = instance.split("_", 1)[1] if instance.startswith("page") and "_" in instance else instance
-            out.append(self.made({"kind": CONTAINER, "frame": frame, "colour": self.colour(card, len(tabs) > 1),
-                                  "settings": {"card": True}, "widgets": inner}, instance, tabs))
+            g = self.made({"kind": CONTAINER, "frame": frame, "colour": self.colour(card, len(tabs) > 1),
+                           "settings": {"card": True}, "widgets": inner}, instance, tabs)
+            out.append(self.keep(g, home, at, [card] + [m for m in nodes if m is not card and _name(m).startswith(_name(card))]))
         return out
 
 
-def from_tree(root, palette=None):
+def from_tree(root, palette=None, nodes=None):
     """The Layout document of a generated layout: `root`, touchosc_wire.tree of the XML
     touchosc_export.xml_for_patch made (with `palette`, as it was given). Every page is generated
     and has its widgets and tabs written out (`stored` leaves stubs): Perform, one page with a tab
@@ -818,7 +829,10 @@ def from_tree(root, palette=None):
     its grid, each Re-entry and each mark a widget of its own that plays what its tab's output
     routes; each Router page and each of Setup's pages. A module's card is a container holding its
     controls; a control on a page several tabs share binds an address for each.
-    What only TouchOSC needs (scripts, tags, rings, hatches) is the renderers' and isn't read."""
+    What only TouchOSC needs (scripts, tags, rings, hatches) is the renderers' and isn't read.
+    `nodes`, a dict, is filled with what each widget was read from, {widget id: (the group its
+    nodes are children of, that group's corner on the canvas, [its nodes, the control first])},
+    for layout_tree.arrange to move them by."""
     palette = {**touchosc_palette.PALETTE, **{k: v for k, v in (palette or {}).items() if v}, _STRIP: touchosc_export.STRIP_COLOUR}
     perform_order = (_STRIP, "master", "layers", "setup", "slots")
     other_order = ("setup", "slots", "layers", "master", _STRIP)
@@ -850,7 +864,7 @@ def from_tree(root, palette=None):
     page = {"id": "perform", "title": tiles[go][2], "menu": "perform", "colour": _role(tiles[go][1], palette, perform_order),
             "ownership": GENERATED, "source": "perform", "tabs": tabs, "widgets": []}
     ids = [t["id"] for t in tabs]
-    reader = _Reader(palette, perform_order, "perform", ids, None)
+    reader = _Reader(palette, perform_order, "perform", ids, None, nodes)
     for name, group in subpages.items():
         own = [(ids[k], c) for k, (p, _, _, c) in enumerate(steps) if p == name]
         reader.page_colour = own[0][1] if own else None
@@ -858,7 +872,10 @@ def from_tree(root, palette=None):
     strip = [perform[0], perform[1], perform[2], perform[3], perform[4],
              [n for n in perform[5] if _TYPES[n[1]] != "GROUP" and not (row is not None and _name(n).startswith(_name(row) + "_"))]]
     reader.page_colour = None
-    page["widgets"] += reader.read(strip, (0, 0), ids)
+    page["widgets"] += reader.read(strip, (0, 0), ids, home=perform)
+    if nodes is not None and row is not None:       # the tab row's texts: its own, left out of the strip above
+        own = next(ns for _, _, ns in nodes.values() if ns[0] is row)
+        own.extend(n for n in perform[5] if _name(n).startswith(_name(row) + "_"))
     if not tabs:
         del page["tabs"]
     doc["pages"].append(page)
@@ -884,7 +901,7 @@ def from_tree(root, palette=None):
                     tab.update(matrix=outputs[t].split("/")[2], output=outputs[t].rsplit("/", 1)[1])
                 page["tabs"].append(tab)
             tab_ids = [t["id"] for t in page["tabs"]]
-        page["widgets"] = _Reader(palette, other_order, page["id"], tab_ids, colour).read(group, origin, tab_ids)
+        page["widgets"] = _Reader(palette, other_order, page["id"], tab_ids, colour, nodes).read(group, origin, tab_ids)
         doc["pages"].append(page)
 
     # Inputs ▾ and Routing ▾: the master row's pages but Perform and Setup, a page once for all its tabs

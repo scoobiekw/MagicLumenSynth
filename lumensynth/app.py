@@ -367,6 +367,7 @@ HTTP API (JSON in and out):
   POST /api/quit              stop the app (the window closes)
 """
 import base64
+import copy
 import functools
 import importlib.util
 import io
@@ -391,12 +392,14 @@ from . import audio_host
 from . import bundled
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
+from . import controller_layout
 from . import first_run
 from . import fonts as fonts_module
 from . import groups
 from . import history as history_module
 from . import keys
 from . import layout
+from . import layout_tree
 from . import logfile
 from . import mapping as mapping_module
 from . import menu
@@ -1001,7 +1004,8 @@ class App:
         elif self.advertiser is not None and not self.advertiser.start(self.ports["osc"], self.oscquery.port):
             print(self.advertiser.error, flush=True)     # controllers can still be given the address
         # one layout served to both TouchOSC and the web controller: made once, the same version (#721)
-        layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature)
+        layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature,
+                              arrange=self.arrange_served_layout)
         self.touchosc_server = TouchOscServer(layout)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
@@ -2271,6 +2275,22 @@ class App:
             return touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), title, palette,
                                                  host.saved_patch(), thumbs=True)[0]   # TouchOSC gets no THUMB
         return host.read(layout)
+
+    def arrange_served_layout(self, root):
+        """Arrange the served layout's tree `root` by the running patch's Layout document
+        (layout_tree.arrange, #688): what its "controller_layout" has edited shows on the web
+        controller and in TouchOSC. Returns its notes; a patch with nothing edited is not touched."""
+        host = self.host
+        if host is None or host.graph is None:
+            return []
+        section = host.read(lambda: copy.deepcopy(host.fields.get(controller_layout.FIELD)))
+        if not layout_tree.edited(section):
+            return []
+        palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])
+        notes = layout_tree.arrange(root, section, palette)
+        for note in notes:
+            log.warning("the controller layout: %s", note)
+        return notes
 
     def served_touchosc_signature(self):
         """What the served layout shows, cheaply (touchosc_serve.patch_signature): it is made
