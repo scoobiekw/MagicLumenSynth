@@ -889,6 +889,13 @@ def test_manual_focus_stays_manual_through_a_zoom(running):
     assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
     r.run(1.5)
     assert r.cam.settings[0x38] == 0x03 and not r.cam.moving() and r.value("focus_mode") == "manual"
+    r.send("focus_speed", 0.5)                                          # the focus held, then a zoom
+    assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+    r.send("zoom", 0.3)
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x02)
+    r.run(3.0)
+    r.send("focus_speed", 0.0)
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
 
 
 def test_stop_and_leaving_the_camera_stop_the_focus_drive_too(running):

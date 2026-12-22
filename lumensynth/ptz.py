@@ -691,13 +691,14 @@ class Settings:
     def _keep_manual(self, params, zoom, now, client):
         """Ask for manual focus again once a zoom, whoever moved it, has rested REFOCUS s: the
         Tongveo turns its autofocus on with any zoom and leaves it on (measured 2026-12-22), and
-        by then it has focused for the new zoom, which manual holds."""
+        by then it has focused for the new zoom, which manual holds. Not during a focus drive, which
+        the zoom may have come after: once it ends."""
         last, since = self.zoomed
         if zoom != last:
             self.zoomed = (zoom, None if last is None else now)
-        elif since is not None and now - since >= REFOCUS:
+        elif since is not None and now - since >= REFOCUS and self.focusing is None:
             self.zoomed = (zoom, None)
-            if params["focus_mode"] == "manual" and self.focusing is None:      # a focus drive is manual already
+            if params["focus_mode"] == "manual":
                 client.send("focus_mode", visca.focus_mode("manual"))
 
     def _can(self, feature):
