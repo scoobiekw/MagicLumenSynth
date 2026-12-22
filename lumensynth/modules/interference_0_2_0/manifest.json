@@ -1,0 +1,34 @@
+{
+  "id": "interference",
+  "version": "0.2.0",
+  "name": "Interference",
+  "inputs": [
+    {"id": "beam_a", "kind": "picture", "name": "Beam A"},
+    {"id": "beam_b", "kind": "picture", "name": "Beam B"},
+    {"id": "path", "kind": "picture", "name": "Path"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "phase", "kind": "phase", "name": "Phase"}
+  ],
+  "parameters": [
+    {"id": "light", "type": "choice", "choices": ["laser", "two_lines", "band", "white"], "default": "white", "group": "Light"},
+    {"id": "wavelength", "perform": true, "type": "float", "unit": "nm", "range": [380, 750], "curve": "linear", "default": 550, "group": "Light"},
+    {"id": "wavelength_2", "perform": true, "type": "float", "unit": "nm", "range": [380, 750], "curve": "linear", "default": 600, "group": "Light"},
+    {"id": "bandwidth", "perform": true, "type": "float", "unit": "nm", "range": [1, 300], "curve": "log", "default": 40, "group": "Light"},
+    {"id": "temperature", "type": "float", "unit": "K", "range": [1800, 10000], "curve": "linear", "default": 5200, "group": "Light", "follows": "stage_white"},
+    {"id": "coherence", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Light", "field": true},
+    {"id": "balance", "perform": true, "type": "float", "unit": "", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Beams", "field": true},
+    {"id": "path_offset", "perform": true, "type": "float", "unit": "nm", "range": [-5000, 5000], "curve": "linear", "default": 0, "group": "Path", "field": true},
+    {"id": "drift", "perform": true, "type": "float", "unit": "nm/s", "range": [-2000, 2000], "curve": "linear", "default": 0, "group": "Path", "rate": true},
+    {"id": "tilt_angle", "perform": true, "type": "float", "unit": "deg", "range": [0, 360], "curve": "linear", "default": 0, "group": "Path"},
+    {"id": "fringe_spacing", "perform": true, "type": "float", "unit": "fringes", "range": [1, 200], "curve": "log", "default": 20, "group": "Path"},
+    {"id": "nm_per_cycle", "type": "float", "unit": "nm", "range": [50, 5000], "curve": "log", "default": 550, "group": "Path"},
+    {"id": "path_scale", "type": "float", "unit": "nm", "range": [0, 5000], "curve": "linear", "default": 1000, "group": "Path"},
+    {"id": "exposure", "perform": true, "type": "float", "unit": "stops", "range": [-4, 4], "curve": "linear", "default": 0, "group": "Output"}
+  ],
+  "services": ["light"],
+  "passes": [
+    {"fragment": "interference.frag", "include": ["LumenLight.glsl"]}
+  ]
+}

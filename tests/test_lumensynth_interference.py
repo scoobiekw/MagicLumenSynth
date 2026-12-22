@@ -239,6 +239,36 @@ def test_drift_moves_the_path_offset_with_the_clock(ctx):
     assert luminance(drifted) == pytest.approx(want, abs=2e-3)
 
 
+# --- Reflected (#763's follow-up): a half wave between the beams at every wavelength
+
+def test_reflected_light_is_a_half_fringe_on_at_every_wavelength(ctx):
+    """A laser: Reflected moves the fringes by half a fringe, as a 275 nm path offset does at 550 nm."""
+    reflected, phase = render(ctx, {"fringe_spacing": 3.0, "reflected": True})
+    offset, _ = render(ctx, {"fringe_spacing": 3.0, "path_offset": 275.0})
+    assert luminance(reflected) == pytest.approx(luminance(offset), abs=2e-3)
+    plain, plain_phase = render(ctx, {"fringe_spacing": 3.0})
+    assert phase[..., 0] == pytest.approx(plain_phase[..., 0] + 0.5, abs=1e-4)   # the phase output agrees
+    assert phase[..., 2] == pytest.approx(plain_phase[..., 2], abs=1e-5)         # and its visibility is the same
+
+
+def test_reflected_white_light_is_black_at_zero_path_and_the_complement_elsewhere(ctx):
+    """White light: at zero path difference two equal beams cancel at every wavelength, so the
+    thinnest film is black (a 275 nm offset is only right near 550 nm), and everywhere reflected
+    and transmitted add up to twice the mean, in luminance (a colour outside the display goes
+    towards white at the same luminance, so its components don't add)."""
+    flat = ("flat", "picture", {"level": 0.0})
+    black, _ = render(ctx, {"light": "white", "reflected": True}, path=flat)
+    assert np.abs(black[..., :3]).max() < 1e-3
+    offset, _ = render(ctx, {"light": "white", "path_offset": 275.0}, path=flat)
+    assert luminance(offset).mean() > 0.02                                       # the old stand-in isn't black
+    ramp = ("flat", "picture", {"level": 0.9})                                 # 900 nm: a coloured order
+    on, _ = render(ctx, {"light": "white", "reflected": True}, path=ramp)
+    off, _ = render(ctx, {"light": "white"}, path=ramp)
+    white, _ = render(ctx, {"light": "white", "coherence": 0.0}, path=ramp)
+    assert luminance(on) + luminance(off) == pytest.approx(2 * luminance(white), abs=2e-3)
+    assert np.abs(on[..., :3] - off[..., :3]).max() > 0.1                       # and they differ: a coloured order
+
+
 # --- Physics check 9: coverage 0 on one beam lets the other show through without fringes
 
 @pytest.mark.parametrize("uncovered", [("flat", "picture", {"coverage": 0.0}),

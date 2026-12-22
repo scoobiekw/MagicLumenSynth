@@ -153,7 +153,7 @@ One parameter of an instance inside a Group, shown on the Group and in its Param
 _Avoid_: promoted parameter, custom parameter, knob, exposed parameter
 
 **Group library**:
-The settings folder's `Groups` folder, where saved Groups live as files (right-click a Group > Save to Group library; `Layers/Layer FX` keeps it in a folder), beside the Groups that ship with the host (Layer FX). The add menu's Groups heading and the Group library pane list them; placing one adds a fresh copy (new ids) at the click, onto a wire (wired through) or into an input port, and remembers which library Group and revision it came from. File > Import Group… and Export Group move one between computers as a file. A Look file reads as a Group with one output.
+The settings folder's `Groups` folder, where saved Groups live as files (right-click a Group > Save to Group library; `Layers/Layer FX` keeps it in a folder), beside the Groups that ship with the host (Layer FX, the retired Looks, and the Physics presets in `Physics/`: Newton's rings, Fresnel lens, Double slit, Thin film (still) and Wire mesh, each a real optical thing made of the modules the app has, #762; the moving soap film is the Thin film module, #763). The add menu's Groups heading and the Group library pane list them; placing one adds a fresh copy (new ids) at the click, onto a wire (wired through) or into an input port, and remembers which library Group and revision it came from. File > Import Group… and Export Group move one between computers as a file. A Look file reads as a Group with one output.
 _Avoid_: template (a whole patch, #149), snippet, preset (one module's values), look library
 
 **Tidy**:
@@ -239,6 +239,14 @@ _Avoid_: source (ambiguous with Resolume's sources), illuminant
 **Stage white**:
 The host's colour temperature for white light, set to match the venue's lighting rig; every module's white follows it unless an instance overrides it.
 _Avoid_: white point, white balance
+
+**Reflected** (Interference's):
+Interference's switch for light reflected from a thin film rather than seen through it (Interference 0.3.0): the film's front surface turns the light over, half a wave at every wavelength, so where the path difference is 0 the beams cancel and the thinnest film is black, and every colour is the complement of the one seen through. A Path offset of half a wavelength does that only at that one wavelength.
+_Avoid_: phase flip, inverted (that is the picture's negative, not this)
+
+**Thin film**:
+A module that makes a soap film that moves: its output is the optical path difference the film's thickness makes (2 × 1.33 × thickness), a grey picture in micrometres that Interference's Path reads in nm at its default Path scale, so Interference's Light gives it a soap film's colours, black where it has thinned away with Interference's **Reflected** on (scoobiekw/MagicLumenSynth#763). The film drains under gravity, thinnest at the top (**Drain**, along the **Gravity angle**), and swirls (**Swirl**, at the size **Scale** sets). It is stateless, worked out afresh each frame, so it loops seamlessly, once every 1/**Speed** minutes, and has no wake. It is stirred two ways that add together: the **Stir field**, a field wired into Swirl, stirs it where the field is bright; and the **stir point** (**Stir X**, **Stir Y**: one XY pad on a controller) is a vortex that follows it. A still film or Newton's rings is a Preset of other modules, not this one.
+_Avoid_: soap bubble (a bubble is curved; this is a flat film), thin-film interference (the physics Interference draws, not this module)
 
 ## Time
 

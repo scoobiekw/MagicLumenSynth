@@ -1,6 +1,6 @@
 {
   "id": "interference",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "Interference",
   "inputs": [
     {"id": "beam_a", "kind": "picture", "name": "Beam A"},
@@ -19,6 +19,8 @@
     {"id": "temperature", "type": "float", "unit": "K", "range": [1800, 10000], "curve": "linear", "default": 5200, "group": "Light", "follows": "stage_white"},
     {"id": "coherence", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Light", "field": true},
     {"id": "balance", "perform": true, "type": "float", "unit": "", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Beams", "field": true},
+    {"id": "reflected", "type": "toggle", "default": false, "group": "Path",
+     "tip": "Light reflected from a thin film: its front surface turns the light over, half a wave at every wavelength, so where the path difference is 0 the beams cancel and the thinnest film is black. Off: transmitted light, white there"},
     {"id": "path_offset", "perform": true, "type": "float", "unit": "nm", "range": [-5000, 5000], "curve": "linear", "default": 0, "group": "Path", "field": true},
     {"id": "drift", "perform": true, "type": "float", "unit": "nm/s", "range": [-2000, 2000], "curve": "linear", "default": 0, "group": "Path", "rate": true},
     {"id": "tilt_angle", "perform": true, "type": "float", "unit": "deg", "range": [0, 360], "curve": "linear", "default": 0, "group": "Path"},

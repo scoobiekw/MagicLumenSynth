@@ -16,7 +16,7 @@ polarization](interference_and_polarization.md):
 
 | Viewer | What to look for |
 |---|---|
-| **Thin film** | bands like a draining soap film: white where it is thinnest, then the orders' colours, fading to pastel where it is thick; the film slides up and down |
+| **Thin film** | a draining soap film: grey and white where it is thinnest at the top, then the orders' colours, fading to pastel where it is thick at the bottom; the bands swirl slowly |
 | **Two-line beats** | fine fringes, sharp in some places and blurred into each other's colours in others; the sharp and blurred zones slide across |
 | **One wedge** | a black band at the centre (zero retardance) and the same orders of colour either side |
 | **Wedge, plate, reversed wedge** | mostly one flat colour, the plate's alone; as an LFO changes the reversed wedge's thickness, bands sweep in and out across it |
@@ -26,7 +26,7 @@ polarization](interference_and_polarization.md):
 ## How it's built
 
 ```
-Soap film (Pattern, wavy lines) ─phase─► Path ─► Thin film (Interference, white) ──► Viewer, Video Out
+Soap film (Thin film) ─path─► Path ─► Thin film (Interference, white, Reflected) ──► Viewer, Video Out
                                       Two-line beats (Interference, two lines) ──► Viewer
                                       One wedge (Polarizer) ──► Viewer
 One wedge ─polarization─► Sample ─► Plate (Polarizer) ─polarization─► Sample ─► Reversed wedge (Polarizer) ──► Viewer
@@ -34,8 +34,8 @@ One wedge ─polarization─► Sample ─► Plate (Polarizer) ─polarization�
 
 | Module | Settings that matter | LFO |
 |---|---|---|
-| **Soap film** (Pattern) | wavy lines, Spacing 0.5, Zoom 2.5 | Offset Y, synced sine, 8 bars, Depth 0.08 (±0.16) |
-| **Thin film** (Interference) | Light white, nm per cycle 2000 | |
+| **Soap film** (Thin film) | Thickness 450 nm, Drain 0.85, Swirl 0.25, Scale 0.4, Speed 2 loops/min | |
+| **Thin film** (Interference) | Light white, Reflected on, Exposure −1 | |
 | **Two-line beats** (Interference) | Light two lines, 532 and 600 nm, Fringe spacing 40, Tilt 0 | Path offset, synced triangle, 8 bars, Depth 0.4 (±4000 nm) |
 | **One wedge** (Polarizer) | Wedge 1500 nm, Fast axis 45°, crossed polarizers (the defaults) | |
 | **Plate** (Polarizer) | Retardance 450 nm, Fast axis 45° | |
@@ -43,13 +43,14 @@ One wedge ─polarization─► Sample ─► Plate (Polarizer) ─polarization�
 
 ## Why it's built that way
 
-- **Wavy lines as a film's thickness.** A soap film drains into thick and thin bands that
-  wander. Wavy lines' phase, zoomed in (Spacing 0.5, Zoom 2.5), is a gently curving slope; into
-  Interference's **Path** it is a thickness, 2000 nm of path per line. White light then gives it
-  the colours of the orders, washing out where the path passes white light's coherence length,
-  as a real thick film's colours do.
-- **nm per cycle 2000**, much larger than the patterns elsewhere: a film shows several orders
-  across its bands, so each line of the pattern counts for a lot of path.
+- **A Thin film module for the film.** It drains the film under gravity (thin at the top, Drain
+  0.85) and swirls it, and sends the path difference its thickness makes, which Interference's
+  **Path** reads in nm as it is. White light then gives it the colours of the orders, washing out
+  where the path passes white light's coherence length, as a real thick film's colours do. The
+  [Soap film](soap_film.md) patch shows the module on its own, stirred.
+- **Reflected**, because a soap film is seen by the light it reflects: its front surface turns
+  the light over, so the thinnest film is dark, not white. **Exposure −1** keeps the brightest
+  orders from clipping to white.
 - **Two lines, 532 and 600 nm.** Each line makes fringes of its own spacing. Where they are in
   step, they look like one sharp set; where they are out of step, a bright fringe of one sits on
   a dark fringe of the other, and the colours blur. They come back into step every λ₁λ₂/Δλ of
@@ -78,9 +79,9 @@ One wedge ─polarization─► Sample ─► Plate (Polarizer) ─polarization�
   colour. Set the Plate's Retardance to 0: the wedges cancel to nothing, and crossed polarizers
   show black. Then set it to 550: the "sensitive tint", a magenta purple, which changes colour the most
   for the smallest extra retardance.
-- On **Thin film**, set nm per cycle to 600: a thinner film. Most of it is now in the first
-  order, white to pale yellow, with only a little orange where it is thickest. Thickness, not the
-  light, decides how many colours a film shows.
+- On **Soap film**, set Thickness to 150 nm: a thinner film. Most of it is now in the first
+  order, black through grey and white to pale yellow, with only a little orange where it is
+  thickest. Thickness, not the light, decides how many colours a film shows.
 
 ## With what's new
 
@@ -88,6 +89,6 @@ One wedge ─polarization─► Sample ─► Plate (Polarizer) ─polarization�
   Group with Controls for the plate's Retardance and the reversed wedge's Wedge, the stack
   would be one box with the two numbers that matter, and could be saved to the Group library
   as a compensator.
-- **Swap between films.** The soap film and the thin-film Interference are the kind of two-box
+- **Swap between films.** The Soap film and the Thin film Interference are the kind of two-box
   source a Group library could hold several of (soap film, oil on water, a wedge of air),
   Swapped live under the same Video Out.

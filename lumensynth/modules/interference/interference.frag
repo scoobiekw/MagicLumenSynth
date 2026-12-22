@@ -22,6 +22,10 @@
 //               coverage is under 1, the tilt fills in (a field's missing coverage falls back
 //               to the module's parameters).
 //   path_offset + drift (drift is the host-accumulated position, nm) add everywhere.
+//   Reflected (0.3.0, #763) puts half a wave between the beams at every wavelength, as a thin
+//   film's front surface does to the light it reflects: the fringe term changes sign, so where
+//   delta is 0 two equal beams cancel (the black of a film thinned to nothing), and reflected and
+//   transmitted light add up to twice the mean. A path offset can only do that at one wavelength.
 //   Coherence, Balance and Path offset are field-driven (#28): a wire into one varies it per
 //   pixel (drive_<id>, graph.py), Coherence and Balance clamped to their ranges, and a Path
 //   offset that varies across the canvas counts in the fringe frequency as Path does.
@@ -34,7 +38,8 @@
 //               Exposure 0 two equal unit beams average 1.0, and so does one alone. Colours
 //               outside the display range (negative components) desaturate towards white at
 //               the same luminance and hue.
-//   phase       R (and G, with pairs) = delta in carrier fringes; B = fringe visibility
+//   phase       R (and G, with pairs) = delta in carrier fringes (R half a fringe more when
+//               Reflected, so its fringes stay those of the picture); B = fringe visibility
 //               (|gamma|, Coherence and the pixel fade included); A = alpha.
 //
 // Fringe frequency: the derivative of each phase input is wrapped to [-0.5, 0.5) cycles per
@@ -58,6 +63,7 @@ uniform float fringe_spacing;
 uniform float nm_per_cycle;
 uniform float path_scale;
 uniform float exposure;
+uniform int reflected;
 
 layout(location = 0) out vec4 o_picture;
 layout(location = 1) out vec4 o_phase;
@@ -130,13 +136,14 @@ void main()
     vec3 cross = 2.0 * sqrt(a.intensity * b.intensity * wa * wb) * min(a.cover, b.cover);
     float alpha = max(a.cover, b.cover);
     float covers = a.cover * wa + b.cover * wb;     // the coverage-weighted mean of the beams
-    vec3 rgb = (light_color * (i1 + i2) + cross * fades * fringe)
+    float turn_over = reflected == 1 ? -1.0 : 1.0;     // half a wave at every wavelength
+    vec3 rgb = (light_color * (i1 + i2) + turn_over * cross * fades * fringe)
              * (covers > 0.0 ? alpha / covers : 0.0) * exp2(exposure);
 
     rgb = lumen_in_range(rgb);                      // outside the display: towards white, same luminance
 
     float mean = dot(i1 + i2, LUMA);
     o_picture = vec4(rgb, alpha);
-    o_phase = vec4(deltaNm / light_lambda * vec2(1.0, pair ? 1.0 : 0.0),
+    o_phase = vec4(deltaNm / light_lambda * vec2(1.0, pair ? 1.0 : 0.0) + vec2(reflected == 1 ? 0.5 : 0.0, 0.0),
                    mean > 0.0 ? dot(cross, LUMA) / mean * fades * gamma : 0.0, alpha);
 }

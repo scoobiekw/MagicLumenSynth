@@ -1,0 +1,66 @@
+{
+ "format": 1,
+ "canvas": [
+  1920,
+  1080
+ ],
+ "instances": [
+  {
+   "id": "a",
+   "module": "pattern",
+   "seed": 1,
+   "params": {
+    "flow": 0.5
+   }
+  },
+  {
+   "id": "geometry1",
+   "module": "geometry",
+   "seed": 11
+  },
+  {
+   "id": "color2",
+   "module": "color",
+   "seed": 12
+  },
+  {
+   "id": "out",
+   "module": "video_out",
+   "params": {
+    "sender": "profile out"
+   }
+  }
+ ],
+ "wires": [
+  {
+   "from": [
+    "a",
+    "picture"
+   ],
+   "to": [
+    "geometry1",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "geometry1",
+    "picture"
+   ],
+   "to": [
+    "color2",
+    "picture"
+   ]
+  },
+  {
+   "from": [
+    "color2",
+    "picture"
+   ],
+   "to": [
+    "out",
+    "picture"
+   ]
+  }
+ ]
+}

@@ -25,7 +25,8 @@ A Group file:
 A Look file (looks.py, format 1: "output", no "group") reads as a Group with one output port, its
 output, and no inputs or Controls: Looks are retired into this library (#246). The performer's
 saved Looks are copied in once (looks.copy_into_groups), and the built-in Looks (rig.LOOKS:
-Fringes, Rings, Spirals, Grid) are built-in Groups here.
+Fringes, Rings, Spirals, Grid) are built-in Groups here. So are the Physics presets
+(physics_groups.py, #762), under Physics/.
 
 Placing (place_edits) pastes the file's instances as Paste does (looks.paste_edits: fresh ids
 and names, its top-left box at the point given) with a Group record over them, as one live edit,
@@ -46,6 +47,7 @@ import os
 from . import edits as edits_module
 from . import groups as groups_module
 from . import looks
+from . import physics_groups
 from . import short_labels
 from .edits import ADD_WIRE_OP
 from .edits import MARK
@@ -98,6 +100,7 @@ BUILT_IN = {
 for _name, _look in built_in_looks().items():   # the retired Looks (#246): Look files, one output each
     BUILT_IN[_name] = {**_look, "name": _name, "revision": 1,
                        "description": f"{_name}: two Patterns' phases into Interference (once a built-in Look)"}
+BUILT_IN.update(physics_groups.built_in(FORMAT))    # the Physics presets (#762), in the Physics/ folder
 
 
 # ------------------------------------------------------------------ the file

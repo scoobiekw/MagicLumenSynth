@@ -877,6 +877,286 @@ modules, their build or the test hook, and on every push to main. Tests pick the
 tree. Cython is a build tool only: its licence says the C it writes carries no licence terms of
 its own, and nothing of Cython ships in the app, so THIRD_PARTY_NOTICES.md needs no section for it.
 
+## Addendum, 2026-12-21: a GPU FFT for Diffraction (#764)
+
+**The question.** How fast is a 2D FFT in this host's pipeline (moderngl, on the frame thread) on
+the Zephyrus, and what internal size N, texture format and number of white-light lookups K should
+the Diffraction module use? Measured with a throwaway prototype; the module's ticket builds the
+real one.
+
+**The short answer.** **N = 512 in RGBA16F, K = 16.** At full clock that costs about 0.4 ms of
+GPU at 1080p and 0.7 ms at 4K. In the host's frames, stacked after Pattern, Geometry and Color, it
+adds 0.55 ms at 1080p and 1.0 ms at 4K. Paced at 60 fps it never made a frame late. 16-bit is
+precise enough for Range compression over up to 6 decades: every Airy ring and sinc fringe stays.
+Offer N = 1024 and K = 32 as a high setting (1.5 ms at 1080p, 2.6 ms at 4K alone). Over 8 decades
+a 16-bit FFT shows a noise floor; there, a 32-bit FFT with a 16-bit |F|² matches 32-bit for
+0.3–0.5 ms more at N = 512.
+
+**What was measured.** [`tools/fft_profile.py`](../../tools/fft_profile.py), new with this
+addendum, on the host's own GL context:
+
+- **The FFT:** radix-2 Stockham in fragment passes, rows then columns, 2 log₂N passes ping-ponging
+  two N × N RGBA textures. Each texel carries two complex fields, RG and BA, and each pass halves.
+- **|F|²:** divided by its DC term (the peak) and scaled by 2¹⁵, into a linearly filtered, repeating
+  texture. Without the division, a 16-bit |F|² underflows: a small aperture's peak is about 1.5e-4,
+  and most Airy rings fell below fp16's range.
+- **The white-light lookups:** K wavelength-scaled reads of |F|² per output pixel, each coloured
+  by `spectral.py`'s colour matching of a 5200 K Planck white, then Range compression, a log over
+  a set number of decades of luminance.
+- **The modes:**
+  - `--alone` times each stage with `GL_TIME_ELAPSED` queries.
+  - `--stacked` adds the prototype after the graph in `tools/frame_profile.py`'s frames, on
+    `tools/profile_patches/diffraction_stack.json` (Pattern → Geometry → Color → Video Out,
+    reading what goes into the Video Out), with its `paced` and `gpu` passes, and once without it
+    as the baseline.
+  - `--precision` checks the transform against numpy in float64.
+- **Formats:** "f2" is RGBA16F throughout, "f4" is RGBA32F throughout, and "f4/f2" is a 32-bit
+  FFT with a 16-bit |F|².
+
+**How it was measured.** On the Zephyrus (`ROGER`, RTX 2070 Super Max-Q, driver as installed
+2026-12-21, plugged in, Turbo), after the Asus hard reset that cleared the GPU's stuck 930 MHz
+state:
+
+- **Quiet:** both CI runners idle with nothing queued, no other session's suites or profiling, and
+  `lumensynth-heavy.lock` held for the whole run (17:19–18:15).
+- **Clocks:** the clock was checked under load before each segment (1695–1800 MHz for a 6 s burst)
+  and sampled every 0.5 s with `nvidia-smi` during it.
+- **Full clock:** frames are drawn back to back (`--fps 1000`), so the GPU is never idle. Under
+  that sustained load it held a median of **1320–1410 MHz at about 65 W**, the 10th to 90th
+  percentiles 1110–1770 MHz: NVIDIA's power cap, not a fault. Each full-clock segment ran four
+  times, because the runner's 5 % clock gate flagged that spread. The times repeated within a few
+  per cent across the four (the 1024 RGBA32F FFT measured 2.33 ms each time), and the tables give
+  the last.
+- **Paced at 60 fps,** as the app runs: the driver drops the clock to a median of **675–930 MHz**
+  (about 23–34 W), so the same work reads 2–6× longer and still fits.
+- **Lengths:** 3 s per cell alone, 3 s per pass stacked at full clock and 4 s paced, each after
+  1 s of warm-up.
+
+**Each stage alone, at full clock** (GPU ms per frame, median; p95 within 5 % of it):
+
+| N | Format | FFT | \|F\|² | Lookups 1080p, K 8 / 16 / 32 | Lookups 4K, K 8 / 16 / 32 |
+| --- | --- | --- | --- | --- | --- |
+| 512 | f2 | 0.15–0.24 | 0.01 | 0.11 / 0.17 / 0.24 | 0.26 / 0.51 / 1.10 |
+| 512 | f4/f2 | 0.51 | 0.02 | 0.08 / 0.14 / 0.31 | 0.33 / 0.66 / 1.37 |
+| 512 | f4 | 0.51 | 0.03 | 0.14 / 0.27 / 0.55 | 0.63 / 1.22 / 2.47 |
+| 1024 | f2 | 1.08 | 0.04 | 0.13 / 0.18 / 0.35 | 0.39 / 0.74 / 1.48 |
+| 1024 | f4/f2 | 2.33 | 0.07 | 0.10 / 0.18 / 0.34 | 0.41 / 0.77 / 1.58 |
+| 1024 | f4 | 2.33 | 0.11 | 0.18 / 0.37 / 0.73 | 0.68 / 1.34 / 2.69 |
+
+The FFT doesn't depend on K or the output size. RGBA32F costs about 2.2× the FFT's time, and
+doubling N about 4.5× (more than the 4.4× of N² log N: the 1024² textures no longer fit the
+cache). The lookups grow with K and with output pixels, and a 32-bit |F|² doubles them.
+
+**Stacked, in the host's frames** (GPU ms per frame, `frame_profile`'s `gpu` pass, median; the
+baseline is Pattern, Geometry, Color and Video Out alone):
+
+| N | Format | K | 1080p full clock | 4K full clock | 1080p paced | 4K paced |
+| --- | --- | --- | --- | --- | --- | --- |
+| — | baseline | — | 0.40 | 1.47 | 3.2 | 5.0 |
+| 512 | f2 | 8 | 0.88 | 1.92 | 4.9 | 6.0 |
+| 512 | f2 | 16 | **0.96** | **2.49** | 5.0 | 6.0 |
+| 512 | f2 | 32 | 1.07 | 3.17 | 5.6 | 6.4 |
+| 512 | f4/f2 | 16 | 1.07 | 2.83 | 4.4 | 3.4 |
+| 512 | f4 | 16 | 1.21 | 3.40 | 4.9 | 4.3 |
+| 1024 | f2 | 16 | 1.49 | 3.48 | 1.9 | 6.2 |
+| 1024 | f2 | 32 | 1.72 | 4.23 | 2.2 | 6.4 |
+| 1024 | f4/f2 | 16 | 2.55 | 4.47 | 6.0 | 6.3 |
+| 1024 | f4 | 32 | 3.11 | 6.30 | 6.3 | 6.3 |
+
+`fft_profile.py --stacked` prints every combination; the rows left out fall between these. Paced:
+**0 late frames** in every configuration, at both sizes (241 frames each). The frame thread's work
+went from 1.0 ms to about 1.25 ms: the prototype's 21–23 draw calls. The paced GPU times follow
+the clock the driver picked for each run, not the work, which is why they don't rise in order;
+the most any run took was 6.4 ms of 16.7.
+
+**Precision.** |F|² over its peak against numpy in float64, on a circular aperture (radius N/16:
+Airy rings), a slit (N/64 × N/4: sinc fringes) and a random aperture 30 % open. Range compression
+to 8-bit codes, then the pixels more than 2 codes off the true picture, and the side lobes along
+the axis that still stand 2 or more codes above their troughs:
+
+| N | Aperture | Decades | Pixels > 2 codes off, f2 / f4/f2 / f4 | Side lobes kept, true: f2 / f4/f2 / f4 |
+| --- | --- | --- | --- | --- |
+| 512 | Airy | 6 | 0.008 % / 0 / 0 | 28: 28 / 28 / 28 |
+| 512 | Airy | 8 | 0.14 % / 0 / 0 | 30: 30 / 30 / 30 |
+| 512 | sinc | 8 | 3.0 % / 0 / 0 | 3: 3 / 3 / 3 |
+| 1024 | Airy | 6 | 0.004 % / 0 / 0 | 48: 47 / 48 / 48 |
+| 1024 | Airy | 8 | 0.18 % / 0 / 0 | 61: 61 / 61 / 61 |
+| 1024 | sinc | 6 | 0.012 % / 0 / 0 | 7: 7 / 7 / 7 |
+| 1024 | sinc | 8 | 15.4 % / 0 / 0 | 7: 7 / 7 / 7 |
+| 1024 | random | 8 | 0.001 % / 0 / 0 | 173: 173 / 173 / 173 |
+
+At 4 decades every format matches exactly. A 16-bit FFT's error is about 8e-3 of the peak at worst
+(fp16's rounding through 18–20 passes). That sets a floor near 1e-8 of the peak intensity: below
+6 decades it doesn't show; at 8 it speckles the far field of a slit, whose sinc² falls there. A
+32-bit FFT with a 16-bit |F|² is off by at most 5e-4 (fp16's last bit) and shows nothing.
+
+**Recommendation for the Diffraction module.**
+
+- **Internal size 512.** It leaves room for three more modules at 1080p60 and runs at 4K60 alone
+  with most of the frame to spare. 1024 sharpens the finest fringes for 0.5–1 ms more; offer it at
+  Quality high.
+- **K = 16 white-light lookups.** K = 32 costs little at 1080p (+0.1 ms) but +0.6 ms at 4K. Make
+  K follow Quality: 8, 16, 32. How many lookups the eye needs before the spectral steps in the
+  outer rings stop showing wasn't judged here: the module ticket should look.
+- **RGBA16F throughout, |F|² divided by its DC term.** If Range compression offers more than about
+  6 decades, run the FFT in RGBA32F there and keep |F|² in RGBA16F (+0.3–0.5 ms at N 512).
+
+**Not measured.** A Diffraction module with its own aperture input at the canvas size, whose
+downsampling to N × N will cost a little more than this prototype's single `LOAD` pass. A compute
+shader FFT. Battery power. The GPU in its stuck 930 MHz low-power state (runs then were thrown
+away).
+
+## Addendum, 2026-12-21: the Lens gather on the Zephyrus (#11)
+
+**The question.** How fast is a physically grounded Lens on the show laptop, and which ray
+counts fit each Quality step? Time the pupil-sampling gather (#5) at 16, 32 and 64 rays, at
+1080p and 4K, alone and stacked after three cheap modules. Also: do 16-bit float textures filter
+at full rate, and does the laptop hold its clocks over a long set?
+
+**The short answer.** At 1080p the Lens fits comfortably: 64 rays cost about 2.5–2.9 ms of GPU.
+At full 4K, with a random turn of the ray spiral per pixel, 32 rays cost 6–7 ms even at full
+clock and 9–12 ms at the clocks the laptop actually holds under load. That turn is the
+biggest single cost after the ray count, about half the Lens's time at 4K. Turning it once per
+frame and blending over about 8 frames costs what no turn costs and looks cleanest, so that
+should be the Lens module's (#761) default: 32 rays then cost about 4.4 ms at full 4K. Half size
+at 4K is cheaper still, with 64 rays at about 2.4 ms. 16-bit float textures filter at nearly 8-bit speed.
+
+**How it was measured.** The Zephyrus (`ROGER`, RTX 2070 Super Max-Q, driver 621.24). `nvidia-smi`
+reads an 80 W default power limit and a 105 W maximum, and limits of 90–96 W while running.
+ROGER was off CI and both runners quiet for every row. The kit is `tools/lens_gather_profile.py`
+with a throwaway ISF Lens, `tools/profile_patches/lens_gather.fs`: a golden-angle spiral of rays
+over the pupil, each displaced by the gradient of the Seidel wavefront
+(W = aρ² + bρ⁴ + cHρ²u + dH²u², plus e·H³ distortion), with per-ray wavelength through a cheap
+tabled colour weight. Every case ran `tools/frame_profile.py` for 20 s with frames drawn back to
+back, so the GPU held its boost clock. The Lens's own time is the frame's median GPU time less a
+baseline with a one-read shader in the Lens's place. "Stacked" puts Pattern, Color and Blur ahead
+of it. "Alone" is Pattern alone. ISF modules can't use Half size, so the 1080p rows stand in for
+the Lens at Half size on a 4K canvas.
+
+Earlier the same afternoon the GPU was stuck at its 930 MHz base clock with no throttle reason
+from NVIDIA. An Asus hard reset (charger out, power button held 40 s) cleared it; the
+battery reads 40 % of its design capacity, which may be why the firmware held it there. Under this load the GPU then ran at 1000–1550 MHz, held by its
+power cap and, late in the run, a thermal slowdown. That is what a show gets, so the **measured
+column is the one to plan with**. The full-clock column (ms × clock ÷ 1875 MHz) is a lower bound.
+
+### Results
+
+Frame GPU ms. "Lens" is the Lens's own time (less the baseline), at the measured clock and at full
+clock. The budget is 16.7 ms a frame at 60 fps.
+
+| Case | Size | Rays | Frame, median / p99 | GPU MHz | Lens, measured | Lens, at 1875 MHz |
+| --- | --- | --- | --- | --- | --- | --- |
+| alone | 1080p | 16 | 1.36 / 1.44 | 1346 | 1.0 | 0.71 |
+| alone | 1080p | 32 | 1.85 / 2.12 | 1423 | 1.5 | 1.14 |
+| alone | 1080p | 64 | 3.84 / 4.01 | 1344 | 3.5 | 2.49 |
+| alone | 4K | 16 | 6.80 / 6.99 | 1313 | 4.9 | 3.42 |
+| alone | 4K | 32 | 11.35 / 14.48 | 1236 | 9.3 | 6.14 |
+| alone | 4K | 64 | 21.82 / 23.04 | 1229 | 19.8 | 12.96 |
+| stacked | 1080p | 16 | 1.74 / 2.15 | 1305 | 1.0 | 0.70 |
+| stacked | 1080p | 32 | 2.81 / 3.08 | 1339 | 2.1 | 1.49 |
+| stacked | 1080p | 64 | 5.08 / 5.74 | 1244 | 4.3 | 2.86 |
+| stacked | 4K | 16 | 8.93 / 9.28 | 1147 | 5.0 | 3.04 |
+| stacked | 4K | 32 | 15.65 / 18.22 | 1126 | 11.6 | 6.97 |
+| stacked | 4K | 64 | 26.57 / 31.04 | 1126 | 22.5 | 13.53 |
+| stacked, 4× the smear | 1080p | 32 | 4.16 / 5.50 | 1261 | 3.4 | 2.29 |
+| stacked, 4× the smear | 4K | 32 | 21.02 / 27.04 | 1017 | 16.5 | 8.98 |
+| stacked, no per-pixel turn | 1080p | 16 | 1.41 / 1.63 | 1352 | 0.7 | 0.50 |
+| stacked, no per-pixel turn | 1080p | 32 | 1.82 / 2.07 | 1342 | 1.1 | 0.80 |
+| stacked, no per-pixel turn | 1080p | 64 | 3.22 / 3.36 | 1352 | 2.5 | 1.81 |
+| stacked, no per-pixel turn | 4K | 16 | 5.58 / 7.07 | 1259 | 2.0 | 1.32 |
+| stacked, no per-pixel turn | 4K | 32 | 7.99 / 10.24 | 1244 | 4.3 | 2.87 |
+| stacked, no per-pixel turn | 4K | 64 | 13.45 / 14.99 | 1202 | 9.7 | 6.19 |
+| stacked, spectral colour | 1080p | 32 | 3.10 / 3.46 | 1249 | 2.3 | 1.56 |
+| stacked, spectral colour | 4K | 32 | 16.18 / 16.51 | 1101 | 12.0 | 7.07 |
+| stacked, every smear 0 | 1080p | - | 1.45 / 1.54 | 657 | 0 | 0 |
+| stacked, every smear 0 | 4K | - | 2.86 / 3.19 | 1555 | 0 | 0 |
+
+The baselines (one read in the Lens's place), frame ms at full clock: alone 0.27 (1080p) and 1.34
+(4K), stacked 0.51 and 2.43.
+
+- **Rays scale linearly**, about 0.2 ms per ray at 4K at full clock.
+- **The per-pixel turn of the spiral costs about half the Lens's time at 4K**: 32 rays take 6.97
+  ms with it and 2.87 ms without. Neighbouring pixels then read scattered texels, so the texture
+  cache stops helping. Without it, the spiral's rays line up as visible streaks.
+- **A wide smear costs more**: four times the default smear takes 9 ms against 7 ms at 4K,
+  because the reads spread further.
+- **Per-pixel spectral colour** (the Wyman–Sloan–Shirley CIE fit) adds little over the tabled
+  weights: 7.07 against 6.97 ms at full clock, 12.0 against 11.6 ms measured.
+- **With every smear at 0 the Lens costs nothing**: the shader's fast path reads three texels.
+
+**Holding clocks over a set.** Ten minutes of the stacked 4K 32-ray case, a row a minute: the
+frame stayed between 15.1 and 16.0 ms (p99 17.5 ms). The clock eased from 1141 to 1057 MHz at
+86 °C, with power falling from 65 to 62 W. Throttle reasons seen: power cap (`0x4`), thermal
+slowdown (`0x20`), and idle (`0x1`) between cases. No drift beyond that.
+
+**Texture rate.** 32 bilinear reads a pixel at 4K, GPU ms:
+
+| Format | Spread 1 % | Spread 4 % |
+| --- | --- | --- |
+| RGBA8 | 1.44 | 1.72 |
+| RGBA16F | 1.97 | 3.53 |
+| RGBA32F | 6.24 | 6.50 |
+
+16-bit float filters at about three quarters of 8-bit speed at a small spread and half at a wide
+one. 32-bit float is four times slower: the Lens should never read a 32-bit texture.
+
+### Where the spiral's turn changes
+
+The per-pixel turn costs half the Lens at 4K, so the kit's Lens can also change the turn per 8×8
+or 16×16 tile, per tile with blue-ish noise across tiles (interleaved gradient noise), or once
+for the whole frame, moved on by the golden ratio every frame (`turn_tile`, `turn_noise`,
+`turn_frame`; `--only turn`). The same run, ROGER off CI and CI quiet throughout. The Lens's own
+ms at the measured clock (GPU 950–1550 MHz), stacked:
+
+| Turn | 1080p, 32 rays | 1080p, 64 rays | 4K, 32 rays | 4K, 64 rays |
+| --- | --- | --- | --- | --- |
+| per pixel | 1.8 | 4.3 | 11.9 | 22.2 |
+| per 8×8 tile | 1.2 | 2.3 | 4.8 | 10.0 |
+| per 16×16 tile | 1.2 | 2.5 | 4.1 | 10.6 |
+| per 8×8 tile, blue noise | 1.2 | 2.5 | 4.6 | 11.6 |
+| per frame | 1.2 | 2.4 | 4.4 | 9.5 |
+
+Every coherent turn costs the same, within the run's noise, and less than half the per-pixel one
+at 4K: about what the Lens with no turn at all costs.
+
+**How each looks.** `python tools/lens_gather_profile.py --pictures <folder>` renders the
+Lens's top-left corner at 1080p, 32 rays, zoomed 2×: a still (the source not moving) and a GIF
+(moving), every option side by side. A temporal blend is simulated as an exponential average of
+8 frames.
+
+- **Per pixel**: fine colour grain. Acceptable, but visibly noisy at 32 rays.
+- **Per tile**, 8×8 or 16×16: a clear grid of coloured blocks. Blue-noise angles make the grid
+  finer and more even, but don't hide it. Not acceptable alone.
+- **Per frame, unblended**: clean streaks like the no-turn rings, but their colours jump every
+  frame, about six times the frame-to-frame change of any other option. Not acceptable alone.
+- **Per frame, blended over about 8 frames**: the cleanest picture of all, with the least change
+  from frame to frame. Its cost is some smearing behind fast motion.
+- **Per tile (blue noise) and per frame, blended**: almost as clean.
+
+The blend's own cost wasn't timed: one more read and write a pixel of a 16-bit buffer, well
+under the gather's.
+
+### Recommendation for the Lens module (#761)
+
+- **Quality steps**, with the default per-frame turn (measured ms, stacked; the 16-ray figures are
+  from the no-turn rows, which cost the same):
+
+  | Quality | Rays | 1080p, or Half size at 4K | Full 4K | Full 4K, per-pixel turn |
+  | --- | --- | --- | --- | --- |
+  | Draft | 16 | 0.7 ms | 2 ms | 5 ms |
+  | Show | 32 | 1.2 ms | 4.4 ms | 12 ms |
+  | Best | 64 | 2.4 ms | 9.5 ms | 22 ms |
+
+  With the per-frame turn, Show at full 4K fits in about a quarter of the frame. Half size at 4K
+  is still the cheaper way to more rays, and Best at full 4K is for renders rather than a show.
+- **Offer where the spiral's turn changes as an option, defaulting to per frame with a temporal
+  blend** of about 8 frames: under half the per-pixel cost at 4K, and the cleanest picture. Keep
+  per pixel for fast-moving content, where the blend smears; the module could also shorten the
+  blend when its input changes a lot.
+- **Keep the tabled colour weights** as the default, and the spectral fit for Best.
+- **Read the source as RGBA16F**, which the host already converts ISF inputs to.
+- **Keep the fast path**: a Lens with every aberration at 0 must cost nothing.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.

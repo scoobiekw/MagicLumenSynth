@@ -132,7 +132,7 @@ def test_a_look_made_with_an_older_module_version_opens_pinned_to_it(ctx, tmp_pa
         host.load_patch(rig())
         assert host.group_library.names() == library("Old fringes")
         host.load_look("router1", 2, "old fringes")
-        assert [i["version"] for i in host.patch()["instances"] if i["module"] == "interference"] == ["0.2.0", "0.1.0"]
+        assert [i["version"] for i in host.patch()["instances"] if i["module"] == "interference"] == ["0.3.0", "0.1.0"]
         _, preview = buses(host, 0.0)
         assert preview[..., :3] @ [0.2126, 0.7152, 0.0722] == pytest.approx(0.5, abs=1e-4)
 

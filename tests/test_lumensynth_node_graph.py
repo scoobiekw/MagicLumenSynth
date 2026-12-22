@@ -172,7 +172,7 @@ def test_the_modules_offered_for_a_new_box_say_their_main_ports(ctx):
     assert (offered["pattern"]["main_input"], offered["pattern"]["main_output"]) == ("coordinates", "picture")
     assert (offered["router"]["main_input"], offered["router"]["main_output"]) == ("input1", "program")
     assert (offered["viewer"]["main_input"], offered["viewer"]["main_output"]) == ("picture", None)
-    assert offered["interference"]["version"] == "0.2.0"            # the newest, not the frozen 0.1.0
+    assert offered["interference"]["version"] == "0.3.0"            # the newest, not the frozen 0.1.0 or 0.2.0
 
 
 def test_each_module_offered_says_its_new_boxs_height_as_drawn(ctx):

@@ -86,21 +86,14 @@
     {
       "id": "soap",
       "name": "Soap film",
-      "module": "pattern",
+      "module": "thin_film",
       "seed": 1,
       "params": {
-        "pattern": "wavy_lines",
-        "spacing": 0.5,
-        "zoom": 2.5
-      },
-      "mods": {
-        "offset_y": {
-          "shape": "sine",
-          "sync": true,
-          "rate": "8 bars",
-          "phase": 0.0,
-          "depth": 0.08
-        }
+        "thickness": 450,
+        "drain": 0.85,
+        "swirl": 0.25,
+        "scale": 0.4,
+        "speed": 2
       }
     },
     {
@@ -110,7 +103,8 @@
       "seed": 2,
       "params": {
         "light": "white",
-        "nm_per_cycle": 2000
+        "reflected": true,
+        "exposure": -1
       }
     },
     {
@@ -224,7 +218,7 @@
     {
       "from": [
         "soap",
-        "phase"
+        "path"
       ],
       "to": [
         "film",
