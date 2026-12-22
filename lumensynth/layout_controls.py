@@ -14,9 +14,9 @@ from . import touchosc_export
 from . import touchosc_wire
 from .messages import PREFIX
 
-KIND_OF = {"float": controller_layout.FLOATS[0], "choice": "choice", "inputs": "choice", "toggle": "button", "trigger": "button"}   # the kind a parameter of each type is made as
+KIND_OF = {"float": controller_layout.FLOATS[0], "choice": "choice", "inputs": "choice", "toggle": "button", "trigger": "button",
+           "color": "colour_pad", "text": "text"}   # the kind a parameter of each type is made as
 PADS = ("xy", "joystick")
-UNPLAYED = {"color": "a colour has no control yet", "text": "a text has no control yet"}
 HELD_MOST = 5.0                         # s: the longest a button may ask to be held
 
 
@@ -44,8 +44,8 @@ def _split(address):
 
 def catalogue(patch, instances):
     """What the patch offers: [{"id": the instance's, "label": its Group's name and its short label,
-    "params": [{"address", "name", "type": float, choice, inputs (a Router's), toggle, trigger or
-    one of UNPLAYED, "choices": a choice's, in the order its row has them, or "steps" (inputs)}],
+    "params": [{"address", "name", "type": float, choice, inputs (a Router's), toggle, trigger,
+    color or text, "choices": a choice's, in the order its row has them, or "steps" (inputs)}],
     "pads": [{"kind": xy or joystick, "name", "x", "y": addresses}]}], every module of the patch in
     its order, whether the generator laid it out or not (on_controller says what it does, not what a
     widget may bind)."""
@@ -145,6 +145,20 @@ class Maker:
         elif kind == "choice":
             nodes = e._row_nodes(self.pp, name, slot, frame, colour, named=False)
             nodes.append(e.label(name + "_name", text, (x, y - e.HEAD_H, w, e.HEAD_H), 12, follow=follow))
+        elif kind == "colour_pad":
+            word = "colour:" + "|".join(a or "-" for a in slot.addresses())
+            nodes = [e.node("XY", name, frame, e._shared_props(slot, colour, word=word) + e._script(slot, e.COLOUR_PAD_SCRIPT),
+                            values=e.value("x", 0) + e.value("y", 0.5) + e.value("touch", "false"),
+                            messages=e._blocks(slot.addresses(), lambda a, on: e.osc(a, "ANY", receive=True, send=False, enabled=on))),
+                     e._under(name, text, (x, y + h, w, e.LABEL_H), follow)]
+        elif kind == "text":                        # shown, not typed: what the parameter says now
+            shown = e.partial("VALUE", "STRING", "text")
+            nodes = [e.node("LABEL", name, frame, [e.prop("outline", "b", True), e.prop("textSize", "i", 14 if h < 40 else 18),
+                                                   e.prop("interactive", "b", False), e.prop("background", "b", False)]
+                            + e._shared_props(slot, e.COLOURS["text"]) + e._script(slot, e.COLOUR_SCRIPT if len(slot.params) > 1 else ""),
+                            values=e.value("text", ""),
+                            messages=e._blocks(slot.addresses(), lambda a, on: e.osc(a, "ANY", shown, receive=True, send=False, enabled=on))),
+                     e._under(name, text, (x, y + h, w, e.LABEL_H), follow)]
         else:
             nodes = self._button(name, slot, frame, colour, settings, text, follow, inside)
         nodes = [touchosc_wire.node_of(n) for n in nodes]

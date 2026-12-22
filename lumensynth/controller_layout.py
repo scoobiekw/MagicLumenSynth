@@ -31,12 +31,12 @@ WITHOUT = "without"                     # an edited tab's: the ids of its page's
 CONTAINER = "container"                 # the kind that holds widgets
 KINDS = ("fader", "wheel", "xy", "joystick", "zoom_rocker", "choice", "button", "preset", "crosspoint", "salvo",
          "tab_row", "label", "mark_fader", "mark_xy", "destination_panel", "xy_router", "viewer_tile",
-         "thumbnail_button", "group_picker", CONTAINER)
+         "thumbnail_button", "group_picker", "colour_pad", "text", CONTAINER)
 FLOATS = ("fader", "wheel", "zoom_rocker")      # the kinds that play one float: a control of one may become another (the builder's swap)
 MADE = {"fader": {"double_tap": "reset"}, "wheel": {"double_tap": "reset", "sensitivity": 0.5},
         "zoom_rocker": {"step": 0.05, "repeat": 0.1}}   # each one's settings, as it is made
 GRID_GAP = 2                            # between the lines of a choice drawn as a grid
-UNTOUCHED = ("label", CONTAINER)            # kinds nothing is played on: they may lie under or over others
+UNTOUCHED = ("label", "text", CONTAINER)            # kinds nothing is played on: they may lie under or over others
 BUTTONS = ("button", "preset", "crosspoint", "salvo", "thumbnail_button", "choice", "tab_row", "zoom_rocker",
            "group_picker")              # rule 5's 44 points
 ROLES = ("tab", "layer", "master", "slot", "strip", "setup")
@@ -369,6 +369,11 @@ def split(page, wid, tab):
     at = page["widgets"].index(top)
     made = _joined([rest], [w for w in page["widgets"] if w is not top] + [mine])[0] if keep else None
     page["widgets"][at:at + 1] = [mine] if made is None else [made, mine]
+
+
+def first(value):
+    """A binding's address: the first tab's, where it has one for each."""
+    return next(iter(value.values()), None) if isinstance(value, dict) else value
 
 
 def on_tabs(w, tabs):

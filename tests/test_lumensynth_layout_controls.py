@@ -1,4 +1,4 @@
-"""What the builder binds, names, colours and sets (scoobiekw/MagicLumenSynth#833; layout_controls.py,
+"""What the builder binds, names, colours and sets, and adds (scoobiekw/MagicLumenSynth#833, #834; layout_controls.py,
 layout_builder.py): any parameter of the patch on a widget of a kind that plays it, drawn by a control
 made for it. On the Performance instrument and on a patch made up here; skips without an OpenGL 3.3
 context (the Host that makes a layout)."""
@@ -244,7 +244,7 @@ def test_every_kind_is_served_bound_to_every_type_it_plays(rig):
     for (kind, _), (page, w) in widgets.items():
         pads = [p for p in rig.offered.pads if p["kind"] == kind and p["x"] not in str(w["bind"])][:1]
         binds = ([{"x": p["x"], "y": p["y"]} for p in pads] if kind in layout_controls.PADS else
-                 [{"address": of_type(rig, t, str(w["bind"]))} for t in ("float", "choice", "inputs", "toggle", "trigger") if layout_controls.plays(kind, t)])
+                 [{"address": of_type(rig, t, str(w["bind"]))} for t in ("float", "choice", "inputs", "toggle", "trigger", "color", "text") if layout_controls.plays(kind, t)])
         for bind in binds:
             section, _ = do(rig, None, page=page, do="bind", id=w["id"], bind=bind)
             _, nodes, notes = serve(rig, section)
@@ -338,3 +338,123 @@ def test_made_up_modules_follow_the_tabs_their_widgets_play_and_only_what_they_h
     (only,) = layout_builder.follows(page, offered)
     assert (only["label"], only["tabs"]) == ("Thing", ["x", "y", "z"])
     assert {p["name"]: list(p["bind"]["address"]) for p in only["params"]} == {"A": ["x", "y", "z"], "B": ["x"], "C": ["x", "y"]}
+
+
+# --- a control of any parameter, added (#834)
+
+def added(rig, section, page="perform"):
+    """[(the widget, its frame)] of what the builder added to `page`."""
+    found = next(p for p in controller_layout.drawn(controller_layout.check(section), rig.fresh)["pages"] if p["id"] == page)
+    return [(w, frame) for w, frame in controller_layout.placed(found) if w["id"].startswith(layout_builder.ADDED)]
+
+
+def test_every_parameter_is_added_as_a_kind_that_plays_it_on_the_canvas(rig):
+    """Every parameter's widget is made (on an empty page, as on Perform only slower); one of each type is then served."""
+    page = {"id": "p", "title": "P", "menu": "setup", "ownership": "generated", "source": "p", "widgets": []}
+    fresh = {k: v for k, v in rig.fresh.items() if k != "pages"} | {"pages": [page]}
+    wrong = []
+    for address, entry in rig.offered.items():
+        section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "p", "bind": {"address": address}, "at": [1000, 700]}, rig.offered)
+        (w, (x, y, width, height)), = added(types.SimpleNamespace(fresh=fresh), section, "p")
+        if not (layout_controls.plays(w["kind"], entry["type"]) and w["bind"] == {"address": address} and x + width <= 1024 and y + height <= 768):
+            wrong.append(address)
+    assert not wrong
+
+
+@pytest.mark.parametrize("type_", ["float", "choice", "inputs", "toggle", "trigger", "color", "text"])
+def test_an_added_control_is_served_playing_its_parameter_on_every_tab(rig, type_):
+    address = of_type(rig, type_)
+    section, did = do(rig, None, do="add", bind={"address": address}, centre=[512, 400])
+    (w, _), = added(rig, section)
+    _, nodes, notes = serve(rig, section)
+    mine = nodes[w["id"]]
+    assert notes == [] and did.startswith("Add ") and "tabs" not in w
+    assert address in " ".join(a for n in mine for a in hears(n) + sends(n)) + layout_tree._prop(mine[0], "tag")
+    assert type_ == "text" or layout_tree._prop(mine[0], "interactive") is not False
+
+
+def test_a_parameter_kept_off_the_layout_by_on_controller_is_added_singly(ctx, tmp_path):
+    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path)) as h:
+        h.load_patch({"instances": [{"id": "color1", "module": "color", "on_controller": {"saturation": False}}, {"id": "out1", "module": "output"}],
+                      "wires": [{"from": ["color1", "picture"], "to": ["out1", "picture"]}]})
+        h.set_time(0.1)
+        h.run_frame()
+        patch, instances = h.patch(), dict(h.graph.instances)
+    root = touchosc_wire.tree(touchosc_export.xml_for_patch(patch, instances)[0])
+    small = types.SimpleNamespace(root=root, fresh=layout_tree.from_tree(root), maker=layout_controls.Maker(patch, instances),
+                                  offered=layout_builder.Offered(layout_controls.catalogue(patch, instances)))
+    address = "/lumensynth/color1/saturation"
+    assert address not in json.dumps(small.fresh)
+    page = small.fresh["pages"][0]["id"]
+    section, _ = do(small, None, page=page, do="add", bind={"address": address}, at=[400, 300])
+    (w, _), = added(small, section, page)
+    _, nodes, notes = serve(small, section)
+    assert notes == [] and sends(nodes[w["id"]][0]) == [address + "/norm"]
+
+
+def test_a_control_added_to_follow_the_tabs_plays_each_tabs_own_and_shows_on_no_other(rig):
+    colour = next(f for f in layout_builder.follows(rig.fresh["pages"][0], rig.offered) if f["label"] == "Colour")
+    contrast = next(p for p in colour["params"] if p["name"] == "Contrast")
+    section, _ = do(rig, None, do="add", bind=contrast["bind"], at=[400, 300])
+    (w, _), = added(rig, section)
+    _, nodes, notes = serve(rig, section)
+    assert notes == [] and controller_layout.scopes(next(p for p in section["pages"] if p["id"] == "perform"))[w["id"]] == SIDES
+    assert [a.split("/")[2] for a in sends(nodes[w["id"]][0])] == [f"{t[:6]}_s{t[-1]}_color" for t in SIDES]
+
+
+@pytest.mark.parametrize("bind", ["one", "each"])
+def test_a_control_is_added_to_the_tab_shown_alone_and_the_other_tabs_stay_generated(rig, bind):
+    contrast = {t: f"/lumensynth/{t[:6]}_s{t[-1]}_color/contrast" for t in SIDES}
+    section, did = do(rig, None, do="add", bind={"address": HUE if bind == "one" else contrast}, at=[400, 300], only=SIDES[1])
+    (w, _), = added(rig, section)
+    page = next(p for p in section["pages"] if p["id"] == "perform")
+    assert did.endswith(" alone") and w["tabs"] == [SIDES[1]] and w["bind"] == {"address": HUE if bind == "one" else contrast[SIDES[1]]}
+    assert [t["id"] for t in page["tabs"] if controller_layout.ownership(page, t["id"]) == controller_layout.EDITED] == [SIDES[1]]
+    _, nodes, notes = serve(rig, section)
+    assert notes == [] and set(sends(nodes[w["id"]][0])) == {w["bind"]["address"] + "/norm"}
+
+
+def test_a_pad_is_added_for_two_numbers_that_go_together_and_no_others(rig):
+    pads = {p["kind"]: p for p in rig.offered.pads}
+    for kind, pad in pads.items():
+        section, _ = do(rig, None, do="add", bind={"x": pad["x"], "y": pad["y"]}, at=[400, 300])
+        (w, _), = added(rig, section)
+        _, nodes, notes = serve(rig, section)
+        first = nodes[w["id"]][0]
+        played = " ".join(sends(first)) + layout_tree._prop(first, "tag")               # a joystick's script sends what its tag says
+        assert w["kind"] == kind and notes == [] and pad["x"] in played and pad["y"] in played
+    with pytest.raises(Error, match="go together"):
+        do(rig, None, do="add", bind={"x": HUE, "y": pads["xy"]["y"]}, at=[0, 0])
+    for wrong in ({"address": "/lumensynth/nowhere/gain"}, {"address": 3}, {"z": HUE}, "gain"):
+        with pytest.raises(Error):
+            do(rig, None, do="add", bind=wrong, at=[0, 0])
+    with pytest.raises(Error, match='no tab "nowhere"'):
+        do(rig, None, do="add", bind={"address": HUE}, at=[0, 0], only="nowhere")
+
+
+NEST = "nest:sources"
+
+
+@pytest.mark.parametrize("kind", ["mark_fader", "mark_xy", "preset", "container"])
+def test_a_nest_control_is_added_to_its_own_page_and_follows_the_routing_as_its_original_does(rig, kind):
+    page = next(p for p in rig.fresh["pages"] if p["id"] == NEST)
+    source = next(w for w, _ in controller_layout.placed(page) if w["kind"] == kind and layout_tree.uncopied(w))
+    section, _ = do(rig, None, page=NEST, do="add", **{"from": source["id"]}, at=[96, 104])
+    _, nodes, notes = serve(rig, section)
+    every = added(rig, section, NEST)
+    assert notes == [] and len(every) == 1 + len(source.get("widgets", [])) and all(nodes[w["id"]] for w, _ in every)
+    copy_, theirs = nodes[every[0][0]["id"]][0], nodes[source["id"]][0]
+    assert sorted(sends(copy_)) == sorted(sends(theirs)) and layout_tree._prop(copy_, "script") == layout_tree._prop(theirs, "script")
+    places = [line.split("=")[1] for line in (layout_tree._prop(copy_, "tag") or "").split("\n") if line.startswith("at ")]
+    assert len(set(places)) <= 1                                    # wherever its input is routed, it stands where it was put
+    with pytest.raises(Error, match="only be added to its own page"):
+        do(rig, None, do="add", **{"from": source["id"]}, at=[0, 0])
+
+
+def test_a_nest_control_is_added_to_one_output_alone(rig):
+    page = next(p for p in rig.fresh["pages"] if p["id"] == NEST)
+    source = next(w for w, _ in controller_layout.placed(page) if w["kind"] == "mark_fader")
+    section, _ = do(rig, None, page=NEST, do="add", **{"from": source["id"]}, at=[96, 104], only="output2")
+    (w, _), = added(rig, section, NEST)
+    _, nodes, notes = serve(rig, section)
+    assert w["tabs"] == ["output2"] and notes == [] and len(nodes[w["id"]]) == 2             # it and its name, once

@@ -2794,6 +2794,100 @@ end
 """
 
 
+COLOUR_PAD_SCRIPT = """\
+-- A colour pad for MagicLumenSynth (#688), an XY pad that picks a colour, after any other script of
+-- the control: its hue from left to right, and upwards from black through the full colour, halfway,
+-- to white. The tag's word "colour:<address>|...|-" gives, for each block of its messages (which
+-- only receive), the address it plays ("-": none), the first block enabled the one it plays now
+-- (TARGET_SCRIPT's). Moved, it sends that address the red, green and blue, 0 to 1, and is drawn in
+-- them; the host's colour ("#rrggbb") for each address is kept, and the one it plays shown.
+local plays = nil
+local heard = {}                        -- an address in lower case -> {r, g, b} the host has, or was sent
+local quiet = false
+local pad_heard, pad_notified = onReceiveOSC, onReceiveNotify
+
+local function playing()
+  if plays == nil then
+    plays = {}
+    for a in string.gmatch(string.match(self.tag or "", "colour:(%S+)") or "", "[^|]+") do plays[#plays + 1] = a end
+  end
+  local msgs = self.messages.OSC
+  for i, a in ipairs(plays) do
+    if a ~= "-" and msgs[i] ~= nil and msgs[i].enabled then return a end
+  end
+  return nil
+end
+
+local function within(v) return math.max(0, math.min(1, v)) end
+
+local function mixed(x, y)
+  local h = x * 6
+  local c = {within(math.abs(h - 3) - 1), within(2 - math.abs(h - 2)), within(2 - math.abs(h - 4))}
+  for i = 1, 3 do
+    if y <= 0.5 then c[i] = c[i] * y * 2 else c[i] = c[i] + (1 - c[i]) * (y * 2 - 1) end
+  end
+  return c
+end
+
+local function drawn(c)                 -- a near black still shows where the pad is
+  local low = math.max(0, 0.2 - math.max(c[1], c[2], c[3]))
+  self.color = Color(c[1] + low, c[2] + low, c[3] + low)
+end
+
+local function show()
+  local a = playing()
+  local c = a ~= nil and heard[string.lower(a)] or nil
+  if c == nil or self.values.touch then return end
+  local most, least = math.max(c[1], c[2], c[3]), math.min(c[1], c[2], c[3])
+  local d = most - least
+  quiet = true
+  if d > 0 then                         -- a grey has no hue: it stays where it was across
+    local h
+    if most == c[1] then h = (c[2] - c[3]) / d
+    elseif most == c[2] then h = 2 + (c[3] - c[1]) / d
+    else h = 4 + (c[1] - c[2]) / d end
+    if h < 0 then h = h + 6 end
+    self.values.x = h / 6
+  end
+  self.values.y = (most + least) / 2
+  quiet = false
+  drawn(c)
+end
+
+function onValueChanged(key)
+  if quiet or (key ~= "x" and key ~= "y") then return end
+  local a = playing()
+  if a == nil then return end
+  local c = mixed(self.values.x, self.values.y)
+  heard[string.lower(a)] = c
+  drawn(c)
+  sendOSC(a, c[1], c[2], c[3])
+end
+
+function onReceiveOSC(message)
+  playing()
+  local path, arg = string.lower(message[1]), message[2][1]
+  for _, a in ipairs(plays) do
+    if string.lower(a) == path then
+      local r, g, b = string.match(tostring(arg ~= nil and arg.value or ""), "^#(%x%x)(%x%x)(%x%x)$")
+      if r ~= nil then heard[path] = {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255} end
+      show()
+      return true
+    end
+  end
+  if pad_heard ~= nil then return pad_heard(message) end
+  return false
+end
+
+function onReceiveNotify(key, value)
+  if pad_notified ~= nil then
+    if key == "target" then pad_notified(key, {value[1], value[2]}) else pad_notified(key, value) end
+  end
+  if key == "target" then show() end
+end
+"""
+
+
 ROCKER_HOLD_MS = 400                    # a zoom rocker's button repeats once held this long
 ROCKER_GAP = 2                          # between its two buttons
 ROCKER_SCRIPT = """\

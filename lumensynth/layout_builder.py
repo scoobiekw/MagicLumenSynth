@@ -8,11 +8,15 @@ store, and what it did, for Undo.
         widgets with it; a container takes its widgets
         with it; a Nest control stands there whatever its output routes)
     {"do": "remove", "page": id, "id": widget id}       a container goes with its widgets
-    {"do": "add", "page": id, "from": widget id, "at": [x, y]}
+    {"do": "add", "page": id, "bind": as "bind"'s, "at": its corner, [x, y], or "centre": [x, y]}
+        a control of a parameter of the patch, or of a pad's pair, whether the generator made one
+        or not: of the kind that plays it, on every tab of the page, or on those it has an address for
+    {"do": "add", "page": id, "from": widget id, "at" or "centre": [x, y]}
         a copy of a widget the generator makes, of any page, added to this one where every tab
         shows it, on the canvas and at most a third of it either way; or of a module's card, whole
-        and as big as it is, with a widget for each of its controls, then edited singly. Not yet a
-        Nest control, or one that plays something else on each tab (or a card with one)
+        and as big as it is, with a widget for each of its controls, then edited singly. A Nest
+        control, or one that plays something else on each tab (or a card with one), is added to its
+        own page alone, on the tabs its original shows on
     {"do": "turn", "page": id, "id": widget id}
         a fader's, a wheel's or a tab row's direction, the other of vertical and horizontal: its frame's
         width and height change places about its centre, on the grid and kept on the canvas. A
@@ -41,7 +45,7 @@ An edit to a widget is one to every tab that shows it, and to every tab that sho
 is in (controller_layout.mark_edited), the parts of it that tabs have of their own too; the rest of
 the page stays generated. With "only": a tab's id, it is one to that tab alone, which gets its own
 of what it shared (controller_layout.split), and the others stay as they are: not for what Perform
-shows on every tab, its strip, one control for them all.
+shows on every tab, its strip, one control for them all. An "add" with "only" is to that tab alone.
 
 `Builder` is one host's edit mode: who may edit and when (ADR 0016: allowed by a setting, off by
 default; never while an Output is on air; one page at a time, whose turn another may take), the
@@ -244,7 +248,7 @@ def _turn(doc, page, op):
 
 
 def _a(kind):
-    return {"xy": "an XY pad"}.get(kind) or f"a {kind.replace('_', ' ')}"
+    return {"xy": "an XY pad", "colour_pad": "a colour pad", "text": "a text"}.get(kind) or f"a {kind.replace('_', ' ')}"
 
 
 def _grid(w):
@@ -394,8 +398,8 @@ def can(w, offered):
         out.append("bind")
     if kind == "label" or kind == "salvo" or kind in layout_tree.MAKES and settings.get("role") != "bypass" and not settings.get("off"):
         out.append("label")
-    if kind in layout_tree.MAKES or kind in ("salvo", controller_layout.CONTAINER):
-        out.append("colour")
+    if kind in layout_tree.MAKES and kind not in ("colour_pad", "text") or kind in ("salvo", controller_layout.CONTAINER):
+        out.append("colour")                        # a colour pad is drawn in what it picks
     return out + [row[0] for row in settings_of(w, offered)]
 
 
@@ -427,7 +431,7 @@ def _entry(w, address, page, offered):
         if not layout_controls.plays(kind, entry["type"]):
             what = {"float": "a number", "choice": "a choice", "inputs": "a Router's input", "toggle": "a switch",
                     "trigger": "a button to press", "color": "a colour", "text": "a text"}[entry["type"]]
-            mine = "a number" if kind in controller_layout.FLOATS else {"xy": "a number on each axis", "choice": "a choice"}.get(kind, "a switch or a button to press")
+            mine = "a number" if kind in controller_layout.FLOATS else {"xy": "a number on each axis", "choice": "a choice", "colour_pad": "a colour", "text": "a text"}.get(kind, "a switch or a button to press")
             raise Error(f"{entry['name']} is {what}: {_a(kind)} plays {mine}")
         if entry["type"] != entries[0]["type"]:
             raise Error(f"{entry['name']} and {entries[0]['name']} are not alike: one control plays the same kind of thing on every tab")
@@ -490,7 +494,7 @@ def _bind(page, op, offered):
             if settings:
                 w["settings"] = settings
         else:
-            _put(w, "modes", {k: a.removesuffix("_speed") + "_mode" for k, a in bind.items()})
+            _put(w, "modes", _modes(bind))
         w.pop("label", None)                        # it was the old one's name
     controller_layout.mark_edited(page, scopes)
     return f"Bind {name} to {_called(first)}"
@@ -564,34 +568,123 @@ def _remove(page, op):
     return f"Remove {_called(parts[0][0])}"
 
 
-def _add(doc, fresh, page, op):
-    source = next((w for p in fresh["pages"] for w, _ in controller_layout.placed(p) if w["id"] == op.get("from")), None)
+def _add(doc, fresh, page, op, offered):
+    only = op.get("only")
+    if only is not None and only not in [t["id"] for t in page.get("tabs", [])]:
+        raise Error(f'page "{page["id"]}" has no tab "{only}"')
+    w = _new(page, op, offered) if "bind" in op else _copy_of(doc, fresh, page, op)
+    if only is not None:                            # that tab's alone, playing what it does there
+        mine = controller_layout.on_tabs(w, [only])
+        if mine is None:
+            raise Error(f"{_called(w)} plays nothing on that tab")
+        w = {**mine, "tabs": [only]}
+        if "bind" in op:
+            w["bind"] = {k: v[only] if isinstance(v, dict) else v for k, v in w["bind"].items()}
+    used = {w["id"] for p in doc["pages"] for w, _ in controller_layout.placed(p)}
+
+    def own(made):                                  # an id of its own, and its widgets'
+        wid = next(i for i in iter(lambda: f"{ADDED}{made['kind']}/{secrets.token_hex(3)}", None) if i not in used)
+        used.add(wid)
+        made["id"] = wid
+        for inner in made.get("widgets", []):
+            own(inner)
+    own(w)
+    size, grid = w["frame"][2:], doc["grid"]
+    if "centre" in op:
+        at = [round((v - half / 2) / grid) * grid for v, half in zip(_whole(op["centre"], 2), size)]
+    else:
+        at = _whole(op.get("at"), 2)
+    w["frame"] = [*(max(0, min(v, most - s)) for v, s, most in zip(at, size, doc["canvas"])), *size]
+    w = {k: w[k] for k in ("id", "kind", "frame", "bind", "label", "colour", "settings", "tabs", "widgets") if k in w}
+    page.setdefault("widgets", []).append(w)
+    controller_layout.mark_edited(page, controller_layout.scopes(page)[w["id"]])
+    return f"Add {_called(w)}"
+
+
+def _copy_of(doc, fresh, page, op):
+    """The widget {"do": "add", "from"} adds: a copy of one the generator makes."""
+    source, theirs = next(((w, p) for p in fresh["pages"] for w, _ in controller_layout.placed(p) if w["id"] == op.get("from")), (None, None))
     if source is None:
         raise Error(f'the generator makes no widget "{op.get("from")}"')
     why = layout_tree.uncopied(source)
-    if why:
+    if why and page.get("source") != theirs["source"]:
         raise Error(f"{_called(source)}: {why}")
-    x, y = _whole(op.get("at"), 2)
-    used = {w["id"] for p in doc["pages"] for w, _ in controller_layout.placed(p)}
-
-    def own(made):                                  # an id of its own, and its widgets': it shows where its page or its card does
-        wid = next(i for i in iter(lambda: f"{ADDED}{made['kind']}/{secrets.token_hex(3)}", None) if i not in used)
-        used.add(wid)
-        made.update(id=wid)
-        made.pop("tabs", None)
-        for inner in made.get("widgets", []):
-            own(inner)
-    w = copy.deepcopy(source)
+    w, scopes = copy.deepcopy(source), controller_layout.scopes(theirs)
     whole = source["kind"] == controller_layout.CONTAINER
-    if whole:                                       # a card: as big as it is, called what it was, and which card it is a copy of
-        w.update(label=_called(source), settings={**(source.get("settings") or {}), "of": source["id"]})
-    own(w)
-    width, height = (min(v, most if whole else most // 3) for v, most in zip(source["frame"][2:], doc["canvas"]))    # a Setup page's fader is the page high
-    w = {k: w[k] for k in ("id", "kind", "frame", "bind", "label", "colour", "settings", "widgets") if k in w}
-    w.update(frame=[max(0, min(x, doc["canvas"][0] - width)), max(0, min(y, doc["canvas"][1] - height)), width, height])
-    page.setdefault("widgets", []).append(w)
-    controller_layout.mark_edited(page, [None])
-    return f"Add {_called(w)}"
+
+    def follows_on(w):                              # which of the generator's each one that follows its tabs is a copy of
+        w.pop("tabs", None)
+        settings = {k: v for k, v in (w.get("settings") or {}).items() if k != "moves"}     # a Nest control stands in one place
+        if w["kind"] == controller_layout.CONTAINER or why and layout_tree.uncopied(w):
+            settings["of"] = w["id"]
+        if settings:
+            w["settings"] = settings
+        for inner in w.get("widgets", []):
+            follows_on(inner)
+    follows_on(w)
+    if whole:                                       # a card: as big as it is, and called what it was
+        w["label"] = _called(source)
+    if why and scopes[source["id"]] != [None]:      # it shows where its original does
+        w["tabs"] = list(scopes[source["id"]])
+    w["frame"] = [0, 0, *(min(v, most if whole else most // 3) for v, most in zip(source["frame"][2:], doc["canvas"]))]    # a Setup page's fader is the page high
+    return w
+
+
+SIZES = {"fader": (48, 200), "button": (96, 44), "xy": (200, 200), "joystick": (200, 200), "colour_pad": (160, 120), "text": (200, 40)}   # an added control's
+STEP = (80, 44)                                 # and a choice's step's: its name and rule 5's 44 points
+INPUT = 44                                      # a Router's input's, a number
+ROW_MOST = 5                                    # the most choices that are a row, not a grid
+
+
+def _new(page, op, offered):
+    """The widget {"do": "add", "bind"} adds: a control of the kind that plays what it is bound to,
+    of a size to touch."""
+    bind = op["bind"]
+    fields = set(bind) if isinstance(bind, dict) else set()
+    if fields == {"x", "y"}:
+        first = {k: controller_layout.first(v) for k, v in bind.items()}
+        pad = next((p for p in offered.pads if (p["x"], p["y"]) == (first["x"], first["y"])), None)
+        if pad is None:
+            raise Error("a pad plays two numbers of one module that go together, across and up")
+        w = {"kind": pad["kind"], "bind": bind}
+        if pad["kind"] == "joystick":
+            if any(isinstance(a, dict) for a in bind.values()):
+                raise Error("a joystick plays one camera")
+            w["settings"] = {"modes": _modes(bind)}
+        else:
+            for v in bind.values():
+                _entry(w, v, page, offered)
+            w["settings"] = {"double_tap": "reset"}
+    elif fields == {"address"}:
+        address = controller_layout.first(bind["address"])
+        entry = offered.get(address) if isinstance(address, str) else None
+        if entry is None:
+            raise Error(f"nothing in the patch is at {address!r}")
+        kind = layout_controls.KIND_OF[entry["type"]]
+        w = {"kind": kind, "bind": bind}
+        _entry(w, bind["address"], page, offered)
+        w["settings"] = dict(controller_layout.MADE[kind]) if kind in controller_layout.FLOATS else bound(kind, entry, {})
+    else:
+        raise Error('a control to add is bound by its "address", or a pad by its "x" and "y"')
+    w = copy.deepcopy(w)
+    size = SIZES.get(w["kind"])
+    if size is None and "steps" in w["settings"]:
+        size = (w["settings"]["steps"] * INPUT, STEP[1])
+    elif size is None:
+        columns = next((n for n in (4, 3, 2) if n in _grids(w)), None) if _count(w) > ROW_MOST else None
+        if columns:
+            w["settings"]["columns"] = columns
+        across, lines, gap = _shape(w, columns)
+        size = (across * STEP[0], lines * STEP[1] + (lines - 1) * gap)
+    w.update(id="", frame=[0, 0, *(min(v, most) for v, most in zip(size, controller_layout.CANVAS))])
+    if not w["settings"]:
+        del w["settings"]
+    return w
+
+
+def _modes(bind):
+    """A joystick's setting: the parameters that say whether each axis is a rate or a position."""
+    return {k: a.removesuffix("_speed") + "_mode" for k, a in bind.items()}
 
 
 class Offered(dict):
@@ -641,10 +734,10 @@ def edit(section, fresh, op, offered=None):
     elif do == "set":
         did = _adjust(page, op, offered)
     elif do == "add":
-        did = _add(doc, fresh, page, op)
+        did = _add(doc, fresh, page, op, offered)
     else:
         raise Error(f"the builder has no edit {do!r}")
-    if op.get("only") is not None:
+    if op.get("only") is not None and do != "regenerate":
         did += f" on {_tab_called(page, op['only'])} alone"
     kept = controller_layout.stored(controller_layout.check(doc))
     # nothing edited, and nothing else of the user's in it (a page's title, the pages' order): the patch has none
@@ -719,7 +812,7 @@ def palette(fresh):
                 of = _plays(w)[:-1]             # the instance, or the Matrix and its output
                 yield {"id": w["id"], "label": " · ".join([" ".join(of).replace("_", " "), _called(w)] if of else [_called(w)]),
                        "kind": w["kind"], "why": layout_tree.uncopied(w)}
-    pages = [{"page": p["title"], "widgets": list(offered(p.get("widgets", [])))} for p in fresh["pages"]]
+    pages = [{"page": p["title"], "source": p["source"], "widgets": list(offered(p.get("widgets", [])))} for p in fresh["pages"]]
     return [p for p in pages if p["widgets"]]
 
 

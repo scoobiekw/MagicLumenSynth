@@ -264,7 +264,8 @@ function called(address) {              // an address as the module's and the pa
   for (const m of has.modules) for (const p of m.params) if (p.address === address) return `${m.label} · ${p.name}`;
   return address;
 }
-const PLAYS = {fader: ["float"], wheel: ["float"], zoom_rocker: ["float"], xy: ["float"], joystick: [], choice: ["choice", "inputs"], button: ["toggle", "trigger"]};
+const PLAYS = {fader: ["float"], wheel: ["float"], zoom_rocker: ["float"], xy: ["float"], joystick: [], choice: ["choice", "inputs"], button: ["toggle", "trigger"],
+  colour_pad: ["color"], text: ["text"]};
 function fillEdit() {                   // what the selected control plays, and its name, colour and settings: kept open over its edits
   menu.textContent = "";
   const it = items.find(i => i.id === sel), may = (it && state.can[it.id]) || [];
@@ -313,28 +314,36 @@ function fillEdit() {                   // what the selected control plays, and 
     for (const o of row.options) pressed(options, o.label, same(now, o.value), () => op({do: "set", key: row.key, value: o.value}));
   }
 }
-function fillPick() {                   // the patch's parameters to pick from: by module, or found by name
-  const list = $("elist"), find = $("efind").value.trim().toLowerCase(), {kinds, pads, page} = picking;
+function patchGroups(page, plays) {     // the patch's parameters and pads `plays` lets through, by module, those that follow the page's tabs first
+  const labels = new Map((page.tabs || []).map(t => [t.id, t.label || t.id]));
+  const follows = (has.follows[page.id] || []).map((f, k) => ({...f, key: `follows ${k}`, label: `${f.label} · follows the tabs (${f.tabs.map(t => labels.get(t)).join(", ")})`}));
+  return [...follows, ...has.modules.map(m => ({...m, key: m.id}))].map(g => ({key: g.key, label: g.label, id: g.id, rows: [
+    ...g.pads.filter(p => plays(p.kind, true)).map(p => ({name: `${p.name} (a pad)`, pad: true, bind: p.bind || {x: p.x, y: p.y}})),
+    ...g.params.filter(p => plays(p.type, false)).map(p => ({name: p.name, bind: p.bind || {address: p.address}}))]}));
+}
+function listed(title, groups, act, again) {      // the groups in the finder's list: each a line that opens it, or, once a name is typed, the rows it finds
+  const list = $("elist"), find = $("efind").value.trim().toLowerCase();
   list.textContent = "";
   const head = text => list.append(Object.assign(document.createElement("p"), {textContent: text}));
-  head(picking.title);
-  const labels = new Map((page.tabs || []).map(t => [t.id, t.label || t.id]));
-  const groups = [...(has.follows[page.id] || []).map((f, k) => ({key: `follows ${k}`, label: `${f.label} · follows the tabs (${f.tabs.map(t => labels.get(t)).join(", ")})`,
-                    params: f.params, pads: f.pads})),
-                  ...has.modules.map(m => ({key: m.id, label: m.label, id: m.id, params: m.params, pads: m.pads}))];
+  head(title);
   let left = 80;
   for (const g of groups) {
-    const can = [...g.pads.filter(p => pads.includes(p.kind)).map(p => ({...p, pad: true, bind: p.bind || {x: p.x, y: p.y}})),
-                 ...g.params.filter(p => kinds.includes(p.type)).map(p => ({...p, bind: p.bind || {address: p.address}}))];
-    const found = can.filter(p => !find || `${g.label} ${g.id || ""} ${p.name}`.toLowerCase().includes(find));
+    const found = g.rows.filter(p => !find || `${g.label} ${g.id || ""} ${p.name}`.toLowerCase().includes(find));
     if (!found.length) continue;
     const open = find || opened === g.key;
     if (find) { if (left <= 0) break; head(g.label); }
-    else choice(list, `${open ? "▾" : "▸"} ${g.label} (${found.length})`, null).disabled = false;
-    if (!find) list.lastChild.addEventListener("click", () => { opened = open ? null : g.key; fillPick(); });
-    if (open) for (const p of found.slice(0, find ? left : undefined)) { left--; choice(list, p.pad ? `${p.name} (a pad)` : p.name, () => picking.act(p.bind, !!p.pad)); }
+    else choice(list, `${open ? "▾" : "▸"} ${g.label} (${found.length})`, () => { opened = open ? null : g.key; again(); addPane.classList.add("open"); });
+    if (open) for (const p of found.slice(0, find ? left : undefined)) {
+      left--;
+      choice(list, p.name, p.why ? null : () => act(p), p.why);
+      list.lastChild.row = p;
+    }
   }
   if (left <= 0) head("More: type more of the name");
+}
+function fillPick() {                   // the patch's parameters to pick from: by module, or found by name
+  const {title, kinds, pads, page, act} = picking;
+  listed(title, patchGroups(page, (kind, pad) => (pad ? pads : kinds).includes(kind)), p => act(p.bind, !!p.pad), fillPick);
 }
 function fillWarnings() {
   menu.textContent = "";
@@ -345,19 +354,52 @@ function fillWarnings() {
   if (state.notes.length) menu.append(Object.assign(document.createElement("p"), {textContent: "Not shown yet:"}));
   for (const n of state.notes) menu.append(Object.assign(document.createElement("p"), {textContent: n}));
 }
-function fillAdd() {
-  const list = $("elist"), find = $("efind").value.trim().toLowerCase();
-  list.textContent = "";
-  for (const group of state.palette) {
-    const found = group.widgets.filter(w => !find || `${group.page} ${w.label} ${w.kind}`.toLowerCase().includes(find));
-    if (!found.length) continue;
-    list.append(Object.assign(document.createElement("p"), {textContent: group.page}));
-    for (const w of found.slice(0, 60)) choice(list, w.kind === "container" ? w.label : `${w.label} (${w.kind.replace("_", " ")})`, w.why ? null : () => {
-      addedFrom = new Set(widgets().map(i => i.id));
-      ask({do: "add", page: here.page.id, from: w.id, at: [snap(W / 2), snap(H / 2 - 80)]});
-    }, w.why);
-  }
+function fillAdd() {                    // every control the patch can have, then the generator's own to copy
+  const {page} = here;
+  if (!page) { closePanes(); return; }
+  const made = state.palette.map(g => ({key: `made ${g.source}`, label: `Copy from ${g.page}`, rows: g.widgets.map(w => ({
+    name: w.kind === "container" ? w.label : `${w.label} (${w.kind.replace("_", " ")})`, from: w.id, why: g.source === page.source ? "" : w.why}))}));
+  listed(`Drag one onto the page${alone().only ? ", for this tab alone" : ""}, or touch it to add it in the middle`,
+         [...patchGroups(page, () => true), ...made], p => { if (!lifted) add(p, [W / 2, H / 2]); }, fillAdd);
 }
+function add(row, centre) {
+  addedFrom = new Set(widgets().map(i => i.id));
+  ask({do: "add", page: here.page.id, ...(row.from ? {from: row.from} : {bind: row.bind}), centre: centre.map(Math.round), ...alone()});
+}
+// ---- a row of Add… dragged onto the page; a finger's drag along the list scrolls it, so it lifts a row by a drag sideways
+let lift = null, lifted = false;        // the row under the pointer; whether that pointer dragged it, so its click adds nothing
+addPane.addEventListener("pointerdown", e => {
+  lifted = false;
+  const button = e.target.closest("button");
+  if (addPane.filled === fillAdd && button && button.row && !button.disabled) lift = {pointer: e.pointerId, button, start: [e.clientX, e.clientY], ghost: null};
+});
+addPane.addEventListener("pointermove", e => {
+  if (!lift || e.pointerId !== lift.pointer) return;
+  if (!lift.ghost) {
+    const dx = Math.abs(e.clientX - lift.start[0]), dy = Math.abs(e.clientY - lift.start[1]);
+    if (Math.hypot(dx, dy) < 8 || e.pointerType === "touch" && dx < dy) return;
+    lifted = true;
+    lift.button.setPointerCapture(e.pointerId);
+    lift.ghost = Object.assign(document.createElement("div"), {id: "eghost", textContent: lift.button.row.name});
+    document.body.append(lift.ghost);
+    addPane.classList.add("away");      // out of sight, not gone: it holds the pointer
+  }
+  lift.ghost.style.left = `${e.clientX}px`; lift.ghost.style.top = `${e.clientY}px`;
+});
+function put(e, cancelled) {
+  if (!lift || e.pointerId !== lift.pointer) return;
+  const {ghost, button} = lift, [x, y] = at(e);
+  lift = null;
+  addPane.classList.remove("away");
+  if (!ghost) return;
+  ghost.remove();
+  if (cancelled || !state || !here.page || x < 0 || y < 0 || x > W || y > H) return;
+  closePanes();
+  add(button.row, [x, y]);
+}
+addPane.addEventListener("pointerup", e => put(e, false));
+addPane.addEventListener("pointercancel", e => put(e, true));
+addPane.addEventListener("lostpointercapture", e => put(e, true));
 ebtn.addEventListener("click", () => ask("begin"));
 $("edone").addEventListener("click", () => { ask("end"); leave(); });
 $("earrange").addEventListener("click", () => { playing = false; render(); });
@@ -369,7 +411,7 @@ $("edelete").addEventListener("click", remove);
 $("eturn").addEventListener("click", turn);
 $("ekind").addEventListener("click", () => pane(menu, fillKind));
 $("eedit").addEventListener("click", () => pane(menu, fillEdit));
-$("eaddb").addEventListener("click", () => pane(addPane, fillAdd));
+$("eaddb").addEventListener("click", () => { opened = null; pane(addPane, fillAdd); });
 $("efind").addEventListener("input", () => addPane.filled());
 $("eregen").addEventListener("click", () => pane(menu, fillRegenerate));
 $("ewarn").addEventListener("click", () => pane(menu, fillWarnings));

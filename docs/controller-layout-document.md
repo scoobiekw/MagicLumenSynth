@@ -162,6 +162,8 @@ the builder and inert on stage, and binds again if the address comes back.
 | `zoom_rocker` | a float nudged up and down | `step` (how much of the value's range a press moves it, 0.05), `repeat` (seconds between nudges while it is held, 0.1; 0: a hold nudges once) | two buttons with the rocker script, + over − (taller than wide) or − left of + (wider), and a fader that takes no touch: it sends the value and shows it, a bar along their side |
 | `choice` | a choice parameter, as a row, a column or a grid | `choices` (the steps, in order), `columns` (how many across: 1 a column, none a row), `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
 | `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s), `role` (`bypass`: its module's Bypass, which shades its card; with `off`, a choice's Off, where the layout draws that apart from the row; `auto`: the routed camera's `param`, an auto setting, its two `labels`), `armed` (a Take: it blinks while it waits), `readout` (an address whose value it shows: Tap's BPM) | button |
+| `colour_pad` | a colour | | XY pad with the colour pad script: the hue across, black through the full colour to white upwards; it is drawn in the colour it shows |
+| `text` | a text, shown and not typed | | label showing the host's feedback |
 | `preset` | recalls a Preset, or the routed PTZ camera's preset (`bind.matrix`, `bind.output`) | `slot`, `store_on_hold` | button with the preset script |
 | `crosspoint` | one Crosspoint of a Matrix | `matrix`, `output`, and `input` (that input, as a Re-entry's button) or `place` (the output's Filter's Source in that place, 1 on, as a Nest grid's button); the Feedback hold comes from the Matrix | button with the crosspoint script |
 | `salvo` | loads a Salvo or a Filter set | `matrix`, `salvo` or `filter_set`; a Safe Salvo holds | button with the Salvo script |
@@ -344,7 +346,7 @@ tell every control its tab's colour and target again.
 Not drawn yet, each noted when the layout is made (`ServedLayout.notes`, and the log), the
 generator's layout standing there meanwhile:
 
-- a Nest control added to another page;
+- a Nest control written by hand onto another page than its own;
 - a setting the builder doesn't offer (below), written into the section by hand;
 - a control of Perform's strip that a section written by hand has stand differently on some tabs:
   it is one control for them all;
@@ -393,9 +395,8 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
   touches play the layout, to change page or tab;
 - **Turn** (a fader's or a tab row's direction) and **Kind…** (another kind that plays the
   same: Changing a control, below),
-  **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
-  makes that plays one thing, or of a module's card whole, found by name; what can't be added
-  yet says why), **Regenerate…**
+  **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Add…** (a control of any
+  parameter of the patch, or a copy of any control or card the generator makes: below), **Regenerate…**
   (this tab, what every tab shows, or the whole page, back to what the generator makes: an
   overwrite);
 - **All tabs / This tab**: whether an edit is one to every tab that shares the control, or to the
@@ -431,12 +432,33 @@ Not built yet:
 - pages and tabs of the user's own;
 - binding a control that plays what its page's routing says (a Nest control, a crosspoint, a
   Salvo, a Preset), or one control to a parameter of a different type;
-- adding a Group whole, or a module the generator laid out no card for (below), a control or
-  a card that follows the tabs (a Perform side's cards), a Nest control, or one kept off the
-  layout by `on_controller` (the palette is what the generator made); a menu item for
-  `on_controller`;
-- adding to the tab shown alone: an added widget shows on every tab of its page;
+- adding a Group whole, or whole a module the generator laid out no card for (below: their
+  controls are added singly); a copy of what follows its page's tabs or routing (a Perform side's
+  cards, a Nest control) on another page than its own; a menu item for `on_controller`;
+- typing a text on the controller (a text is shown);
 - one tab alone of what Perform shows on every tab (its strip).
+
+## Adding a control
+
+**Add…** lists, a line a module, every parameter of the patch, whether the generator placed it or
+not and whatever `on_controller` says of it, and the pairs of numbers a pad plays; first what
+follows the tabs of the page shown, one parameter of each tab's own module; and last what the
+generator makes, page by page, to copy. A name typed finds in them all. A row is **dragged onto the
+page**, its control's middle where it is dropped (by touch it is lifted with a drag sideways, as a
+drag up or down scrolls the list), or touched, which puts it in the middle of the page. Each is one
+Undo step ("Add Hue shift").
+
+- A parameter (`{"do": "add", "bind": ...}`, bound as `"bind"` binds) becomes a control of the
+  kind that plays its type, a size to touch: a float a `fader`, a choice or a Router's inputs a
+  `choice`, a toggle or a Trigger a `button`, a colour a `colour_pad`, a text a `text`, and a
+  pair an `xy` or a camera's `joystick`. Kind… and Edit… then change it like any other.
+- It shows on every tab of the page, or, one that follows the tabs, on those it has a parameter
+  for; with **This tab** picked, on the tab shown alone, which plays its own parameter.
+- A copy (`"from"`: the generator's widget) of what follows its page's tabs or its output's
+  routing, a Perform side's control or card or a Nest control, is added to that page alone, on the
+  tabs its original shows on; its `"of"` setting names the original. A Nest control's copy
+  stands in the one place it was put, whatever its output routes. On any other page the row
+  is greyed and says so.
 
 ## Changing a control: its size, direction and kind
 
@@ -547,10 +569,10 @@ places they had in it. One Undo step ("Add Uvc1 geo"). Its controls are then mov
 turned, swapped and removed singly, and **resizing the card scales its widgets with it** (any
 card: moving it takes them as they are). Their text keeps its size, so a card made much smaller
 crowds its names. A card with a control that plays a different parameter on each tab (a Perform
-side's) can't be added yet, and says so. Not built: a Group whole (its Controls have no card of
+side's) is added to its own page alone. Not built: a Group whole (its Controls have no card of
 their own to copy), and a module the generator made no card for.
 
-A flagged control can still be dragged on singly: the flag says what comes with the whole, and
+A flagged control can still be dragged on singly (built): the flag says what comes with the whole, and
 what the generator places, not what a widget may bind. Both flags are set in the patch's JSON
 today; the builder will set them.
 

@@ -1066,6 +1066,64 @@ B.COLOUR = (self, env) => {        // a control in a colour of its own (#688): p
   env.onReceiveNotify = (key, value) => { if (coloured) coloured(key, key === "target" ? value.slice(0, 2) : value); };
 };
 
+B.COLOUR_PAD = (self, env) => {    // an XY pad that picks a colour (#688): hue across, black to white upwards
+  let plays = null, quiet = false;
+  const heard = {}, was = {...env}, within = v => Math.max(0, Math.min(1, v));
+  function playing() {
+    if (plays === null) plays = split((/colour:(\S+)/.exec(self.tag || "") || ["", ""])[1]);
+    const msgs = self.messages.OSC;
+    for (let i = 0; i < plays.length; i++) if (plays[i] !== "-" && msgs[i] !== undefined && msgs[i].enabled) return plays[i];
+    return null;
+  }
+  function mixed(x, y) {
+    const h = x * 6;
+    return [within(Math.abs(h - 3) - 1), within(2 - Math.abs(h - 2)), within(2 - Math.abs(h - 4))]
+      .map(c => y <= 0.5 ? c * y * 2 : c + (1 - c) * (y * 2 - 1));
+  }
+  function drawn(c) {
+    const low = Math.max(0, 0.2 - Math.max(...c));
+    self.color = Color(c[0] + low, c[1] + low, c[2] + low);
+  }
+  function show() {
+    const a = playing(), c = a !== null ? heard[lower(a)] : undefined;
+    if (!c || self.values.touch) return;
+    const most = Math.max(...c), least = Math.min(...c), d = most - least;
+    quiet = true;
+    if (d > 0) {
+      let h = most === c[0] ? (c[1] - c[2]) / d : most === c[1] ? 2 + (c[2] - c[0]) / d : 4 + (c[0] - c[1]) / d;
+      if (h < 0) h += 6;
+      self.values.x = h / 6;
+    }
+    self.values.y = (most + least) / 2;
+    quiet = false;
+    drawn(c);
+  }
+  env.onValueChanged = key => {
+    if (quiet || (key !== "x" && key !== "y")) return;
+    const a = playing();
+    if (a === null) return;
+    const c = mixed(self.values.x, self.values.y);
+    heard[lower(a)] = c;
+    drawn(c);
+    sendOSC(a, ...c);
+  };
+  env.onReceiveOSC = message => {
+    playing();
+    const path = lower(message[0]), arg = message[1][0];
+    if (plays.some(a => lower(a) === path)) {
+      const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(arg !== undefined ? arg.value : ""));
+      if (m) heard[path] = [1, 2, 3].map(i => parseInt(m[i], 16) / 255);
+      show();
+      return true;
+    }
+    return was.onReceiveOSC ? was.onReceiveOSC(message) : false;
+  };
+  env.onReceiveNotify = (key, value) => {
+    if (was.onReceiveNotify) was.onReceiveNotify(key, key === "target" ? value.slice(0, 2) : value);
+    if (key === "target") show();
+  };
+};
+
 // The page's own, for a control whose script plays another (a wheel or a zoom rocker's button, its fader): while this one is
 // touched the host's feedback leaves that one alone, and at the release it settles on the host's value, as a touched
 // control does (feedback.js). TouchOSC is sent no value back by the host, so its scripts have no such care to take.
@@ -1295,6 +1353,7 @@ const MARKERS = [
   ["SPRING", "-- A fader that springs back for MagicLumenSynth"],
   ["HOLD", "-- A button held to act for MagicLumenSynth"],
   ["COLOUR", "-- A control in a colour of its own for MagicLumenSynth"],
+  ["COLOUR_PAD", "-- A colour pad for MagicLumenSynth"],
   ["ROCKER", "-- A zoom rocker's button for MagicLumenSynth"],
   ["WHEEL", "-- A wheel for MagicLumenSynth"],
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],

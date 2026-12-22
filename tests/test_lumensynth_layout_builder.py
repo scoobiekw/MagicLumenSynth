@@ -326,7 +326,7 @@ def test_a_made_up_card_is_added_with_its_heading_and_one_whose_control_cant_be_
     assert did == "Add Made"
     (card, frame), = (at for i, at in placed(section, "q").items() if i.startswith("added/container/"))
     assert frame == [40, 80, 120, 240] and [w["kind"] for w in card["widgets"]] == ["fader", "label"]
-    with pytest.raises(controller_layout.LayoutDocumentError, match="Sides: a control on this card can't be added yet"):
+    with pytest.raises(controller_layout.LayoutDocumentError, match="Sides: a control on this card can only be added to its own page"):
         layout_builder.edit(None, fresh, {"do": "add", "page": "q", "from": "p/container/sides", "at": [0, 0]})
 
 
@@ -353,11 +353,16 @@ def test_a_card_resized_scales_its_widgets_with_it_and_moved_takes_them_as_they_
     assert all(0 <= x and 0 <= y and x + w <= width + 1 and y + h <= height + 1 for x, y, w, h in (w["frame"] for w in small["widgets"]))
 
 
-def test_what_cant_be_added_yet_says_why(instrument):
+def test_what_follows_a_pages_tabs_is_added_there_and_says_why_nowhere_else(instrument):
     fresh = instrument[2]
-    for wid, why in ((SATURATION, "each tab"), (next(w["id"] for w in fresh["pages"][0]["widgets"] if w["kind"] == "container"), "card")):
-        with pytest.raises(controller_layout.LayoutDocumentError, match=why):
-            layout_builder.edit(None, fresh, {"do": "add", "page": "perform", "from": wid, "at": [0, 0]})
+    card = next(w["id"] for w in fresh["pages"][0]["widgets"] if w["kind"] == "container")
+    other = setup_fader(fresh)[0]
+    for wid in (SATURATION, card):
+        section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "perform", "from": wid, "at": [0, 0]})
+        source, made = placed(fresh, "perform")[wid][0], next(w for i, (w, _) in placed(section, "perform").items() if i.startswith("added/"))
+        assert made.get("bind") == source.get("bind") and made["settings"]["of"] == wid
+        with pytest.raises(controller_layout.LayoutDocumentError, match="only be added to its own page"):
+            layout_builder.edit(None, fresh, {"do": "add", "page": other, "from": wid, "at": [0, 0]})
     offered = {w["id"]: w for p in layout_builder.palette(fresh) for w in p["widgets"]}
     assert offered[SATURATION]["why"] and offered[SATURATION]["label"] == "side a s1 color · Saturation"
     assert offered[setup_fader(fresh)[1]["id"]]["why"] == ""
@@ -1136,7 +1141,7 @@ def test_the_page_adds_a_modules_card_whole_from_add(served):
         name = source["id"].rsplit("/", 1)[1].replace("_", " ") + " · the whole card"
         offered = "[...document.querySelectorAll('#elist button')]"
         assert name in b.evaluate(f"{offered}.map(e => e.textContent)")                 # its name alone: no "(container)" after it
-        assert b.evaluate(f"{offered}.some(e => e.disabled)")                           # a Perform card plays each tab's own: not yet
+        assert b.evaluate(f"{offered}.some(e => e.disabled)")                           # a Nest card's controls belong to their own page
         b.evaluate(f"{offered}.find(e => e.textContent === {json.dumps(name)}).click()")
         until_true(b, f"({BUILDER}.selected || '').startsWith('added/container/')", why="the added card never came back selected")
         card = b.evaluate(f"{BUILDER}.selected")
@@ -1146,6 +1151,55 @@ def test_the_page_adds_a_modules_card_whole_from_add(served):
         until_true(b, f"{json.dumps([builder.reading['nodes'][i][0] for i in [card, *inner]])}.every(i => {drawn}.includes(i))",
                    why="the card and its controls aren't drawn")
         assert b.evaluate(f"{BUILDER}.state.undo").startswith("Add ")
+
+
+@in_a_browser
+def test_a_parameter_dragged_from_add_onto_the_page_is_a_control_that_plays_it_and_one_undo(served):
+    """scoobiekw/MagicLumenSynth#834: every module is listed; a row dragged out lands where it is
+    dropped, on the tab shown alone when This tab is picked."""
+    host, builder, controller = served
+    hue = "/lumensynth/uvc1_color/hue_shift"
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        b.evaluate("document.getElementById('eaddb').click()")
+        rows = "[...document.querySelectorAll('#elist button')]"
+        modules = b.evaluate(f"{BUILDER}.state.modules.length") if b.evaluate(f"!!{BUILDER}.state.modules") else len(builder.reading["offered"].modules)
+        assert b.evaluate(f"{rows}.length") > modules                                   # a line for each, and what follows the tabs
+        b.evaluate("(() => { const f = document.getElementById('efind'); f.value = 'uvc1_color hue'; f.dispatchEvent(new Event('input')); })()")
+
+        def drag_out(x, y):                                                             # a point of the canvas
+            left, top, width, height = b.evaluate(f"(() => {{ const r = {rows}[0].getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+            to = b.evaluate(f"(() => {{ const r = document.getElementById('eov').getBoundingClientRect(); return [r.left + {x} * r.width / 1024, r.top + {y} * r.height / 768]; }})()")
+            b.drag([left + width / 2, top + height / 2], to, steps=6)
+        drag_out(304, 304)
+        until_true(b, f"({BUILDER}.selected || '').startsWith('added/fader/')", why="the control never came back selected")
+        wid = b.evaluate(f"{BUILDER}.selected")
+        w, frame = placed(builder.reading["doc"], "perform")[wid]
+        assert w["bind"] == {"address": hue} and abs(frame[0] + frame[2] / 2 - 304) <= 8 and abs(frame[1] + frame[3] / 2 - 304) <= 8
+        assert b.evaluate("document.getElementById('eghost')") is None and "tabs" not in w
+        node = f"[...document.querySelectorAll('.n')].map(e => e.__node).find(n => n.id === '{builder.reading['nodes'][wid][0]}')"
+        host.apply_control_message(hue + "/norm", [0.8])                                # it shows the host's value, and moves it
+        until_true(b, f"Math.abs({node}?.vals.x - 0.8) < 0.01", why="the value isn't shown on the control")
+        b.evaluate("document.getElementById('eplay').click()")
+        left, top, width, height = b.evaluate(f"(() => {{ const r = {node}.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+        b.drag([left + width / 2, top + height * 0.2], [left + width / 2, top + height * 0.7], steps=6)
+        end = time.monotonic() + 5
+        while host.control_readings([hue])[hue].norm > 0.6 and time.monotonic() < end:
+            time.sleep(0.02)
+        assert host.control_readings([hue])[hue].norm < 0.6
+        b.evaluate("document.getElementById('earrange').click()")
+        b.evaluate("document.getElementById('eundo').click()")
+        until_true(b, f"!{BUILDER}.items.some(i => i.id === '{wid}')", why="Undo left the control")
+        assert controller_layout.FIELD not in host.patch()                              # the one step it was
+        b.evaluate("document.getElementById('eonly').click()")
+        b.evaluate("document.getElementById('eaddb').click()")
+        drag_out(304, 304)
+        until_true(b, f"({BUILDER}.state.undo || '').endsWith(' alone')", why="the control never came back added to the tab alone")
+        tab = b.evaluate(f"{BUILDER}.here.tab.id")
+        assert [w["tabs"] for i, (w, _) in placed(builder.reading["doc"], "perform").items() if i.startswith("added/")] == [[tab]]
 
 
 @in_a_browser

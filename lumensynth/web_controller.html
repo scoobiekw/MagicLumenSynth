@@ -108,6 +108,9 @@ html.editing #ebar{display:flex}
 #eadd{width:min(420px,calc(100vw - 12px))}
 #eadd input{width:100%;font:14px system-ui,-apple-system,sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:7px;padding:6px 8px;
   -webkit-user-select:text;user-select:text}
+#eadd.away{opacity:0}
+#eghost{position:fixed;z-index:10;transform:translate(-50%,-50%);pointer-events:none;background:#2bd67be0;color:#000;border-radius:7px;padding:8px 12px;
+  font:600 13px system-ui,-apple-system,sans-serif;max-width:240px}
 #eadd button:disabled{color:#777;border-color:#333}
 #eadd button small{color:#999;font-weight:400}
 #emenu .esw{display:flex;flex-wrap:wrap;gap:5px;margin:3px 0}
