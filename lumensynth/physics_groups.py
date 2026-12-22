@@ -5,15 +5,15 @@ library's Swap, and like any built-in Group one the performer saves under the sa
 one used.
 
     Physics/Newton's rings  Pattern's zone plate (phase, r squared) as Interference's Path, in white
-                            light with half a wave added: the air gap under a lens on flat glass
+                            light reflected: the air gap under a lens on flat glass, black where it touches
     Physics/Fresnel lens    the same zone plate lit by a laser: the interference of a plane wave and
                             a spherical one, which is what a zone plate is
     Physics/Double slit     two Patterns' circles (phase) as Interference's beams: two sources' waves
                             and the hyperbolic fringes where they meet
     Physics/Thin film (still) Pattern's wavy lines (phase) as Interference's Path in white light, swirled
                             by Twirl: a draining soap film's interference colours
-    Physics/Wire mesh       two square grids, one turned a little, over each other in a Mixer: the
-                            classic moire
+    Physics/Wire mesh       a Solid light behind two square grids of black wire, one turned a little, each
+                            multiplying it in a Compositor: the classic moire, as light through two screens
 
 Each Group has one output port, its picture, so it swaps in for any Group feeding a Router input
 (the starter rig's). Its Controls are named for performing, and the parameters they show have
@@ -23,7 +23,7 @@ the Control shares. Instances pin the module versions they were made with, as a 
 import copy
 
 FOLDER = "Physics"
-VERSIONS = {"pattern": "0.1.0", "interference": "0.3.0", "twirl": "0.1.0", "mixer": "0.3.0"}
+VERSIONS = {"pattern": "0.1.0", "interference": "0.3.0", "twirl": "0.1.0", "solid": "0.1.0", "compositor": "0.2.0"}
 
 
 def _instance(iid, module, name, params, position, ranges=None):
@@ -46,11 +46,12 @@ def _group(name, description, instances, wires, output, controls):
 NEWTONS_RINGS = _group(
     "Newton's rings",
     "Newton's rings: the air gap under a curved lens resting on flat glass, which grows as the square of the "
-    "distance out, so its reflected colours make rings, dark in the middle where the gap is nothing. "
+    "distance out, so the colours it reflects make rings, black in the middle where the lens touches the glass "
+    "and reflection turns one beam over against the other. "
     "Ring size is the lens's curve; Gap lifts the lens, so the rings flow in or out; Breathe keeps them flowing.",
     [_instance("lens", "pattern", "Lens", {"pattern": "zone_plate", "spacing": 0.012}, (0, 0),
                {"spacing": [0.003, 0.05], "offset_x": [-0.4, 0.4], "offset_y": [-0.3, 0.3]}),
-     _instance("gap", "interference", "Air gap", {"light": "white", "path_offset": 275.0, "nm_per_cycle": 550.0},
+     _instance("gap", "interference", "Air gap", {"light": "white", "reflected": True, "path_offset": 0.0, "nm_per_cycle": 550.0},
                (260, 0), {"path_offset": [0.0, 2000.0], "drift": [-400.0, 400.0]})],
     [_wire(["lens", "phase"], ["gap", "path"])],
     ["gap", "picture"],
@@ -105,15 +106,19 @@ THIN_FILM = _group(
 
 WIRE_MESH = _group(
     "Wire mesh",
-    "Wire mesh: two fine square meshes, one over the other, as window screens or net curtains: the classic "
-    "moire, big soft bands where the wires line up. Twist turns the top mesh (smaller twists, wider bands); "
-    "Stretch scales it; Slide shifts it, which sweeps the bands fast; Turn keeps it turning.",
-    [_instance("mesh_a", "pattern", "Mesh A", {"pattern": "square_grid", "spacing": 0.007, "weight": 0.5}, (0, 0)),
+    "Wire mesh: light through two fine square meshes, one behind the other, as window screens or net curtains: "
+    "each mesh's wires multiply the light, so the classic moire's big soft bands show where the wires line up. "
+    "Twist turns the top mesh (smaller twists, wider bands); Stretch scales it; Slide shifts it, which sweeps the "
+    "bands fast; Turn keeps it turning.",
+    [_instance("light", "solid", "Light", {"color": "#fff2dc"}, (0, -200)),
+     _instance("mesh_a", "pattern", "Mesh A",
+               {"pattern": "square_grid", "spacing": 0.007, "weight": 0.5, "color": "#000000"}, (0, 0)),
      _instance("mesh_b", "pattern", "Mesh B",
-               {"pattern": "square_grid", "spacing": 0.007, "weight": 0.5, "angle": 4.0}, (0, 200),
-               {"angle": [-20.0, 20.0], "zoom": [0.85, 1.15], "offset_x": [-0.05, 0.05], "spin": [-10.0, 10.0]}),
-     _instance("overlay", "mixer", "Overlay", {"mode": "alpha", "crossfade": 0.5, "curve": "full_middle"}, (260, 0))],
-    [_wire(["mesh_a", "picture"], ["overlay", "a"]), _wire(["mesh_b", "picture"], ["overlay", "b"])],
+               {"pattern": "square_grid", "spacing": 0.007, "weight": 0.5, "angle": 4.0, "color": "#000000"},
+               (0, 200), {"angle": [-20.0, 20.0], "zoom": [0.85, 1.15], "offset_x": [-0.05, 0.05], "spin": [-10.0, 10.0]}),
+     _instance("overlay", "compositor", "Overlay", {"mode2": "multiply", "mode3": "multiply"}, (260, 0))],
+    [_wire(["light", "picture"], ["overlay", "layer1"]), _wire(["mesh_a", "picture"], ["overlay", "layer2"]),
+     _wire(["mesh_b", "picture"], ["overlay", "layer3"])],
     ["overlay", "picture"],
     [("Twist", "mesh_b", "angle"), ("Stretch", "mesh_b", "zoom"), ("Slide", "mesh_b", "offset_x"),
      ("Turn", "mesh_b", "spin")])
