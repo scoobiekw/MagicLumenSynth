@@ -1,0 +1,62 @@
+# Builds the HTML docs (tools/build_docs.py) and uploads them to kennedy-williams.net/unclemagic/lumensynth
+# (tools/publish_docs.py) when a full release of MagicLumenSynth (tag magiclumensynth-v*) is published, from
+# that release's tag, so the docs match the download. Prereleases publish nothing.
+# By hand: Actions -> Publish docs -> Run workflow. It is a dry run unless you untick that: it builds,
+# connects and lists what would go up. The built docs are kept as the run's artifact either way.
+# Pull requests don't run this: tests/test_docs_site.py builds the docs there.
+#
+# Settings (Settings > Secrets and variables > Actions): the secret PUBLISH_TOKEN, and the variables
+# PUBLISH_HOST, PUBLISH_USER and PUBLISH_REMOTE. The server's host keys are in tools/publish_known_hosts.
+name: Publish docs
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The release tag or branch to build
+        required: true
+        default: main
+      dry_run:
+        description: Only list what would go up
+        type: boolean
+        default: true
+
+concurrency:
+  group: publish-docs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'magiclumensynth-v') && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REF: ${{ github.event.release.tag_name || inputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements/docs.txt
+      - name: Build
+        run: python tools/build_docs.py --ref "$REF"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs
+          path: build/docs
+          include-hidden-files: true
+      - name: Upload
+        env:
+          PUBLISH_HOST: ${{ vars.PUBLISH_HOST }}
+          PUBLISH_USER: ${{ vars.PUBLISH_USER }}
+          PUBLISH_REMOTE: ${{ vars.PUBLISH_REMOTE }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        run: python tools/publish_docs.py $DRY_RUN

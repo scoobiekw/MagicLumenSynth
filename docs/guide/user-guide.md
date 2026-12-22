@@ -1,0 +1,136 @@
+# The app and its patches
+
+This is the first page of the User Guide. It covers the window, and how to build a patch. The pages after
+it cover [performing](performing.md), [inputs, outputs and mapping](inputs-and-outputs.md),
+[controllers](controllers.md), [shaders](shaders.md) and [settings](settings.md).
+
+Some words have an exact meaning in the app. They are in **bold** where they first appear, and the
+[glossary](../../GLOSSARY.md) defines them all.
+
+## The window
+
+The window is made of **panes**. Drag a pane by its title to move it, or use the menu at its right to put
+it in a tab, in a window of its own or on another screen. **Window** lists every pane: choose one to show or
+hide it.
+
+| Pane | What it is for |
+|---|---|
+| **Viewers** | Pictures from the patch, live |
+| **Node graph** | The patch: boxes and wires |
+| **Parameters** | Every box's settings |
+| **Perform** | The few settings you picked for the show |
+| **Master clock** | Tempo, beat and bar |
+| **Group library** | Saved Groups, ready to place or Swap in |
+| **Mapping**, **Canvas** | Placing the picture on projectors |
+| **Matrix** | A Matrix router's grid of inputs and outputs |
+| **DMX**, **Audio** | What those inputs receive |
+| **Shader manager** | Your shaders, plugins and presets |
+| **OSC monitor** | The messages arriving, and what each did |
+
+The layout is saved in the patch, so a show opens the same way on another computer. **View > Reset layout** goes
+back to the default.
+
+The status line at the top right shows the frame rate and how long each frame takes to draw. It turns amber
+when there is little room left, and red when frames are late.
+
+## Patches
+
+A **patch** is a saved graph: its boxes, wires, values and window layout. **File > Open patch** lists your
+own first, then the ones that come with the app. **File > Save as file…** writes a patch anywhere, to take
+to another computer.
+
+The app writes the running patch to its settings folder a moment after every change, and opens it again the
+next time. That is a safety net, not a replacement for saving.
+
+## Modules and wires
+
+A box is an **instance** of a **module**. Right-click the background, or press <kbd>Tab</kbd>, to add one.
+Type to search. The menu has these headings:
+
+- **Sources** make a picture: patterns, light, cameras, clips.
+- **Process** changes one picture: color, blur, edges, kaleidoscope.
+- **Mix and route** combines pictures or chooses between them.
+- **Shaders** has your own shaders, plugins and MilkDrop presets.
+- **Outputs** sends the picture somewhere.
+- **Groups** has the Group library.
+
+[The module reference](api-modules.md) lists every module with its ports and parameters.
+
+Drag from an output to an input to make a wire. Drop a new box on a wire to put it in the middle. Colours
+show what a wire carries:
+
+| Wire | Carries |
+|---|---|
+| **Picture** | Colour and transparency |
+| **Phase** | How far through its repeat a pattern is at each pixel |
+| **Coordinates** | A position for each pixel |
+| **Polarization** | The state of polarized light at each pixel |
+
+The last three are **fields**. They are what makes the light modules behave like light. A Pattern's Phase
+wired into Interference makes fringes, for example, where its Picture would only light the beam.
+
+You can wire a loop. The wire that closes it carries the previous frame, so the picture feeds back.
+
+### Edit the graph
+
+- <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes an edit.
+- <kbd>F</kbd> brings every box into view, and **Tidy** lays them out.
+- <kbd>Ctrl</kbd>+<kbd>F</kbd> finds a box by name, inside Groups too.
+- <kbd>B</kbd> **bypasses** the selected boxes: the picture goes through unchanged.
+- Double-click a box's title to rename it.
+
+All the keys are in [Settings and troubleshooting](settings.md#keyboard-shortcuts), and you can change them.
+
+Edits are safe during a show. The app prepares the change first, then swaps it in between two frames.
+
+## Parameters
+
+Each **parameter** is in real units: degrees, nanometres, beats. Beside a number you will find:
+
+- the slider, and a box to type a value in;
+- **~**, to make it move by itself ([Modulators](performing.md#movement-modulators));
+- **MIDI**, to learn a control for it ([MIDI learn](controllers.md#midi)).
+
+**Min/Max** at the top of a panel shows two more boxes per number. They narrow the slider to the part you want
+to play, for this instance. MIDI, OSC and Modulators then cover that part too.
+
+Right-click a parameter to show it in the Perform view, put it on its Group, or copy its OSC address.
+
+### Mix, Bypass and Half size
+
+- **Mix** blends an effect with the picture going into it. At 0 the effect isn't drawn at all, so it costs
+  nothing.
+- **Bypass** switches a module off. An effect passes its input through, and a source gives nothing.
+- **Half size** draws a module at half the width and height and scales it back up. Use it when a heavy effect
+  makes frames late, above all at 4K. Where it can't work, the switch says why.
+
+### Copy, swap and reset
+
+**Values…** beside a module's Preset has **Copy values to**, **Swap values with** and **Reset to defaults**.
+The first two list the other instances of the same module. Each is one step of undo.
+
+## Presets
+
+A **Preset** is one module's saved values. Type a name beside **Preset** and press **Save**. Choose one and
+press **Recall** to go to it: the values glide there. Presets belong to the module, so they work in every patch.
+
+**File > Export presets…** writes all of them to one file, and **File > Import presets…** adds such a file. A
+name you already use comes in renamed, so nothing is overwritten.
+
+## Groups
+
+A **Group** shows several boxes as one. Select them and press <kbd>Ctrl</kbd>+<kbd>G</kbd>. Double-click the
+Group to work inside it, and press <kbd>Esc</kbd> to come out.
+
+Right-click a parameter inside and choose **Show on Group** to put it on the Group's own panel. It is then one
+of the Group's **Controls**.
+
+Right-click a Group and choose **Save to Group library** to use it again. The library comes with some:
+
+- Four looks for the Starter rig: Fringes, Rings, Spirals and Grid.
+- **Layer FX**: a key, color and geometry in one box.
+- In its **Physics** folder: Newton's rings, Fresnel lens, Double slit, Thin film (still) and Wire mesh.
+
+**Swap** replaces what is inside a Group with one from the library, live. The Group keeps its wires, name and
+addresses, so your controllers go on working. Drag a library Group onto a Group to do it, or use **Swap** in the
+Group library pane.

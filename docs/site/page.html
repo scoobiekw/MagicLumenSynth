@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}} · Magic LumenSynth docs</title>
+  <meta name="theme-color" content="#131313">
+  <link rel="stylesheet" href="{{root}}/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="name" href="{{root}}/index.html">Magic LumenSynth <span>docs</span></a>
+    <nav aria-label="Site">
+      <a href="https://github.com/scoobiekw/MagicLumenSynth/releases/latest">Download</a>
+      <a href="https://github.com/scoobiekw/MagicLumenSynth">GitHub</a>
+      <a href="https://kennedy-williams.net/uncle-magic/">Uncle Magic's Light Show</a>
+    </nav>
+  </header>
+  <div class="columns">
+    <input type="checkbox" id="menu-open"><label for="menu-open">Contents</label>
+    <nav class="menu" aria-label="Docs">
+{{menu}}
+    </nav>
+    <main id="main">
+      <article>
+{{body}}
+      </article>
+      <nav class="around" aria-label="Previous and next">{{around}}</nav>
+      <footer>
+        <p>For version {{version}}. <a href="{{source}}">This page on GitHub</a></p>
+        <p>Magic LumenSynth is free software under the GNU GPL, version 3. If it's part of your show, you can
+          <a href="https://buymeacoffee.com/unclemagic">buy me a coffee</a>.</p>
+      </footer>
+    </main>
+  </div>
+  <script>
+    // the menu scrolls to the page it is on
+    const menu = document.querySelector(".menu"), here = menu.querySelector("[aria-current]");
+    menu.scrollTop = Math.max(0, here.offsetTop - menu.clientHeight / 3);
+  </script>
+</body>
+</html>

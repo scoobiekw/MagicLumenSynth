@@ -1,0 +1,80 @@
+# Settings and troubleshooting
+
+**File > Settings…** has a tab for each subject. Most settings apply as soon as you save. Ports wait until the app starts again.
+
+| Tab | Sets |
+|---|---|
+| **Connections** | Ports, clock sources, Pulse |
+| **Rendering** | Frame rate, quality, thumbnails |
+| **Performing** | The Blackout's length, keys and mouse |
+| **Files and memory** | The Shaders folder, and the memory for past frames |
+| **TouchOSC** | The layout's colours, and serving it |
+| **Web controller** | The tablet page and its QR code |
+
+Settings, Presets and saved patches are in the settings folder:
+
+- Windows: `%APPDATA%\MagicLumenSynth`
+- Mac: `~/Library/Application Support/MagicLumenSynth`
+
+## Frame rate
+
+Choose 60, 50, 30 or 25 fps, or **Automatic**, which picks the fastest this computer can hold. **Headroom** is the share of
+each frame that drawing may use before the status line turns amber.
+
+## Ports
+
+These are the ports the app uses, unless you change them.
+
+<!-- generated: ports -->
+
+## Updates
+
+The app checks for a new version when it starts, and shows a banner when there is one. On Windows it can install the update
+itself. On a Mac it opens the download page. **Help > Check for updates at start** turns the check off.
+
+## Troubleshooting
+
+### Frames are late
+
+The status line's frame rate is red or amber.
+
+1. Turn on **Half size** for the heaviest effects.
+2. Lower the canvas in **Edit > Canvas size**.
+3. Hide Viewers, or lower their rate in **File > Settings > Rendering**.
+4. Set **Quality** lower in the same tab.
+
+### A laptop with two graphics chips
+
+The status line says "GPU: drawing on …" when the app is on the slow one. In Windows, open **Settings > System > Display >
+Graphics**, add `MagicLumenSynth.exe`, choose **Options > High performance**, then restart the app.
+
+### The screen is black
+
+- Is the **Blackout** on? The header shows a badge. Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>.
+- Follow the wires back from the Output. Click each box and look at the **Selected** Viewer to find where the picture stops.
+- Is something **bypassed**? Its box is dashed.
+
+### A controller does nothing
+
+- Open **View > OSC monitor** and move it. If nothing appears, check the address, the port and the firewall.
+- If a line appears marked **ignored**, it says why.
+- Check that **View > MIDI input**, **OSC input** or **DMX input** is on.
+
+### Another app doesn't see the picture
+
+- Look for the **sender** name in the Output's parameters.
+- Spout and Syphon only work between apps on the same computer. Use NDI or OMT across a network.
+- On a laptop with two graphics chips, both apps must use the same one for Spout.
+- NDI needs the [NDI 6 Runtime](inputs-and-outputs.md#bring-a-picture-in).
+
+### Report a problem
+
+Say what you did and what happened in [an issue on GitHub](https://github.com/scoobiekw/MagicLumenSynth/issues). Attach the files
+from **Help > Show the log folder**, and the version from **Help > About MagicLumenSynth**.
+
+## Keyboard shortcuts
+
+These are the keys as they come, on Windows. On a Mac, <kbd>Ctrl</kbd> is <kbd>Cmd</kbd>. Change them in
+**File > Settings > Performing > Change keys…**. **Help > Keyboard shortcuts** always shows the ones in use.
+
+<!-- generated: shortcuts -->

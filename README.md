@@ -8,6 +8,9 @@ It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudi
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md). To make a
 module of your own, start with [Writing a module](docs/writing-a-module.md).
 
+**Docs:** [QuickStart, User Guide, API reference and Programmer's Guide](docs/guide/index.md). Each release publishes
+them as a website, at kennedy-williams.net/unclemagic/lumensynth.
+
 **Download:** [the latest release](https://github.com/scoobiekw/MagicLumenSynth/releases/latest)
 (Windows and Mac builds, with its notes).
 
@@ -448,6 +451,9 @@ frames resume (`lumensynth/stall.py`).
 | File | What it is |
 |---|---|
 | `lumensynth/` | The host: graph, modules (`lumensynth/modules/`), page, window, OSC, MIDI, clock, outputs |
+| `docs/guide/`, `docs/site/` | The HTML docs' pages, and the frame and stylesheet they are shown in |
+| `tools/build_docs.py` / `tools/docs_reference.py` | Builds the HTML docs, and the parts of them made from the code |
+| `tools/publish_docs.py` / `.github/workflows/publish-docs.yml` | Uploads them to the website, for each full release or by hand |
 | `docs/writing-a-module.md` | A tutorial for writing a module, with the rules; its example is in `docs/examples/` |
 | `lumensynth_app.py` | Entry point for the PyInstaller builds (the same as `python -m lumensynth`) |
 | `shaders/LumenSource.glsl` | The source modules' (Texture In, NDI In, Camera In) shared GLSL |
