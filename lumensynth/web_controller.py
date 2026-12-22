@@ -46,8 +46,15 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     Lock, shown in File > Settings.
       {"touch": ms}     touch to Output, from a probe's answer: shown in File > Settings (the median
                     of the last TOUCH_KEPT).
+      {"edit": "begin" | "end" | {"do": ...}}   the builder (layout_builder.py, #688): start editing
+                    the layout, stop, or one edit (layout_builder.edit's, or {"do": "undo" | "redo"}).
+                    Answered with {"editing"}; one page edits at a time.
     host -> page
-      {"hello": {"protocol", "version", "epoch"}}   on connect; the page answers with a sync and "have".
+      {"hello": {"protocol", "version", "epoch", "edit"}}   on connect; the page answers with a sync
+                    and "have". "edit": whether pages may edit the layout (the setting).
+      {"editing": state | null, "error"?: text}   the builder's state (layout_builder.Builder.state)
+                    while this page edits, after the layout as the edit left it; null once it
+                    doesn't; "error" when what it asked was refused or couldn't be done.
       {"layout": {"version", "epoch", "title", "size", "root", "scripts"}}   the whole layout: the root node
                     as touchosc_wire.tree gives it ([id, type, properties, values, messages,
                     children]), each script property's text an index into "scripts" (they repeat
@@ -297,10 +304,13 @@ class WebController:
     `thumb(id)`: an instance's static thumbnail (thumbs.py), (RGB uint8 array, the frame it is
     from) or None; the frame is its version. `feed`: the ControllerFeed /viewers serves (the frame
     thread draws its pictures), or None. start() returns False with `error` set if the port can't
-    be had; stop() ends it and every page."""
+    be had; stop() ends it and every page. `builder`: the layout's edit mode
+    (layout_builder.Builder, whose served layout is `layout`), or None for pages that never edit."""
 
-    def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None, feed=None):
+    def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None, feed=None,
+                 builder=None):
         self.host, self.osc, self.code, self.title, self.thumb = host, osc, code, title, thumb
+        self.builder = builder
         self.feed = feed                # the Viewer pop-out's pictures (controller_feed.ControllerFeed), or None
         self.layout = layout or ServedLayout(lambda: patch_layout(host, title()))
         self.clients = []
@@ -541,9 +551,12 @@ class WebController:
         log.info("web controller: %s connected", peer)
         try:
             sock.settimeout(SEND_WAIT)
-            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch}})
+            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch,
+                                   "edit": self.builder is not None and bool(self.builder.offered())}})
             self._serve(client)
         finally:
+            if self.builder is not None:
+                self.builder.end(client)        # its turn at editing, if it had it
             with self.lock:
                 if client in self.clients:
                     self.clients.remove(client)
@@ -606,6 +619,8 @@ class WebController:
             client.awake = msg["awake"]
         if _number(msg.get("touch")) and 0 <= msg["touch"] < 60000:
             client.touches = client.touches[-(TOUCH_KEPT - 1):] + [round(float(msg["touch"]), 1)]
+        if "edit" in msg and self.builder is not None:
+            self._edit(client, msg["edit"])
         sync = msg.get("sync")
         if sync:
             if "have" in msg:
@@ -629,6 +644,29 @@ class WebController:
             if _number(msg.get("t")):
                 threading.Thread(target=self._probe, args=(client, msg["t"], came), daemon=True,
                                  name="web controller probe").start()
+
+    def _edit(self, client, asked):
+        """A page's {"edit"} (the module docstring): done by the builder, then the page is brought
+        to the layout as it is now and told the builder's state."""
+        builder, error = self.builder, None
+        try:
+            if asked == "begin":
+                state = builder.begin(client)
+            elif asked == "end":
+                builder.end(client)
+                state = None
+            else:
+                state = builder.edit(client, asked)
+        except ValueError as e:                 # refused, or an edit that can't be done: as it was
+            error = str(e)
+            state = builder.state() if builder.editor is client and builder.reading is not None else None
+        except Exception:
+            log.exception("web controller: a page's edit")
+            error, state = "The edit failed: the app's log says why", None
+            builder.end(client)
+        self.follow()
+        self._send_layout(client)
+        client.send({"editing": state, **({"error": error} if error else {})})
 
     def _probe(self, client, t, came):
         """Answer a latency probe once the frame its messages landed in has gone to Output: the next

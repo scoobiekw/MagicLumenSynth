@@ -864,6 +864,12 @@ const menubar = (() => {
     tr.insertCell().textContent = "Serve";
     tr.insertCell().append(wcOn);
     tr.insertCell().textContent = "a controller page for tablets and phones on this computer's networks, beside TouchOSC";
+    // Allow editing (the builder, #688): the page's edit mode, off by default; kept at once, as Serve is
+    const wcEdit = Object.assign(document.createElement("input"), {type: "checkbox", id: "controllerEditing", checked: !!wcKept.editing});
+    tr = wcTable.insertRow();
+    tr.insertCell().textContent = "Allow editing";
+    tr.insertCell().append(wcEdit);
+    tr.insertCell().textContent = "its pages may move, resize, add and remove the layout's controls (Edit layout), while no Output is on air; one page at a time";
     const sayController = wc => {
       wcBox.textContent = "";
       const line = text => wcBox.append(Object.assign(document.createElement("p"), {textContent: text}));
@@ -886,9 +892,9 @@ const menubar = (() => {
     const wcNew = Object.assign(document.createElement("button"), {textContent: "New code", id: "controllerNewCode",
       title: "Pair with a fresh code: tablets paired with the old one must scan the QR code again"});
     const changeController = async (path, body) => {
-      wcOn.disabled = wcNew.disabled = true;        // one change at a time: an earlier one's answer never lands last
+      wcOn.disabled = wcEdit.disabled = wcNew.disabled = true;      // one change at a time: an earlier one's answer never lands last
       const r = await api(path, body).catch(e => ({ok: false, error: `The app didn't answer: ${e.message}`}));
-      wcOn.disabled = wcNew.disabled = false;
+      wcOn.disabled = wcEdit.disabled = wcNew.disabled = false;
       error.textContent = r.ok ? "" : r.error;
       if (r.ok) {
         Object.assign(wcKept, r.controller);
@@ -898,6 +904,9 @@ const menubar = (() => {
     };
     wcOn.onchange = async () => {
       if (!await changeController("/api/settings", {controller: {on: wcOn.checked}})) wcOn.checked = wcKept.on;
+    };
+    wcEdit.onchange = async () => {
+      if (!await changeController("/api/settings", {controller: {editing: wcEdit.checked}})) wcEdit.checked = !!wcKept.editing;
     };
     wcNew.onclick = () => changeController("/api/controller/code", {});
     section("Web controller", wcTable, wcBox, wcNew, Object.assign(document.createElement("p"), {textContent:

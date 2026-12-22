@@ -110,6 +110,7 @@ class ServedLayout:
     def __init__(self, make_layout, signature=lambda: None, clock=time.monotonic, arrange=None):
         self.make_layout, self.signature, self.clock, self.arrange = make_layout, signature, clock, arrange
         self.notes = []                         # what arrange() couldn't show of the layout as served
+        self.whole = False                      # arrange() may set it: the version being made is a whole layout
         self.lock = threading.Lock()            # the state below, read by every client's thread
         self.build_lock = threading.Lock()      # one making at a time
         self.root = None                        # the layout as served (touchosc_wire.tree)
@@ -160,12 +161,15 @@ class ServedLayout:
                 self._signature = sig
                 changed = None if self.root is None else touchosc_wire.changed(self.root, root)
                 self.root = root
+                whole, self.whole = self.whole, False
                 if changed == []:
                     return False
                 self.version += 1
                 # a node came or went, or a group changed (an update of a group neither adds nor
-                # removes its children in TouchOSC): all again
-                if changed is None or len(changed) > MAX_UPDATES or any(n[5] for n in changed):
+                # removes its children in TouchOSC), or arrange() says so (a control moved by the
+                # patch's Layout document: its script starts again, and only a whole layout has
+                # the tab rows tell every control its target again): all again
+                if whole or changed is None or len(changed) > MAX_UPDATES or any(n[5] for n in changed):
                     self.base, self.changes = self.version, []
                 else:
                     self.changes.append((self.version, changed))

@@ -311,6 +311,7 @@ from . import blackout as blackout_module
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
 from . import compositor as compositor_module
+from . import controller_layout
 from . import edits as edits_module
 from . import ffgl
 from . import ffgl_host
@@ -4076,6 +4077,9 @@ class Host:
         self.fields.pop(perform_module.FIELD, None)     # the Perform view as edited (a view too)
         if perform_module.of(edited):
             self.fields[perform_module.FIELD] = copy.deepcopy(perform_module.of(edited))
+        self.fields.pop(controller_layout.FIELD, None)  # the Layout document as edited (the builder's, #688)
+        if controller_layout.of(edited):
+            self.fields[controller_layout.FIELD] = copy.deepcopy(controller_layout.of(edited))
         self._forget_surfaces(before, edited)
         return True
 

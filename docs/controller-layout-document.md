@@ -4,12 +4,12 @@ The format of a patch's `"controller_layout"`: the one layout both controllers s
 controller drawing it and TouchOSC compiled from it. Why it is this way is ADR 0016
 (`docs/adr/0016-the-controller-layout-is-a-document-in-the-patch.md`); the build is
 scoobiekw/MagicLumenSynth#688. Its first steps are built, on a branch kept off main until the
-Performance rig is fully usable: `lumensynth/controller_layout.py` checks a document (`check`),
-warns on it (`warnings`) and reads today's generated layout into one (`from_tree`, below), and
-`lumensynth/layout_tree.py` arranges the layout both controllers are served by a patch's section
-("Drawn by both controllers", below). The Host keeps a patch's section untouched, with its other
-fields it doesn't read; nothing edits it yet but a hand. Details may still move while the rest is
-built (a change after that is a new `version`).
+Performance rig is fully usable: `lumensynth/controller_layout.py` checks a document (`check`) and
+warns on it (`warnings`); `lumensynth/layout_tree.py` reads today's generated layout into one
+(`from_tree`, below) and arranges the layout both controllers are served by a patch's section
+("Drawn by both controllers", below); and `lumensynth/layout_builder.py` is the builder, the web
+controller's edit mode ("The builder", below). Details may still move while the rest is built (a
+change after that is a new `version`).
 
 The builder it serves has two uses (the maintainer, 2026-12-22): a quick change to a generated
 layout, and a whole layout built by hand, any module's any control dragged from a palette onto
@@ -272,10 +272,19 @@ it is and whether it is there:
 - a widget of the generator's that an edited tab or page no longer has is not drawn;
 - what is generated is as the generator made it, and a patch with nothing edited is not touched.
 
+- a widget the generator doesn't make is drawn as a copy of the generator's widget of its kind
+  that plays the same, of any page, where it makes one: the copy is a control of its own, with
+  ids that stay the same each time the layout is made, among its page's widgets on every tab.
+
+A change to the section is served as a whole layout, never as an update of the controls that
+moved: a control drawn again starts its script again, and only a whole layout has the tab rows
+tell every control its tab's colour and target again.
+
 Not drawn yet, each noted when the layout is made (`ServedLayout.notes`, and the log), the
 generator's layout standing there meanwhile:
 
-- a widget the generator doesn't make: one added in the builder, of any kind;
+- a widget the generator makes no control for, or one bound to something else on each tab, or a
+  Nest control, added to another page;
 - a binding, a label, a colour or a setting changed: a moved widget still plays what the
   generator bound it to;
 - a widget that stands differently on some of the tabs that share it (one side's tab edited
@@ -285,6 +294,42 @@ generator's layout standing there meanwhile:
 The `.tosc` file File > Export writes is the generator's too. So the web controller does not yet
 draw the document by itself, kind by kind, as ADR 0016 has it: that comes with the kinds' own
 renderers, and this is what makes an edit visible on both controllers until then.
+
+## The builder
+
+The web controller's edit mode (`lumensynth/layout_builder.py`, and the page's "the builder"
+script). **File > Settings > Web controller > Allow editing** offers it, off by default: the page
+then shows **Edit layout**. One page edits at a time, the others see each edit as it lands, and
+TouchOSC is served the same layout.
+
+It is refused while an Output is on air. That is one the app can tell is watched: a Full Screen
+or a Mapping's projector showing on a display, or an NDI or OMT Output with a receiver. A Spout
+or Syphon sender sends whether or not anything receives it (a Full Screen with no display sends
+one too), so it doesn't count, and the setting is its guard.
+
+In edit mode a box stands over each widget the layout shows now, and a bar offers:
+
+- **Arrange / Play**: in Arrange a touch selects a widget and a drag moves it, or resizes it by
+  a corner, on the 8 px grid (the arrow keys nudge, Shift for 1 px); in Play touches play the
+  layout, to change page or tab;
+- **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
+  makes that plays one thing, found by name; what can't be added yet says why), **Regenerate…**
+  (this tab, or the whole page, back to what the generator makes: an overwrite);
+- **Undo / Redo**: the patch's own (Edit > Undo in the app's page too): each edit is one step,
+  named for what it did ("Move Saturation");
+- the warnings of the page shown (the style rules, above), a warned widget's box in amber.
+
+The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
+"add" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
+full, and kept by the running patch as the live edit `{"op": "controller_layout", "section"}`
+(edits.py: the section set whole, nothing compiled). An edit to a widget is one to every tab that
+shows it, so moving a control the four sides share makes those four tabs edited and leaves the
+rest generated. The section is saved with the patch (File > Save), and a patch with nothing
+edited has none.
+
+Not built yet: rebinding a widget, its label, colour and settings; pages and tabs of the user's
+own; adding a card, a Group or a module whole (below), a control that follows the tabs, or a Nest
+control; editing one tab alone of several that share a control; a menu item for `on_controller`.
 
 ## Adding a Group or a module whole
 

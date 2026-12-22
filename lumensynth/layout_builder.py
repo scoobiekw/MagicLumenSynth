@@ -1,0 +1,277 @@
+"""The builder (scoobiekw/MagicLumenSynth#688, ADR 0016): the web controller's edit mode, and what
+it does to a patch's Layout document (controller_layout.py).
+
+`edit` is one thing the builder's page asks, done to the document: a new section for the patch to
+store, and what it did, for Undo.
+    {"do": "move", "page": id, "id": widget id, "frame": [x, y, w, h]}
+        where the widget stands on the canvas now, and how big (a container takes its widgets
+        with it; a Nest control stands there whatever its output routes)
+    {"do": "remove", "page": id, "id": widget id}       a container goes with its widgets
+    {"do": "add", "page": id, "from": widget id, "at": [x, y]}
+        a copy of a widget the generator makes, of any page, added to this one where every tab
+        shows it, on the canvas and at most a third of it either way; not yet a container, a Nest
+        control, or one that plays something else on each tab
+    {"do": "regenerate", "page": id, "tab": tab id or None}
+        the page, or one of its tabs, as the generator makes it: what was edited there is gone
+An edit to a widget is one to every tab that shows it (controller_layout.mark_edited); the rest of
+the page stays generated.
+
+`Builder` is one host's edit mode: who may edit and when (ADR 0016: allowed by a setting, off by
+default; never while an Output is on air; one page at a time), the served layout arranged by the
+document (layout_tree.arrange, for both controllers), and each edit applied to the running patch
+as a step of its undo history (Host.apply_edits).
+"""
+import copy
+import logging
+
+from . import controller_layout
+from . import graph_history
+from . import layout_tree
+
+log = logging.getLogger(__name__)
+
+LEAST = controller_layout.GRID                  # a widget's least width and height
+Error = controller_layout.LayoutDocumentError
+
+
+def _whole(frame, n):
+    ok = isinstance(frame, list) and len(frame) == n and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e6 for v in frame)
+    if not ok:
+        raise Error(f"a place on the canvas is {n} numbers, not {frame!r}")
+    return [int(round(v)) for v in frame]
+
+
+def _page(doc, page_id):
+    page = next((p for p in doc["pages"] if p["id"] == page_id), None)
+    if page is None:
+        raise Error(f'the layout has no page "{page_id}"')
+    return page
+
+
+def _find(page, wid):
+    """(the widget, the list it is in, its container's corner on the canvas) of widget `wid`."""
+    def walk(widgets, ox, oy):
+        for w in widgets:
+            if w["id"] == wid:
+                return w, widgets, (ox, oy)
+            if w["kind"] == controller_layout.CONTAINER:
+                found = walk(w["widgets"], ox + w["frame"][0], oy + w["frame"][1])
+                if found is not None:
+                    return found
+        return None
+    found = walk(page.get("widgets", []), 0, 0)
+    if found is None:
+        raise Error(f'page "{page["id"]}" has no widget "{wid}"')
+    return found
+
+
+def _plays(w):
+    """The words of the address widget `w` plays (its first, a tab's first): ["side_a_s1_color",
+    "saturation"]; [] for one that plays nothing."""
+    bind = w.get("bind") or {}
+    address = next((bind[k] for k in controller_layout.ADDRESSES if bind.get(k)), "")
+    if isinstance(address, dict):
+        address = next(iter(address.values()), "")
+    return [word for word in str(address).split("/") if word][1:]
+
+
+def _called(w):
+    """What to call widget `w`: its label, else the parameter it plays, else its kind."""
+    label = str(w.get("label") or "").strip()
+    if label:
+        return label
+    words = _plays(w)
+    if words:
+        return words[-1].replace("_", " ").capitalize()
+    last = w["id"].rsplit("/", 1)[-1]               # a Nest mark, a crosspoint: which of them
+    return (w["kind"].replace("_", " ") + (f" {last}" if last.isdigit() else "")).capitalize()
+
+
+def _move(page, op):
+    w, _, (ox, oy) = _find(page, op.get("id"))
+    x, y, width, height = _whole(op.get("frame"), 4)
+    frame = [x - ox, y - oy, max(LEAST, width), max(LEAST, height)]
+    resized = frame[2:] != list(w["frame"][2:])
+    scopes = controller_layout.scopes(page)[w["id"]]
+    w["frame"] = frame
+    if "moves" in (w.get("settings") or {}):        # a Nest control: one place now, whatever is routed
+        w["settings"] = {k: v for k, v in w["settings"].items() if k != "moves"}
+    controller_layout.mark_edited(page, scopes)
+    return f"{'Resize' if resized else 'Move'} {_called(w)}"
+
+
+def _remove(page, op):
+    w, among, _ = _find(page, op.get("id"))
+    scopes = controller_layout.scopes(page)[w["id"]]
+    among.remove(w)
+    controller_layout.mark_edited(page, scopes)
+    return f"Remove {_called(w)}"
+
+
+def addable(w):
+    """Why widget `w` of the generator's can't be added as a copy yet, or "" when it can."""
+    if w["kind"] == controller_layout.CONTAINER:
+        return "a card can't be added whole yet"
+    if "inputs" in (w.get("settings") or {}):
+        return "a Nest control follows its output's routing: it can't be added yet"
+    if any(isinstance(v, dict) for v in (w.get("bind") or {}).values()):
+        return "it plays a different control on each tab: it can't be added yet"
+    if not w.get("bind"):
+        return "it plays nothing"
+    return ""
+
+
+def _add(doc, fresh, page, op):
+    source = next((w for p in fresh["pages"] for w, _ in controller_layout.placed(p) if w["id"] == op.get("from")), None)
+    if source is None:
+        raise Error(f'the generator makes no widget "{op.get("from")}"')
+    if addable(source):
+        raise Error(f"{_called(source)}: {addable(source)}")
+    x, y = _whole(op.get("at"), 2)
+    used = {w["id"] for p in doc["pages"] for w, _ in controller_layout.placed(p)}
+    n = next(n for n in range(1, len(used) + 2) if f"added/{source['kind']}/{n}" not in used)
+    w = {k: copy.deepcopy(v) for k, v in source.items() if k != "tabs"}
+    width, height = (min(v, most // 3) for v, most in zip(source["frame"][2:], doc["canvas"]))    # a Setup page's fader is the page high
+    w.update(id=f"added/{source['kind']}/{n}", frame=[max(0, min(x, doc["canvas"][0] - width)), max(0, min(y, doc["canvas"][1] - height)),
+                                                      width, height])
+    page.setdefault("widgets", []).append(w)
+    controller_layout.mark_edited(page, [None])
+    return f"Add {_called(w)}"
+
+
+def edit(section, fresh, op):
+    """(The section a patch stores, None for none; what it did, for Undo) of `op` (see the module
+    docstring) done to `section`, a patch's Layout document as stored or None, with `fresh` the
+    document the generator makes of the patch now. Raises controller_layout.LayoutDocumentError."""
+    if not isinstance(op, dict):
+        raise Error("an edit is an object")
+    doc = controller_layout.drawn(controller_layout.check(section), fresh) if section is not None else copy.deepcopy(fresh)
+    do = op.get("do")
+    page = _page(doc, op.get("page"))
+    if do == "regenerate":
+        doc = controller_layout.regenerated(doc, fresh, page["id"], op.get("tab"))
+        tab = next((t for t in page.get("tabs", []) if t["id"] == op.get("tab")), None)
+        did = f"Regenerate {(tab or {}).get('label') or page['title']}"
+    elif do == "move":
+        did = _move(page, op)
+    elif do == "remove":
+        did = _remove(page, op)
+    elif do == "add":
+        did = _add(doc, fresh, page, op)
+    else:
+        raise Error(f"the builder has no edit {do!r}")
+    kept = controller_layout.stored(controller_layout.check(doc))
+    return (kept if controller_layout.edited(kept) or section is not None else None), did
+
+
+def palette(fresh):
+    """What the builder offers to add: [{"page": a page's title, "widgets": [{"id", "label",
+    "kind", "why": why it can't be added yet, or ""}]}] of the generator's document `fresh`: every
+    widget that plays something, named with the instance it plays ("side a s1 color · Saturation")."""
+    def offered(widgets):
+        for w in widgets:
+            if w["kind"] == controller_layout.CONTAINER:
+                yield from offered(w["widgets"])
+            elif w["kind"] != "label" and w.get("bind"):
+                of = _plays(w)[:-1]             # the instance, or the Matrix and its output
+                yield {"id": w["id"], "label": " · ".join([" ".join(of).replace("_", " "), _called(w)] if of else [_called(w)]),
+                       "kind": w["kind"], "why": addable(w)}
+    pages = [{"page": p["title"], "widgets": list(offered(p.get("widgets", [])))} for p in fresh["pages"]]
+    return [p for p in pages if p["widgets"]]
+
+
+class Builder:
+    """One host's edit mode. `layout`: the served layout (served_layout.ServedLayout), whose
+    `arrange` hook is this one's `arrange`; `colours()`: the palette the layout is generated in;
+    `offered()`: whether pages may edit at all (File > Settings > Web controller > Allow editing);
+    `allowed()`: why editing is refused now, or "" (an Output on air). One page edits at a time:
+    `begin(who)` takes the turn, `end(who)` gives it back."""
+
+    def __init__(self, host, colours=lambda: None, offered=lambda: True, allowed=lambda: ""):
+        self.host, self.colours, self.offered, self.allowed = host, colours, offered, allowed
+        self.layout = None              # set by whoever makes the served layout with self.arrange
+        self.editor = None              # who edits now
+        self.reading = None             # what arrange read of the layout it last arranged while someone edits
+        self.arranged = None            # the section the served layout was last arranged by
+
+    def section(self):
+        host = self.host
+        return host.read(lambda: copy.deepcopy(host.fields.get(controller_layout.FIELD)))
+
+    def arrange(self, root):
+        """The served layout's arrange hook: tree `root` arranged by the running patch's Layout
+        document (layout_tree.arrange); its notes. A patch with nothing edited is not touched,
+        and not read either unless someone is editing."""
+        if self.host.graph is None:
+            return []
+        section = self.section()
+        if section != self.arranged and self.layout is not None:
+            self.layout.whole = True                # an edit: every control's script starts again (ServedLayout.refresh)
+        self.arranged = section
+        if self.editor is None and not controller_layout.edited(section):
+            return []
+        reading = {} if self.editor is not None else None
+        notes = layout_tree.arrange(root, section, self.colours(), reading)
+        if reading is not None:
+            self.reading = reading
+        for note in notes:
+            log.warning("the controller layout: %s", note)
+        return notes
+
+    def refused(self, who):
+        """Why `who` can't edit now, or ""."""
+        if not self.offered():
+            return "Editing is off: File > Settings > Web controller > Allow editing switches it on"
+        if self.editor is not None and self.editor is not who:
+            return "Another controller is editing the layout"
+        return self.allowed()
+
+    def begin(self, who):
+        """`who` starts editing: the builder's state (`state`). Raises ValueError saying why not."""
+        why = self.refused(who)
+        if why:
+            raise ValueError(why)
+        self.editor = who
+        try:
+            self.layout.refresh(force=True)         # read for the builder (arrange, above)
+            return self.state()
+        except Exception:
+            self.end(who)
+            raise
+
+    def end(self, who):
+        if self.editor is who:
+            self.editor, self.reading = None, None
+
+    def state(self):
+        """What the builder's page draws: {"doc": the document in full, "nodes": {widget id: the
+        ids of its nodes in the served layout, its control first}, "names": {widget id: what to
+        call it}, "warnings" (controller_layout.warnings),
+        "notes": what of the document the served layout can't show yet, "palette" (`palette`),
+        "undo", "redo": what the patch's Undo and Redo would do, or None, "grid"}."""
+        reading = self.reading
+        if reading is None:
+            raise ValueError("The layout couldn't be read for editing" + (f": {self.layout.error}" if self.layout.error else ""))
+        steps = self.host.history()
+        names = {w["id"]: _called(w) for p in reading["doc"]["pages"] for w, _ in controller_layout.placed(p)}
+        return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names,
+                "warnings": controller_layout.warnings(reading["doc"]), "notes": list(self.layout.notes),
+                "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
+                "grid": controller_layout.GRID}
+
+    def edit(self, who, op):
+        """`who`, editing, does `op`: an edit (`edit`), or {"do": "undo"} or {"do": "redo"}, the
+        patch's own. The builder's state after it. Raises ValueError for one that can't be done."""
+        why = self.refused(who) or ("" if self.editor is who else "Start editing first")
+        if why:
+            raise ValueError(why)
+        host, do = self.host, op.get("do") if isinstance(op, dict) else None
+        if do in (graph_history.UNDO, graph_history.REDO):
+            edits, did = [{"op": do}], None
+        else:
+            section, did = edit(self.section(), self.reading["fresh"], op)
+            edits = [{"op": controller_layout.OP, "section": section}]
+        host.at_next_frame(lambda: host.apply_edits(edits, did))    # on the frame thread: applied when it returns
+        self.layout.refresh()
+        return self.state()

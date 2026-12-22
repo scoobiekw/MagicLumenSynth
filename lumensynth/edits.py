@@ -64,6 +64,9 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
     {"op": "mark_library", "id": "group1", "library": {"name", "revision"}}: where the Group came
         from in the Group library (group_library.py). Compiles nothing. Every batch ends with
         groups.prune, so a Group never names an instance the patch hasn't.
+    {"op": "controller_layout", "section": {...}}: the patch's Layout document (controller_layout.py,
+        #688), set whole as the builder made it (layout_builder.py), or null for none. Compiles
+        nothing; a step of the node graph's Undo.
 Instance ids are matched ignoring case, as control addresses are. There are no confirmations:
 an edit that applies, applies, also to what is on air. Each batch that changes the graph is one
 step of the node graph's Undo (graph_history.py): the Host takes [{"op": "undo"}] and
@@ -75,6 +78,7 @@ import re
 
 from . import combine
 from . import compositor
+from . import controller_layout
 from . import groups
 from . import mapping
 from . import matrix
@@ -89,7 +93,7 @@ ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = 
     "view", "order")                            # edit ops
 MARK = "mark_library"                           # where a Group came from (group_library.py)
 LABEL = "label"                                 # a Matrix output's label (matrix.py)
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, LABEL, short_labels.OP, mapping.COLOUR_OP, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS, *performance_marks.OPS)   # edits that compile nothing (an
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, LABEL, short_labels.OP, mapping.COLOUR_OP, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS, *performance_marks.OPS, *controller_layout.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -226,6 +230,11 @@ def apply(patch, edits, main_ports=None, base_name=None):
             groups.apply(patch, edit, free_id, _find)
         elif op in perform.OPS:
             perform.apply(patch, edit, _find)
+        elif op in controller_layout.OPS:
+            try:
+                controller_layout.apply(patch, edit)
+            except controller_layout.LayoutDocumentError as e:
+                raise ManifestError(str(e)) from None
         elif op in performance_marks.OPS:
             performance_marks.apply(patch, edit, _find)
         elif op == MARK:

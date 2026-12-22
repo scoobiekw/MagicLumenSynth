@@ -20,6 +20,7 @@ from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import controller_layout  # noqa: E402
+from lumensynth import layout_tree  # noqa: E402
 from lumensynth import patch as patch_files  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
@@ -383,7 +384,7 @@ def instrument_layout(ctx, folder):
         h.run_frame()
         xml, info = touchosc_export.xml_for_patch(h.patch(), dict(h.graph.instances), "Performance instrument")
     root = touchosc_wire.tree(xml)
-    return root, info, controller_layout.from_tree(root)
+    return root, info, layout_tree.from_tree(root)
 
 
 @pytest.fixture(scope="module")
@@ -401,7 +402,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert json.loads(json.dumps(doc)) == doc
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
-    assert controller_layout.from_tree(root) == doc             # the same layout: the same ids
+    assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
     assert (len(doc["pages"]), len(by_id(doc))) == (10, 386)
 
 
@@ -580,7 +581,7 @@ def test_the_starter_rigs_layout_reads_too(ctx, tmp_path):
         h.load_patch(rig.starter())
         xml, info = touchosc_export.xml_for_patch(h.patch(), dict(h.graph.instances))
     root = touchosc_wire.tree(xml)
-    doc = controller_layout.from_tree(root)
+    doc = layout_tree.from_tree(root)
     assert controller_layout.check(doc) == doc and doc["pages"][0]["menu"] == "perform"
     bound = {v for w, _, _ in by_id(doc).values() for k in controller_layout.ADDRESSES
              for v in ([w["bind"][k]] if isinstance(w.get("bind", {}).get(k), str) else (w.get("bind", {}).get(k) or {}).values())}

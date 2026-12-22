@@ -1,7 +1,7 @@
 """A patch's Layout document onto the served tree (scoobiekw/MagicLumenSynth#688, step 2;
 layout_tree.py): what the web controller and TouchOSC draw is the generated layout arranged by
 the patch's "controller_layout". The check throughout is the document's own: the arranged tree,
-read back (controller_layout.from_tree), stands as the document says. On the Performance
+read back (layout_tree.from_tree), stands as the document says. On the Performance
 instrument's layout; skips without an OpenGL 3.3 context (the Host that makes it)."""
 import copy
 import os
@@ -52,14 +52,14 @@ def arranged(root, section):
     """(the tree arranged by `section`, read back as a document; the notes)."""
     tree = copy.deepcopy(root)
     notes = layout_tree.arrange(tree, section)
-    return controller_layout.from_tree(tree), notes, tree
+    return layout_tree.from_tree(tree), notes, tree
 
 
 def names(tree):
     out = {}
 
     def walk(n):
-        out[controller_layout._name(n)] = n
+        out[layout_tree._name(n)] = n
         for c in n[5]:
             walk(c)
     walk(tree)
@@ -152,7 +152,7 @@ def test_what_the_tree_cant_show_yet_is_noted_and_left_as_the_generator_made_it(
     doc = copy.deepcopy(fresh)
     perform = doc["pages"][0]
     controller_layout.mark_edited(perform, [None])
-    perform["widgets"].append(widget("w-new", frame=(900, 100, 48, 200), bind={"address": "/lumensynth/crossfader/crossfade"}))
+    perform["widgets"].append(widget("w-new", frame=(900, 100, 48, 200), bind={"address": "/lumensynth/nothing/made"}))
     shown, notes, _ = arranged(root, controller_layout.stored(doc))
     assert notes == ['"w-new" on page "perform" is not one the generator makes'] and frames(shown) == frames(fresh)
     # one side's tab edited alone: the Saturation fader it shares with the other three can't stand apart yet
