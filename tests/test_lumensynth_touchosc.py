@@ -269,7 +269,7 @@ def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_grou
     blob, info = patch_layout(host)
     basics = 2 * len(touchosc_export.BUS_BASICS)                        # the rig's two Bus routers
     assert (info["laid_out"], info["left_out"], info["pages"], info["master"], info["setup"]) == \
-        (basics, [], [], ["Setup", "Perform"], ["Routing"])
+        (basics, [], [], ["Setup", "Router A", "Router B", "Perform"], ["Routing settings"])
     named = [n for t, n, _, _, _ in controls(blob) if t in ("BUTTON", "RADIO", "FADER")]
     assert not any(n.startswith("mixer_") for n in named)               # no Mixer unless picked
     iid, pid = picked_for_the_show(host)
@@ -281,16 +281,64 @@ def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_grou
     assert f"{iid}_{pid}" in named and "mixer_crossfade" in named
 
 
-def test_a_matrix_brings_its_input_for_each_output_take_and_quantize(host):
+def wired_matrix(host):
+    """The rig with a Matrix outside the Groups, its output1 wired to a Viewer (its other outputs spare)."""
     host.add_instance({"id": "matrix1", "module": "matrix"})
+    host.add_instance({"id": "matrix_view", "module": "viewer"})
+    host.apply_edits([{"op": "add_wire", "from": ["matrix1", "output1"], "to": ["matrix_view", "picture"]}])
+    return host.graph.instances["matrix1"]
+
+
+def router_page(blob, text):
+    """A Router's own page in Routing ▾: the master row's tab named `text`."""
+    page = next(p for t, p, _, _ in tab_row(blob, "master") if t == text)
+    return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == page)
+
+
+def routing_settings(blob):
+    """Setup's Routing settings page: Setup's last tab's."""
+    return {prop(p, "name"): p for p in setup_pages(blob)}[tab_row(blob, "setup_tabs")[-1][1]]
+
+
+def addressed(page):
+    """The addresses a page's controls play: their messages' and their rows' (a RADIO's tag)."""
+    return {a for n in played(page) for a in paths(n)} | \
+        {prop(n, "tag").split()[1] for n in played(page) if n.get("type") == "RADIO"}
+
+
+def test_a_matrix_outside_the_groups_gets_a_router_page_and_a_line_of_routing_settings(host):
+    """Routing ▾ and Routing settings (GLOSSARY.md): a Matrix outside the Groups, Salvos or not, has
+    a page of its own in Routing ▾ (its tile its short label), its outputs in use as a modal XY router
+    panel from the top (no Salvos), the spare ones left off, Take only while Use take is on; its
+    Quantize and Use take on a line of Setup's Routing settings."""
+    m = wired_matrix(host)
     blob, info = patch_layout(host)
-    m = host.graph.instances["matrix1"]
-    crosspoints = [p.id for p in m.manifest.parameters if p.port is not None and p.port[0] == "output"]
-    assert crosspoints
-    assert {a for a, _, _ in rows(blob)} >= {f"/lumensynth/matrix1/{c}" for c in crosspoints}
-    sends = {m_["path"] for _, _, msgs, _, _ in controls(blob) for m_ in msgs if m_["send"]}
-    assert {"/lumensynth/matrix1/take", "/lumensynth/matrix1/use_take"} <= sends
-    assert "/lumensynth/matrix1/quantize" in {a for a, _, _ in rows(blob)}
+    assert "Matrix 1" in info["master"] and info["setup"] == ["Routing settings"]
+    page = router_page(blob, "Matrix 1")
+    name = prop(page, "name")
+    dests, d = group_kids(page, f"{name}_destinations")
+    assert f"{name}_destination1" in d and f"{name}_destination2" not in d       # output2...: spare
+    assert frame(dests)[1] == touchosc_export.MARGIN + touchosc_export.GROUP_GAP
+    assert not salvo_buttons(page)
+    here = addressed(page)
+    assert "/lumensynth/matrix1/take" not in here and not {a for a in here if a.endswith(("/quantize", "/use_take"))}
+    settings = addressed(routing_settings(blob))
+    assert {"/lumensynth/matrix1/quantize", "/lumensynth/matrix1/use_take",
+            "/lumensynth/routera/quantize", "/lumensynth/routerb/quantize"} <= settings
+    assert not {a for a in settings if a.endswith(("/take", "/program", "/preview"))}
+    texts = {prop(n, "name"): text_of(n) for n in routing_settings(blob).iter("node") if n.get("type") == "LABEL"}
+    assert {"Matrix 1", "Router A", "Router B", "Quantize"} <= set(texts.values())
+    m.values.targets[matrix.USE_TAKE] = True                    # Use take on: its Take on its page
+    blob, _ = patch_layout(host)
+    assert "/lumensynth/matrix1/take" in addressed(router_page(blob, "Matrix 1"))
+
+
+def test_a_bus_router_outside_the_groups_gets_a_router_page(host):
+    """The rig's Bus routers: Program, Preview and Take on a page of each's own in Routing ▾."""
+    blob, _ = patch_layout(host)
+    here = addressed(router_page(blob, "Router A"))
+    assert {"/lumensynth/routera/program", "/lumensynth/routera/preview", "/lumensynth/routera/take"} <= here
+    assert "/lumensynth/routera/quantize" not in here
 
 
 def test_the_patch_layout_lays_out_its_routers_and_mixer_and_each_address_answers(host):
@@ -387,12 +435,14 @@ def instrument_layout(h):
 
 def everything_picked(h):
     """What the old one-page export picked (#398): every Bus router's basics, the Perform view, the
-    Groups' Controls (but those marked "touchosc": false, #589)."""
+    Groups' Controls (but those marked "touchosc": false, #589); a Matrix's Take only while its Use
+    take is on (Routing ▾'s Router pages, GLOSSARY.md)."""
     patch = h.patch()
     out = {tuple(e["param"]) for e in patch["perform"]}
     out |= {tuple(c["param"]) for g in patch["groups"] for c in g["controls"] if groups.on_touchosc(c)}
     out |= {(i["id"], p) for i in patch["instances"] for p in touchosc_export.basics(h.graph.instances[i["id"]])}
-    return out
+    return {(iid, p) for iid, p in out if p != matrix.TAKE or not matrix.is_matrix(h.graph.instances[iid])
+            or h.graph.instances[iid].values.targets.get(matrix.USE_TAKE)}
 
 
 def pages(blob):
@@ -468,7 +518,8 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measure
                              "Composition"]                  # as the rig's Resolume tabs; the master's last
     assert info["master"] == ["Setup", "Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Dest",
                               "Perform"]
-    assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return", "Routing"]
+    assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return",
+                             "Routing settings"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
     # The budget is measured, not the hand-made rig's 884: on the maintainer's iPad (2026-12-17) this
@@ -586,12 +637,12 @@ def test_the_master_pager_is_setup_the_slots_and_perform_picked_from_the_top_bar
 
 def test_each_input_has_a_page_of_its_own_under_setup(instrument):
     """As the rig's Blow, Squish and PTZ pages, set up apart: Setup's own tab row picks an input's
-    page (nothing shared, no picker to keep in mind) or Routing; an input's page holds its own
+    page (nothing shared, no picker to keep in mind) or Routing settings; an input's page holds its own
     Group's controls alone."""
     blob, _ = instrument_layout(instrument)
     tabs = tab_row(blob, "setup_tabs")
     assert [text for text, _, _, _ in tabs] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest",
-                                                 "FX return", "Routing"]
+                                                 "FX return", "Routing settings"]
     by_name = {prop(p, "name"): p for p in setup_pages(blob)}
     assert set(by_name) == {page for _, page, _, _ in tabs}
     assert [prop(by_name[page], "visible") for _, page, _, _ in tabs] == ["1"] + ["0"] * (len(tabs) - 1)
@@ -605,10 +656,10 @@ def test_each_input_has_a_page_of_its_own_under_setup(instrument):
                                                             if g["id"] == "ndi_ptz")["members"])   # its own alone
     assert all(len(n.findall("messages/osc")) <= 3 for n in played(ptz))       # one target: no blocks (a row of
     # inputs: its value, its count and its labels)
-    routing = by_name[tabs[-1][1]]                      # the Matrix's crosspoints are the Nest page's, not here
-    assert not [a for n in played(routing) for a in paths(n) if "/lumensynth/sources/output" in a]
-    assert {"/lumensynth/sources/take", "/lumensynth/sources/quantize"} <= {a for n in played(routing) for a in paths(n)} | \
-        {prop(n, "tag").split()[1] for n in played(routing) if n.get("type") == "RADIO"}
+    routing = addressed(by_name[tabs[-1][1]])          # the Matrix's crosspoints are the Nest page's, not here
+    assert not [a for a in routing if "/lumensynth/sources/output" in a]
+    assert {"/lumensynth/sources/use_take", "/lumensynth/sources/quantize"} <= routing
+    assert "/lumensynth/sources/take" not in routing
 
 
 # --- The Nest page (scoobiekw/MagicLumenSynth#548)
@@ -1113,8 +1164,8 @@ def test_the_destinations_page_is_a_modal_xy_router_panel(instrument):
     crosspoint's feedback and the inputs' labels). A press picks one (XY_DEST_SCRIPT: notify "pick"),
     and in their place come its Sources (the wired inputs, by label; XY_PANEL_SCRIPT points them at
     it), the one it shows lit; a source's punch routes it there and goes back to the Destinations,
-    as Back does without routing. Then Take, Use take and Quantize, under it. Buttons two touch
-    targets tall; none of it on Routing."""
+    as Back does without routing. Its Quantize and Use take on Routing settings, not here, and no Take
+    with Use take off. Buttons two touch targets tall."""
     blob, _ = instrument_layout(instrument)
     page = destinations_page(blob)
     name = prop(page, "name")
@@ -1150,26 +1201,36 @@ def test_the_destinations_page_is_a_modal_xy_router_panel(instrument):
     salvo_bottom = max(frame(b)[1] + frame(b)[3] for b in salvo_buttons(page).values())
     kids = {prop(n, "name"): n for n in page.findall("children/node")}
     assert salvo_bottom < frame(dests)[1]
-    assert all(frame(kids[k])[1] >= frame(dests)[1] + frame(dests)[3] for k in ("destinations_take", "destinations_quantize"))
-    on_setup = {a for p in setup_pages(blob) for n in played(p) for a in paths(n)} | \
-        {prop(n, "tag").split()[1] for p in setup_pages(blob) for n in played(p) if n.get("type") == "RADIO"}
-    assert not [a for a in on_setup if "/lumensynth/destinations/" in a]
+    assert not {k for k in kids if k.startswith(("destinations_take", "destinations_quantize", "destinations_use_take"))}
+    assert {"/lumensynth/destinations/quantize", "/lumensynth/destinations/use_take"} <= addressed(routing_settings(blob))
     assert instrument.apply_control_message(crosspoints[1], [wired[-1]])      # what a source's punch sends
     instrument.set_time(0.2)
     instrument.run_frame()
     assert dict(instrument.controls())[crosspoints[1]] == [float(wired[-1])]   # the feedback that lights it
 
 
-def test_a_matrix_without_salvos_stays_on_routing(instrument):
-    """Only a Matrix with Salvos gets a page of its own: without them the Destinations' basics stay on
-    Setup's Routing page, as before #632, and the master row has no tab for it."""
+def test_the_nest_matrixs_take_is_on_routing_settings_while_its_use_take_is_on(instrument):
+    """The Nest page has no room for a Take: the Source matrix's is on its Routing settings line,
+    beside its Use take, while that is on; off, nowhere."""
+    assert "/lumensynth/sources/take" not in addressed(routing_settings(instrument_layout(instrument)[0]))
+    instrument.graph.instances["sources"].values.targets[matrix.USE_TAKE] = True
+    blob, _ = instrument_layout(instrument)
+    kids = {prop(n, "name"): n for n in routing_settings(blob).findall("children/node")}
+    assert "/lumensynth/sources/take" in addressed(routing_settings(blob))
+    assert frame(kids["sources_take"])[0] > frame(kids["sources_use_take"])[0]
+    assert frame(kids["sources_take"])[1] == frame(kids["sources_use_take"])[1]
+
+
+def test_a_matrix_without_salvos_keeps_its_page(instrument):
+    """A Matrix without Salvos keeps its page in Routing ▾ (before, its basics went to Setup's
+    Routing page): its panel from the top, its crosspoints nowhere else."""
     patch = instrument.patch()
     next(i for i in patch["instances"] if i["id"] == "destinations").pop("salvos")
     instrument.load_patch(patch)
     blob, info = instrument_layout(instrument)
-    assert "Dest" not in info["master"]
-    routing = {prop(p, "name"): p for p in setup_pages(blob)}[tab_row(blob, "setup_tabs")[-1][1]]
-    assert "/lumensynth/destinations/take" in {a for n in played(routing) for a in paths(n)}
+    page = router_page(blob, "Dest")
+    assert not salvo_buttons(page)
+    assert "/lumensynth/destinations/output1" not in addressed(routing_settings(blob))
 
 
 def test_the_nest_page_has_a_row_of_the_source_matrixs_salvos_over_the_faders(instrument):
@@ -1586,7 +1647,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 305                      # 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 303                      # 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -1620,12 +1681,12 @@ def test_a_blend_mode_shows_eight_modes_short_each_50_right_of_its_full(instrume
 
 
 def test_an_input_named_like_the_routing_stays_with_the_inputs(instrument):
-    """Setup's tab row puts the inputs before the Routing, by what each page is, not its name."""
+    """Setup's tab row puts the inputs before the Routing settings, by what each page is, not its name."""
     patch = instrument.patch()
     next(g for g in patch["groups"] if g["id"] == "uvc1")["name"] = "Routing cam"
     blob, _ = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
     texts = [t for t, _, _, _ in tab_row(blob, "setup_tabs")]
-    assert texts.index("Routing cam") < texts.index("Routing")
+    assert texts.index("Routing cam") < texts.index("Routing settings")
 
 
 def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instrument):
@@ -2016,12 +2077,12 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument, styled):
 
 def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(instrument, styled):
     """Rule 2 on the master row (Setup grey, the slot tabs and the Destinations' in the rig's outer
-    pager's colours, Perform its teal) and Setup's tab row: the Nest page in its first slot tab's colour,
+    pager's colours, Perform the Master's tab's, the way back to the show) and Setup's tab row: the Nest page in its first slot tab's colour,
     the Destinations' page and each input's page in its tab's (a Safe Salvo red)."""
     blob, _ = styled(instrument)
     master = [box for box, _ in tab_colours_of(blob, "master")]
     assert [near(c, e) for c, e in zip(master[1:10], touchosc_palette.SLOT_COLOURS[:9])] == [True] * 9
-    assert near(master[10], touchosc_palette.PERFORM_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
+    assert near(master[10], touchosc_palette.MASTER_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
     dest = [n for n in destinations_page(blob).findall("children/node") if n.get("type") in TOUCHED]
     assert dest and all(near(colour_of(n), touchosc_export.SAFE_COLOUR if "Safe" in (prop(n, "tag") or "") else master[9])
                         for n in dest)
@@ -2074,7 +2135,11 @@ def test_a_palette_replaces_the_rigs_colours(instrument):
                                         {"layers": [red], "perform": (0.2, 0.2, 0.2)})
     perform = [box for box, _ in tab_colours_of(blob, "tabs")]
     assert all(near(c, red) for c in perform[:-1]) and near(perform[-1], touchosc_palette.MASTER_COLOUR)
-    assert near(tab_colours_of(blob, "master")[-1][0], (0.2, 0.2, 0.2))       # Perform, last
+    assert near(tab_colours_of(blob, "master")[-1][0], touchosc_palette.MASTER_COLOUR)   # Perform, last: the Master's
+    patch = instrument.patch()
+    patch["perform"] = [e for e in patch["perform"] if (e.get("name") or "").lower() != "master"]
+    blob, _ = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig", {"perform": (0.2, 0.2, 0.2)})
+    assert near(tab_colours_of(blob, "master")[-1][0], (0.2, 0.2, 0.2))       # no Master: the palette's
 
 
 def norm_param(address):
@@ -2312,12 +2377,13 @@ def test_the_instruments_router_rows_take_their_inputs_labels_from_feedback(inst
 
 
 def test_a_matrix_outputs_label_and_its_routers_inputs_follow_feedback(host):
-    host.add_instance({"id": "matrix1", "module": "matrix"})
+    wired_matrix(host)
     blob, _ = patch_layout(host)
-    lbl = following(blob)["matrix1_output1_name"]
-    assert text_of(lbl) == "Matrix 1 · Output 1"
+    page = prop(router_page(blob, "Matrix 1"), "name")
+    lbl = following(blob)[f"{page}_destination1_label"]
+    assert text_of(lbl) == "Output 1"
     host.apply_edits([{"op": "label", "id": "matrix1", "port": "output1", "label": "Deck 1"}])
-    assert label_shown(prop(lbl, "tag"), 1, names_fed(host)) == "Matrix 1 · Deck 1"
+    assert label_shown(prop(lbl, "tag"), 1, names_fed(host)) == "Deck 1"
 
 
 def test_a_feedback_crosspoints_buttons_take_their_names_from_the_matrixs_inputs_labels():

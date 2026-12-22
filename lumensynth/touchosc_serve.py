@@ -40,6 +40,7 @@ import threading
 import uuid
 
 from . import touchosc_wire
+from .matrix import USE_TAKE
 from .served_layout import Whole
 from .served_layout import for_touchosc
 
@@ -175,9 +176,12 @@ def patch_signature(patch):
     """The patch (host.patch()) without what playing it changes (values, glides, the clock) or
     the node graph's places: what the layout is made of, as text. The served layout is made
     again when this changes, not as a fader moves (a layout takes about 0.1 s, under the host's
-    lock). A Matrix's routes are values too: its Nest page's faders follow them by feedback."""
+    lock). A Matrix's routes are values too: its Nest page's faders follow them by feedback. A
+    Matrix's Use take is kept, as its Take is laid out only while it is on (GLOSSARY.md: Router page)."""
     kept = {k: v for k, v in patch.items() if k not in PLAYED}
     kept["instances"] = [{k: v for k, v in i.items() if k not in VALUES} for i in patch.get("instances", [])]
+    kept["use_take"] = sorted(i["id"] for i in patch.get("instances", [])     # a Matrix's Take is laid out
+                              if (i.get("params") or {}).get(USE_TAKE))      # only while it's on
     return json.dumps(kept, sort_keys=True, default=str)
 
 

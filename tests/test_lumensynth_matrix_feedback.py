@@ -221,27 +221,35 @@ def layout(host):
     return {n.findtext("properties/property[key='name']/value"): n for n in root.iter("node")}
 
 
-def test_the_patch_layout_makes_a_crosspoint_with_feedback_a_row_of_buttons_holding_on_those(host):
+def source_buttons(nodes):
+    """matrix1's Router page's source buttons (Routing ▾, its modal XY panel): {input number: node}."""
+    return {int(props(n)["tag"].split()[1]): n for n in nodes.values()
+            if n.get("type") == "BUTTON" and (props(n).get("tag") or "").startswith(OUT.format(1))}
+
+
+def test_the_patch_layout_holds_a_source_where_it_would_feed_back(host):
+    """On matrix1's Router page each source button routes into the output picked, held (0.6 s)
+    where that output's route would feed back; the spare output4 has no destination."""
     nodes = layout(host)
     # every_route: Side B into Deck A may loop once Side A goes to Deck B, so it is held too
     m = host.graph.instances["matrix1"]
-    assert matrix.feedback(m, host.graph.instances, every_route=True)["output1"] == [2, 3, 4]
-    for k in (1, 2, 3):
-        tags = {n: props(nodes[f"matrix1_output{k}_{n}"])["tag"] for n in (1, 2, 3, 4)}
-        assert tags == {1: f"{OUT.format(k)} 1 0", 2: f"{OUT.format(k)} 2 0.6", 3: f"{OUT.format(k)} 3 0.6",
-                        4: f"{OUT.format(k)} 4 0.6"}
-        assert "matrix1_output%d_1_ring" % k not in nodes and "matrix1_output%d_2_ring" % k in nodes
-        assert "matrix1_output%d_2_loop" % k in nodes
-        assert "matrix1_output%d" % k not in nodes                   # no row of choices
-    assert nodes["matrix1_output4"].get("type") == "RADIO"            # the spare, nothing loops: a row
+    loops = matrix.feedback(m, host.graph.instances, every_route=True)
+    assert loops["output1"] == [2, 3, 4]
+    buttons = source_buttons(nodes)
+    assert buttons
+    for n, b in buttons.items():
+        addresses, number, holds = props(b)["tag"].split()
+        assert addresses.split("|") == [OUT.format(k) for k in (1, 2, 3)] and int(number) == n
+        assert holds.split("|") == [str(touchosc_export.HOLD_SECONDS) if n in loops.get(f"output{k}", []) else "0"
+                                    for k in (1, 2, 3)]
+    held = [n for n in buttons if n in loops["output1"]]
+    assert held and all(f"{props(buttons[n])['name']}_ring" in nodes for n in held)
 
 
 def test_what_the_layouts_crosspoint_buttons_send_lands(host):
-    for name, node in layout(host).items():
-        tag = props(node).get("tag") or ""
-        if node.get("type") != "BUTTON" or not tag.startswith("/lumensynth/matrix1/output"):
-            continue
-        address, n, hold = tag.split()
-        message = touchosc_export.confirmed(address, int(n)) if float(hold) else (address, [int(n)])
-        assert host.apply_control_message(*message), name
-        assert host.apply_control_message(address, [0])
+    for n, node in source_buttons(layout(host)).items():
+        addresses, _, holds = props(node)["tag"].split()
+        for address, hold in zip(addresses.split("|"), holds.split("|")):
+            message = touchosc_export.confirmed(address, n) if float(hold) else (address, [n])
+            assert host.apply_control_message(*message), (address, n)
+            assert host.apply_control_message(address, [0])

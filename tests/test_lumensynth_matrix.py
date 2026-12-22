@@ -8,6 +8,7 @@ b falls at b / 2 seconds. Inputs are the flat test module, input n a grey n / 8;
 wired into Viewers (view<n>), so reading output n says which input it shows."""
 import json
 import os
+import re
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -511,9 +512,11 @@ def test_a_touchosc_export_names_the_buttons_after_the_labels(host):
     texts = {n.findtext("properties/property[key='name']/value"): n.findtext("values/value[key='text']/default")
              for n in ET.fromstring(zlib.decompress(blob)).iter("node") if n.get("type") == "LABEL"}
     assert [texts[f"routera_program_{n}"] for n in (1, 2, 3, 4)] == ["Cam 1", "Matrix 1 · Output 2", "Flat 3", "4"]
-    assert [texts[f"matrix1_output1_{n}"] for n in (1, 2, 3, 4)] == ["Flat 1", "Flat 2", "Flat 3", "4"]
-    assert texts["matrix1_output1_name"] == "Matrix 1 · Cam 1"
-    assert texts["matrix1_output2_name"] == "Matrix 1 · Output 2"
+    page = next(k[:-len("_destination1_label")] for k, t in texts.items()     # matrix1's Router page (Routing ▾)
+                if k.endswith("_destination1_label") and t == "Cam 1")
+    assert [texts[f"{page}_destination{k}_label"] for k in (1, 2)] == ["Cam 1", "Output 2"]
+    sources = sorted((k, t) for k, t in texts.items() if re.fullmatch(rf"{page}_in\d+_label", k))
+    assert [t for _, t in sources] == ["Flat 1", "Flat 2", "Flat 3"]
 
 
 def test_the_matrix_pane_names_an_output_on_a_double_click_and_router_rows_show_labels():

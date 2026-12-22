@@ -614,6 +614,14 @@ _Avoid_: source name, input name
 The page of an exported TouchOSC layout that plays a Matrix router feeding the sides' source pickers, as the maintainer's rig's NestDrop pages did (scoobiekw/MagicLumenSynth#548): one tab on the master row per output it feeds (its Output label), all sharing the page; the output's Crosspoint as a 5x5 grid of the Matrix's first 25 inputs, a row of the inputs after them, and faders for the Performance marks of whatever the output routes, which follow the routing.
 _Avoid_: deck page, queue
 
+**Router page**:
+A page of its own, in the controller's Routing ▾ menu, for each Router outside the Groups that isn't a Nest page's Matrix, holding what is played with it during a show: a Matrix's Salvos and its outputs in use as a modal XY router panel (pick a destination, then a source), a Bus router's Program and Preview; and its Take, a Matrix's only where Use take was on when the layout was made. Spare outputs (nothing wired from them, no Output label) are left off. Its tile is the Router's short label (the Destinations' page is "Dest").
+_Avoid_: Routing page (it was Setup's dump of every Router's controls, before Routing settings)
+
+**Routing settings**:
+The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Nest page's Matrix included), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
+_Avoid_: Routing (the top bar's menu of Router pages)
+
 **Bus**:
 One of a Bus router's two outputs: Program, the input on air, or Preview, the input lined up next.
 _Avoid_: deck, side, channel
