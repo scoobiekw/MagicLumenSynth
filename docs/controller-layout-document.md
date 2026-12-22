@@ -278,7 +278,10 @@ it is and whether it is there:
 - a PTZ camera's panel on a Nest page is one group in the generated layout, shown while its
   input is routed: it goes where its card goes, and a control moved off the card gets a group of
   its own, no bigger than the control and its name, shown for the same input (TouchOSC draws a
-  group's controls inside its frame, and a bigger group would lie over the grid);
+  group's controls inside its frame, and a bigger group would lie over the grid). A panel an
+  edited page has none of (a page edited before the panel was read into the document, or its
+  card removed whole) is left as the generator made it, and noted: Regenerate the page to
+  arrange it;
 - a widget of the generator's that an edited tab or page no longer has is not drawn;
 - what is generated is as the generator made it, and a patch with nothing edited is not touched.
 

@@ -344,3 +344,22 @@ def test_a_setup_control_is_still_copied_from_setup_when_the_nest_panel_has_it_t
     doc, shown, notes, tree, nodes = built(root, fresh, {"do": "add", "page": "perform", "from": setup_zoom, "at": [400, 300]})
     added = next(i for i in nodes if isinstance(i, str) and i.startswith("added/fader/"))
     assert notes == [] and nodes[added][0].startswith(nodes[setup_zoom][0] + "~")
+
+
+def test_a_nest_page_edited_before_the_panel_was_read_keeps_the_panel_as_the_generator_made_it(instrument):
+    """A page stored before scoobiekw/MagicLumenSynth#840 has none of the panel's widgets, which is
+    not a panel taken out control by control: it is served as generated, and noted, until the
+    page is regenerated (a card removed whole reads the same, and is kept the same)."""
+    root, _, fresh = instrument
+    doc = copy.deepcopy(fresh)
+    nest = doc["pages"][1]
+    controller_layout.mark_edited(nest, [None])
+    place = next(w for w in nest["widgets"] if w["kind"] == "crosspoint")
+    place["frame"][0] += 8
+    nest["widgets"] = [w for w in nest["widgets"] if w["kind"] != "container"]      # as the reader made the page then
+    shown, notes, tree = arranged(root, controller_layout.stored(doc))
+    assert notes == ['the PTZ camera\'s panel for input 3 on page "nest:sources" is not in the page\'s layout: '
+                     "it is as the generator made it until the page is regenerated"]
+    assert names(tree)[PANEL] == names(root)[PANEL] and names(tree)[PANEL + "_routes"] == names(root)[PANEL + "_routes"]
+    assert frames(shown)[place["id"]] == frames(doc)[place["id"]] != frames(fresh)[place["id"]]
+    assert frames(shown)[ZOOM] == frames(fresh)[ZOOM]

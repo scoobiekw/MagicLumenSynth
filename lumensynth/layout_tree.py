@@ -762,7 +762,16 @@ def arrange(root, section, palette=None, reading=None):
         shown, showed = controller_layout.scopes(page), controller_layout.scopes(theirs)
         both = {t["id"] for t in page.get("tabs", [])} & {t["id"] for t in theirs.get("tabs", [])}
         here = nodes[(PAGE, theirs["id"])]
-        routed = [(group, box) for _, group, box in _routed(here[0][5])]       # a PTZ camera's panel
+        routed = []                                 # a PTZ camera's panels
+        for n, group, box in _routed(here[0][5]):
+            held = _held(group, was, nodes)
+            if any(i.rstrip("~") in held for i in now):
+                routed.append((group, box))
+                continue
+            for wid in held:                        # none of it here: a page edited before the panel was read (#840)
+                del was[wid]
+            notes.append(f'the PTZ camera\'s panel for input {n} on page "{page["id"]}" is not in the page\'s layout: '
+                         "it is as the generator made it until the page is regenerated")
         _carried(routed, here, was, now, nodes)
         for wid, (w, frame) in was.items():
             # the widget, and the "~" parts a tab keeps of it when its tabs aren't edited together
