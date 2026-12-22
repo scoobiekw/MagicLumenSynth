@@ -26,7 +26,7 @@ def _load(name):
     return wf
 
 
-def _evaluate(expression, github, inputs=None):
+def _evaluate(expression, github, inputs=None, needs=None):
     """A job's or step's `if:` as GitHub evaluates it, for the operators these workflows use."""
     expr = expression.strip()
     if expr.startswith("${{") and expr.endswith("}}"):
@@ -34,7 +34,8 @@ def _evaluate(expression, github, inputs=None):
     expr = expr.replace("||", " or ").replace("&&", " and ")
     expr = re.sub(r"!(?!=)", " not ", expr)
     return bool(eval(expr, {"__builtins__": {}},
-                     {"github": github, "inputs": inputs or SimpleNamespace(ref=""), "startsWith": lambda s, p: str(s).lower().startswith(p.lower())}))
+                     {"github": github, "inputs": inputs or SimpleNamespace(ref=""), "needs": needs,
+                      "startsWith": lambda s, p: str(s).lower().startswith(p.lower())}))
 
 
 def _jobs_on_release(name, tag, prerelease=False):

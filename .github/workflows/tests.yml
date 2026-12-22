@@ -16,6 +16,10 @@
 # touches the compiled modules or how they are built, and on every push to main. Coverage comes
 # from the plain-Python runs.
 #
+# A pull request that changes only docs (tools/ci_scope.py says which files those are) skips all of that:
+# the docs job builds them and runs the tests that read them. A push to main always gets the full run,
+# since it can cancel the run of the code pushed just before it, and a release waits for main's run.
+#
 # macOS runs in host-macos.yml, by hand only; a Mac tester checks Mac builds.
 name: Tests
 
@@ -34,11 +38,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}      # empty on a push
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2          # HEAD^1: the base the pull request is merged into
+
+      - name: Only docs?
+        id: scope
+        if: github.event_name == 'pull_request'
+        run: python3 tools/ci_scope.py | tee -a "$GITHUB_OUTPUT"
+
+  docs:
+    name: Docs build and tests (Linux)
+    needs: scope
+    if: needs.scope.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install -r requirements/ci.txt
+
+      - name: Build the docs (a broken link stops it)
+        run: python tools/build_docs.py
+
+      - name: The tests that read the docs
+        run: python -m pytest -rs $(python tools/ci_scope.py --tests)
+
   test:
     name: Lint and tests (Windows, self-hosted)
     # Only this repo's own pushes and branches run on the maintainer's PC. A pull request from a
     # fork could run any code it likes there, so it runs on GitHub's runner instead (test-fork).
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Windows, lumensynth]
     defaults:
       run:
@@ -116,7 +157,8 @@ jobs:
 
   test-fork:
     name: Lint and tests (Windows, fork pull requests)
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     permissions:
       contents: read
@@ -138,6 +180,8 @@ jobs:
 
   gl-linux:
     name: GL tests (Linux, Mesa llvmpipe)
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     env:
       REQUIRE_GL: "1"
@@ -171,6 +215,8 @@ jobs:
 
   compiled-linux:
     name: Tests against the compiled graph walk (Linux)
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     env:
       REQUIRE_GL: "1"
