@@ -8,6 +8,7 @@
 - the head works in STEP-count steps, and stops at its end stops (absolute moves past one are
   clamped and acknowledged, with no error);
 - an inquiry is answered with where the head is now, also mid-move;
+- a zoom drive the other way without a stop between is acknowledged and ignored;
 - focus only drives (`04 08 2p/3p/00`, FOCUS_RATE units/s at speed 7, between FOCUS_RANGE's
   ends); a direct focus position (`04 48`) is acknowledged and ignored, unless `direct_focus`;
 - focus, exposure, white balance, Home and presets are kept and read back; its white balance
@@ -27,7 +28,8 @@ import time
 
 PAN_RANGE, TILT_RANGE, ZOOM_RANGE = (0, 25100), (0, 12480), (0, 1437)
 ABSOLUTE_RATE = 2000.0          # counts/s of an absolute pan/tilt move, whatever its speed
-ZOOM_RATE = 350.0               # zoom units/s, absolute or at its top variable speed
+ZOOM_RATE = 350.0               # zoom units/s of an absolute move
+ZOOM_DRIVE = (117.0, 135.0, 152.0, 177.0, 210.0, 260.0, 370.0, 570.0)     # and of a drive at speed 0..7
 PAN_DRIVE = ((1, 532.0), (4, 1913.0), (8, 2758.0), (12, 3399.0), (16, 3899.0), (24, 5363.0))  # (speed byte,
 TILT_DRIVE = ((1, 213.0), (8, 958.0), (20, 2228.0), (23, 2230.0))     # counts/s) of a drive, as measured on #676
 STEP = 2
@@ -296,8 +298,10 @@ class FakeCamera:
                 if p == 0:
                     self.zoom.drive(0)
                 elif p & 0xF0 in (0x20, 0x30):
-                    rate = ZOOM_RATE * ((p & 0x0F) + 1) / 8
-                    self.zoom.drive(rate if p & 0xF0 == 0x20 else -rate)
+                    rate = ZOOM_DRIVE[p & 0x07]
+                    way = 1 if p & 0xF0 == 0x20 else -1
+                    if self.zoom.velocity * way >= 0:       # the other way: acknowledged and ignored
+                        self.zoom.drive(rate * way)
                 else:
                     return False
                 return True
