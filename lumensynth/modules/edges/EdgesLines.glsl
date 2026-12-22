@@ -1,6 +1,7 @@
 // Edges' lines (scoobiekw/MagicLumenSynth#259, #292, #293): its operators, the threshold and Steady,
-// and a wire's contours, as edge_line() gives them, for its own pass (edges.frag) and the Outline's
-// seeds (outline.frag), which must find exactly the same lines. EdgesCommon.glsl comes first.
+// and a wire's contours, as edge_line() gives them, for found.frag alone: it takes seconds to compile
+// the first time, so every other pass reads what found.frag drew (EdgesFound.glsl).
+// EdgesCommon.glsl comes first.
 const float FLOW_SIGMA = 3.0;       // px: how far Flow DoG smooths along the flow (sigma, before smoothing)
 
 // -- the operators: a response (1: a step of 1 in luma) and the gradient's direction (toward light)
@@ -123,27 +124,21 @@ float wire_lines(out vec2 gradient)
     return max(a, b);
 }
 
-// How much line p has (0..1, after threshold and Steady), its gradient (toward the light), the
-// response before the threshold (after Steady) and how far to the light side its colour is read;
-// wire: drawn from a wire's contours. edges.frag draws it; outline.frag seeds the Outline from it.
-void edge_line(vec2 p, out float line, out vec2 gradient, out float response, out float reach, out bool wire)
+// How much line p has (0..1, after threshold and Steady), its gradient (toward the light) and the
+// response before the threshold (after Steady).
+void edge_line(vec2 p, out float line, out vec2 gradient, out float response)
 {
-    wire = source == 1 && plug_picture == 1 && (kind_picture == KIND_PHASE || kind_picture == KIND_COORDINATES);
     response = 0.0;
-    if (wire) {
+    if (from_wire()) {
         line = wire_lines(gradient);
-        reach = 1.0;
     } else {
         if (operator == 1 || operator == 2) {
             if (operator == 1) dog(p, response, gradient);
             else flow_dog(p, response, gradient);
-            reach = 3.2 * max(0.25 * width, 0.35) + smoothing;
         } else if (operator == 3) {
             canny_edge(p, response, gradient);
-            reach = 1.5 + max(smoothing, 1.0);
         } else {
             sobel(p, response, gradient);
-            reach = max(0.5 * width, 0.5) + 0.5 + smoothing;
         }
         float at = threshold;
         if (steady > 0.0 && history_strength_count > 0) {

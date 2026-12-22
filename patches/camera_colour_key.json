@@ -152,7 +152,7 @@
           "gain": 1,
           "attack": 0.2,
           "release": 1.0,
-          "depth": 0.35
+          "depth": 0.4773
         },
         "rotate": {
           "source": "Dye/x",

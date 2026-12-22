@@ -16,6 +16,7 @@ uniform int behind;                 // 0 transparent, 1 black, 2 input, 3 painte
 uniform float paint;
 uniform float steady;
 uniform float frame_dt;
+uniform float glow, glow_radius, vivid;
 
 
 const float MOST_TAU = 0.1;         // seconds: Steady's time constant at 1
@@ -34,6 +35,11 @@ vec4 input_at(vec2 q)               // bilinear, q in px as gl_FragCoord (wires 
     ivec2 i = ivec2(floor(t));
     return mix(mix(input_texel(i), input_texel(i + ivec2(1, 0)), f.x),
                mix(input_texel(i + ivec2(0, 1)), input_texel(i + ivec2(1, 1)), f.x), f.y);
+}
+
+bool from_wire()                    // the lines are a phase or coordinates wire's contours
+{
+    return source == 1 && plug_picture == 1 && (kind_picture == KIND_PHASE || kind_picture == KIND_COORDINATES);
 }
 
 bool painting()                     // Paint is on: its pass drew pass_paint this frame
