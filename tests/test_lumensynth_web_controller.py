@@ -974,6 +974,10 @@ def test_a_pickers_matrix_fed_inputs_show_what_their_outputs_route_and_follow_a_
                 shows(["pattern2", "pattern1", "pattern1"], "rerouted upstream")
                 page.send({"osc": [["/lumensynth/sources/output1", [1]], ["/lumensynth/more/output1", [0]]]})
                 shows(["pattern1", "pattern1", None], "rerouted")
+                # a crosspoint heard before any picture follows it (another tab's, picked later): kept
+                b.evaluate("window.__lumen.heard({'/lumensynth/other/output1': [2]}, false)")
+                b.evaluate(f"(() => {{ const r = {row}; r.props.thumb = '1=@other:output1 @other:2=pattern2'; r.repicture(); }})()")
+                assert b.evaluate(f"{row}.pictures")[0] == "pattern2"
         finally:
             page.close()
             controller.stop()

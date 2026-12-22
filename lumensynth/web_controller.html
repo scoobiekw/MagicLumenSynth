@@ -126,7 +126,8 @@ let byId = new Map();               // node id -> Node
 let listeners = new Map();          // lower-case address -> [Node] whose messages receive it
 let updating = [];                  // Nodes whose script has update()
 let thumbs = {};                    // instance id -> its thumbnail's version (the host's "thumbs", #768)
-let routes = new Map();             // lower-case crosspoint address -> the input it routes, of those a picture follows (#788)
+let lastHeard = new Map();          // lower-case address -> the host's last value (first argument) for it, any (#788)
+let followed = new Set();           // lower-case crosspoint addresses a picture follows (#788)
 
 class Node {
   constructor(raw, parent) {
@@ -1487,15 +1488,13 @@ function pictureIn(block, key) {   // the instance whose thumbnail shows `key`'s
   let v = block[key];
   for (let hops = 0; v && v[0] === "@" && hops < 16; hops++) {   // a Matrix's output, maybe fed by another's
     const at = v.indexOf(":"), m = v.slice(1, at), a = crosspoint(m, v.slice(at + 1));
-    if (!routes.has(a)) routes.set(a, null);                     // followed from now: heard() keeps it
-    const n = tonum(routes.get(a));
+    followed.add(a);                                             // its reroutes redraw the pictures
+    const n = tonum(lastHeard.get(a) ?? null);
     v = n ? block[`@${m}:${Math.round(n)}`] : null;
   }
   return v && v[0] !== "@" ? v : null;
 }
-function routeHeard(a, v) {        // a followed crosspoint's feedback: the pictures that follow it again
-  if (routes.get(a) === v) return;
-  routes.set(a, v);
+function repictureAll() {          // a followed crosspoint rerouted: the pictures that follow one again
   if (root) each(root, n => { if (n.repicture) n.repicture(); });
 }
 // a button's thumbnail (#768): an <img> under its drawing, its URL changed with the picture's version
@@ -1781,9 +1780,11 @@ function heard(vals, full) {
     else if (asked) for (const id of asked) settling.delete(lower(id));
     else for (const a in vals) settling.delete(owner(lower(a)));
   }
+  let rerouted = false;
   for (const a in vals) {
     const k = lower(a), t = sentAt.get(k);
-    if (routes.has(k)) routeHeard(k, (vals[a] || [])[0]);           // the host's route, whoever sent it (#788)
+    const v0 = (vals[a] || [])[0];                                   // the host's value, whoever sent it (#788)
+    if (lastHeard.get(k) !== v0) { lastHeard.set(k, v0); if (followed.has(k)) rerouted = true; }
     if (touched(k)) continue;                                        // a finger on it: the hand wins, as in TouchOSC
     if (!full && t !== undefined && now - t < QUIET) continue;       // a late echo of what the hand sent
     if (!full && settling.has(owner(k))) {                           // released, the host's answer still to come
@@ -1792,6 +1793,7 @@ function heard(vals, full) {
     }
     receive(a, vals[a]);
   }
+  if (rerouted) repictureAll();
 }
 
 // ------------------------------------------------------------ the connection: reconnect with backoff, the layout
