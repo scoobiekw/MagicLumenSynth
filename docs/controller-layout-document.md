@@ -300,13 +300,19 @@ renderers, and this is what makes an edit visible on both controllers until then
 The web controller's edit mode (`lumensynth/layout_builder.py`, and the page's
 `lumensynth/controller_page/builder.js`). **File > Settings > Web controller > Allow editing** offers it, off by default: the page
 then shows **Edit layout**. One page edits at a time, the others see each edit as it lands, and
-TouchOSC is served the same layout.
+TouchOSC is served the same layout. Switching the setting tells every open page at once
+(`{"edit": true | false}`): Edit layout comes or goes without a reload, and a page in edit mode
+leaves it, told why.
+
+A page left in edit mode keeps the turn, so a page refused because another has it is offered
+**Take over** (`{"edit": "take"}`): it starts editing, and the page that had the turn is told and
+drops back to playing. Nothing is lost by it: every edit is the patch's as it is made.
 
 It is refused while an Output is on air. That is one the app can tell is watched: a Full Screen
 or a Mapping's projector showing on a display, or an NDI or OMT Output with a receiver. An Output
 over Spout or Syphon sends whether or not anything receives it (a Full Screen with no display
-does too), so it doesn't count, and the setting is its guard. An Output that goes on air, or the
-setting switched off, under a page that edits ends its editing at its next edit.
+does too), so it doesn't count, and the setting is its guard. An Output that goes on air under a
+page that edits ends its editing at its next edit.
 
 In edit mode a box stands over each widget the layout shows now, and a bar offers:
 
@@ -319,7 +325,9 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
   (this tab, or the whole page, back to what the generator makes: an overwrite);
 - **Undo / Redo**: the patch's own (Edit > Undo in the app's page too): each edit is one step,
   named for what it did ("Move Saturation"). The builder takes back steps of the Layout document
-  only: with a step of the node graph on top its Undo is off, and the app's takes that one;
+  only: with a step of the node graph on top its Undo is off, and the app's takes that one.
+  Which step is on top is looked at as it is taken, so an edit made in the app as Undo is pressed
+  on the page is never the step taken back;
 - the warnings of the page shown (the style rules, above), a warned widget's box in amber.
 
 The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
@@ -353,8 +361,9 @@ Not built yet:
 - a PTZ camera's panel on a Nest page (its controls laid out as on its Setup page, shown while
   its input is routed): it is not read into the document yet, so it is drawn as generated and
   the builder can't select it;
-- telling open pages that Allow editing changed (a page learns it when it connects: reload it),
-  and taking the turn from a page left in edit mode (it ends when that page goes).
+- an edit asked as the app's Undo or Redo takes a step of the layout: it is done to the layout
+  as the builder read it before that step, and the section is set whole, so the step comes back
+  with it (the builder's own Undo and Redo are exact).
 
 ## Changing a control: its size, direction and kind
 

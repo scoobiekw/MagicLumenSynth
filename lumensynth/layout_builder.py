@@ -22,8 +22,8 @@ have one control for a widget whatever tabs show it, so every part of it is edit
 
 `Builder` is one host's edit mode: who may edit and when (ADR 0016: allowed by a setting, off by
 default; never while an Output is on air; one page at a time, whose turn another may take), the
-served layout arranged by the document (layout_tree.arrange, for both controllers), and each edit applied to the running patch
-as a step of its undo history (Host.apply_edits).
+served layout arranged by the document (layout_tree.arrange, for both controllers), and each edit
+applied to the running patch as a step of its undo history (Host.apply_edits).
 """
 import copy
 import logging
