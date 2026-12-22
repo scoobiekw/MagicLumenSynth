@@ -57,7 +57,12 @@ PORTS = "ports.json"
 # port (midi.RTPMIDI_PORT; its data port is the one after it) and the OSCQuery server's TCP port
 # (oscquery.OSCQUERY_PORT), and the web controller's TCP port (web_controller.PORT, on every network
 # while File > Settings > Web controller is on).
-DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004, "oscquery": 9012, "controller": 9013}
+DEFAULT_PORTS = {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004, "oscquery": 9109, "controller": 9110}
+# The two TCP defaults until 0.3.22. ASUS's Armoury Crate holds 9012, 9013 and 9014 on 127.0.0.1 on
+# every computer that runs it, where the app now refuses them (tcp_port.py). Save keeps every port,
+# chosen or not, so a ports.json naming one of these for its own server never chose it: it is read
+# as the default (read_ports).
+FORMER_PORTS = {"oscquery": 9012, "controller": 9013}
 HTTP_TRIES = 20                             # the page's server takes the next free of this many (app.PORT_TRIES)
 PORT_RANGE = (1024, 65535)
 FRAME_RATE = "frame_rate.json"
@@ -151,8 +156,9 @@ def config_dir(env=None, platform=None, create=True):
 
 def check_ports(ports):
     """The ports as they will be kept: DEFAULT_PORTS' keys, each a whole number in PORT_RANGE, the
-    UDP ones (OSC in, feedback, rtpMIDI's two) all different, and OSCQuery's TCP port outside the
-    page's HTTP_TRIES. Raises ValueError saying what's wrong."""
+    UDP ones (OSC in, feedback, rtpMIDI's two) all different, OSCQuery's and the web controller's
+    TCP ports outside the page's HTTP_TRIES, different, and neither its own former default
+    (FORMER_PORTS, which read_ports reads as the default). Raises ValueError saying what's wrong."""
     if not isinstance(ports, dict) or set(ports) != set(DEFAULT_PORTS):
         raise ValueError(f"ports must be {sorted(DEFAULT_PORTS)}")
     out = {}
@@ -177,23 +183,32 @@ def check_ports(ports):
         raise ValueError(f"The web controller needs a port outside the page's ({out['http']} and the {HTTP_TRIES - 1} after it)")
     if out["controller"] == out["oscquery"]:
         raise ValueError("OSCQuery and the web controller need different ports")
+    for key, name in (("oscquery", "OSCQuery"), ("controller", "the web controller")):
+        if out[key] == FORMER_PORTS[key]:       # read_ports reads it as the default: say so, not keep it unused
+            raise ValueError(f"{out[key]} was {name}'s port as it came until 0.3.22, and a file that names it is read as "
+                             f"{DEFAULT_PORTS[key]} now: choose another port (--{key}-port {out[key]} still uses it for one run)")
     return out
 
 
 def read_ports(folder):
     """The ports kept in the settings folder (ports.json), else DEFAULT_PORTS (also for a file
-    that is damaged or holds ports that won't do)."""
+    that is damaged or holds ports that won't do). OSCQuery's and the web controller's are the
+    defaults where the file doesn't name them (kept before there was one) or names the former
+    default (FORMER_PORTS: kept, never chosen); a default that would clash with a port the file
+    did choose steps past it, so it voids nothing."""
     try:
         kept = read_json(os.path.join(folder, PORTS), {})
+        if isinstance(kept, dict):
+            kept = {k: v for k, v in kept.items() if FORMER_PORTS.get(k) != v}
         ports = {**DEFAULT_PORTS, **kept}
-        if isinstance(kept, dict) and "controller" not in kept:     # kept before the web controller: its
-            try:                                                    # default must not void the rest
-                http = int(ports["http"])
-                if http <= ports["controller"] < http + HTTP_TRIES:
-                    ports["controller"] = next(p for p in range(http + HTTP_TRIES, PORT_RANGE[1])
-                                               if p != ports["oscquery"])
-            except (TypeError, ValueError, StopIteration):
-                pass
+        try:
+            http = int(ports["http"])
+            for key, other in (("oscquery", "controller"), ("controller", "oscquery")):
+                if key not in kept:
+                    ports[key] = next(p for p in range(ports[key], PORT_RANGE[1])
+                                      if not http <= p < http + HTTP_TRIES and p != ports[other])
+        except (TypeError, ValueError, StopIteration):
+            pass
         return check_ports(ports)
     except (OSError, ValueError):
         return dict(DEFAULT_PORTS)

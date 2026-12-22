@@ -74,7 +74,7 @@ def decode(text):
     return cv2.QRCodeDetector().detectAndDecode(img)[0]
 
 
-@pytest.mark.parametrize("text", ["x", web_controller.controller_url("192.168.1.23", 9013, CODE),
+@pytest.mark.parametrize("text", ["x", web_controller.controller_url("192.168.1.23", 9110, CODE),
                                   web_controller.controller_url("10.0.0.5", 65535, CODE) + "&" + "y" * 60,  # version 7: version bits
                                   "z" * 213])                                                       # version 10, full
 def test_the_qr_code_reads_back_as_its_text(text):
@@ -82,7 +82,7 @@ def test_the_qr_code_reads_back_as_its_text(text):
 
 
 def test_a_controller_link_is_a_small_qr_code_and_too_long_a_text_is_refused():
-    assert len(qr.matrix(web_controller.controller_url("192.168.100.200", 9013, CODE))) <= 33     # version 4 at most
+    assert len(qr.matrix(web_controller.controller_url("192.168.100.200", 9110, CODE))) <= 33     # version 4 at most
     with pytest.raises(ValueError, match="too long"):
         qr.matrix("z" * 214)
     svg = qr.svg("x")
@@ -104,7 +104,7 @@ def test_the_controller_is_off_with_a_pairing_code_made_once_and_kept(tmp_path):
 
 @pytest.mark.parametrize("doc, why", [
     ({"on": "yes"}, "on \\(true\\) or off"), ({"code": "abc"}, "pairing code"), ({"code": "ABC23O"}, "pairing code"),
-    ({"port": 9013}, "must have"), ([], "must have")])
+    ({"port": 9110}, "must have"), ([], "must have")])
 def test_a_controller_setting_that_wont_do_is_refused(tmp_path, doc, why):
     with pytest.raises(ValueError, match=why):
         settings.write_controller(tmp_path, doc)

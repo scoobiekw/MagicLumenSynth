@@ -60,6 +60,26 @@ Graphics**, add `MagicLumenSynth.exe`, choose **Options > High performance**, th
 - If a line appears marked **ignored**, it says why.
 - Check that **View > MIDI input**, **OSC input** or **DMX input** is on.
 
+### The web controller or OSCQuery isn't served
+
+**File > Settings** says "another program on this computer has that port". The app never shares a port, even with a program
+that holds it only for this computer's own address, 127.0.0.1.
+
+1. Give it another port in **File > Settings > Connections > Ports**.
+2. Start the app again.
+3. Scan the web controller's QR code again, and set the new port in an OSCQuery client such as Chataigne.
+
+### A tablet's link stopped working after an update
+
+Until version 0.3.22 the web controller was on port 9013 and OSCQuery on 9012. ASUS's Armoury Crate holds those two ports on
+its computers, so they are now 9110 and 9109. A link saved on a tablet still has the old port.
+
+1. Scan the QR code in **File > Settings > Web controller** again on each tablet.
+2. Remove the old icon from the tablet's Home Screen, and add the new page.
+3. Set port 9109 in an OSCQuery client that was given 9012 by hand.
+
+Ports you chose yourself in **File > Settings** are kept.
+
 ### Another app doesn't see the picture
 
 - Look for the **sender** name in the Output's parameters.

@@ -130,7 +130,7 @@ the app quantize it.
 |---|---|---|
 | OSC in (Chataigne → app) | UDP **9010** | every parameter, Trigger and verb (**Help > OSC addresses**) |
 | Feedback (app → Chataigne) | UDP **9011** | values that changed, at most 30 bundles a second |
-| OSCQuery | TCP **9012** | the parameter tree, with types, ranges and choices |
+| OSCQuery | TCP **9109** | the parameter tree, with types, ranges and choices |
 
 **File > Settings > Ports** changes them. With Chataigne on another computer, set the OSC module's
 remote host to the app's computer.
@@ -145,7 +145,7 @@ values back over its own WebSocket instead, so it doesn't depend on this.
 
 Add an **OSCQuery** module (**Protocol > OSCQuery** in the Modules panel's add menu) and pick
 *MagicLumenSynth on <computer>*, or set its remote host to the app's computer and its port to
-**9012**. It builds the patch's parameters as Chataigne values, with their ranges, choices as
+**9109** (9012 until MagicLumenSynth 0.3.22: a module given that port by hand needs the new one). It builds the patch's parameters as Chataigne values, with their ranges, choices as
 drop-downs and Triggers as buttons (README, "Chataigne and other OSCQuery clients"). Turn on an
 instance's **Listen** to see its values follow the app.
 

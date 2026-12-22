@@ -5,7 +5,7 @@ There are three ways to talk to a running app, and a command line to start it.
 | Interface | Use it to | Where |
 |---|---|---|
 | [OSC](api-osc.md) | Set parameters, fire Triggers, edit the patch, follow values | UDP 9010 in, 9011 out |
-| [OSCQuery](api-oscquery.md) | Discover every parameter with its type and range, and stream values | TCP 9012, read only |
+| [OSCQuery](api-oscquery.md) | Discover every parameter with its type and range, and stream values | TCP 9109, read only |
 | [HTTP](api-http.md) | What the app's own window uses: state, patches, pictures | TCP 8775, this computer only |
 | [Command line](api-command-line.md) | Start it without a window, render a frame, change ports | |
 

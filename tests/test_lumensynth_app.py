@@ -297,7 +297,7 @@ def test_a_fresh_settings_folder_shows_the_first_run_note_until_it_is_dismissed(
 def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_command_line_gave(app):
     got = app.json("/api/settings")
     assert got["ports"] == got["defaults"] == {"http": 8775, "osc": 9010, "feedback": 9011, "rtpmidi": 5004,
-                                               "oscquery": 9012, "controller": 9013}
+                                               "oscquery": 9109, "controller": 9110}
     assert got["from_flags"] == ["controller", "feedback", "http", "osc", "oscquery", "rtpmidi"]     # the test gives them all
     assert got["running"]["osc"] == app.osc_port and app.url.endswith(f":{got['running']['http']}")
     wanted = {"http": 8800, "osc": 9100, "feedback": 9101, "rtpmidi": 5104, "oscquery": 9112, "controller": 9113}
