@@ -35,6 +35,13 @@
 //               at it. Easing the response, not the line, lets a moving edge's old place fade
 //               within a fraction of a second: noise can't hold a line up on its own
 //
+//   Glow        with glow > 0, the coloured lines (glow_lines.frag) blurred by a Gaussian reaching
+//               `glow_radius` px (glow_x.frag, glow_y.frag), times `glow`, eased by 1 - exp(-x) so a
+//               strong one fills out and never clips, and screened over the picture output, so the
+//               lines keep their colour and Glow comes up from 0 without a jump. The other outputs
+//               stay the bare lines
+//   Vivid       Input's colours raised toward full brightness, hue kept, so dark parts draw bright lines
+//
 //   Outline     a coordinates wire (outline.frag, by jump flooding; its passes run only while it is
 //               wired): x the distance to the nearest line drawn, in canvas long sides (as a
 //               Pattern's coordinates), y that line's direction in turns (0 along x, 0.25 up,
@@ -49,32 +56,6 @@ layout(location = 2) out vec4 strength;
 layout(location = 3) out vec4 outline;
 layout(location = 4) out vec4 distance_to_line;
 
-// -- colour -------------------------------------------------------------------------------------
-
-vec3 linear_srgb(vec3 lab)          // OKLab (Björn Ottosson's) to linear sRGB
-{
-    vec3 lms = mat3(1.0, 1.0, 1.0,
-                    0.3963377774, -0.1055613458, -0.0894841775,
-                    0.2158037573, -0.0638541728, -1.2914855480) * lab;
-    return mat3(4.0767416621, -1.2684380046, -0.0041960863,
-                -3.3077115913, 2.6097574011, -0.7034186147,
-                0.2309699292, -0.3413193965, 1.7076147010) * (lms * lms * lms);
-}
-
-vec3 line_colour(vec2 p, vec2 gradient, float reach)
-{
-    if (colour_mode == 1) {         // the picture's own colour, a little way to the light side
-        vec2 n = length(gradient) > 1e-6 ? normalize(gradient) : vec2(0.0);
-        vec4 v = source_at(p + n * reach);
-        return v.a > 1e-6 ? v.rgb / v.a : vec3(0.0);
-    }
-    if (colour_mode == 2) {         // a hue from which way the edge faces, turned by the rotation
-        float h = (length(gradient) > 1e-6 ? atan(gradient.y, gradient.x) : 0.0) + radians(rotation);   // atan(0, 0) is undefined
-        return clamp(linear_srgb(vec3(DIRECTION_L, DIRECTION_C * cos(h), DIRECTION_C * sin(h))), 0.0, 1.0);
-    }
-    return color;
-}
-
 void main()
 {
     vec2 p = gl_FragCoord.xy;
@@ -88,6 +69,10 @@ void main()
     if (behind == 2) picture = input_at(p) * (1.0 - line) + vec4(c, line);
     else if (behind == 3) picture = source_at(p) * (1.0 - line) + vec4(c, line);
     else picture = vec4(c, behind == 1 ? 1.0 : line);
+    if (glow > 0.0) {               // its passes ran: the halo over it all, by screen
+        vec4 halo = 1.0 - exp(-glow * texture(pass_glow_y, p / resolution));
+        picture += halo * max(1.0 - picture, 0.0);
+    }
     vec4 seed = texelFetch(pass_outline, ivec2(p), 0);     // outline.frag's nearest line (only run while wired)
     float d = distance(seed.xy, p) / max(resolution.x, resolution.y);
     outline = seed.a > 0.0 ? vec4(d, seed.z, 0.0, 1.0) : vec4(0.0);

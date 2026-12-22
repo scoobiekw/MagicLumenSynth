@@ -161,7 +161,7 @@ def test_smoothing_quiets_the_lines_noise_draws(ctx):
     noisy[..., :3] = np.clip(noisy[..., :3].astype(int) + rng.integers(-60, 61, (H, W, 1)), 0, 255)
     lit = []
     for smoothing in (0, 2):
-        with Rig(ctx, smoothing=smoothing, steady=0) as r:
+        with Rig(ctx, threshold=0.2, smoothing=smoothing, steady=0) as r:
             r.frame(noisy)
             lit.append(int((r.lines()[H // 2 - 8:H // 2 + 8, 40:56] > 0.5).sum()))   # inside the square
     assert lit[0] > 20 and lit[1] < lit[0] / 4
@@ -250,7 +250,7 @@ def test_the_hue_rotation_follows_a_modulator(ctx):
 # -- behind -------------------------------------------------------------------------------------
 
 def test_behind_the_lines_is_transparent_black_or_the_input(ctx):
-    with Rig(ctx, behind="transparent", steady=0) as r:
+    with Rig(ctx, colour_mode="colour", glow=0, behind="transparent", steady=0) as r:
         r.frame(SQUARE)
         p = r.picture()
         assert p[H // 2, W // 2, 3] == 0 and p[H // 2, 31, 3] > 0.9            # alpha is the line
@@ -322,7 +322,7 @@ def test_steady_eases_the_strength_over_time_the_same_at_30_and_60_fps(ctx):
 
 def test_with_steady_a_moving_edge_leaves_no_trail_even_on_a_noisy_input(ctx):
     rng = np.random.default_rng(3)
-    with Rig(ctx, steady=1) as r:
+    with Rig(ctx, threshold=0.2, steady=1) as r:
         for k in range(40):                             # a square moving right 1 px a frame, then gone
             noisy = square(24 + k, H // 2, 16) if k < 20 else flat(BLACK)
             noisy[..., :3] = np.clip(noisy[..., :3].astype(int) + rng.integers(-30, 31, (H, W, 1)), 0, 255)

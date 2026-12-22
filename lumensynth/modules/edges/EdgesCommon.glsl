@@ -16,6 +16,7 @@ uniform int behind;                 // 0 transparent, 1 black, 2 input, 3 painte
 uniform float paint;
 uniform float steady;
 uniform float frame_dt;
+uniform float glow, glow_radius, vivid;
 
 
 const float MOST_TAU = 0.1;         // seconds: Steady's time constant at 1

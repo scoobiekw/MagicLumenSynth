@@ -71,7 +71,7 @@ def test_each_new_operator_draws_lines_on_the_squares_edges_and_nowhere_else(ctx
 
 
 def test_the_passes_run_only_for_what_uses_them(ctx):
-    with Rig(ctx, operator="sobel", steady=0) as r:
+    with Rig(ctx, glow=0, operator="sobel", steady=0) as r:
         r.frame(SQUARE)
         r.frame(SQUARE)
         assert pre_runs(r) == 0                                         # Sobel, no Paint: one pass
@@ -149,7 +149,7 @@ def textured():
 
 
 def test_paint_flattens_texture_but_keeps_a_strong_edge_sharp(ctx):
-    with Rig(ctx, behind="painted", threshold=1, softness=0, steady=0, paint=4) as r:
+    with Rig(ctx, glow=0, behind="painted", threshold=1, softness=0, steady=0, paint=4) as r:
         r.frame(textured())
         r.frame(textured())
         painted = r.picture()[..., 0]

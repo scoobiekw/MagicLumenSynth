@@ -124,7 +124,7 @@ def test_outline_follows_the_lines_as_drawn(ctx):
 
 
 def test_the_outline_passes_run_only_while_it_is_wired(ctx):
-    with Rig(ctx, steady=0) as r:
+    with Rig(ctx, glow=0, steady=0) as r:
         for _ in range(3):
             r.frame(SQUARE)
         assert r.host.graph.pre_runs.get("edges1", 0) == 0
@@ -170,7 +170,7 @@ def test_distance_is_outlines_distance_as_a_grey_picture(ctx):
 
 
 def test_distance_alone_wired_runs_the_passes_and_with_no_line_is_transparent(ctx):
-    with Rig(ctx, steady=0) as r:
+    with Rig(ctx, glow=0, steady=0) as r:
         for _ in range(2):
             r.frame(SQUARE)
         assert r.host.graph.pre_runs.get("edges1", 0) == 0
