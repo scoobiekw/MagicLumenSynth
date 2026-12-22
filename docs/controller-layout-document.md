@@ -153,7 +153,7 @@ the builder and inert on stage, and binds again if the address comes back.
 | `joystick` | two floats, sprung to the centre | `modes` (`x`, `y`: the parameters saying rate or position for each axis) | XY pad with the joystick script |
 | `wheel` | a float nudged by a drag along it, endlessly | `sensitivity` (how much of the value's range a drag from one end of it to the other covers, 0.5), `orientation`, `double_tap` (`reset`) | a fader with the wheel script, its handle back at its middle when let go, and a fader that takes no touch: it sends the value and shows it, a bar along its side |
 | `zoom_rocker` | a float nudged up and down | `step` (how much of the value's range a press moves it, 0.05), `repeat` (seconds between nudges while it is held, 0.1; 0: a hold nudges once) | two buttons with the rocker script, + over − (taller than wide) or − left of + (wider), and a fader that takes no touch: it sends the value and shows it, a bar along their side |
-| `choice` | a choice parameter, as a row or a grid | `choices` (the steps, in order), `columns`, `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
+| `choice` | a choice parameter, as a row, a column or a grid | `choices` (the steps, in order), `columns` (how many across: 1 a column, none a row), `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
 | `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s), `role` (`bypass`: its module's Bypass, which shades its card; with `off`, a choice's Off, where the layout draws that apart from the row; `auto`: the routed camera's `param`, an auto setting, its two `labels`), `armed` (a Take: it blinks while it waits), `readout` (an address whose value it shows: Tap's BPM) | button |
 | `preset` | recalls a Preset, or the routed PTZ camera's preset (`bind.matrix`, `bind.output`) | `slot`, `store_on_hold` | button with the preset script |
 | `crosspoint` | one Crosspoint of a Matrix | `matrix`, `output`, and `input` (that input, as a Re-entry's button) or `place` (the output's Filter's Source in that place, 1 on, as a Nest grid's button); the Feedback hold comes from the Matrix | button with the crosspoint script |
@@ -289,7 +289,9 @@ it is and whether it is there:
   value; the wheel, made beside it, moves that value by each move of the finger
   (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset;
 - a choice made a grid or a row has its rows of steps made again from the generator's: a line's
-  row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step.
+  row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step; made a column
+  it is one row with TouchOSC's orientation turned (read back as `columns` 1), its steps'
+  names down it.
 
 A change to the section is served as a whole layout, never as an update of the controls that
 moved: a control drawn again starts its script again, and only a whole layout has the tab rows
@@ -377,7 +379,9 @@ Not built yet:
 
 What the user asked of the builder on 2026-12-22: "Controls should be resizable, reorientable
 (change fader direction) and swappable (for example a radial encoder for a fader. Rather than a
-limited rotary, I like the edge-on feel, like using a scroll wheel)."
+limited rotary, I like the edge-on feel, like using a scroll wheel)." And later that day:
+"rotation of button groups too, a 10x1 should be viewable as a 1x10. Perhaps also allow a 'Fit
+inside 5x2 matrix'".
 
 - **Size**: built. The selected widget's corner resizes it on the grid.
 - **Direction**: built (`{"do": "turn"}`, the bar's **Turn**). A fader's or a wheel's
@@ -387,16 +391,33 @@ limited rotary, I like the edge-on feel, like using a scroll wheel)."
   about its centre, on the grid and kept on the canvas. The same for a `tab_row`. One Undo step
   ("Turn Hue shift"). Both controllers are served it: the fader's own orientation, its name over
   it as the crossfader's is; a tab row's steps, each with its text and colour, down the row.
+  - *A row of buttons turns too* (a `choice`, whatever its steps are: names, numbers or a
+    Router's inputs). A row becomes a column, its `columns` 1 (10 × 1 as 1 × 10), and a column
+    a row again; a grid's lines become its columns (5 × 2 as 2 × 5). The frame changes as a
+    fader's does. A column is the row's own control with its steps down it and each step's
+    name on its step, so it plays, follows the host and its tab as the row did; a Router's
+    inputs' names are spread down it again by the choice script when the inputs' count comes.
+  - Not built: turning a run of buttons that are widgets of their own. In what the generator
+    makes, each `preset`, `salvo` and `crosspoint` is one button, so a row of them is several
+    widgets (the `xy_router` is one, with no direction); turning the run takes a container
+    that turns what it holds.
 - **Kind**: built (`{"do": "kind", "kind", "columns"}`, the bar's **Kind…**, which lists what the
   selected control can become). A control's `kind` changed for another that plays the same
   thing, its `bind`, label, colour and frame kept, and of its settings those the new kind has,
   the rest as that kind is made (`controller_layout.MADE`): a float as a `fader`, a `wheel` or
-  a `zoom_rocker`; a choice as a row, or with `columns` a grid
-  that many across (2 to 4 offered, where that makes more than one line of its steps), its frame changed so its steps stay the size they were. A
-  toggle or a Trigger has one kind, a `button`. Refused, saying why: a kind that plays something
-  else (that is a rebind, not a swap), a fader that springs back, a grid of steps that aren't names (a Router's inputs).
+  a `zoom_rocker`; a choice as a row, a column (`columns` 1), or with `columns` a grid that
+  many across, its frame changed so its steps stay the size they were. A toggle or a Trigger
+  has one kind, a `button`. Refused, saying why: a kind that plays something else (that is a
+  rebind, not a swap), a fader that springs back, a grid of steps that aren't names (a
+  Router's inputs are a row or a column).
   One Undo step ("Make Hue shift a zoom rocker", "Make Blend a row"). Both controllers are
   served it (Drawn by both controllers, above).
+  - *Fit in a grid*: for a choice **Kind…** lists the shapes it fits, columns × lines: "Row,
+    10 × 1", "Fit in 5 × 2", "Fit in 4 × 3", "Fit in 2 × 5", "Column, 1 × 10" (but the one it
+    is). The grids offered are, for each number of lines, the fewest columns that hold its
+    steps, where its lines come out that many (an odd last step joins the line before it: 7
+    steps 3 across are 2 lines, so only 4 × 2 is offered). The edit takes any `columns` that
+    makes more than one line.
 - **The wheel**: built (the kind `wheel`; **Kind…** offers it for any float that doesn't
   spring back). An endless control seen edge-on, turned by dragging along it as a scroll wheel
   is: it has no end stops and no position of its own, each move of the finger nudges the value

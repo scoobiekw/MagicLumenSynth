@@ -181,6 +181,8 @@ class _Reader:
                     settings = {"labels": kind, "steps": int(_prop(n, "steps"))}
                 if kind == "grid":
                     settings["columns"] = len(choices)
+                elif not _across(n):                # its steps down it: a column
+                    settings["columns"] = 1
                 if _name(n).endswith("_preview"):
                     settings["preview"] = True
         elif type_ in ("FADER", "XY"):
@@ -584,23 +586,37 @@ def _formed(entry, widget, frame, shapes):
     """Draw the nodes of one choice (`entry`, moved to `frame` on the canvas already) as the row
     or the grid `widget` is, where that isn't the generator's: its lines' rows (the first, then
     <row>_line2, ..., made or taken away as its lines need), each with its steps of the choices,
-    and each step's name on its step. Its own name keeps its size: over a grid, left of a row
+    and each step's name on its step. A column (`columns` 1) is one row turned: its steps, and
+    their names, down it. Its own name keeps its size: over a grid or a column, left of a row
     where there is room. `shapes`: {id(node): its frame as the generator made it}. A choice
-    whose steps aren't names (a Router's inputs) is left as it is."""
+    whose steps aren't names (a Router's inputs, as many as it offers) is a row or a column,
+    its steps' names (<row>_1, ...) along it or down it: its script spreads them so again when
+    the inputs' count comes."""
     home, (ox, oy), nodes = entry
     first = nodes[0]
     rows = [n for n in nodes if _TYPES[n[1]] == "RADIO"]
     tags = [_words(n) for n in rows]
-    if widget["kind"] != "choice" or tags[0][0] not in ("names", "grid"):
+    if widget["kind"] != "choice" or tags[0][0] not in ("names", "grid", "inputs"):
+        return
+    column = (widget.get("settings") or {}).get("columns") == 1
+    x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
+    if tags[0][0] == "inputs":
+        if column == _across(first):
+            steps = max(1, int(_prop(first, "steps", 1)))
+            _set(first, "orientation", 0 if column else 1)
+            for n in nodes[1:]:
+                number = _name(n)[len(_name(first)) + 1:]
+                if number.isdigit():
+                    k = min(int(number), steps) - 1         # those past its steps: hidden, on the last
+                    _set(n, "frame", _placed([x, y + k * h / steps, w, h / steps] if column else [x + k * w / steps, y, w / steps, h]))
         return
     choices = [c for words in tags for c in words[2:]]
-    wanted = controller_layout.lines(len(choices), (widget.get("settings") or {}).get("columns"))
-    if wanted == [len(words) - 2 for words in tags] and (tags[0][0] == "grid") == (len(wanted) > 1):
+    wanted = [len(choices)] if column else controller_layout.lines(len(choices), (widget.get("settings") or {}).get("columns"))
+    if wanted == [len(words) - 2 for words in tags] and (tags[0][0] == "grid") == (len(wanted) > 1) and column != _across(first):
         return
     labels = {(_name(n), c): m for n, words in zip(rows, tags) for c in words[2:]
               for m in nodes if _name(m) == f"{_name(n)}_{c}"}          # each step's name, by its line and choice
     line_of = {c: _name(n) for n, words in zip(rows, tags) for c in words[2:]}
-    x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
     gap, grid, base = controller_layout.GRID_GAP, len(wanted) > 1, _name(first)
     pitch, across = (h + gap) / len(wanted), max(wanted[:-1] or wanted)
     at = next(k for k, n in enumerate(home[5]) if n is first)
@@ -619,6 +635,7 @@ def _formed(entry, widget, frame, shapes):
         top, bottom = round(y + k * pitch), round(y + (k + 1) * pitch) - gap
         width = w * min(count, across) / across
         for key, value in (("name", name), ("frame", _placed([x, top, width, bottom - top])), ("steps", count),
+                           ("orientation", 0 if column else 1),
                            ("tag", " ".join(["grid" if grid else "names", tags[0][1], *part]))):
             _set(row, key, value)
         for v in row[3]:                            # a grid's line shows none till the host says which line has it
@@ -628,14 +645,15 @@ def _formed(entry, widget, frame, shapes):
             label = labels.get((line_of[c], c))
             if label is not None:
                 _set(label, "name", f"{name}_{c}")
-                _set(label, "frame", _placed([x + i * width / count, top, width / count, bottom - top]))
+                high = (bottom - top) / count
+                _set(label, "frame", _placed([x, top + i * high, width, high] if column else [x + i * width / count, top, width / count, bottom - top]))
     for row in rows[len(wanted):]:                  # a line too many
         home[5][:] = [n for n in home[5] if n is not row]
         nodes[:] = [n for n in nodes if n is not row]
     own = next((n for n in nodes if _name(n) == base + "_name"), None)
     if own is not None:
         _, _, wide, high = shapes[id(own)]
-        beside = not grid and x - wide - gap >= 0
+        beside = not grid and not column and x - wide - gap >= 0
         _set(own, "frame", _placed([x - wide - 3 * gap, y, wide, h] if beside else [x, y - NAME_OVER, min(wide, w), NAME_OVER]))
 
 

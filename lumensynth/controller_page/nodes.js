@@ -65,6 +65,7 @@ class Node {
   // not TouchOSC's: how far a wheel has turned, in its own lengths (its script's port sets it: scripts.js, #688)
   get turned() { return this.turnedBy; }
   set turned(v) { if (this.turnedBy !== v) { this.turnedBy = v; redraw(this); } }
+  get orientation() { return this.props.orientation ?? (this.type === "RADIO" ? 1 : 0); }     // TouchOSC's: 1 and 3 lie across
   get steps() { return this.props.steps || 1; }
   set steps(n) { this.props.steps = n; redraw(this); }
   get textSize() { return this.props.textSize; }

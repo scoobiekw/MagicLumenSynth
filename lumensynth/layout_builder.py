@@ -15,10 +15,13 @@ store, and what it did, for Undo.
         Nest control, or one that plays something else on each tab (or a card with one)
     {"do": "turn", "page": id, "id": widget id}
         a fader's, a wheel's or a tab row's direction, the other of vertical and horizontal: its frame's
-        width and height change places about its centre, on the grid and kept on the canvas
+        width and height change places about its centre, on the grid and kept on the canvas. A
+        choice too: its row of buttons a column (10 × 1 as 1 × 10) and back, a grid's lines its
+        columns (5 × 2 as 2 × 5)
     {"do": "kind", "page": id, "id": widget id, "kind": kind, "columns": n or absent}
         another kind that plays the same thing (`forms` lists them): a float as a fader, a
-        wheel or a zoom rocker; a choice as a row, or with "columns" a grid that many across. Its binding,
+        wheel or a zoom rocker; a choice as a row, or with "columns" a grid that many across (1: a
+        column), its frame made to fit with its steps the size they were. Its binding,
         label, colour and frame are kept, and the settings the new kind has; a kind that plays
         something else is refused
     {"do": "regenerate", "page": id, "tab": tab id or None}
@@ -49,7 +52,7 @@ ADDED = "added/"                                # how the id of a widget made he
 Error = controller_layout.LayoutDocumentError
 ORIENTATION = "orientation"                     # the setting Turn changes
 STANDS = {"fader": "vertical", "wheel": "vertical", "tab_row": "horizontal"}     # the kinds with a direction: each one's when it doesn't say
-GRID_MOST = 4                                   # the most columns the bar offers a choice as a grid of
+TURNS = (*STANDS, "choice")                     # the kinds Turn turns: those, and a row of buttons (its `columns`)
 
 
 def _whole(frame, n):
@@ -149,13 +152,32 @@ def _move(doc, page, op):
     return f"{'Resize' if resized else 'Move'} {_called(parts[0][0])}"
 
 
+def _formed(columns):
+    """What a choice drawn `columns` across is called."""
+    return "a row" if columns is None else "a column" if columns == 1 else "a grid"
+
+
+def _columns(columns):
+    """Settings -> the same with a choice's `columns` (None: a row's, which has none)."""
+    def made(old, frame=None):
+        return {**{k: v for k, v in old.items() if k != "columns"}, **({"columns": columns} if columns else {})}
+    return made
+
+
 def _turn(doc, page, op):
     parts = _parts(page, op.get("id"))
     first, _, (ox, oy), _ = parts[0]
-    if first["kind"] not in STANDS:
-        raise Error(f"{_called(first)} has no direction to turn: a fader, a wheel or a tab row has")
-    usual = STANDS[first["kind"]]
-    other = next(o for o in ("vertical", "horizontal") if o != (first.get("settings") or {}).get(ORIENTATION, usual))
+    if first["kind"] not in TURNS:
+        raise Error(f"{_called(first)} has no direction to turn: a fader, a wheel, a row of buttons or a tab row has")
+    if first["kind"] == "choice":                   # a row a column, a column a row, a grid its lines its columns (5 × 2: 2 × 5)
+        now = {None: 1, 1: None}.get(_grid(first), _shape(first, _grid(first))[1])
+        turned = _columns(now)
+    else:
+        usual = STANDS[first["kind"]]
+        other = next(o for o in ("vertical", "horizontal") if o != (first.get("settings") or {}).get(ORIENTATION, usual))
+
+        def turned(old):
+            return {**{k: v for k, v in old.items() if k != ORIENTATION}, **({ORIENTATION: other} if other != usual else {})}
     x, y, width, height = first["frame"]
     grid, canvas = doc["grid"], doc["canvas"]
     size = [min(height, canvas[0]), min(width, canvas[1])]              # no longer than the canvas
@@ -163,9 +185,7 @@ def _turn(doc, page, op):
     at = [max(0, min(math.floor((c - v / 2) / grid + 0.5) * grid, most - v)) for c, v, most in zip(centre, size, canvas)]   # a half goes up, as the page snaps
     scopes = _edited(page, parts)
     for w, _, (px, py), _ in parts:
-        settings = {k: v for k, v in (w.get("settings") or {}).items() if k != ORIENTATION}
-        if other != usual:
-            settings[ORIENTATION] = other
+        settings = turned(w.get("settings") or {})
         w.update(frame=[at[0] - px, at[1] - py, *size], settings=settings)
         if not settings:
             del w["settings"]
@@ -193,6 +213,32 @@ def _grids(w):
     return [n for n in range(2, count) if len(controller_layout.lines(count, n)) > 1]
 
 
+def _fits(w):
+    """The grids the bar offers choice `w` to fit in, as columns, the most first: for each number
+    of lines the fewest columns that hold its steps (10 steps: 5 × 2, 4 × 3, 2 × 5), where the
+    lines come out so (7 steps 3 across are 2 lines, 3 and 4: not offered)."""
+    count = _count(w)
+    return [n for n in reversed(_grids(w))
+            if len(controller_layout.lines(count, n)) == math.ceil(count / n) and n == math.ceil(count / math.ceil(count / n))]
+
+
+def _count(w):
+    """How many steps choice `w` has: its choices, or as many as it says (a Router's inputs: the most)."""
+    settings = w.get("settings") or {}
+    v = settings.get("choices") if isinstance(settings.get("choices"), list) else settings.get("steps")
+    return len(v) if isinstance(v, list) else v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 1
+
+
+def _shape(w, columns):
+    """(Steps across, lines, the gap between its lines) of choice `w` drawn `columns` across: None
+    a row, 1 a column (one control, its steps down it), more a grid (a row to the line)."""
+    count = _count(w)
+    if columns == 1:
+        return 1, count, 0
+    lines = controller_layout.lines(count, columns)
+    return max(lines[:-1] or lines), len(lines), controller_layout.GRID_GAP
+
+
 def forms(w):
     """What widget `w` can become and still play the same thing (the builder's swap), but what it
     is: [{"kind", "label": the bar's text, "columns": a choice's as a grid}]."""
@@ -200,19 +246,20 @@ def forms(w):
     if w["kind"] in controller_layout.FLOATS and not settings.get("spring"):
         return [{"kind": k, "label": k.replace("_", " ").capitalize()} for k in controller_layout.FLOATS if k != w["kind"]]
     if w["kind"] == "choice":
-        row = [{"kind": "choice", "label": "Row"}] if _grid(w) else []
-        return row + [{"kind": "choice", "label": f"Grid, {n} across", "columns": n} for n in _grids(w) if n <= GRID_MOST and n != _grid(w)]
+        count = _count(w) if isinstance(settings.get("choices"), list) else None      # a Router's inputs: as many as it offers
+        row = [{"kind": "choice", "label": f"Row, {count} × 1" if count else "Row"}] if _grid(w) else []
+        fits = [{"kind": "choice", "label": f"Fit in {n} × {math.ceil(count / n)}", "columns": n} for n in _fits(w) if n != _grid(w)]
+        column = [{"kind": "choice", "label": f"Column, 1 × {count}" if count else "Column", "columns": 1}] if _grid(w) != 1 else []
+        return row + fits + column
     return []
 
 
 def _reformed(frame, was, now, corner, canvas):
-    """A choice's frame as its lines change from `was` to `now` (controller_layout.lines), its steps
-    as big as they were: its top left corner where it was, kept on the canvas (`corner`: its
-    container's)."""
-    gap = controller_layout.GRID_GAP
+    """A choice's frame as its shape changes from `was` to `now` (`_shape`), its steps as big as
+    they were: its top left corner where it was, kept on the canvas (`corner`: its container's)."""
     x, y, width, height = frame
-    step = width / max(was[:-1] or was), (height + gap) / len(was) - gap      # a step's width (a full line's), a line's height
-    size = [max(LEAST, int(round(v))) for v in (step[0] * max(now[:-1] or now), (step[1] + gap) * len(now) - gap)]
+    step = width / was[0], (height + was[2]) / was[1] - was[2]          # a step's width (a full line's), a line's height
+    size = [max(LEAST, int(round(v))) for v in (step[0] * now[0], (step[1] + now[2]) * now[1] - now[2])]
     size = [min(v, most) for v, most in zip(size, canvas)]
     at = [max(0, min(v + o, most - s)) - o for v, o, s, most in zip((x, y), corner, size, canvas)]
     return [*at, *size]
@@ -224,19 +271,19 @@ def _kind(doc, page, op):
     name, settings = _called(first), first.get("settings") or {}
     if first["kind"] == "choice" and kind == "choice":
         count = len(settings["choices"]) if isinstance(settings.get("choices"), list) else 0
-        if columns is not None and settings.get("labels") == "inputs":
-            raise Error(f"{name}'s steps are a Router's inputs, as many as it offers: it stays a row")
-        if columns is not None and settings.get("labels", "names") != "names":
-            raise Error(f"{name}'s steps aren't names: it stays a row")
-        if columns is not None and (isinstance(columns, bool) or columns not in _grids(first)):
+        grid = columns is not None and (isinstance(columns, bool) or columns != 1)     # a row and a column are one control: any steps
+        if grid and settings.get("labels") == "inputs":
+            raise Error(f"{name}'s steps are a Router's inputs, as many as it offers: it is a row or a column")
+        if grid and settings.get("labels", "names") != "names":
+            raise Error(f"{name}'s steps aren't names: it is a row or a column")
+        if grid and (isinstance(columns, bool) or columns not in _grids(first)):
             raise Error(f"a grid's columns are a whole number that makes more than one line of its {count} choices "
                         f"({', '.join(map(str, _grids(first))) or 'none does'}), not {columns!r}")
         if columns == _grid(first):
-            raise Error(f"{name} is {f'a grid {columns} across' if columns else 'a row'} already")
-        def made(old, frame):
-            return {**{k: v for k, v in old.items() if k != "columns"}, **({"columns": columns} if columns else {})}
-        did = f"Make {name} a {'grid' if columns else 'row'}"
-        reform = (controller_layout.lines(count, _grid(first)), controller_layout.lines(count, columns))
+            raise Error(f"{name} is {_formed(columns)}{f' {columns} across' if grid else ''} already")
+        made = _columns(columns)
+        did = f"Make {name} {_formed(columns)}"
+        reform = (_shape(first, _grid(first)), _shape(first, columns))
     elif first["kind"] in controller_layout.FLOATS:
         can = ", ".join(_a(k) for k in controller_layout.FLOATS[:-1]) + f" or {_a(controller_layout.FLOATS[-1])}"
         if kind not in controller_layout.FLOATS:
@@ -445,7 +492,7 @@ class Builder:
         return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names,
                 "warnings": controller_layout.warnings(reading["doc"]), "notes": list(self.layout.notes),
                 "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
-                "grid": controller_layout.GRID, "turns": list(STANDS),
+                "grid": controller_layout.GRID, "turns": list(TURNS),
                 "forms": {w["id"]: can for w, can in ((w, forms(w)) for w in every) if can}}
 
     def edit(self, who, op):

@@ -33,8 +33,10 @@ def script(name):
 
 
 def node(name, type="BUTTON", tag="", color=(1, 1, 1), frame=(0, 0, 100, 40), visible=True, interactive=True,
-         steps=1, text_size=15, messages=(True,), children=(), **values):
+         steps=1, text_size=15, messages=(True,), children=(), orientation=None, **values):
+    orientation = orientation if orientation is not None else 1 if type == "RADIO" else 0      # TouchOSC's: 1 and 3 lie across
     return {"name": name, "type": type, "tag": tag, "color": list(color), "frame": list(frame), "visible": visible,
+            "orientation": orientation,
             "interactive": interactive, "steps": steps, "textSize": text_size, "messages": list(messages),
             "children": list(children), "values": {"x": 0, "y": 0, "touch": False, "text": "", **values}}
 
@@ -429,6 +431,13 @@ case("CHOICE", "a Router's inputs: the count sizes the row and spreads its label
          hear(INPUT, 2), expect(x=1), hand("x", 0), expect(sent=[[INPUT, [1]]]),
          hear(COUNT, 3), expect(x=1, steps=3, sent=[])],
      around=[label(f"row_{i}") for i in range(1, 5)])
+case("CHOICE", "a Router's inputs turned to a column: the count spreads its labels down it",
+     node("col", "RADIO", tag=f"inputs {INPUT} {COUNT} 1 2", steps=2, frame=(100, 20, 40, 400), orientation=0, messages=(True, True, True)), [
+         init(), hear(COUNT, 4),
+         expect({"col_1.frame": [100, 20, 40, 100], "col_2.frame": [100, 120, 40, 100], "col_4.frame": [100, 320, 40, 100],
+                 "col_4.visible": True}, took=[True], steps=4),
+         hear(COUNT, 2), expect({"col_2.frame": [100, 220, 40, 200], "col_3.visible": False}, steps=2)],
+     around=[label(f"col_{i}", frame=(100, 20, 40, 200)) for i in range(1, 5)])
 case("CHOICE", "on a shared page: follows tab t's address, hidden for a Group without it",
      node("mode", "RADIO", tag="names /a/mode|-|/c/mode add mult", steps=2, messages=(True, False, False)), [
          init(), target(2, 3, (0.1, 0.2, 0.3)),

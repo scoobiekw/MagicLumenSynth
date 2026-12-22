@@ -358,6 +358,43 @@ def test_a_row_of_choices_made_a_grid_is_served_as_its_lines_and_a_grid_made_a_r
     assert names(again[3])[first + "_line2"][0] == lines[1][0]            # the same ids each time it is made
 
 
+def test_a_row_of_buttons_turned_is_served_as_a_column_and_a_grid_fitted_as_its_lines(instrument):
+    root, _, fresh = instrument
+    inputs, row = "perform/choice/side_a_src1/program", "perform/choice/mirror1/mirror"
+    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "turn", "page": "perform", "id": inputs},
+                                           {"do": "turn", "page": "perform", "id": row})
+    assert notes == [] and frames(shown) == frames(doc)
+    read = {w["id"]: w for w, _ in controller_layout.placed(shown["pages"][0])}
+    was = {w["id"]: w for w, _ in controller_layout.placed(fresh["pages"][0])}
+    assert read[inputs]["settings"] == {**was[inputs]["settings"], "columns": 1}       # read back from the served tree: a column
+    assert read[row]["settings"] == {**was[row]["settings"], "columns": 1}
+    before, after = names(root), names(tree)
+    for wid, steps in ((inputs, 7), (row, 7)):
+        radio = after[nodes[wid][0]]
+        x, y, w, h = layout_tree._prop(radio, "frame")
+        assert layout_tree._prop(radio, "orientation") == 0 and layout_tree._prop(radio, "steps") == steps and h > w
+        assert radio[3:5] == before[nodes[wid][0]][3:5]                  # what it plays is the generator's
+        assert layout_tree._prop(radio, "tag") == layout_tree._prop(before[nodes[wid][0]], "tag")
+        named = [after[n] for n in nodes[wid][1:] if not n.endswith("_name")][:steps]
+        for i, n in enumerate(named):                                    # each step's name on its step, down the column
+            assert all(abs(a - b) <= 1 for a, b in zip(layout_tree._prop(n, "frame"), [x, y + i * h / steps, w, h / steps]))
+    back = built(root, fresh, {"do": "turn", "page": "perform", "id": row}, {"do": "turn", "page": "perform", "id": row})
+    again = {w["id"]: w for w, _ in controller_layout.placed(back[1]["pages"][0])}[row]      # a row again, as big as it was
+    assert again["settings"] == was[row]["settings"] and again["frame"][2:] == was[row]["frame"][2:]
+    assert layout_tree._prop(names(back[3])[nodes[row][0]], "orientation") == 1
+    # a grid 2 across turned: its 3 lines of 2 as 2 lines of 3, and a column fitted in a grid
+    grid = "perform/choice/side_a_s1_geo/mirror"
+    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "turn", "page": "perform", "id": grid},
+                                           {"do": "turn", "page": "perform", "id": row},
+                                           {"do": "kind", "page": "perform", "id": row, "kind": "choice", "columns": 4})
+    assert notes == [] and frames(shown) == frames(doc)
+    read = {w["id"]: w for w, _ in controller_layout.placed(shown["pages"][0])}
+    assert read[grid]["settings"]["columns"] == 3 and read[row]["settings"]["columns"] == 4
+    after = names(tree)
+    lines = [after[n] for n in (nodes[row][0], nodes[row][0] + "_line2")]
+    assert [layout_tree._prop(n, "steps") for n in lines] == [4, 3] and all(layout_tree._prop(n, "orientation") == 1 for n in lines)
+
+
 def test_what_the_tree_cant_show_yet_is_noted_and_left_as_the_generator_made_it(instrument):
     root, _, fresh = instrument
     doc = copy.deepcopy(fresh)

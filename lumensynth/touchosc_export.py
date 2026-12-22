@@ -152,12 +152,18 @@ local function resize(n)
   quiet = true
   self.steps = n
   quiet = false
+  local down = self.orientation == 0 or self.orientation == 2     -- a column (the builder's Turn): its steps' names down it
+  if Orientation ~= nil then down = down or self.orientation == Orientation.NORTH or self.orientation == Orientation.SOUTH end
   local x, w = self.frame.x, self.frame.w / n
+  if down then x, w = self.frame.y, self.frame.h / n end
   for i = 1, MAX do
     local label = self.parent:findByName(self.name .. "_" .. i)
     if label ~= nil then
       label.visible = i <= n
-      if i <= n then
+      if i <= n and down then
+        label.frame.y = math.floor(x + (i - 1) * w + 0.5)
+        label.frame.h = math.floor(w + 0.5)
+      elseif i <= n then
         label.frame.x = math.floor(x + (i - 1) * w + 0.5)
         label.frame.w = math.floor(w + 0.5)
       end
