@@ -1017,6 +1017,42 @@ def test_the_ptz_inputs_nest_controls_are_its_setup_pages_head_without_the_name(
     assert h.graph.values(h.graph.instances["ndi_ptz_head"])["preset"] == 5
 
 
+def test_routing_another_source_leaves_the_ptz_panel_itself_as_it_was(instrument):
+    """A group that changed is served as the whole layout again (served_layout.py): the routes the
+    layout was made with are on a control beside the panel, so a rename after routing another
+    source still goes as an update of a few controls."""
+    before = touchosc_wire.tree(zlib.decompress(instrument_layout(instrument)[0]))
+    ptz = camera_panel(instrument_layout(instrument)[0])[0]
+    matrix = next(i for i in instrument.graph.instances.values() if i.manifest.id == "matrix")
+    for port in [p for p in matrix.values.targets if str(p).startswith("out")]:
+        instrument.apply_control_message(f"/lumensynth/{matrix.id}/{port}", [float(ptz)])
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    after = touchosc_wire.tree(zlib.decompress(instrument_layout(instrument)[0]))
+    changed = touchosc_wire.changed(before, after)
+    assert changed and not any(n[5] for n in changed)
+
+
+def test_a_ptz_camera_with_more_controls_than_fit_keeps_its_faders_tall(instrument):
+    """The panel holds as many of the Group's camera Controls as leave its faders usable, those
+    marked for performance first; the rest are on the Setup page."""
+    marked = {a for n in played(camera_panel(instrument_layout(instrument)[0])[1]) for a in paths(n)}
+    patch = instrument.patch()
+    group = next(g for g in patch["groups"] if any(c["param"][0] == "ndi_ptz_head" for c in g["controls"]))
+    has = {c["param"][1] for c in group["controls"] if c["param"][0] == "ndi_ptz_head"}
+    more = [{"id": f"more_{p.id}", "name": p.name or p.id, "param": ["ndi_ptz_head", p.id]}
+            for p in instrument.graph.instances["ndi_ptz_head"].manifest.parameters
+            if p.type in touchosc_export.CONTROLS and p.id not in has]
+    group["controls"] = more + group["controls"]
+    instrument.load_patch(patch)
+    _, panel = camera_panel(instrument_layout(instrument)[0])
+    w, h = frame(panel)[2:]
+    assert marked <= {a for n in played(panel) for a in paths(n)}
+    assert all(frame(n)[3] >= touchosc_export.MIN_BODY for n in played(panel) if n.get("type") == "FADER")
+    assert all(frame(n)[3] >= touchosc_export.MIN_BODY - touchosc_export.HEAD_H for n in played(panel) if n.get("type") == "XY")
+    assert all(x >= 0 and y >= 0 and x + bw <= w and y + bh <= h for x, y, bw, bh in map(frame, panel.findall("children/node")))
+
+
 def test_a_ptz_groups_nest_controls_need_no_performance_marks(instrument):
     """A patch saved before its PTZ head's parameters were marked for performance has them on the
     Nest page as on its Setup page all the same, and none of its colour's or geometry's marked ones."""

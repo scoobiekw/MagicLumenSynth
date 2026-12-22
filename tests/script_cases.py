@@ -309,15 +309,18 @@ case("NEST_FADER+SPRING", "routed elsewhere while held, it still stops the camer
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 2), touch(False),
          expect(took=[True], x=0.9, sent=[["/c/focus_speed", [0]]])],
      around=[label("f_name")])
-case("CAMERA", "shows while the tab's output routes its input, its controls and card in the tab's colour",
-     node("cam", "GROUP", tag=f"{OUT1}=2 {OUT2}=3\ninput 3", messages=(True, True), children=[
+case("CAMERA", "shows its panel while the tab's output routes its input, its controls and card in the tab's colour",
+     node("cam_routes", tag=f"{OUT1}=2 {OUT2}=3\ninput 3", messages=(True, True), visible=False), [
+         init(), expect({"cam.visible": False}),
+         target(1, 2, (1, 0.8, 0.6)),
+         expect({"cam.visible": False, "pan.color": [1, 0.8, 0.6], "head_card.color": [1, 0.8, 0.6],
+                 "head_card.alpha": 0.13, "pan_name.color": WHITE}),
+         target(2, 2, (0.1, 0.2, 0.3)), expect({"cam.visible": True, "pan.color": [0.1, 0.2, 0.3]}, sent=[]),
+         hear(OUT2, 1), expect({"cam.visible": False}, took=[True]), hear(OUT1, 3), expect({"cam.visible": False}, took=[True]),
+         hear(OUT2, 3), expect({"cam.visible": True}, took=[True]), hear("/lumensynth/cam1/iris", 1), expect(took=[False], sent=[])],
+     around=[node("cam", "GROUP", children=[
          node("pan", "XY", color=BASE), node("head_card", "BOX", color=(*BASE, 0.13), interactive=False),
-         label("pan_name", interactive=False, color=WHITE)]), [
-         init(), target(1, 2, (1, 0.8, 0.6)),
-         expect({"pan.color": [1, 0.8, 0.6], "head_card.color": [1, 0.8, 0.6], "head_card.alpha": 0.13, "pan_name.color": WHITE}, visible=False),
-         target(2, 2, (0.1, 0.2, 0.3)), expect({"pan.color": [0.1, 0.2, 0.3]}, visible=True, sent=[]),
-         hear(OUT2, 1), expect(took=[True], visible=False), hear(OUT1, 3), expect(took=[True], visible=False),
-         hear(OUT2, 3), expect(took=[True], visible=True), hear("/lumensynth/cam1/iris", 1), expect(took=[False], sent=[])])
+         label("pan_name", interactive=False, color=WHITE)])])
 
 FX_A, FX_B = "/lumensynth/side_a_fx/mix", "/lumensynth/side_b_fx/mix"
 case("DOUBLE_TAP", "two taps send back where it was, then the reset",

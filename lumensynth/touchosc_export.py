@@ -1931,9 +1931,10 @@ function update()
 end
 """ % {"hold": HOLD_SECONDS}
 CAMERA_SCRIPT = """\
--- A Nest page's PTZ camera panel for MagicLumenSynth, a group of the camera's controls laid out as
--- on its Setup page: it shows while the output of the tab picked routes that camera's input, its
--- controls in the tab's colour. The tag's first line is each tab's crosspoint address and the
+-- A Nest page's PTZ camera panel for MagicLumenSynth: this control, <panel>_routes, shows the group
+-- beside it, <panel>, of the camera's controls laid out as on its Setup page, while the output of
+-- the tab picked routes that camera's input, its controls in the tab's colour. (Not the group's own
+-- script: the routes change, and a group that changed is served as the whole layout.) The tag's first line is each tab's crosspoint address and the
 -- input it routes, "<address>=<n> ...", its second "input <n>", this camera's. Its messages: one
 -- receive-only per tab's crosspoint. The master row's "target" {t, n, r, g, b} switches tabs.
 local crosspoints, routed = {}, {}
@@ -1951,21 +1952,28 @@ local function parse()
   input = tonumber(string.match(self.tag, "input (%d+)$"))
 end
 
+local function panel()
+  return self.parent:findByName((string.gsub(self.name, "_routes$", "")))
+end
+
 local function show()
-  self.visible = routed[active] == input
+  local p = panel()
+  if p ~= nil then p.visible = routed[active] == input end
 end
 
 function init()
   parse()
+  show()
 end
 
 function onReceiveNotify(key, value)
   if key ~= "target" then return end
   if input == nil then parse() end
   active = value[1]
-  if value[3] ~= nil then
-    for i = 1, #self.children do        -- its controls and its card (as opaque as it was), not their names
-      local c = self.children[i]
+  local p = panel()
+  if p ~= nil and value[3] ~= nil then
+    for i = 1, #p.children do           -- its controls and its card (as opaque as it was), not their names
+      local c = p.children[i]
       if c.interactive or string.find(c.name, "_card") ~= nil then
         c.color = Color(value[3], value[4], value[5], c.color.a)
       end
@@ -2074,16 +2082,18 @@ def nest_camera(pp, name, inst, port, camera, salvos):
     buttons' frames on the page). Its frame is its controls' alone, clear of the grid's touches.
     It holds the camera's Controls of the Group feeding Matrix `inst`'s `port` (of a camera in no
     Group: its parameters marked for performance and its choices of auto or manual); the
-    preset buttons (#668) stand at its right in place of its Preset and Recall."""
+    preset buttons (#668) stand at its right in place of its Preset and Recall. Of more Controls
+    than leave its faders MIN_BODY tall, those that fit, the ones marked for performance and the
+    choices of auto or manual first: its Setup page has the rest."""
+    first = {*_marked(camera), "focus_mode", "exposure"}
     src = inst.wires[port][0]
     gid = pp.group_of.get(src)
     if gid is not None and gid != pp.group_of.get(inst.id):
         controls = [(c.get("name") or _readable(c["id"]), pp.resolve(*c["param"]))
                     for c in pp.controls_on(pp.by_id[gid]) if groups.on_touchosc(c) and c["param"][0] == camera.id]
     else:
-        ids = _marked(camera)
         controls = [(p.name or _readable(p.id), (camera, p)) for p in camera.manifest.parameters
-                    if p.id in ids or p.id in ("focus_mode", "exposure")]
+                    if p.id in first]
     slots = [Slot(f"{name}_{camera.id}_{ip[1].id}", text, [ip], [pp.named(ip)]) for text, ip in controls
              if ip is not None and ip[1].type in CONTROLS and ip[1].id not in NEST_CAMERA_LEAVES]
     x0, y0, _, bh, _, dy = NEST_BUTTON
@@ -2094,7 +2104,20 @@ def nest_camera(pp, name, inst, port, camera, salvos):
     height = NEST_H - top
     pw = _nest(NEST_PRESET_W)
     presets_w = NEST_PRESET_COLUMNS * (pw + GAP) - GAP
-    placed, _ = _arrange(slots, height - 2 * CARD_PAD + HEAD_H, SIZE[0] - 2 * MARGIN - presets_w - GROUP_GAP)
+    body = height - 2 * CARD_PAD + HEAD_H
+
+    def fitted(some):                                   # laid out, or None when they don't all fit
+        placed, left_out = _arrange(some, body, SIZE[0] - 2 * MARGIN - presets_w - GROUP_GAP)
+        short = any(it[0] in ("fader", "xy") and f[3] < MIN_BODY for it, f in placed)
+        return None if left_out or short or any(f[1] + f[3] > MARGIN + body for it, f in placed if it[0] != "card") else placed
+    placed = fitted(slots)
+    if placed is None:
+        placed, kept = [], set()
+        for s in sorted(slots, key=lambda s: s.present[0][1].id not in first):
+            more = fitted([t for t in slots if id(t) in kept or t is s])
+            if more is not None:
+                placed = more
+                kept.add(id(s))
     own = [(it, f) for it, f in placed if it[0] not in ("card", "head", "bypass", "name_bar")]
     up = min((f[1] for _, f in own), default=0) - CARD_PAD              # over the room its name had
     own = [(it, (x, y - up, w, h)) for it, (x, y, w, h) in own]
@@ -2353,10 +2376,12 @@ def _nest_nodes(pp, name, inst, ports, colour):
         out.append(label(fname + "_name", first or "", below, nest_name_size(first or ""), visible=first is not None))
     routes = " ".join(f"{a}={r}" for a, r in zip(crosspoints, routed))
     for n, (where, items, _) in panels.items():     # a PTZ camera's own panel: its controls as on Setup
+        out.append(node("BOX", f"{name}_camera{n}_routes", (where[0], where[1], 1, 1),       # shows it, by the routes
+                        [prop("color", "c", colour), prop("background", "b", False), prop("interactive", "b", False),
+                         prop("visible", "b", False), prop("tag", "s", f"{routes}\ninput {n}"), prop("script", "s", CAMERA_SCRIPT)],
+                        messages="".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)))
         out.append(node("GROUP", f"{name}_camera{n}", where,
-                        [prop("background", "b", False), prop("interactive", "b", True), prop("tag", "s", f"{routes}\ninput {n}"),
-                         prop("script", "s", CAMERA_SCRIPT), prop("visible", "b", bool(routed) and routed[0] == n)],
-                        messages="".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints),
+                        [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", False)],
                         children=[c for item, frame in items for c in _item_nodes(pp, name, item, frame, colour)]))
     shows = bool(routed) and routed[0] in cameras
     for k in range(NEST_PRESETS if cameras else 0):  # a PTZ camera's presets (#668): a tap recalls, a hold stores

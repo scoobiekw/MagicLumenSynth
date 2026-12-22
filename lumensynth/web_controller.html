@@ -1268,7 +1268,7 @@ B.SPRING = (self, env) => {
   };
 };
 
-B.CAMERA = (self, env) => {        // a PTZ camera's panel: shown while the tab's output routes its input
+B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while the tab's output routes its input
   let crosspoints = [], routed = {}, active = 1, input = null;
   function parse() {
     crosspoints = [];
@@ -1278,14 +1278,16 @@ B.CAMERA = (self, env) => {        // a PTZ camera's panel: shown while the tab'
     }
     input = tonum(param(self.tag, /input (\d+)$/, null));
   }
-  const show = () => { self.visible = routed[active] === input; };
-  env.init = () => parse();
+  const panel = () => self.parent.findByName(self.name.replace(/_routes$/, ""));
+  const show = () => { const p = panel(); if (p) p.visible = routed[active] === input; };
+  env.init = () => { parse(); show(); };
   env.onReceiveNotify = (key, value) => {
     if (key !== "target") return;
     if (input === null) parse();
     active = value[0];
-    if (value[2] !== undefined) {
-      for (const c of self.children) if (c.interactive || c.name.includes("_card")) c.color = Color(value[2], value[3], value[4], c.color.a);
+    const p = panel();
+    if (p && value[2] !== undefined) {
+      for (const c of p.children) if (c.interactive || c.name.includes("_card")) c.color = Color(value[2], value[3], value[4], c.color.a);
     }
     show();
   };
