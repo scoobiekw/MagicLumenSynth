@@ -872,6 +872,25 @@ def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongve
     assert "focus" in r.host.service("ptz1", "ptz").report()["unsupported"]
 
 
+def test_manual_focus_stays_manual_through_a_zoom(running):
+    """The Tongveo turns its autofocus on with any zoom: manual is asked for again once it rests.
+    With autofocus on, a zoom asks for nothing."""
+    r = running(profile="Tongveo", max_speed=1.0)
+    r.ready()
+    manual = visca.focus_mode("manual")
+    r.send("zoom", 0.2)
+    assert r.run(WAIT, until=lambda: r.cam.position()[2] > 100 and not r.cam.moving())
+    r.run(2.0)
+    assert manual not in r.cam.commands_since()
+    r.send("focus_mode", "manual")
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
+    r.send("zoom", 0.5)
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x02)        # the camera's own doing
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
+    r.run(1.5)
+    assert r.cam.settings[0x38] == 0x03 and not r.cam.moving() and r.value("focus_mode") == "manual"
+
+
 def test_stop_and_leaving_the_camera_stop_the_focus_drive_too(running):
     r = running()
     assert r.run(WAIT, until=lambda: r.value("gain") != 0)

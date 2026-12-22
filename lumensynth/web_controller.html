@@ -1240,6 +1240,10 @@ B.JOYSTICK = (self, env, text) => {
       }
     } else if ((key === "x" || key === "y") && held) drive(shaped(self.values.x), shaped(self.values.y));
   };
+  function centre() { if (!self.values.touch && stick() !== null) { self.values.x = 0.5; self.values.y = 0.5; } }
+  const notified = env.onReceiveNotify, received = env.onReceiveOSC;
+  if (notified) env.onReceiveNotify = (key, value) => { notified(key, value); centre(); };
+  if (received) env.onReceiveOSC = message => { const done = received(message); centre(); return done; };
 };
 
 B.SPRING = (self, env) => {

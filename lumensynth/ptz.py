@@ -106,6 +106,7 @@ FOLLOW_LAG = 0.5        # following the zoom: seconds before a drive or a stop s
 FOLLOW_EASE = 0.5       # seconds it aims to close the distance in: slower as it gets near
 FOLLOW_KEEP = (0.3, 0.7)    # it keeps a drive's speed until the one it wants is this share of it slower, or faster
 FOLLOW_REST = 0.15      # seconds the target holds still before the last small move onto it
+REFOCUS = 1.0           # seconds the zoom rests before manual focus is asked for again (Settings._keep_manual)
 ZOOM_SLACK = 0.02       # the zoom's landing: its lens rests in steps of up to 1.6% of the Tongveo's range
 
 
@@ -675,7 +676,8 @@ class Settings:
     read once (visca.Client.ask) and taken into the parameters, so connecting changes none of them
     (a mode outside the module's choices, such as the Tongveo's white balance EE, is left as the
     parameter has it). Focus, read back with the position, is taken into `focus` while the focus
-    mode is auto, so switching to manual starts where autofocus left it."""
+    mode is auto, so switching to manual starts where autofocus left it. A zoom puts the Tongveo's
+    autofocus back on, so manual is asked for again after each one (_keep_manual)."""
     TRIGGERS = ("focus_one_push", "white_balance_one_push", "home", "recall", "store")
 
     def __init__(self, profile):
@@ -684,6 +686,19 @@ class Settings:
         self.asked_at = None
         self.fired = None           # the Triggers' counts as last seen
         self.focusing = None        # the focus drive last sent while focus_speed is off zero
+        self.zoomed = (None, None)  # the zoom as last read, and since when; no time: nothing to ask for
+
+    def _keep_manual(self, params, zoom, now, client):
+        """Ask for manual focus again once a zoom, whoever moved it, has rested REFOCUS s: the
+        Tongveo turns its autofocus on with any zoom and leaves it on (measured 2026-12-22), and
+        by then it has focused for the new zoom, which manual holds."""
+        last, since = self.zoomed
+        if zoom != last:
+            self.zoomed = (zoom, None if last is None else now)
+        elif since is not None and now - since >= REFOCUS:
+            self.zoomed = (zoom, None)
+            if params["focus_mode"] == "manual" and self.focusing is None:      # a focus drive is manual already
+                client.send("focus_mode", visca.focus_mode("manual"))
 
     def _can(self, feature):
         return feature in self.profile.supports
@@ -732,6 +747,7 @@ class Settings:
                 if s or self.focusing is not None:
                     client.send("focus_speed", drive)
                 self.focusing = drive if s else None
+            self._keep_manual(params, rb.get("zoom"), now, client)
         if self._can("focus_position"):
             f = float(params["focus"])
             if params["focus_mode"] == "auto":  # autofocus: the parameter follows the camera

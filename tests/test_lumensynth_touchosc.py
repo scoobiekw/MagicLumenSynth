@@ -1044,6 +1044,42 @@ def route(c, crosspoint, n):
     c.g.onReceiveOSC(c.lua.eval(f"{{'{crosspoint}', {{{{value = {n}}}}}}}"))
 
 
+def test_the_ptz_pad_starts_in_the_middle_and_sends_nothing_for_it(instrument):
+    """The Nest page's pad plays other inputs' X and Y too, or none: wherever it was left, routing
+    the PTZ input, or picking a tab that shows it, puts it in the middle, sending nothing. A finger
+    on it isn't moved, and another input's pad stays where it is."""
+    pytest.importorskip("lupa.lua51")
+    blob, _ = instrument_layout(instrument)
+    kids, page = nest_kids(blob), tab_row(blob, "master")[1][1]
+    out = "/lumensynth/sources/output"
+    pad = next(n for k, n in kids.items() if re.match(rf"^{page}_xy\d+$", k) and "joystick:" in prop(n, "tag"))
+    entries = next(w for w in prop(pad, "tag").split("\n") if w.startswith("joystick:"))[len("joystick:"):].split("|")
+    ptz = blocks_of(pad)[next(k for k, e in enumerate(entries) if e != "-")]
+
+    def left_at(x, y):
+        c = placed(prop(pad, "script"), prop(pad, "tag"),
+                   [m.findtext("enabled") == "1" for m in pad.findall("messages/osc")], ["_name"])
+        c.lua.execute("Color = function(r, g, b) return {r = r, g = g, b = b} end")
+        route(c, f"{out}1", 1)
+        c.self["values"]["x"], c.self["values"]["y"] = x, y
+        c.sent.clear()
+        return c
+
+    def stick_sent(c):
+        return [m for m in c.sent if "ndi_ptz_head" in m[0]]
+    c = left_at(0, 0)
+    route(c, f"{out}1", ptz)
+    assert (c.self["values"]["x"], c.self["values"]["y"]) == (0.5, 0.5) and not stick_sent(c)
+    c = left_at(0, 0.2)
+    route(c, f"{out}2", ptz)                                            # the other tab's output
+    assert (c.self["values"]["x"], c.self["values"]["y"]) == (0, 0.2)
+    c.g.onReceiveNotify("target", c.lua.eval("{2}"))
+    assert (c.self["values"]["x"], c.self["values"]["y"]) == (0.5, 0.5) and not stick_sent(c)
+    c.self["values"]["touch"], c.self["values"]["x"] = True, 0.9
+    route(c, f"{out}2", ptz)
+    assert c.self["values"]["x"] == 0.9
+
+
 def test_the_ptz_cameras_focus_springs_back_and_its_auto_buttons_change_its_modes(instrument):
     """On the Nest page and the Setup page the PTZ head's focus is a fader that drives while it is
     held (SPRING_SCRIPT): let go, it goes back to its middle and sends 0 to the camera the touch

@@ -2525,7 +2525,9 @@ JOYSTICK_SCRIPT = """\
 -- the camera slowly; letting go springs the pad back to its centre and sends 0: the camera stops.
 -- A joystick block's messages neither send nor receive (the host's speeds don't move it): this
 -- sends. A block that is "-" is an ordinary pad's (a Nest page's pad plays other inputs' X and Y
--- too): its own messages send, and the pad neither springs back nor sets a mode.
+-- too): its own messages send, and the pad neither springs back nor sets a mode. When the tab or
+-- the routing turns the pad from one of those into a joystick, it goes to its centre, and nothing
+-- is sent: no feedback would move it from where the other input had it.
 local DEAD = %(dead)s
 local sticks, held = nil, false
 
@@ -2590,6 +2592,30 @@ function onValueChanged(key)
     end
   elseif (key == "x" or key == "y") and held then
     drive(shaped(self.values.x), shaped(self.values.y))
+  end
+end
+
+local function centre()
+  if not self.values.touch and stick() ~= nil then
+    self.values.x = 0.5
+    self.values.y = 0.5
+  end
+end
+
+local notify_chained = onReceiveNotify
+if notify_chained ~= nil then
+  function onReceiveNotify(key, value)
+    notify_chained(key, value)
+    centre()
+  end
+end
+
+local osc_chained = onReceiveOSC
+if osc_chained ~= nil then
+  function onReceiveOSC(message, connections)
+    local done = osc_chained(message, connections)
+    centre()
+    return done
   end
 end
 """ % {"dead": STICK_DEAD}

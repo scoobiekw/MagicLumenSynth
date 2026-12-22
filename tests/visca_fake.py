@@ -10,7 +10,7 @@
 - an inquiry is answered with where the head is now, also mid-move;
 - a zoom drive the other way without a stop between is acknowledged and ignored;
 - focus only drives (`04 08 2p/3p/00`, FOCUS_RATE units/s at speed 7, between FOCUS_RANGE's
-  ends); a direct focus position (`04 48`) is acknowledged and ignored, unless `direct_focus`;
+  ends); any zoom turns its autofocus on, and a focus drive turns it off; a direct focus position (`04 48`) is acknowledged and ignored, unless `direct_focus`;
 - focus, exposure, white balance, Home and presets are kept and read back; its white balance
   mode reads EE, outside Sony's set, as the Tongveo's does. Home and a preset recall move the
   head as an absolute move does;
@@ -262,6 +262,8 @@ class FakeCamera:
                 if "focus_speed" in self.refuse:
                     return False
                 p = m[4]
+                if p:
+                    self.settings[0x38] = 0x03
                 speed = FOCUS_RATE * ((p & 0x0F) + 1) / 8
                 way = {0x20: -1, 0x30: 1}.get(p & 0xF0, 0)   # far: towards FOCUS_RANGE's low end
                 self.focus_axis.drive(way * speed)
@@ -300,12 +302,15 @@ class FakeCamera:
                 elif p & 0xF0 in (0x20, 0x30):
                     rate = ZOOM_DRIVE[p & 0x07]
                     way = 1 if p & 0xF0 == 0x20 else -1
+                    self.settings[0x38] = 0x02
                     if self.zoom.velocity * way >= 0:       # the other way: acknowledged and ignored
                         self.zoom.drive(rate * way)
                 else:
                     return False
                 return True
             if len(m) == 9 and m[:4] == b"\x81\x01\x04\x47" and m[8] == 0xFF:      # zoom absolute
+                if _val(m[4:8]) != self.zoom.reading:
+                    self.settings[0x38] = 0x02
                 self.zoom.go(_val(m[4:8]), ZOOM_RATE)
                 return True
             return False
