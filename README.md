@@ -8,8 +8,8 @@ It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudi
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md). To make a
 module of your own, start with [Writing a module](docs/writing-a-module.md).
 
-**Docs:** [QuickStart, User Guide, API reference and Programmer's Guide](docs/guide/index.md). Each release publishes
-them as a website, at kennedy-williams.net/unclemagic/lumensynth.
+**Docs:** [QuickStart, User Guide, API reference and Programmer's Guide](docs/guide/index.md). Each full release
+publishes them as a website, at kennedy-williams.net/unclemagic/lumensynth.
 
 **Download:** [the latest release](https://github.com/scoobiekw/MagicLumenSynth/releases/latest)
 (Windows and Mac builds, with its notes).

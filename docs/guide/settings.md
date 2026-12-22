@@ -74,7 +74,8 @@ from **Help > Show the log folder**, and the version from **Help > About MagicLu
 
 ## Keyboard shortcuts
 
-These are the keys as they come, on Windows. On a Mac, <kbd>Ctrl</kbd> is <kbd>Cmd</kbd>. Change them in
+These are the keys as they come, on Windows. On a Mac, <kbd>Ctrl</kbd> is <kbd>Cmd</kbd>, except in the
+Blackout's and the Full Screens' keys, which keep <kbd>Ctrl</kbd>. Change them in
 **File > Settings > Performing > Change keys…**. **Help > Keyboard shortcuts** always shows the ones in use.
 
 <!-- generated: shortcuts -->

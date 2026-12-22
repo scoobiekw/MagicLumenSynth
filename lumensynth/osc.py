@@ -84,7 +84,7 @@ the same path the rest of the host uses:
     /lumensynth/<matrix>/<output>/filtered <n> ...   feedback only: the inputs its Filter leaves out
     /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
-    /lumensynth/<matrix>/salvo/remove <name> remove it
+    /lumensynth/<matrix>/salvo/remove <name>  remove it
     /lumensynth/<matrix>/salvo/loaded <name>   feedback only: the Salvo loaded last
     /lumensynth/<matrix>/label/<output> <text>   name a Matrix's output ("Deck 1"; 1 to 32 characters)
     /lumensynth/<matrix>/filter/<output> <input> <1|0>   check or uncheck a Source in an output's
@@ -114,7 +114,7 @@ the same path the rest of the host uses:
     /lumensynth/<ptz>/ptz/degrees pan|tilt <degrees>   point the camera, in degrees
     /lumensynth/instance/add <module> [<id>]   add an instance (live, at the next frame)
     /lumensynth/instance/remove <id>       remove an instance and its wires
-    /lumensynth/instance/rename <id> <new> give an instance a new id (its addresses follow)
+    /lumensynth/instance/rename <id> <new>  give an instance a new id (its addresses follow)
     /lumensynth/<instance>/name <text>     its display name (the page's; its id stays its address)
     /lumensynth/<instance>/short_label <text>   its short label, for TouchOSC's tabs ("" for none of its own)
     /lumensynth/wire/add <from> <output> <to> <input>   wire an output into an input

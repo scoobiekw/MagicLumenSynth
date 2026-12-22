@@ -88,7 +88,8 @@ def test_the_osc_reference_lists_the_hosts_addresses():
     assert docs_reference.host_addresses() - docs_reference.osc_addresses() == set()
 
 
-def test_every_osc_address_has_a_section():
+def test_every_osc_address_has_a_section_and_says_what_it_does():
+    assert [a for a, words in docs_reference.osc_entries() if not words] == []
     assert [a for a, _ in docs_reference.osc_entries() if docs_reference.osc_section(a) not in docs_reference.OSC_ORDER] == []
 
 

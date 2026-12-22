@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: The release tag or branch to build
+        description: The release tag (0.3.20 or later) or branch to build
         required: true
         default: main
       dry_run:

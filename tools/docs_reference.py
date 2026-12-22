@@ -84,7 +84,6 @@ def _address_entries(doc):
         m = re.match(r" {4}(/\S.*)$", line)
         if m:
             address, *rest = re.split(r" {2,}", m.group(1), maxsplit=1)
-            # a long address may leave one space before its words
             found.append([address.strip(), rest[0] if rest else ""])
         elif found and re.match(r" {20,}\S", line):
             found[-1][1] += " " + line.strip()
@@ -152,7 +151,7 @@ def http_entries():
     out = {}
     for method, route, query, words in found:
         if (method, route) in out:
-            out[method, route][1] += " " + words
+            out[method, route][1] += f". With {query}: {words}"
         else:
             out[method, route] = [query, words]
     return [(method, route, query, words) for (method, route), (query, words) in out.items()]
