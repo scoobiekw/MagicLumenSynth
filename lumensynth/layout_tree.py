@@ -654,15 +654,20 @@ def _plays_as(part, w):
 # controls inside its frame, and the generator keeps that frame clear of the grid's touches, so
 # the group goes where its card goes, and a control moved off it gets a group of its own.
 
-def _carried(page, groups, was, now, nodes):
-    """Move each of `groups` (_routed's, of `page`: its (PAGE, id) entry) with its card, the
-    container read from it: to where the document has that now, as big as it has it. Returns
-    {id(group): its corner on the canvas now} of those that moved."""
+def _held(group, was, nodes):
+    """The ids of the generator's widgets (`was`) read from the children of `group`."""
+    return [wid for wid, (home, _, ns) in nodes.items() if home is group and ns and wid in was]
+
+
+def _carried(groups, page, was, now, nodes):
+    """Move each of `groups` [(a group _routed found on `page` (its (PAGE, id) entry), its box)]
+    with its card, the container read from it: to where the document has that now, as big as it
+    has it. Its widgets are then where the group took them, so their entries in `nodes` and their
+    frames in `was` are changed to say so, for each to be placed from there."""
     _, (px, py), _ = page
-    out = {}
-    for group, box in groups.values():
-        card = next((wid for wid, (home, _, ns) in nodes.items() if home is group and ns
-                     and wid in was and was[wid][0]["kind"] == controller_layout.CONTAINER), None)
+    for group, box in groups:
+        held = _held(group, was, nodes)
+        card = next((wid for wid in held if was[wid][0]["kind"] == controller_layout.CONTAINER), None)
         if card not in now or now[card][1] == was[card][1] or not all(math.isfinite(v) for v in now[card][1]):
             continue
         (ax, ay, aw, ah), (bx, by, bw, bh) = was[card][1], now[card][1]
@@ -671,26 +676,29 @@ def _carried(page, groups, was, now, nodes):
         corner = round(bx - (ax - ox) * sx), round(by - (ay - oy) * sy)
         _set(group, "frame", _placed([corner[0] - px, corner[1] - py, gw * sx, gh * sy]))
         _set(box, "frame", _placed([corner[0] - px, corner[1] - py, *_rect(box)[2:]]))
-        out[id(group)] = corner
-    return out
+        for wid in held:
+            w, (x, y, width, height) = was[wid]
+            nodes[wid] = (group, corner, nodes[wid][2])
+            was[wid] = (w, [x + corner[0] - ox, y + corner[1] - oy, width, height])
 
 
-def _apart(entry, widget, box, page):
-    """The entry of one widget's nodes (`entry`, placed already) that their group, one a
-    Matrix's routing shows, can hold: `entry` where they stand inside it; else they are taken
-    out into a group of their own among `page`'s (its (PAGE, id) entry), no bigger than they
-    are, which a copy of `box`, the box that shows their group, shows for the same input."""
+def _apart(entry, wid, box, page):
+    """Take the nodes of widget `wid` (`entry`, placed already) out of their group, one a
+    Matrix's routing shows, where they don't stand inside it: into a group of their own among
+    `page`'s (its (PAGE, id) entry), no bigger than they are, which a copy of `box`, the box that
+    shows their group, shows for the same input."""
     group, (ox, oy), ns = entry
     _, _, width, height = _rect(group)
     x, y, w, h = _union([_rect(n) for n in ns])
-    if 0 <= x and 0 <= y and x + w <= width and y + h <= height:
-        return entry
+    still = {id(c) for c in group[5]}
+    if not all(id(n) in still for n in ns) or (0 <= x and 0 <= y and x + w <= width and y + h <= height):
+        return                                      # removed, or where the group shows them
     home, (px, py), _ = page
     x, y, right, bottom = math.floor(x), math.floor(y), math.ceil(x + w), math.ceil(y + h)
-    name = f"{_name(group)}_{re.sub(r'[^0-9A-Za-z]+', '_', widget['id'])}"
+    name = f"{_name(group)}_{re.sub(r'[^0-9A-Za-z]+', '_', wid)}"
     own, shows = copy.deepcopy(group[:5]) + [ns], copy.deepcopy(box)
     for n, called, size in ((own, name, (right - x, bottom - y)), (shows, name + "_routes", _rect(box)[2:])):
-        n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{widget['id']}"))       # the same each time the layout is made
+        n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{wid}"))      # the same each time the layout is made
         _set(n, "name", called)
         _set(n, "frame", _placed([x + ox - px, y + oy - py, *size]))
     for n in ns:
@@ -699,7 +707,6 @@ def _apart(entry, widget, box, page):
     taken = {id(n) for n in ns}
     group[5][:] = [c for c in group[5] if id(c) not in taken]
     home[5].extend([shows, own])
-    return own, (x + ox, y + oy), ns
 
 
 def arrange(root, section, palette=None, reading=None):
@@ -755,8 +762,8 @@ def arrange(root, section, palette=None, reading=None):
         shown, showed = controller_layout.scopes(page), controller_layout.scopes(theirs)
         both = {t["id"] for t in page.get("tabs", [])} & {t["id"] for t in theirs.get("tabs", [])}
         here = nodes[(PAGE, theirs["id"])]
-        routed = {id(group): (group, box) for _, group, box in _routed(here[0][5])}
-        carried = _carried(here, routed, was, now, nodes)
+        routed = [(group, box) for _, group, box in _routed(here[0][5])]       # a PTZ camera's panel
+        _carried(routed, here, was, now, nodes)
         for wid, (w, frame) in was.items():
             # the widget, and the "~" parts a tab keeps of it when its tabs aren't edited together
             # (controller_layout.mark_edited): the tree has one control for them all
@@ -773,10 +780,10 @@ def arrange(root, section, palette=None, reading=None):
             if not all(math.isfinite(v) for v in mine[1]):
                 continue
             shapes = {id(n): _rect(n) for n in nodes[wid][2]}
-            entry, to = nodes[wid], carried.get(id(nodes[wid][0]))      # its group went with its card
-            if _stands(*mine) != _stands(w, frame) or to is not None:
-                _move(entry, frame, mine[1], mine[0], to)
-            if id(entry[0]) in routed:
-                entry = _apart((entry[0], to or entry[1], entry[2]), mine[0], routed[id(entry[0])][1], here)
-            _turned(entry, mine[0], mine[1], shapes)
+            if _stands(*mine) != _stands(w, frame):
+                _move(nodes[wid], frame, mine[1], mine[0])
+            _turned(nodes[wid], mine[0], mine[1], shapes)
+        for group, box in routed:
+            for wid in _held(group, was, nodes):
+                _apart(nodes[wid], wid, box, here)
     return notes
