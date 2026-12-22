@@ -126,6 +126,7 @@ let byId = new Map();               // node id -> Node
 let listeners = new Map();          // lower-case address -> [Node] whose messages receive it
 let updating = [];                  // Nodes whose script has update()
 let thumbs = {};                    // instance id -> its thumbnail's version (the host's "thumbs", #768)
+let routes = new Map();             // lower-case crosspoint address -> the input it routes, of those a picture follows (#788)
 
 class Node {
   constructor(raw, parent) {
@@ -272,10 +273,10 @@ B.CHOICE = (self, env, text) => {
   const heard = {};
   function pictured() {             // a Bus router's inputs: each step's picture, the tab's block of THUMB (#768)
     if (kind !== "inputs") return;
-    const block = String(self.props.thumb || "").split("|")[active - 1] || "", pics = {};
-    for (const m of block.matchAll(/(\d+)=(\S+)/g)) pics[+m[1]] = m[2];
-    self.pictures = choices.map(c => pics[tonum(c)]);
+    const block = thumbBlock(String(self.props.thumb || "").split("|")[active - 1]);
+    self.pictures = choices.map(c => tonum(c) === null ? null : pictureIn(block, String(tonum(c))));
   }
+  self.repicture = pictured;        // a Matrix output it shows rerouted (#788)
   function parse() {
     const w = words(self.tag);
     kind = w[0]; choices = [];
@@ -919,8 +920,7 @@ function nestButton(back) {
       own = r ? +r[1] : null;
       const k = /^(\d+):([\d,]*)$/.exec(w[4] || "");
       if (k) { place = +k[1]; for (const n of k[2].match(/\d+/g) || []) row[+n] = true; }
-      pictures = {};                // THUMB (served_layout.py): "<input>=<instance id> ..."
-      for (const m of String(self.props.thumb || "").matchAll(/(\d+)=(\S+)/g)) pictures[+m[1]] = m[2];
+      pictures = thumbBlock(self.props.thumb);    // THUMB (served_layout.py): "<input>=<picture> ..."
       input = current();
     }
     function wired() {
@@ -949,7 +949,7 @@ function nestButton(back) {
       self.interactive = on;
       if (!on) { pressed = null; fill(0); self.color = EMPTY; }
       else self.color = routed === input ? Color(1, 1, 1) : base;
-      self.picture = on ? pictures[input] : null;
+      self.picture = on ? pictureIn(pictures, String(input)) : null;
       const label = self.parent.findByName(self.name + "_label");
       const known = names !== null ? names : givenNames;
       if (label && Object.keys(known).length) {
@@ -1025,6 +1025,7 @@ function nestButton(back) {
       show();
       return true;
     };
+    self.repicture = () => { if (input !== null) show(); };    // a Matrix output it shows rerouted (#788)
   };
 }
 B.NEST_BUTTON = nestButton(false);
@@ -1473,6 +1474,30 @@ function draw(node) {
   }
 }
 const INTERACTIVE = new Set(["BUTTON", "FADER", "XY", "RADIO", "RADIAL", "ENCODER"]);
+// a THUMB property's tab block (served_layout.py): {key: picture}, a key an input number or
+// "@<Matrix>:<its input>", a picture an instance id or "@<Matrix>:<output port>" (#788): the picture
+// of the input that output routes now, from its crosspoint's feedback (the host sends it for this)
+function thumbBlock(text) {
+  const out = {};
+  for (const w of String(text || "").split(/\s+/)) { const at = w.indexOf("="); if (at > 0) out[w.slice(0, at)] = w.slice(at + 1); }
+  return out;
+}
+const crosspoint = (m, port) => lower(`/lumensynth/${m}/${port}`);     // host.PARAM_ADDRESS
+function pictureIn(block, key) {   // the instance whose thumbnail shows `key`'s input now, or null
+  let v = block[key];
+  for (let hops = 0; v && v[0] === "@" && hops < 16; hops++) {   // a Matrix's output, maybe fed by another's
+    const at = v.indexOf(":"), m = v.slice(1, at), a = crosspoint(m, v.slice(at + 1));
+    if (!routes.has(a)) routes.set(a, null);                     // followed from now: heard() keeps it
+    const n = tonum(routes.get(a));
+    v = n ? block[`@${m}:${Math.round(n)}`] : null;
+  }
+  return v && v[0] !== "@" ? v : null;
+}
+function routeHeard(a, v) {        // a followed crosspoint's feedback: the pictures that follow it again
+  if (routes.get(a) === v) return;
+  routes.set(a, v);
+  if (root) each(root, n => { if (n.repicture) n.repicture(); });
+}
 // a button's thumbnail (#768): an <img> under its drawing, its URL changed with the picture's version
 // (cached for good by the browser); none until the host has a picture for it
 function thumbUrl(id) {            // its picture's URL, or null while the host has none
@@ -1758,6 +1783,7 @@ function heard(vals, full) {
   }
   for (const a in vals) {
     const k = lower(a), t = sentAt.get(k);
+    if (routes.has(k)) routeHeard(k, (vals[a] || [])[0]);           // the host's route, whoever sent it (#788)
     if (touched(k)) continue;                                        // a finger on it: the hand wins, as in TouchOSC
     if (!full && t !== undefined && now - t < QUIET) continue;       // a late echo of what the hand sent
     if (!full && settling.has(owner(k))) {                           // released, the host's answer still to come

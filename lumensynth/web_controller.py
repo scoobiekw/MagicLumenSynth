@@ -95,11 +95,14 @@ from .control_feedback import Noted
 from .control_feedback import Pace
 from .control_feedback import changed
 from .control_feedback import listing
+from .host import PARAM_ADDRESS
 from .messages import PREFIX
 from .osc import SYNC
 from .osc import address_key
 from .served_layout import ServedLayout
 from .served_layout import Whole
+from .served_layout import pictured
+from .served_layout import routes
 from .served_layout import thumbs_of
 from .viewer_feed import OPCODE_CLOSE
 from .viewer_feed import OPCODE_PING
@@ -466,13 +469,17 @@ class WebController:
             if root is None or version == self.followed:
                 return
             subs = listened(root)
+            thumbs = thumbs_of(root)
+            for mid, port in routes(thumbs):     # the crosspoints a picture follows (#788)
+                a = PARAM_ADDRESS.format(instance=mid, param=port)
+                subs.setdefault(a.lower(), a)
             params = set()
             with self.host.lock:
                 for a in subs:
                     found = self.host.resolve(a)
                     if found is not None:
                         params.add((found[0].id, found[1].id))
-            thumb_ids = frozenset(iid for blocks in thumbs_of(root).values() for pictures in blocks for iid in pictures.values())
+            thumb_ids = frozenset(pictured(thumbs))
             self.subs, self.params, self.thumb_ids, self.followed = subs, params, thumb_ids, version
 
     def whole(self, due=None):

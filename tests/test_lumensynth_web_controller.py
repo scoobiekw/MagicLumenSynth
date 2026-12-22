@@ -916,6 +916,69 @@ def test_the_viewers_button_never_covers_a_control(wc, page):
         assert stage_right > 0
 
 
+# The sides' source pickers (#788): a Bus router whose inputs are a Source matrix's outputs, and one
+# fed through a second Matrix
+SIDES = {"format": 1, "instances": [
+    {"id": "pattern1", "module": "pattern"}, {"id": "pattern2", "module": "pattern"},
+    {"id": "sources", "module": "matrix", "params": {"quantize": "immediate"}},
+    {"id": "more", "module": "matrix", "params": {"quantize": "immediate"}},
+    {"id": "side", "module": "router"}, {"id": "out", "module": "viewer"}],
+    "wires": [{"from": ["pattern1", "picture"], "to": ["sources", "input1"]},
+              {"from": ["pattern2", "picture"], "to": ["sources", "input2"]},
+              {"from": ["sources", "output1"], "to": ["side", "input1"]},
+              {"from": ["sources", "output2"], "to": ["side", "input2"]},
+              {"from": ["sources", "output3"], "to": ["more", "input1"]},
+              {"from": ["more", "output1"], "to": ["side", "input3"]},
+              {"from": ["side", "program"], "to": ["out", "picture"]}]}
+
+
+@in_a_browser
+def test_a_pickers_matrix_fed_inputs_show_what_their_outputs_route_and_follow_a_reroute(ctx):
+    """#788: a side's source picker (a Bus router's row of inputs, each a Source matrix output) shows
+    on each step the picture of the Source that output routes now, looked up on the page from the
+    crosspoint feedback (through a second Matrix too), and follows a reroute within a second or
+    two; an output routing nothing shows none. No picture is read back for it: the Sources' own."""
+    pictures = {iid: (np.full((135, 240, 3), (40 * k, 80, 10), np.uint8), 3) for k, iid in enumerate(["pattern1", "pattern2"])}
+    with Host((8, 6), ctx=ctx) as h:
+        h.load_patch(SIDES)
+        controller = web_controller.WebController(h, OscServer(h), CODE, thumb=lambda iid: pictures.get(iid))
+        assert controller.start(0, bind="127.0.0.1"), controller.error
+        page = Page(controller.port)
+        try:
+            synced(page)
+            assert controller.thumb_ids == {"pattern1", "pattern2"}         # the Sources' pictures alone
+            row = """(() => { let f = null;
+                const walk = n => { if (!f && n.type === "RADIO" && n.tag.startsWith("inputs /lumensynth/side/program")) f = n;
+                                    n.children.forEach(walk); };
+                walk(window.__lumen.root); return f; })()"""
+            with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+                wait_for_the_layout(b)
+
+                def shows(want, why):
+                    end = time.monotonic() + 2
+                    while (got := b.evaluate(f"{row}.pictures")) != want:
+                        assert time.monotonic() < end, f"{why}: {got}"
+                        h.set_time(time.monotonic())                # a Matrix routes on its next frame
+                        h.run_frame()
+                        time.sleep(0.05)
+
+                shows([None, None, None], "nothing routed, no picture")
+                page.send({"osc": [["/lumensynth/sources/output1", [2]], ["/lumensynth/sources/output2", [1]],
+                                   ["/lumensynth/sources/output3", [2]], ["/lumensynth/more/output1", [1]]]})
+                shows(["pattern2", "pattern1", "pattern2"], "routed")
+                end = time.monotonic() + 2
+                while "/thumb/pattern2" not in b.evaluate(f"{row}.el.innerHTML"):
+                    assert time.monotonic() < end, "the picture is never drawn"
+                    time.sleep(0.05)
+                page.send({"osc": [["/lumensynth/sources/output3", [1]]]})      # through the second Matrix
+                shows(["pattern2", "pattern1", "pattern1"], "rerouted upstream")
+                page.send({"osc": [["/lumensynth/sources/output1", [1]], ["/lumensynth/more/output1", [0]]]})
+                shows(["pattern1", "pattern1", None], "rerouted")
+        finally:
+            page.close()
+            controller.stop()
+
+
 @pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
 @pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
 def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):

@@ -15,7 +15,10 @@ kept from then on. The web controller's page does as TouchOSC does.
 
 A control may carry a THUMB property (#768, touchosc_export.thumb_word: "<input>=<instance id> ...",
 one such block per tab with "|" between them): the instances whose static thumbnails (thumbs.py)
-the web controller draws on it, a Nest button's or a Bus router's row of inputs. TouchOSC can't
+the web controller draws on it, a Nest button's or a Bus router's row of inputs. An input fed by a
+Matrix output is "<input>=@<Matrix id>:<output port>" (#788), and the block names that Matrix's
+inputs' pictures as "@<Matrix id>:<its input>=..." too: the page follows the output's crosspoint
+(feedback the web controller sends it, whether or not a control listens) to the input it routes. TouchOSC can't
 show pictures, so it is never sent one (for_touchosc), and a .tosc never has it: the layout stays
 one, served to both.
 
@@ -51,19 +54,34 @@ def _has_thumb(n):
 
 
 def thumbs_of(n):
-    """{node id: [{input number: instance id} for each tab's block]} of the THUMB properties in `n`
-    and under it."""
+    """{node id: [{key: picture} for each tab's block]} of the THUMB properties in `n` and under it:
+    a key an input number, or "@<Matrix id>:<its input number>"; a picture an instance id, or
+    "@<Matrix id>:<output port>" (see above)."""
     out = {}
+
+    def key(k):
+        return int(k) if k.isdigit() else k if k.startswith("@") else None
 
     def walk(n):
         for p in n[2]:
             if p[1] == THUMB and isinstance(p[2], str):
-                out[n[0]] = [{int(k): v for k, v in (w.split("=", 1) for w in block.split() if "=" in w) if k.isdigit() and v}
-                             for block in p[2].split("|")]
+                out[n[0]] = [{key(k): v for k, v in (w.split("=", 1) for w in block.split() if "=" in w)
+                              if key(k) is not None and v} for block in p[2].split("|")]
         for c in n[5]:
             walk(c)
     walk(n)
     return out
+
+
+def pictured(thumbs):
+    """The instances whose thumbnails `thumbs` (thumbs_of's) show."""
+    return {v for blocks in thumbs.values() for block in blocks for v in block.values() if not v.startswith("@")}
+
+
+def routes(thumbs):
+    """The Matrix outputs `thumbs` (thumbs_of's) follow: {(Matrix id, output port)}."""
+    return {tuple(v[1:].split(":", 1)) for blocks in thumbs.values() for block in blocks for v in block.values()
+            if v.startswith("@") and ":" in v}
 
 
 class Whole:
