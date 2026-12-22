@@ -85,7 +85,8 @@ def test_the_two_sides_are_copies_of_one_group_design():
 
 def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
     """UVC Camera 1 and 2, NDI PTZ, NDI Phone and NDI Guest: source, colour and geometry (no Bus
-    router of standby clips: the Source matrix reaches the clips), alike but for the source module (Camera In, NDI In) and NDI PTZ's head."""
+    router of standby clips: the Source matrix reaches the clips), alike but for the source module (Camera In, NDI In) and NDI PTZ, whose head has the camera's
+    own controls in place of its Geometry's X, Y and Zoom."""
     patch = bundled.read(NAME)
     by_id = {i["id"]: i for i in patch["instances"]}
     shapes = []
@@ -93,11 +94,16 @@ def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
         g = groups(patch)[gid]
         members = [unprefixed(dict(by_id[m], name=None, params=None), gid) for m in g["members"]
                    if by_id[m]["module"] not in ("camera_in", "ndi_in") and m != f"{gid}_head"]
-        controls = [unprefixed(dict(c), gid) for c in g["controls"] if c["param"][0] != f"{gid}_head"]
+        controls = [unprefixed(dict(c), gid) for c in g["controls"] if c["param"][0] != f"{gid}_head"
+                    and c["param"][1] not in ("position_x", "position_y", "scale")]
+        assert len(g["controls"]) - len(controls) == (10 if gid == "ndi_ptz" else 3)
         shapes.append((members, unprefixed(g["ports"], gid), controls))
         assert [by_id[m]["module"] for m in g["members"]][0] == ("camera_in" if gid.startswith("uvc") else "ndi_in")
     assert all(shape == shapes[0] for shape in shapes)
-    assert any(c["param"][0] == "ndi_ptz_head" for c in groups(patch)["ndi_ptz"]["controls"])
+    head = {c["id"]: c["param"] for c in groups(patch)["ndi_ptz"]["controls"] if c["param"][0] == "ndi_ptz_head"}
+    assert {k: p for k, (_, p) in head.items()} == {
+        "pan": "pan", "tilt": "tilt", "ptz_zoom": "zoom", "focus_mode": "focus_mode", "focus": "focus_speed",
+        "exposure_mode": "exposure", "iris": "iris", "shutter": "shutter", "preset": "preset", "recall": "recall"}
 
 
 def test_an_input_group_feeds_its_source_straight_into_its_colour():
@@ -422,7 +428,7 @@ def test_every_zoom_runs_from_none_to_3x_and_its_geometry_has_a_tenth_of_its_wei
         h.load_patch(bundled.read(NAME))
         patch = h.patch()
         zooms = [c["param"] for g in patch["groups"] for c in g["controls"] if c["param"][1] == "scale"]
-        assert len(zooms) == 12
+        assert len(zooms) == 11
         for iid, _ in zooms:
             values = h.graph.instances[iid].values
             scale = h.graph.instances[iid].manifest.parameter("scale")

@@ -1019,6 +1019,58 @@ def route(c, crosspoint, n):
     c.g.onReceiveOSC(c.lua.eval(f"{{'{crosspoint}', {{{{value = {n}}}}}}}"))
 
 
+def test_the_ptz_cameras_focus_springs_back_and_its_auto_buttons_change_its_modes(instrument):
+    """On the Nest page and the Setup page the PTZ head's focus is a fader that drives while it is
+    held (SPRING_SCRIPT): let go, it goes back to its middle and sends 0 to the camera the touch
+    began on. Beside the presets, AF and AE show and change the camera's auto focus and exposure."""
+    pytest.importorskip("lupa.lua51")
+    blob, _ = instrument_layout(instrument)
+    kids, page, head = nest_kids(blob), tab_row(blob, "master")[1][1], "/lumensynth/ndi_ptz_head"
+    faders = [n for n in tree(blob).iter("node") if n.get("type") == "FADER" and f"{head}/focus_speed/norm" in paths(n)]
+    assert len(faders) >= 2                                             # each Nest page's and Setup's
+    for n in faders:
+        assert touchosc_export.SPRING_SCRIPT in prop(n, "script")
+    fader = next(n for n in kids.values() if n in faders or prop(n, "script") and "spring:" in (prop(n, "tag") or ""))
+    msgs = fader.findall("messages/osc")
+    word = next(line for line in prop(fader, "tag").split("\n") if line.startswith("spring:"))
+    entries = word[len("spring:"):].split("|")
+    block = entries.index(f"{head}/focus_speed")
+    assert entries.count("-") == len(entries) - 1
+    c = Control(prop(fader, "script"), prop(fader, "tag"), [k == block for k in range(len(msgs))])
+    c.self["values"]["x"] = 0.5
+    c.at(0).touch(True).move(x=0.9)
+    c.sent.clear()
+    c.at(500).touch(False)
+    assert c.self["values"]["x"] == 0.5 and c.sent == [(f"{head}/focus_speed", [0])]
+    c = Control(prop(fader, "script"), prop(fader, "tag"), [k == (block + 1) % len(entries) for k in range(len(msgs))])
+    c.self["values"]["x"] = 0.5
+    c.at(0).touch(True).move(x=0.9).at(500).touch(False)               # another input's: an ordinary fader
+    assert c.self["values"]["x"] == 0.9 and c.sent == []
+
+    cam1 = "/lumensynth/sources/output1"
+    for pid, on, off in touchosc_export.NEST_AUTOS:
+        b = kids[f"{page}_{pid}"]
+        (ptz, f), = frames_at(b).items()
+        assert f"{head}/{pid}" in paths(b) and text_of(kids[f"{page}_{pid}_label"]) == on
+        c = placed(touchosc_export.AUTO_SCRIPT, prop(b, "tag"), [True] * len(b.findall("messages/osc")), ["_label"])
+        c.lua.execute("Color = function(r, g, b) return {r = r, g = g, b = b} end; self.color = Color(1, 0.5, 0)")
+        route(c, cam1, 1)
+        assert not c.self.visible
+        route(c, cam1, ptz)
+        assert c.self.visible and frame_of(c) == frame_of(c, "c_label") == f
+        label = c.lua.eval("parts['c_label'].values")
+        assert label.text == on and c.self.color.r == 1
+        c.g.onReceiveOSC(c.lua.eval(f"{{'{head}/{pid}', {{{{value = 'manual'}}}}}}"))
+        assert label.text == off and c.self.color.r < 0.5
+        for want in ("auto", "manual"):
+            c.sent.clear()
+            c.self["values"]["x"] = 1
+            c.g.onValueChanged("x")
+            assert c.sent == [(f"{head}/{pid}", [want])]
+            assert instrument.apply_control_message(*c.sent[0])
+            assert instrument.graph.values(instrument.graph.instances["ndi_ptz_head"])[pid] == want
+
+
 def test_the_nest_pads_and_presets_move_to_the_place_of_the_input_routed(instrument):
     """NEST_FADER_SCRIPT and PRESET_SCRIPT run as TouchOSC runs them: when the first tab's output
     routes another input, an XY pad moves to that input's frame (its tag's "at" line), its name
@@ -1091,7 +1143,7 @@ def test_the_faders_follow_what_the_output_routes(instrument):
         if per == 1 and k < len(bloom_faders):
             text, (_, p) = bloom_faders[k]
             assert dict(blocks)[11] == text and f"/lumensynth/gen_spiral_bloom/{p.id}/norm" in paths(f)
-    assert dict(line.split("=", 1) for line in prop(pads[0], "tag").split("\n")[1:-1])["11"] == "Move x / Move y"
+    assert dict(line.split("=", 1) for line in prop(pads[0], "tag").split("\n")[1:-1] if "=" in line)["11"] == "Move x / Move y"
     names = [text_of(kids[f"{page}_fader{k}_name"]) for k in range(1, n_faders + 1)]
     cam = [c["name"] for c in next(g for g in h.patch()["groups"] if g["id"] == "uvc1")["controls"]
            if c["param"][1] in h.performance_marked(c["param"][0])
@@ -1830,9 +1882,10 @@ def parents(blob):
 
 
 def per_input(n):
-    """A Nest fader, pad or preset button: shown, and placed (frames_at), per input routed."""
+    """A Nest fader, pad, preset or camera auto button: shown, and placed (frames_at), per input routed."""
     script = prop(n, "script") or ""
-    return script.startswith(touchosc_export.NEST_FADER_SCRIPT) or script == touchosc_export.PRESET_SCRIPT
+    return script.startswith(touchosc_export.NEST_FADER_SCRIPT) or script in (touchosc_export.PRESET_SCRIPT,
+                                                                                 touchosc_export.AUTO_SCRIPT)
 
 
 def test_no_control_overlaps_another_or_leaves_its_page(instrument):

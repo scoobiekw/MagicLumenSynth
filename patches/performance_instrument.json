@@ -220,6 +220,11 @@
       "name": "NDI PTZ head",
       "params": {
         "address": "none"
+      },
+      "performance": {
+        "focus_speed": true,
+        "shutter": true,
+        "iris": true
       }
     },
     {
@@ -3102,30 +3107,6 @@
           ]
         },
         {
-          "id": "x",
-          "name": "X",
-          "param": [
-            "ndi_ptz_geo",
-            "position_x"
-          ]
-        },
-        {
-          "id": "y",
-          "name": "Y",
-          "param": [
-            "ndi_ptz_geo",
-            "position_y"
-          ]
-        },
-        {
-          "id": "zoom",
-          "name": "Zoom",
-          "param": [
-            "ndi_ptz_geo",
-            "scale"
-          ]
-        },
-        {
           "id": "rotate",
           "name": "Rotate",
           "param": [
@@ -3175,7 +3156,7 @@
         },
         {
           "id": "focus_mode",
-          "name": "Focus mode",
+          "name": "Autofocus",
           "param": [
             "ndi_ptz_head",
             "focus_mode"
@@ -3186,7 +3167,31 @@
           "name": "Focus",
           "param": [
             "ndi_ptz_head",
-            "focus"
+            "focus_speed"
+          ]
+        },
+        {
+          "id": "exposure_mode",
+          "name": "Camera exposure",
+          "param": [
+            "ndi_ptz_head",
+            "exposure"
+          ]
+        },
+        {
+          "id": "iris",
+          "name": "Iris",
+          "param": [
+            "ndi_ptz_head",
+            "iris"
+          ]
+        },
+        {
+          "id": "shutter",
+          "name": "Shutter",
+          "param": [
+            "ndi_ptz_head",
+            "shutter"
           ]
         },
         {
