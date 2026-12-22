@@ -877,6 +877,119 @@ modules, their build or the test hook, and on every push to main. Tests pick the
 tree. Cython is a build tool only: its licence says the C it writes carries no licence terms of
 its own, and nothing of Cython ships in the app, so THIRD_PARTY_NOTICES.md needs no section for it.
 
+## Addendum, 2026-12-21: the Lens gather on the Zephyrus (#11)
+
+**The question.** How fast is a physically grounded Lens on the show laptop, and which ray
+counts fit each Quality step? Time the pupil-sampling gather (#5) at 16, 32 and 64 rays, at
+1080p and 4K, alone and stacked after three cheap modules. Also: do 16-bit float textures filter
+at full rate, and does the laptop hold its clocks over a long set?
+
+**The short answer.** At 1080p the Lens fits comfortably: 64 rays cost about 2.5–2.9 ms of GPU.
+At full 4K it does not: 32 rays cost 6–7 ms even at full clock, and 9–11 ms at the clocks the
+laptop actually holds under load. So the Lens module (#761) should render at **Half size at 4K**,
+where 64 rays cost what 16 cost at full size. The per-pixel random turn of the ray spiral is the
+biggest single cost after the ray count, about half the Lens's time at 4K, so the module should
+turn the spiral coherently instead. 16-bit float textures filter at nearly 8-bit speed.
+
+**How it was measured.** The Zephyrus (`ROGER`, RTX 2070 Super Max-Q, driver 621.24). `nvidia-smi`
+reads an 80 W default power limit and a 105 W maximum, and limits of 90–96 W while running.
+ROGER was off CI and both runners quiet for every row. The kit is `tools/lens_gather_profile.py`
+with a throwaway ISF Lens, `tools/profile_patches/lens_gather.fs`: a golden-angle spiral of rays
+over the pupil, each displaced by the gradient of the Seidel wavefront
+(W = aρ² + bρ⁴ + cHρ²u + dH²u², plus e·H³ distortion), with per-ray wavelength through a cheap
+tabled colour weight. Every case ran `tools/frame_profile.py` for 20 s with frames drawn back to
+back, so the GPU held its boost clock. The Lens's own time is the frame's median GPU time less a
+baseline with a one-read shader in the Lens's place. "Stacked" puts Pattern, Color and Blur ahead
+of it. "Alone" is Pattern alone. ISF modules can't use Half size, so the 1080p rows stand in for
+the Lens at Half size on a 4K canvas.
+
+Earlier the same afternoon the GPU was stuck at its 930 MHz base clock with no throttle reason
+from NVIDIA. An Asus hard reset (charger out, power button held 40 s) cleared it; the
+battery reads 40 % of its design capacity, which may be why the firmware held it there. Under this load the GPU then ran at 1000–1550 MHz, held by its
+power cap and, late in the run, a thermal slowdown. That is what a show gets, so the **measured
+column is the one to plan with**. The full-clock column (ms × clock ÷ 1875 MHz) is a lower bound.
+
+### Results
+
+Frame GPU ms. "Lens" is the Lens's own time (less the baseline), at the measured clock and at full
+clock. The budget is 16.7 ms a frame at 60 fps.
+
+| Case | Size | Rays | Frame, median / p99 | GPU MHz | Lens, measured | Lens, at 1875 MHz |
+| --- | --- | --- | --- | --- | --- | --- |
+| alone | 1080p | 16 | 1.36 / 1.44 | 1346 | 1.0 | 0.71 |
+| alone | 1080p | 32 | 1.85 / 2.12 | 1423 | 1.5 | 1.14 |
+| alone | 1080p | 64 | 3.84 / 4.01 | 1344 | 3.5 | 2.49 |
+| alone | 4K | 16 | 6.80 / 6.99 | 1313 | 4.9 | 3.42 |
+| alone | 4K | 32 | 11.35 / 14.48 | 1236 | 9.3 | 6.14 |
+| alone | 4K | 64 | 21.82 / 23.04 | 1229 | 19.8 | 12.96 |
+| stacked | 1080p | 16 | 1.74 / 2.15 | 1305 | 1.0 | 0.70 |
+| stacked | 1080p | 32 | 2.81 / 3.08 | 1339 | 2.1 | 1.49 |
+| stacked | 1080p | 64 | 5.08 / 5.74 | 1244 | 4.3 | 2.86 |
+| stacked | 4K | 16 | 8.93 / 9.28 | 1147 | 5.0 | 3.04 |
+| stacked | 4K | 32 | 15.65 / 18.22 | 1126 | 11.6 | 6.97 |
+| stacked | 4K | 64 | 26.57 / 31.04 | 1126 | 22.5 | 13.53 |
+| stacked, 4× the smear | 1080p | 32 | 4.16 / 5.50 | 1261 | 3.4 | 2.29 |
+| stacked, 4× the smear | 4K | 32 | 21.02 / 27.04 | 1017 | 16.5 | 8.98 |
+| stacked, no per-pixel turn | 1080p | 16 | 1.41 / 1.63 | 1352 | 0.7 | 0.50 |
+| stacked, no per-pixel turn | 1080p | 32 | 1.82 / 2.07 | 1342 | 1.1 | 0.80 |
+| stacked, no per-pixel turn | 1080p | 64 | 3.22 / 3.36 | 1352 | 2.5 | 1.81 |
+| stacked, no per-pixel turn | 4K | 16 | 5.58 / 7.07 | 1259 | 2.0 | 1.32 |
+| stacked, no per-pixel turn | 4K | 32 | 7.99 / 10.24 | 1244 | 4.3 | 2.87 |
+| stacked, no per-pixel turn | 4K | 64 | 13.45 / 14.99 | 1202 | 9.7 | 6.19 |
+| stacked, spectral colour | 1080p | 32 | 3.10 / 3.46 | 1249 | 2.3 | 1.56 |
+| stacked, spectral colour | 4K | 32 | 16.18 / 16.51 | 1101 | 12.0 | 7.07 |
+| stacked, every smear 0 | 1080p | - | 1.45 / 1.54 | 657 | 0 | 0 |
+| stacked, every smear 0 | 4K | - | 2.86 / 3.19 | 1555 | 0 | 0 |
+
+The baselines (one read in the Lens's place), frame ms at full clock: alone 0.27 (1080p) and 1.34
+(4K), stacked 0.51 and 2.43.
+
+- **Rays scale linearly**, about 0.2 ms per ray at 4K at full clock.
+- **The per-pixel turn of the spiral costs about half the Lens's time at 4K**: 32 rays take 6.97
+  ms with it and 2.87 ms without. Neighbouring pixels then read scattered texels, so the texture
+  cache stops helping. Without it, the spiral's rays line up as visible streaks.
+- **A wide smear costs more**: four times the default smear takes 9 ms against 7 ms at 4K,
+  because the reads spread further.
+- **Per-pixel spectral colour** (the Wyman–Sloan–Shirley CIE fit) adds little over the tabled
+  weights: 7.07 against 6.97 ms at full clock, 12.0 against 11.6 ms measured.
+- **With every smear at 0 the Lens costs nothing**: the shader's fast path reads three texels.
+
+**Holding clocks over a set.** Ten minutes of the stacked 4K 32-ray case, a row a minute: the
+frame stayed between 15.1 and 16.0 ms (p99 17.5 ms). The clock eased from 1141 to 1057 MHz at
+86 °C, with power falling from 65 to 62 W. Throttle reasons seen: power cap (`0x4`), thermal
+slowdown (`0x20`), and idle (`0x1`) between cases. No drift beyond that.
+
+**Texture rate.** 32 bilinear reads a pixel at 4K, GPU ms:
+
+| Format | Spread 1 % | Spread 4 % |
+| --- | --- | --- |
+| RGBA8 | 1.44 | 1.72 |
+| RGBA16F | 1.97 | 3.53 |
+| RGBA32F | 6.24 | 6.50 |
+
+16-bit float filters at about three quarters of 8-bit speed at a small spread and half at a wide
+one. 32-bit float is four times slower: the Lens should never read a 32-bit texture.
+
+### Recommendation for the Lens module (#761)
+
+- **Quality steps**, with the module rendering at **Half size on a 4K canvas** and at full size up
+  to 1080p (measured ms, stacked):
+
+  | Quality | Rays | 1080p or Half size at 4K | Full 4K, for comparison |
+  | --- | --- | --- | --- |
+  | Draft | 16 | about 1 ms | 5 ms |
+  | Show | 32 | 1–2 ms | 9–12 ms |
+  | Best | 64 | 2.5–4.3 ms | 20–23 ms |
+
+  Show at 32 rays fits within about an eighth of the frame even with other modules running. Full-size
+  4K is for Best renders off-line, not for a show.
+- **Turn the spiral coherently, not per pixel**: for example per 4×4 tile with interleaved angles,
+  or per frame with temporal accumulation. Measure it in the module against the no-turn rows (the
+  floor) for both cost and streaking.
+- **Keep the tabled colour weights** as the default, and the spectral fit for Best.
+- **Read the source as RGBA16F**, which the host already converts ISF inputs to.
+- **Keep the fast path**: a Lens with every aberration at 0 must cost nothing.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.
