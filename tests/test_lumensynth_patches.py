@@ -206,7 +206,7 @@ def test_a_saved_patch_pins_module_versions_and_holds_the_canvas_names_and_seeds
     assert saved["format"] == PATCH_FORMAT
     assert saved["canvas"] == [320, 180]
     for inst in saved["instances"]:
-        assert inst["version"] == {"interference": "0.2.0", "pattern": "0.1.0"}[inst["module"]]
+        assert inst["version"] == {"interference": "0.3.0", "pattern": "0.1.0"}[inst["module"]]
         assert inst["name"] and isinstance(inst["seed"], int)
     right = next(i for i in saved["instances"] if i["id"] == "right")
     assert right["glide"] == {"angle": 0.0}

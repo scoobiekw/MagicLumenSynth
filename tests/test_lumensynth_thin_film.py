@@ -171,9 +171,9 @@ def test_the_film_loops_over_one_over_speed_minutes_and_is_still_at_speed_zero(c
 
 
 def test_the_soap_film_patch_draws_soap_film_colours_with_a_dark_thin_top(ctx):
-    """The bundled patch: Thin film into Interference in white light, with the half wave a soap
-    film's front surface adds on reflection as Path offset, so the thinnest film at the top is
-    dark and the thicker film below it is coloured."""
+    """The bundled patch: Thin film into Interference in white light, Reflected (the half wave a
+    soap film's front surface adds), so the thinnest film at the top is black and the thicker film
+    below it is coloured."""
     doc = bundled.read("Soap film: a draining, swirling thin film")
     doc["canvas"] = [W, H]
     for i in doc["instances"]:
@@ -186,7 +186,7 @@ def test_the_soap_film_patch_draws_soap_film_colours_with_a_dark_thin_top(ctx):
         film = next(i["id"] for i in doc["instances"] if i["module"] == "interference")
         picture = host.read_output(film)
     luma = picture[..., :3] @ np.array([0.2126, 0.7152, 0.0722])
-    assert luma[:3].mean() < 0.35 * luma.mean()                     # the black film at the top
+    assert luma[:2].mean() < 0.1 * luma.mean()                      # the black film at the top
     chroma = picture[..., :3].max(axis=-1) - picture[..., :3].min(axis=-1)
     assert np.percentile(chroma[H // 4:], 75) > 0.15                # colours below it
 

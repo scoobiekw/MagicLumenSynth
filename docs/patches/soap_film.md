@@ -30,7 +30,7 @@ Thin film (Thin film) ─path─► Path ─► Soap film (Interference, white) 
 | Module | Settings that matter | LFO |
 |---|---|---|
 | **Thin film** (Thin film) | Thickness 420 nm, Drain 1, Swirl 0.3, Scale 0.35, Speed 2 loops/min, Stir X 0.5, Stir Y 0.55, Stir strength 0.3, Stir size 0.15 | Stir X, synced sine, 16 bars, Depth 0.25 (0.25 to 0.75) |
-| **Soap film** (Interference) | Light white, Path offset 275 nm, Exposure −1 | |
+| **Soap film** (Interference) | Light white, Reflected on, Exposure −1 | |
 
 The Perform view holds Thin film's Thickness, Drain, Swirl, Speed, Stir X, Stir Y and Stir
 strength, so the patch's TouchOSC layout has them, Stir X and Stir Y as one XY pad.
@@ -42,11 +42,11 @@ strength, so the patch's TouchOSC layout has them, Stir X and Stir Y as one XY p
   light from the front. That is what Thin film sends, as a grey picture in micrometres (1.0 is
   1000 nm), and Interference's **Path** reads a picture at its **Path scale**, 1000 nm by
   default: so it gets nanometres with nothing to set.
-- **Path offset 275 nm** stands in for the half wave the front surface adds: light reflecting off
-  water from air turns over, so where the film is thinnest the two reflections cancel and the
-  film is black. Interference adds the offset to the path; half of 550 nm, the middle of the
-  spectrum, makes the thinnest film nearly black. A film looked at through, not reflected, has
-  no offset: its thinnest part is white.
+- **Reflected on**, for the half wave the front surface adds: light reflecting off water from air
+  turns over, at every wavelength, so where the film is thinnest the two reflections cancel and
+  the film is black. A film looked at through, not reflected, has no half wave: its thinnest part
+  is white. (A Path offset of 275 nm, half of 550 nm, would come close, but only near 550 nm: the
+  thinnest film would be a dark purple, not black.)
 - **Drain 1** thins the top edge to nothing and doubles the thickness at the bottom, so the
   whole sequence of a draining film shows from top to bottom: black, the first orders' bright
   colours, then the thick film's pastels, where the path passes white light's coherence length.
@@ -70,7 +70,8 @@ strength, so the patch's TouchOSC layout has them, Stir X and Stir Y as one XY p
 - Wire a Pattern's Picture (radial, or circles) into **Swirl** with Depth 1: the film swirls
   only where the Pattern is bright. A Tracker's picture or an audio-driven Pattern works the
   same way.
-- Set Interference's **Path offset** to 0: the film as seen through, white at the thinnest.
+- Turn Interference's **Reflected** off: the film as seen through, white at the thinnest, each
+  colour the complement of the one it was.
 - Set **Speed** to 0 and the film stands still; at 12 it loops every 5 s.
 
 ## With what's new

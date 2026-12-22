@@ -185,7 +185,7 @@ between the plain moire and the graded one.
 
 | Viewer | What it shows | How |
 |---|---|---|
-| **Thin film** | a draining soap film's bands: bright at the thinnest, then the orders' colours, fading to pastel where it is thicker than white light's coherence length | wavy lines' phase into Interference's Path (white light), 2000 nm a cycle; an LFO slides the film up and down |
+| **Thin film** | a draining soap film's bands: dark at the thinnest, then the orders' colours, fading to pastel where it is thicker than white light's coherence length | a Thin film module's path into Interference's Path (white light, Reflected), Drain 0.85, Swirl 0.25 |
 | **Two-line beats** | two spectral lines, 532 and 600 nm, each with its own fringes: where they are in step the fringes are sharp, where out of step they blur into each other's colours, every λ₁λ₂/Δλ (about 4700 nm) of path | Interference (Two lines) with 40 tilt fringes across, its Path offset on an LFO so the beats slide |
 | **One wedge** | a 1500 nm quartz wedge between crossed polarizers: black at zero retardance, the orders either side | Polarizer, Wedge 1500 |
 | **Wedge, plate, reversed wedge** | three retarders stacked through **Polarization**: the same wedge, a uniform 450 nm plate, and the wedge turned round (Wedge angle 180). The wedges cancel, leaving the plate's one flat colour; an LFO on the reversed wedge's thickness pulls them out of step, and bands sweep across | Polarizer → Polarizer → Polarizer, each one's Polarization into the next one's Sample |
@@ -196,9 +196,9 @@ the beats.
 
 ## `soap_film.json`: Soap film: a draining, swirling thin film
 
-**Thin film** (scoobiekw/MagicLumenSynth#763) into Interference's Path in white light, with a Path
-offset of 275 nm for the half wave the film's front surface adds on reflection (so the thinnest
-film is dark) and Exposure -1. One Viewer shows the colours (and Video Out sends them), one the
+**Thin film** (scoobiekw/MagicLumenSynth#763) into Interference's Path in white light, with **Reflected**
+on (Interference 0.3.0: the half wave the film's front surface adds, at every wavelength, so the
+thinnest film is black) and Exposure -1. One Viewer shows the colours (and Video Out sends them), one the
 film's path as grey. Drain 1 thins the top to nothing; Swirl 0.3 at Scale 0.35, Speed 2 loops/min
 (a loop every 30 s); the stir point wanders on a 16-bar LFO on Stir X. The Perform view holds the
 film's controls, so the patch's TouchOSC export draws Stir X/Y as an XY pad.
