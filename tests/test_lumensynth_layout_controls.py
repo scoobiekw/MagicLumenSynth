@@ -1,0 +1,340 @@
+"""What the builder binds, names, colours and sets (scoobiekw/MagicLumenSynth#833; layout_controls.py,
+layout_builder.py): any parameter of the patch on a widget of a kind that plays it, drawn by a control
+made for it. On the Performance instrument and on a patch made up here; skips without an OpenGL 3.3
+context (the Host that makes a layout)."""
+import copy
+import json
+import os
+import sys
+import types
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from gl_context import standalone_context  # noqa: E402
+from lumensynth import bundled  # noqa: E402
+from lumensynth import controller_layout  # noqa: E402
+from lumensynth import layout_builder  # noqa: E402
+from lumensynth import layout_controls  # noqa: E402
+from lumensynth import layout_tree  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
+from lumensynth import touchosc_wire  # noqa: E402
+from lumensynth.host import Host  # noqa: E402
+from test_lumensynth_controller_layout import INSTRUMENT  # noqa: E402
+from test_lumensynth_controller_layout import no_devices  # noqa: E402
+from test_lumensynth_outputs import Senders  # noqa: E402
+
+Error = controller_layout.LayoutDocumentError
+SATURATION = "perform/fader/side_a_s1_color/saturation"
+SIDES = ["side_a_src1", "side_a_src2", "side_b_src1", "side_b_src2"]
+HUE = "/lumensynth/uvc1_color/hue_shift"
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+@pytest.fixture(scope="module")
+def rig(ctx, tmp_path_factory):
+    """The Performance instrument: its tree (`root`), its document (`fresh`), what it offers
+    (`offered`) and what makes its controls (`maker`)."""
+    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path_factory.mktemp("rig"))) as h:
+        h.load_patch(bundled.read(INSTRUMENT))
+        h.set_time(0.1)
+        h.run_frame()
+        patch, instances = h.patch(), dict(h.graph.instances)
+        root = touchosc_wire.tree(touchosc_export.xml_for_patch(patch, instances)[0])
+        yield types.SimpleNamespace(root=root, fresh=layout_tree.from_tree(root), maker=layout_controls.Maker(patch, instances),
+                                    offered=layout_builder.Offered(layout_controls.catalogue(patch, instances)))
+
+
+def do(rig, section, **op):
+    return layout_builder.edit(section, rig.fresh, {"page": "perform", **op}, rig.offered)
+
+
+def drawn(rig, section):
+    return {w["id"]: (w, frame) for p in controller_layout.drawn(controller_layout.check(section), rig.fresh)["pages"]
+            for w, frame in controller_layout.placed(p)}
+
+
+def serve(rig, section):
+    """(the tree served, {widget id: its nodes}, the notes)."""
+    tree, reading = copy.deepcopy(rig.root), {}
+    notes = layout_tree.arrange(tree, section, None, reading, rig.maker)
+    every = {}
+
+    def walk(n):
+        assert n[0] not in every, f"two nodes {n[0]}"
+        every[n[0]] = n
+        for c in n[5]:
+            walk(c)
+    walk(tree)
+    return tree, {wid: [every[i] for i in ids if i in every] for wid, ids in reading["nodes"].items()}, notes
+
+
+def sends(node):
+    return [a for a, send, _ in layout_tree._messages(node) if send]
+
+
+def hears(node):
+    return [("".join(p[2] for p in m[7])) for m in node[4][1] if m[2]]
+
+
+def of_type(rig, type_, but=()):
+    return next(a for a, e in rig.offered.items() if e["type"] == type_ and a not in but)
+
+
+# --- the catalogue
+
+def test_every_parameter_of_every_module_is_offered_even_one_the_layout_leaves_out(rig):
+    assert len(rig.offered) > 1500
+    placed = {a for p in rig.fresh["pages"] for w, _ in controller_layout.placed(p) for v in (w.get("bind") or {}).values()
+              for a in (v.values() if isinstance(v, dict) else [v])}
+    assert set(rig.offered) - placed                                # more than the generator has room for
+    labels = [m["label"] for m in rig.offered.modules]
+    assert "Side A · S1 colour" in labels and "Side B · S1 colour" in labels        # its Group tells two alike apart
+    pad = next(p for p in rig.offered.pads if p["x"] == "/lumensynth/uvc1_geo/position_x")
+    assert pad["kind"] == "xy" and pad["y"] == "/lumensynth/uvc1_geo/position_y"
+    assert {p["kind"] for p in rig.offered.pads} == {"xy", "joystick"}
+
+
+@pytest.mark.parametrize("kind, type_, does", [
+    ("fader", "float", True), ("wheel", "float", True), ("zoom_rocker", "float", True), ("fader", "toggle", False),
+    ("choice", "choice", True), ("choice", "inputs", True), ("choice", "float", False), ("button", "toggle", True),
+    ("button", "trigger", True), ("button", "choice", False), ("fader", "color", False), ("button", None, False), ("label", "text", False)])
+def test_a_kind_plays_the_parameters_of_its_type(kind, type_, does):
+    assert layout_controls.plays(kind, type_) is does
+
+
+# --- binding, in the document
+
+def test_a_widget_the_four_sides_share_is_bound_to_one_parameter_on_them_all(rig):
+    section, did = do(rig, None, do="bind", id=SATURATION, bind={"address": HUE})
+    w, frame = drawn(rig, section)[SATURATION]
+    was, there = drawn(rig, rig.fresh)[SATURATION]
+    assert w["bind"] == {"address": HUE} and frame == there and did == "Bind Saturation to Hue shift"
+    page = next(p for p in section["pages"] if p["id"] == "perform")
+    assert {t["id"] for t in page["tabs"] if controller_layout.ownership(page, t["id"]) == controller_layout.EDITED} == set(SIDES)
+    assert controller_layout.scopes(page)[SATURATION] == SIDES                   # and shows on no other
+
+
+def test_a_widget_is_bound_to_a_parameter_for_each_of_its_tabs(rig):
+    addresses = {t: f"/lumensynth/{i}/contrast" for t, i in zip(SIDES, ("side_a_s1_color", "side_a_s2_color", "side_b_s1_color", "side_b_s2_color"))}
+    section, _ = do(rig, None, do="bind", id=SATURATION, bind={"address": addresses})
+    assert drawn(rig, section)[SATURATION][0]["bind"]["address"] == addresses
+    with pytest.raises(Error, match="names tabs of its page"):
+        do(rig, None, do="bind", id=SATURATION, bind={"address": {"nowhere": HUE}})
+
+
+def test_what_a_kind_cant_play_is_refused_and_says_why(rig):
+    for bind, why in (({"address": of_type(rig, "toggle")}, "is a switch: a fader plays a number"),
+                      ({"address": of_type(rig, "choice")}, "is a choice: a fader plays a number"),
+                      ({"address": of_type(rig, "color")}, "is a colour: a fader plays a number"),
+                      ({"address": "/lumensynth/nobody/hue"}, "nothing in the patch is at '/lumensynth/nobody/hue'"),
+                      ({"x": HUE}, "a fader is bound by its address"), ("hue", "a fader is bound by its address"),
+                      ({"address": ["a"]}, "nothing in the patch"), (None, "a fader is bound by its address"),
+                      (drawn(rig, rig.fresh)[SATURATION][0]["bind"], "plays that already")):
+        with pytest.raises(Error, match=why.replace("(", r"\(")):
+            do(rig, None, do="bind", id=SATURATION, bind=bind)
+    nest = next(p for p in rig.fresh["pages"] if p["title"] == "Nest")
+    mark = next(w for w in nest["widgets"] if w["kind"] == "mark_fader")
+    with pytest.raises(Error, match="routing"):
+        do(rig, None, page=nest["id"], do="bind", id=mark["id"], bind={"address": HUE})
+
+
+def made_up(*widgets, tabs=("one", "two", "three")):
+    """A document of one page with tabs, and what a patch made up for it offers."""
+    page = {"id": "p", "title": "P", "menu": "inputs", "ownership": "generated", "source": "p", "widgets": list(widgets),
+            "tabs": [{"id": t, "label": t} for t in tabs]}
+    modules = [{"id": "m", "label": "M", "pads": [], "params": [
+        {"address": "/lumensynth/m/size", "name": "Size", "type": "float"},
+        {"address": "/lumensynth/m/look", "name": "Look", "type": "choice", "choices": list("abcdefg")},
+        {"address": "/lumensynth/m/two", "name": "Two", "type": "choice", "choices": ["x", "y"]},
+        {"address": "/lumensynth/m/on", "name": "On", "type": "toggle"},
+        {"address": "/lumensynth/m/go", "name": "Go", "type": "trigger"}]}]
+    return controller_layout.check({**controller_layout.empty(), "pages": [page]}), layout_builder.Offered(modules)
+
+
+def test_a_rebound_widgets_settings_are_the_new_parameters():
+    """A choice's steps and a button's way of being pressed come with the parameter; its label was
+    the old one's, and its place and colour are its own."""
+    fresh, offered = made_up(
+        {"id": "c", "kind": "choice", "frame": [0, 0, 400, 80], "bind": {"address": "/lumensynth/m/look"}, "label": "Look", "colour": {"role": "master"},
+         "settings": {"labels": "names", "choices": list("abcdefg"), "columns": 4}},
+        {"id": "b", "kind": "button", "frame": [0, 100, 60, 44], "bind": {"address": "/lumensynth/m/on"}, "settings": {"mode": "toggle", "role": "bypass"}},
+        {"id": "r", "kind": "zoom_rocker", "frame": [0, 200, 60, 90], "bind": {"address": {"two": "/lumensynth/m/gone"}}, "settings": {"step": 0.1, "repeat": 0}})
+
+    def bind(wid, address):
+        section, _ = layout_builder.edit(None, fresh, {"do": "bind", "page": "p", "id": wid, "bind": {"address": address}}, offered)
+        return next(w for w in section["pages"][0]["widgets"] if w["id"] == wid)
+    two = bind("c", "/lumensynth/m/two")
+    assert two["settings"] == {"labels": "names", "choices": ["x", "y"]} and "label" not in two and two["colour"] == {"role": "master"}
+    with pytest.raises(Error, match="plays nothing that can be changed|stays|plays a switch"):
+        bind("b", "/lumensynth/m/size")
+    assert bind("r", "/lumensynth/m/size") == {"id": "r", "kind": "zoom_rocker", "frame": [0, 200, 60, 90], "tabs": ["two"],
+                                               "bind": {"address": "/lumensynth/m/size"}, "settings": {"step": 0.1, "repeat": 0}}
+    assert bind("b", "/lumensynth/m/go")["settings"] == {"mode": "momentary"}
+
+
+# --- a label, a colour, a setting
+
+def test_a_label_a_colour_and_a_setting_are_changed_each_in_one_named_step(rig):
+    section, did = do(rig, None, do="label", id=SATURATION, label="  Drive ")
+    assert did == "Rename Saturation Drive"
+    section, did = do(rig, section, do="colour", id=SATURATION, colour={"rgb": "#ff8800"})
+    assert did == "Colour Drive"
+    section, did = do(rig, section, do="set", id=SATURATION, key="double_tap", value=None)
+    assert did == "Set Drive: Double tap, Off"
+    section, did = do(rig, section, do="set", id=SATURATION, key="spring", value=True)
+    w = drawn(rig, section)[SATURATION][0]
+    assert did == "Set Drive: Let go, Springs back"
+    assert (w["label"], w["colour"], w["settings"]) == ("Drive", {"rgb": "#ff8800"}, {"spring": True})
+    section, did = do(rig, section, do="label", id=SATURATION, label="")
+    assert did == "Unname Drive" and "label" not in drawn(rig, section)[SATURATION][0]
+
+
+def test_what_isnt_offered_of_a_widget_is_refused(rig):
+    bypass = next(w for w, _ in drawn(rig, rig.fresh).values() if (w.get("settings") or {}).get("role") == "bypass" and "off" not in w["settings"])
+    card = next(w for w in rig.fresh["pages"][0]["widgets"] if w["kind"] == controller_layout.CONTAINER)
+    for op, why in (({"do": "set", "key": "sensitivity", "value": 1}, "has no setting 'sensitivity'"),
+                    ({"do": "set", "key": "double_tap", "value": "often"}, "Double tap is one of Off, Resets it"),
+                    ({"do": "set", "key": "double_tap", "value": "reset"}, "is set so already"),
+                    ({"do": "set", "key": "spring", "value": 1}, "Let go is one of"),
+                    ({"do": "label", "label": 5}, "a label is a text"), ({"do": "label", "label": "x" * 99}, "at most 60"),
+                    ({"do": "label", "id": bypass["id"], "label": "Off"}, "name can't be changed"),
+                    ({"do": "label", "id": card["id"], "label": "Mine"}, "a heading on it"),
+                    ({"do": "colour", "colour": {"role": "tab"}}, "is that colour already"),
+                    ({"do": "colour", "colour": {"role": "mauve"}}, "must have a role"), ({"do": "colour"}, "must have a role")):
+        with pytest.raises(Error, match=why):
+            do(rig, None, **{"id": SATURATION, **op})
+
+
+# --- drawn by both controllers
+
+def test_a_rebound_fader_plays_and_hears_its_new_parameter_on_every_tab_in_the_tabs_colour(rig):
+    section, _ = do(rig, None, do="bind", id=SATURATION, bind={"address": HUE})
+    tree, nodes, notes = serve(rig, section)
+    fader, name = nodes[SATURATION]
+    assert notes == [] and sends(fader) == [HUE + "/norm"] * 4 and HUE + "/norm" in hears(fader)
+    assert layout_tree._words(fader)[0] == "1111" and touchosc_export.COLOUR_SCRIPT not in layout_tree._prop(fader, "script")
+    assert layout_tree._label_text(name) == rig.offered[HUE]["name"] and layout_tree._name(name) == layout_tree._name(fader) + "_name"
+    again = {w["id"]: w for p in layout_tree.from_tree(tree)["pages"] for w, _ in controller_layout.placed(p)}
+    assert "/saturation" not in " ".join(a for n in nodes[SATURATION] for a in hears(n) + sends(n))
+    assert [w["bind"] for w in again.values() if "/uvc1_color/hue_shift" in w["id"] and w["id"].startswith("perform/fader")]
+    page = next(n for n in tree[5][0][5] if any(c is fader for c in n[5]))
+    assert all("uvc1_color" in part.split() for part in layout_tree._prop(page, "tag").split("|"))      # a tab picked asks for its value
+
+
+def test_every_kind_is_served_bound_to_every_type_it_plays(rig):
+    """A widget of each kind the generator made, on Perform and elsewhere, bound to a parameter of
+    each type its kind plays."""
+    widgets = {}
+    for p in rig.fresh["pages"]:
+        for w, _ in controller_layout.placed(p):
+            if "bind" in layout_builder.can(w, rig.offered):
+                widgets.setdefault((w["kind"], bool(p.get("tabs"))), (p["id"], w))
+    assert {k for k, _ in widgets} >= {"fader", "xy", "choice", "button", "joystick"}
+    tried = 0
+    for (kind, _), (page, w) in widgets.items():
+        pads = [p for p in rig.offered.pads if p["kind"] == kind and p["x"] not in str(w["bind"])][:1]
+        binds = ([{"x": p["x"], "y": p["y"]} for p in pads] if kind in layout_controls.PADS else
+                 [{"address": of_type(rig, t, str(w["bind"]))} for t in ("float", "choice", "inputs", "toggle", "trigger") if layout_controls.plays(kind, t)])
+        for bind in binds:
+            section, _ = do(rig, None, page=page, do="bind", id=w["id"], bind=bind)
+            _, nodes, notes = serve(rig, section)
+            played = " ".join(a for n in nodes[w["id"]] for a in hears(n) + sends(n)) + layout_tree._prop(nodes[w["id"]][0], "tag")
+            assert notes == [] and all(a in played for a in bind.values()), (kind, bind)
+            tried += 1
+    assert tried >= 10
+
+
+def test_a_widget_bound_to_what_the_patch_no_longer_has_is_a_grey_box_that_plays_nothing(rig):
+    section, _ = do(rig, None, do="bind", id=SATURATION, bind={"address": HUE})
+    text = json.dumps(section).replace("uvc1_color/hue_shift", "uvc1_color/gone")
+    _, nodes, notes = serve(rig, json.loads(text))
+    box, name = nodes[SATURATION]
+    assert notes == [] and layout_tree._TYPES[box[1]] == "BOX" and layout_tree._label_text(name) == "Unbound"
+    assert not hears(box) and not sends(box)
+
+
+def test_a_label_and_a_colour_are_served_and_the_tab_picked_leaves_them(rig):
+    section, _ = do(rig, None, do="label", id=SATURATION, label="Drive")
+    section, _ = do(rig, section, do="colour", id=SATURATION, colour={"rgb": "#ff8800"})
+    _, nodes, notes = serve(rig, section)
+    control = nodes[SATURATION][0]
+    was = serve(rig, None)[1][SATURATION]
+    assert notes == [] and control[0] == was[0][0] and control[4] == was[0][4]              # the control it was
+    assert [round(v, 2) for v in layout_tree._prop(control, "color")[:3]] == [1, 0.53, 0]
+    assert layout_tree._prop(control, "script") == layout_tree._prop(was[0], "script") + touchosc_export.COLOUR_SCRIPT
+    assert [layout_tree._label_text(n) for n in nodes[SATURATION] if layout_tree._TYPES[n[1]] == "LABEL"] == ["Drive"]
+    section, _ = do(rig, section, do="kind", id=SATURATION, kind="wheel")                   # and a wheel made of it is that colour
+    _, nodes, notes = serve(rig, section)
+    assert notes == [] and all([round(v, 2) for v in layout_tree._prop(n, "color")[:3]] == [1, 0.53, 0]
+                               and touchosc_export.COLOUR_SCRIPT in layout_tree._prop(n, "script")
+                               for n in nodes[SATURATION] if layout_tree._TYPES[n[1]] == "FADER")
+
+
+def test_a_cards_colour_keeps_how_opaque_it_is_and_a_headings_text_is_its_own(rig):
+    card = next(w for w in rig.fresh["pages"][0]["widgets"] if w["kind"] == controller_layout.CONTAINER and any(c["kind"] == "label" for c in w["widgets"]))
+    heading = next(c for c in card["widgets"] if c["kind"] == "label")
+    section, _ = do(rig, None, do="colour", id=card["id"], colour={"role": "layer", "index": 4})
+    section, did = do(rig, section, do="label", id=heading["id"], label="Mine")
+    _, nodes, notes = serve(rig, section)
+    was = serve(rig, None)[1][card["id"]]
+    assert notes == [] and did.startswith("Rename ") and layout_tree._label_text(nodes[heading["id"]][0]) == "Mine"
+    assert not hears(nodes[heading["id"]][0])
+    for now, before in zip(nodes[card["id"]][:2], was[:2]):
+        assert layout_tree._prop(now, "color") == [0, 0, 1, layout_tree._prop(before, "color")[3]]
+
+
+def test_a_held_button_an_on_while_pressed_switch_and_a_sprung_fader_are_served(rig):
+    page, switch = next((p["id"], w) for p in rig.fresh["pages"] for w, _ in controller_layout.placed(p)
+                        if w["kind"] == "button" and "mode" in layout_builder.can(w, rig.offered))
+    first = lambda section, wid: serve(rig, section)[1][wid][0]     # noqa: E731
+    section, _ = do(rig, None, page=page, do="set", id=switch["id"], key="mode", value="momentary")
+    assert layout_tree._prop(first(section, switch["id"]), "buttonType") == 0 and sends(first(section, switch["id"]))
+    section, _ = do(rig, None, page=page, do="set", id=switch["id"], key="hold", value=0.6)
+    held = first(section, switch["id"])
+    assert touchosc_export.HOLD_SCRIPT in layout_tree._prop(held, "script") and "hold:0.6:toggle:" in layout_tree._prop(held, "tag")
+    assert not sends(held) and hears(held)
+    section, _ = do(rig, None, do="set", id=SATURATION, key="spring", value=True)
+    sprung = first(section, SATURATION)
+    assert touchosc_export.SPRING_SCRIPT in layout_tree._prop(sprung, "script")
+    assert "spring:/lumensynth/side_a_s1_color/saturation/reset|" in layout_tree._prop(sprung, "tag")
+    section, _ = do(rig, None, do="set", id=SATURATION, key="double_tap", value=None)
+    assert touchosc_export.DOUBLE_TAP_SCRIPT not in layout_tree._prop(first(section, SATURATION), "script")
+
+
+# --- what follows the tabs
+
+def test_what_follows_a_pages_tabs_is_offered_with_each_tabs_own_module(rig):
+    perform = rig.fresh["pages"][0]
+    found = {f["label"]: f for f in layout_builder.follows(perform, rig.offered)}
+    assert found["Colour"]["tabs"] == SIDES
+    contrast = next(p for p in found["Colour"]["params"] if p["name"] == "Contrast")        # the generator placed none
+    assert contrast["bind"]["address"] == {t: f"/lumensynth/{t[:6]}_s{t[-1]}_color/contrast" for t in SIDES}
+    assert found["Geometry"]["pads"][0]["bind"]["x"][SIDES[3]] == "/lumensynth/side_b_s2_geo/position_x"
+    section, _ = do(rig, None, do="bind", id=SATURATION, bind=contrast["bind"])
+    _, nodes, notes = serve(rig, section)
+    assert notes == [] and [a.split("/")[2] for a in sends(nodes[SATURATION][0])] == [f"{t[:6]}_s{t[-1]}_color" for t in SIDES]
+
+
+def test_made_up_modules_follow_the_tabs_their_widgets_play_and_only_what_they_have_alike():
+    """Two widgets that agree on a tab are one set of modules; a parameter one of them lacks, or has of
+    another type, is bound for the others alone."""
+    params = {"m1": [("a", "float"), ("b", "float"), ("c", "toggle")], "m2": [("a", "float"), ("b", "toggle"), ("c", "toggle")], "m3": [("a", "float")]}
+    offered = layout_builder.Offered([{"id": i, "label": f"Set {i[1]} thing", "pads": [], "params": [
+        {"address": f"/lumensynth/{i}/{p}", "name": p.upper(), "type": t} for p, t in ps]} for i, ps in params.items()])
+
+    def fader(wid, **bind):
+        return {"id": wid, "kind": "fader", "frame": [0, 0, 40, 200], "bind": {"address": {t: f"/lumensynth/{i}/a" for t, i in bind.items()}}}
+    page = {"id": "p", "tabs": [{"id": t, "label": t} for t in ("x", "y", "z")], "widgets": [fader("1", x="m1", y="m2"), fader("2", y="m2", z="m3")]}
+    (only,) = layout_builder.follows(page, offered)
+    assert (only["label"], only["tabs"]) == ("Thing", ["x", "y", "z"])
+    assert {p["name"]: list(p["bind"]["address"]) for p in only["params"]} == {"A": ["x", "y", "z"], "B": ["x"], "C": ["x", "y"]}

@@ -9,6 +9,9 @@ const ov = Object.assign(document.createElement("div"), {id: "eov"});
 const HANDLE = 16, SLOP = 3;            // canvas px: a corner handle's reach, and how far a touch moves before it drags
 let state = null, on = false, playing = false, sel = null, drag = null, items = [], here = null, held = [], addedFrom = null;
 let asked = false;                      // an edit was asked, and its answer hasn't come
+let has = {modules: [], follows: {}};   // what the patch has to bind: sent as it changes, not with every state
+let picking = null;                     // the picker's: what to do with the parameter picked, and which may be
+let opened = null;                      // the module the picker shows open
 let wanted = false;                     // this page asked to edit, and hasn't asked to stop
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
@@ -94,6 +97,7 @@ function render() {
   $("edelete").disabled = !it || playing;
   $("eturn").disabled = !it || playing || !state.turns.includes(it.w.kind);
   $("ekind").disabled = !it || playing || !(state.forms[it.id] || []).length;
+  $("eedit").disabled = !it || playing || !(state.can[it.id] || []).length;
   $("eaddb").disabled = playing || !here.page;
   $("eregen").disabled = playing || !here.page || !editedHere();
   const warned = here.page ? state.warnings.filter(w => w.page === here.page.id).length : 0, cant = state.notes.length;
@@ -232,6 +236,84 @@ function fillKind() {                   // what the selected control can become 
   for (const form of state.forms[it.id] || [])
     choice(menu, form.label, () => ask({do: "kind", page: it.page.id, id: it.id, kind: form.kind, ...(form.columns ? {columns: form.columns} : {})}));
 }
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const bound = v => typeof v === "object" ? Object.values(v)[0] : v;             // an address for each tab: the first's
+function called(address) {              // an address as the module's and the parameter's names
+  for (const m of has.modules) for (const p of m.params) if (p.address === address) return `${m.label} · ${p.name}`;
+  return address;
+}
+const PLAYS = {fader: ["float"], wheel: ["float"], zoom_rocker: ["float"], xy: ["float"], joystick: [], choice: ["choice", "inputs"], button: ["toggle", "trigger"]};
+function fillEdit() {                   // what the selected control plays, and its name, colour and settings: kept open over its edits
+  menu.textContent = "";
+  const it = items.find(i => i.id === sel), may = (it && state.can[it.id]) || [];
+  if (!it) return;
+  const op = more => ask({page: it.page.id, id: it.id, ...more}), w = it.w;
+  const head = text => menu.append(Object.assign(document.createElement("p"), {textContent: text}));
+  const line = cls => { const d = Object.assign(document.createElement("div"), {className: cls}); menu.append(d); return d; };
+  const pressed = (into, text, isOn, act) => {
+    const b = Object.assign(document.createElement("button"), {type: "button", textContent: text, onclick: act});
+    b.classList.toggle("on", isOn); into.append(b); return b;
+  };
+  head(state.names[it.id] || w.kind);
+  if (may.includes("bind")) for (const [field, a] of Object.entries(w.bind)) {
+    const each = typeof a === "object" ? " (one for each tab)" : "";
+    if (w.kind === "joystick" && field === "y") continue;
+    const b = pressed(menu, `${{address: "Plays", x: w.kind === "joystick" ? "Plays" : "X plays", y: "Y plays"}[field]}: ${called(bound(a))}${each}…`, false, () => {
+      picking = {title: "Play:", kinds: PLAYS[w.kind], pads: field === "address" || field === "y" ? [] : [w.kind], page: it.page,
+                 act: (bind, pad) => op({do: "bind", bind: pad || field === "address" ? bind : {[field]: bind.address}})};
+      opened = null; $("efind").value = "";
+      pane(addPane, fillPick);
+    });
+    b.dataset.field = field;
+  }
+  if (may.includes("label")) {
+    head(w.kind === "label" ? "Text" : "Name (empty: its parameter's)");
+    const input = Object.assign(document.createElement("input"), {type: "text", id: "ename", maxLength: 60, autocomplete: "off",
+      value: (w.kind === "label" ? w.settings.text : w.label) || ""});
+    input.addEventListener("change", () => op({do: "label", label: input.value}));
+    menu.append(input);
+  }
+  if (may.includes("colour")) {
+    head("Colour");
+    const swatches = line("esw"), now = w.colour || {role: "tab"};
+    for (const c of state.colours) {
+      const b = pressed(swatches, c.rgb ? "" : c.label, same(now, c.colour), () => op({do: "colour", colour: c.colour}));
+      b.title = c.label;
+      if (c.rgb) b.style.background = c.rgb; else b.className += " tab";
+    }
+    const own = Object.assign(document.createElement("input"), {type: "color", title: "Any colour", value: now.rgb || "#ffffff"});
+    own.addEventListener("change", () => op({do: "colour", colour: {rgb: own.value}}));
+    swatches.append(own);
+  }
+  for (const row of state.settings[w.kind] || []) if (may.includes(row.key)) {
+    head(row.label);
+    const options = line("eopt"), now = (w.settings || {})[row.key] ?? null;
+    for (const o of row.options) pressed(options, o.label, same(now, o.value), () => op({do: "set", key: row.key, value: o.value}));
+  }
+}
+function fillPick() {                   // the patch's parameters to pick from: by module, or found by name
+  const list = $("elist"), find = $("efind").value.trim().toLowerCase(), {kinds, pads, page} = picking;
+  list.textContent = "";
+  const head = text => list.append(Object.assign(document.createElement("p"), {textContent: text}));
+  head(picking.title);
+  const labels = new Map((page.tabs || []).map(t => [t.id, t.label || t.id]));
+  const groups = [...(has.follows[page.id] || []).map((f, k) => ({key: `follows ${k}`, label: `${f.label} · follows the tabs (${f.tabs.map(t => labels.get(t)).join(", ")})`,
+                    params: f.params, pads: f.pads})),
+                  ...has.modules.map(m => ({key: m.id, label: m.label, id: m.id, params: m.params, pads: m.pads}))];
+  let left = 80;
+  for (const g of groups) {
+    const can = [...g.pads.filter(p => pads.includes(p.kind)).map(p => ({...p, pad: true, bind: p.bind || {x: p.x, y: p.y}})),
+                 ...g.params.filter(p => kinds.includes(p.type)).map(p => ({...p, bind: p.bind || {address: p.address}}))];
+    const found = can.filter(p => !find || `${g.label} ${g.id || ""} ${p.name}`.toLowerCase().includes(find));
+    if (!found.length) continue;
+    const open = find || opened === g.key;
+    if (find) { if (left <= 0) break; head(g.label); }
+    else choice(list, `${open ? "▾" : "▸"} ${g.label} (${found.length})`, null).disabled = false;
+    if (!find) list.lastChild.addEventListener("click", () => { opened = open ? null : g.key; fillPick(); });
+    if (open) for (const p of found.slice(0, find ? left : undefined)) { left--; choice(list, p.pad ? `${p.name} (a pad)` : p.name, () => picking.act(p.bind, !!p.pad)); }
+  }
+  if (left <= 0) head("More: type more of the name");
+}
 function fillWarnings() {
   menu.textContent = "";
   for (const w of state.warnings.filter(w => here.page && w.page === here.page.id))
@@ -261,13 +343,14 @@ $("eredo").addEventListener("click", () => ask({do: "redo"}));
 $("edelete").addEventListener("click", remove);
 $("eturn").addEventListener("click", turn);
 $("ekind").addEventListener("click", () => pane(menu, fillKind));
+$("eedit").addEventListener("click", () => pane(menu, fillEdit));
 $("eaddb").addEventListener("click", () => pane(addPane, fillAdd));
-$("efind").addEventListener("input", fillAdd);
+$("efind").addEventListener("input", () => addPane.filled());
 $("eregen").addEventListener("click", () => pane(menu, fillRegenerate));
 $("ewarn").addEventListener("click", () => pane(menu, fillWarnings));
 $("eflip").addEventListener("click", () => bar.classList.toggle("top"));
 window.addEventListener("keydown", e => {
-  if (!on || playing || e.target === $("efind")) return;
+  if (!on || playing || e.target.tagName === "INPUT") return;
   const step = e.shiftKey ? 1 : grid(), move = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[e.key];
   const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z", y = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y";
   if (move && sel) nudge(...move);
@@ -287,6 +370,7 @@ builder.heard = m => {
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.editing;
+  if (state.modules) has = {modules: state.modules, follows: state.follows};
   if (!on) enter();
   if (drag && !asked) return;           // the patch changed elsewhere mid-drag: drawn when the drag ends
   release();
@@ -295,6 +379,7 @@ builder.heard = m => {
   if (asked) askSync(true);
   asked = false;
   render();
+  if (menu.classList.contains("open") && menu.filled === fillEdit) { if (sel) fillEdit(); else closePanes(); }
   later();
 };
 builder.drawn = () => { if (on && !drag) { stage.append(ov); render(); later(); } };   // never under a drag: its box and pointer go with the overlay

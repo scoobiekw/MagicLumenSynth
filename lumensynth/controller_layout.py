@@ -103,7 +103,8 @@ def _text(v):
     return isinstance(v, str) and bool(v)
 
 
-def _colour(colour, what):
+def check_colour(colour, what):
+    """Raises LayoutDocumentError unless `colour` is a palette role or an rgb; `what` has it."""
     if isinstance(colour, dict) and "rgb" in colour:
         if not isinstance(colour["rgb"], str) or not touchosc_palette.HEX.fullmatch(colour["rgb"]):
             raise LayoutDocumentError(f"{what}'s colour must be #rrggbb, not {colour['rgb']!r}")
@@ -127,7 +128,7 @@ def _widget(w, where, tabs, seen):
     if not (isinstance(frame, list) and len(frame) == 4 and all(_number(v) for v in frame) and frame[2] > 0 and frame[3] > 0):
         raise LayoutDocumentError(f"{what}: its frame must be [x, y, width, height], a width and height over 0, not {frame!r}")
     if "colour" in w:
-        _colour(w["colour"], what)
+        check_colour(w["colour"], what)
     for key in ("bind", "settings"):
         if key in w and not isinstance(w[key], dict):
             raise LayoutDocumentError(f"{what}: its {key} must be an object")
@@ -170,7 +171,7 @@ def _tabs(page, where):
             raise LayoutDocumentError(f'{where} has two tabs "{t["id"]}"')
         ids.append(t["id"])
         if "colour" in t:
-            _colour(t["colour"], f'{where}, tab "{t["id"]}"')
+            check_colour(t["colour"], f'{where}, tab "{t["id"]}"')
         if t.get("ownership", GENERATED) not in (GENERATED, EDITED):
             raise LayoutDocumentError(f'{where}, tab "{t["id"]}": its ownership must be {GENERATED} or {EDITED}, not {t["ownership"]!r}')
     return ids
@@ -209,7 +210,7 @@ def check(doc):
         if p.get("ownership") not in (GENERATED, EDITED):
             raise LayoutDocumentError(f"{where}: its ownership must be {GENERATED} or {EDITED}, not {p.get('ownership')!r}")
         if "colour" in p:
-            _colour(p["colour"], where)
+            check_colour(p["colour"], where)
         if "source" in p and not _text(p["source"]):
             raise LayoutDocumentError(f"{where}: its source must be text")
         _widgets(p.get("widgets", []), where, _tabs(p, where), widgets)

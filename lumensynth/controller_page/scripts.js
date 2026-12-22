@@ -1001,10 +1001,67 @@ B.SPRING = (self, env) => {
     else if (driving !== null) {
       const address = driving;
       driving = null;
+      if (address.endsWith("/reset")) { sendOSC(address); return; }     // no speed: back to its saved value (#688)
       if (spring() === address) self.values.x = 0.5;
       sendOSC(address, 0);
     }
   };
+};
+
+B.HOLD = (self, env) => {          // a button held to act (#688): its ring fills, then it sends
+  let wait = null, toggles = false, plays = [], ring = null, pressed = null, sent = false, quiet = false;
+  const states = {}, was = {...env};
+  function playing() {
+    if (wait === null) {
+      const m = /hold:([\d.]+):([a-z]+):(\S+)/.exec(self.tag || "") || ["", "0", "", ""];
+      wait = tonum(m[1]) ?? 0; toggles = m[2] === "toggle"; plays = split(m[3]);
+    }
+    const msgs = self.messages.OSC, per = msgs.length / Math.max(1, plays.length);
+    for (let i = 0; i < plays.length; i++) if (plays[i] !== "-" && msgs[i * per] !== undefined && msgs[i * per].enabled) return plays[i];
+    return null;
+  }
+  const fill = v => { ring = ring || self.parent.findByName(self.name + "_ring"); if (ring) ring.values.x = v; };
+  function lit() {
+    if (pressed !== null) return;
+    const a = playing();
+    quiet = true; self.values.x = toggles && a !== null && states[lower(a)] ? 1 : 0; quiet = false;
+  }
+  env.init = () => { if (was.init) was.init(); fill(0); };
+  env.onValueChanged = key => {
+    if (quiet) return;
+    if (was.onValueChanged) was.onValueChanged(key);
+    if (key === "touch") {
+      if (self.values.touch) { pressed = getMillis(); sent = false; } else { pressed = null; fill(0); lit(); }
+    } else if (key === "x") lit();
+  };
+  env.onReceiveOSC = message => {
+    playing();
+    const path = lower(message[0]), arg = message[1][0];
+    if (plays.some(a => lower(a) === path)) {
+      if (arg !== undefined) states[path] = (tonum(arg.value) ?? 0) > 0.5;
+      lit();
+      return true;
+    }
+    return was.onReceiveOSC ? was.onReceiveOSC(message) : false;
+  };
+  env.update = () => {
+    if (was.update) was.update();
+    if (pressed === null || sent) return;
+    const a = playing(), t = wait > 0 ? (getMillis() - pressed) / (wait * 1000) : 1;
+    if (t < 1) { fill(t); return; }
+    sent = true; fill(1);
+    if (a === null) return;
+    if (!toggles) { sendOSC(a); return; }
+    const on = !states[lower(a)];
+    states[lower(a)] = on;
+    sendOSC(a, on ? 1 : 0);
+  };
+  env.retargeted = () => { if (was.retargeted) was.retargeted(); pressed = null; fill(0); lit(); };
+};
+
+B.COLOUR = (self, env) => {        // a control in a colour of its own (#688): pointed at a tab without the tab's colour
+  const coloured = env.onReceiveNotify;
+  env.onReceiveNotify = (key, value) => { if (coloured) coloured(key, key === "target" ? value.slice(0, 2) : value); };
 };
 
 // The page's own, for a control whose script plays another (a wheel or a zoom rocker's button, its fader): while this one is
@@ -1234,6 +1291,8 @@ const MARKERS = [
   ["PRESET", "-- A Nest page's PTZ preset button for MagicLumenSynth"],
   ["JOYSTICK", "-- A PTZ head's XY pad as a joystick for MagicLumenSynth"],
   ["SPRING", "-- A fader that springs back for MagicLumenSynth"],
+  ["HOLD", "-- A button held to act for MagicLumenSynth"],
+  ["COLOUR", "-- A control in a colour of its own for MagicLumenSynth"],
   ["ROCKER", "-- A zoom rocker's button for MagicLumenSynth"],
   ["WHEEL", "-- A wheel for MagicLumenSynth"],
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],

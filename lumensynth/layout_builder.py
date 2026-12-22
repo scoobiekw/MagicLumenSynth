@@ -21,6 +21,16 @@ store, and what it did, for Undo.
         wheel or a zoom rocker; a choice as a row, or with "columns" a grid that many across. Its binding,
         label, colour and frame are kept, and the settings the new kind has; a kind that plays
         something else is refused
+    {"do": "bind", "page": id, "id": widget id, "bind": {"address": a} or {"x": a, "y": a}}
+        what it plays: another parameter of the patch (layout_controls.catalogue), or one for each
+        tab ({tab id: address}); an XY pad's axis alone, {"x": a}. Its settings become those of
+        the new parameter where they are its (a choice's steps, a toggle's or a Trigger's button).
+        Refused where its kind can't play it, or nothing in the patch has that address
+    {"do": "label", "page": id, "id": widget id, "label": text or ""}
+        its name; "", the one it is given: its parameter's. A heading's text
+    {"do": "colour", "page": id, "id": widget id, "colour": a palette role or {"rgb"}}
+    {"do": "set", "page": id, "id": widget id, "key": key, "value": value}
+        a setting of its kind (SETTINGS), to one of the values it is offered
     {"do": "regenerate", "page": id, "tab": tab id or None}
         the page, or one of its tabs, as the generator makes it: what was edited there is gone
 An edit to a widget is one to every tab that shows it, and to every tab that shows the card it
@@ -40,16 +50,33 @@ import threading
 
 from . import controller_layout
 from . import graph_history
+from . import layout_controls
 from . import layout_tree
+from . import touchosc_export
+from . import touchosc_palette
 
 log = logging.getLogger(__name__)
 
+LABEL_MOST = 60                                 # a label's longest text
 LEAST = controller_layout.GRID                  # a widget's least width and height
 ADDED = "added/"                                # how the id of a widget made here starts: added/<kind>/<six random hex digits>
 Error = controller_layout.LayoutDocumentError
 ORIENTATION = "orientation"                     # the setting Turn changes
 STANDS = {"fader": "vertical", "wheel": "vertical", "tab_row": "horizontal"}     # the kinds with a direction: each one's when it doesn't say
 GRID_MOST = 4                                   # the most columns the bar offers a choice as a grid of
+
+_ON = [(None, "Off"), ("reset", "Resets it")]
+_SHARES = [0.1, 0.25, 0.5, 1, 2]
+SETTINGS = {                                    # {kind: [(the setting, what the bar calls it, [(value, what it is called)], as made)]}: what Edit… offers
+    "fader": [("double_tap", "Double tap", _ON), ("spring", "Let go", [(None, "Stays"), (True, "Springs back")])],
+    "wheel": [("sensitivity", "A drag end to end moves it", [(v, f"{v * 100:g} %") for v in _SHARES]), ("double_tap", "Double tap", _ON)],
+    "zoom_rocker": [("step", "A press moves it", [(v, f"{v * 100:g} %") for v in (0.01, 0.02, 0.05, 0.1, 0.25)]),
+                    ("repeat", "While held", [(0, "Moves once")] + [(v, f"Again every {v:g} s") for v in (0.05, 0.1, 0.25, 0.5)])],
+    "xy": [("double_tap", "Double tap", _ON)],
+    "button": [("mode", "Pressed", [("toggle", "Switches it"), ("momentary", "On while pressed")]),
+               ("hold", "Acts", [(None, "At once")] + [(v, f"Held {v:g} s") for v in (0.3, 0.6, 1, 2)])],
+}
+ROUTED = ("mark_fader", "mark_xy", "preset", "crosspoint", "salvo", "xy_router", "destination_panel")    # kinds that play what their page's Matrix routes: not bound to a parameter
 
 
 def _whole(frame, n):
@@ -266,6 +293,198 @@ def _kind(doc, page, op):
     return did
 
 
+def _type(w, offered):
+    """The type (layout_controls.catalogue's) of what widget `w` plays, its first address; None for one the patch hasn't."""
+    bind = w.get("bind") or {}
+    address = next((bind[k] for k in controller_layout.ADDRESSES if bind.get(k)), None)
+    if isinstance(address, dict):
+        address = next(iter(address.values()), None)
+    return (offered.get(address) or {}).get("type")
+
+
+def _speed(w):
+    """Whether `w` plays a speed, a camera's focus say: a fader that always springs back."""
+    return bool(_plays(w)) and _plays(w)[-1] in touchosc_export.SPRINGS
+
+
+def settings_of(w, offered):
+    """The settings of widget `w` that Edit… offers: rows of SETTINGS. A Trigger is only pressed,
+    and a speed always springs back; `offered`: layout_controls.by_address."""
+    rows = SETTINGS.get(w["kind"], []) if w.get("bind") else []
+    settings, type_ = w.get("settings") or {}, _type(w, offered)
+    if type_ is None or settings.get("role") == "bypass" or settings.get("off"):
+        return [row for row in rows if w["kind"] in ("wheel", "zoom_rocker")]
+    return [row for row in rows if not (row[0] == "mode" and type_ != "toggle") and not (row[0] == "spring" and _speed(w))]
+
+
+def can(w, offered):
+    """What can be edited of widget `w` in Edit…: "bind", "label", "colour" and the settings' keys."""
+    kind, settings, out = w["kind"], w.get("settings") or {}, []
+    if kind in layout_tree.MAKES and w.get("bind") and not settings.get("off"):
+        out.append("bind")
+    if kind == "label" or kind == "salvo" or kind in layout_tree.MAKES and settings.get("role") != "bypass" and not settings.get("off"):
+        out.append("label")
+    if kind in layout_tree.MAKES or kind in ("salvo", controller_layout.CONTAINER):
+        out.append("colour")
+    return out + [row[0] for row in settings_of(w, offered)]
+
+
+def _put(w, key, value):
+    """Give widget `w` the setting `key`, or take it away (None)."""
+    settings = {k: v for k, v in (w.get("settings") or {}).items() if k != key}
+    if value is not None:
+        settings[key] = value
+    w.pop("settings", None)
+    if settings:
+        w["settings"] = settings
+
+
+def _entry(w, address, page, offered):
+    """The catalogue's entry of `address` (of its first, one for each tab) for an axis or the
+    whole of `w`. Raises Error where the patch hasn't it, or `w`'s kind can't play it."""
+    each = address
+    if isinstance(address, dict):
+        tabs = {t["id"] for t in page.get("tabs", [])}
+        if not address or not set(address) <= tabs:
+            raise Error(f"a binding for each tab names tabs of its page, not {', '.join(map(repr, address)) or 'none'}")
+        each = list(address.values())
+    entries = [offered.get(a) if isinstance(a, str) else None for a in (each if isinstance(each, list) else [each])]
+    if None in entries:
+        missing = (each if isinstance(each, list) else [each])[entries.index(None)]
+        raise Error(f"nothing in the patch is at {missing!r}")
+    kind = w["kind"]
+    for entry in entries:
+        if not layout_controls.plays(kind, entry["type"]):
+            what = {"float": "a number", "choice": "a choice", "inputs": "a Router's input", "toggle": "a switch",
+                    "trigger": "a button to press", "color": "a colour", "text": "a text"}[entry["type"]]
+            mine = "a number" if kind in controller_layout.FLOATS else {"xy": "a number on each axis", "choice": "a choice"}.get(kind, "a switch or a button to press")
+            raise Error(f"{entry['name']} is {what}: {_a(kind)} plays {mine}")
+        if entry["type"] != entries[0]["type"]:
+            raise Error(f"{entry['name']} and {entries[0]['name']} are not alike: one control plays the same kind of thing on every tab")
+    return entries[0]
+
+
+def bound(kind, entry, settings):
+    """The settings of a widget of `kind` that plays `entry` (the catalogue's), from those it had:
+    a choice's steps, a button's way of being pressed."""
+    out = {k: v for k, v in settings.items() if k not in ("choices", "labels", "steps", "columns", "preview", "mode", "role", "off", "armed", "readout", "spring")}
+    if entry["type"] == "choice":
+        out.update(labels="names", choices=list(entry["choices"]))
+        columns = settings.get("columns")
+        if columns and (columns == 1 or len(controller_layout.lines(len(entry["choices"]), columns)) > 1):
+            out["columns"] = columns
+    elif entry["type"] == "inputs":
+        out.update(labels="inputs", steps=entry["steps"])
+    elif kind == "button":
+        out["mode"] = "momentary" if entry["type"] == "trigger" else "toggle"
+        if entry["address"].rsplit("/", 1)[1] == "bypass" and settings.get("role") == "bypass":
+            out["role"] = "bypass"
+    elif kind == "fader" and settings.get("spring"):
+        out["spring"] = True
+    return out
+
+
+def _bind(page, op, offered):
+    parts = _parts(page, op.get("id"))
+    first, bind, name = parts[0][0], op.get("bind"), _called(parts[0][0])
+    kind = first["kind"]
+    if "bind" not in can(first, offered):
+        raise Error(f"{name} plays what its page's routing says: it can't be bound to a parameter" if kind in ROUTED
+                    else f"{name} plays nothing that can be changed")
+    fields = {"xy": {"x", "y"}, "joystick": {"x", "y"}}.get(kind, {"address"})
+    if not isinstance(bind, dict) or not bind or not set(bind) <= fields:
+        raise Error(f"{_a(kind)} is bound by its {' and '.join(sorted(fields))}, not {bind!r}")
+    if kind == "joystick":
+        if len(bind) != 2 or any(isinstance(a, dict) for a in bind.values()) or not any(
+                p["kind"] == kind and (p["x"], p["y"]) == (bind["x"], bind["y"]) for p in offered.pads):
+            raise Error("a joystick plays a camera's pan and tilt together")
+        entries = {}
+    else:
+        entries = {k: _entry(first, a, page, offered) for k, a in bind.items()}
+    if all(w["bind"].get(k) == a for w, *_ in parts for k, a in bind.items()):
+        raise Error(f"{name} plays that already")
+    shown, scopes = controller_layout.scopes(page), _edited(page, parts)
+    for w, among, _, top in parts:
+        on = shown[w["id"]]
+        new = {**w["bind"], **bind}
+        if on != [None]:                            # a part of some tabs: those tabs' alone
+            new = {k: {t: a for t, a in v.items() if t in on} if isinstance(v, dict) else v for k, v in new.items()}
+            if any(v == {} for v in new.values()):
+                raise Error(f"{name} would play nothing on some of the tabs that show it")
+            if not any(isinstance(v, dict) for v in new.values()) and (w is top or on != shown[top["id"]]):
+                w["tabs"] = list(on)                # its addresses said which: one for them all doesn't
+        w["bind"] = new
+        if entries:
+            settings = bound(kind, next(iter(entries.values())), w.get("settings") or {})
+            w.pop("settings", None)
+            if settings:
+                w["settings"] = settings
+        else:
+            _put(w, "modes", {k: a.removesuffix("_speed") + "_mode" for k, a in bind.items()})
+        w.pop("label", None)                        # it was the old one's name
+    controller_layout.mark_edited(page, scopes)
+    return f"Bind {name} to {_called(first)}"
+
+
+def _name_it(page, op, offered):
+    parts, label = _parts(page, op.get("id")), op.get("label")
+    first = parts[0][0]
+    name = _called(first)
+    if "label" not in can(first, offered):
+        raise Error(f"{name}'s name can't be changed" + (": the card's name is a heading on it" if first["kind"] == controller_layout.CONTAINER else ""))
+    if not isinstance(label, str) or len(label) > LABEL_MOST:
+        raise Error(f"a label is a text of at most {LABEL_MOST} characters")
+    label = " ".join(label.split())
+    if first["kind"] in ("label", "salvo") and not label:
+        raise Error(f"{name} needs a text: Delete takes it away")
+    if label == str(first.get("label") if first["kind"] != "label" else (first.get("settings") or {}).get("text") or ""):
+        raise Error(f"{name} is called that already")
+    scopes = _edited(page, parts)
+    for w, *_ in parts:
+        if w["kind"] == "label":                    # a heading: its text, following no name any more
+            _put(w, "follow", None)
+            _put(w, "text", label)
+        elif label:
+            w["label"] = label
+        else:
+            w.pop("label", None)
+    controller_layout.mark_edited(page, scopes)
+    return f"Rename {name} {label}" if label else f"Unname {name}"
+
+
+def _paint(page, op, offered):
+    parts, colour = _parts(page, op.get("id")), op.get("colour")
+    first = parts[0][0]
+    if "colour" not in can(first, offered):
+        raise Error(f"{_called(first)}'s colour can't be changed")
+    controller_layout.check_colour(colour, _called(first))
+    if all(w.get("colour", {"role": "tab"}) == colour for w, *_ in parts):
+        raise Error(f"{_called(first)} is that colour already")
+    scopes = _edited(page, parts)
+    for w, *_ in parts:
+        w["colour"] = dict(colour)
+    controller_layout.mark_edited(page, scopes)
+    return f"Colour {_called(first)}"
+
+
+def _adjust(page, op, offered):
+    parts, key, value = _parts(page, op.get("id")), op.get("key"), op.get("value")
+    first = parts[0][0]
+    row = next((r for r in settings_of(first, offered) if r[0] == key), None)
+    if row is None:
+        raise Error(f"{_called(first)} has no setting {key!r} to change")
+    text = next((t for v, t in row[2] if v == value and isinstance(v, bool) == isinstance(value, bool)), None)
+    if text is None:
+        raise Error(f"{row[1]} is one of {', '.join(t for _, t in row[2])}, not {value!r}")
+    if (first.get("settings") or {}).get(key) == value:
+        raise Error(f"{_called(first)} is set so already")
+    scopes = _edited(page, parts)
+    for w, *_ in parts:
+        _put(w, key, value)
+    controller_layout.mark_edited(page, scopes)
+    return f"Set {_called(first)}: {row[1]}, {text}"
+
+
 def _remove(page, op):
     parts = _parts(page, op.get("id"))
     scopes = _edited(page, parts)
@@ -305,10 +524,20 @@ def _add(doc, fresh, page, op):
     return f"Add {_called(w)}"
 
 
-def edit(section, fresh, op):
+class Offered(dict):
+    """{address: its entry} of a layout_controls.catalogue (`modules`), and its `pads`."""
+
+    def __init__(self, modules=()):
+        super().__init__(layout_controls.by_address(modules))
+        self.modules, self.pads = list(modules), [p for m in modules for p in m["pads"]]
+
+
+def edit(section, fresh, op, offered=None):
     """(The section a patch stores, None for none; what it did, for Undo) of `op` (see the module
     docstring) done to `section`, a patch's Layout document as stored or None, with `fresh` the
-    document the generator makes of the patch now. Raises controller_layout.LayoutDocumentError."""
+    document the generator makes of the patch now. `offered`: what the patch has to bind (Offered).
+    Raises controller_layout.LayoutDocumentError."""
+    offered = Offered() if offered is None else offered
     if not isinstance(op, dict):
         raise Error("an edit is an object")
     if section is not None and not controller_layout.editable(controller_layout.check(section)):
@@ -328,6 +557,14 @@ def edit(section, fresh, op):
         did = _kind(doc, page, op)
     elif do == "remove":
         did = _remove(page, op)
+    elif do == "bind":
+        did = _bind(page, op, offered)
+    elif do == "label":
+        did = _name_it(page, op, offered)
+    elif do == "colour":
+        did = _paint(page, op, offered)
+    elif do == "set":
+        did = _adjust(page, op, offered)
     elif do == "add":
         did = _add(doc, fresh, page, op)
     else:
@@ -336,6 +573,59 @@ def edit(section, fresh, op):
     # nothing edited, and nothing else of the user's in it (a page's title, the pages' order): the patch has none
     plain = not controller_layout.edited(kept) and kept == controller_layout.stored(controller_layout.check(copy.deepcopy(fresh)))
     return (None if plain else kept), did
+
+
+def follows(page, offered):
+    """What a control on `page` can play that follows its tabs, a parameter of each tab's own module:
+    [{"label": what those modules are called alike, "tabs": [ids], "params": [{"name", "type",
+    "bind": {"address": {tab: address}}}], "pads": [{"kind", "name", "bind": {"x", "y"}}]}]. Which
+    modules stand for one another is read off the page's own widgets that play one for each tab:
+    any parameter those modules have alike, whether the generator placed it or not."""
+    of = {m["id"]: m for m in offered.modules}
+    sets = []                                       # [{tab: instance}]
+    for w, _ in controller_layout.placed(page):
+        for value in (w.get("bind") or {}).values():
+            if not isinstance(value, dict):
+                continue
+            tabs = {t: a.split("/")[2] for t, a in value.items() if a in offered}
+            same = next((s for s in sets if any(s.get(t) == i for t, i in tabs.items())
+                         and all(s.get(t, i) == i for t, i in tabs.items())), None)
+            if same is not None:
+                same.update(tabs)
+            elif len(tabs) > 1:
+                sets.append(tabs)
+    order, out = [t["id"] for t in page.get("tabs", [])], []
+    for tabs in sets:
+        tabs = {t: tabs[t] for t in order if t in tabs}
+        if len(set(tabs.values())) < 2:
+            continue
+        first, *_ = tabs.values()
+
+        def at(address, instance, first=first):     # the same parameter of the module another tab plays
+            return address.replace(f"/{first}/", f"/{instance}/", 1)
+        params = [{"name": p["name"], "type": p["type"],
+                   "bind": {"address": {t: at(p["address"], i) for t, i in tabs.items()
+                                        if (offered.get(at(p["address"], i)) or {}).get("type") == p["type"]}}} for p in of[first]["params"]]
+        there = {(p["kind"], p["x"], p["y"]) for i in tabs.values() for p in of[i]["pads"]}
+        pads = [{"kind": p["kind"], "name": p["name"],
+                 "bind": {f: {t: at(p[f], i) for t, i in tabs.items() if (p["kind"], at(p["x"], i), at(p["y"], i)) in there} for f in ("x", "y")}}
+                for p in of[first]["pads"]]
+        called = [of[i]["label"] for i in tabs.values()]
+        alike = touchosc_export._common(called)     # "Side A · S1 colour" and "Side B · S2 colour": "colour"
+        label = alike.lstrip(" ·") if all(c.endswith(alike) for c in called) else " / ".join(dict.fromkeys(called))
+        out.append({"label": label[:1].upper() + label[1:], "tabs": list(tabs), "params": params, "pads": pads})
+    return out
+
+
+def swatches(palette):
+    """The palette's roles to pick a widget's colour from: [{"colour": the role, "label", "rgb"}]."""
+    colours = {**touchosc_palette.PALETTE, **{k: v for k, v in (palette or {}).items() if v}}
+    out = [{"colour": {"role": "tab"}, "label": "Its tab's", "rgb": None}]
+    for role, entry in layout_tree.ROLES.items():
+        out += [{"colour": {"role": role, "index": k}, "label": f"{role.capitalize()} {k + 1}", "rgb": touchosc_palette.to_hex(c)}
+                for k, c in enumerate(colours[entry])]
+    singles = {"master": colours["master"], "strip": touchosc_export.STRIP_COLOUR, "setup": colours["setup"]}
+    return out + [{"colour": {"role": k}, "label": k.capitalize(), "rgb": touchosc_palette.to_hex(c)} for k, c in singles.items()]
 
 
 def palette(fresh):
@@ -356,6 +646,25 @@ def palette(fresh):
     return [p for p in pages if p["widgets"]]
 
 
+class _Locked:
+    """layout_controls.Maker for a running patch, each control made in a hold of the host's lock of
+    its own, and the Maker only once one is asked for."""
+
+    def __init__(self, host):
+        self.host, self.maker = host, None
+
+    def _maker(self):
+        host = self.host
+        if host.graph is None:
+            raise layout_controls.Unbound("no patch")
+        if self.maker is None:
+            self.maker = layout_controls.Maker(host.patch(), dict(host.graph.instances), host.saved_patch(), thumbs=True)
+        return self.maker
+
+    def make(self, *args):
+        return self.host.read(lambda: self._maker().make(*args))
+
+
 class Builder:
     """One host's edit mode. `layout`: the served layout (served_layout.ServedLayout), whose
     `arrange` hook is this one's `arrange`; `colours()`: the palette the layout is generated in;
@@ -369,6 +678,7 @@ class Builder:
         self.layout = None              # set by whoever makes the served layout with self.arrange
         self.editor = None              # who edits now
         self.reading = None             # what arrange read of the layout it last arranged while someone edits
+        self.told = None                # the modules the page that edits was last told of (state)
         self.arranged = None            # the section the served layout was last arranged by
 
     def section(self):
@@ -388,7 +698,10 @@ class Builder:
         if self.editor is None and not controller_layout.edited(section):
             return []
         reading = {} if self.editor is not None else None
-        notes = layout_tree.arrange(root, section, self.colours(), reading)
+        notes = layout_tree.arrange(root, section, self.colours(), reading, _Locked(self.host))
+        if reading is not None:
+            reading["offered"] = Offered(self.host.read(
+                lambda: layout_controls.catalogue(self.host.patch(), dict(self.host.graph.instances)) if self.host.graph is not None else []))
         if reading is not None and self.editor is not None:    # not one read as the editing ended
             self.reading = reading
         for note in notes:
@@ -409,7 +722,7 @@ class Builder:
             why = self.refused(who)
             if why:
                 raise ValueError(why)
-            self.editor, self.reading = who, None
+            self.editor, self.reading, self.told = who, None, None
             try:
                 self.layout.refresh(force=True)     # read for the builder (arrange, above)
                 return self.state()
@@ -435,18 +748,29 @@ class Builder:
         call it}, "warnings" (controller_layout.warnings),
         "notes": what of the document the served layout can't show yet, "palette" (`palette`),
         "undo", "redo": what Undo and Redo would do here (`steps`), or None, "grid", "turns": the
-        kinds Turn turns, "forms": {widget id: what it can become (`forms`)} of those that can}."""
+        kinds Turn turns, "forms": {widget id: what it can become (`forms`)} of those that can,
+        "can": {widget id: what Edit… can change of it (`can`)}, "settings": {kind: [{"key", "label",
+        "options": [{"value", "label"}]}]}, "colours": [{"colour", "label", "rgb"}] of the palette,
+        "modules": what the patch has to bind (layout_controls.catalogue), "follows": {page id: what
+        follows its tabs (`follows`)}}. Those two, some 250 KB of the Performance instrument's, are
+        left out while they are as the page was last told."""
         reading = self.reading
         if reading is None:
             raise ValueError("The layout couldn't be read for editing" + (f": {self.layout.error}" if self.layout.error else ""))
-        steps = self.steps()
+        steps, offered = self.steps(), reading["offered"]
+        has = {"modules": offered.modules, "follows": {p["id"]: follows(p, offered) for p in reading["fresh"]["pages"] if p.get("tabs")}}
+        new, self.told = has != self.told, has
         every = [w for p in reading["doc"]["pages"] for w, _ in controller_layout.placed(p)]
         names = {w["id"]: _called(w) for w in every}
         return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names,
                 "warnings": controller_layout.warnings(reading["doc"]), "notes": list(self.layout.notes),
                 "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
                 "grid": controller_layout.GRID, "turns": list(STANDS),
-                "forms": {w["id"]: can for w, can in ((w, forms(w)) for w in every) if can}}
+                "forms": {w["id"]: some for w, some in ((w, forms(w)) for w in every) if some},
+                "can": {w["id"]: some for w, some in ((w, can(w, reading["offered"])) for w in every) if some},
+                "settings": {kind: [{"key": key, "label": text, "options": [{"value": v, "label": t} for v, t in options]}
+                                    for key, text, options in rows] for kind, rows in SETTINGS.items()},
+                "colours": swatches(self.colours()), **(has if new else {})}
 
     def edit(self, who, op):
         """`who`, editing, does `op`: an edit (`edit`), or {"do": "undo"} or {"do": "redo"}, the
@@ -465,7 +789,7 @@ class Builder:
                 reading = self.reading
                 if reading is None:
                     raise ValueError("The layout couldn't be read for editing")
-                section, did = edit(self.section(), reading["fresh"], op)
+                section, did = edit(self.section(), reading["fresh"], op, reading["offered"])
                 edits = [{"op": controller_layout.OP, "section": section}]
             # on the frame thread, and applied when it returns: a step of the Layout document compiles nothing
             host.at_next_frame(lambda: host.apply_edits(edits, did))

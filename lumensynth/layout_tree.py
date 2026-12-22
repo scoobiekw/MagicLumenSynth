@@ -11,12 +11,14 @@ still. What the document decides is where a widget stands, how big it is, and wh
   Nest control's place for each routed input, its "moves");
 - a widget of the generator's that an edited tab or page no longer has is taken out;
 - a widget the generator doesn't make is a copy of the nodes of the generator's widget of its kind
-  that plays the same, where it makes one (the builder's Add);
+  that plays the same, where it makes one (the builder's Add), else a control made for it;
+- a widget bound to something else than the generator's, or with a setting its control can't be
+  given, has its control made again (layout_controls.Maker), one bound to nothing the patch has a
+  grey box; its label and its colour are written on the nodes it has;
 - everything generated is as the generator made it, and a patch with no edit is not touched at all.
 
 What it can't show yet is returned as notes, and the layout is the generator's there: a widget
-the generator makes no control for, a binding changed, and a widget that stands differently on
-some of the tabs that share it (the tree has one control for them all).
+that stands differently on some of the tabs that share it (the tree has one control for them all).
 """
 import copy
 import json
@@ -25,11 +27,13 @@ import re
 import uuid
 
 from . import controller_layout
+from . import layout_controls
 from . import touchosc_export
 from . import touchosc_palette
 from . import touchosc_wire
 
 PAGE = "page"                           # from_tree's nodes: (PAGE, a page's id) is where its widgets are children
+GROUPS = "groups"                       # and (GROUPS, a page's id), the groups its tabs show: ([(group, its corner, its tabs in order)], None, [])
 
 
 # --- today's generated layout, read into a document
@@ -230,7 +234,7 @@ class _Reader:
                 return None
             key = next(_param(a) for a in values[0] if a not in (None, "-"))
             w["kind"], w["bind"] = "button", {"address": self.per_tab(values[0], tabs)}
-            settings["mode"] = "momentary" if any(press for _, send, press in _messages(n) if send) else "toggle"
+            settings["mode"] = "momentary" if _prop(n, "buttonType") == 0 else "toggle"
             if e.BYPASS_SCRIPT in script:
                 settings["role"] = "bypass"
             if e.ARMED_SCRIPT in script:
@@ -313,6 +317,8 @@ class _Reader:
         nodes, home, at = group[5], home or group, (ox, oy)
         if self.nodes is not None:                  # where a widget added to this page goes (the last read: Perform's strip)
             self.nodes[(PAGE, self.page_id)] = (home, at, [])
+            if home is group and tabs:
+                self.nodes.setdefault((GROUPS, self.page_id), ([], None, []))[0].append((home, at, list(tabs)))
         script_of = {id(n): _prop(n, "script") or "" for n in nodes}
         nest = (e.NEST_BUTTON_SCRIPT, e.NEST_FADER_SCRIPT, e.PRESET_SCRIPT)
         beside = {}                                 # a fader's name -> the controls a swapped kind stands beside it (_as_kind)
@@ -400,8 +406,8 @@ def from_tree(root, palette=None, nodes=None):
     What only TouchOSC needs (scripts, tags, rings, hatches) is the renderers' and isn't read.
     `nodes`, a dict, is filled with what each widget was read from, {widget id: (the group its
     nodes are children of, that group's corner on the canvas, [its nodes, the control first])},
-    for arrange to move them by, and {(PAGE, page id): (the group a widget added to that page
-    goes in, its corner, [])}."""
+    for arrange to move them by, {(PAGE, page id): (the group a widget added to that page
+    goes in, its corner, [])}, and {(GROUPS, page id): ...} of a page with tabs."""
     palette = {**touchosc_palette.PALETTE, **{k: v for k, v in (palette or {}).items() if v}, _STRIP: touchosc_export.STRIP_COLOUR}
     perform_order = (_STRIP, "master", "layers", "setup", "slots")
     other_order = ("setup", "slots", "layers", "master", _STRIP)
@@ -780,7 +786,164 @@ def _plays_as(part, w):
                for mine, theirs in ((v, w["bind"][k]) for k, v in (part.get("bind") or {}).items()))
 
 
-def arrange(root, section, palette=None, reading=None):
+# --- what a widget has of its own: what it plays, its settings, its label, its colour
+MAKES = (*controller_layout.FLOATS, "xy", "joystick", "choice", "button")   # the kinds a control is made of (layout_controls.Maker)
+REMADE = ("double_tap", "spring", "mode", "hold")       # the settings a control is made with (layout_controls.Maker)
+ROLES = {"layer": "layers", "slot": "slots"}            # the colour roles that are a list, as the palette names them
+
+
+def _binds(page, parts, shown, tabs):
+    """What a control of the widget `parts` (each as some tabs show it) plays for each of `tabs`,
+    the tabs its group follows: {"address"} or {"x", "y"}; None on a tab that doesn't show it.
+    `shown`: controller_layout.scopes. For a group that follows none, one entry."""
+    def on(part, tab):
+        return {k: v.get(tab) if isinstance(v, dict) else v for k, v in part["bind"].items()} if tab is not None else {
+            k: next(iter(v.values()), None) if isinstance(v, dict) else v for k, v in part["bind"].items()}
+    out = []
+    for tab in tabs or [None]:
+        part = next((w for w in parts if tab is None or shown[w["id"]] == [None] or tab in shown[w["id"]]), None)
+        out.append(None if part is None else on(part, tab))
+    return out
+
+
+def _remakes(w, theirs):
+    """Whether widget `w` needs a control made for it, where the generator's is `theirs`: it plays
+    something else, or has a setting a control is made with."""
+    if not _plays_as(w, theirs):
+        return True
+    mine, others = (v.get("settings") or {} for v in (w, theirs))
+    return w["kind"] == theirs["kind"] and any(mine.get(k) != others.get(k) for k in REMADE)
+
+
+def _rgb(colour, page, palette, tabs):
+    """The (r, g, b) of a widget's `colour` on `page`, for a control that follows `tabs`: a tab
+    role's is its first tab's, the page's where there is none."""
+    if "rgb" in colour:
+        return touchosc_palette.from_hex(colour["rgb"])
+    if colour["role"] == "tab":
+        tab = next((t for t in page.get("tabs", []) if tabs and t["id"] == tabs[0]), {})
+        colour = tab.get("colour") or page.get("colour") or {"role": "setup"}
+        return _rgb(colour if colour.get("role") != "tab" else {"role": "setup"}, page, palette, None)
+    if colour["role"] in ROLES:
+        colours = palette[ROLES[colour["role"]]]
+        return tuple(colours[colour["index"] % len(colours)][:3])
+    return tuple(palette[colour["role"]][:3])
+
+
+def _coloured(nodes, rgb, follows):
+    """Draw the controls and the card's boxes of one widget's `nodes` in colour `rgb`, as opaque
+    as they were; not `follows`, whatever tab is picked (COLOUR_SCRIPT)."""
+    for n in nodes:
+        card = _TYPES[n[1]] == "BOX" and _name(n).endswith(("_card", "_card_edge"))
+        if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON") or card:
+            _set(n, "color", [*rgb, _prop(n, "color")[3]])
+            script = _prop(n, "script") or ""
+            if not follows and script and touchosc_export.COLOUR_SCRIPT not in script:
+                _set(n, "script", script + touchosc_export.COLOUR_SCRIPT)
+
+
+def _name_node(nodes):
+    """The label a control's name is in: <control>_name, or a button's <control>_label; None for one without."""
+    base = _name(nodes[0])
+    return next((n for n in nodes if _name(n) in (base + "_name", base + "_label") and _TYPES[n[1]] == "LABEL"), None)
+
+
+def _captioned(n, text):
+    """Write `text` on label `n`, for good: it follows no name the host sends any more."""
+    for v in n[3]:
+        if v[0] == "text":
+            v[3] = v[4] = text
+    if touchosc_export.LABEL_SCRIPT in (_prop(n, "script") or ""):
+        _set(n, "script", "")
+        _set(n, "tag", "")
+        n[4][1] = []
+    width, size = _rect(n)[2], _prop(n, "textSize")
+    sizes = [s for s in touchosc_export.TEXT_PX if s <= size]
+    if sizes and len(text) * touchosc_export.TEXT_PX[sizes[0]] > width:
+        _set(n, "textSize", touchosc_export._size_for(text, width, sizes))
+
+
+def _syncs(home, binds):
+    """Have the tab row ask the host for the values of what a made control plays, with the rest of
+    its tab's (the group's tag: the ids each tab shows, "|" between them, TAB_SCRIPT)."""
+    parts = (_prop(home, "tag") or "").split("|")
+    if len(parts) != len(binds) or not parts[0]:
+        return
+    for k, bind in enumerate(binds):
+        for address in (bind or {}).values():
+            iid = str(address).split("/")[2:3]
+            if iid and iid[0] not in parts[k].split():
+                parts[k] += " " + iid[0]
+    _set(home, "tag", "|".join(parts))
+
+
+def _made(maker, group, page, parts, shown, frame, palette, name, key, like=None):
+    """The nodes of a control made for the widget `parts` (each as some tabs show it) at `frame` on
+    the canvas, for `group` ((the group they go in, its corner, the tabs it follows)); not yet put
+    in it. Where nothing it plays is in the patch now, a grey box in its place. `like`: the nodes
+    it stands instead of, whose name's place it takes."""
+    home, (ox, oy), tabs = group
+    w, binds = parts[0], _binds(page, parts, shown, tabs)
+    at = [frame[0] - ox, frame[1] - oy, *frame[2:]]
+    old = _name_node(like) if like else None
+    key = f"{key}|{json.dumps(binds, sort_keys=True)}"
+    try:
+        nodes = maker.make(name, w, binds, at, _rgb(w.get("colour") or {"role": "tab"}, page, palette, tabs), key,
+                           None if old is None else _name(old).endswith("_label"))
+    except layout_controls.Unbound:
+        return layout_controls.unbound(name, w, at, key)
+    own = _name_node(nodes)
+    if own is not None and old is not None:
+        _set(own, "frame", _prop(old, "frame"))
+    _syncs(home, binds)
+    return nodes
+
+
+def _finished(entry, w, like, page, palette, tabs):
+    """Write on the nodes of widget `w` (`entry`) the label and the colour it has of its own, where
+    they aren't those of the generator's widget `like` its nodes are (None: nodes made for it, its
+    label on them already)."""
+    nodes, theirs = entry[2], like or {}
+    colour = w.get("colour") or {"role": "tab"}
+    if w["kind"] != "label" and (like is None or colour != (theirs.get("colour") or {"role": "tab"})):
+        _coloured(nodes, _rgb(colour, page, palette, tabs), colour == {"role": "tab"} or like is None and len(tabs) < 2)
+    if like is None:
+        return
+    if w["kind"] == "label":
+        text = (w.get("settings") or {}).get("text")
+        if isinstance(text, str) and text != (theirs.get("settings") or {}).get("text"):
+            _captioned(nodes[0], text)
+    elif w.get("label") and w["label"] != theirs.get("label") and _name_node(nodes) is not None:
+        _captioned(_name_node(nodes), w["label"])
+
+
+def _unnamed(w, theirs, entry):
+    """Whether widget `w` was given a label where the generator's control has no name to write it on."""
+    return bool(w.get("label")) and w["label"] != theirs.get("label") and _name_node(entry[2]) is None
+
+
+def _shaped(entry, was, w, frame, shapes):
+    """Give the nodes of one widget (`entry`), standing at `frame` as the generator makes its kind
+    `was`, the direction, the lines and the kind of `w`. Returns why it can't, or ""."""
+    _turned(entry, w, frame, shapes)
+    if any(_TYPES[n[1]] == "RADIO" for n in entry[2]):      # not a crosspoint's row of buttons, each held to route
+        _formed(entry, w, frame, shapes)
+    return _as_kind(entry, was, w, frame)
+
+
+def _homes(page, w, shown, nodes, source):
+    """The groups of the tree a widget the generator doesn't make goes in, [(group, its corner, the
+    tabs it follows)]: the page's own where every tab shows it alike (Perform's strip), else each
+    group its tabs show."""
+    groups = nodes.get((GROUPS, source), ([],))[0]
+    home, corner, _ = nodes[(PAGE, source)]
+    if shown == [None] and not any(isinstance(v, dict) for v in (w.get("bind") or {}).values()):
+        return [(home, corner, next((tabs for g, _, tabs in groups if g is home), []))]
+    on = [t["id"] for t in page.get("tabs", [])] if shown == [None] else shown
+    return [g for g in groups if set(g[2]) & set(on)]
+
+
+def arrange(root, section, palette=None, reading=None, maker=None):
     """Change `root`, the generated layout's tree (touchosc_wire.tree's), to show Layout document
     `section` (a patch's "controller_layout", as stored; None for a patch without one). `palette`:
     the colours the layout was generated in. Returns notes, [text], of what the document has that
@@ -790,7 +953,9 @@ def arrange(root, section, palette=None, reading=None):
     document the generator makes; "doc", the patch's drawn in full (controller_layout.drawn); and
     "nodes", {widget id: the ids of its nodes in the tree, its control first}.
     A widget the generator doesn't make is drawn as a copy of the generator's widget of its kind
-    that plays the same (of any page), where it makes one."""
+    that plays the same (of any page), where it makes one. `maker` (layout_controls.Maker, or what
+    makes as it does) makes the control of one it doesn't, or that plays something else than the
+    generator's; without it such a widget is noted."""
     if reading is None and not controller_layout.edited(section):
         return []
     doc = controller_layout.check(section) if section is not None else None
@@ -803,10 +968,11 @@ def arrange(root, section, palette=None, reading=None):
         reading.update(fresh=fresh, doc=drawn, nodes=ids)
     if doc is None or not controller_layout.editable(doc):
         return []
+    colours = {**touchosc_palette.PALETTE, **{k: v for k, v in (palette or {}).items() if v}, _STRIP: touchosc_export.STRIP_COLOUR}
     alike, kinds = {}, {}                           # the generator's widget for each control, to copy; each one's kind
     for p in fresh["pages"]:
         for w, _ in controller_layout.placed(p):
-            kinds[w["id"]] = w["kind"]
+            kinds[w["id"]] = w
             if w.get("bind") or w["kind"] in (controller_layout.CONTAINER, "label"):
                 alike.setdefault(_plays(w), w["id"])
     notes = []
@@ -820,11 +986,28 @@ def arrange(root, section, palette=None, reading=None):
             continue
         was = {w["id"]: (w, frame) for w, frame in controller_layout.placed(theirs)}
         now = {w["id"]: (w, frame) for w, frame in controller_layout.placed(page)}
+        shown, showed = controller_layout.scopes(page), controller_layout.scopes(theirs)
         for wid, (w, frame) in now.items():
             if wid.rstrip("~") in was:
                 ids[wid] = ids[wid.rstrip("~")]
                 continue
             like = None if uncopied(w) or w.get("tabs") else alike.get(_plays(w))
+            if maker is not None and w.get("bind") and w["kind"] in MAKES and (like is None or _remakes(w, kinds[like])):
+                ids[wid] = []
+                for home, corner, tabs in _homes(page, w, shown[wid], nodes, theirs["id"]):
+                    try:
+                        made_of = _made(maker, (home, corner, tabs), page, [w], shown, frame, colours, _own("made", wid), f"{wid}|{_name(home)}")
+                    except ValueError as e:
+                        notes.append(f'"{wid}" on page "{page["id"]}": {e}')
+                        continue
+                    home[5].extend(made_of)
+                    entry = (home, corner, made_of)
+                    why = _shaped(entry, "fader" if w["kind"] in controller_layout.FLOATS else w["kind"], w, frame, {id(n): _rect(n) for n in made_of})
+                    _finished(entry, w, None, page, colours, tabs)
+                    if why:
+                        notes.append(f'"{wid}" on page "{page["id"]}": {why}')
+                    ids[wid] += [n[0] for n in made_of]
+                continue
             if like is None:
                 notes.append(f'"{wid}" on page "{page["id"]}" is not one the generator makes')
                 continue
@@ -833,13 +1016,11 @@ def arrange(root, section, palette=None, reading=None):
             named = _card_named(w, source, alike, nodes) if w["kind"] == controller_layout.CONTAINER else None
             copies = _copied(source, w, frame, (home, corner, []), named)
             shapes = {id(c): _rect(n) for c, n in zip(copies, source[2])}
-            _turned((home, corner, copies), w, frame, shapes)
-            _formed((home, corner, copies), w, frame, shapes)
-            why = _as_kind((home, corner, copies), kinds[like], w, frame)
+            why = _shaped((home, corner, copies), kinds[like]["kind"], w, frame, shapes)
+            _finished((home, corner, copies), w, kinds[like], page, colours, [])
             if why:
                 notes.append(f'"{wid}" on page "{page["id"]}": {why}')
             ids[wid] = [n[0] for n in copies]
-        shown, showed = controller_layout.scopes(page), controller_layout.scopes(theirs)
         both = {t["id"] for t in page.get("tabs", [])} & {t["id"] for t in theirs.get("tabs", [])}
         for wid, (w, frame) in was.items():
             # the widget, and the "~" parts a tab keeps of it when its tabs aren't edited together
@@ -849,21 +1030,36 @@ def arrange(root, section, palette=None, reading=None):
                 _remove(nodes[wid])
                 continue
             mine = now[parts[0]]
-            if _on_tabs(page, shown, parts, both) != _on_tabs(theirs, showed, [wid], both) or any(_stands(*now[i]) != _stands(*mine) for i in parts):
+            remade = maker is not None and w["kind"] in MAKES and any(_remakes(now[i][0], w) or _unnamed(now[i][0], w, nodes[wid]) for i in parts)
+            if not remade and _on_tabs(page, shown, parts, both) != _on_tabs(theirs, showed, [wid], both) or any(_stands(*now[i]) != _stands(*mine) for i in parts):
                 notes.append(f'"{wid}" on page "{page["id"]}" differs between the tabs that share it')
                 continue
-            if not all(_plays_as(now[i][0], w) for i in parts):
+            if not remade and not all(_plays_as(now[i][0], w) for i in parts):
                 notes.append(f'"{wid}" on page "{page["id"]}" plays something else than the generator\'s')
             if not all(math.isfinite(v) for v in mine[1]):
                 continue
+            if remade or mine[0]["kind"] != w["kind"]:
+                asmade[wid] = (*nodes[wid][:2], copy.deepcopy(nodes[wid][2]))
             shapes = {id(n): _rect(n) for n in nodes[wid][2]}
             if _stands(*mine) != _stands(w, frame):
                 _move(nodes[wid], frame, mine[1], mine[0])
-            _turned(nodes[wid], mine[0], mine[1], shapes)
-            _formed(nodes[wid], mine[0], mine[1], shapes)
-            if mine[0]["kind"] != w["kind"]:
-                asmade[wid] = (*nodes[wid][:2], copy.deepcopy(nodes[wid][2]))
-            why = _as_kind(nodes[wid], w["kind"], mine[0], mine[1])
+            home, corner, old = nodes[wid]
+            tabs = next((tabs for g, _, tabs in nodes.get((GROUPS, theirs["id"]), ([],))[0] if g is home), [])
+            if remade:
+                try:
+                    new = _made(maker, (home, corner, tabs), page, [now[i][0] for i in parts], shown, mine[1], colours, _name(old[0]), wid, old)
+                except ValueError as e:
+                    notes.append(f'"{wid}" on page "{page["id"]}": {e}')
+                    continue
+                if _name_node(old) is None and _plays_as(mine[0], w) and not mine[0].get("label") and _name_node(new) is not None:
+                    new.remove(_name_node(new))     # one the generator left unnamed, only set otherwise: still so
+                at = min(k for k, n in enumerate(home[5]) if any(n is o for o in old))
+                gone = {id(n) for n in old}
+                home[5][:] = [n for n in home[5][:at]] + new + [n for n in home[5][at:] if id(n) not in gone]
+                nodes[wid] = (home, corner, new)
+                shapes = {id(n): _rect(n) for n in new}
+            why = _shaped(nodes[wid], w["kind"], mine[0], mine[1], shapes)
+            _finished(nodes[wid], mine[0], None if remade else w, page, colours, tabs)
             if why:
                 notes.append(f'"{wid}" on page "{page["id"]}": {why}')
             for i in parts:
