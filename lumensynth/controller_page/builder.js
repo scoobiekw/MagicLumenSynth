@@ -13,6 +13,7 @@ let has = {modules: [], wholes: [], follows: {}};   // what the patch has to bin
 let picking = null;                     // the picker's: what to do with the parameter picked, and which may be
 let opened = null;                      // the module the picker shows open
 let only = false;                       // an edit is one to the tab shown alone, not to every tab that shares the widget
+let visit = null;                       // what to show once the edit asked has made it: {had: the ids there were, tabsOf: the page a tab was added to, or null for a page}
 let wanted = false;                     // this page asked to edit, and hasn't asked to stop
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
@@ -63,13 +64,15 @@ function barTab(tabs) {                 // of a page whose tabs are the top bar'
 function where() {                      // the page, and the tab if one is known, that the layout shows now
   const count = new Map();
   for (const it of items) count.set(it.page, (count.get(it.page) || 0) + 1);
-  const page = [...count].sort((a, b) => b[1] - a[1]).map(e => e[0])[0] || null;
+  const page = [...count].sort((a, b) => b[1] - a[1]).map(e => e[0])[0] || (on && state && state.doc.pages.find(p => {      // none on it: an empty page's group
+    const n = state.pages[p.id] && byId.get(state.pages[p.id].node);
+    return n && n.el && n.el.getClientRects().length; })) || null;
   const all = (page && page.tabs) || [];
   // the page's tab row says which: its picked step; without one, the one tab every widget shown is on
   const row = items.find(it => it.page === page && it.w.kind === "tab_row" && it.w.settings && it.w.settings.tabs);
   let tabs = null;
   for (const it of items) if (it.page === page && it.tabs) tabs = tabs ? tabs.filter(t => it.tabs.includes(t)) : it.tabs.slice();
-  const tab = row ? all.find(t => t.id === row.w.settings.tabs[Math.round(control(row).vals.x)]) || null
+  const tab = row && control(row) ? all.find(t => t.id === row.w.settings.tabs[Math.round(control(row).vals.x)]) || null
             : tabs && tabs.length === 1 ? all.find(t => t.id === tabs[0]) || null
             : page && page.menu !== "perform" ? barTab(all) : null;
   return {page, tab};
@@ -112,13 +115,13 @@ function render() {
   $("ecopy").disabled = !it || playing || it.w.kind === "tab_row";
   $("eturn").disabled = !it || playing || !state.turns.includes(it.w.kind);
   $("ekind").disabled = !it || playing || !(state.forms[it.id] || []).length;
-  $("eedit").disabled = !it || playing || !(state.can[it.id] || []).length;
+  $("eedit").disabled = !it || playing || !(state.can[it.id] || []).length && !((it.page.tabs || []).length > 1 && it.w.kind !== "tab_row");
   const tab = here.tab && (here.page.tabs || []).length > 1;
   $("eonly").disabled = playing || !tab;
   $("eonly").classList.toggle("on", !!(only && tab));
   $("eonly").textContent = only && tab ? "This tab" : "All tabs";
-  $("eaddb").disabled = playing || !here.page;
-  $("eregen").disabled = playing || !here.page || !editedHere();
+  $("eaddb").disabled = $("epages").disabled = playing || !here.page;
+  $("eregen").disabled = playing || !here.page || !here.page.source || !editedHere();
   const warned = warnedHere().length, cant = state.notes.length;
   $("ewarn").textContent = warned + cant ? `⚠ ${warned + cant}` : "";
   $("ewarn").style.display = warned + cant ? "" : "none";
@@ -265,6 +268,81 @@ function fillKind() {                   // what the selected control can become 
   for (const form of state.forms[it.id] || [])
     choice(menu, form.label, () => ask({do: "kind", ...to(it), kind: form.kind, ...(form.columns ? {columns: form.columns} : {})}));
 }
+// ---- pages and tabs: the page shown and its tab, what the top bar shows them by, and new ones
+const goTo = go => {                    // as a tile of the bar does (scripts.js MENU)
+  const [step, row, at] = go.split(":"), inner = row && root.findByName(row, true), master = root.findByName("master");
+  if (inner) inner.set("x", +at, "script");
+  if (master) master.set("x", +step, "script");
+};
+function visited() {                    // show the page or the tab just made, once the layout it came in has started its rows
+  if (!visit || !state) return;
+  const {had, tabsOf} = visit, pages = state.doc.pages;
+  visit = null;
+  const page = pages.find(p => tabsOf ? p.id === tabsOf : !had.has(p.id));
+  if (!page) return;
+  const show = left => {
+    if (!on || !state) return;
+    if (tabsOf) {
+      const row = widgets().find(i => i.page.id === tabsOf && i.w.kind === "tab_row"), n = row && control(row);
+      if (n) n.set("x", page.tabs.length - 1, "script");
+    } else if (state.pages[page.id]) goTo(state.pages[page.id].goes[0]);
+    later();
+    if (left) setTimeout(() => show(left - 1), 120);        // a layout sent whole puts back the step it had, once its rows start
+  };
+  requestAnimationFrame(() => show(1));
+}
+function line(cls) { const d = Object.assign(document.createElement("div"), {className: cls}); menu.append(d); return d; }
+function pressed(into, text, isOn, act) {
+  const b = Object.assign(document.createElement("button"), {type: "button", textContent: text, onclick: act});
+  b.classList.toggle("on", isOn); into.append(b); return b;
+}
+function head(text) { menu.append(Object.assign(document.createElement("p"), {textContent: text})); }
+function field(id, value, act, most) {
+  const input = Object.assign(document.createElement("input"), {type: "text", id, maxLength: most, autocomplete: "off", value});
+  input.addEventListener("change", () => act(input.value));
+  menu.append(input);
+}
+function colours(now, act, tabs) {      // the palette's, and any other; `tabs`: "its tab's" too
+  const swatches = line("esw");
+  for (const c of state.colours) if (tabs || c.rgb) {
+    const b = pressed(swatches, c.rgb ? "" : c.label, same(now, c.colour), () => act(c.colour));
+    b.title = c.label;
+    if (c.rgb) b.style.background = c.rgb; else b.className += " tab";
+  }
+  const own = Object.assign(document.createElement("input"), {type: "color", title: "Any colour", value: now.rgb || "#ffffff"});
+  own.addEventListener("change", () => act({rgb: own.value}));
+  swatches.append(own);
+}
+const MENUS = [["inputs", "Inputs"], ["routing", "Routing"], ["setup", "Setup"]];
+function fillPages() {                  // kept open over its edits, but one that shows another page
+  menu.textContent = "";
+  const {page, tab} = here;
+  if (!page) return;
+  const op = more => ask({page: page.id, ...more}), tabs = page.tabs || [];
+  const made = (edit, tabsOf = null) => { visit = {had: new Set(state.doc.pages.map(p => p.id)), tabsOf}; ask(edit); };
+  head(`This page: ${page.title}${page.source ? "" : " (yours)"}`);
+  field("epname", page.title, v => op({do: "page", key: "title", value: v.trim() || (page.source ? null : v)}), 40);
+  if (page.menu !== "perform") {
+    const row = line("eopt");
+    for (const [id, text] of MENUS) pressed(row, text, page.menu === id, () => op({do: "page", key: "menu", value: id}));
+    const alike = state.doc.pages.filter(p => p.menu === page.menu), at = alike.indexOf(page);
+    pressed(row, "◂ Earlier", false, () => op({do: "order", by: -1})).disabled = at === 0;
+    pressed(row, "Later ▸", false, () => op({do: "order", by: 1})).disabled = at === alike.length - 1;
+  }
+  colours(page.colour || {}, colour => op({do: "page", key: "colour", value: colour}));
+  if (tab) {
+    head(`This tab: ${tab.label || tab.id}`);
+    field("etname", tab.label, v => op({do: "tab", tab: tab.id, key: "label", value: v}), 40);
+    colours(tab.colour || {}, colour => op({do: "tab", tab: tab.id, key: "colour", value: colour}));
+    if (tab.id.startsWith("tab:") || !page.source) choice(menu, `Delete tab ${tab.label || tab.id}`, () => op({do: "delete_tab", tab: tab.id}));
+  }
+  head("Make");
+  if (!tabs.some(t => t.output)) choice(menu, tabs.length ? "New tab" : "New tab: this page gets two, all it shows on the first", () => made({do: "new_tab", page: page.id}, page.id));
+  choice(menu, `Copy page ${page.title}`, () => made({do: "copy_page", page: page.id}));
+  const row = line("eopt");
+  for (const [id, text] of MENUS) pressed(row, `New page in ${text}`, false, () => { closePanes(); made({do: "new_page", menu: id}); });
+  if (!page.source) choice(menu, `Delete page ${page.title}`, () => op({do: "delete_page"}));
+}
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const bound = v => typeof v === "object" ? Object.values(v)[0] : v;             // an address for each tab: the first's
 function called(address) {              // an address as the module's and the parameter's names
@@ -278,12 +356,6 @@ function fillEdit() {                   // what the selected control plays, and 
   const it = items.find(i => i.id === sel), may = (it && state.can[it.id]) || [];
   if (!it) return;
   const op = more => ask({...to(it), ...more}), w = it.w;
-  const head = text => menu.append(Object.assign(document.createElement("p"), {textContent: text}));
-  const line = cls => { const d = Object.assign(document.createElement("div"), {className: cls}); menu.append(d); return d; };
-  const pressed = (into, text, isOn, act) => {
-    const b = Object.assign(document.createElement("button"), {type: "button", textContent: text, onclick: act});
-    b.classList.toggle("on", isOn); into.append(b); return b;
-  };
   head(state.names[it.id] || w.kind);
   if (may.includes("bind")) for (const [field, a] of Object.entries(w.bind)) {
     const each = typeof a === "object" ? " (one for each tab)" : "";
@@ -298,22 +370,19 @@ function fillEdit() {                   // what the selected control plays, and 
   }
   if (may.includes("label")) {
     head(w.kind === "label" ? "Text" : "Name (empty: its parameter's)");
-    const input = Object.assign(document.createElement("input"), {type: "text", id: "ename", maxLength: 60, autocomplete: "off",
-      value: (w.kind === "label" ? w.settings.text : w.label) || ""});
-    input.addEventListener("change", () => op({do: "label", label: input.value}));
-    menu.append(input);
+    field("ename", (w.kind === "label" ? w.settings.text : w.label) || "", v => op({do: "label", label: v}), 60);
   }
   if (may.includes("colour")) {
     head("Colour");
-    const swatches = line("esw"), now = w.colour || {role: "tab"};
-    for (const c of state.colours) {
-      const b = pressed(swatches, c.rgb ? "" : c.label, same(now, c.colour), () => op({do: "colour", colour: c.colour}));
-      b.title = c.label;
-      if (c.rgb) b.style.background = c.rgb; else b.className += " tab";
-    }
-    const own = Object.assign(document.createElement("input"), {type: "color", title: "Any colour", value: now.rgb || "#ffffff"});
-    own.addEventListener("change", () => op({do: "colour", colour: {rgb: own.value}}));
-    swatches.append(own);
+    colours(w.colour || {role: "tab"}, colour => op({do: "colour", colour}), true);
+  }
+  const tabs = it.page.tabs || [];
+  if (tabs.length > 1 && w.kind !== "tab_row") {        // which of its page's tabs it shows on: each switched on or off
+    head("Shows on");
+    const row = line("eopt"), parts = widgets().filter(i => i.page === it.page && i.id.replace(/~+$/, "") === it.id.replace(/~+$/, ""));
+    const on = tabs.filter(t => parts.some(i => !i.tabs || i.tabs.includes(t.id))).map(t => t.id);
+    for (const t of tabs) pressed(row, t.label || t.id, on.includes(t.id),
+      () => ask({do: "tabs", page: it.page.id, id: it.id, tabs: on.includes(t.id) ? on.filter(i => i !== t.id) : [...on, t.id]})).dataset.tab = t.id;
   }
   for (const row of state.settings[w.kind] || []) if (may.includes(row.key)) {
     head(row.label);
@@ -426,6 +495,7 @@ $("ekind").addEventListener("click", () => pane(menu, fillKind));
 $("eedit").addEventListener("click", () => pane(menu, fillEdit));
 $("eaddb").addEventListener("click", () => { opened = null; lifted = false; pane(addPane, fillAdd); });
 $("efind").addEventListener("input", () => addPane.filled());
+$("epages").addEventListener("click", () => pane(menu, fillPages));
 $("eregen").addEventListener("click", () => pane(menu, fillRegenerate));
 $("ewarn").addEventListener("click", () => pane(menu, fillWarnings));
 $("eflip").addEventListener("click", () => bar.classList.toggle("top"));
@@ -450,7 +520,7 @@ builder.hello = h => {
   if (on) ask("begin");                 // back on a new socket: the turn at editing went with the old one
 };
 builder.heard = m => {
-  if (m.error) say(m.error, m.held);
+  if (m.error) { say(m.error, m.held); visit = null; }
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.editing;
@@ -465,7 +535,9 @@ builder.heard = m => {
   asked = false;
   render();
   if (menu.classList.contains("open") && menu.filled === fillEdit) { if (sel) fillEdit(); else closePanes(); }
+  if (menu.classList.contains("open") && menu.filled === fillPages) { if (here.page) fillPages(); else closePanes(); }
   later();
+  visited();
 };
 builder.drawn = () => { if (on && !drag) { stage.append(ov); render(); later(); } };   // never under a drag: its box and pointer go with the overlay
 window.__lumen = window.__lumen || {};

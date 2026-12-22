@@ -228,15 +228,19 @@ def test_a_patch_stores_the_edited_tabs_widgets_and_draws_the_rest_from_the_gene
 def test_an_edited_page_is_kept_whole_and_a_generated_one_the_generator_dropped_is_gone():
     mine = page(id="mine", widgets=[widget("w-1")])
     edited = page(id="old", source="setup:gone", widgets=[widget("old/w")])
-    stub = {"id": "s", "title": "My title", "menu": "setup", "ownership": "generated", "source": "setup:left"}
+    stub = {"id": "s", "title": "My title", "menu": "setup", "ownership": "generated", "source": "setup:left", "set": ["title"]}
     fresh = document(tabbed(), page(id="new", ownership="generated", source="setup:new", widgets=[widget("new/w")]))
     doc = document(mine, edited, stub, {"id": "perform", "title": "Play", "menu": "perform", "ownership": "generated",
-                                        "source": "perform"})
+                                        "source": "perform", "set": ["title"]})
     now = controller_layout.drawn(doc, fresh)
-    assert [p["id"] for p in now["pages"]] == ["mine", "old", "perform", "new"]         # the user's order, then what is new
-    assert now["pages"][0] == mine and now["pages"][1] == edited
-    assert now["pages"][2]["title"] == "Play" and now["pages"][2]["widgets"] == fresh["pages"][0]["widgets"]
+    assert [p["id"] for p in now["pages"]] == ["perform", "new", "mine", "old"]         # the generator's order, then the user's own
+    assert now["pages"][2] == mine and now["pages"][3] == edited
+    assert now["pages"][0]["title"] == "Play" and now["pages"][0]["widgets"] == fresh["pages"][0]["widgets"]
     assert controller_layout.check(now)
+    now = controller_layout.drawn({**doc, "ordered": True}, fresh)
+    assert [p["id"] for p in now["pages"]] == ["mine", "old", "perform", "new"]         # the user's order, then what is new
+    del doc["pages"][3]["set"]                      # a title nobody gave it follows the patch
+    assert controller_layout.drawn(doc, fresh)["pages"][0]["title"] == fresh["pages"][0]["title"]
 
 
 def test_regenerating_throws_the_edit_away_for_a_tab_or_for_the_whole_page():

@@ -27,6 +27,11 @@ GRID = 8                                # the builder's snap
 MENUS = ("perform", "inputs", "routing", "setup")       # where the top bar offers a page
 GENERATED = "generated"
 EDITED = "edited"
+SET = "set"                             # a page's: which of CHROME the user gave a page of the generator's; the rest follow the patch
+CHROME = ("title", "menu", "colour")    # what the top bar shows a page by
+ORDERED = "ordered"                     # a document's: the user put its pages in order; else they are in the generator's, the user's own last
+COPY_OF = "copy_of"                     # a page the user made as a copy: the source of the generator's page it was
+OWN = "own:"                            # how the id of a page the user made starts: own:<number>
 WITHOUT = "without"                     # an edited tab's: the ids of its page's own widgets it doesn't show, having its own or none (`split`)
 CONTAINER = "container"                 # the kind that holds widgets
 KINDS = ("fader", "wheel", "xy", "joystick", "zoom_rocker", "choice", "button", "preset", "crosspoint", "salvo",
@@ -88,6 +93,18 @@ def edited(section):
     return isinstance(pages, list) and any(
         isinstance(p, dict) and (p.get("ownership") == EDITED or any(
             isinstance(t, dict) and t.get("ownership") == EDITED for t in p.get("tabs") or [])) for p in pages)
+
+
+def changes(section):
+    """Whether `section` (as `edited`'s) has anything to draw otherwise than the generator does:
+    something edited, or a page's title, menu, colour or place in the top bar."""
+    return edited(section) or isinstance(section, dict) and (bool(section.get(ORDERED)) or any(
+        isinstance(p, dict) and bool(p.get(SET)) for p in section.get("pages") or []))
+
+
+def original(page):
+    """The source of the generator's page that `page` is, or is a copy of; None for one that is neither."""
+    return page.get("source") or page.get(COPY_OF)
 
 
 def editable(doc):
@@ -217,8 +234,11 @@ def check(doc):
             raise LayoutDocumentError(f"{where}: its ownership must be {GENERATED} or {EDITED}, not {p.get('ownership')!r}")
         if "colour" in p:
             check_colour(p["colour"], where)
-        if "source" in p and not _text(p["source"]):
-            raise LayoutDocumentError(f"{where}: its source must be text")
+        for key in ("source", COPY_OF):
+            if key in p and not _text(p[key]):
+                raise LayoutDocumentError(f"{where}: its {key} must be text")
+        if not isinstance(p.get(SET, []), list) or not all(k in CHROME for k in p.get(SET, [])):
+            raise LayoutDocumentError(f"{where}: what the user {SET} of it must be a list of {', '.join(CHROME)}")
         _widgets(p.get("widgets", []), where, _tabs(p, where), widgets)
     if sum(p["menu"] == "perform" for p in out["pages"]) > 1:
         raise LayoutDocumentError("a Layout document has one Perform page: the top bar's Perform item shows it")
@@ -438,13 +458,16 @@ def _drawn(page, made):
     """`page` as stored, with what is generated of it drawn from `made`, the generator's page of
     its source now. An edited tab and its widgets are kept; a generated tab is the generator's (so
     its label and colour follow the patch), gone when the generator has none, and a tab the
-    generator has added comes after them. The stub's title, menu and colour are kept."""
+    generator has added comes after them. The title, menu and colour the user gave it (SET) are
+    kept, the colour on its widgets too; the rest are the generator's."""
     owned = _owned(page)
-    kept = {k: page[k] for k in ("id", "title", "menu", "colour", "ownership") if k in page}
+    kept = {k: page[k] for k in ("id", "ownership", SET, *page.get(SET, [])) if k in page}
+    if "colour" in page.get(SET, []) and "colour" in made:
+        made = recoloured(made, made["colour"], page["colour"])
     if EDITED not in owned.values():
         return {**made, **kept}
     if GENERATED not in owned.values():
-        return page
+        return {**page, **{k: made[k] for k in CHROME if k in made}, **kept}
     new = {t["id"]: t for t in made.get("tabs", [])}
     tabs = [t if owned[t["id"]] == EDITED else dict(new[t["id"]]) for t in page.get("tabs", [])
             if owned[t["id"]] == EDITED or t["id"] in new]
@@ -465,11 +488,30 @@ def _drawn(page, made):
     return out
 
 
+def recoloured(page, was, now):
+    """`page` with its widgets of the colour `was` in `now` (a copy), where it has no tabs: on one
+    that has, a widget's colour is its tab's."""
+    if page.get("tabs"):
+        return page
+    page = copy.deepcopy(page)
+    for w, _ in placed(page):
+        if w.get("colour") == was:
+            w["colour"] = dict(now)
+    return page
+
+
+def _ordered(pages, fresh):
+    """`pages` in the generator's order (`fresh`'s), the user's own, and those it no longer makes, last."""
+    order = {p["source"]: k for k, p in enumerate(fresh["pages"]) if "source" in p}
+    return sorted(pages, key=lambda p: order.get(p.get("source"), len(order)))
+
+
 def drawn(doc, fresh):
     """`doc` as a patch stored it (`stored`), drawn in full: every generated page and tab from
     `fresh`, the document the generator makes of the patch now, every edited one as it is. Pages
-    stay in `doc`'s order, a generated page of a source the generator no longer makes is left out,
-    and one it makes that `doc` hasn't comes last. A newer version's is drawn all generated."""
+    are in the generator's order, the user's own after them, or once the user has ordered them
+    (ORDERED) in `doc`'s, one the generator makes that `doc` hasn't last; a generated page of a
+    source it no longer makes is left out. A newer version's is drawn all generated."""
     fresh = copy.deepcopy(fresh)
     if not editable(doc):
         return fresh
@@ -482,7 +524,13 @@ def drawn(doc, fresh):
             pages.append(_drawn(p, theirs))
         elif "source" not in p or EDITED in _owned(p).values():
             pages.append(p)
-    out["pages"] = pages + list(made.values())
+    pages += made.values()
+    out["pages"] = pages if out.get(ORDERED) else _ordered(pages, fresh)
+    for p in out["pages"]:                          # a tab row's steps: its page's tabs, whoever made them
+        ids = [t["id"] for t in p.get("tabs", [])]
+        for w in p.get("widgets", []):
+            if w["kind"] == "tab_row" and isinstance((w.get("settings") or {}).get("tabs"), list):
+                w["settings"] = {**w["settings"], "tabs": ids}
     return out
 
 

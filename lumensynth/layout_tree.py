@@ -43,6 +43,7 @@ from . import touchosc_wire
 log = logging.getLogger(__name__)
 
 PAGE = "page"                           # from_tree's nodes: (PAGE, a page's id) is where its widgets are children
+GOES = "goes"                           # and (GOES, a page's id), where the top bar's tiles find it: (["go"], None, []), one per tab of a Nest page
 GROUPS = "groups"                       # and (GROUPS, a page's id), the groups its tabs show: ([(group, its corner, its tabs in order)], None, [])
 
 
@@ -489,8 +490,9 @@ def from_tree(root, palette=None, nodes=None):
     if not tabs:
         del page["tabs"]
     doc["pages"].append(page)
+    goes = {"perform": [go]}
 
-    def add(group, origin, menu, title, colour, source, targets):
+    def add(group, origin, menu, title, colour, source, targets, at):
         """A page of its own: `targets` [(tab text, colour)] when several tabs share it."""
         instance = first_instance(group)
         nest = any((_prop(n, "script") or "").startswith(touchosc_export.NEST_BUTTON_SCRIPT) for n in group[5])
@@ -513,6 +515,7 @@ def from_tree(root, palette=None, nodes=None):
             tab_ids = [t["id"] for t in page["tabs"]]
         page["widgets"] = _Reader(palette, other_order, page["id"], tab_ids, colour, nodes).read(group, origin, tab_ids)
         doc["pages"].append(page)
+        goes[page["id"]] = at
 
     # Inputs ▾ and Routing ▾: the master row's pages but Perform and Setup, a page once for all its tabs
     seen = []
@@ -520,17 +523,20 @@ def from_tree(root, palette=None, nodes=None):
         if name in ("perform", "setup") or name in seen or str(k) not in tiles:
             continue
         seen.append(name)
-        targets = [(tiles[str(j)][2], c) for j, (p, _, _, c) in enumerate(master) if p == name and str(j) in tiles]
-        add(kids[name], (0, 0), tiles[str(k)][0], tiles[str(k)][2], colour, "routing", targets)
+        at = [str(j) for j, (p, _, _, _) in enumerate(master) if p == name and str(j) in tiles]
+        targets = [(tiles[go][2], master[int(go)][3]) for go in at]
+        add(kids[name], (0, 0), tiles[str(k)][0], tiles[str(k)][2], colour, "routing", targets, at)
     # Setup ▾: each of Setup's pages
     setup = kids.get("setup")
     if setup is not None:
         groups = {_name(n): n for n in setup[5] if _TYPES[n[1]] == "GROUP"}
         row = next(n for n in setup[5] if _TYPES[n[1]] == "RADIO")
         for j, (name, _, _, colour) in enumerate(_steps_of(row)):
-            tile = next((v for go, v in tiles.items() if go.endswith(f":{_name(row)}:{j}")), None)
+            go, tile = next(((go, v) for go, v in tiles.items() if go.endswith(f":{_name(row)}:{j}")), (None, None))
             if tile is not None and name in groups:
-                add(groups[name], _frame(setup)[:2], "setup", tile[2], colour, "setup", [])
+                add(groups[name], _frame(setup)[:2], "setup", tile[2], colour, "setup", [], [go])
+    if nodes is not None:
+        nodes.update({(GOES, pid): (at, None, []) for pid, at in goes.items()})
     return doc
 
 
@@ -953,13 +959,13 @@ def _made(maker, group, page, parts, shown, frame, palette, name, key, like=None
     return nodes
 
 
-def _finished(entry, w, like, page, palette, tabs):
+def _finished(entry, w, like, page, palette, tabs, paints=False):
     """Write on the nodes of widget `w` (`entry`) the label and the colour it has of its own, where
     they aren't those of the generator's widget `like` its nodes are (None: nodes made for it, its
-    label on them already)."""
+    label on them already). `paints`: its tab's colour isn't the one that control was made in."""
     nodes, theirs = entry[2], like or {}
     colour = w.get("colour") or {"role": "tab"}
-    if w["kind"] not in ("label", "colour_pad", "text") and (like is None or colour != (theirs.get("colour") or {"role": "tab"})):
+    if w["kind"] not in ("label", "colour_pad", "text") and (like is None or paints or colour != (theirs.get("colour") or {"role": "tab"})):
         _coloured(nodes, _rgb(colour, page, palette, tabs), colour == {"role": "tab"} or like is None and len(tabs) < 2)
     if like is None:
         return
@@ -1072,7 +1078,7 @@ def arrange(root, section, palette=None, reading=None, maker=None):
     that plays the same (of any page), where it makes one. `maker` (layout_controls.Maker, or what
     makes as it does) makes the control of one it doesn't, or that plays something else than the
     generator's; without it such a widget is noted."""
-    if reading is None and not controller_layout.edited(section):
+    if reading is None and not controller_layout.changes(section):
         return []
     doc = controller_layout.check(section) if section is not None else None
     nodes = {}
@@ -1081,8 +1087,8 @@ def arrange(root, section, palette=None, reading=None, maker=None):
     drawn = controller_layout.drawn(doc, fresh) if doc is not None else fresh
     ids = {wid: [n[0] for n in ns] for wid, (_, _, ns) in nodes.items() if ns}
     if reading is not None:
-        reading.update(fresh=fresh, doc=drawn, nodes=ids)
-    if doc is None or not controller_layout.editable(doc):
+        reading.update(fresh=fresh, doc=drawn, nodes=ids, pages=_shows(drawn, made, nodes))
+    if doc is None or not controller_layout.editable(doc) or not controller_layout.changes(doc):
         return []
     colours = {**touchosc_palette.PALETTE, **{k: v for k, v in (palette or {}).items() if v}, _STRIP: touchosc_export.STRIP_COLOUR}
     alike, kinds = {}, {}                           # the generator's widget for each control, to copy; each one's kind
@@ -1092,21 +1098,23 @@ def arrange(root, section, palette=None, reading=None, maker=None):
             if (w.get("bind") or w["kind"] in (controller_layout.CONTAINER, "label")) and not uncopied(w):
                 alike.setdefault(_plays(w), w["id"])
     notes = []
-    rig = _Rig(colours, kinds, _sources(drawn, made, kinds, alike, nodes), maker)
+    plans = {page["id"]: _Plan(page, made) for page in drawn["pages"]}
+    rig = _Rig(colours, kinds, _sources(drawn, made, kinds, alike, nodes, plans), maker, plans)
+    _paged(root, drawn, made, nodes, plans, colours, notes)
+    if reading is not None:
+        reading["pages"] = _shows(drawn, made, nodes)
     before = {}                                     # {the id of a page's group: where its children stood as generated} (_roomy)
     for page in drawn["pages"]:
-        theirs = made.get(page.get("source"))
-        if theirs is None:
-            notes.append(f'page "{page["id"]}" is not one the generator makes')
-            continue
-        if not controller_layout.edited({"pages": [page]}):
+        theirs = plans[page["id"]].theirs
+        if not controller_layout.changes({"pages": [page]}):
             continue
         scopes, stand, copies = controller_layout.scopes(page), {}, []
         units, split = _units(page, theirs, nodes)
-        groups = [g for g, _, _ in nodes.get((GROUPS, theirs["id"]), ([],))[0]] + [nodes[(PAGE, theirs["id"])][0]]
-        for group in groups:                        # but a PTZ camera's panel, in another: _apart keeps that clear
-            if not any(id(group) in _within(g) for g in groups if g is not group and _name(g) != "perform"):
-                before[id(group)] = group, _union([_rect(c) for c in group[5]])
+        home = nodes[(PAGE, theirs["id"])][0]
+        tabbed = [g for g, _, _ in nodes.get((GROUPS, theirs["id"]), ([],))[0]]
+        for group in [*tabbed, home]:               # but a PTZ camera's panel, in another: _apart keeps that clear
+            if not any(id(group) in _within(g) for g in tabbed if g is not group):
+                before[id(group)] = group, _union([_rect(c) for c in group[5]] or [[0, 0, 0, 0]])
         for unit in units:
             if unit.group is not None and unit.copy:
                 copies.append(unit)
@@ -1118,7 +1126,336 @@ def arrange(root, section, palette=None, reading=None, maker=None):
         ids.update({wid: [n[0] for n in ns] for wid, ns in stand.items()})
     for group, stood in before.values():
         _roomy(group, stood, doc["canvas"])
+    for plan in plans.values():
+        plan.asks()
     return notes
+
+
+# --- pages and tabs of the user's own (scoobiekw/MagicLumenSynth#836)
+#
+# A page the user made as a copy of one of the generator's is drawn as a copy of that page's group,
+# which its widgets then differ from as an edited page's do from the generator's. Any other page the
+# generator has no group for (an empty one the user made, one of the generator's given tabs) is an
+# empty group, a group in it for each tab, and each of its widgets a copy or a control made for it
+# (`_added`). A tab the user added to Perform has a group beside its pages'. The rows that show them
+# (TAB_SCRIPT), and the top bar, are made to match.
+
+class _Plan:
+    """How `page` of the document is drawn: `theirs`, the generator's page it differs from (for a
+    page drawn from an empty group, one with no widgets); `apart`, whether it is so drawn; `own`,
+    whether it needs a group of its own in the tree; `extra`, its tabs `theirs` has not; `painted`,
+    those of another colour than there."""
+
+    def __init__(self, page, made):
+        self.page = page
+        self.of = made.get(controller_layout.original(page))
+        self.own = made.get(page.get("source")) is None
+        mine, its = ([t["id"] for t in (p or {}).get("tabs", [])] for p in (page, self.of))
+        self.apart = self.of is None or bool(mine) != bool(its) or bool(mine) and not set(mine) & set(its)
+        self.theirs = {"id": page["id"], "title": page["title"], "widgets": []} if self.apart else copied(page, self.of) if self.own else self.of
+        self.extra = set() if self.apart else set(mine) - set(its)
+        was = {} if self.apart else {t["id"]: t.get("colour") for t in self.of.get("tabs", [])}
+        self.painted = {t["id"] for t in page.get("tabs", []) if t["id"] in was and t.get("colour") != was[t["id"]]}
+        self.known = {w["id"] for w, _ in controller_layout.placed(self.theirs)}
+        self.asked = []                             # [(a group made for it, the groups whose controls show with it)]
+
+    def asks(self):
+        """Write on each group made for the page which instances' values its row asks for as it is
+        picked (TAB_SCRIPT): those its controls name, and those of the controls every tab shows."""
+        for group, shared in self.asked:
+            named = []
+            for n in [group, *shared]:
+                named += _named(n[5] if n is group else [c for c in n[5] if _TYPES[c[1]] != "GROUP"])
+            _set(group, "tag", " ".join(dict.fromkeys(named)) or "-")
+
+
+def _named(nodes):
+    """The instances the OSC addresses of `nodes`, and of all in them, name."""
+    out = []
+    for n in nodes:
+        for text in [a for a, _, _ in _messages(n)] + [_prop(n, "tag") or ""]:
+            out += re.findall(r"/lumensynth/([A-Za-z0-9_]+)/", text)
+        out += _named(n[5])
+    return out
+
+
+def copied(page, theirs):
+    """The generator's page `theirs` as `page`, one the user made as a copy of it, has it: the ids
+    its own (layout_pages.copy_page)."""
+    twin = copy.deepcopy(theirs)
+    twin["id"] = page["id"]
+    for w, _ in controller_layout.placed(twin):
+        w["id"] = page["id"] + w["id"][len(theirs["id"]):]
+    return twin
+
+
+def copied_ids(page, theirs):
+    """{the id a widget of `theirs` has on `page`, a copy of it: the widget}; {} without `theirs`."""
+    return {page["id"] + w["id"][len(theirs["id"]):]: w for w, _ in controller_layout.placed(theirs or {})}
+
+
+def _group_name(page):
+    """The name of the group made for `page`."""
+    pid = page["id"] if page["id"].startswith(controller_layout.OWN) else controller_layout.OWN + page["id"]
+    return re.sub(r"[^0-9A-Za-z]+", "_", pid)
+
+
+def _tab_group(outer, tab):
+    """The name of the group made for the tab `tab` (its id) in the group named `outer`."""
+    return f"{outer}_{re.sub(r'[^0-9A-Za-z]+', '_', tab)}"
+
+
+def _put(n, key, kind, value):
+    """Give node `n` the property `key`, whether it had one or not."""
+    n[2][:] = [p for p in n[2] if p[1] != key] + [[kind, key, value]]
+
+
+def _new_group(name, frame, shown):
+    e = touchosc_export
+    return touchosc_wire.node_of(e.node("GROUP", name, tuple(int(round(v)) for v in frame), [
+        e.prop("background", "b", False), e.prop("interactive", "b", True), e.prop("visible", "b", shown), e.prop("tag", "s", "")]))
+
+
+def _pager(group):
+    """The tab row in page group `group`, or None."""
+    return next((n for n in group[5] if _TYPES[n[1]] == "RADIO" and touchosc_export.TAB_SCRIPT in (_prop(n, "script") or "")), None)
+
+
+def _paged(root, drawn, made, nodes, plans, colours, notes):
+    """Give each page of `drawn` that needs one its group in tree `root`, its tabs' groups and its
+    steps, `nodes` its entries as from_tree's, and have the top bar list them all."""
+    pages = [(page, plans[page["id"]]) for page in drawn["pages"]]
+    for page, plan in pages:                        # the copies first: the page one is of may be emptied below
+        if plan.own and not plan.apart:
+            _twin(root, page, plan, nodes)
+    for page, plan in pages:
+        if plan.apart:
+            _emptied(root, page, plan, nodes, colours)
+        elif page.get("tabs"):
+            _retabbed(page, plan, nodes, colours, notes)
+    _barred(root, pages, made, nodes, colours)
+
+
+def _beside(root, group):
+    """Put a page's `group` in the tree, under the top bar."""
+    at = next(k for k, n in enumerate(root[5]) if _name(n) == "master")
+    root[5].insert(at, group)
+
+
+def _twin(root, page, plan, nodes):
+    """The group of a page that is a copy of one of the generator's: a copy of that one's."""
+    of, name, memo = plan.of, _group_name(page), {}
+    home, corner, _ = nodes[(PAGE, of["id"])]
+    outer = copy.deepcopy(home, memo)
+    row = _pager(outer)
+    if row is not None:                             # Perform's: its pages and its row are named apart, for its row to find them
+        paged, base = {s[0] for s in _steps_of(row)}, _name(row)
+        for n in outer[5]:
+            if _name(n) in paged or _name(n) == base or _name(n).startswith(base + "_"):
+                _set(n, "name", f"{name}_{_name(n)}")
+        words = (_prop(row, "tag") or "").split(" ")
+        _set(row, "tag", " ".join(words[:1] + [f"{name}_{word}" for word in words[1:]]))
+
+    def renewed(n):
+        n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{name}"))
+        for c in n[5]:
+            renewed(c)
+    renewed(outer)
+    _set(outer, "name", name)
+    _set(outer, "frame", _placed([*corner, *_rect(home)[2:]]))
+    _put(outer, "visible", "b", False)
+    _beside(root, outer)
+
+    def its(entry):
+        held, at, ns = entry
+        return memo.get(id(held), held), at, [memo.get(id(n), n) for n in ns]
+    for w, _ in controller_layout.placed(of):
+        nodes[page["id"] + w["id"][len(of["id"]):]] = its(nodes[w["id"]])
+    nodes[(PAGE, page["id"])] = its(nodes[(PAGE, of["id"])])
+    if (GROUPS, of["id"]) in nodes:
+        nodes[(GROUPS, page["id"])] = ([(memo.get(id(g), g), at, tabs) for g, at, tabs in nodes[(GROUPS, of["id"])][0]], None, [])
+
+
+def _emptied(root, page, plan, nodes, colours):
+    """The empty group of a page drawn from none of the generator's (the generator's own, emptied,
+    where it has one), with a group in it for each of its tabs."""
+    canvas = controller_layout.CANVAS
+    if plan.own:
+        outer, corner = _new_group(_group_name(page), (0, 0, *canvas), False), (0, 0)
+        _beside(root, outer)
+    else:
+        outer, corner, _ = nodes[(PAGE, plan.of["id"])]
+        outer[5][:] = []
+    name, tabs, groups = _name(outer), page.get("tabs", []), []
+    for k, t in enumerate(tabs):
+        group = _new_group(_tab_group(name, t["id"]), (0, 0, *_rect(outer)[2:]), k == 0)
+        outer[5].append(group)
+        groups.append((group, corner, [t["id"]]))
+        plan.asked.append((group, [outer]))
+    if tabs:
+        _put(outer, "tag", "s", "")                 # its row asks (TAB_SCRIPT)
+        if not any(w["kind"] == "tab_row" for w in page["widgets"]):        # its tabs are the top bar's tiles
+            steps, painted = _own_steps(page, name, colours)
+            outer[5] += [touchosc_wire.node_of(n) for n in touchosc_export._tab_radio(name + "_tabs", steps, (0, 0, canvas[0], 44), painted, hidden=True)]
+    else:
+        plan.asked.append((outer, []))
+    nodes[(PAGE, page["id"])] = (outer, corner, [])
+    nodes[(GROUPS, page["id"])] = (groups, None, [])
+
+
+def _own_steps(page, name, colours):
+    """The steps (touchosc_export._tab_radio's) and colours of a row for `page`, each tab of which has a group in the one named `name`."""
+    return ([(t["label"], _tab_group(name, t["id"]), 1, 1) for t in page["tabs"]],
+            [_rgb(t.get("colour") or {"role": "tab"}, page, colours, None) for t in page["tabs"]])
+
+
+def _own_row(w, page, theirs, nodes, frame, colours):
+    """The nodes of the tab row `w` of a page drawn from an empty group, put in that group."""
+    home, (ox, oy), _ = nodes[(PAGE, theirs["id"])]
+    steps, painted = _own_steps(page, _name(home), colours)
+    at = (int(round(frame[0] - ox)), int(round(frame[1] - oy)), int(round(frame[2])), int(round(frame[3])))
+    made = [touchosc_wire.node_of(n) for n in touchosc_export._tab_radio(_name(home) + "_tabs", steps, at, painted)]
+    made.sort(key=lambda n: _TYPES[n[1]] != "RADIO")        # the control first
+    home[5].extend(sorted(made, key=lambda n: ("BOX", "RADIO", "LABEL").index(_TYPES[n[1]])))
+    _turned((home, (ox, oy), made), w, frame, {id(n): _rect(n) for n in made})
+    return made
+
+
+def _retabbed(page, plan, nodes, colours, notes):
+    """Have the tab row of a page that differs from the generator's (Perform, or a copy of it) show
+    the tabs the document has: one the user added in a group of its own, one deleted not at all,
+    one named or coloured by the user so."""
+    theirs, home = plan.theirs, nodes[(PAGE, plan.theirs["id"])][0]
+    was, now = ([(t["id"], t["label"], t.get("colour")) for t in p.get("tabs", [])] for p in (theirs, page))
+    row = _pager(home)
+    if was == now or row is None:
+        for tab in sorted(plan.extra) if row is None else ():
+            notes.append(f'the tab "{tab}" of page "{page["id"]}" is not one the generator makes')
+        return
+    wid = next((w["id"] for w in theirs["widgets"] if w["kind"] == "tab_row"), None)
+    old = nodes[wid][2]
+    words = dict(zip((t for t, _, _ in was), (_prop(row, "tag") or "").split(" ")[1:]))
+    groups = nodes[(GROUPS, theirs["id"])][0]
+    first = groups[0]
+    known, steps, painted = {t: (label, colour) for t, label, colour in was}, [], []
+    for tab, label, colour in now:
+        if tab in words:
+            name, t, n, rgb = words[tab].split(":")
+            steps.append((label, name, int(t), int(n)))
+            painted.append(touchosc_palette.from_hex(rgb) if colour == known[tab][1] else _rgb(colour, page, colours, None))
+            continue
+        name = _tab_group(_name(home), tab)
+        group = _new_group(name, _rect(first[0]), False)
+        at = next(k for k, n in enumerate(home[5]) if n is groups[-1][0])
+        home[5].insert(at + 1, group)
+        groups.append((group, first[1], [tab]))
+        plan.asked.append((group, []))
+        steps.append((label, name, 1, 1))
+        painted.append(_rgb(colour or {"role": "slot", "index": 0}, page, colours, None))
+    texts = {t: next((n for n in old if _name(n) == f"{_name(row)}_{k + 1}"), None) for k, (t, _, _) in enumerate(was)}
+    made = [touchosc_wire.node_of(n) for n in touchosc_export._tab_radio(_name(row), steps, tuple(int(round(v)) for v in _rect(row)), painted)]
+    for n in made:
+        n[0] = row[0] if _TYPES[n[1]] == "RADIO" else str(uuid.uuid5(uuid.NAMESPACE_URL, f"{row[0]}|{_name(n)}"))
+    for k, (tab, label, _) in enumerate(now):       # a name that follows the host's still does, where the user gave it no other
+        text = texts.get(tab)
+        if text is not None and known[tab][0] == label:
+            new = next(n for n in made if _name(n) == f"{_name(row)}_{k + 1}")
+            for key in ("tag", "script"):
+                if _prop(text, key):
+                    _put(new, key, "s", _prop(text, key))
+            new[4][1] = copy.deepcopy(text[4][1])
+    at = min(k for k, n in enumerate(home[5]) if any(n is o for o in old))
+    gone = {id(n) for n in old}
+    kept = [n for n in home[5] if id(n) not in gone]
+    home[5][:] = kept[:at] + made + kept[at:]
+    nodes[wid] = (*nodes[wid][:2], sorted(made, key=lambda n: _TYPES[n[1]] != "RADIO"))
+    for n in home[5]:                               # the first step is picked as the layout starts
+        if _name(n) in {word.split(":")[0] for word in words.values()} | {s[1] for s in steps}:
+            _put(n, "visible", "b", _name(n) == steps[0][1])
+
+
+def _barred(root, pages, made, nodes, colours):
+    """Have the master row show every page that has a group of its own, and the top bar and its menus
+    list `pages` [(the document's, its _Plan)] in their order, each by its title and its colour. A
+    bar that would list what the generator's does is left alone."""
+    e, kids = touchosc_export, {_name(n): n for n in root[5]}
+    master, bar = kids["master"], kids["bar"]
+    lines = [line.split(" ", 3) for line in (_prop(bar, "tag") or "").split("\n")]
+    tiles = {go: (menu, touchosc_palette.from_hex(rgb), text) for go, menu, rgb, text in lines}
+    words, listed = (_prop(master, "tag") or "").split(" "), []
+    for page, plan in pages:
+        of, tabs, name = plan.of or {}, page.get("tabs", []), _name(nodes[(PAGE, plan.theirs["id"])][0])
+        colour = page.get("colour") or {"role": "setup"}
+        rowed = any(w["kind"] == "tab_row" for w in page.get("widgets", []))
+        shown = [(None, page["title"], colour)] if rowed or not tabs else [
+            (t["id"], t["label"] or t["id"], t.get("colour") or colour) for t in tabs]
+        was = {t["id"]: t for t in of.get("tabs", [])}
+        theirs = nodes.get((GOES, of.get("id")), ([],))[0]
+        if plan.own and not plan.apart:             # a copy: its group plays what its tab's step says, as the original does
+            its = dict(zip(was, theirs)) if shown[0][0] is not None else {None: theirs[0]}
+            goes = []
+            for tab, _, c in shown:
+                _, t, n, _ = words[int(its[tab]) + 1].split(":") if tab is not None and its.get(tab, "").isdigit() else (0, 1, 1, 0)
+                if tab in was or tab is None:
+                    words.append(f"{name}:{t}:{n}:{e._hex(_rgb(c, page, colours, None))}")
+                    goes.append(str(len(words) - 2))
+        elif plan.apart:
+            go = None if plan.own else theirs[0]
+            if go is None:
+                words.append(f"{name}:1:1:{e._hex(_rgb(colour, page, colours, None))}")
+                go = str(len(words) - 2)
+            goes = [go] if rowed or not tabs or ":" in go else [f"{go}:{name}_tabs:{j}" for j in range(len(tabs))]
+        else:                                       # the generator's: a tile for each of its tabs, where they have no row
+            its = dict(zip(was, theirs))
+            goes = [its[tab] for tab, _, _ in shown if tab in its] if shown[0][0] is not None else theirs[:1]
+            shown = [s for s in shown if s[0] is None or s[0] in its]
+            for go, (tab, _, c) in zip(goes, shown):
+                if tab in plan.painted:             # its controls take the step's colour
+                    words[int(go) + 1] = f"{words[int(go) + 1].rsplit(':', 1)[0]}:{e._hex(_rgb(c, page, colours, None))}"
+        nodes[(GOES, page["id"])] = (goes, None, [])
+        for go, (tab, text, c) in zip(goes, shown):
+            menu, rgb, called = tiles.get(go, (None, None, None))
+            before = was.get(tab, of) if tab is not None else of
+            if menu is None or c != (before.get("colour") or c):
+                rgb = _rgb(c, page, colours, None)
+            if menu is None:
+                called = text if tab is None or not plan.own else f"{page['title']} {text}"
+            elif text != (before.get("label") or tab if tab is not None else before.get("title")):
+                called = text
+            listed.append((go, page["menu"], rgb, called))
+    if len(words) - 1 != len((_prop(master, "tag") or "").split(" ")) - 1:
+        _set(master, "steps", len(words) - 1)
+    _set(master, "tag", " ".join(words))
+
+    def order(items):
+        return {menu: [(go, e._hex(rgb), text) for go, m, rgb, text in items if m == menu] for menu in controller_layout.MENUS}
+    if order(listed) == order([(go, menu, touchosc_palette.from_hex(rgb), text) for go, menu, rgb, text in lines]):
+        return
+    setup = next((n for n in bar[5] if _name(n) == "bar_setup_box"), None)
+    old = {_name(n): n for m in root[5] if _name(m).startswith("menu_") for n in m[5] if _TYPES[n[1]] == "LABEL"}
+    new, menus = e.bar_of(listed, tuple(_prop(setup, "color")[:3]) if setup is not None else tuple(colours["setup"][:3]))
+    new, menus = touchosc_wire.node_of(new), [touchosc_wire.node_of(m) for m in menus]
+    for m in menus:                                 # a tile's name that follows the host's still does
+        for n in m[5]:
+            was = old.get(_name(n))
+            if was is not None and _label_text(was) == _label_text(n):
+                for key in ("tag", "script"):
+                    if _prop(was, key):
+                        _put(n, key, "s", _prop(was, key))
+                n[4][1] = copy.deepcopy(was[4][1])
+    at = next(k for k, n in enumerate(root[5]) if n is bar)
+    rest = [n for n in root[5] if n is not bar and not _name(n).startswith("menu_")]
+    root[5][:] = rest[:at] + [new, *menus] + rest[at:]
+
+
+def _shows(drawn, made, nodes):
+    """{page id: {"node": the id of its group, "goes": where the top bar's tiles find it (MENU_SCRIPT's "go")}} for the builder."""
+    out = {}
+    for page in drawn["pages"]:
+        pid = page["id"] if (PAGE, page["id"]) in nodes else made.get(page.get("source"), {}).get("id")
+        if (PAGE, pid) in nodes:
+            out[page["id"]] = {"node": nodes[(PAGE, pid)][0][0], "goes": list(nodes.get((GOES, page["id"]), nodes.get((GOES, pid), ([],)))[0])}
+    return out
 
 
 # A page's group that several tabs share is one set of controls for them all, which its tab row points
@@ -1140,32 +1477,42 @@ class _Unit:
 
 class _Rig:
     """What every unit is arranged with (`arrange`'s): `kinds`, the generator's widgets by id;
-    `sources`: what each widget it doesn't make is a copy of (`_sources`)."""
+    `sources`: what each widget it doesn't make is a copy of (`_sources`); `plans`: each page's _Plan."""
 
-    def __init__(self, colours, kinds, sources, maker):
-        self.colours, self.kinds, self.sources, self.maker = colours, kinds, sources, maker
+    def __init__(self, colours, kinds, sources, maker, plans):
+        self.colours, self.kinds, self.sources, self.maker, self.plans = colours, kinds, sources, maker, plans
+
+    def paints(self, page, tabs):
+        """Whether a control of `page` in a group that follows `tabs` is drawn in its tab's colour anew: the generator's was another."""
+        plan = self.plans[page["id"]]
+        return plan.apart or len(tabs) == 1 and tabs[0] in plan.painted | plan.extra
 
 
-def _sources(drawn, made, kinds, alike, nodes):
+def _sources(drawn, made, kinds, alike, nodes, plans):
     """{the id of a widget of `drawn` the generator doesn't make: (the generator's it is drawn as a
     copy of, that one's entry of `nodes`, its nodes copied as they were generated, `_card_named`)},
     of those that are. It is the one its setting "of" names (the builder's Add), else one that plays
     the same (`alike`); one that follows its page's tabs or their routing can be copied on its own
     page alone."""
     of_page = {w["id"]: source for source, p in made.items() for w, _ in controller_layout.placed(p)}
-    here = {wid: page.get("source") for page in drawn["pages"] for wid in (w["id"] for w, _ in controller_layout.placed(page))}
-
-    def like(w):
-        of = (w.get("settings") or {}).get("of")
-        kind = kinds.get(of, {}).get("kind")
-        if nodes.get(of, (0, 0, ()))[2] and (kind == w["kind"] or {kind, w["kind"]} <= set(controller_layout.FLOATS)):
-            if of_page[of] == here[w["id"]] or not uncopied(kinds[of]):
-                return of
-        return None if uncopied(w) else alike.get(_plays(w))
     out = {}
     for page in drawn["pages"]:
+        plan = plans[page["id"]]
+        known = {**kinds, **(copied_ids(page, plan.of) if plan.own else {})}
+        scopes = controller_layout.scopes(page)
+
+        def like(w, page=page, plan=plan, known=known, scopes=scopes):
+            follows = controller_layout.original(page) if not plan.apart and not set(scopes[w["id"]]) & plan.extra else None      # it stands with the generator's own
+            for of in ((w.get("settings") or {}).get("of"), known.get(w["id"].rstrip("~"), {}).get("id")):
+                kind = kinds.get(of, {}).get("kind")
+                if nodes.get(of, (0, 0, ()))[2] and (kind == w["kind"] or {kind, w["kind"]} <= set(controller_layout.FLOATS)):
+                    fixed = kind == "crosspoint" and not str((kinds[of].get("settings") or {}).get("matrix", "{")).startswith("{")     # a Router page's: it names what it plays
+                    if of_page[of] == follows or fixed or not uncopied(kinds[of]):
+                        return of
+            return None if uncopied(w) else alike.get(_plays(w))
         for w, _ in controller_layout.placed(page):
-            if w["id"].rstrip("~") in kinds or page.get("source") not in made:
+            follows = any(isinstance(v, dict) for v in (w.get("bind") or {}).values())
+            if w["id"].rstrip("~") in plan.known and not (plan.extra and (follows or set(scopes[w["id"]]) & plan.extra)):
                 continue
             found = like(w)
             if found is None:
@@ -1332,6 +1679,7 @@ def _arranged(unit, page, theirs, scopes, split, rig, stand, notes):
     def stands(wid, ns):
         stand.setdefault(wid, []).extend(ns)
     both = {t["id"] for t in unit.page.get("tabs", [])} & {t["id"] for t in theirs.get("tabs", [])}
+    extra = rig.plans[page["id"]].extra
     here = nodes[(PAGE, theirs["id"])]
     routed = []                                 # a PTZ camera's panels
     for n, group, box in _routed(here[0][5]) if (here[0] is unit.group if unit.group is not None else id(here[0]) not in split) else []:
@@ -1347,7 +1695,7 @@ def _arranged(unit, page, theirs, scopes, split, rig, stand, notes):
     for wid, (w, frame) in was.items():
         # the widget, and the "~" parts a tab keeps of it when its tabs aren't edited together
         # (controller_layout.mark_edited): one control for those that show it alike
-        parts = [i for i in now if i.rstrip("~") == wid]
+        parts = [i for i in now if i.rstrip("~") == wid and (shown[i] == [None] or not extra or set(shown[i]) - extra)]
         if not parts:
             _remove(nodes[wid])
             continue
@@ -1358,9 +1706,14 @@ def _arranged(unit, page, theirs, scopes, split, rig, stand, notes):
         for i in parts:
             stands(i, nodes[wid][2])
     for wid, (w, frame) in now.items():
-        if wid.rstrip("~") in known:
-            continue
-        homes = _homes(page, w, scopes[wid], nodes, theirs["id"])
+        if wid.rstrip("~") in known:                # but on a tab the user added
+            follows = any(isinstance(v, dict) for v in (w.get("bind") or {}).values())
+            on = extra if scopes[wid] == [None] and follows else set(scopes[wid]) & extra
+            if not on or unit.group is not None:
+                continue
+            homes = [g for g in _homes(page, w, sorted(on), nodes, theirs["id"]) if set(g[2]) <= extra]
+        else:
+            homes = _homes(page, w, scopes[wid], nodes, theirs["id"])
         if unit.group is not None:
             homes = [g for g in homes if g[0] is unit.group]
         elif any(id(g[0]) in split for g in homes):
@@ -1381,6 +1734,9 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
     maker, nodes, colours, what = rig.maker, unit.nodes, rig.colours, f'"{wid}" on page "{page["id"]}"'
     like, source, named = rig.sources.get(wid, (None, None, None))
     stands(wid, [])
+    if w["kind"] == "tab_row" and rig.plans[page["id"]].apart:
+        stands(wid, _own_row(w, page, theirs, nodes, frame, colours))
+        return
     makes = maker is not None and w.get("bind") and w["kind"] in MAKES and (like is None or _remakes(w, rig.kinds[like]))
     if like is None and w["kind"] in ("label", controller_layout.CONTAINER):        # a heading, or a card, of its own
         for home, corner, tabs in homes:
@@ -1415,7 +1771,7 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
             made = _copied(source, w, frame, (home, corner, []), f"{wid}|{_name(home)}", named)
             was, shapes = rig.kinds[like]["kind"], {id(c): _rect(n) for c, n in zip(made, source[2])}
         why = _shaped((home, corner, made), was, w, frame, shapes)
-        _finished((home, corner, made), w, None if makes else rig.kinds[like], page, colours, tabs)
+        _finished((home, corner, made), w, None if makes else rig.kinds[like], page, colours, tabs, rig.paints(page, tabs))
         if why:
             notes.append(f"{what}: {why}")
         stands(wid, made)
@@ -1467,7 +1823,7 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
         entry = (home, corner, new)
         shapes = {id(n): _rect(n) for n in new}
     why = _shaped(entry, w["kind"], mine[0], mine[1], shapes)
-    _finished(entry, mine[0], None if remade else w, page, rig.colours, tabs)
+    _finished(entry, mine[0], None if remade else w, page, rig.colours, tabs, rig.paints(page, tabs))
     if why:
         notes.append(f"{what}: {why}")
     return entry

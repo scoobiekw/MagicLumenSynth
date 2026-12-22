@@ -675,7 +675,7 @@ function onValueChanged(key)
   end
   local page = root:findByName(tab[1], true)
   if page ~= nil and (page.tag or "") == "" then        -- Perform or Setup: its own tab row asks
-    local inner = page:findByName("tabs") or page:findByName("setup_tabs")
+    local inner = page:findByName("tabs") or page:findByName("setup_tabs") or page:findByName(page.name .. "_tabs")
     if inner ~= nil then
       inner:notify("resync")
       return
@@ -5101,29 +5101,39 @@ def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
     pager's steps, their colours and kinds ("perform", "setup", "slot", "matrix"). (bar, [menus])."""
     perform = kinds.index("perform")
     setup = kinds.index("setup") if "setup" in kinds else None
-    lines = [f"{perform} perform {_hex(colours[perform])} Perform"]
-    tiles = {item: [] for item, _ in MENU_ITEMS}
-    for k, ((text, _, _, _), colour, kind) in enumerate(zip(steps, colours, kinds)):
-        if kind in MENU_KINDS:
-            tiles[MENU_KINDS[kind]].append((f"master_{k + 1}", text, colour, f"go:{k}"))
-            lines.append(f"{k} {MENU_KINDS[kind]} {_hex(colour)} {text}")
-    for j, ((text, _, _, _), colour) in enumerate(zip(setup_tabs, setup_colours)):
-        go = f"{setup}:setup_tabs:{j}"
-        tiles["setup"].append((f"setup_tabs_{j + 1}", text, colour, f"go:{go}"))
-        lines.append(f"{go} setup {_hex(colour)} {text}")
+    pages = [(str(perform), "perform", colours[perform], "Perform")]
+    pages += [(str(k), MENU_KINDS[kind], colour, text) for k, ((text, _, _, _), colour, kind) in enumerate(zip(steps, colours, kinds))
+              if kind in MENU_KINDS]
+    pages += [(f"{setup}:setup_tabs:{j}", "setup", colour, text) for j, ((text, _, _, _), colour) in enumerate(zip(setup_tabs, setup_colours))]
+    return bar_of(pages, None if setup is None else colours[setup])
+
+
+def tile_name(go):
+    """The name of the menu tile that shows the page at `go` ("<step>", or "<step>:<row>:<its step>"): that step's of its row."""
+    row, step = ("master", go) if ":" not in go else go.split(":")[1:]
+    return f"{row}_{int(step) + 1}"
+
+
+def bar_of(pages, setup_colour):
+    """The top bar of `pages`, [(its "go", the item it is under: "perform" or one of MENU_ITEMS, its
+    colour, its text)] in the order the menus list them: (bar, [menus]). `setup_colour`: the Setup
+    item's own; Inputs and Routing have their first page's."""
+    lines = [f"{go} {item} {_hex(colour)} {text}" for go, item, colour, text in pages]
+    tiles = {item: [(tile_name(go), text, colour, f"go:{go}") for go, i, colour, text in pages if i == item] for item, _ in MENU_ITEMS}
+    go, _, main, called = next(p for p in pages if p[1] == "perform")
     y, h = BAR_Y, BAR_ITEM_H
-    kids = _bar_item("perform", "Perform", (MARGIN, y, BAR_W, h), colours[perform], f"go:{perform}")
+    kids = _bar_item("perform", called, (MARGIN, y, BAR_W, h), main, f"go:{go}")
     menus, x = [], MARGIN + BAR_W + MARGIN
     for item, text in MENU_ITEMS:
         if not tiles[item]:
             continue
         at = SIZE[0] - MARGIN - BAR_W if item == "setup" else x
-        colour = colours[setup] if item == "setup" else tiles[item][0][2]
+        colour = setup_colour if item == "setup" and setup_colour else tiles[item][0][2]
         kids += _bar_item(item, text + " \u25be", (at, y, BAR_W, h), colour, f"open:menu_{item}")
         menus.append(_menu(item, at, tiles[item]))
         if item != "setup":
             x += BAR_W + MARGIN
-    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), colours[perform], "close", visible=False)
+    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), main, "close", visible=False)
     bar = node("GROUP", "bar", (0, 0, SIZE[0], TOP_H), [prop("background", "b", False), prop("interactive", "b", True),
                                                         prop("tag", "s", "\n".join(lines)), prop("script", "s", BAR_SCRIPT)],
                children=kids)

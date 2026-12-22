@@ -391,7 +391,7 @@ B.TAB = (self, env) => {
     for (const [name, on] of shown) { const page = root.findByName(name, true); if (page) page.visible = on; }
     const page = root.findByName(tab[0], true);
     if (page && (page.tag || "") === "") {
-      const inner = page.findByName("tabs") || page.findByName("setup_tabs");
+      const inner = page.findByName("tabs") || page.findByName("setup_tabs") || page.findByName(page.name + "_tabs");
       if (inner) { inner.notify("resync"); return; }
     }
     if (tab[2] > 1 && page) for (const child of page.children) child.notify("target", [tab[1], tab[2], c[0], c[1], c[2]]);

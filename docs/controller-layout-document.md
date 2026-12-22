@@ -29,6 +29,9 @@ control is a widget of its own, to move, resize and bind singly, the Nest page's
 }
 ```
 
+`"ordered": true` says the user has put the pages in order, and they stand in the section's; without
+it they are in the generator's, as the patch has it now, with the user's own after them.
+
 | Field | What it is |
 |---|---|
 | `version` | The format's version, 1. An app that meets a version newer than its own draws every page as generated, never edits the section and writes it back unchanged. |
@@ -62,9 +65,43 @@ patch; a later version may hold a list of named layouts, each this shape.
 | `menu` | Where the top bar offers it: `perform` (the bar's Perform item: one page), `inputs`, `routing` or `setup` (`touchosc-style.md` rule 1). The bar is fixed chrome, not a widget; a menu with no page is left out. |
 | `colour` | A palette role (below): the page's tile and, unless a tab or widget says otherwise, its widgets' colour. |
 | `ownership` | `generated`: rebuilt from the patch whenever what it shows changes, its widgets not stored (a generated page in the section is a stub keeping its id, menu, order and colour). `edited`: kept as the user left it, widgets and all. Moving, resizing, binding, adding or removing a widget makes a page edited; changing its title, menu, order or colour does not. "Regenerate this page" sets it back to generated. |
+| `set` | On a page of the generator's: which of `title`, `menu` and `colour` the user gave it. The rest follow the patch, so a slot renamed there renames its page; given back, a field leaves the list. |
+| `copy_of` | On a page the user made as a copy: the `source` of the generator's page it was, whose controls it is drawn from. |
 | `source` | Which page of the generator's this is (`perform`, `setup:<tab>`, `routing:<matrix>`, `nest:<matrix>`), so a page can be regenerated; absent for a page the user made. |
 | `tabs` | Present on a **page template** only: its tabs, each giving the context its widgets bind to, or showing widgets of its own (a widget's `tabs`). A tab may carry its own `ownership` (below). |
 | `widgets` | The widgets of what is edited of it, in drawing order. |
+
+### Pages and tabs of the user's own
+
+Built (scoobiekw/MagicLumenSynth#836; `lumensynth/layout_pages.py`), from the builder's **Pages…**,
+each one Undo step. A page the user made has an id `own:<n>` and no `source`, is `edited`, and the
+generator never touches it.
+
+- **New page** (`{"do": "new_page", "menu"}`): empty, last in Inputs, Routing or Setup, and shown at
+  once. **Copy page** (`"copy_page"`): all a page shows now, edited apart from it after; a copy of
+  Perform goes in Inputs, since the bar has one Perform. **Delete page** (`"delete_page"`): only a
+  page of the user's own, since the generator would make one of its own again.
+- **Title, menu, colour** (`{"do": "page", "key", "value"}`), of any page, Perform's menu aside. An
+  empty title gives a page of the generator's its own back. A page's colour is its tile's and that
+  of its widgets that had the page's old one. **Earlier** and **Later** (`{"do": "order", "by"}`) move it in
+  its menu.
+- **New tab** (`{"do": "new_tab"}`): an empty tab after the others, on Perform or on a page of the
+  user's own. A page without tabs, the generator's too, gets two: all it showed on the first, and
+  a tab row across the top, which moves, turns and resizes as any widget but isn't deleted while the page has tabs. Not on a Nest
+  page, whose tabs are its Matrix's outputs, nor on a page holding an XY router panel. A tab the user made has an id
+  `tab:<n>`.
+- **A tab's name and colour** (`{"do": "tab", "tab", "key", "value"}`): of any tab. The generator's
+  tab is edited by it, as by an edit to a widget on it. **Delete tab** (`"delete_tab"`): one the user
+  made or one of a page of their own, with what it alone shows; the last but one leaves a page without tabs.
+- **Shows on** (Edit…; `{"do": "tabs", "id", "tabs"}`): which of the page's tabs a widget shows on.
+  On a tab it had no address for it plays what it plays on its first. On Perform a widget put on
+  others than it had becomes a copy of its own, so one of the strip can be shown on some tabs alone.
+
+How both controllers draw them (`layout_tree.py`): each such page is a group of its own in the tree,
+a step of the master row and a tile in its menu. A copy's group is a copy of the generator's, its
+tabs sharing controls as the original's do; any other is an empty group, with a group in it for each
+tab, holding a copy of the generator's control or one made for each widget. What every tab of such a page shows
+alike is one control. The top bar is made again only when it would list something else than the generator's does.
 
 ### Page templates
 
@@ -352,7 +389,7 @@ generator's layout standing there meanwhile:
 - a setting the builder doesn't offer (below), written into the section by hand;
 - a control of Perform's strip that a section written by hand has stand differently on some tabs:
   it is one control for them all;
-- a page the user made, and a page's title, menu, order or colour: the top bar is the generator's.
+- a tab added to a Nest page by hand: its tabs are its Matrix's outputs.
 
 So the web controller does not yet draw the document by itself, kind by kind, as ADR 0016 has
 it: that comes with the kinds' own renderers, and this is what makes an edit visible on both
@@ -401,7 +438,8 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
   **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Add…** (a control of any
   parameter of the patch, or a copy of any control or card the generator makes: below), **Regenerate…**
   (this tab, what every tab shows, or the whole page, back to what the generator makes: an
-  overwrite);
+  overwrite), **Pages…** (pages and tabs of your own, and any page's title, menu, place and colour:
+  above);
 - **All tabs / This tab**: whether an edit is one to every tab that shares the control, or to the
   tab shown alone (`"only"`: the tab's id, on any edit to a widget); on This tab an edit to
   Perform's strip is refused, and says why;
@@ -413,7 +451,7 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - the warnings of the page shown (the style rules, above), a warned widget's box in amber.
 
 The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
-"add" | "copy" | "turn" | "kind" | "bind" | "label" | "colour" | "set" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
+"add" | "copy" | "turn" | "kind" | "bind" | "label" | "colour" | "set" | "tabs" | "regenerate", "page", ...}` (or one of a page's or a tab's, above) over the controller's socket, done to the document drawn in
 full, and kept by the running patch as the live edit `{"op": "controller_layout", "section"}`
 (edits.py: the section set whole, nothing compiled). An edit to a widget is one to every tab that
 shows it, so moving a control the four sides share makes those four tabs edited and leaves the
@@ -432,7 +470,6 @@ changes under it (an edit in the app, a module added).
 
 Not built yet:
 
-- pages and tabs of the user's own;
 - binding a control that plays what its page's routing says (a Nest control, a crosspoint, a
   Salvo, a Preset), or one control to a parameter of a different type;
 - a copy of what follows its page's tabs or routing (a Perform side's cards, a Nest control) on
