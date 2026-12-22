@@ -197,7 +197,12 @@
     {
       "id": "ndi_ptz_color",
       "module": "color",
-      "name": "NDI PTZ colour"
+      "name": "NDI PTZ colour",
+      "performance": {
+        "brightness": false,
+        "saturation": false,
+        "hue_shift": false
+      }
     },
     {
       "id": "ndi_ptz_geo",
@@ -212,6 +217,9 @@
           1,
           3
         ]
+      },
+      "performance": {
+        "rotate": false
       }
     },
     {
@@ -223,8 +231,10 @@
       },
       "performance": {
         "focus_speed": true,
+        "gain": true,
         "shutter": true,
-        "iris": true
+        "iris": true,
+        "max_speed": true
       }
     },
     {
@@ -3192,6 +3202,22 @@
           "param": [
             "ndi_ptz_head",
             "shutter"
+          ]
+        },
+        {
+          "id": "gain",
+          "name": "Gain",
+          "param": [
+            "ndi_ptz_head",
+            "gain"
+          ]
+        },
+        {
+          "id": "max_speed",
+          "name": "Max speed",
+          "param": [
+            "ndi_ptz_head",
+            "max_speed"
           ]
         },
         {
