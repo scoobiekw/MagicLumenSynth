@@ -62,7 +62,15 @@ body.off #note{display:block}
 #viewers .vtile.stale canvas{opacity:.4}
 #viewers.big .vtile{display:none}
 #viewers.big .vtile.big{display:flex}
-#viewers.big{width:min(calc(100vw - 12px),calc((100vh - 110px) * 16 / 9))}
+#viewers.big{width:min(calc(100vw - 12px),calc((100vh - 150px) * 16 / 9))}
+/* the layout toggle: three side by side, or one large (which one: the row of source names under it) */
+#viewers .vmode{display:flex;border:1px solid #555;border-radius:7px;overflow:hidden}
+#viewers .vmode button,#viewers .vpick button{font:600 13px system-ui,-apple-system,sans-serif;background:#222;color:#ccc;border:0;padding:4px 12px}
+#viewers .vmode button+button{border-left:1px solid #555}
+#viewers .vmode button.on,#viewers .vpick button.on{background:#2bd67b;color:#000}
+#viewers .vpick{display:none;gap:6px;margin:0 0 6px}
+#viewers.big .vpick{display:flex}
+#viewers .vpick button{flex:1;min-width:0;border:1px solid #555;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body class="off">
@@ -70,9 +78,10 @@ body.off #note{display:block}
 <div class="badge"><i></i><span id="conn">Connecting…</span></div>
 <div id="note">Not connected: reconnecting…</div>
 <button id="vbtn" type="button">Viewers</button>
-<div id="viewers"><div class="vhead"><span>Viewers: tap one for it larger</span>
+<div id="viewers"><div class="vhead"><span>Viewers</span>
+  <div class="vmode" role="group" aria-label="Layout"><button type="button" id="vthree">3 × 1</button><button type="button" id="vone">1 large</button></div>
   <select id="vfps" aria-label="Frames a second"><option value="4">4 fps</option><option value="8">8 fps</option><option value="12">12 fps</option><option value="15">15 fps</option></select>
-  <button class="vclose" id="vclose" type="button">✕</button></div><div class="vtiles" id="vtiles"></div></div>
+  <button class="vclose" id="vclose" type="button">✕</button></div><div class="vpick" id="vpick" role="group" aria-label="Which one large"></div><div class="vtiles" id="vtiles"></div></div>
 
 <script>
 "use strict";
@@ -1886,18 +1895,24 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch (e) { saved = {}; }
 const pick = Array.isArray(saved.tiles) && saved.tiles.length === 3 ? saved.tiles.map(String) : DEFAULTS.slice();
 let fps = [4, 8, 12, 15].includes(saved.fps) ? saved.fps : 8;
-let open = false, big = -1, vws = null, backoff = 250, retry = 0, pingTimer = 0, heard = 0, paired = true;
+const bigAt = Number.isInteger(saved.big) && saved.big >= -1 && saved.big < 3 ? saved.big : -1;
+let open = false, big = bigAt, lastBig = big >= 0 ? big : 0, vws = null, backoff = 250, retry = 0, pingTimer = 0, heard = 0, paired = true;
 let sources = [], selected = null;
 const pane = $("viewers"), btn = $("vbtn");
-function store() { try { localStorage.setItem(STORE, JSON.stringify({tiles: pick, fps})); } catch (e) { /* private mode */ } }
+function store() { try { localStorage.setItem(STORE, JSON.stringify({tiles: pick, fps, big})); } catch (e) { /* private mode */ } }
 const tiles = pick.map((_, i) => {
   const el = document.createElement("div"); el.className = "vtile stale";
   const canvas = document.createElement("canvas"), sel = document.createElement("select");
   el.append(canvas, sel); $("vtiles").append(el);
-  canvas.addEventListener("click", () => { big = big === i ? -1 : i; layoutTiles(); });
-  sel.addEventListener("change", () => { pick[i] = sel.value; store(); tell(); });
-  return {el, canvas, sel, ctx: canvas.getContext("2d"), at: 0, seq: 0};
+  canvas.addEventListener("click", () => setBig(big === i ? -1 : i));
+  sel.addEventListener("change", () => { pick[i] = sel.value; store(); fillPick(); tell(); });
+  const b = document.createElement("button"); b.type = "button"; b.addEventListener("click", () => setBig(i)); $("vpick").append(b);
+  return {el, canvas, sel, b, ctx: canvas.getContext("2d"), at: 0, seq: 0};
 });
+function setBig(i) { big = i; if (i >= 0) lastBig = i; store(); layoutTiles(); }
+$("vthree").addEventListener("click", () => setBig(-1));
+$("vone").addEventListener("click", () => setBig(lastBig));
+function fillPick() { tiles.forEach((t, i) => { t.b.textContent = label(pick[i]); }); }
 function label(id) {
   if (id === SELECTED) return selected ? `Selected: ${selected[1]}` : "Selected";
   const s = sources.find(s => s[0] === id); return s ? s[1] : `${id} (not in the patch)`;
@@ -1909,6 +1924,7 @@ function fillSelects() {
     t.sel.replaceChildren(...ids.map(id => { const o = document.createElement("option"); o.value = id; o.textContent = label(id); return o; }));
     t.sel.value = pick[i];
   });
+  fillPick();
 }
 function sizeOf(t) {                // the canvas's pixels: the tile's size, at most 1.5 x (venue Wi-Fi)
   const k = Math.min(window.devicePixelRatio || 1, 1.5), w = Math.max(16, Math.round(t.canvas.clientWidth * k));
@@ -1923,7 +1939,8 @@ function tell() {
 }
 function layoutTiles() {
   pane.classList.toggle("big", big >= 0);
-  tiles.forEach((t, i) => t.el.classList.toggle("big", big === i));
+  $("vthree").classList.toggle("on", big < 0); $("vone").classList.toggle("on", big >= 0);
+  tiles.forEach((t, i) => { t.el.classList.toggle("big", big === i); t.b.classList.toggle("on", big === i); });
   requestAnimationFrame(() => { for (const t of tiles) { const [w, h] = sizeOf(t); if (t.canvas.width !== w) { t.canvas.width = w; t.canvas.height = h; } } tell(); });
 }
 function draw(id, bitmap) {
@@ -1993,7 +2010,7 @@ document.addEventListener("visibilitychange", () => { backoff = 250; follow(); }
 window.addEventListener("online", () => { backoff = 250; follow(); });
 window.addEventListener("resize", () => { if (open) layoutTiles(); });
 window.__lumen = window.__lumen || {};
-window.__lumen.viewers = {setOpen, get socket() { return vws; }, pick, get sources() { return sources; }};
+window.__lumen.viewers = {setOpen, setBig, get big() { return big; }, get socket() { return vws; }, pick, get sources() { return sources; }};
 }
 </script>
 </body>
