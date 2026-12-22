@@ -1,0 +1,19 @@
+{
+  "format": 5,
+  "canvas": [1280, 720],
+  "instances": [
+    {"id": "scanlines1", "module": "scanlines", "version": "0.1.0", "name": "Scanlines", "position": [260, 0],
+     "params": {"darkness": 0.8, "count": 24, "angle": 10, "roll": 2}},
+    {"id": "solid1", "module": "solid", "name": "Solid", "position": [0, 0], "params": {"color": "#ff9a3c"}},
+    {"id": "out1", "module": "video_out", "name": "Video Out", "position": [520, 0], "params": {"sender": "Scanlines example"}}
+  ],
+  "wires": [
+    {"from": ["solid1", "picture"], "to": ["scanlines1", "picture"]},
+    {"from": ["scanlines1", "picture"], "to": ["out1", "picture"]}
+  ],
+  "perform": [
+    {"param": ["scanlines1", "darkness"]},
+    {"param": ["scanlines1", "count"]},
+    {"param": ["scanlines1", "roll"]}
+  ]
+}

@@ -5,7 +5,8 @@ modules (Pattern, Interference, Polarizer, Thin film, Solid, Countdown, Mixer, C
 together and played live, sending pictures to other visual software over Spout, Syphon, NDI and OMT, and receiving NDI, OMT,
 Spout, Syphon and cameras.
 It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
-its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md).
+its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md). To make a
+module of your own, start with [Writing a module](docs/writing-a-module.md).
 
 **Download:** [the latest release](https://github.com/scoobiekw/MagicLumenSynth/releases/latest)
 (Windows and Mac builds, with its notes).
@@ -447,6 +448,7 @@ frames resume (`lumensynth/stall.py`).
 | File | What it is |
 |---|---|
 | `lumensynth/` | The host: graph, modules (`lumensynth/modules/`), page, window, OSC, MIDI, clock, outputs |
+| `docs/writing-a-module.md` | A tutorial for writing a module, with the rules; its example is in `docs/examples/` |
 | `lumensynth_app.py` | Entry point for the PyInstaller builds (the same as `python -m lumensynth`) |
 | `shaders/LumenSource.glsl` | The source modules' (Texture In, NDI In, Camera In) shared GLSL |
 | `shaders/MoireField.glsl` | The patterns and blending that Pattern, Mixer and the Resolume plugins share (from Magic Moire Studio) |
