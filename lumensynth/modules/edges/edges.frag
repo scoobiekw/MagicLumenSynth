@@ -69,7 +69,7 @@ void main()
     else if (behind == 3) picture = source_at(p) * (1.0 - line) + vec4(c, line);
     else picture = vec4(c, behind == 1 ? 1.0 : line);
     if (glow > 0.0) {               // its passes ran: the halo over it all, by screen
-        vec4 halo = 1.0 - exp(-glow * texture(pass_glow_y, p / resolution));
+        vec4 halo = 1.0 - exp(-glow * texture(pass_glow_y, p / (2.0 * glow_size())));
         picture += halo * max(1.0 - picture, 0.0);
     }
     vec4 seed = texelFetch(pass_outline, ivec2(p), 0);     // outline.frag's nearest line (only run while wired)

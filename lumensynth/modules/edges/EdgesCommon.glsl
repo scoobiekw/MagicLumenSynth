@@ -86,3 +86,5 @@ float normal_cdf(float x)           // Phi(x), by Abramowitz and Stegun 7.1.26 (
     float erf = 1.0 - t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * exp(-z * z);
     return 0.5 * (1.0 + sign(x) * erf);
 }
+
+vec2 glow_size() { return ceil(resolution / 2.0); }     // the Glow passes' targets: half the canvas, rounded up

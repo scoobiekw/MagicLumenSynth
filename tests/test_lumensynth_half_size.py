@@ -144,16 +144,24 @@ def test_feedback_at_half_size_keeps_its_loop_at_half_size_and_its_wires_at_the_
         assert host.read_output("out1").shape == (H, W, 4)
 
 
+def halved(size):
+    return tuple(-(-n // 2) for n in size)
+
+
 def test_edges_pass_targets_are_at_half_size(ctx):
     with make_host(ctx) as host:
         host.load_patch(patch(half=True, module="edges", params={"operator": "canny", "paint": 2.0}))
         for n in range(2):
             frame(host, 0.1 * (n + 1))
         fx = instance(host, "edges" if "edges" in host.graph.instances else "fx")
-        assert fx.targets and {tuple(t.texture.size) for t in fx.targets.values()} == {HALF}
+        glow = {name: t for name, t in fx.targets.items() if name.startswith("glow_")}
+        assert glow and fx.targets.keys() - glow.keys()
+        assert {tuple(t.texture.size) for n, t in fx.targets.items() if n not in glow} == {HALF}
+        assert {tuple(t.texture.size) for t in glow.values()} == {halved(HALF)}         # Glow draws at half of the canvas it has
         host.apply_control_message("/lumensynth/fx/half_size", [0])
         frame(host, 0.3)
-        assert {tuple(t.texture.size) for t in fx.targets.values()} == {(W, H)}         # made again at full size
+        assert {tuple(t.texture.size) for n, t in fx.targets.items() if n not in glow} == {(W, H)}   # made again at full size
+        assert {tuple(fx.targets[n].texture.size) for n in glow} == {halved((W, H))}
         assert fx.half is None
 
 
