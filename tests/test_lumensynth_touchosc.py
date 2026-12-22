@@ -1603,8 +1603,8 @@ def test_a_re_entry_played_on_the_perform_view_keeps_its_page_there_and_an_input
 
 
 def test_a_blend_mode_shows_eight_modes_short_each_50_right_of_its_full(instrument):
-    """The maintainer's eight (BLEND_STEPS), short to fit a step: the Mixer's crossfader has no 50
-    modes, so its row shows the five of them it has; a Compositor's grid shows all eight, two a line,
+    """The maintainer's eight (BLEND_STEPS), short to fit a step: the Mixer's crossfader row shows the
+    five that aren't 50 modes (its 50 modes, #811, differ only on Linear and Equal power); a Compositor's grid shows all eight, two a line,
     Alpha beside Mask, then each Resolume mode with its 50 to its right. The app keeps every mode."""
     blob, _ = instrument_layout(instrument)
     texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}

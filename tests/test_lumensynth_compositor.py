@@ -23,6 +23,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
+from lumensynth import blends  # noqa: E402
 from lumensynth import compositor  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
@@ -79,7 +80,7 @@ def test_its_manifest_loads_with_a_capped_growing_layer_row():
     full = m.grown([f"layer{n}" for n in range(1, compositor.MOST + 1)])
     assert len(full.inputs) == compositor.MOST                                      # no spare past 16
     mixer = load_manifest(os.path.join(MODULES_DIR, "mixer")).parameter("mode").choices
-    assert list(m.parameter("mode").choices) == [*mixer, *FIFTY.values()]     # the Mixer's, then the 50 modes
+    assert list(m.parameter("mode").choices) == list(mixer) == blends.SHARED     # one list, shared (#811)
 
 
 def test_one_layer_alone_is_its_picture_at_its_opacity(host):

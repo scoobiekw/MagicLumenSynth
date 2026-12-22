@@ -2766,7 +2766,8 @@ def _steps(slot, bypassed=False):
         return [(str(k), str(k)) for k in range(1, n + 1)]
     choices = [c for c in p.choices if c not in p.retired_choices and not (bypassed and c == OFF)]
     if "luma_mask" in choices:                      # a blend mode: BLEND_STEPS, in their order
-        choices = [c for c in BLEND_STEPS if c in choices]
+        # the Mixer's crossfader keeps its five: its 50 modes (#811) differ only on Linear and Equal power
+        choices = [c for c in BLEND_STEPS if c in choices and not (inst.manifest.id == "mixer" and c.endswith("_50"))]
     return [(c, SHORT.get(c, _readable(c))) for c in choices]
 
 

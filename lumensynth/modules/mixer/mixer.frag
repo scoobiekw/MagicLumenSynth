@@ -1,5 +1,5 @@
 // Mixer: Pictures A and B blended by one of blend.py's modes (mode: index into blend.MODES,
-// which the manifest's choices follow, then LumenSynth's own mask modes), with MoireField.glsl's
+// which the manifest's choices follow, then LumenSynth's own mask modes and blends), with MoireField.glsl's
 // blendLayers(), included unchanged in front of this file, so the Mixer agrees with Magic Moire
 // Studio and the plugins. A is the backdrop and B is drawn on top. A Picture is linear and
 // premultiplied: its straight colour is the layer colour and its alpha the coverage, which the
@@ -27,6 +27,15 @@
 // shape only levels, run them as Full middle does. An unplugged input
 // is transparent black. Auto (a Trigger) is the host's: it moves the crossfade over beats (the
 // manifest's "fade").
+//
+// Since #811 the Mixer shares the Compositor's list of modes (blends.SHARED): after the mask modes
+// come the 50 modes, then the separable blends. A 50 mode (add_50, difference_50,
+// difference_inverted_50) is its plain mode at the curve's own levels, as Mixer 0.2.0 drew Add and
+// the Differences: the same on Full middle, S-curve and Ease at centre, half of each in Linear's
+// middle. The separable blends, multiply, screen, subtract, divide, overlay, lighten and darken
+// (LumenBlend.glsl, LumenSynth's own; reference lumensynth/blends.py), blend as Add and the
+// Differences do, by the W3C compositing model at the sides' levels, peaking in the middle on
+// every curve. The earlier modes draw as they did.
 const int INTERSECT = 5;            // blend.MODES.index("intersect")
 const int ADD = 1;                  // blend.MODES' add .. difference_inverted
 const int DIFFERENCE_INVERTED = 3;
@@ -34,6 +43,8 @@ const int LINEAR = 1;               // the manifest's curve choices: full_middle
 const int S_CURVE = 2;              // equal_power, ease_centre
 const int EQUAL_POWER = 3;
 const int EASE_CENTRE = 4;
+const int FIFTY = 10;               // the shared add_50 .. difference_inverted_50 (blends.FIFTY):
+                                    // add .. difference_inverted at FIFTY - ADD past them
 const float HALF_PI = 1.5707963;
 
 uniform sampler2D in_a;
@@ -62,8 +73,9 @@ float eased(float x)
     return x;
 }
 
-// Side A's level and side B's at position x. Add, Difference and Difference inverted (blended:
-// true) peak in the middle on every curve: Linear and Equal power run them as Full middle.
+// Side A's level and side B's at position x. Add, Difference, Difference inverted and the
+// separable blends (blended: true) peak in the middle on every curve: Linear and Equal power run
+// them as Full middle.
 vec2 levels(float x, bool blended)
 {
     if (blended && (curve == LINEAR || curve == EQUAL_POWER))
@@ -97,6 +109,9 @@ void main()
         picture = x <= 0.5 ? mix(a, both, 2.0 * x) : mix(both, b, 2.0 * x - 1.0);
         return;
     }
-    vec2 level = levels(crossfade, mode >= ADD && mode <= DIFFERENCE_INVERTED);
-    picture = blendLayers(straight(a), a.a * level.x, straight(b), b.a * level.y, mode);
+    bool separable = lumen_is_blend(mode);
+    vec2 level = levels(crossfade, separable || (mode >= ADD && mode <= DIFFERENCE_INVERTED));
+    int m = mode >= FIFTY && !separable ? mode - (FIFTY - ADD) : mode;    // a 50 mode: its own levels
+    picture = separable ? lumen_blend(straight(a), a.a * level.x, straight(b), b.a * level.y, mode)
+                        : blendLayers(straight(a), a.a * level.x, straight(b), b.a * level.y, m);
 }

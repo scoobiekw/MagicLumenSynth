@@ -1,6 +1,6 @@
 // The Compositor (compositor.py): its wired layers composited bottom to top, each blended onto
 // what is beneath it by its own mode (layer_mode: an index into blend.MODES, then masks.MODES,
-// which the manifest's choices follow) with MoireField.glsl's blendLayers(), included unchanged
+// the 50 modes and blends.MODES, which the manifest's choices follow) with MoireField.glsl's blendLayers(), included unchanged
 // in front of this file, so each mode agrees with the Mixer's and Magic Moire Studio's. A Picture
 // is linear and premultiplied: its straight colour is the layer colour and its alpha the
 // coverage, which the layer's opacity scales (as a layer colour's alpha does in blend.py). The bottom layer blends
@@ -16,6 +16,11 @@
 // them (Alpha), mixed (premultiplied) in a straight line between, as the Mixer's crossfade runs
 // A, the blend, B. Their 50 modes, after the masks, are Resolume's 50 blends and Compositor
 // 0.1.0's: the opacity scales the layer's coverage, so the full blend comes at 1.
+//
+// #811 added the separable blends after the 50 modes: multiply, screen, subtract,
+// divide, overlay, lighten and darken (LumenBlend.glsl, LumenSynth's own, shared with the Mixer; reference
+// lumensynth/blends.py). Their opacity scales the layer's coverage, as the 50 modes' does, so the
+// full blend comes at 1, as a layer stack's multiply does. The earlier modes draw as they did.
 //
 // The host's compositor service (services.py) binds the wired layers in z order, bottom first, to
 // layer_1 .. layer_<layer_count>, with each one's wire kind, opacity and mode at the same index
@@ -91,6 +96,8 @@ void main()
         float o = layer_opacity[i];
         if (lumen_is_mask(m))
             below = lumen_mask(below, v, o, m);
+        else if (lumen_is_blend(m))                 // the layer's coverage x its opacity
+            below = lumen_blend(straight(below), below.a, straight(v), v.a * o, m);
         else if (m == XOR || m == INTERSECT)
             below = mix(below, blendLayers(straight(below), below.a, straight(v), v.a, m), o);
         else if (m >= ADD && m <= DIFFERENCE_INVERTED) {    // beneath, the full blend at 0.5, the layer over it
