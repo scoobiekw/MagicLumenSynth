@@ -219,3 +219,128 @@ def test_what_the_tree_cant_show_yet_is_noted_and_left_as_the_generator_made_it(
     assert "plays something else" in arranged(root, rebound)[1][0]
     with pytest.raises(controller_layout.LayoutDocumentError):
         layout_tree.arrange(copy.deepcopy(root), {"version": 1, "pages": [{"id": "p", "ownership": "edited"}]})
+
+
+# --- a PTZ camera's panel on the Nest page (scoobiekw/MagicLumenSynth#840): a group the layout
+# shows while a tab's output routes the camera's input, by the box beside it, <group>_routes
+
+ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"
+PANEL = "page15_camera3"                    # the generator's group for the instrument's PTZ input, 3
+
+
+def above(tree):
+    """{a node's name: the node it is a child of}."""
+    out = {}
+
+    def walk(n):
+        for c in n[5]:
+            out[layout_tree._name(c)] = n
+            walk(c)
+    walk(tree)
+    return out
+
+
+def control_of(root, wid):
+    """The name of the control widget `wid` was read from."""
+    nodes = {}
+    layout_tree.from_tree(root, None, nodes)
+    return layout_tree._name(nodes[wid][2][0])
+
+
+def shows_for(doc, wid):
+    return next(w for p in doc["pages"] for w, _ in controller_layout.placed(p) if w["id"] == wid)["settings"]["inputs"]
+
+
+def test_a_ptz_panels_control_moved_on_its_card_stays_in_the_panel(instrument):
+    root, _, fresh = instrument
+    control = control_of(root, ZOOM)
+    assert layout_tree._name(above(root)[control]) == PANEL
+    doc, section = edit(fresh, 1, ZOOM, shifted(8, -16))
+    shown, notes, tree = arranged(root, section)
+    assert notes == [] and frames(shown) == frames(doc) and shows_for(shown, ZOOM) == [3]
+    assert layout_tree._name(above(tree)[control]) == PANEL and layout_tree._name(above(tree)[control + "_name"]) == PANEL
+    assert names(tree)[PANEL][2] == names(root)[PANEL][2]              # the panel itself as it was
+    before, after = names(root), names(tree)
+    assert sorted(n for n in before if before[n][2] != after[n][2]) == [control, control + "_name"]
+
+
+def test_a_ptz_panels_control_moved_off_its_card_is_still_shown_only_for_its_input(instrument):
+    """Off the panel's group it would be cut off by it (TouchOSC draws a group's controls inside
+    its frame), and a bigger group would lie over the grid: the control gets a group of its own, no
+    bigger than it and its name, shown by a box of its own as the panel is by its."""
+    root, _, fresh = instrument
+    control = control_of(root, ZOOM)
+    card = next(w for w in fresh["pages"][1]["widgets"] if w["kind"] == "container")
+
+    def over_the_grid(widget):                      # its frame is from its card's corner
+        widget["frame"] = [600 - card["frame"][0], 96 - card["frame"][1], 40, 200]
+    doc, section = edit(fresh, 1, ZOOM, over_the_grid)
+    shown, notes, tree = arranged(root, section)
+    assert notes == [] and frames(shown) == frames(doc)
+    assert frames(shown)[ZOOM][0] == [600, 96, 40, 200] and shows_for(shown, ZOOM) == [3]
+    after, up = names(tree), above(tree)
+    own = up[control]
+    page = up[PANEL]
+    assert own is up[control + "_name"] and own is not after[PANEL] and up[layout_tree._name(own)] is page
+    box = after[layout_tree._name(own) + "_routes"]
+    assert up[layout_tree._name(box)] is page and box[2:5] == [
+        [p if p[1] not in ("name", "frame") else [p[0], p[1], layout_tree._prop(box, p[1])] for p in after[PANEL + "_routes"][2]],
+        *after[PANEL + "_routes"][3:5]]                                # the panel's box again: its script, its routes, its input
+    assert box[0] not in (after[PANEL + "_routes"][0], own[0]) and own[0] != after[PANEL][0]
+    for key in ("visible", "interactive", "background"):
+        assert layout_tree._prop(own, key) == layout_tree._prop(after[PANEL], key)
+    gx, gy, gw, gh = layout_tree._prop(own, "frame")
+    px, py = layout_tree._prop(page, "frame")[:2]
+    inside = [layout_tree._prop(n, "frame") for n in own[5]]
+    assert [gx + px, gy + py] == [min(600, *(gx + px + f[0] for f in inside)), 96]         # its corner the control's, or its name's
+    assert all(0 <= x and 0 <= y and x + w <= gw and y + h <= gh for x, y, w, h in inside)
+    assert gw <= 60 and gh <= 202                                      # the control and its name, not the page
+    assert len(after[PANEL][5]) == len(names(root)[PANEL][5]) - 2
+    again = copy.deepcopy(root)
+    layout_tree.arrange(again, section)
+    same = again == tree                                               # (not in the assert: pytest would diff two whole layouts)
+    assert same                                                        # the same ids each time it is made
+
+
+def test_a_ptz_panels_card_moved_takes_the_panel_and_a_control_removed_is_not_served(instrument):
+    root, _, fresh = instrument
+    card = next(w["id"] for w in fresh["pages"][1]["widgets"] if w["kind"] == "container")
+    doc, section = edit(fresh, 1, card, shifted(16, -104))
+    shown, notes, tree = arranged(root, section)
+    assert notes == [] and frames(shown) == frames(doc) and shows_for(shown, ZOOM) == [3]
+    x, y, w, h = layout_tree._prop(names(root)[PANEL], "frame")
+    assert layout_tree._prop(names(tree)[PANEL], "frame") == [x + 16, y - 104, w, h]
+    assert [n[0] for n in names(tree)[PANEL][5]] == [n[0] for n in names(root)[PANEL][5]]      # all of it, in its group still
+    assert [layout_tree._prop(n, "frame") for n in names(tree)[PANEL][5]] == [layout_tree._prop(n, "frame") for n in names(root)[PANEL][5]]
+    # the builder's own edits, one on another: the card moved, a control then moved on it and one off it; the card made smaller
+    cx, cy, cw, ch = frames(fresh)[card][0]
+    moves = [{"do": "move", "page": "nest:sources", "id": card, "frame": [cx + 16, cy - 104, cw, ch]},
+             {"do": "move", "page": "nest:sources", "id": ZOOM, "frame": [344, 432, 40, 202]},
+             {"do": "move", "page": "nest:sources", "id": "nest:sources/fader/ndi_ptz_head/gain", "frame": [960, 40, 40, 202]}]
+    doc, shown, notes, tree, nodes = built(root, fresh, *moves)
+    assert notes == [] and frames(shown) == frames(doc)
+    up = above(tree)
+    assert layout_tree._name(up[nodes[ZOOM][0]]) == PANEL and layout_tree._name(up[nodes["nest:sources/fader/ndi_ptz_head/gain"][0]]) != PANEL
+    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "move", "page": "nest:sources", "id": card, "frame": [cx, cy, cw // 2, ch]})
+    assert notes == [] and frames(shown) == frames(doc)
+    assert layout_tree._prop(names(tree)[PANEL], "frame")[2] == w / 2    # the panel as wide as its card: what stands past it, apart
+    assert all(shows_for(shown, i) == [3] for i in nodes if isinstance(i, str) and "ndi_ptz_head" in i and i.startswith("nest:"))
+    doc = copy.deepcopy(fresh)
+    nest = doc["pages"][1]
+    controller_layout.mark_edited(nest, [None])
+    held = next(w for w in nest["widgets"] if w["id"] == card)
+    held["widgets"] = [w for w in held["widgets"] if w["id"] != ZOOM]
+    shown, notes, tree = arranged(root, controller_layout.stored(doc))
+    assert notes == [] and frames(shown) == frames(doc) and ZOOM not in frames(shown)
+    assert len(names(root)[PANEL][5]) - len(names(tree)[PANEL][5]) == 2    # the fader and its name
+
+
+def test_a_setup_control_is_still_copied_from_setup_when_the_nest_panel_has_it_too(instrument):
+    """The builder's Add copies the generator's control that plays the same: the Setup page's, not
+    the panel's, which follows the routing and is in the panel's colours."""
+    root, _, fresh = instrument
+    setup_zoom = next(w["id"] for p in fresh["pages"] if p["menu"] == "setup" for w, _ in controller_layout.placed(p)
+                      if w.get("bind") == {"address": "/lumensynth/ndi_ptz_head/zoom"})
+    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "add", "page": "perform", "from": setup_zoom, "at": [400, 300]})
+    added = next(i for i in nodes if isinstance(i, str) and i.startswith("added/fader/"))
+    assert notes == [] and nodes[added][0].startswith(nodes[setup_zoom][0] + "~")
