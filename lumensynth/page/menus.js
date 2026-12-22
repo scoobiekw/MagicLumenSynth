@@ -662,8 +662,12 @@ const menubar = (() => {
         value: st.ports[key], id: `port_${key}`});
       tr.insertCell().append(inputs[key]);
       const now = st.running[key];
-      tr.insertCell().textContent = [notes[key], st.from_flags.includes(key) ? `${now} now, from the command line`
+      const said = tr.insertCell();
+      said.textContent = [notes[key], st.from_flags.includes(key) ? `${now} now, from the command line`
         : now !== st.ports[key] ? `${now} now` : ""].filter(Boolean).join("; ");
+      // a port another program has on this computer (st.not_serving, tcp_port.py): not served, and why
+      if (st.not_serving[key]) said.append(Object.assign(document.createElement("p"), {className: "bad",
+        id: `port_${key}_error`, textContent: `${st.not_serving[key]}. Give it another port here.`}));
     }
     const error = Object.assign(document.createElement("p"), {className: "bad", id: "settingsError"});
     section("Ports", t, Object.assign(document.createElement("p"), {textContent:
@@ -914,7 +918,9 @@ const menubar = (() => {
       + "for the page full screen). The tablet must be on the same network as this computer. The link carries a pairing "
       + "code; a page without it is refused. Ticking Serve starts it at once, and unticking stops it, "
       + "without Save; Reset to defaults waits for Save. "
-      + "Its port is under Connections > Ports. Default: off."}));
+      + "Its port is under Connections > Ports. Default: off. "
+      + "The link carries the port and the pairing code, so a link kept on a tablet (its Home Screen's too) opens nothing once "
+      + `either changes: scan again. The port as it comes is ${st.defaults.controller}; until 0.3.22 it was 9013.`}));
     const palette = () => Object.fromEntries(PALETTE_ROWS.map(([key]) =>
       [key, Array.isArray(rigPalette[key]) ? swatches[key].map(el => el.value) : swatches[key][0].value]));
     box.append(error);                              // under the tabs: seen whichever is open

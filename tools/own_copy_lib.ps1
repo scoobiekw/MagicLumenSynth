@@ -3,7 +3,7 @@
 #
 # Ports come in slots: slot n is page 8900+n, OSC 9200+2n, feedback 9201+2n, RTP-MIDI 5200+2n
 # (with 5201+2n, the RTP-MIDI data port), OSCQuery 9400+n (TCP) and the web controller 9600+n (TCP).
-# None of them is a default of the user's copy (8775, 9010, 9011, 5004, 9012, 9013) or the fixed ports older copies of own_copy.ps1 used (8796, 9097, 9098, 5097).
+# None of them is a default of the user's copy (8775, 9010, 9011, 5004, 9109, 9110) or the fixed ports older copies of own_copy.ps1 used (8796, 9097, 9098, 5097).
 # Each run's settings folder is %TEMP%\lumensynth-own-copy-run-<pid>-<random>, with a file beside it,
 # <folder>.owner, naming the process that uses it. Older own_copy.ps1 deleted
 # lumensynth-own-copy-<port>, a name these never take.

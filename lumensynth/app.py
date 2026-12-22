@@ -7,7 +7,7 @@
 
 One thread runs the frames (run_live at File > Settings' frame rate) and owns the GL context: the Host is made
 there, and the patch is reopened there (settings.Session). Around it:
-  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py); OSCQuery on TCP 9012, on every
+  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py); OSCQuery on TCP 9109, on every
   network (oscquery.py: the parameter tree for Chataigne and other OSCQuery clients)
   the TouchOSC layout served to TouchOSC, when File > Settings > TouchOSC turns it on (TCP 6667,
   touchosc_serve.py, #583)
@@ -291,7 +291,9 @@ HTTP API (JSON in and out):
   GET  /api/settings          File > Settings: {"ports": the ports kept for the next start
                               (settings.read_ports), "running": those this run uses (the HTTP
                               server's as it found one free), "from_flags": the ones the command
-                              line gave this run, "defaults"; "frame_rate": {"rate", "headroom",
+                              line gave this run, "defaults", "not_serving": {"oscquery",
+                              "controller"}: why each can't serve on its port (one another program
+                              has: tcp_port.py), of those that can't; "frame_rate": {"rate", "headroom",
                               "viewers"} (settings.read_frame_rate), "frame_rate_defaults", "rates",
                               "auto", "headroom_range", "viewer_rate_range", "fps_pinned" (a rate this run was given); "history":
                               {"budget_gb"} (settings.read_history), "history_defaults",
@@ -1228,7 +1230,9 @@ class App:
         running = dict(self.ports)
         if self.server is not None:
             running["http"] = self.server.server_address[1]
-        return {"ports": settings.read_ports(self.folder), "running": running,
+        not_serving = {key: part.error for key, part in (("oscquery", self.oscquery), ("controller", self.web_controller))
+                       if part is not None and part.error}
+        return {"ports": settings.read_ports(self.folder), "running": running, "not_serving": not_serving,
                 "from_flags": sorted(self.port_flags), "defaults": dict(settings.DEFAULT_PORTS),
                 "frame_rate": dict(self.frame_rate), "frame_rate_defaults": dict(settings.DEFAULT_FRAME_RATE),
                 "rates": list(RATES), "auto": AUTO, "headroom_range": list(settings.HEADROOM_RANGE),

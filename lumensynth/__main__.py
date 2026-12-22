@@ -9,8 +9,8 @@ current patch live at 60 fps, sending its Outputs over Spout or Syphon.
         --no-gl         don't draw (no GL): with --self-test it checks the window alone, and
                         exits 2 if it works (a computer without a GPU to test it with)
         --port, --osc-port, --feedback-port, --rtpmidi-port, --oscquery-port, --controller-port
-                        other ports than 8775 (or the next free), 9010, 9011, 5004, 9012 (TCP:
-                        OSCQuery) and 9013 (TCP: the web controller, while File > Settings has it on)
+                        other ports than 8775 (or the next free), 9010, 9011, 5004, 9109 (TCP:
+                        OSCQuery) and 9110 (TCP: the web controller, while File > Settings has it on)
         --artnet-port, --sacn-port   listen for DMX elsewhere than 6454 and 5568, for this run
                         (0: any free port); only while DMX settings watch a universe
         --no-advertise  don't list the OSC port and OSCQuery on the network (TouchOSC's Browse,

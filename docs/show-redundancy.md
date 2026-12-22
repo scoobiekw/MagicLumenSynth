@@ -15,8 +15,8 @@ Videohub, Lightware LW2/LW3) switches the projectors' source from Primary to Bac
 | Need | Exists | Where |
 |---|---|---|
 | Control in | OSC on UDP 9010: every parameter at `/lumensynth/<instance>/<param>`, Triggers, Groups' Controls, `transport/...`, `sync` | `osc.py` |
-| State out | OSC feedback on 9011; OSCQuery tree on TCP 9012 with values streamed over a WebSocket (read-only) | `control_feedback.py`, `oscquery.py` |
-| Another client | Web controller on TCP 9013: WebSocket, pairing code, its own sender thread | `web_controller.py` |
+| State out | OSC feedback on 9011; OSCQuery tree on TCP 9109 with values streamed over a WebSocket (read-only) | `control_feedback.py`, `oscquery.py` |
+| Another client | Web controller on TCP 9110: WebSocket, pairing code, its own sender thread | `web_controller.py` |
 | Finding peers | mDNS/DNS-SD advertiser (`_osc._udp`, `_oscjson._tcp`, `_lxeditor._tcp`), no dependencies | `advertise.py` |
 | Time | Master clock with Link, Pulse and Resolume sources; Transport beside host time (ADR 0002); a show controller runs the show (ADR 0009) | `clock.py`, `link_clock.py`, `osc_clock.py`, `transport.py` |
 | Patches | A saved graph with its Layout (ADR 0008); the Groups library (what Looks became) as files in the settings folder | `patch.py`, `store.py`, `group_library.py`, `looks.py` |

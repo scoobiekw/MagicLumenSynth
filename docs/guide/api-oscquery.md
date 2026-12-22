@@ -1,7 +1,10 @@
 # OSCQuery
 
-OSCQuery lets a program find every parameter by itself. The app serves its parameter tree over HTTP on TCP port **9012**, on every
+OSCQuery lets a program find every parameter by itself. The app serves its parameter tree over HTTP on TCP port **9109**, on every
 network. It is listed on the network as `_oscjson._tcp`.
+
+Until version 0.3.22 the port was 9012. A client that was given 9012 by hand needs the new port. One that finds the app on the
+network by itself, such as Chataigne's OSCQuery module, follows it.
 
 It is read only. Set values with [OSC](api-osc.md), on port 9010.
 
@@ -14,7 +17,8 @@ It is read only. Set values with [OSC](api-osc.md), on port 9010.
 | `GET /<path>?VALUE` | One attribute of it, such as `{"VALUE": [0.5]}` |
 | `GET /?HOST_INFO` | The app's name, its OSC port and what it supports |
 
-Try it in a browser on the same computer: `http://127.0.0.1:9012/lumensynth`.
+Try it in a browser on the same computer: `http://127.0.0.1:9109/lumensynth`. If nothing answers,
+[another program may have the port](settings.md#the-web-controller-or-oscquery-isnt-served).
 
 ## A parameter's node
 
