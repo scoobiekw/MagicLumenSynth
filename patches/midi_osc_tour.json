@@ -177,7 +177,7 @@
       "module": "viewer",
       "name": "Last preview",
       "params": {
-        "follows": "last_preview"
+        "follows": "selected"
       }
     },
     {

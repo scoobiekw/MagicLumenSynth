@@ -297,7 +297,7 @@ case("NEST_FADER+JOYSTICK", "a finger on it isn't moved by the routing",
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 3), expect(took=[True], x=0.9, y=0, sent=[])],
      around=[label("pad_name")])
 
-# ------------------------------------------------------------ SPRING, AUTO: a PTZ camera's focus and modes
+# ------------------------------------------------------------ SPRING, CAMERA: a PTZ camera's focus, its panel
 case("SPRING", "let go, it goes back to its middle and sends 0 to the one the touch began on",
      node("f", "FADER", tag="spring:-|/c/focus_speed", messages=(False, True), x=0.5), [
          touch(True), hand("x", 0.9), expect(x=0.9, sent=[]), touch(False), expect(x=0.5, sent=[["/c/focus_speed", [0]]])])
@@ -309,18 +309,18 @@ case("NEST_FADER+SPRING", "routed elsewhere while held, it still stops the camer
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 2), touch(False),
          expect(took=[True], x=0.9, sent=[["/c/focus_speed", [0]]])],
      around=[label("f_name")])
-case("AUTO", "shows the routed camera's mode, bright on auto and dim by hand; a tap changes it",
-     node("af", tag=f"{OUT1}=2 {OUT2}=3\n3=/lumensynth/cam1\nat 3=10 20 30 40\nauto focus_mode AF MF", messages=(True, True, True)), [
-         init(), target(1, 2, (1, 0.8, 0.6)), expect({"af_label.visible": False}, visible=False), press(), release(),
-         expect(sent=[]), target(2, 2, (1, 0.8, 0.6)),
-         expect({"af_label.visible": True, "af_label.text": "AF", "af_label.frame": [10, 20, 30, 40]},
-                visible=True, color=[1, 0.8, 0.6], frame=[10, 20, 30, 40]),
-         hear("/lumensynth/cam1/focus_mode", "manual"),
-         expect({"af_label.text": "MF"}, took=[True], color=[0.35, 0.28, 0.21], sent=[]),
-         press(), release(), expect({"af_label.text": "AF"}, sent=[["/lumensynth/cam1/focus_mode", ["auto"]]]),
-         press(), release(), expect({"af_label.text": "MF"}, sent=[["/lumensynth/cam1/focus_mode", ["manual"]]]),
-         hear("/lumensynth/cam1/iris", 1), expect(took=[False])],
-     around=[label("af_label")])
+case("CAMERA", "shows its panel while the tab's output routes its input, its controls and card in the tab's colour",
+     node("cam_routes", tag=f"{OUT1}=2 {OUT2}=3\ninput 3", messages=(True, True), visible=False), [
+         init(), expect({"cam.visible": False}),
+         target(1, 2, (1, 0.8, 0.6)),
+         expect({"cam.visible": False, "pan.color": [1, 0.8, 0.6], "head_card.color": [1, 0.8, 0.6],
+                 "head_card.alpha": 0.13, "pan_name.color": WHITE}),
+         target(2, 2, (0.1, 0.2, 0.3)), expect({"cam.visible": True, "pan.color": [0.1, 0.2, 0.3]}, sent=[]),
+         hear(OUT2, 1), expect({"cam.visible": False}, took=[True]), hear(OUT1, 3), expect({"cam.visible": False}, took=[True]),
+         hear(OUT2, 3), expect({"cam.visible": True}, took=[True]), hear("/lumensynth/cam1/iris", 1), expect(took=[False], sent=[])],
+     around=[node("cam", "GROUP", children=[
+         node("pan", "XY", color=BASE), node("head_card", "BOX", color=(*BASE, 0.13), interactive=False),
+         label("pan_name", interactive=False, color=WHITE)])])
 
 FX_A, FX_B = "/lumensynth/side_a_fx/mix", "/lumensynth/side_b_fx/mix"
 case("DOUBLE_TAP", "two taps send back where it was, then the reset",

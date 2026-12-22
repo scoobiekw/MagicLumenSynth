@@ -523,3 +523,69 @@ def test_on_the_touchosc_page_each_slots_black_and_white_sit_on_the_luma_key_s_o
     white = next(f for n, f in frames.items() if n.endswith("_white"))
     assert black[0] >= invert[0] + invert[2]                                  # right of Invert
     assert white[0] == black[0] and white[1] >= black[1] + black[3]          # under Black
+
+
+def laid_out(h):
+    """The controller's layout: (its tabs, its top tabs, {page: [(the item's kind, its first control's
+    parameter, its frame)]})."""
+    _, pages, tabs, top, left_out = touchosc_export.plan(h.patch(), dict(h.graph.instances))
+    assert left_out == []
+    return ([tuple(t) for t in tabs], [tuple(t) for t in top],
+            [[(item[0], item[1].present[0][1].id, frame) for item, frame in page["items"]] for page in pages])
+
+
+def targets(h, page, module, pid):
+    """The instance each tab of page `page` plays with the control of `module`'s parameter `pid`."""
+    _, pages, *_ = touchosc_export.plan(h.patch(), dict(h.graph.instances))
+    return next([ip and ip[0].id for ip in item[1].params] for item, _ in pages[page]["items"]
+                if item[0] == "fader" and item[1].present[0][0].manifest.id == module
+                and item[1].present[0][1].id == pid)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_an_effect_swapped_on_one_side_leaves_the_controllers_pages_as_they_were(ctx, side):
+    """Edges deleted from one side and a new one put in its place: the sides were no longer copies to
+    the letter, so A1..B Kaleido, the Nest page and the inputs' Setup tabs all fell apart. They stay,
+    the new Edges' Controls going where the old one's were."""
+    other = next(s for s in SIDES if s != side)
+    old = f"{side}_edges"
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        shipped = laid_out(h)
+        fx = next(page for text, page, _ in shipped[0] if text == "A FX")
+        wires = h.patch()["wires"]
+        source = next(w["from"] for w in wires if w["to"] == [old, "picture"])
+        into = next(w["to"] for w in wires if w["from"][0] == old)
+        h.apply_edits([{"op": "remove_instance", "id": old}, {"op": "add_wire", "from": source, "to": into}])
+        assert laid_out(h)[:2] == shipped[:2]
+        assert targets(h, fx, "edges", "threshold") == [None if s == side else f"{s}_edges" for s in SIDES]
+        before = {i["id"] for i in h.patch()["instances"]}
+        h.apply_edits([{"op": "insert_instance", "instance": {"module": "edges"}, "on": into, "group": side}])
+        new, = {i["id"] for i in h.patch()["instances"]} - before
+        assert laid_out(h)[:2] == shipped[:2]
+        for pid in ("mix", "threshold", "width"):
+            h.apply_edits([{"op": "show_on_group", "param": [new, pid]}])
+        assert laid_out(h) == shipped
+        assert targets(h, fx, "edges", "threshold") == [new if s == side else f"{other}_edges" for s in SIDES]
+
+
+def test_a_different_effect_on_one_side_gets_a_card_of_its_own_and_the_other_sides_stay(ctx):
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        shipped = laid_out(h)
+        into = next(w["to"] for w in h.patch()["wires"] if w["from"][0] == "side_b_edges")
+        h.apply_edits([{"op": "insert_instance", "instance": {"module": "drop_shadow", "id": "shade"}, "on": into, "group": "side_b"}])
+        h.apply_edits([{"op": "show_on_group", "param": ["shade", "mix"]}])
+        assert laid_out(h)[1] == shipped[1]
+        assert {t for t, _, _ in shipped[0]} <= {t for t, _, _ in laid_out(h)[0]}
+        _, pages, *_ = touchosc_export.plan(h.patch(), dict(h.graph.instances))
+        found = [item[1].params for page in pages for item, _ in page["items"]
+                 if item[0] == "fader" and item[1].present[0][0].id == "shade"]
+        assert [[ip and ip[0].id for ip in params] for params in found] == [[None, "shade"]]
+
+
+def test_groups_that_share_only_their_source_pickers_controls_are_not_one_design():
+    picker = [(f"m0_{pid}", "inputs") for pid in ("program", "preview", "take", "quantize")]
+    colour = (*picker, ("hue", "float"), ("levels", "float"))
+    assert not touchosc_export._alike(colour, (*picker, ("twirl", "float"), ("radius", "float"), ("angle", "float")))
+    assert touchosc_export._alike(colour, (*picker, ("hue", "float")))
