@@ -85,6 +85,10 @@ ports for the next start (kept in the settings folder's `ports.json`); `--port`,
 `--feedback-port`, `--rtpmidi-port`, `--oscquery-port` and `--controller-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
 
+**Your cameras in the bundled patches.** A local build (from source, or an exe from `build_lumensynth.bat`) keeps
+the camera, NDI source and PTZ settings you give a bundled patch in the settings folder's `device_settings.json`,
+and puts them back when you open that patch again (`lumensynth/devices.py`). A release opens it as it ships.
+
 **Canvas wizard.** File > Canvas wizard… (also in Edit > Canvas size) sets up a projection
 surface of any shape: it asks the surface's shape and what feeds it (blended projectors, or a wall
 controller's input), measures what a frame costs this computer, and gives the canvas to draw at the
