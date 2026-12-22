@@ -118,6 +118,12 @@ A profile with, per camera model:
 
 ## 10. Locks (with permission)
 
+**Ends of the picture settings.** With the exposure mode Manual, send each of shutter, iris and gain
+values from 0 past the expected top and read each back; with WB Manual, the same for R and B gain.
+Then step each through what it took and watch the picture (its mean brightness or colour over NDI):
+a camera may take values that change nothing (the Tongveo's iris takes and reads back 0..255, and
+nothing changes above 15). The profile holds the part that changes the picture.
+
 Set and read back: AE Manual with fixed shutter, iris and gain; WB Manual with R/B gains; focus
 Manual at the position autofocus found. Then restore the recorded start state. Note any mode
 value outside Sony's set (the Tongveo's WB inquiry replies `EE`).
@@ -136,7 +142,11 @@ Post the table on the camera's issue (or the PTZ module's, #274) and add the pro
 | Pan sign | + right | |
 | Tilt sign | + up | |
 | Zoom range (raw) | 0 – 1437 | |
-| Focus (raw) | signed 16-bit around 0 | |
+| Focus (raw) | signed 16-bit around 0; a direct position is acknowledged and ignored; at top speed it drives ~50 units/s at wide, ~100 at tele, over a range that moves with the zoom | |
+| Gain | 0 – 99 (2026-12-21), little change above 90 | |
+| Shutter | 7 – 27; 7 and 8 look the same as 9, so the profile has 9 – 27 | |
+| Iris | takes 0 – 255; 0 closed, nothing changes above 15, so the profile has 0 – 15 | |
+| R and B gain | 0 – 99 (WB Manual) | |
 | Completion | with the ack, before the move | |
 | Absolute speed | ignored (~2000 counts/s peak) | |
 | Drive speed 01 / 08 / 18 | pan ~530 / 2760 / 5360, tilt ~210 / 960 / 2230 (17h, its top; flat from 14h) counts/s, steady (re-measured on #676; #274's 0.6 s bursts read ~110 / 1550 / 2850, the start's acceleration included) | |

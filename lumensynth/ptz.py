@@ -52,7 +52,11 @@ a saved one over a built-in one of its name. The patch keeps a copy of the profi
 (PROFILE_FIELD), so it opens on a machine without it; a copy that differs from settings' is used
 (the patch runs as saved) and the module asks which to keep (profile_state "differs"). Edits and
 Learn (ptz_learn.py: the sweep, or jog and mark) change the patch's copy until it is saved to
-settings. A profile's angles (pan_degrees, tilt_degrees) show readback in degrees and let pan and
+settings. A camera whose readings don't fit a built-in
+profile left as it comes (Sony is the default), and fit just one other known profile, is given that
+one (matching): with the Tongveo on Sony's, a tenth of the zoom fader covered its whole zoom. That
+moves nothing, happens at most once for each address, and leaves a profile that was edited or learned alone.
+A profile's angles (pan_degrees, tilt_degrees) show readback in degrees and let pan and
 tilt be set in them; its focal-length table shows the zoom's focal length and field of view. The
 actions are OSC: /lumensynth/<ptz>/ptz/<action> (host.py), so a controller can Learn and Mark.
 
@@ -216,7 +220,8 @@ TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), fo
                   tilt_drive=((1, 213.0), (2, 320.0), (3, 426.0), (4, 533.0), (6, 744.0), (8, 958.0),
                               (10, 1172.0), (12, 1380.0), (14, 1590.0), (16, 1811.0), (18, 2013.0),
                               (20, 2228.0), (23, 2230.0)),
-                  zoom_rate=350.0, step=2, gain=(0, 99), shutter=(7, 22),
+                  zoom_rate=350.0, step=2, gain=(0, 99), shutter=(9, 27), iris=(0, 15),
+                  red_gain=(0, 99), blue_gain=(0, 99),
                   supports=frozenset(FEATURES) - {"focus_position"},
                   pan_degrees=(-25100 / 96.5 / 2, 25100 / 96.5 / 2),
                   tilt_degrees=(-12480 / 90.9 / 2, 12480 / 90.9 / 2),
@@ -224,8 +229,10 @@ TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), fo
                   notes="Measured on #274 (2026-12-12): pan 96.5 counts/deg, tilt 90.9; drive speeds "
                         "re-measured 2026-12-21 (#676): steady counts/s 0.6-1.5 s into a drive, both ways "
                         "agreeing within 1%; tilt tops out at ~2230 from speed 20; "
-                        "absolute moves ignore their speed and clamp at the end stops; gain takes 0..99, "
-                        "shutter 7..22; focus only drives (a direct position is ignored), ~50 units/s "
+                        "absolute moves ignore their speed and clamp at the end stops. Ends of every "
+                        "control checked 2026-12-21 against readback and the NDI picture: gain, red and "
+                        "blue gain take 0..99; shutter 7..27, 7 and 8 as bright as 9; iris takes any number, "
+                        "0 closed, nothing changing above 15; focus only drives (a direct position is ignored), ~50 units/s "
                         "at speed 7, and its white balance mode reads EE. Presets: a Sony-style preset reset "
                         "(81 01 04 3F 00 pp) lost a different preset on it (#274): don't send one; the "
                         "module never does")
@@ -300,6 +307,22 @@ def fits(axis, v):
     pan 5.5, tilt 7.3 (#676), so it tells nothing about where the limits are."""
     lo = -1.0 if axis in ("pan", "tilt") else 0.0
     return lo - PROFILE_SLACK <= v <= 1.0 + PROFILE_SLACK
+
+
+def matching(profile, readback, store):
+    """The profile a camera reading raw `readback` should have instead of `profile`, or None to keep
+    it: the one of the `store`'s profiles that every axis fits, when `profile` doesn't fit, is a
+    built-in one as it comes, and no other one fits as well. Asked every frame until it finds one: a camera pointing where both
+    fit is told apart once it moves."""
+    if profile != PROFILES.get(profile.name.lower()) or any(a not in readback for a in AXES):
+        return None
+
+    def fitting(p):
+        return all(fits(a, p.from_raw(a, readback[a])) for a in AXES)
+    if fitting(profile):
+        return None
+    found = [p for p in map(store.get, store.names()) if p is not None and p.name.lower() != profile.name.lower() and fitting(p)]
+    return found[0] if len(found) == 1 else None
 
 
 def ranges(inst, ids=AXES):
@@ -713,6 +736,7 @@ class PtzService:
         self._resolved = None               # what the profile was resolved from, so it's done once
         self.learn = None                   # the running (or last) Learn sweep (ptz_learn.Sweep)
         self.marks = {}                     # jog and mark: (axis, end) -> raw reading, as read
+        self._matched = False               # whether this camera was given a profile that fits it (matching)
         self.note = ""                      # what the last action said
         self._stops = None                  # the stop Trigger's count as last seen
         self._time = None
@@ -754,6 +778,14 @@ class PtzService:
         status = self.client.status()
         now = self.client.clock()
         actual = self._actual(status, now)
+        if actual and not self._matched and self.profile_known and (self.learn is None or self.learn.done) \
+                and not any(self.drive.driving.values()):       # a new Drive wouldn't stop the old one's
+            found = matching(profile, status["readback"], self._store())
+            if found is not None:
+                self._matched = True
+                inst.values.set("profile", [found.name])
+                self.note = f"the camera reads outside {profile.name}'s range and fits {found.name}'s: using {found.name}"
+                return                      # the next frame opens with it, taking the camera's position
         stops = params["stop"]
         if self._stops is not None and stops != self._stops:
             move = self.drive.stop(actual, self._ranges(inst))
@@ -958,6 +990,7 @@ class PtzService:
             self._close()                   # its stops end a sweep too: it is given up
             self.opened = address
             self.learn, self.marks = None, {}
+            self._matched = False
             if address is not None:
                 polled = ("pan_tilt", "zoom", *(("focus",) if "focus_position" in profile.supports else ()))
                 self.client = self.client_factory(address, inquiries=polled)
@@ -968,7 +1001,7 @@ class PtzService:
     def take_over(self, old):
         """Carry on with the old service's camera (a live edit)."""
         for k in ("client", "opened", "drive", "settings", "profile", "profile_known", "profile_state",
-                  "learn", "marks", "note", "_stops", "_time", "handover"):
+                  "learn", "marks", "note", "_matched", "_stops", "_time", "handover"):
             setattr(self, k, getattr(old, k))
         old._handed = True
 
