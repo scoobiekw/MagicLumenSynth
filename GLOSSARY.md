@@ -149,7 +149,7 @@ An input or output on a Group's box, standing for one port of an instance inside
 _Avoid_: inlet, outlet, pin, socket
 
 **On controller** (the flag):
-Whether the controller layout shows a control: a Group's Control marked `"on_controller": false`, or a module's parameter its instance marks off (`"on_controller": {"<parameter>": false}`), is left off the layout the generator makes and out of what the Layout document's builder adds with its Group or module whole. It stays a Control or a parameter everywhere else and still answers over OSC and MIDI. It was a Control's `"touchosc": false` before the Layout document (still read).
+Whether the controller layout shows a control: a Group's Control marked `"on_controller": false`, or a module's parameter its instance marks off (`"on_controller": {"<parameter>": false}`), is left off the layout the generator makes and out of what the Layout document's builder adds with its Group or module whole. It is set in the app's page: right-click a parameter, or a Group's Control in the Group's panel > On the controller. It stays a Control or a parameter everywhere else and still answers over OSC and MIDI. It was a Control's `"touchosc": false` before the Layout document (still read).
 _Avoid_: TouchOSC flag, hidden (a parameter the page hides: `shown_by`), Performance mark (the few an instance offers to play live)
 
 **Control** (of a Group):

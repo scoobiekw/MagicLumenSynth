@@ -9,7 +9,7 @@ const ov = Object.assign(document.createElement("div"), {id: "eov"});
 const HANDLE = 16, SLOP = 3;            // canvas px: a corner handle's reach, and how far a touch moves before it drags
 let state = null, on = false, playing = false, sel = null, drag = null, items = [], here = null, held = [], addedFrom = null;
 let asked = false;                      // an edit was asked, and its answer hasn't come
-let has = {modules: [], follows: {}};   // what the patch has to bind: sent as it changes, not with every state
+let has = {modules: [], wholes: [], follows: {}};   // what the patch has to bind and to add whole: sent as it changes, not with every state
 let picking = null;                     // the picker's: what to do with the parameter picked, and which may be
 let opened = null;                      // the module the picker shows open
 let only = false;                       // an edit is one to the tab shown alone, not to every tab that shares the widget
@@ -109,6 +109,7 @@ function render() {
   $("earrange").classList.toggle("on", !playing); $("eplay").classList.toggle("on", playing);
   for (const [id, step] of [["eundo", state.undo], ["eredo", state.redo]]) { $(id).disabled = !step; $(id).title = step || ""; }
   $("edelete").disabled = !it || playing;
+  $("ecopy").disabled = !it || playing || it.w.kind === "tab_row";
   $("eturn").disabled = !it || playing || !state.turns.includes(it.w.kind);
   $("ekind").disabled = !it || playing || !(state.forms[it.id] || []).length;
   $("eedit").disabled = !it || playing || !(state.can[it.id] || []).length;
@@ -215,6 +216,12 @@ function leave() {
 function remove() {
   const it = items.find(i => i.id === sel);
   if (it) ask({do: "remove", ...to(it)});
+}
+function copy() {                       // another of the control selected, or of the card with what it holds
+  const it = items.find(i => i.id === sel);
+  if (!it) return;
+  addedFrom = new Set(widgets().map(i => i.id));
+  ask({do: "copy", ...to(it)});
 }
 function turn() {                       // a fader's or a tab row's direction: the other
   const it = items.find(i => i.id === sel);
@@ -359,12 +366,16 @@ function fillAdd() {                    // every control the patch can have, the
   if (!page) { closePanes(); return; }
   const made = state.palette.map(g => ({key: `made ${g.source}`, label: `Copy from ${g.page}`, rows: g.widgets.map(w => ({
     name: w.kind === "container" ? w.label : `${w.label} (${w.kind.replace("_", " ")})`, from: w.id, why: g.source === page.source ? "" : w.why}))}));
+  const whole = new Map(has.wholes.map(o => [o.id, {name: `${o.label}, whole: a card of ${o.count} control${o.count === 1 ? "" : "s"}`, whole: o.id}]));
+  const groups = {key: "groups", label: "Groups, whole", rows: has.wholes.filter(o => o.kind === "group").map(o => whole.get(o.id))};
+  const modules = patchGroups(page, () => true);
+  for (const m of modules) if (m.id && whole.has(m.id)) m.rows.unshift(whole.get(m.id));
   listed(`Drag one onto the page${alone().only ? ", for this tab alone" : ""}, or touch it to add it in the middle`,
-         [...patchGroups(page, () => true), ...made], p => { if (!lifted) add(p, [W / 2, H / 2]); }, fillAdd);
+         [groups, ...modules, ...made], p => { if (!lifted) add(p, [W / 2, H / 2]); }, fillAdd);
 }
 function add(row, centre) {
   addedFrom = new Set(widgets().map(i => i.id));
-  ask({do: "add", page: here.page.id, ...(row.from ? {from: row.from} : {bind: row.bind}), centre: centre.map(Math.round), ...alone()});
+  ask({do: "add", page: here.page.id, ...(row.from ? {from: row.from} : row.whole ? {whole: row.whole} : {bind: row.bind}), centre: centre.map(Math.round), ...alone()});
 }
 // ---- a row of Add… dragged onto the page; a finger's drag along the list scrolls it, so it lifts a row by a drag sideways
 let lift = null, lifted = false;        // the row under the pointer; whether that pointer dragged it, so its click adds nothing
@@ -410,6 +421,7 @@ $("eredo").addEventListener("click", () => ask({do: "redo"}));
 $("eonly").addEventListener("click", () => { only = !only; closePanes(); render(); });
 $("edelete").addEventListener("click", remove);
 $("eturn").addEventListener("click", turn);
+$("ecopy").addEventListener("click", copy);
 $("ekind").addEventListener("click", () => pane(menu, fillKind));
 $("eedit").addEventListener("click", () => pane(menu, fillEdit));
 $("eaddb").addEventListener("click", () => { opened = null; lifted = false; pane(addPane, fillAdd); });
@@ -442,7 +454,7 @@ builder.heard = m => {
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.editing;
-  if (state.modules) has = {modules: state.modules, follows: state.follows};
+  if (state.modules) has = {modules: state.modules, wholes: state.wholes, follows: state.follows};
   if (!on) enter();
   if (drag && !asked) return;           // the patch changed elsewhere mid-drag: drawn when the drag ends
   release();

@@ -1382,6 +1382,20 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
     like, source, named = rig.sources.get(wid, (None, None, None))
     stands(wid, [])
     makes = maker is not None and w.get("bind") and w["kind"] in MAKES and (like is None or _remakes(w, rig.kinds[like]))
+    if like is None and w["kind"] in ("label", controller_layout.CONTAINER):        # a heading, or a card, of its own
+        for home, corner, tabs in homes:
+            at, key = [frame[0] - corner[0], frame[1] - corner[1], *frame[2:]], f"{wid}|{_name(home)}"
+            if w["kind"] == "label":
+                made = layout_controls.heading(_own("made", wid), w, at, key)
+            elif (w.get("settings") or {}).get("card"):
+                made = layout_controls.card(_bypassed(w, rig) or _own("made", wid) + "_card", at,
+                                            _rgb(w.get("colour") or {"role": "tab"}, page, colours, tabs), key, len(tabs) > 1)
+                _coloured(made, _rgb(w.get("colour") or {"role": "tab"}, page, colours, tabs), "colour" not in w or w["colour"] == {"role": "tab"})
+            else:
+                continue                            # it holds its widgets, and nothing is drawn of it
+            home[5].extend(made)
+            stands(wid, made)
+        return
     if like is None and not makes:
         notes.append(f"{what} is not one the generator makes")
         return
@@ -1407,6 +1421,17 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
         stands(wid, made)
         if box is not None:
             _apart((home, corner, made), wid, box, nodes[(PAGE, theirs["id"])])
+
+
+def _bypassed(card, rig):
+    """The name of the box of `card`, one the generator doesn't make: after its Bypass's control
+    (BYPASS_SCRIPT finds the card so, and dims it), as that is drawn; None for a card without one."""
+    for inner in card["widgets"]:
+        if (inner.get("settings") or {}).get("role") == "bypass":
+            like, source, _ = rig.sources.get(inner["id"], (None, None, None))
+            made = like is None or rig.maker is not None and _remakes(inner, rig.kinds[like])
+            return _own("made" if made else _name(source[2][0]), inner["id"]) + "_card"
+    return None
 
 
 def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig, notes, differs):

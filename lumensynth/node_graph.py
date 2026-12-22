@@ -21,7 +21,7 @@ Instances are boxes, wires join their ports. describe(host) gives the pane every
      "groups": [{"id", "name", "short_label", "short_label_own", "members",                   the patch's Groups (groups.py)
                  "inputs": [{"id", "dir", "port": [member, port], "kind", "name"}],   its Group ports,
                  "outputs": [...],                          each a member's port, in its kind
-                 "controls": [{"id", "name", "param": [member, parameter], "address"}],
+                 "controls": [{"id", "name", "param": [member, parameter], "address", "on_controller"}],
                  "position": [x, y] or None, "place": [x, y],   its collapsed box's: its position,
                                                             or its members' top-left
                  "thumb": the instance its thumbnail is (its first output's), or None,
@@ -204,7 +204,7 @@ def _groups(records, boxes, shorts):
                     "short_label": shorts.get(g["id"], g["id"]), "short_label_own": short_labels.own(g) is not None,
                     "inputs": sides["in"], "outputs": sides["out"],
                     "controls": [{"id": c["id"], "name": c.get("name", c["id"]), "param": list(c["param"]),
-                                  "address": f"{PREFIX}/{g['id']}/{c['id']}"} for c in g.get("controls", [])],
+                                  "address": f"{PREFIX}/{g['id']}/{c['id']}", "on_controller": groups_module.on_controller(c)} for c in g.get("controls", [])],
                     "position": list(position) if isinstance(position, list) else None, "place": place,
                     "thumb": sides["out"][0]["port"][0] if sides["out"] else (members[0] if members else None),
                     "library": copy.deepcopy(g.get("library"))})

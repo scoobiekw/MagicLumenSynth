@@ -304,6 +304,8 @@ it is and whether it is there:
 - a card added whole is a copy of the generator's card (the one its `of` setting names) and of
   each of its controls and headings; the card's copy is named for its Bypass's copy, as the
   generator's is, so that Bypass dims it;
+- a card or a heading that is a copy of none is made: the generator's card's boxes, named after its
+  Bypass where it has one, and a label with its text or the name it follows;
 - a fader or a tab row turned has its own orientation, a fader's name over it as the
   crossfader's is, a tab row's steps down it;
 - a fader made a zoom rocker keeps the generator's fader, which still sends, follows the host
@@ -395,6 +397,7 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
   touches play the layout, to change page or tab;
 - **Turn** (a fader's or a tab row's direction) and **Kind…** (another kind that plays the
   same: Changing a control, below),
+  **Copy** (another of the control or the card selected, beside it: below),
   **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Add…** (a control of any
   parameter of the patch, or a copy of any control or card the generator makes: below), **Regenerate…**
   (this tab, what every tab shows, or the whole page, back to what the generator makes: an
@@ -410,7 +413,7 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - the warnings of the page shown (the style rules, above), a warned widget's box in amber.
 
 The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
-"add" | "turn" | "kind" | "bind" | "label" | "colour" | "set" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
+"add" | "copy" | "turn" | "kind" | "bind" | "label" | "colour" | "set" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
 full, and kept by the running patch as the live edit `{"op": "controller_layout", "section"}`
 (edits.py: the section set whole, nothing compiled). An edit to a widget is one to every tab that
 shows it, so moving a control the four sides share makes those four tabs edited and leaves the
@@ -432,15 +435,14 @@ Not built yet:
 - pages and tabs of the user's own;
 - binding a control that plays what its page's routing says (a Nest control, a crosspoint, a
   Salvo, a Preset), or one control to a parameter of a different type;
-- adding a Group whole, or whole a module the generator laid out no card for (below: their
-  controls are added singly); a copy of what follows its page's tabs or routing (a Perform side's
-  cards, a Nest control) on another page than its own; a menu item for `on_controller`;
+- a copy of what follows its page's tabs or routing (a Perform side's cards, a Nest control) on
+  another page than its own;
 - typing a text on the controller (a text is shown);
 - one tab alone of what Perform shows on every tab (its strip).
 
 ## Adding a control
 
-**Add…** lists, a line a module, every parameter of the patch, whether the generator placed it or
+**Add…** lists the Groups to add whole (below), then, a line a module (itself whole the first in it), every parameter of the patch, whether the generator placed it or
 not and whatever `on_controller` says of it, and the pairs of numbers a pad plays; first what
 follows the tabs of the page shown, one parameter of each tab's own module; and last what the
 generator makes, page by page, to copy. A name typed finds in them all. A row is **dragged onto the
@@ -569,12 +571,30 @@ places they had in it. One Undo step ("Add Uvc1 geo"). Its controls are then mov
 turned, swapped and removed singly, and **resizing the card scales its widgets with it** (any
 card: moving it takes them as they are). Their text keeps its size, so a card made much smaller
 crowds its names. A card with a control that plays a different parameter on each tab (a Perform
-side's) is added to its own page alone. Not built: a Group whole (its Controls have no card of
-their own to copy), and a module the generator made no card for.
+side's) is added to its own page alone.
+
+Built too: **any Group or module whole** (`{"do": "add", "whole": its id}`, Add…'s "Deck, whole: a
+card of 5 controls"), whether the generator made it a card or not, on any page, on every tab or on
+This tab alone. It is one card (a `container`, called what the Group or the module is), headed with
+its short label, which follows a rename; a module's Bypass is in its head and dims the card, as on
+the generator's. Its controls are of the kinds one added singly has, two numbers a pad plays (a
+position's X and Y, a camera's pan and tilt) one pad; a Group's are its Controls, under their own
+names, in one card whatever modules they are of. They stand in lines, choices, then what is tall,
+then buttons (`layout_cards.pack`), as big as one added singly, or, where the page hasn't the room,
+all of them smaller until it has: none is left out, and the style rules warn of what is too small to
+touch. What the module hides from the app's page (`hidden`) doesn't come. It is laid out once, as it
+is added: a Control added to the Group later doesn't join it.
+
+**Copy** (`{"do": "copy", "id"}`) makes another of any widget of the page but its tab row, 16 points
+right and down of it, on the tabs it shows on (or This tab alone): of a card, with all it holds, as
+they are now.
 
 A flagged control can still be dragged on singly (built): the flag says what comes with the whole, and
-what the generator places, not what a widget may bind. Both flags are set in the patch's JSON
-today; the builder will set them.
+what the generator places, not what a widget may bind. Both flags are set in the app's page: right-click
+a parameter, or a Group's Control in the Group's panel > **On the controller** (ticked while it is),
+a step of Undo ("Leave Rings zoom off the controller"); the edit is `{"op": "on_controller"}`
+(edits.py). It changes the generated pages at once, and what is added whole after it; an edited
+page's widgets stay.
 
 ## Worked example: an edited Nest page
 
