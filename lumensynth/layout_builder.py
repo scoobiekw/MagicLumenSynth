@@ -231,6 +231,13 @@ class Held(ValueError):
     taken (Builder.take)."""
 
 
+TRIES = 3               # times an edit is worked out while the patch's section keeps changing under it
+
+
+class _Changed(Exception):
+    """The patch's section is no longer the one an edit was worked out from (Builder._set)."""
+
+
 class Builder:
     """One host's edit mode. `layout`: the served layout (served_layout.ServedLayout), whose
     `arrange` hook is this one's `arrange`; `colours()`: the palette the layout is generated in;
@@ -356,13 +363,41 @@ class Builder:
             if do in (graph_history.UNDO, graph_history.REDO):
                 host.at_next_frame(lambda: self._take_back(do))
             else:
-                reading = self.reading
-                if reading is None:
-                    raise ValueError("The layout couldn't be read for editing")
-                section, did = edit(self.section(), reading["fresh"], op)
-                host.at_next_frame(lambda: host.apply_edits([{"op": controller_layout.OP, "section": section}], did))
+                self._make(op)
             self.layout.refresh()
             return self.state()
+
+    def _make(self, op):
+        """Do the edit `op` to the patch's section. It is worked out here, on the asking page's
+        thread (tens of ms on a big layout: never the frame's), and the frame sets it only if the
+        section is still the one it was worked out from (`_set`): the app's Undo or Redo of a
+        layout step may land in between, and the section is set whole, so an edit set as worked
+        out would bring that step back (#841). Then it is worked out again from the layout as it
+        is now, TRIES times at most."""
+        for left in reversed(range(TRIES)):
+            reading = self.reading
+            if reading is None:
+                raise ValueError("The layout couldn't be read for editing")
+            was = self.section()
+            section, did = edit(was, reading["fresh"], op)
+            try:
+                self.host.at_next_frame(lambda: self._set(was, section, did))    # noqa: B023 (run before the next turn)
+                return
+            except _Changed:
+                if not left:
+                    raise ValueError("The layout changed as the edit was made: try it again") from None
+                self.layout.refresh()               # read again, as it is now
+
+    def _set(self, was, section, did):
+        """Set the patch's section to `section`, a step named `did`, if it is still `was`, looked
+        at and set in one hold of the host's lock (Host.edit). Raises _Changed if it isn't."""
+        host = self.host
+
+        def step():
+            if host.fields.get(controller_layout.FIELD) != was:
+                raise _Changed
+            return [{"op": controller_layout.OP, "section": section}]
+        host.edit(step, did)
 
     def _take_back(self, do):
         """Undo or redo (`do`) the patch's last step, if it is one of the Layout document's. Which

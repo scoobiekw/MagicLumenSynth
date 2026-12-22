@@ -455,6 +455,55 @@ def test_an_undo_that_arrives_as_the_app_edits_the_node_graph_leaves_that_step_a
     builder.end("tablet")
 
 
+def moved(wid, was, by):
+    return {"do": "move", "page": "perform", "id": wid, "frame": [was[0] + by, was[1], was[2], was[3]]}
+
+
+def test_an_edit_that_arrives_as_the_apps_undo_takes_a_layout_step_is_made_to_the_layout_as_that_left_it(running, monkeypatch):
+    # scoobiekw/MagicLumenSynth#841: an edit is worked out from the patch's section, then set whole
+    # a frame later. Set as worked out, it would bring back a step the app's Undo took in between.
+    host, builder = running
+    state = builder.begin("tablet")
+    _, saturation = placed(state["doc"], "perform")[SATURATION]
+    _, hue = placed(state["doc"], "perform")[HUE]
+    builder.edit("tablet", moved(SATURATION, saturation, 40))
+    at_next_frame = host.at_next_frame
+
+    def after_the_apps_undo(fn, *args, **kwargs):           # Edit > Undo in the app before the frame takes the edit
+        monkeypatch.setattr(host, "at_next_frame", at_next_frame)
+        host.undo()
+        return at_next_frame(fn, *args, **kwargs)
+    monkeypatch.setattr(host, "at_next_frame", after_the_apps_undo)
+    state = builder.edit("tablet", moved(HUE, hue, 40))
+    assert placed(state["doc"], "perform")[SATURATION][1] == saturation          # the app's Undo stands
+    assert placed(state["doc"], "perform")[HUE][1][0] == hue[0] + 40 and state["undo"] == "Move Hue shift"
+    stored = placed(controller_layout.drawn(host.patch()[controller_layout.FIELD], builder.reading["fresh"]), "perform")
+    assert stored[SATURATION][1] == saturation and stored[HUE][1][0] == hue[0] + 40
+    builder.edit("tablet", {"do": "undo"})
+    assert controller_layout.FIELD not in host.patch()      # one step, from the layout as the app's Undo left it
+    builder.end("tablet")
+
+
+def test_an_edit_the_layout_keeps_changing_under_is_refused_and_nothing_is_set(running, monkeypatch):
+    host, builder = running
+    state = builder.begin("tablet")
+    _, saturation = placed(state["doc"], "perform")[SATURATION]
+    _, hue = placed(state["doc"], "perform")[HUE]
+    builder.edit("tablet", moved(SATURATION, saturation, 40))
+    at_next_frame, steps = host.at_next_frame, [host.undo, host.redo] * 4
+
+    def as_the_app_undoes_and_redoes(fn, *args, **kwargs):  # each time the edit is worked out, the layout is another
+        steps.pop(0)()
+        return at_next_frame(fn, *args, **kwargs)
+    monkeypatch.setattr(host, "at_next_frame", as_the_app_undoes_and_redoes)
+    with pytest.raises(ValueError, match="changed as the edit was made"):
+        builder.edit("tablet", moved(HUE, hue, 40))
+    monkeypatch.setattr(host, "at_next_frame", at_next_frame)
+    assert host.history()["undo"] in (None, "Move Saturation") and host.history()["redo"] in (None, "Move Saturation")
+    assert builder.edit("tablet", moved(HUE, hue, 40))["undo"] == "Move Hue shift"     # and the next one is made
+    builder.end("tablet")
+
+
 def test_one_page_edits_at_a_time_and_only_while_it_is_allowed(running):
     host, builder = running
     builder.begin("tablet")

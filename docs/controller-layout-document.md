@@ -338,7 +338,9 @@ shows it, so moving a control the four sides share makes those four tabs edited 
 rest generated; one to a widget in a card is one to every tab the card shows on, a card being
 kept whole. Both controllers have one control for a widget whatever tabs show it, so where a
 widget's tabs were edited apart (it is two in the document, the second with "~" after its id) an
-edit is done to every part of it. The section is saved with the patch (File > Save), and a
+edit is done to every part of it. An edit is worked out on the page's own thread, never the
+frame's, and set only if the section is still the one it was worked out from: with the app's Undo
+or Redo of a layout step in between it is worked out again, from the layout as that left it. The section is saved with the patch (File > Save), and a
 patch with nothing edited has none, again once everything edited is regenerated. (A section that holds
 something else of the user's, a page's title say, is kept.) A section a newer app wrote is shown
 and never edited: the builder refuses, and says why.
@@ -360,10 +362,7 @@ Not built yet:
   others are regenerated or the control is moved again (noted when the layout is made);
 - a PTZ camera's panel on a Nest page (its controls laid out as on its Setup page, shown while
   its input is routed): it is not read into the document yet, so it is drawn as generated and
-  the builder can't select it;
-- an edit asked as the app's Undo or Redo takes a step of the layout: it is done to the layout
-  as the builder read it before that step, and the section is set whole, so the step comes back
-  with it (the builder's own Undo and Redo are exact).
+  the builder can't select it.
 
 ## Changing a control: its size, direction and kind
 
