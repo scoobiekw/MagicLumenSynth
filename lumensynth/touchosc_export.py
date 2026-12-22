@@ -13,7 +13,9 @@ for_patch lays out the patch for one iPad, landscape (#534): its Perform view (p
 strip along the bottom that stays on screen, with Tap and room for what later tickets bring; its
 Groups' Controls on pages of a pager, Groups of one design sharing one page (see plan); each Bus
 router's and Matrix's basics (Program, Preview, Take and Quantize; a Matrix's input for each
-output, Take, Use take and Quantize) with their Group or on a Routing page. A float is a fader on
+output, Take, Use take and Quantize) with their Group, or, for one outside the Groups, what is
+played on a page of its own in Routing ▾ and Quantize and Use take, set once, on Setup's Routing
+settings page (GLOSSARY.md, plan). A float is a fader on
 its /norm address, a choice a row of its choices, a toggle an on/off button, a trigger a button, a
 Bus router's Program and Preview a row of its inputs, named after what feeds them (a Matrix
 output: its label, #551). Colours and text have no control, so they are left out (and counted);
@@ -22,13 +24,14 @@ nothing is left out for want of room. docs/touchosc-style.md has the rules the l
 
 A Matrix feeding the sides' source pickers gets a Nest page instead (#548, see "The Nest page"):
 a tab per output it feeds on the master row, the output's crosspoint as the rig's 5x5 grid, and faders
-that follow what it routes. The inputs' Groups and Routing go under Setup, a master tab with a tab
-row of its own.
+that follow what it routes. The inputs' Groups and the Routing settings go under Setup, a master
+tab with a tab row of its own. Perform, the bar's way back to the show, takes the colour of the
+Master's tab (Composition's), where there is one.
 
 A Matrix's Salvos (matrix.py) are buttons that load them, lit for the one loaded last, a Safe one
-set apart and held (#632, see "A Matrix's Salvo buttons"): on the Nest page a row under its grid; a
-Matrix with Salvos that isn't a Nest's (the Destinations) gets a master tab and a page of its own,
-its Salvos over a modal XY router panel (pick a destination, then a source), not the Routing page.
+set apart and held (#632, see "A Matrix's Salvo buttons"): on the Nest page a row under its grid;
+on the page of its own that any other Matrix outside the Groups gets (the Destinations), over a
+modal XY router panel (pick a destination, then a source).
 
 A Matrix's crosspoint with any Feedback crosspoint (matrix.py; with every_route, as its routes
 may change after the export) is a row of buttons instead, one per wired input (crosspoint_buttons):
@@ -2275,8 +2278,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
 # - Under it all, the master row along the screen's bottom (as the rig's outer pager, #568): the
 #   Nest page's slot tabs (#548), Perform (the pages and the strip), then Setup: a page of its own for each Group feeding the source
 #   pickers, directly or through the Matrix (the inputs: UVC Camera 1, ..., the FX return), then
-#   Routing (the Bus routers and Matrices outside the Groups): set up apart from the performance,
-#   no map to keep in mind, over a tab row of their own.
+#   Routing settings (the Quantize and Use take of the Bus routers and Matrices outside the Groups):
+#   set up apart from the performance, no map to keep in mind, over a tab row of their own.
 # - A colour per tab (#568, docs/touchosc-style.md): a tab, the level under it and its page's
 #   controls share it; a shared page takes the colour of the tab picked.
 # - Under the tab row, the Perform view: its floats as tall level faders, the Master's as the rest,
@@ -2306,6 +2309,8 @@ BLEND_STEPS = ("alpha", "mask", "add", "add_50", "difference", "difference_50",
 BLEND_ROOM = 10                         # the steps a blend mode's row is as wide as (its ten modes before)
 BUS_BASICS = ("program", "preview", "take", "quantize")
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
+SETTINGS = ("quantize", matrix.USE_TAKE)  # a Router's basics set once: on Setup's Routing settings page
+SETTINGS_TAB = "Routing settings"
 CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter types with a control
 # A colour per tab (#568, docs/touchosc-style.md): touchosc_palette's, the rig's unless File >
 # Settings > TouchOSC changed them. A tab continuing another's page ("Logo 2") keeps its colour.
@@ -3161,8 +3166,10 @@ def plan(patch, instances):
     [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Nest's) with
     "matrix": (its id, [the Slots of its crosspoints in use, Take, Use take, Quantize]); a
     tab is (text, page index, target 1..n), a master tab (text, page index, "slot" | "matrix" |
-    "input" | "routing", target 1..n): a slot tab and a Matrix's are on the master row (MASTER_KINDS),
-    an input's or Routing's on Setup's tab row. Each parameter is laid out once: the strip first."""
+    "input" | "routing", target 1..n): a slot tab and a Router's (Routing ▾'s) are on the master row
+    (MASTER_KINDS), an input's or the Routing settings' on Setup's tab row. A Bus router's own page
+    has "router": its id; the Routing settings page "settings": [(a Router's id, [its Slots of
+    SETTINGS])]. Each parameter is laid out once: the strip first."""
     pp = _Patch(patch, instances)
     seen, left_out = set(), []
     rank = chain_rank(patch)
@@ -3297,16 +3304,17 @@ def plan(patch, instances):
         slots = own(g)
         if slots:
             top += [(_group_tab(pp, g, k), i, "input", 1) for k, i in enumerate(add(slots, 1, True))]
-    master_tabs = []                                # before the Routing, so its source pickers stay its own; its tab last
+    master_tabs = []                                # before the Routers' pages, so its source pickers stay its own; its tab last
     if master is not None and master not in placed:
         g = next(g for g in pp.groups if g["id"] == master)
         slots = own(g)
         if slots:
             master_tabs = [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
-    def basic_slots(inst, before=True):
-        """Slots for a Router's basics (basics), named "<its short label> · <what>" (`before`) or not."""
+    def basic_slots(inst, before=True, pids=None):
+        """Slots for a Router's basics (basics; `pids`: those alone), named "<its short label> · <what>"
+        (`before`) or not."""
         out = []
-        for pid in basics(inst):
+        for pid in basics(inst) if pids is None else [p for p in basics(inst) if p in pids]:
             p = inst.manifest.parameter(pid)
             if p is not None:
                 what = matrix.output_label(inst, pid) if _crosspoint(inst, p) else p.name or _readable(pid)
@@ -3318,26 +3326,48 @@ def plan(patch, instances):
                     out.append(slot)
         return out
 
-    own_pages = {}                                  # a Matrix with Salvos (not a Nest's): its page's lines, before
-    for i in patch["instances"]:                    # the Routing takes them
-        inst = instances.get(i["id"])
-        if inst is not None and i["id"] not in pp.group_of and i["id"] not in nests and matrix.is_matrix(inst) \
-                and matrix.salvos(inst):
-            used = _outputs_used(pp, inst)
-            seen.update((inst.id, p.id) for p in inst.manifest.parameters    # a spare output: none to route
-                        if _crosspoint(inst, p) and p.id not in used)
-            own_pages[inst.id] = basic_slots(inst, before=False)
-    routing = []
+    # Routing ▾ and Setup's Routing settings (GLOSSARY.md): a Router outside the Groups that isn't a
+    # Nest's gets a page of its own in Routing ▾, what is played in a show (a Matrix's crosspoints in
+    # use, a Bus router's Program and Preview, and Take, a Matrix's only where Use take is on); each
+    # Router's Quantize and Use take, set once, a line each on the Routing settings page (with a Nest
+    # Matrix's Take while its Use take is on: the Nest page has no room). touchosc_serve's
+    # patch_signature keeps each Matrix's Use take, so the layout is made again as it flips
+    own_pages, settings = {}, []
     for i in patch["instances"]:
         inst = instances.get(i["id"])
-        if inst is not None and i["id"] not in pp.group_of:
-            routing += basic_slots(inst)
-    if routing:
-        top += [("Routing" + (f" {k + 1}" if k else ""), i, "routing", 1) for k, i in enumerate(add(routing, 1, True))]
-    matrix_tabs = []                                # a Matrix with Salvos (not a Nest's): a master tab of its own,
-    for mid, own_slots in own_pages.items():        # its Salvos over its crosspoints, Take and Quantize (#632)
-        pages.append({"targets": 1, "top": True, "items": [], "matrix": (mid, own_slots)})
-        matrix_tabs.append((_group_tab(pp, {"id": mid, "name": instances[mid].name}, 0), len(pages) - 1, "matrix", 1))
+        if inst is None or i["id"] in pp.group_of or not basics(inst):
+            continue
+        if i["id"] not in nests:
+            if matrix.is_matrix(inst):
+                used = _outputs_used(pp, inst)
+                seen.update((inst.id, p.id) for p in inst.manifest.parameters    # a spare output: none to route
+                            if _crosspoint(inst, p) and p.id not in used)
+                play = {p.id for p in inst.manifest.parameters if _crosspoint(inst, p)}
+                if inst.values.targets.get(matrix.USE_TAKE):
+                    play.add(matrix.TAKE)
+            else:
+                play = {"program", "preview", "take"}
+            own_pages[inst.id] = basic_slots(inst, before=False, pids=play)
+        nest_take = (matrix.TAKE,) if i["id"] in nests and inst.values.targets.get(matrix.USE_TAKE) else ()
+        line = basic_slots(inst, before=False, pids=SETTINGS + nest_take)    # a Nest's Take: no room on its page
+        if line:
+            settings.append((inst.id, line))
+    matrix_tabs = []                                # a master tab each, in Routing ▾
+    for rid, own_slots in own_pages.items():
+        if not own_slots:
+            continue
+        if matrix.is_matrix(instances[rid]):        # its Salvos over its crosspoints, Take (#632)
+            pages.append({"targets": 1, "top": True, "items": [], "matrix": (rid, own_slots)})
+            ids = [len(pages) - 1]
+        else:                                       # a Bus router's rows, as on a Group's page
+            ids = add(own_slots, 1, True)
+            for k in ids:
+                pages[k]["router"] = rid
+        matrix_tabs += [(_group_tab(pp, {"id": rid, "name": instances[rid].name}, k), n, "matrix", 1)
+                        for k, n in enumerate(ids)]
+    if settings:
+        pages.append({"targets": 1, "top": True, "items": [], "settings": settings})
+        top.append((SETTINGS_TAB, len(pages) - 1, "routing", 1))
     slots = []
     for mid, ports in nests.items():                # a Nest page each (last, so the others keep their names),
         pages.append({"targets": len(ports), "top": True, "nest": (mid, ports), "items": []})
@@ -4116,11 +4146,12 @@ def _matrix_page_nodes(pp, name, inst, slots, colour):
     Safe one's text without its "Safe"; under them its Destinations (its outputs in use, by label),
     a row to pick one (XY_DEST_SCRIPT), and its Sources (its wired inputs), a button each that
     routes into the destination picked (NEST_BUTTON_SCRIPT: lit while it shows that source, held
-    where it would feed back); last a line of Take, Use take and Quantize. Buttons two touch
-    targets tall where the page has room."""
+    where it would feed back); last its Take, where `slots` has it. Without Salvos, the panel from
+    the top. Buttons two touch targets tall where the page has room."""
     out = []
     frame = (MARGIN, MARGIN + HEAD_H, SIZE[0] - 2 * MARGIN, SALVO_AREA - HEAD_H)
     names = list(matrix.salvos(inst))
+    salvo_area = SALVO_AREA if names else 0         # none: the panel from the top
     frames = salvo_frames(names, frame)
     for key, text, group in (("salvos", "Salvos", [n for n in names if not is_safe(n)]),
                              ("safe", "Safe: hold to load", [n for n in names if is_safe(n)])):
@@ -4139,7 +4170,7 @@ def _matrix_page_nodes(pp, name, inst, slots, colour):
     labels_address = ROUTER_INPUTS.format(instance=inst.id) + LABELS
     sources = [p for p in inst.manifest.inputs if p.id in inst.wires]
     width = SIZE[0] - 2 * MARGIN
-    top = MARGIN + SALVO_AREA + GROUP_GAP           # the panel: the destinations, or in their place the sources
+    top = MARGIN + salvo_area + GROUP_GAP           # the panel: the destinations, or in their place the sources
     bottom = BODY_H - MARGIN - (LINE_H + GROUP_GAP if rest else 0)
     if crosspoints:
         dests_name, sources_name = f"{name}_destinations", f"{name}_sources"
@@ -4203,9 +4234,38 @@ def _matrix_page_nodes(pp, name, inst, slots, colour):
     return out
 
 
+SETTINGS_NAME_W = 200                   # the Routing settings page: a Router's name at a line's left,
+SETTINGS_STEP_W = 130                   # its Quantize's steps this wide, its Use take beside them
+SETTINGS_PITCH = LINE_H + 2 * GAP       # a line each Router
+
+
+def _settings_page_nodes(pp, name, lines, colour):
+    """Setup's Routing settings page (GLOSSARY.md): a line per Router, [(its id, [its Slots of SETTINGS])],
+    top to bottom: its short label (following it), its Quantize as a row of Now, Beat, Bar in one
+    column under "Quantize", its Use take, a Matrix's, as an on/off button named inside, beside it, and
+    a Nest page's Matrix's Take after that while its Use take is on."""
+    out = []
+    quantize_w = 3 * SETTINGS_STEP_W
+    x_q = MARGIN + SETTINGS_NAME_W
+    x_u = x_q + quantize_w + 2 * GROUP_GAP
+    out.append(label(f"{name}_quantize_heading", "Quantize", (x_q, MARGIN, quantize_w, HEAD_H), 12))
+    for k, (rid, slots) in enumerate(lines):
+        y = MARGIN + HEAD_H + GAP + k * SETTINGS_PITCH
+        text = _group_tab(pp, {"id": rid, "name": pp.instances[rid].name}, 0)
+        out.append(label(f"{name}_{rid}_name", str(text), (MARGIN, y, SETTINGS_NAME_W - GAP, LINE_H),
+                         big_text_size(str(text), SETTINGS_NAME_W - GAP), follow=followed([[text.follow]], [str(text)])))
+        for slot in slots:
+            if slot.kind == "choice":
+                out += _row_nodes(pp, slot.key, slot, (x_q, y, quantize_w, LINE_H), colour, named=False)
+            else:
+                x = x_u if slot.kind == "toggle" else x_u + TAKE_MAX + 2 * GROUP_GAP
+                out += _button_nodes(slot.key, slot, (x, y, TAKE_MAX, LINE_H), colour, text_inside=True)
+    return out
+
+
 def _master_steps(top, names, pages, palette=PALETTE):
     """The master row's steps (text, page name, t, n): Setup first, when there is any (the inputs'
-    pages and Routing, set up apart, under a tab row of their own), then the Nest page's slot tabs
+    pages and the Routing settings, set up apart, under a tab row of their own), then the Nest page's slot tabs
     (as the rig's Nest One, Nest Two) and a tab for each Matrix's own page (Destinations: after
     the sources, as the rig's Stageflow comes after its sources' pages), then Perform (shown at the start), last: Setup and Perform
     each in a corner of the screen, the quickest places to hit (Fitts's law); and their colours."""
@@ -4281,7 +4341,7 @@ def _menu(item, x, tiles):
 
 def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
     """The top bar (#727), in place of the rig's master row along the bottom, as iPadOS puts its tab
-    bar: Perform at its left, one tap; Inputs ▾ (the slot tabs' pages), Routing ▾ (each Matrix's own
+    bar: Perform at its left, one tap; Inputs ▾ (the slot tabs' pages), Routing ▾ (each Router's own
     page) and Setup ▾ (Setup's tabs), at its right, each a menu of tiles; and, hidden till one of those
     pages shows, that page's own tab, kept after (BAR_SCRIPT). `steps`, `colours`, `kinds`: the master
     pager's steps, their colours and kinds ("perform", "setup", "slot", "matrix"). (bar, [menus])."""
@@ -4358,6 +4418,8 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
     setup_tabs = [(text, names[i], 1, 1) for text, i, kind, _ in top if kind not in MASTER_KINDS]
     setup_colours = tab_colours(_more(pages, [t for t in top if t[2] not in MASTER_KINDS]), palette["slots"])
     master_steps, master_colours = _master_steps(top, names, pages, palette)
+    if _master_level(pp, drawn, targets, _holds(pages, targets, pp.placed))[1]:   # Perform: the Master's tab's
+        master_colours[[s[1] for s in master_steps].index("perform")] = palette["master"]  # colour, the way back
     slot_tabs = [(i, t) for _, i, kind, t in top if kind in MASTER_KINDS]
     shows = [(i, t) for _, i, t, _ in targets] + slot_tabs + [(i, 1) for _, i, kind, _ in top if kind not in MASTER_KINDS]
     colours = (perform_colours(pp, drawn, targets, _holds(pages, targets, pp.placed), palette, _more(pages, targets))
@@ -4388,7 +4450,10 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
             if item[0] not in ("bypass", "name_bar", "card"):      # an effect's Bypass made for its group: not a Control laid out
                 laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
         children += shades                          # over the controls: a bypassed card's (#727)
-        setup = page["top"] and "nest" not in page and "matrix" not in page
+        if "settings" in page:                      # Setup's Routing settings: a line per Router
+            children = _settings_page_nodes(pp, names[n], page["settings"], colour)
+            laid |= {(ip[0].id, ip[1].id) for _, line in page["settings"] for s in line for ip in s.present}
+        setup = page["top"] and not {"nest", "matrix", "router"} & set(page)
         if not page["top"]:                         # under the top bar (#727)
             frame, shown = (0, TOP_H, SIZE[0], PAGE_H), n == first
         elif setup:
@@ -4404,7 +4469,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
     laid |= {(ip[0].id, ip[1].id) for s in drawn for ip in s.present}
     perform_node = node("GROUP", "perform", (0, 0, *SIZE),
                         [prop("background", "b", False), prop("interactive", "b", True)], children=page_nodes + strip_nodes)
-    if setup_tabs:                                  # the inputs' pages and Routing: Setup ▾'s menu picks one
+    if setup_tabs:                                  # the inputs' pages, Routing settings: Setup ▾'s menu picks one
         top_nodes.append(node("GROUP", "setup", (0, TOP_H, SIZE[0], SETUP_PAGE_H),
                               [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", False)],
                               children=setup_nodes + _tab_radio("setup_tabs", setup_tabs, (0, 0, SIZE[0], BAR_ITEM_H),

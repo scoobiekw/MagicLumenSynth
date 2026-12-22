@@ -299,6 +299,8 @@ def test_the_signature_leaves_out_what_playing_changes():
     renamed = {**patch, "instances": [{**patch["instances"][0], "name": "B"}]}
     assert serve.patch_signature(patch) == serve.patch_signature(played)
     assert serve.patch_signature(patch) != serve.patch_signature(renamed)
+    taking = {**patch, "instances": [{**patch["instances"][0], "params": {"x": 0.1, "use_take": True}}]}
+    assert serve.patch_signature(patch) != serve.patch_signature(taking)   # a Matrix's Take comes or goes
 
 
 def test_it_is_advertised_as_the_editor_is():

@@ -25,7 +25,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    the rig's master pager along the bottom (research of 2026-12-20, "Choice C"): there its tabs sat
    10 px under the crossfader, in the iPad's bottom gesture area (#686). The bar, as iPadOS puts its
    own tab bar, holds four labelled items 44 high: **Perform** at the left, one tap; **Inputs ▾**
-   (the Nest page's slot tabs), **Routing ▾** (each Matrix with a page of its own) and **Setup ▾**
+   (the Nest page's slot tabs), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
    at the far right (Setup's tabs), each a menu of colour tiles (at least 44 either way) that
    closes when a page is picked or the screen under the bar is pressed. While a menu's page shows,
    its own tab shows in the bar too, and stays there after, so going back is one tap (the
@@ -45,7 +45,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
      purple and on; the Master's Group's tab(s) take the rig's Composition magenta.
    - The menus' slot tiles and Setup's tiles take the rig's outer pager's in order: light
      blue, light green, gold (Blow, Squish, PTZ: its cameras), red, green, purple (Nest One, Nest
-     Two, SpoutJam), then on; Perform the rig's Resolume teal, Setup grey.
+     Two, SpoutJam), then on; Perform the Master's tab's colour (rule 11), else the rig's Resolume teal; Setup grey.
    - A tab that continues another's page ("Logo 2" after "Logo") keeps its colour.
    - File > Settings > TouchOSC replaces any of these (`lumensynth/touchosc_palette.py`, kept in the
      settings folder's `touchosc.json`): the rules hold for any palette, the rig's is the default.
@@ -136,12 +136,18 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
       and it loads only when held (0.6 s, its ring filling), as a Feedback crosspoint does.
     - The Nest page: the Source matrix's Salvos in a row under the Re-entries, 44 px tall, in the
       grid's columns where they fit; the faders start under it, their bottoms the rig's.
-    - A Matrix with Salvos other than the Nest page's (the Destinations) gets a master tab before
-      Perform and a page of its own: its Salvos along the top, two targets tall; under them a
-      **modal XY panel**: only the destinations at first, each showing the source routed there;
-      a press swaps them for the sources (the one it shows lit), a source's punch routes it and
-      goes back to the destinations (Back, without routing); Take, Use take and Quantize under it.
-      A Matrix without Salvos keeps its basics on Setup's Routing page.
+    - Every Matrix outside the Groups other than the Nest page's (the Destinations) gets a
+      **Router page** in Routing ▾ (GLOSSARY.md): its Salvos, if any, along the top, two targets
+      tall; under them (or from the top) a **modal XY panel**: only the destinations in use at first,
+      each showing the source routed there; a press swaps them for the sources (the one it shows
+      lit), a source's punch routes it and goes back to the destinations (Back, without routing);
+      its Take under it while Use take is on. A Bus router outside the Groups gets one too: its
+      Program, Preview and Take.
+11. **Setup is for setting up** (the maintainer's ask, 2026-12-21). What a show plays is on
+    Perform, Inputs ▾ and Routing ▾; Setup holds the inputs' pages and **Routing settings**: a line
+    per Router outside the Groups, its short label, its Quantize in one column of Now, Beat, Bar, a
+    Matrix's Use take beside it. Perform, top left, takes the Master's tab's colour (Composition's
+    magenta), so the way back to the show matches the tab it plays; with no Master, Perform's teal.
 
 ## Not yet
 
