@@ -651,6 +651,7 @@ def _auto(ctx, sources, address="auto", wanted="Cam"):
     host = _beside_ndi(ctx, address)
     receives = host.graph.receives
     receives.open_receiver = lambda system, name, options, r: _Found(next((n for n in sources if name in n), None))
+    receives.unavailable.clear()                    # a computer without NDI (CI's) found that as the patch loaded
     receives.ndi_addresses = ndi_runtime.Addresses(lambda: ((lambda: list(sources.items())), lambda: None))
     host.apply_control_message("/lumensynth/ndi1/source", [wanted])
     return host, host.service("ptz1", "ptz")
