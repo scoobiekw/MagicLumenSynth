@@ -369,6 +369,50 @@ def test_a_widget_off_its_tabs_colour_is_warned_of_on_a_template_page():
     assert rules(doc) == [(2, "p", ["odd"]), (2, "p", ["own"]), (2, "p", ["b's on a"])]
 
 
+def card(id_, frame, **fields):
+    return widget(id_, "container", frame, settings={"card": True}, widgets=[], **fields)
+
+
+def test_cards_closer_than_8_points_are_warned_of():
+    """Rule 2: module cards stand 8 or more apart, so modules of one colour don't run together."""
+    a = card("a", (8, 64, 176, 232))
+    assert rules(document(page(widgets=[a, card("b", (192, 64, 176, 232))]))) == []            # 8 apart: just enough
+    doc = document(page(widgets=[a, card("b", (188, 64, 176, 232))]))                             # 4 to its right
+    assert rules(doc) == [(2, "p", ["a", "b"])]
+    text = controller_layout.warnings(doc)[0]["text"]
+    assert '"a"' in text and '"b"' in text and "8 points" in text and "4 apart" in text
+    assert rules(document(page(widgets=[a, card("under", (8, 300, 176, 100))]))) == [(2, "p", ["a", "under"])]   # 4 under it
+    assert rules(document(page(widgets=[a, card("corner", (188, 300, 176, 100))]))) == [(2, "p", ["a", "corner"])]
+    assert rules(document(page(widgets=[a, card("over", (100, 100, 176, 232))]))) == [(2, "p", ["a", "over"])]   # one on the other
+    assert rules(document(page(widgets=[a, card("far", (188, 400, 176, 100))]))) == []           # 4 to the side, well below
+    plain = widget("plain", "container", (188, 64, 176, 232), widgets=[])                        # a container that is no card
+    assert rules(document(page(widgets=[a, plain]))) == []
+
+
+def test_cards_are_too_close_only_on_a_tab_they_share_and_a_card_holds_cards():
+    tabs = [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]
+    doc = document(page(tabs=tabs, widgets=[card("a", (8, 64, 176, 232), tabs=["a"]), card("b", (8, 64, 176, 232), tabs=["b"])]))
+    assert rules(doc) == []
+    doc["pages"][0]["widgets"].append(card("both", (188, 64, 176, 232)))
+    assert rules(doc) == [(2, "p", ["a", "both"]), (2, "p", ["b", "both"])]
+    inner = [card("left", (8, 8, 60, 100)), card("right", (72, 8, 60, 100))]                      # 4 apart, in their card
+    outer = widget("outer", "container", (8, 64, 176, 232), settings={"card": True}, widgets=inner)
+    assert rules(document(page(widgets=[outer]))) == [(2, "p", ["left", "right"])]              # not the card that holds them
+
+
+def test_a_compiled_layout_over_the_node_budget_is_warned_of():
+    """Rule 7: the count is the compiled layout's, so whoever compiled it gives it."""
+    doc = document(page(widgets=[widget()]))
+    assert controller_layout.NODE_BUDGET == 2500
+    assert rules(doc) == [] and controller_layout.warnings(doc, nodes=2500) == []
+    over = controller_layout.warnings(doc, nodes=2501)
+    assert [(w["rule"], w["page"], w["widgets"]) for w in over] == [(7, None, [])]
+    assert "2,501 nodes" in over[0]["text"] and "2,500" in over[0]["text"]
+    both = document(page(widgets=[widget("a"), widget("b", frame=(40, 64, 48, 248))]))
+    assert [w["rule"] for w in controller_layout.warnings(both, nodes=3000)] == [7, 4]          # the whole layout's first
+    assert controller_layout.warnings({"version": 2}, nodes=3000) == []                         # a newer app's: none
+
+
 # --- today's generated layout, read into a document
 
 def no_devices(system, name, options, receives):
@@ -622,9 +666,11 @@ def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(i
 
 def test_the_generated_layout_passes_its_own_style_rules_as_a_document(instrument):
     """The style tests on the document (#688's step 1): what tests/test_lumensynth_touchosc.py
-    holds the export's tree to (rules 2, 4 and 5), the document's warnings find nothing against."""
-    _, _, doc = instrument
-    assert controller_layout.warnings(doc) == []
+    holds the export's tree to (rules 2, 4, 5 and 7), the document's warnings find nothing against."""
+    root, info, doc = instrument
+    assert layout_tree.count(root) == info["controls"] < controller_layout.NODE_BUDGET
+    assert controller_layout.warnings(doc, nodes=info["controls"]) == []
+    assert sum(w["kind"] == "container" and w["settings"].get("card") for p in doc["pages"] for w, _ in controller_layout.placed(p)) > 40
 
 
 def test_the_starter_rigs_layout_reads_too(ctx, tmp_path):

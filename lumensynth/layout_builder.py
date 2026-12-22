@@ -431,7 +431,7 @@ class Builder:
         self.lock = threading.RLock()   # one begin, edit or end at a time (each page has its thread)
         self.layout = None              # set by whoever makes the served layout with self.arrange
         self.editor = None              # who edits now
-        self.reading = None             # what arrange read of the layout it last arranged while someone edits
+        self.reading = None             # what arrange read of the layout it last arranged while someone edits, and "size": its nodes
         self.arranged = None            # the section the served layout was last arranged by
 
     def section(self):
@@ -453,6 +453,7 @@ class Builder:
         reading = {} if self.editor is not None else None
         notes = layout_tree.arrange(root, section, self.colours(), reading)
         if reading is not None and self.editor is not None:    # not one read as the editing ended
+            reading["size"] = layout_tree.count(root)          # the layout as arranged: what rule 7's budget counts (#838)
             self.reading = reading
         for note in notes:
             log.warning("the controller layout: %s", note)
@@ -516,7 +517,8 @@ class Builder:
     def state(self):
         """What the builder's page draws: {"doc": the document in full, "nodes": {widget id: the
         ids of its nodes in the served layout, its control first}, "names": {widget id: what to
-        call it}, "warnings" (controller_layout.warnings),
+        call it}, "warnings" (controller_layout.warnings: the document's, and the served layout's
+        over the node budget, which is no page's: its "page" None),
         "notes": what of the document the served layout can't show yet, "palette" (`palette`),
         "undo", "redo": what Undo and Redo would do here (`steps`), or None, "grid", "turns": the
         kinds Turn turns, "forms": {widget id: what it can become (`forms`)} of those that can}."""
@@ -527,7 +529,7 @@ class Builder:
         every = [w for p in reading["doc"]["pages"] for w, _ in controller_layout.placed(p)]
         names = {w["id"]: _called(w) for w in every}
         return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names,
-                "warnings": controller_layout.warnings(reading["doc"]), "notes": list(self.layout.notes),
+                "warnings": controller_layout.warnings(reading["doc"], reading["size"]), "notes": list(self.layout.notes),
                 "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
                 "grid": controller_layout.GRID, "turns": list(TURNS),
                 "forms": {w["id"]: can for w, can in ((w, forms(w)) for w in every) if can}}

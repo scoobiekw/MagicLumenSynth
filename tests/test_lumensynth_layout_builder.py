@@ -703,6 +703,32 @@ def test_an_edit_the_layout_keeps_changing_under_is_refused_and_nothing_is_set(r
     builder.end("tablet")
 
 
+def test_the_builder_warns_of_cards_too_close_and_of_a_layout_over_the_node_budget(running, monkeypatch):
+    """scoobiekw/MagicLumenSynth#838: rule 2's 8 points between cards, on the document; rule 7's
+    budget, on the count of the layout both controllers are served."""
+    host, builder = running
+    state = builder.begin("tablet")
+    assert state["warnings"] == []
+    perform = state["doc"]["pages"][0]
+    where = controller_layout.scopes(perform)
+    cards = [w for w in perform["widgets"] if w["kind"] == "container" and w["settings"].get("card")]
+    a, b = next((a, b) for i, a in enumerate(cards) for b in cards[i + 1:] if where[a["id"]] == where[b["id"]] != [None])
+    (ax, ay, aw, _), (_, _, bw, bh) = a["frame"], b["frame"]
+    state = builder.edit("tablet", {"do": "move", "page": "perform", "id": b["id"], "frame": [ax + aw + 4, ay, bw, bh]})
+    close = [w for w in state["warnings"] if w["rule"] == 2 and set(w["widgets"]) == {a["id"], b["id"]}]
+    assert len(close) == 1 and close[0]["page"] == "perform" and "4 apart" in close[0]["text"]
+    assert not any(w["rule"] == 7 for w in state["warnings"])            # the instrument is well under 2,500
+    state = builder.edit("tablet", {"do": "undo"})
+    assert state["warnings"] == []
+    count = layout_tree.count(builder.layout.root)
+    monkeypatch.setattr(controller_layout, "NODE_BUDGET", count - 1)
+    over = builder.edit("tablet", {"do": "redo"})["warnings"]
+    assert (over[0]["rule"], over[0]["page"], over[0]["widgets"]) == (7, None, []) and f"{count:,} nodes" in over[0]["text"]
+    monkeypatch.setattr(controller_layout, "NODE_BUDGET", count)
+    assert not any(w["rule"] == 7 for w in builder.edit("tablet", {"do": "undo"})["warnings"])
+    builder.end("tablet")
+
+
 def test_one_page_edits_at_a_time_and_only_while_it_is_allowed(running):
     host, builder = running
     builder.begin("tablet")
@@ -1054,3 +1080,24 @@ def test_the_page_adds_a_modules_card_whole_from_add(served):
         until_true(b, f"{json.dumps([builder.reading['nodes'][i][0] for i in [card, *inner]])}.every(i => {drawn}.includes(i))",
                    why="the card and its controls aren't drawn")
         assert b.evaluate(f"{BUILDER}.state.undo").startswith("Add ")
+
+
+@in_a_browser
+def test_the_page_lists_a_warning_of_the_whole_layout_on_every_page(served, monkeypatch):
+    """The node budget's warning (scoobiekw/MagicLumenSynth#838) is no one page's: the bar counts
+    it and the warnings' list shows it whichever page is shown."""
+    host, builder, controller = served
+    monkeypatch.setattr(controller_layout, "NODE_BUDGET", 100)
+    shown = "[...document.querySelectorAll('#emenu p, #emenu button')].map(e => e.textContent)"
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        assert b.evaluate(f"{BUILDER}.state.warnings.map(w => w.rule)") == [7]
+        assert b.evaluate("document.getElementById('ewarn').textContent") == "\u26a0 1"
+        b.evaluate("document.getElementById('ewarn').click()")
+        listed = b.evaluate(shown)
+        assert len(listed) == 1 and "nodes, over the 100" in listed[0]
+        b.evaluate("document.getElementById('edone').click()")
+        until_true(b, f"!{BUILDER}.on", why="Done never left edit mode")

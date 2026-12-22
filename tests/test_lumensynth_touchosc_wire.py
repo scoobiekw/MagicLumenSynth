@@ -132,3 +132,57 @@ def test_changed_names_the_nodes_that_differ_or_none_when_the_shape_did():
     assert wire.changed(root, fewer) is None
     swapped = ["r", 100, [], [], [], list(reversed(root[5]))]
     assert wire.changed(root, swapped) is None
+
+
+# --- a tree written back as a .tosc's XML (scoobiekw/MagicLumenSynth#838)
+
+def test_each_node_the_editor_sent_is_written_as_xml_that_reads_back_the_same():
+    for _, sent in captured_pairs():
+        assert wire.tree(wire.xml(sent)) == sent
+
+
+def test_a_made_up_tree_is_written_as_the_tosc_xml_touchosc_reads():
+    """A group holding a fader and a label, with what XML makes awkward: a script that closes a
+    CDATA section, an ampersand, a text over several lines, a frame off the whole points, a colour
+    32 bits don't hold exactly, a message that only receives and one on a second connection."""
+    fader = ["f-1", wire.TYPES["FADER"],
+             [["s", "name", "level & <gain>"], ["r", "frame", [8.5, 64, 48, 247.25]], ["c", "color", [0.08, 0.55, 1, 1]],
+              ["i", "orientation", 1], ["s", "script", "if a[1]]>b then\n  x = 1\nend\n"], ["s", "tag", "one\ntwo  three"]],
+             [["x", False, True, "0.25", "0.25", 0]],
+             [[], [[True, True, True, False, False, "0000000001", [["x", 0], ["touch", 1]],
+                    [[0, 3, "/lumensynth/a b/level", 0, 1]], [[1, 2, "x", 0.5, 2]]],
+                   [False, False, True, True, False, "0000000010", [], [[0, 3, "/lumensynth/a/label", 0, 1]], []]], [], []],
+             []]
+    label = ["l-1", wire.TYPES["LABEL"],
+             [["s", "name", "title"], ["r", "frame", [0, 0, 100, 20]], ["c", "color", [1, 1, 1, 1]], ["b", "background", False],
+              ["b", "interactive", False], ["i", "textSize", 14]],
+             [["text", False, False, "Side A · 1\nsecond line", "Side A · 1\nsecond line", 0]], [[], [], [], []], []]
+    group = ["g-1", wire.TYPES["GROUP"],
+             [["s", "name", "page"], ["r", "frame", [0, 0, 1024, 768]], ["b", "background", False]], [], [[], [], [], []],
+             [fader, label]]
+    text = wire.xml(group)
+    root = ET.fromstring(text)
+    assert root.tag == "lexml" and root.get("version") == "3" and text.startswith("<?xml version='1.0' encoding='UTF-8'?>")
+    made = wire.tree(text)
+    assert [n[0] for n in made[5]] == ["f-1", "l-1"] and made[1] == wire.TYPES["GROUP"]
+    props = {p[1]: p[2] for p in made[5][0][2]}
+    assert props["name"] == "level & <gain>" and props["script"] == "if a[1]]>b then\n  x = 1\nend\n"
+    assert props["tag"] == "one\ntwo  three" and props["orientation"] == 1
+    assert props["frame"] == [8.5, 64.0, 48.0, 247.25] and props["color"] == [wire.Float(v) for v in (0.08, 0.55, 1, 1)]
+    assert made[5][0][3] == [["x", False, True, "0.25", "0.25", 0], wire.TOUCH]
+    assert made[5][0][4] == fader[4] and made[5][1][3][0][3] == "Side A · 1\nsecond line"
+    assert wire.tree(wire.xml(made)) == made                    # and again: nothing more is lost
+    el = root.find("node/children/node")                       # as the export writes a node (touchosc_export.node)
+    assert (el.get("ID"), el.get("type")) == ("f-1", "FADER")
+    frame = el.find("properties/property[key='frame']")
+    assert frame.get("type") == "r" and [frame.findtext(f"value/{k}") for k in "xywh"] == ["8.5", "64", "48", "247.25"]
+    assert el.find("properties/property[key='color']").findtext("value/r") == "0.08"
+    assert [m.findtext("connections") for m in el.findall("messages/osc")] == ["00001", "00010"]
+    assert [(t.findtext("var"), t.findtext("condition")) for t in el.findall("messages/osc/triggers/trigger")] == [("x", "ANY"), ("touch", "RISE")]
+    partial = el.find("messages/osc/arguments/partial")
+    assert [partial.findtext(k) for k in ("type", "conversion", "value", "scaleMin", "scaleMax")] == ["VALUE", "FLOAT", "x", "0.5", "2"]
+
+
+def test_a_node_of_a_type_not_known_here_is_not_written():
+    with pytest.raises(ValueError, match="isn't known here"):
+        wire.xml(["n", 42, [], [], [[], [], [], []], []])

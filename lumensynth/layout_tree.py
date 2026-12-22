@@ -17,9 +17,13 @@ still. What the document decides is where a widget stands, how big it is, and wh
 What it can't show yet is returned as notes, and the layout is the generator's there: a widget
 the generator makes no control for, a binding changed, and a widget that stands differently on
 some of the tabs that share it (the tree has one control for them all).
+
+`exported` is the .tosc file File > Export writes: the generated layout arranged the same way, so
+a tablet that loads the file shows what the served layout shows (scoobiekw/MagicLumenSynth#838).
 """
 import copy
 import json
+import logging
 import math
 import re
 import uuid
@@ -28,6 +32,8 @@ from . import controller_layout
 from . import touchosc_export
 from . import touchosc_palette
 from . import touchosc_wire
+
+log = logging.getLogger(__name__)
 
 PAGE = "page"                           # from_tree's nodes: (PAGE, a page's id) is where its widgets are children
 
@@ -887,3 +893,33 @@ def arrange(root, section, palette=None, reading=None):
             for i in parts:
                 ids[i] = [n[0] for n in nodes[wid][2]]
     return notes
+
+
+# --- the .tosc file of a patch, arranged (scoobiekw/MagicLumenSynth#838)
+def count(root):
+    """How many nodes tree `root` is, itself one of them: what rule 7's budget counts
+    (docs/touchosc-style.md, controller_layout.NODE_BUDGET)."""
+    return 1 + sum(count(c) for c in root[5])
+
+
+def exported(xml, info, section, palette=None):
+    """The .tosc file File > Export writes: generated layout `xml` and what it holds, `info`
+    (touchosc_export.xml_for_patch's, made in `palette`), arranged by `section`, the patch's
+    Layout document (None: none), as the served layout is (`arrange`), so a tablet that loads the
+    file shows every edit. (bytes, info): `info` with its "controls" the file's own count, and
+    "notes": arrange's, what the document has that the file can't show yet. Where the document
+    changes nothing (a patch without one, nothing edited, one a newer app wrote) the file is the
+    generator's, byte for byte (touchosc_export.for_patch's); and so it is, with a note of why,
+    when the layout can't be arranged or written. Needs nothing of the Host: the app runs it off
+    the Host's lock, as the served layout is arranged."""
+    if not controller_layout.edited(section):
+        return touchosc_export.packed(xml), {**info, "notes": []}
+    try:
+        root = touchosc_wire.tree(xml)
+        notes = arrange(root, section, palette)
+        if touchosc_wire.changed(touchosc_wire.tree(xml), root) == []:
+            return touchosc_export.packed(xml), {**info, "notes": notes}
+        return touchosc_export.packed(touchosc_wire.xml(root)), {**info, "controls": count(root), "notes": notes}
+    except Exception as e:                          # as the served layout does (ServedLayout): the generator's, and why
+        log.exception("arranging the TouchOSC layout to export")
+        return touchosc_export.packed(xml), {**info, "notes": [f"The patch's controller layout can't be shown: {e}"]}

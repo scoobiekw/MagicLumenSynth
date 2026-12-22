@@ -5,7 +5,8 @@ compiled from. docs/controller-layout-document.md is the format; this module is 
 - `check` says whether a section is a document this app reads, and gives it as it is kept;
   `stored` what a patch saves of it (a generated page as a stub); `of` a patch's own.
 - `placed` walks a page's widgets, a group's with it, each with its frame on the canvas.
-- `warnings` runs the style rules (docs/touchosc-style.md) on a document: they warn, never refuse.
+- `warnings` runs the style rules (docs/touchosc-style.md) on a document, and rule 7's node
+  budget on the count of the layout compiled from it: they warn, never refuse.
 - `ownership`, `scopes`, `mark_edited`, `drawn` and `regenerated` keep what is generated and what
   is edited apart, each tab on its own.
 - `apply` is its live edit (edits.py): the section set whole, a step of the patch's undo history.
@@ -44,6 +45,8 @@ OP = "controller_layout"                # the live edit (edits.py) that sets a p
 OPS = (OP,)
 TOUCH = 20                              # rule 5: the least touch target, either way
 BUTTON = 44                             # and a button's on Perform and Setup (Apple's 44 pt)
+CARD_GAP = 8                            # rule 2: the least room between two module cards
+NODE_BUDGET = 2500                      # rule 7: the most nodes of a compiled layout, as measured on the maintainer's iPad
 
 
 class LayoutDocumentError(ValueError):
@@ -485,16 +488,46 @@ def _meet(a, b):
     return any(not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay) for (ax, ay, aw, ah), (bx, by, bw, bh) in pairs)
 
 
-def warnings(doc):
+def _cards(page):
+    """A page's module cards (containers with the "card" setting), a card's own after it: [(the
+    card, its frame on the canvas, the ids of the containers it is in)]."""
+    out = []
+
+    def walk(widgets, ox, oy, within):
+        for w in widgets:
+            if w["kind"] != CONTAINER:
+                continue
+            x, y, width, height = w["frame"]
+            if w.get("settings", {}).get("card"):
+                out.append((w, [x + ox, y + oy, width, height], within))
+            walk(w["widgets"], x + ox, y + oy, (*within, w["id"]))
+    walk(page.get("widgets", []), 0, 0, ())
+    return out
+
+
+def _apart(a, b):
+    """The room between two frames: across or down, whichever is more; under 0 when one lies on the other."""
+    (ax, ay, aw, ah), (bx, by, bw, bh) = a, b
+    return max(bx - (ax + aw), ax - (bx + bw), by - (ay + ah), ay - (by + bh))
+
+
+def warnings(doc, nodes=None):
     """What the style rules (docs/touchosc-style.md) find in `doc` (check's), for the builder to
     show: [{"rule": its number, "page": id, "widgets": [ids], "text": the warning}], in page and
     drawing order. Rule 4: widgets that are played overlapping on a tab they share (and, of those
     that follow a Matrix's routing, for an input they share), a frame leaving the canvas. Rule 5: a touch target under 20 points either way, and under 44 a button's or a
     row's step on a Perform or Setup page (a Preview row aside). Rule 2: on a page with tabs, a
-    widget in a colour that is none of its tabs'. A newer version's document: none."""
+    widget in a colour that is none of its tabs'; two module cards under 8 points apart on a tab
+    they share (one inside the other aside). Rule 7, first, with page None and no widgets: the
+    layout compiled from the document over the node budget, where `nodes` gives its count
+    (layout_tree.count of the tree both controllers are served; None: not counted). A newer
+    version's document: none."""
     if not editable(doc):
         return []
     out = []
+    if nodes is not None and nodes > NODE_BUDGET:
+        out.append({"rule": 7, "page": None, "widgets": [],
+                    "text": f"The layout is {nodes:,} nodes, over the {NODE_BUDGET:,} an iPad was measured to play without lag"})
     width, height = doc["canvas"]
     for page in doc["pages"]:
         def warn(rule, ids, text, page=page):
@@ -524,4 +557,15 @@ def warnings(doc):
                     if (a["id"], b["id"]) not in told and _meet(stands[a["id"]], stands[b["id"]]):
                         told.add((a["id"], b["id"]))
                         warn(4, [a["id"], b["id"]], f'"{a["id"]}" and "{b["id"]}" overlap')
+        cards = _cards(page)
+        for tab in [t["id"] for t in page.get("tabs", [])] or [None]:
+            on = [c for c in cards if tab in shown[c[0]["id"]]]
+            for i, (a, at, a_in) in enumerate(on):
+                for b, bt, b_in in on[i + 1:]:
+                    gap = _apart(at, bt)
+                    if (a["id"], b["id"]) in told or gap >= CARD_GAP or a["id"] in b_in or b["id"] in a_in:
+                        continue
+                    told.add((a["id"], b["id"]))
+                    warn(2, [a["id"], b["id"]], f'"{a["id"]}" and "{b["id"]}" are cards '
+                         + (f"{gap:g} apart" if gap >= 0 else "one on the other") + f": under the {CARD_GAP} points between cards")
     return out
