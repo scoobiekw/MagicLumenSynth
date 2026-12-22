@@ -163,16 +163,26 @@ def _grid(w):
     return (w.get("settings") or {}).get("columns")
 
 
+def _grids(w):
+    """The column counts choice `w` can be a grid of: those that make more than one line of its
+    steps (controller_layout.lines: 4 steps 3 across are one line), for steps that are names (the
+    layout draws no other as a grid: a Router's inputs are as many as it offers)."""
+    settings = w.get("settings") or {}
+    if not isinstance(settings.get("choices"), list) or settings.get("labels", "names") != "names":
+        return []
+    count = len(settings["choices"])
+    return [n for n in range(2, count) if len(controller_layout.lines(count, n)) > 1]
+
+
 def forms(w):
     """What widget `w` can become and still play the same thing (the builder's swap), but what it
     is: [{"kind", "label": the bar's text, "columns": a choice's as a grid}]."""
     settings = w.get("settings") or {}
     if w["kind"] in controller_layout.FLOATS and not settings.get("spring"):
         return [{"kind": k, "label": k.replace("_", " ").capitalize()} for k in controller_layout.FLOATS if k != w["kind"]]
-    if w["kind"] == "choice" and isinstance(settings.get("choices"), list) and settings.get("labels") != "inputs":
+    if w["kind"] == "choice":
         row = [{"kind": "choice", "label": "Row"}] if _grid(w) else []
-        return row + [{"kind": "choice", "label": f"Grid, {n} across", "columns": n}
-                      for n in range(2, min(len(settings["choices"]), GRID_MOST + 1)) if n != _grid(w)]
+        return row + [{"kind": "choice", "label": f"Grid, {n} across", "columns": n} for n in _grids(w) if n <= GRID_MOST and n != _grid(w)]
     return []
 
 
@@ -197,8 +207,11 @@ def _kind(doc, page, op):
         count = len(settings["choices"]) if isinstance(settings.get("choices"), list) else 0
         if columns is not None and settings.get("labels") == "inputs":
             raise Error(f"{name}'s steps are a Router's inputs, as many as it offers: it stays a row")
-        if columns is not None and not (isinstance(columns, int) and not isinstance(columns, bool) and 2 <= columns < max(count, 3)):
-            raise Error(f"a grid's columns are a whole number from 2 to under its {count} choices, not {columns!r}")
+        if columns is not None and settings.get("labels", "names") != "names":
+            raise Error(f"{name}'s steps aren't names: it stays a row")
+        if columns is not None and (isinstance(columns, bool) or columns not in _grids(first)):
+            raise Error(f"a grid's columns are a whole number that makes more than one line of its {count} choices "
+                        f"({', '.join(map(str, _grids(first))) or 'none does'}), not {columns!r}")
         if columns == _grid(first):
             raise Error(f"{name} is {f'a grid {columns} across' if columns else 'a row'} already")
         def made(old, frame):

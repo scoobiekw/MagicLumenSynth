@@ -419,9 +419,21 @@ def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
     with pytest.raises(controller_layout.LayoutDocumentError, match="Input's steps are a Router's inputs, as many as it offers: it stays a row"):
         layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "input", "kind": "choice", "columns": 2})
     assert layout_builder.forms(placed(fresh, "p")["input"][0]) == []
-    for columns in (0, -1, 2.5, "3", 9):
+    for columns in (0, -1, 2.5, "3", 9, True, 5):                         # 6 choices 5 across: the odd one joins them, one line
         with pytest.raises(controller_layout.LayoutDocumentError, match="columns"):
             layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": columns})
+    # a grid is more than one line: 4 choices are 2 across or a row, 3 only a row, and steps that aren't names or a list stay a row
+    few = made_up(widget("four", kind="choice", frame=(8, 300, 400, 44), bind={"address": "/lumensynth/made/four"}, settings={"labels": "names", "choices": list("abcd")}),
+                  widget("three", kind="choice", frame=(8, 400, 300, 44), bind={"address": "/lumensynth/made/three"}, label="Three",
+                         settings={"labels": "names", "choices": list("abc")}),
+                  widget("count", kind="choice", frame=(8, 500, 300, 44), bind={"address": "/lumensynth/made/count"}, label="Count",
+                         settings={"labels": "numbers", "choices": list("1234567")}),
+                  widget("bare", kind="choice", frame=(8, 600, 300, 44), bind={"address": "/lumensynth/made/bare"}, settings={"labels": "names", "steps": 6}))
+    offered = {wid: [f.get("columns") for f in layout_builder.forms(w)] for wid, (w, _) in placed(few, "p").items()}
+    assert offered == {"four": [2], "three": [], "count": [], "bare": []}
+    for wid, columns, why in (("four", 3, "columns"), ("three", 2, "columns"), ("count", 3, "Count's steps aren't names: it stays a row"), ("bare", 2, "columns")):
+        with pytest.raises(controller_layout.LayoutDocumentError, match=why):
+            layout_builder.edit(None, few, {"do": "kind", "page": "p", "id": wid, "kind": "choice", "columns": columns})
 
 
 @pytest.mark.parametrize("op, why", [

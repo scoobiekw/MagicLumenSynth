@@ -387,9 +387,9 @@ limited rotary, I like the edge-on feel, like using a scroll wheel)."
   thing, its `bind`, label, colour and frame kept, and of its settings those the new kind has,
   the rest as that kind is made (`controller_layout.MADE`): a float as a `fader`, a `wheel` or
   a `zoom_rocker`; a choice as a row, or with `columns` a grid
-  that many across (2 to 4 offered), its frame changed so its steps stay the size they were. A
+  that many across (2 to 4 offered, where that makes more than one line of its steps), its frame changed so its steps stay the size they were. A
   toggle or a Trigger has one kind, a `button`. Refused, saying why: a kind that plays something
-  else (that is a rebind, not a swap), a fader that springs back, a Router's inputs as a grid.
+  else (that is a rebind, not a swap), a fader that springs back, a grid of steps that aren't names (a Router's inputs).
   One Undo step ("Make Hue shift a zoom rocker", "Make Blend a row"). Both controllers are
   served it (Drawn by both controllers, above).
 - **The wheel**: built (the kind `wheel`; **Kind…** offers it for any float that doesn't

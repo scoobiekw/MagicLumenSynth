@@ -782,6 +782,7 @@ def arrange(root, section, palette=None, reading=None):
             if w.get("bind") and w["kind"] != controller_layout.CONTAINER:
                 alike.setdefault(_plays(w), w["id"])
     notes = []
+    asmade = {}                                     # a widget's nodes as the generator made them, kept where its kind is changed: what a later page's copy of it is made of
     for page in drawn["pages"]:
         theirs = made.get(page.get("source"))
         if theirs is None:
@@ -800,8 +801,9 @@ def arrange(root, section, palette=None, reading=None):
                 notes.append(f'"{wid}" on page "{page["id"]}" is not one the generator makes')
                 continue
             home, corner, _ = nodes[(PAGE, theirs["id"])]
-            copies = _copied(nodes[like], w, frame, (home, corner, []))
-            shapes = {id(c): _rect(n) for c, n in zip(copies, nodes[like][2])}
+            source = asmade.get(like, nodes[like])
+            copies = _copied(source, w, frame, (home, corner, []))
+            shapes = {id(c): _rect(n) for c, n in zip(copies, source[2])}
             _turned((home, corner, copies), w, frame, shapes)
             _formed((home, corner, copies), w, frame, shapes)
             why = _as_kind((home, corner, copies), kinds[like], w, frame)
@@ -830,6 +832,8 @@ def arrange(root, section, palette=None, reading=None):
                 _move(nodes[wid], frame, mine[1], mine[0])
             _turned(nodes[wid], mine[0], mine[1], shapes)
             _formed(nodes[wid], mine[0], mine[1], shapes)
+            if mine[0]["kind"] != w["kind"]:
+                asmade[wid] = (*nodes[wid][:2], copy.deepcopy(nodes[wid][2]))
             why = _as_kind(nodes[wid], w["kind"], mine[0], mine[1])
             if why:
                 notes.append(f'"{wid}" on page "{page["id"]}": {why}')

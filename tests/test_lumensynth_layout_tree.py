@@ -248,6 +248,24 @@ def test_a_zoom_rocker_wider_than_tall_has_down_at_its_left_and_an_added_one_is_
     assert layout_tree._prop(value, "orientation") == 1                 # its bar lies under them
 
 
+def test_a_copy_on_a_later_page_of_a_fader_made_a_wheel_is_still_a_fader_of_its_own(instrument):
+    root, _, fresh = instrument
+    wid = alone(fresh, "fader")
+    later = next(p["id"] for p in fresh["pages"][1:] if "tabs" not in p)
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": later, "from": wid, "at": [400, 300]})
+    section, _ = layout_builder.edit(section, fresh, {"do": "kind", "page": "perform", "id": wid, "kind": "wheel"})
+    tree, reading = copy.deepcopy(root), {}
+    assert layout_tree.arrange(tree, section, None, reading) == []
+    added = next(i for i in reading["nodes"] if i.startswith("added/"))
+    by_id = {n[0]: n for n in names(tree).values()}
+    control, wheel = by_id[reading["nodes"][added][0]], by_id[reading["nodes"][wid][0]]
+    assert touchosc_export.WHEEL_SCRIPT in layout_tree._prop(wheel, "script")
+    assert touchosc_export.WHEEL_SCRIPT not in (layout_tree._prop(control, "script") or "")     # the copy: the fader as the generator made it
+    assert layout_tree._prop(control, "interactive") is not False and control[4][1] != []       # touched, and it sends
+    assert len(reading["nodes"][added]) == len(reading["nodes"][wid]) - 1                       # no wheel among its nodes
+    assert len(names(tree)) == len({n[0] for n in names(tree).values()})
+
+
 def test_a_fader_made_a_wheel_is_served_as_a_fader_with_the_wheels_script_beside_the_value(instrument):
     root, _, fresh = instrument
     wid = alone(fresh, "fader")
