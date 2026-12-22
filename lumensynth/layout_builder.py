@@ -35,10 +35,13 @@ store, and what it did, for Undo.
     {"do": "set", "page": id, "id": widget id, "key": key, "value": value}
         a setting of its kind (SETTINGS), to one of the values it is offered
     {"do": "regenerate", "page": id, "tab": tab id or None}
-        the page, or one of its tabs, as the generator makes it: what was edited there is gone
+        the page, or one of its tabs, as the generator makes it: what was edited there is gone;
+        with "own": true, what the page shows on every tab (Perform's strip) alone
 An edit to a widget is one to every tab that shows it, and to every tab that shows the card it
-is in (controller_layout.mark_edited); the rest of the page stays generated. Both controllers
-have one control for a widget whatever tabs show it, so every part of it is edited alike.
+is in (controller_layout.mark_edited), the parts of it that tabs have of their own too; the rest of
+the page stays generated. With "only": a tab's id, it is one to that tab alone, which gets its own
+of what it shared (controller_layout.split), and the others stay as they are: not for what Perform
+shows on every tab, its strip, one control for them all.
 
 `Builder` is one host's edit mode: who may edit and when (ADR 0016: allowed by a setting, off by
 default; never while an Output is on air; one page at a time, whose turn another may take), the
@@ -97,10 +100,30 @@ def _page(doc, page_id):
     return page
 
 
-def _parts(page, wid):
+def _parts(page, op):
     """[(the widget, the list it is in, its container's corner on the canvas, the page's own widget
-    it is or is in)] of widget `wid` and of the "~" parts other tabs keep of it (a widget whose
-    tabs weren't edited together is one for each, controller_layout.mark_edited): `wid`'s first."""
+    it is or is in)] of the widget an edit `op` names ("id") and of the "~" parts other tabs keep
+    of it (a widget whose tabs weren't edited together is one for each,
+    controller_layout.mark_edited): the one named first. For an edit to one tab alone ("only"),
+    just the part that tab shows, made that tab's own first (controller_layout.split)."""
+    wid, only = op.get("id"), op.get("only")
+    if only is None:
+        return _found(page, wid)
+    if only not in [t["id"] for t in page.get("tabs", [])]:
+        raise Error(f'page "{page["id"]}" has no tab "{only}"')
+    shown = controller_layout.showing(page)
+    part = next((p for p in _found(page, wid) if only in shown[p[0]["id"]]), None)
+    if part is None:
+        raise Error(f"{_called(_found(page, wid)[0][0])} isn't on that tab")
+    w, _, _, top = part
+    if page.get("source") == "perform" and controller_layout.scopes(page)[top["id"]] == [None]:
+        raise Error(f"{_called(w)} is on every tab of {page['title']}, one control for them all: edit it on all tabs")
+    controller_layout.split(page, top["id"], only)
+    return [p for p in _found(page, w["id"]) if p[0]["id"] == w["id"]]
+
+
+def _found(page, wid):
+    """`_parts` of widget `wid`, all of them."""
     base, found = str(wid).rstrip("~"), []
 
     def walk(widgets, ox, oy, top):
@@ -160,7 +183,7 @@ def _scaled(widgets, sx, sy):
 
 
 def _move(doc, page, op):
-    parts = _parts(page, op.get("id"))
+    parts = _parts(page, op)
     x, y, width, height = _whole(op.get("frame"), 4)
     width, height = (min(max(LEAST, v), most) for v, most in zip((width, height), doc["canvas"]))
     x, y = (max(0, min(v, most - size)) for v, size, most in zip((x, y), (width, height), doc["canvas"]))   # kept on the canvas
@@ -192,7 +215,7 @@ def _columns(columns):
 
 
 def _turn(doc, page, op):
-    parts = _parts(page, op.get("id"))
+    parts = _parts(page, op)
     first, _, (ox, oy), _ = parts[0]
     if first["kind"] not in TURNS:
         raise Error(f"{_called(first)} has no direction to turn: a fader, a wheel, a row of buttons or a tab row has")
@@ -293,7 +316,7 @@ def _reformed(frame, was, now, corner, canvas):
 
 
 def _kind(doc, page, op):
-    parts = _parts(page, op.get("id"))
+    parts = _parts(page, op)
     first, kind, columns, reform = parts[0][0], op.get("kind"), op.get("columns"), None
     name, settings = _called(first), first.get("settings") or {}
     if first["kind"] == "choice" and kind == "choice":
@@ -432,7 +455,7 @@ def bound(kind, entry, settings):
 
 
 def _bind(page, op, offered):
-    parts = _parts(page, op.get("id"))
+    parts = _parts(page, op)
     first, bind, name = parts[0][0], op.get("bind"), _called(parts[0][0])
     kind = first["kind"]
     if "bind" not in can(first, offered):
@@ -474,7 +497,7 @@ def _bind(page, op, offered):
 
 
 def _name_it(page, op, offered):
-    parts, label = _parts(page, op.get("id")), op.get("label")
+    parts, label = _parts(page, op), op.get("label")
     first = parts[0][0]
     name = _called(first)
     if "label" not in can(first, offered):
@@ -500,7 +523,7 @@ def _name_it(page, op, offered):
 
 
 def _paint(page, op, offered):
-    parts, colour = _parts(page, op.get("id")), op.get("colour")
+    parts, colour = _parts(page, op), op.get("colour")
     first = parts[0][0]
     if "colour" not in can(first, offered):
         raise Error(f"{_called(first)}'s colour can't be changed")
@@ -515,7 +538,7 @@ def _paint(page, op, offered):
 
 
 def _adjust(page, op, offered):
-    parts, key, value = _parts(page, op.get("id")), op.get("key"), op.get("value")
+    parts, key, value = _parts(page, op), op.get("key"), op.get("value")
     first = parts[0][0]
     row = next((r for r in settings_of(first, offered) if r[0] == key), None)
     if row is None:
@@ -533,7 +556,7 @@ def _adjust(page, op, offered):
 
 
 def _remove(page, op):
-    parts = _parts(page, op.get("id"))
+    parts = _parts(page, op)
     scopes = _edited(page, parts)
     for w, among, *_ in parts:
         among.remove(w)
@@ -579,6 +602,11 @@ class Offered(dict):
         self.modules, self.pads = list(modules), [p for m in modules for p in m["pads"]]
 
 
+def _tab_called(page, tab):
+    """What tab `tab` of `page` is called; "" for none."""
+    return next((t.get("label") or t["id"] for t in page.get("tabs", []) if t["id"] == tab), "")
+
+
 def edit(section, fresh, op, offered=None):
     """(The section a patch stores, None for none; what it did, for Undo) of `op` (see the module
     docstring) done to `section`, a patch's Layout document as stored or None, with `fresh` the
@@ -593,9 +621,9 @@ def edit(section, fresh, op, offered=None):
     do = op.get("do")
     page = _page(doc, op.get("page"))
     if do == "regenerate":
-        doc = controller_layout.regenerated(doc, fresh, page["id"], op.get("tab"))
-        tab = next((t for t in page.get("tabs", []) if t["id"] == op.get("tab")), None)
-        did = f"Regenerate {(tab or {}).get('label') or page['title']}"
+        own = bool(op.get("own"))
+        doc = controller_layout.regenerated(doc, fresh, page["id"], op.get("tab"), own)
+        did = f"Regenerate {'what every tab shows' if own else _tab_called(page, op.get('tab')) or page['title']}"
     elif do == "move":
         did = _move(doc, page, op)
     elif do == "turn":
@@ -616,6 +644,8 @@ def edit(section, fresh, op, offered=None):
         did = _add(doc, fresh, page, op)
     else:
         raise Error(f"the builder has no edit {do!r}")
+    if op.get("only") is not None:
+        did += f" on {_tab_called(page, op['only'])} alone"
     kept = controller_layout.stored(controller_layout.check(doc))
     # nothing edited, and nothing else of the user's in it (a page's title, the pages' order): the patch has none
     plain = not controller_layout.edited(kept) and kept == controller_layout.stored(controller_layout.check(copy.deepcopy(fresh)))

@@ -1196,6 +1196,49 @@ def test_the_page_binds_names_and_colours_a_control_from_edit(served):
 
 
 @in_a_browser
+def test_the_page_edits_the_tab_shown_alone_and_the_others_keep_theirs(served):
+    """scoobiekw/MagicLumenSynth#837: with This tab picked an arrow key moves the control on the tab
+    shown; the tab row then shows each tab its own, and Regenerate puts the one back."""
+    host, builder, controller = served
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        first, second = (t["id"] for t in builder.reading["doc"]["pages"][0]["tabs"][:2])
+        assert b.evaluate(f"{BUILDER}.here.tab.id") == first and b.evaluate("document.getElementById('eonly').textContent") == "All tabs"
+        drawn = (f"(() => {{ const it = {BUILDER}.items.find(i => i.id.replace(/~+$/, '') === '{SATURATION}'); if (!it) return null;"
+                 f" const n = [...document.querySelectorAll('.n')].find(e => {BUILDER}.state.nodes[it.id].includes(e.__node.id) && e.getClientRects().length);"
+                 " const s = document.getElementById('eov').getBoundingClientRect(); return [it.frame[0], Math.round((n.getBoundingClientRect().left - s.left) * 1024 / s.width)]; })()")
+        was = b.evaluate(drawn)
+        b.evaluate("document.getElementById('eonly').click()")
+        b.evaluate(f"{BUILDER}.select('{SATURATION}')")
+        b.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}))")
+        until_true(b, f"({BUILDER}.state.undo || '').endsWith(' alone')", why="the move never came back from the host")
+        until_true(b, f"JSON.stringify({drawn}) === '{json.dumps([v + 8 for v in was], separators=(',', ':'))}'", why="the control isn't drawn moved")
+        row = "[...document.querySelectorAll('.n')].find(e => (e.__node.tag || '').startsWith('tabs page1') && e.getClientRects().length)"
+
+        def pick(k):
+            left, top, width, height, steps = b.evaluate(
+                f"(() => {{ const e = {row}, r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, e.__node.props.steps]; }})()")
+            x = left + width * (k + 0.5) / steps
+            b.evaluate("document.getElementById('eplay').click()")
+            b.drag([x, top + height / 2], [x, top + height / 2 + 1], steps=1)
+            b.evaluate("document.getElementById('earrange').click()")
+        pick(1)
+        until_true(b, f"{BUILDER}.here.tab?.id === '{second}'", why="the second tab never showed")
+        assert b.evaluate(drawn) == was                                                 # its own place still
+        assert b.evaluate(f"{BUILDER}.items.filter(i => i.id.replace(/~+$/, '') === '{SATURATION}').length") == 1
+        pick(0)
+        until_true(b, f"{BUILDER}.here.tab?.id === '{first}'", why="the first tab never showed again")
+        assert b.evaluate(drawn) == [v + 8 for v in was]
+        b.evaluate("document.getElementById('eregen').click()")
+        b.evaluate("[...document.querySelectorAll('#emenu button')].find(e => e.textContent.startsWith('This tab')).click()")
+        until_true(b, f"JSON.stringify({drawn}) === '{json.dumps(was, separators=(',', ':'))}'", why="the tab isn't as generated again")
+        assert controller_layout.FIELD not in host.patch()
+
+
+@in_a_browser
 def test_the_page_lists_a_warning_of_the_whole_layout_on_every_page(served, monkeypatch):
     """The node budget's warning (scoobiekw/MagicLumenSynth#838) is no one page's: the bar counts
     it and the warnings' list shows it whichever page is shown."""

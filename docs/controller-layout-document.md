@@ -103,15 +103,22 @@ Perform tab leaves the others to the generator:
   (`controller_layout.scopes`). **An edit to a widget is an edit to every tab that shows it**
   (`mark_edited`): one to a control of the Composition tab's alone makes that tab edited; one to
   A1's Saturation, which A2, B1 and B2 play through the same widget, makes those four. The
-  builder can instead edit one tab alone: a widget it shares with a tab still generated then
-  becomes two, the edited tab's keeping the id and the generator's taking `~` after it.
+  builder can instead edit one tab alone (**This tab**): the widget (its card, whole, for one in a
+  card) then becomes two (`split`), the edited tab's keeping the id and the other tabs' taking `~`
+  after it.
+- **A tab goes `without`** a widget its page shows on every tab when it has its own of it, or none:
+  the tab's `"without": ["nest:sources/mark_fader/1"]` lists the ids. All of a Nest page's widgets
+  are its page's own, each playing the picked tab's output, so this is how one Nest tab is edited
+  alone; the widget stays the page's on the rest, generated or edited as the page is. Perform's
+  strip is one control for all of its tabs and is only edited for them all.
 - **Stored** (`stored`): a page generated all through is a stub; an edited one is whole; one of
   both keeps its tabs and the widgets of its edited tabs only.
 - **Drawn** (`drawn`): what is generated comes from the document the generator makes of the patch
   now, what is edited from the section. A generated tab's label and colour follow the patch, a
   tab the generator adds appears, generated, and a generated tab or page it no longer makes goes.
 - **Regenerate** (`regenerated`), a tab or a whole page: back to generated, and the edit there is
-  thrown away. It is an overwrite, never a merge of the edit with what the generator makes now
+  thrown away; or what the page shows on every tab alone (Perform's strip), its tabs left as they
+  are. It is an overwrite, never a merge of the edit with what the generator makes now
   (a merge may come later). A page the user made has no `source` and nothing to regenerate.
 
 ## Widgets
@@ -319,6 +326,17 @@ it is and whether it is there:
 - a widget none of whose addresses are in the patch is a grey box, "Unbound", that takes no
   touch, and binds again if the address comes back.
 
+- a group of controls that several tabs share is one group in the generated layout, which the tab
+  row points at the tab picked. Where the document has some of its tabs differ, the group is copied
+  for them (`layout_tree._units`): one more group for each way it is shown, with a name and ids of
+  its own that stay the same each time the layout is made, and their steps of the tab row show the
+  copy, pointed at the same tab in the same colour. So every kind, a card, a heading, a Nest
+  control, stands where it does on each tab, and plays, follows and remembers as it did. Tabs that
+  look alike share a group; the copies count to rule 7's node budget (a Perform side's is some 130
+  nodes, the Nest page's 200);
+- a control put down outside its page's group has the group reach it (TouchOSC draws nothing of a
+  control outside its group), under the strip and what else lies over it.
+
 A change to the section is served as a whole layout, never as an update of the controls that
 moved: a control drawn again starts its script again, and only a whole layout has the tab rows
 tell every control its tab's colour and target again.
@@ -328,8 +346,8 @@ generator's layout standing there meanwhile:
 
 - a Nest control added to another page;
 - a setting the builder doesn't offer (below), written into the section by hand;
-- a widget that stands differently on some of the tabs that share it (one side's tab edited
-  alone): the generated layout has one control for them all;
+- a control of Perform's strip that a section written by hand has stand differently on some tabs:
+  it is one control for them all;
 - a page the user made, and a page's title, menu, order or colour: the top bar is the generator's.
 
 So the web controller does not yet draw the document by itself, kind by kind, as ADR 0016 has
@@ -378,7 +396,11 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
   **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
   makes that plays one thing, or of a module's card whole, found by name; what can't be added
   yet says why), **Regenerate…**
-  (this tab, or the whole page, back to what the generator makes: an overwrite);
+  (this tab, what every tab shows, or the whole page, back to what the generator makes: an
+  overwrite);
+- **All tabs / This tab**: whether an edit is one to every tab that shares the control, or to the
+  tab shown alone (`"only"`: the tab's id, on any edit to a widget); on This tab an edit to
+  Perform's strip is refused, and says why;
 - **Undo / Redo**: the patch's own (Edit > Undo in the app's page too): each edit is one step,
   named for what it did ("Move Saturation"). The builder takes back steps of the Layout document
   only: with a step of the node graph on top its Undo is off, and the app's takes that one.
@@ -392,9 +414,9 @@ full, and kept by the running patch as the live edit `{"op": "controller_layout"
 (edits.py: the section set whole, nothing compiled). An edit to a widget is one to every tab that
 shows it, so moving a control the four sides share makes those four tabs edited and leaves the
 rest generated; one to a widget in a card is one to every tab the card shows on, a card being
-kept whole. Both controllers have one control for a widget whatever tabs show it, so where a
-widget's tabs were edited apart (it is two in the document, the second with "~" after its id) an
-edit is done to every part of it. An edit is worked out on the page's own thread, never the
+kept whole. Where a widget's tabs were edited apart (it is two in the document, the second with
+"~" after its id) an edit to all tabs is done to every part of it, and one to This tab to that
+tab's part. An edit is worked out on the page's own thread, never the
 frame's, and set only if the section is still the one it was worked out from: with the app's Undo
 or Redo of a layout step in between it is worked out again, from the layout as that left it. The section is saved with the patch (File > Save), and a
 patch with nothing edited has none, again once everything edited is regenerated. (A section that holds
@@ -413,11 +435,8 @@ Not built yet:
   a card that follows the tabs (a Perform side's cards), a Nest control, or one kept off the
   layout by `on_controller` (the palette is what the generator made); a menu item for
   `on_controller`;
-- adding to the tab shown alone: an added widget shows on every tab of its page, and what every
-  tab shows goes back to generated only with the whole page;
-- one tab alone of several that share a control: Regenerate for one such tab makes it generated
-  in the document, and both controllers show the generator's place on all of them until the
-  others are regenerated or the control is moved again (noted when the layout is made).
+- adding to the tab shown alone: an added widget shows on every tab of its page;
+- one tab alone of what Perform shows on every tab (its strip).
 
 ## Changing a control: its size, direction and kind
 
