@@ -126,8 +126,6 @@ let byId = new Map();               // node id -> Node
 let listeners = new Map();          // lower-case address -> [Node] whose messages receive it
 let updating = [];                  // Nodes whose script has update()
 let thumbs = {};                    // instance id -> its thumbnail's version (the host's "thumbs", #768)
-let lastHeard = new Map();          // lower-case address -> the host's last value (first argument) for it, any (#788)
-let followed = new Set();           // lower-case crosspoint addresses a picture follows (#788)
 
 class Node {
   constructor(raw, parent) {
@@ -266,6 +264,28 @@ function receive(address, args) {
 // them, in the order its parts come in the control's script (a later part's function replaces an
 // earlier one's, or chains it); `target` and the like are the chunk's globals, shared there too.
 const B = {};
+
+let lastHeard = new Map();          // lower-case address -> the host's last value (first argument) for it, any (#788)
+let followed = new Set();           // lower-case crosspoint addresses a picture follows (#788)
+// a THUMB property's tab block (served_layout.py): {key: picture}, a key an input number or
+// "@<Matrix>:<its input>", a picture an instance id or "@<Matrix>:<output port>" (#788): the picture
+// of the input that output routes now, from its crosspoint's feedback (the host sends it for this)
+function thumbBlock(text) {
+  const out = {};
+  for (const w of String(text || "").split(/\s+/)) { const at = w.indexOf("="); if (at > 0) out[w.slice(0, at)] = w.slice(at + 1); }
+  return out;
+}
+const crosspoint = (m, port) => lower(`/lumensynth/${m}/${port}`);     // host.PARAM_ADDRESS
+function pictureIn(block, key) {   // the instance whose thumbnail shows `key`'s input now, or null
+  let v = block[key];
+  for (let hops = 0; v && v[0] === "@" && hops < 16; hops++) {   // a Matrix's output, maybe fed by another's
+    const at = v.indexOf(":"), m = v.slice(1, at), a = crosspoint(m, v.slice(at + 1));
+    followed.add(a);                                             // its reroutes redraw the pictures
+    const n = tonum(lastHeard.get(a) ?? null);
+    v = n ? block[`@${m}:${Math.round(n)}`] : null;
+  }
+  return v && v[0] !== "@" ? v : null;
+}
 
 B.CHOICE = (self, env, text) => {
   const MAX = +param(text, /local MAX = (\d+)/, 16);
@@ -1475,25 +1495,6 @@ function draw(node) {
   }
 }
 const INTERACTIVE = new Set(["BUTTON", "FADER", "XY", "RADIO", "RADIAL", "ENCODER"]);
-// a THUMB property's tab block (served_layout.py): {key: picture}, a key an input number or
-// "@<Matrix>:<its input>", a picture an instance id or "@<Matrix>:<output port>" (#788): the picture
-// of the input that output routes now, from its crosspoint's feedback (the host sends it for this)
-function thumbBlock(text) {
-  const out = {};
-  for (const w of String(text || "").split(/\s+/)) { const at = w.indexOf("="); if (at > 0) out[w.slice(0, at)] = w.slice(at + 1); }
-  return out;
-}
-const crosspoint = (m, port) => lower(`/lumensynth/${m}/${port}`);     // host.PARAM_ADDRESS
-function pictureIn(block, key) {   // the instance whose thumbnail shows `key`'s input now, or null
-  let v = block[key];
-  for (let hops = 0; v && v[0] === "@" && hops < 16; hops++) {   // a Matrix's output, maybe fed by another's
-    const at = v.indexOf(":"), m = v.slice(1, at), a = crosspoint(m, v.slice(at + 1));
-    followed.add(a);                                             // its reroutes redraw the pictures
-    const n = tonum(lastHeard.get(a) ?? null);
-    v = n ? block[`@${m}:${Math.round(n)}`] : null;
-  }
-  return v && v[0] !== "@" ? v : null;
-}
 function repictureAll() {          // a followed crosspoint rerouted: the pictures that follow one again
   if (root) each(root, n => { if (n.repicture) n.repicture(); });
 }
