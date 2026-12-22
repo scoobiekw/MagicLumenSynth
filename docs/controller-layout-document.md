@@ -178,7 +178,10 @@ A Nest page's widgets play whatever their tab's Matrix output routes, so their s
 they show and where:
 
 - `inputs`: the Matrix inputs the widget shows for (the ones that have that mark, the camera with
-  presets). While the output routes another, it is hidden.
+  presets). While the output routes another, it is hidden. Any kind may have it: a PTZ camera's
+  panel there is its card and its controls as on its Setup page (a `container`, a `joystick`,
+  `fader`s, `choice`s), each bound to the camera's own addresses and showing for the one input
+  that plays the camera.
 - `moves`: `{"<input>": [x, y, width, height]}`, its frame while that input is routed, where it
   isn't `frame`. Today's generator puts an input's XY pads and presets after that input's own
   faders, so they stand in a different place for each; a widget moved in the builder loses its
@@ -252,8 +255,11 @@ document itself (ADR 0016's order of work, step 1):
   (`side_a_src1`), its widgets on the tabs that show them, the strip on all.
 - **The Nest page** is one page, a tab for each output it routes, and every control a widget of
   its own (the maintainer, 2026-12-22): a `crosspoint` for each place of the grid and each
-  Re-entry, a `mark_fader` or `mark_xy` for each mark, and a `preset` for each of a camera's (a
-  PTZ camera's own panel there is not read yet: "The builder", below). **A Router page**'s panel is one `xy_router`, its Salvos a `salvo` each.
+  Re-entry, a `mark_fader` or `mark_xy` for each mark, and a `preset` for each of a camera's. A
+  PTZ camera's own panel there (its controls laid out as on its Setup page, shown while its
+  input is routed) is a `container` with `card` holding a widget for each control, as a Setup
+  page's card does, every one of them with `inputs`, the input that plays the camera; a camera
+  two inputs play has a panel for each, the second's ids ending `#2`. **A Router page**'s panel is one `xy_router`, its Salvos a `salvo` each.
 - **A module's card** is a `container` with `card`, holding the module's controls and its name,
   each a widget of its own.
 - **Ids** come from the page, the kind and the binding (`perform/fader/crossfader/crossfade`),
@@ -261,7 +267,7 @@ document itself (ADR 0016's order of work, step 1):
 - What only TouchOSC needs (scripts, tags, rings, hatches, a control's remembered values) is not
   read: it is the renderers' own.
 
-The Performance instrument reads to 10 pages and 386 widgets, with no warning.
+The Performance instrument reads to 10 pages and 394 widgets, with no warning.
 
 ## Drawn by both controllers
 
@@ -273,6 +279,13 @@ it is and whether it is there:
 
 - a widget moved or resized is drawn so, with its name, ring and box, and a card with its
   controls; a Nest control moved in the builder stands in that one place whatever is routed;
+- a PTZ camera's panel on a Nest page is one group in the generated layout, shown while its
+  input is routed: it goes where its card goes, and a control moved off the card gets a group of
+  its own, no bigger than the control and its name, shown for the same input (TouchOSC draws a
+  group's controls inside its frame, and a bigger group would lie over the grid). A panel an
+  edited page has none of (a page edited before the panel was read into the document, or its
+  card removed whole) is left as the generator made it, and noted: Regenerate the page to
+  arrange it;
 - a widget of the generator's that an edited tab or page no longer has is not drawn;
 - what is generated is as the generator made it, and a patch with nothing edited is not touched.
 
@@ -394,10 +407,7 @@ Not built yet:
   tab shows goes back to generated only with the whole page;
 - one tab alone of several that share a control: Regenerate for one such tab makes it generated
   in the document, and both controllers show the generator's place on all of them until the
-  others are regenerated or the control is moved again (noted when the layout is made);
-- a PTZ camera's panel on a Nest page (its controls laid out as on its Setup page, shown while
-  its input is routed): it is not read into the document yet, so it is drawn as generated and
-  the builder can't select it.
+  others are regenerated or the control is moved again (noted when the layout is made).
 
 ## Changing a control: its size, direction and kind
 

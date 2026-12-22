@@ -400,6 +400,15 @@ def test_cards_are_too_close_only_on_a_tab_they_share_and_a_card_holds_cards():
     assert rules(document(page(widgets=[outer]))) == [(2, "p", ["left", "right"])]              # not the card that holds them
 
 
+def test_cards_that_follow_the_routing_are_too_close_only_for_an_input_both_show_for():
+    """A camera two inputs play has a panel for each in the same place: never shown together."""
+    def panel(wid, x, *inputs):
+        return widget(wid, "container", (x, 64, 176, 232), settings={"card": True, "inputs": list(inputs)}, widgets=[])
+    assert rules(document(page(widgets=[panel("a", 8, 3), panel("b", 8, 5)]))) == []
+    assert rules(document(page(widgets=[panel("a", 8, 3), panel("b", 188, 3, 5)]))) == [(2, "p", ["a", "b"])]
+    assert rules(document(page(widgets=[panel("a", 8, 3), card("always", (188, 64, 176, 232))]))) == [(2, "p", ["a", "always"])]
+
+
 def test_a_compiled_layout_over_the_node_budget_is_warned_of():
     """Rule 7: the count is the compiled layout's, so whoever compiled it gives it."""
     doc = document(page(widgets=[widget()]))
@@ -419,11 +428,14 @@ def no_devices(system, name, options, receives):
     raise LookupError(f"no {system} source in the tests")
 
 
-def instrument_layout(ctx, folder):
+def instrument_layout(ctx, folder, change=None):
     """The Performance instrument's generated layout: (its tree, what the export says it holds,
-    its document)."""
+    its document). `change(patch)`: makes the patch another first, for a made-up case."""
     with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(folder)) as h:
-        h.load_patch(bundled.read(INSTRUMENT))
+        patch = bundled.read(INSTRUMENT)
+        if change is not None:
+            change(patch)
+        h.load_patch(patch)
         h.set_time(0.1)
         h.run_frame()
         xml, info = touchosc_export.xml_for_patch(h.patch(), dict(h.graph.instances), "Performance instrument")
@@ -447,7 +459,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (10, 384)
+    assert (len(doc["pages"]), len(by_id(doc))) == (10, 394)
 
 
 def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
@@ -535,7 +547,7 @@ def test_the_nest_pages_places_and_marks_are_widgets_of_their_own(instrument):
     nest = doc["pages"][1]
     kinds = [w["kind"] for w in nest["widgets"]]
     assert {k: kinds.count(k) for k in dict.fromkeys(kinds)} == {
-        "crosspoint": 30, "mark_fader": 12, "mark_xy": 2, "preset": 8}     # a PTZ camera's panel isn't read yet
+        "crosspoint": 30, "mark_fader": 12, "mark_xy": 2, "preset": 8, "container": 1}     # the last: the PTZ camera's panel
     widgets = {w["id"]: w for w in nest["widgets"]}
     here = {"matrix": "{matrix}", "output": "{output}"}
     first = widgets["nest:sources/crosspoint/place1"]
@@ -557,6 +569,91 @@ def test_the_nest_pages_places_and_marks_are_widgets_of_their_own(instrument):
         [920, 436, 45, 72], here, {"slot": 1, "store_on_hold": True, "inputs": [3]})
 
 
+def panels(page):
+    """{Matrix input: the widgets of the PTZ camera panel a Nest `page` shows while its output routes it}."""
+    out = {}
+    for w, _ in controller_layout.placed(page):
+        shown = w.get("settings", {}).get("inputs")
+        if w["kind"] not in ("mark_fader", "mark_xy", "preset") and shown:
+            assert len(shown) == 1
+            out.setdefault(shown[0], []).append(w)
+    return out
+
+
+def routed_groups(root):
+    """{Matrix input: [the groups of generated layout `root` shown while a Nest tab's output routes it]}:
+    each beside the box that shows it, <group>_routes (touchosc_export.CAMERA_SCRIPT)."""
+    out = {}
+
+    def walk(n):
+        kids = {layout_tree._name(c): c for c in n[5]}
+        for name, c in kids.items():
+            if layout_tree._prop(c, "script") == touchosc_export.CAMERA_SCRIPT:
+                number = int(layout_tree._prop(c, "tag").rsplit("input ", 1)[1])
+                out.setdefault(number, []).append(kids[name.removesuffix("_routes")])
+            walk(c)
+    walk(root)
+    return out
+
+
+def test_a_ptz_cameras_panel_on_the_nest_page_is_widgets_shown_for_the_input_that_routes_it(instrument):
+    """scoobiekw/MagicLumenSynth#840: the camera's controls there, laid out as on its Setup page,
+    are widgets of the document like the page's others, each showing for the camera's input
+    ("inputs") and standing where the export put it."""
+    root, _, doc = instrument
+    nest = doc["pages"][1]
+    (number, panel), = panels(nest).items()
+    (group,), = routed_groups(root).values()
+    assert number == 3 and sorted(routed_groups(root)) == [3]       # the PTZ Group's input, as the box that shows it says
+    kinds = [w["kind"] for w in panel]
+    assert {k: kinds.count(k) for k in dict.fromkeys(kinds)} == {"container": 1, "joystick": 1, "fader": 6, "choice": 2}
+    card = panel[0]
+    assert card in nest["widgets"] and card["widgets"] == panel[1:]         # its card, holding its controls
+    assert card["settings"] == {"card": True, "inputs": [3]}
+    assert {w["id"].split("/")[0] for w in panel} == {"nest:sources"}
+    at = {w["id"]: frame for w, frame in controller_layout.placed(nest)}
+    nodes = {}
+    assert layout_tree.from_tree(root, None, nodes) == doc
+    assert layout_tree._frame(group) == [0, 410, 914, 308]          # on its page, which stands under the top bar (26)
+    for w in panel:                                 # each read from a control of the panel's group, standing there
+        home, corner, (control, *_) = nodes[w["id"]]
+        x, y, width, height = layout_tree._frame(control)
+        assert home is group and corner == (0, 436) and at[w["id"]] == [x, 436 + y, width, height]
+        assert w["colour"] == {"role": "tab"} and "tabs" not in w             # every tab's, in the picked tab's colour
+    zoom = next(w for w in panel if w.get("bind") == {"address": "/lumensynth/ndi_ptz_head/zoom"})
+    assert zoom["id"] == "nest:sources/fader/ndi_ptz_head/zoom" and zoom["settings"] == {"double_tap": "reset", "inputs": [3]}
+    assert at[zoom["id"]] == [326, 539, 40, 202]
+    # as on its Setup page: each control there too, playing the same in the same way
+    setup = {(w["kind"], json.dumps(w["bind"], sort_keys=True)): w for w, _, p in by_id(doc).values()
+             if p["menu"] == "setup" and w.get("bind")}
+    for w in panel[1:]:
+        twin = setup[w["kind"], json.dumps(w["bind"], sort_keys=True)]
+        assert w["settings"] == {**twin.get("settings", {}), "inputs": [3]} and w.get("label") == twin.get("label")
+    assert controller_layout.scopes(nest)[zoom["id"]] == [None]                # an edit to it is one to the page's own
+
+
+def test_a_camera_two_inputs_play_has_a_panel_for_each_of_them(ctx, tmp_path):
+    """A made-up patch: the PTZ Group feeds the Matrix's input 5 as well as 3, and has no Iris. A
+    panel for each input, of the same controls with ids of their own, each showing for its input."""
+    def change(patch):
+        next(w for w in patch["wires"] if w["to"] == ["sources", "input5"])["from"] = ["ndi_ptz_geo", "picture"]
+        group = next(g for g in patch["groups"] if g["id"] == "ndi_ptz")
+        group["controls"] = [c for c in group["controls"] if c["param"] != ["ndi_ptz_head", "iris"]]
+    root, _, doc = instrument_layout(ctx, tmp_path, change)
+    assert controller_layout.check(doc) == doc and controller_layout.warnings(doc) == []
+    found = panels(doc["pages"][1])
+    assert sorted(found) == [3, 5] and sorted(routed_groups(root)) == [3, 5]
+    plays = [[(w["kind"], w.get("bind")) for w in found[n]] for n in (3, 5)]
+    assert plays[0] == plays[1] and len(plays[0]) == 9                      # the card and eight controls: no Iris
+    assert not any("iris" in json.dumps(w.get("bind")) for w in found[3])
+    assert [w["id"] for w in found[5]] == [w["id"] + "#2" for w in found[3]]
+    assert all(w["settings"]["inputs"] == [n] for n in (3, 5) for w in found[n])
+    presets = [w for w in doc["pages"][1]["widgets"] if w["kind"] == "preset"]
+    assert len(presets) == 8 and all(w["settings"]["inputs"] == [3, 5] for w in presets)
+    left = unread(root)
+    assert left["lost"] == [] and left["not read yet"] == []
+
+
 def test_a_router_page_is_its_salvos_and_an_xy_router(instrument):
     _, _, doc = instrument
     dest = doc["pages"][2]
@@ -573,7 +670,7 @@ def test_a_router_page_is_its_salvos_and_an_xy_router(instrument):
     joystick = [w for w, _, p in by_id(doc).values() if w["kind"] == "joystick"]
     assert [(w["bind"], w["settings"]["modes"]) for w in joystick] == [
         ({"x": "/lumensynth/ndi_ptz_head/pan_speed", "y": "/lumensynth/ndi_ptz_head/tilt_speed"},
-         {"x": "/lumensynth/ndi_ptz_head/pan_mode", "y": "/lumensynth/ndi_ptz_head/tilt_mode"})]
+         {"x": "/lumensynth/ndi_ptz_head/pan_mode", "y": "/lumensynth/ndi_ptz_head/tilt_mode"})] * 2    # the Nest page's panel, and Setup
 
 
 def sent(root):
@@ -611,7 +708,7 @@ def test_every_parameter_the_layout_plays_is_bound_by_a_widget_and_no_other(inst
 
 
 PLAYED = ("FADER", "XY", "RADIO", "BUTTON", "RADIAL", "ENCODER")     # the node types a hand plays
-NOT_READ_YET = re.compile(r"_camera\d+$")       # a PTZ camera's panel on a Nest page: docs/controller-layout-document.md, "Not built yet"
+NOT_READ_YET = ()       # patterns of the names of the groups the reader doesn't read yet (docs/controller-layout-document.md, "Not built yet"): none
 
 
 def unread(root):
@@ -635,7 +732,7 @@ def unread(root):
         name = layout_tree._name(n)
         if types[n[1]] in PLAYED and n[0] not in held and layout_tree._prop(n, "interactive") is not False:
             where = ("navigation" if any(a == "bar" or a.startswith("menu_") for a in above)
-                     else "not read yet" if any(NOT_READ_YET.search(a) for a in above) else "lost")
+                     else "not read yet" if any(r.search(a) for r in NOT_READ_YET for a in above) else "lost")
             out[where].append(name)
         for c in n[5]:
             walk(c, above + [name])
@@ -646,22 +743,24 @@ def unread(root):
 def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(instrument):
     """A control the generator makes that the reader doesn't know is left out of the document
     without a word: the builder can't select it, and nothing fails. (A PTZ camera's panel went so
-    when the generator gained it, 2026-12-22.) So every control a hand plays is held by a widget,
-    but for the navigation and what NOT_READ_YET names, which is still needed while it is here."""
+    when the generator gained it, 2026-12-22, until scoobiekw/MagicLumenSynth#840 read it.) So
+    every control a hand plays is held by a widget, but for the navigation and what NOT_READ_YET
+    names, which is nothing now."""
     found = unread(instrument[0])
-    assert found["lost"] == []
-    assert found["navigation"] and found["not read yet"]
-    # a made-up layout: the same panel under a name the list doesn't have is lost, and said to be
+    assert found["lost"] == [] and found["not read yet"] == []
+    assert found["navigation"]
+    # a made-up layout: a panel the reader doesn't know (the box that shows it has another script) is lost, and said to be
     odd = copy.deepcopy(instrument[0])
 
-    def rename(n):
+    def forget(n):
         for prop in n[2]:
-            if prop[1] == "name" and NOT_READ_YET.search(str(prop[2])):
-                prop[2] = "page_mystery"
+            if prop[1] == "script" and prop[2] == touchosc_export.CAMERA_SCRIPT:
+                prop[2] = "-- a script the reader hasn't met"
         for c in n[5]:
-            rename(c)
-    rename(odd)
-    assert sorted(unread(odd)["lost"]) == sorted(found["not read yet"])
+            forget(c)
+    forget(odd)
+    lost = unread(odd)["lost"]
+    assert len(lost) == 9 and all("_ndi_ptz_head_" in name for name in lost)
 
 
 def test_the_generated_layout_passes_its_own_style_rules_as_a_document(instrument):

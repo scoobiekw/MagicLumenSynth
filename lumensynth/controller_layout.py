@@ -482,26 +482,33 @@ def _stands(w, frame):
     return out
 
 
+def _together(a, b):
+    """[(where one stands, where the other does)] whenever both of two widgets (their _stands) show:
+    for each input both show for, when both follow the routing."""
+    if None not in a and None not in b:
+        return [(a[n], b[n]) for n in a if n in b]
+    return [(f, g) for f in a.values() for g in b.values()]
+
+
 def _meet(a, b):
-    """Whether two played widgets (their _stands) ever overlap: for an input both show for, when both follow the routing."""
-    pairs = [(a[n], b[n]) for n in a if n in b] if None not in a and None not in b else [(f, g) for f in a.values() for g in b.values()]
-    return any(not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay) for (ax, ay, aw, ah), (bx, by, bw, bh) in pairs)
+    """Whether two played widgets (their _stands) ever overlap."""
+    return any(not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay) 
+               for (ax, ay, aw, ah), (bx, by, bw, bh) in _together(a, b))
 
 
 def _cards(page):
     """A page's module cards (containers with the "card" setting), a card's own after it: [(the
-    card, its frame on the canvas, the ids of the containers it is in)]."""
+    card, the ids of the containers it is in)]."""
     out = []
 
-    def walk(widgets, ox, oy, within):
+    def walk(widgets, within):
         for w in widgets:
             if w["kind"] != CONTAINER:
                 continue
-            x, y, width, height = w["frame"]
             if w.get("settings", {}).get("card"):
-                out.append((w, [x + ox, y + oy, width, height], within))
-            walk(w["widgets"], x + ox, y + oy, (*within, w["id"]))
-    walk(page.get("widgets", []), 0, 0, ())
+                out.append((w, within))
+            walk(w["widgets"], (*within, w["id"]))
+    walk(page.get("widgets", []), ())
     return out
 
 
@@ -518,7 +525,7 @@ def warnings(doc, nodes=None):
     that follow a Matrix's routing, for an input they share), a frame leaving the canvas. Rule 5: a touch target under 20 points either way, and under 44 a button's or a
     row's step on a Perform or Setup page (a Preview row aside). Rule 2: on a page with tabs, a
     widget in a colour that is none of its tabs'; two module cards under 8 points apart on a tab
-    they share (one inside the other aside). Rule 7, first, with page None and no widgets: the
+    they share (one inside the other aside; for an input they share, as in rule 4). Rule 7, first, with page None and no widgets: the
     layout compiled from the document over the node budget, where `nodes` gives its count
     (layout_tree.count of the tree both controllers are served; None: not counted). A newer
     version's document: none."""
@@ -560,9 +567,9 @@ def warnings(doc, nodes=None):
         cards = _cards(page)
         for tab in [t["id"] for t in page.get("tabs", [])] or [None]:
             on = [c for c in cards if tab in shown[c[0]["id"]]]
-            for i, (a, at, a_in) in enumerate(on):
-                for b, bt, b_in in on[i + 1:]:
-                    gap = _apart(at, bt)
+            for i, (a, a_in) in enumerate(on):
+                for b, b_in in on[i + 1:]:
+                    gap = min((_apart(*both) for both in _together(stands[a["id"]], stands[b["id"]])), default=CARD_GAP)
                     if (a["id"], b["id"]) in told or gap >= CARD_GAP or a["id"] in b_in or b["id"] in a_in:
                         continue
                     told.add((a["id"], b["id"]))

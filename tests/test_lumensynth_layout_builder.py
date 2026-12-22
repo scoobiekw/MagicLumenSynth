@@ -612,6 +612,43 @@ def test_an_edit_is_kept_by_the_patch_shown_by_the_served_layout_and_undone(runn
     assert builder.editor is None
 
 
+PANEL_ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"         # the PTZ camera's panel on the Nest page: its Zoom
+
+
+def test_a_ptz_panels_control_is_moved_removed_and_undone_like_any_other_widget(running):
+    """scoobiekw/MagicLumenSynth#840: the camera's panel on the Nest page is widgets of the
+    document, so the builder moves and removes its controls, and both controllers are served it:
+    the control where the document has it, still shown only while its input is routed."""
+    host, builder = running
+    state = builder.begin("tablet")
+    zoom, was = placed(state["doc"], "nest:sources")[PANEL_ZOOM]
+    assert state["names"][PANEL_ZOOM] == "Zoom" and zoom["settings"]["inputs"] == [3]
+    fader = state["nodes"][PANEL_ZOOM][0]
+    before = every(copy.deepcopy(builder.layout.root))
+    why = {w["id"]: w["why"] for p in state["palette"] for w in p["widgets"]}
+    assert "follows its output's routing" in why[PANEL_ZOOM]            # not one to add elsewhere yet
+
+    state = builder.edit("tablet", {"do": "move", "page": "nest:sources", "id": PANEL_ZOOM, "frame": [600, 96, 40, 202]})
+    assert state["undo"] == "Move Zoom" and state["notes"] == [] and state["nodes"][PANEL_ZOOM][0] == fader
+    moved, at = placed(state["doc"], "nest:sources")[PANEL_ZOOM]
+    assert at == [600, 96, 40, 202] and moved["settings"]["inputs"] == [3]
+    kept = owned(host.patch()[controller_layout.FIELD], "nest:sources")
+    assert [s for s, o in kept.items() if o == controller_layout.EDITED] == [None]      # the page's own: every tab shows it
+    served = placed(layout_tree.from_tree(builder.layout.root), "nest:sources")[PANEL_ZOOM]
+    assert served[1] == [600, 96, 40, 202] and served[0]["settings"]["inputs"] == [3]
+    assert every(builder.layout.root)[fader][3:5] == before[fader][3:5]                 # it plays what it played
+
+    state = builder.edit("tablet", {"do": "remove", "page": "nest:sources", "id": PANEL_ZOOM})
+    assert state["undo"] == "Remove Zoom" and PANEL_ZOOM not in placed(state["doc"], "nest:sources")
+    assert fader not in every(builder.layout.root)                      # nor served
+    for step in ("Remove Zoom", "Move Zoom"):
+        assert builder.steps()["undo"] == step
+        state = builder.edit("tablet", {"do": "undo"})
+    assert controller_layout.FIELD not in host.patch() and placed(state["doc"], "nest:sources")[PANEL_ZOOM][1] == was
+    assert every(builder.layout.root)[fader] == before[fader]           # served as the generator made it again
+    builder.end("tablet")
+
+
 def test_the_builder_undoes_layout_edits_and_leaves_the_node_graphs_steps_to_the_app(running):
     host, builder = running
     host.apply_edits([{"op": "rename", "id": "crossfader", "name": "Crossfade"}])
