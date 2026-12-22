@@ -885,11 +885,12 @@ counts fit each Quality step? Time the pupil-sampling gather (#5) at 16, 32 and 
 at full rate, and does the laptop hold its clocks over a long set?
 
 **The short answer.** At 1080p the Lens fits comfortably: 64 rays cost about 2.5–2.9 ms of GPU.
-At full 4K it does not: 32 rays cost 6–7 ms even at full clock, and 9–11 ms at the clocks the
-laptop actually holds under load. So the Lens module (#761) should render at **Half size at 4K**,
-where 64 rays cost what 16 cost at full size. The per-pixel random turn of the ray spiral is the
-biggest single cost after the ray count, about half the Lens's time at 4K, so the module should
-turn the spiral coherently instead. 16-bit float textures filter at nearly 8-bit speed.
+At full 4K, with a random turn of the ray spiral per pixel, 32 rays cost 6–7 ms even at full
+clock and 9–12 ms at the clocks the laptop actually holds under load. That turn is the
+biggest single cost after the ray count, about half the Lens's time at 4K. Turning it once per
+frame and blending over about 8 frames costs what no turn costs and looks cleanest, so that
+should be the Lens module's (#761) default: 32 rays then cost about 4.4 ms at full 4K. Half size
+at 4K is cheaper still, with 64 rays at about 2.4 ms. 16-bit float textures filter at nearly 8-bit speed.
 
 **How it was measured.** The Zephyrus (`ROGER`, RTX 2070 Super Max-Q, driver 621.24). `nvidia-smi`
 reads an 80 W default power limit and a 105 W maximum, and limits of 90–96 W while running.
@@ -970,22 +971,59 @@ slowdown (`0x20`), and idle (`0x1`) between cases. No drift beyond that.
 16-bit float filters at about three quarters of 8-bit speed at a small spread and half at a wide
 one. 32-bit float is four times slower: the Lens should never read a 32-bit texture.
 
+### Where the spiral's turn changes
+
+The per-pixel turn costs half the Lens at 4K, so the kit's Lens can also change the turn per 8×8
+or 16×16 tile, per tile with blue-ish noise across tiles (interleaved gradient noise), or once
+for the whole frame, moved on by the golden ratio every frame (`turn_tile`, `turn_noise`,
+`turn_frame`; `--only turn`). The same run, ROGER off CI and CI quiet throughout. The Lens's own
+ms at the measured clock (GPU 950–1550 MHz), stacked:
+
+| Turn | 1080p, 32 rays | 1080p, 64 rays | 4K, 32 rays | 4K, 64 rays |
+| --- | --- | --- | --- | --- |
+| per pixel | 1.8 | 4.3 | 11.9 | 22.2 |
+| per 8×8 tile | 1.2 | 2.3 | 4.8 | 10.0 |
+| per 16×16 tile | 1.2 | 2.5 | 4.1 | 10.6 |
+| per 8×8 tile, blue noise | 1.2 | 2.5 | 4.6 | 11.6 |
+| per frame | 1.2 | 2.4 | 4.4 | 9.5 |
+
+Every coherent turn costs the same, within the run's noise, and less than half the per-pixel one
+at 4K: about what the Lens with no turn at all costs.
+
+**How each looks.** `python tools/lens_gather_profile.py --pictures <folder>` renders the
+Lens's top-left corner at 1080p, 32 rays, zoomed 2×: a still (the source not moving) and a GIF
+(moving), every option side by side. A temporal blend is simulated as an exponential average of
+8 frames.
+
+- **Per pixel**: fine colour grain. Acceptable, but visibly noisy at 32 rays.
+- **Per tile**, 8×8 or 16×16: a clear grid of coloured blocks. Blue-noise angles make the grid
+  finer and more even, but don't hide it. Not acceptable alone.
+- **Per frame, unblended**: clean streaks like the no-turn rings, but their colours jump every
+  frame, about six times the frame-to-frame change of any other option. Not acceptable alone.
+- **Per frame, blended over about 8 frames**: the cleanest picture of all, with the least change
+  from frame to frame. Its cost is some smearing behind fast motion.
+- **Per tile (blue noise) and per frame, blended**: almost as clean.
+
+The blend's own cost wasn't timed: one more read and write a pixel of a 16-bit buffer, well
+under the gather's.
+
 ### Recommendation for the Lens module (#761)
 
-- **Quality steps**, with the module rendering at **Half size on a 4K canvas** and at full size up
-  to 1080p (measured ms, stacked):
+- **Quality steps**, with the default per-frame turn (measured ms, stacked; the 16-ray figures are
+  from the no-turn rows, which cost the same):
 
-  | Quality | Rays | 1080p or Half size at 4K | Full 4K, for comparison |
-  | --- | --- | --- | --- |
-  | Draft | 16 | about 1 ms | 5 ms |
-  | Show | 32 | 1–2 ms | 9–12 ms |
-  | Best | 64 | 2.5–4.3 ms | 20–23 ms |
+  | Quality | Rays | 1080p, or Half size at 4K | Full 4K | Full 4K, per-pixel turn |
+  | --- | --- | --- | --- | --- |
+  | Draft | 16 | 0.7 ms | 2 ms | 5 ms |
+  | Show | 32 | 1.2 ms | 4.4 ms | 12 ms |
+  | Best | 64 | 2.4 ms | 9.5 ms | 22 ms |
 
-  Show at 32 rays fits within about an eighth of the frame even with other modules running. Full-size
-  4K is for Best renders off-line, not for a show.
-- **Turn the spiral coherently, not per pixel**: for example per 4×4 tile with interleaved angles,
-  or per frame with temporal accumulation. Measure it in the module against the no-turn rows (the
-  floor) for both cost and streaking.
+  With the per-frame turn, Show at full 4K fits in about a quarter of the frame. Half size at 4K
+  is still the cheaper way to more rays, and Best at full 4K is for renders rather than a show.
+- **Offer where the spiral's turn changes as an option, defaulting to per frame with a temporal
+  blend** of about 8 frames: under half the per-pixel cost at 4K, and the cleanest picture. Keep
+  per pixel for fast-moving content, where the blend smears; the module could also shorten the
+  blend when its input changes a lot.
 - **Keep the tabled colour weights** as the default, and the spectral fit for Best.
 - **Read the source as RGBA16F**, which the host already converts ISF inputs to.
 - **Keep the fast path**: a Lens with every aberration at 0 must cost nothing.
