@@ -23,7 +23,7 @@ the Control shares. Instances pin the module versions they were made with, as a 
 import copy
 
 FOLDER = "Physics"
-VERSIONS = {"pattern": "0.1.0", "interference": "0.2.0", "twirl": "0.1.0", "mixer": "0.3.0"}
+VERSIONS = {"pattern": "0.1.0", "interference": "0.3.0", "twirl": "0.1.0", "mixer": "0.3.0"}
 
 
 def _instance(iid, module, name, params, position, ranges=None):
