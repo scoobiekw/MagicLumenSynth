@@ -19,8 +19,11 @@ macOS modules link their own copy by a path relative to themselves (@loader_path
 build_lumensynth_mac.sh points each one at MAC_LIBRARY instead and leaves the copy out: importing
 cyndilib then fails, here, where no runtime is installed (MagicLumenSynth#619).
 """
+import ctypes
 import importlib
+import ipaddress
 import os
+import re
 import sys
 import threading
 
@@ -43,6 +46,87 @@ MODULES = ("cyndilib.finder", "cyndilib.receiver", "cyndilib.sender", "cyndilib.
 _UNSET = object()
 _prepared = _UNSET      # what prepare() returned, once it has run
 _loading = threading.Lock()
+
+
+def _ip(text):
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        return None
+
+
+def address_in(name):
+    """The IP address an NDI source's name ends with, as an NDI|HX camera's does
+    ("CAMERA (Cam, 192.0.2.7)"), or None."""
+    found = re.search(r"([0-9.]+)\)$", name.strip())
+    return _ip(found.group(1)) if found else None
+
+
+class _Source(ctypes.Structure):            # NDIlib_source_t
+    _fields_ = [("name", ctypes.c_char_p), ("url", ctypes.c_char_p)]
+
+
+class Addresses:
+    """The IP addresses NDI sources are at, by name. cyndilib's finder keeps them to itself, so this
+    asks the runtime with a finder of its own, opened on a thread the first time one is asked for."""
+
+    def __init__(self, open_finder=None):
+        self._open_finder = open_finder or self._library_finder
+        self._lock = threading.Lock()       # a list is the finder's until its next is asked for
+        self._thread = self._list = self._close = None
+        self._closed = False
+
+    @staticmethod
+    def _library_finder():
+        """(list its sources, close it): [(name, url)] as the runtime has them now."""
+        load()
+        lib = ctypes.CDLL(DLL if sys.platform == "win32" else MAC_LIBRARY)   # the one cyndilib loaded
+        lib.NDIlib_find_create_v2.restype = ctypes.c_void_p
+        lib.NDIlib_find_create_v2.argtypes = [ctypes.c_void_p]
+        lib.NDIlib_find_get_current_sources.restype = ctypes.POINTER(_Source)
+        lib.NDIlib_find_get_current_sources.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        lib.NDIlib_find_destroy.argtypes = [ctypes.c_void_p]
+        finder = lib.NDIlib_find_create_v2(None)
+        if not finder:
+            raise OSError("NDI couldn't look for sources")
+
+        def sources():
+            n = ctypes.c_uint32()
+            found = lib.NDIlib_find_get_current_sources(finder, ctypes.byref(n))
+            return [((found[i].name or b"").decode("utf-8", "replace"), (found[i].url or b"").decode("utf-8", "replace"))
+                    for i in range(n.value)]
+        return sources, lambda: lib.NDIlib_find_destroy(finder)
+
+    def _start(self):
+        try:
+            sources, close = self._open_finder()
+        except (ImportError, OSError, AttributeError):
+            return                          # no runtime here: the names' own addresses alone
+        with self._lock:
+            if not self._closed:
+                self._list, self._close = sources, close
+                return
+        close()
+
+    def of(self, name):
+        """The address of the source called `name`: its name's own, else what NDI says; None while
+        it isn't known."""
+        own = address_in(name)
+        if own is not None:
+            return own
+        with self._lock:
+            if self._thread is None and not self._closed:
+                self._thread = threading.Thread(target=self._start, name="ndi addresses", daemon=True)
+                self._thread.start()
+            url = next((u for n, u in self._list() if n == name), "") if self._list is not None else ""
+        return _ip(url.rpartition(":")[0] or url)
+
+    def close(self):
+        with self._lock:
+            self._closed, close = True, self._close
+            self._list = self._close = None
+            if close is not None:
+                close()
 
 
 def runtime_folder(environ=None, exists=os.path.isfile):

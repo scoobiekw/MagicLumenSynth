@@ -85,6 +85,10 @@ ports for the next start (kept in the settings folder's `ports.json`); `--port`,
 `--feedback-port`, `--rtpmidi-port`, `--oscquery-port` and `--controller-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
 
+**Your cameras in the bundled patches.** A local build (from source, or an exe from `build_lumensynth.bat`) keeps
+the camera, NDI source and PTZ settings you give a bundled patch in the settings folder's `device_settings.json`,
+and puts them back when you open that patch again (`lumensynth/devices.py`). A release opens it as it ships.
+
 **Canvas wizard.** File > Canvas wizard… (also in Edit > Canvas size) sets up a projection
 surface of any shape: it asks the surface's shape and what feeds it (blended projectors, or a wall
 controller's input), measures what a frame costs this computer, and gives the canvas to draw at the
@@ -249,7 +253,8 @@ and a geometry cluster (an XY pad) stands on the left with its rows inside it, s
 beside it stand taller; a row that fits its own cluster goes inside it too. Groups of one design (the same Controls) that the
 Perform view plays get a tab per chain and per effect for each copy (A1, A2, A FX, B1, B2, B FX), but
 tabs of the same kind share one set of controls, which the tab points at its Group, as Resolume's
-`/selected` does; a control a Group lacks is hidden on that tab. A Control of one input of a module
+`/selected` does; a control a Group lacks is hidden on that tab. Copies that differ a little stay
+one design, so an effect removed, added or replaced on one side leaves the pages as they were. A Control of one input of a module
 (a Compositor's blend mode for layer 3) goes with the chain feeding that input, so layer 2's blend
 mode sits on A2's page. Every other Group gets a tab, in patch
 order. Along the bottom, a master row: a page of its own for each Group feeding the source pickers (an

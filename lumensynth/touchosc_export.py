@@ -44,6 +44,7 @@ parameter of each block of its messages (reset_word). Its TouchOSC default is th
 normalized (for_patch's `saved`), so the editor's own reset agrees.
 """
 import itertools
+import math
 import re
 import uuid
 import zlib
@@ -2737,10 +2738,11 @@ class Slot:
     """One control: `params`, its (instance, parameter) for each tab or Group its page plays
     (None for one without it; a single entry on a page that plays one). `names`: for each, where
     its text comes from a name feedback sends (#526), (that label's address, the name, the text
-    before it in `text`), else None; None when no text of it does (the Perform view's own names)."""
+    before it in `text`), else None; None when no text of it does (the Perform view's own names).
+    `member`: the instance whose card it is on, if not its first target's (_aligned)."""
 
-    def __init__(self, key, text, params, names=None):
-        self.key, self.text, self.params, self.names = key, text, params, names
+    def __init__(self, key, text, params, names=None, member=None):
+        self.key, self.text, self.params, self.names, self.member = key, text, params, names, member
 
     @property
     def present(self):
@@ -2977,6 +2979,66 @@ def _chain_design(slots):
     return _signature([s for s in slots if not s[0].startswith("into_")])
 
 
+def _alike(a, b):
+    """Whether two Groups' signatures are one design, one copy edited since: at least half of the
+    larger's Controls the same, not counting the source pickers' own (m0_<parameter>), which any
+    Group fed by a Bus router has."""
+    a, b = ({s for s in x if not s[0].startswith("m0_")} for x in (a, b))
+    return 2 * len(a & b) >= max(len(a), len(b))
+
+
+def _aligned(rests, rank, members):
+    """The copies' `rests` (_parts') told apart by the same keys, where one copy was edited (an effect
+    removed, added or replaced): (the first copy's runs with the other copies' own Controls among
+    them, [each copy's slots], rank). A Control matches the first copy's of the same id, module and
+    parameter, else of the same module and parameter (an effect replaced by a new one of its module,
+    its Controls' ids new), else of the same id and kind. A Control only another copy has goes on
+    the card of its instance's counterpart, or on one of its own in its copy's signal order. The runs
+    come in signal order, then those of instances not among the copies' `members` (#654)."""
+    if all(_signature([s for _, run in rest for s in run]) == _signature([s for _, run in rests[0] for s in run])
+           for rest in rests):
+        return rests[0], [[s for _, run in rest for s in run] for rest in rests], rank
+    order, rank, entries, copies = rank, dict(rank), [], []     # entries: [key, text, ip, its card's member]
+
+    def what(ip):
+        return ip[0].manifest.id, ip[1].id
+    for rest in rests:
+        slots = [(m, key, text, ip) for m, run in rest for key, text, ip in run]
+        match, free = {}, list(entries)
+        for same in (lambda e, key, ip: e[0] == key and what(e[2]) == what(ip),
+                     lambda e, key, ip: what(e[2]) == what(ip),
+                     lambda e, key, ip: e[0] == key and _kind(*e[2]) == _kind(*ip)):
+            for n, (_, key, _, ip) in enumerate(slots):
+                found = None if n in match else next((e for e in free if same(e, key, ip)), None)
+                if found is not None:
+                    match[n] = found
+                    free.remove(found)
+        card = {}                                   # this copy's members: the cards their Controls are on
+        for n, e in sorted(match.items()):
+            card.setdefault(slots[n][0], e[3])
+        for m in sorted({m for m, *_ in slots} - set(card), key=lambda m: order.get(m, len(order))):
+            if rests[0] is not rest and m in order:     # after the card of what comes before it in its copy
+                before = [c for c in card if c in order and order[c] < order[m]]
+                at = math.floor(rank.get(card[max(before, key=order.get)], 0)) if before else -1
+                rank[m] = at + (order[m] + 1) / (len(order) + 2)
+            card[m] = m
+        mine, taken = [], {e[0] for e in entries}
+        for n, (m, key, text, ip) in enumerate(slots):
+            if n not in match:
+                k = key
+                while k in taken:
+                    k += "_"
+                taken.add(k)
+                match[n] = [k, text, ip, card[m]]
+                entries.append(match[n])
+            mine.append((match[n][0], text, ip))
+        copies.append(mine)
+    runs = {}
+    for key, text, ip, m in entries:
+        runs.setdefault(m, []).append((key, text, ip))
+    return sorted(runs.items(), key=lambda r: (r[0] not in members, rank.get(r[0], len(rank)))), copies, rank
+
+
 # --- Fitting a page
 
 def _steps(slot, bypassed=False):
@@ -3049,7 +3111,7 @@ def _items(slots):
 
 def _member(slot):
     """The instance a slot's control is on (its first target's): what its group on a page is."""
-    return slot.present[0][0].id
+    return slot.member or slot.present[0][0].id
 
 
 def _bypass_slot(slots, taken=frozenset()):
@@ -3433,7 +3495,12 @@ def plan(patch, instances):
     for g in pp.groups:
         if flat[g["id"]] and g["id"] in performed:
             own = [x for x in flat[g["id"]] if (x[2][0].id, x[2][1].id) not in pp.placed]   # #654: a Control
-            designs.setdefault(_signature(own), []).append(g)                        # placed on one copy
+            design = _signature(own)                                                 # placed on one copy
+            if parts[g["id"]][0]:               # with source chains (a side): its copy edited since is one still,
+                n = len(parts[g["id"]][0])      # so an effect swapped on one side leaves the pages as they were
+                design = next((d for d, gs in designs.items() if len(parts[gs[0]["id"]][0]) == n and _alike(d, design)),
+                              design)
+            designs.setdefault(design, []).append(g)
     copies = [gs for gs in designs.values() if len(gs) > 1]
     placed = {g["id"] for gs in copies for g in gs}
     pickers = {rid for gs in copies for g in gs for rid in gathered.get(g["id"], [])}
@@ -3456,7 +3523,7 @@ def plan(patch, instances):
 
     pages, tabs, top = [], [], []
 
-    def add(slots, n, full=False):
+    def add(slots, n, full=False, rank=rank):
         """Pages for `slots` playing n targets (full: a Setup tab's, the height under Setup's tab
         row): their indices."""
         start = len(pages)
@@ -3485,11 +3552,12 @@ def plan(patch, instances):
                 for t, (gi, n, _) in enumerate(group, 1):
                     chain_page[(gi, n)] = (ids, t)
         rest_pages = []                             # the first copy's rest cut into pages; the others follow it
-        runs = parts[gs[0]["id"]][1]
+        runs, rests, order = _aligned([parts[g["id"]][1] for g in gs], rank, {m for g in gs for m in g["members"]})
+        cards = {k: (n, m) for n, (m, k) in enumerate((m, k) for m, run in runs for k, _, _ in run)}
         cut, current = [], []
         for member, run in runs:
             keys = [k for k, _, _ in run]
-            if current and _arrange(_probe(runs, current + keys, seen), taken=frozenset(seen), rank=rank)[1]:
+            if current and _arrange(_probe(runs, current + keys, seen), taken=frozenset(seen), rank=order)[1]:
                 cut.append(current)
                 current = []
             current = current + keys
@@ -3499,9 +3567,12 @@ def plan(patch, instances):
             members = [m for m, run in runs if any(k in keys for k, _, _ in run)]
             followers = [run for m, run in runs if m in members[1:]]
             text = _tab_text(pp.short(members[0])) if all(_level_only(run) for run in followers) else "FX"
-            slots = shared([[s for _, run in parts[g["id"]][1] for s in run if s[0] in keys] for g in gs])
+            slots = shared([[s for s in rest if s[0] in keys] for rest in rests])
             if slots:
-                rest_pages.append((text, add(slots, len(gs))))
+                slots.sort(key=lambda s: cards[s.key][0])
+                for s in slots:
+                    s.member = cards[s.key][1]
+                rest_pages.append((text, add(slots, len(gs), rank=order)))
         for gi, g in enumerate(gs):
             for n in range(1, len(parts[g["id"]][0]) + 1):
                 if (gi, n) in chain_page:
@@ -3627,7 +3698,7 @@ def _tab_text(text, longest=9):
 def _probe(runs, keys, seen):
     """Slots of one copy's rest for `keys`, to try whether they fit a page: not those `seen` (on
     the strip already)."""
-    return [Slot(k, text, [ip]) for _, run in runs for k, text, ip in run if k in keys and (ip[0].id, ip[1].id) not in seen]
+    return [Slot(k, text, [ip], member=m) for m, run in runs for k, text, ip in run if k in keys and (ip[0].id, ip[1].id) not in seen]
 
 
 # --- Drawing it

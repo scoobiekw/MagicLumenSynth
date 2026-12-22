@@ -13,6 +13,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from lumensynth import bundled  # noqa: E402
+from lumensynth import milkdrop_sources  # noqa: E402
+from lumensynth.manifest import RENAMED  # noqa: E402
+from lumensynth.manifest import Registry  # noqa: E402
 
 GUIDES = os.path.join(ROOT, "docs", "patches")
 SECTIONS = ("## What it teaches", "## How it's built", "## Why it's built that way", "## Try this")
@@ -97,3 +100,28 @@ def test_a_patch_file_without_a_known_category_still_opens_from_the_menu(tmp_pat
     grouped = dict(bundled.categories())
     assert grouped[bundled.CATEGORIES[0]] == ["Kept"]
     assert grouped[bundled.OTHER] == ["Odd", "Plain"]
+
+
+@pytest.mark.parametrize("stem, doc", patch_files(), ids=[s for s, _ in patch_files()])
+def test_every_bundled_patch_runs_the_latest_modules(stem, doc):
+    """A demo is read-only and always shows the modules as they are now: none of the app's own is
+    pinned to a version, replaced, or set by a parameter or choice since renamed or retired; a
+    MilkDrop preset it carries is pinned at the controls every preset has now."""
+    registry = Registry()
+    for inst in doc["instances"]:
+        where = f"patches/{stem}.json's {inst['id']}"
+        assert inst["module"] not in RENAMED, f"{where}: {inst['module']} was replaced"
+        carried = (doc.get("shaders") or {}).get(inst["module"])
+        if carried:
+            text = carried[inst.get("version") or max(carried)]
+            if text["dialect"] == "milkdrop":
+                assert inst.get("version") == milkdrop_sources.version(text["text"]), f"{where} is pinned to an old version"
+            continue
+        assert "version" not in inst, f"{where} is pinned to {inst.get('version')}: leave it out, so it runs the latest"
+        manifest = registry.get(inst["module"])
+        for pid, value in (inst.get("params") or {}).items():
+            p = manifest.parameter(pid)
+            grown = re.fullmatch(r"[a-z_]+[0-9]+", pid)         # a port's of a row grown with its wires (opacity3)
+            assert p is not None or grown, f"{where}: {inst['module']} has no parameter {pid} now"
+            if p is not None and p.type == "choice":
+                assert value in p.choices and value not in p.retired_choices, f"{where}: {pid} has no choice {value!r} now"

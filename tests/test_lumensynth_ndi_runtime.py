@@ -35,7 +35,8 @@ def test_a_variable_naming_a_folder_without_the_runtime_is_passed_over():
     assert ndi_runtime.runtime_folder({"NDI_RUNTIME_DIR_V6": r"D:\gone"}, present()) is None
 
 
-def test_without_a_runtime_ndi_in_says_where_to_get_one():
+def test_without_a_runtime_ndi_in_says_where_to_get_one(monkeypatch):
+    monkeypatch.setattr(ndi_runtime, "_prepared", None)     # an NDI In of a test before may have found one
     assert ndi_runtime.runtime_url() in ndi_runtime.missing()
 
 
