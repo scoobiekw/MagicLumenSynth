@@ -372,7 +372,7 @@ def test_a_swap_keeps_what_the_new_kind_has_and_refuses_a_kind_that_plays_someth
     rocker = placed(section, "p")["w"][0]
     assert (rocker["label"], rocker["colour"], rocker["bind"]) == ("Wobble", {"role": "master"}, {"address": "/lumensynth/made/up"})
     assert rocker["settings"] == {"step": 0.2, "repeat": 0.1}           # the step it carried; a rocker has no direction
-    for wid, kind, why in (("w", "button", "Wobble plays a number: it can be a fader or a zoom rocker, not a button"),
+    for wid, kind, why in (("w", "button", "Wobble plays a number: it can be a fader, a wheel or a zoom rocker, not a button"),
                            ("w", "teapot", "not a teapot"),
                            ("sprung", "zoom_rocker", "Focus springs back when let go: it stays a fader"),
                            ("press", "fader", "no other kind plays what a button does"),
@@ -381,7 +381,17 @@ def test_a_swap_keeps_what_the_new_kind_has_and_refuses_a_kind_that_plays_someth
         with pytest.raises(controller_layout.LayoutDocumentError, match=why):
             layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": wid, "kind": kind})
     forms = layout_builder.forms
-    assert [f["label"] for f in forms(rocker)] == ["Fader"] and forms(placed(fresh, "p")["press"][0]) == []
+    assert [f["label"] for f in forms(rocker)] == ["Fader", "Wheel"] and forms(placed(fresh, "p")["press"][0]) == []
+    again, _ = layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "w", "kind": "fader"})
+    assert placed(again, "p")["w"][0]["settings"] == {"orientation": "horizontal", "double_tap": "reset"}   # a rocker has no direction: as it lies
+    section, did = layout_builder.edit(None, fresh, {"do": "kind", "page": "p", "id": "w", "kind": "wheel"})
+    wheel = placed(section, "p")["w"]
+    assert did == "Make Wobble a wheel" and wheel[1] == [400, 300, 200, 48]
+    assert wheel[0]["settings"] == {"orientation": "horizontal", "double_tap": "reset", "sensitivity": 0.5}    # its direction and reset go with it
+    section, did = layout_builder.edit(section, fresh, {"do": "turn", "page": "p", "id": "w"})                  # a wheel turns as a fader does
+    assert did == "Turn Wobble" and placed(section, "p")["w"][1] == [480, 224, 48, 200]
+    assert placed(section, "p")["w"][0]["settings"] == {"double_tap": "reset", "sensitivity": 0.5}
+    controller_layout.check(section)
     assert forms(placed(fresh, "p")["sprung"][0]) == [] and forms(placed(fresh, "p")["pad"][0]) == []
 
 
@@ -653,8 +663,8 @@ def test_the_page_turns_a_fader_and_swaps_its_kind_from_its_bar(served):
         # its kind: the bar lists what it can become, and the one picked is asked of the host
         b.evaluate("document.getElementById('ekind').click()")
         offered = "[...document.querySelectorAll('#emenu button')].map(e => e.textContent)"
-        assert b.evaluate(offered) == ["Zoom rocker"]
-        b.evaluate("document.querySelector('#emenu button').click()")
+        assert b.evaluate(offered) == ["Wheel", "Zoom rocker"]
+        b.evaluate("document.querySelectorAll('#emenu button')[1].click()")
         until_true(b, f"{BUILDER}.state.undo === 'Make Hue shift a zoom rocker'", why="the swap never came back from the host")
         up, down, value = builder.reading["nodes"][HUE][:3]
         assert value == node
@@ -667,6 +677,23 @@ def test_the_page_turns_a_fader_and_swaps_its_kind_from_its_bar(served):
             " return [r.left, r.top, r.width, r.height]; })()")
         b.drag([left + width / 2, top + height / 2], [left + width / 2, top + height / 2 + 1], steps=1)
         until_true(b, f"Math.abs({x} - {min(1.0, was + 0.05)}) < 1e-6", why="a press of the rocker's + never nudged the value")
+        b.evaluate("document.getElementById('earrange').click()")
+        # a wheel: a drag along it moves the value by its distance times its sensitivity, and its lines turn
+        b.evaluate(f"{BUILDER}.ask({{do: 'kind', page: 'perform', id: '{HUE}', kind: 'wheel'}})")
+        until_true(b, f"{BUILDER}.state.undo === 'Make Hue shift a wheel'", why="the swap to a wheel never came back from the host")
+        wheel, value = builder.reading["nodes"][HUE][:2]
+        assert value == node
+        turned = f"[...document.querySelectorAll('.n')].map(e => e.__node).find(n => n.id === '{wheel}')"
+        until_true(b, f"!!{turned} && {turned}.turned === 0 && {turned}.props.orientation === 1", why="the wheel isn't drawn lying across")
+        b.evaluate(f"{turned}.parent.findByName({turned}.name.slice(0, -6)).values.x = 0.25")
+        b.evaluate("document.getElementById('eplay').click()")
+        left, top, width, height = b.evaluate(
+            f"(() => {{ const r = {turned}.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+        b.drag([left + width * 0.25, top + height / 2], [left + width * 0.75, top + height / 2], steps=8)
+        until_true(b, f"Math.abs({x} - 0.5) < 0.02 && {turned}.turned > 0.4 && {turned}.vals.x === 0.5",
+                   why="a drag half along the wheel never moved the value a quarter of its range")
+        b.drag([left + width * 0.9, top + height / 2], [left + width * 0.1, top + height / 2], steps=8)    # no end stop: on from there
+        until_true(b, f"Math.abs({x} - 0.1) < 0.02", why="a second stroke didn't go on from where the value was")
         b.evaluate("document.getElementById('earrange').click()")
         card = next(w["id"] for w in builder.reading["doc"]["pages"][0]["widgets"] if w["kind"] == "container")
         b.evaluate(f"{BUILDER}.select('{card}')")

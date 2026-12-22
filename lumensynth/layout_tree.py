@@ -205,6 +205,11 @@ class _Reader:
             rocker = next((_words(d) for d in decor if e.ROCKER_SCRIPT in (_prop(d, "script") or "")), None)
             if rocker:                              # a fader made a zoom rocker: its buttons' step and repeat
                 w["kind"], settings = "zoom_rocker", {"step": abs(float(rocker[2])), "repeat": float(rocker[3]) / 1000}
+            wheel = next((d for d in decor if e.WHEEL_SCRIPT in (_prop(d, "script") or "")), None)
+            if wheel is not None:                   # a fader made a wheel: the wheel's own direction, sensitivity and reset
+                w["kind"], settings = "wheel", {"sensitivity": float(_words(wheel)[2])}
+                settings.update({"orientation": "horizontal"} if _across(wheel) else {})
+                settings.update({"double_tap": "reset"} if _words(wheel)[3] == "1" else {})
         elif type_ == "BUTTON" and e.SALVO_SCRIPT in script:
             load, _, hold = words[:3]
             name = tag.split("\n", 1)[1] if "\n" in tag else text
@@ -312,7 +317,7 @@ class _Reader:
         nest = (e.NEST_BUTTON_SCRIPT, e.NEST_FADER_SCRIPT, e.PRESET_SCRIPT)
         beside = {}                                 # a fader's name -> the controls a swapped kind stands beside it (_as_kind)
         for n in nodes:
-            if e.ROCKER_SCRIPT in script_of[id(n)]:
+            if e.ROCKER_SCRIPT in script_of[id(n)] or e.WHEEL_SCRIPT in script_of[id(n)]:
                 beside.setdefault(_words(n)[1], []).append(n)
         made = {id(n) for more in beside.values() for n in more}
         played = [n for n in nodes if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON") and id(n) not in made]
@@ -529,11 +534,11 @@ def _move(entry, was, now, widget, to=None):
         _set(first, "tag", "\n".join(lines))
 
 
-BAR = 6                                 # how thick the bar is that shows a zoom rocker's value beside it
+BAR = 6                                 # how thick the bar is that shows a wheel's or a zoom rocker's value beside it
 
 
 def _lies(widget, frame):
-    """Whether `widget`, standing at `frame`, lies across: as its settings say, a zoom rocker by its shape."""
+    """Whether `widget`, standing at `frame`, lies across: as its settings say (a fader's, a wheel's, a tab row's), a zoom rocker by its shape."""
     if widget["kind"] == "zoom_rocker":
         return frame[2] > frame[3]
     usual = "horizontal" if widget["kind"] == "tab_row" else "vertical"
@@ -643,13 +648,14 @@ def _setting(widget, key):
 def _as_kind(entry, was, widget, frame):
     """Make the nodes of one widget (`entry`: the generator's of kind `was`, standing at `frame`
     on the canvas and turned already) those of the kind `widget` is now, where that is another.
-    Returns why it can't, or "". A zoom rocker: its two buttons, which nudge the generator's own
-    fader; that fader, never touched now, sends the value and shows it, a bar along their side."""
+    Returns why it can't, or "". A wheel, or a zoom rocker's two buttons: made beside the
+    generator's own fader, which they nudge; that fader, never touched now, sends the value and
+    shows it, a bar along their side."""
     home, (ox, oy), nodes = entry
     kind, first = widget["kind"], nodes[0]
     if kind == was:
         return ""
-    if was != "fader" or kind != "zoom_rocker":
+    if was != "fader" or kind not in ("wheel", "zoom_rocker"):
         return f"a {was.replace('_', ' ')} as a {kind.replace('_', ' ')} can't be shown yet"
     x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
     lying = _lies(widget, frame)
@@ -657,13 +663,18 @@ def _as_kind(entry, was, widget, frame):
     for key, value in (("frame", _placed(bar)), ("orientation", 1 if lying else 0), ("interactive", False), ("cursor", False),
                        ("grid", False), ("outline", False)):
         _set(first, key, value)
-    made = [touchosc_wire.node_of(xml) for xml in touchosc_export.rocker(
-        _name(first), [int(round(v)) for v in room], tuple(_prop(first, "color")[:3]), _setting(widget, "step"),
-        max(0.0, _setting(widget, "repeat")), lying, _prop(first, "visible"))]
+    room, colour, shown = [int(round(v)) for v in room], tuple(_prop(first, "color")[:3]), _prop(first, "visible")
     at = next(k for k, n in enumerate(home[5]) if n is first)
+    if kind == "wheel":
+        resets = (widget.get("settings") or {}).get("double_tap") == "reset"
+        made = [touchosc_wire.node_of(touchosc_export.wheel(_name(first), room, colour, _setting(widget, "sensitivity"), lying, resets, shown))]
+        nodes[:0] = made                            # the widget's control first: the wheel, then the fader
+    else:
+        made = [touchosc_wire.node_of(xml) for xml in touchosc_export.rocker(
+            _name(first), room, colour, _setting(widget, "step"), max(0.0, _setting(widget, "repeat")), lying, shown)]
+        nodes[:0] = [made[0], made[2]]              # its controls first: up, down, then the fader
+        nodes[3:3] = [made[1], made[3]]
     home[5][at + 1:at + 1] = made                   # over the fader, under its name
-    nodes[:0] = [made[0], made[2]]                  # the widget's controls first: up, down, then the fader
-    nodes[3:3] = [made[1], made[3]]
     return ""
 
 

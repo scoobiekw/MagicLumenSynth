@@ -12,11 +12,11 @@ store, and what it did, for Undo.
         shows it, on the canvas and at most a third of it either way; not yet a container, a Nest
         control, or one that plays something else on each tab
     {"do": "turn", "page": id, "id": widget id}
-        a fader's or a tab row's direction, the other of vertical and horizontal: its frame's
+        a fader's, a wheel's or a tab row's direction, the other of vertical and horizontal: its frame's
         width and height change places about its centre, on the grid and kept on the canvas
     {"do": "kind", "page": id, "id": widget id, "kind": kind, "columns": n or absent}
-        another kind that plays the same thing (`forms` lists them): a float as a fader or a
-        zoom rocker; a choice as a row, or with "columns" a grid that many across. Its binding,
+        another kind that plays the same thing (`forms` lists them): a float as a fader, a
+        wheel or a zoom rocker; a choice as a row, or with "columns" a grid that many across. Its binding,
         label, colour and frame are kept, and the settings the new kind has; a kind that plays
         something else is refused
     {"do": "regenerate", "page": id, "tab": tab id or None}
@@ -46,7 +46,7 @@ LEAST = controller_layout.GRID                  # a widget's least width and hei
 ADDED = "added/"                                # how the id of a widget made here starts: added/<kind>/<six random hex digits>
 Error = controller_layout.LayoutDocumentError
 ORIENTATION = "orientation"                     # the setting Turn changes
-STANDS = {"fader": "vertical", "tab_row": "horizontal"}     # the kinds with a direction: each one's when it doesn't say
+STANDS = {"fader": "vertical", "wheel": "vertical", "tab_row": "horizontal"}     # the kinds with a direction: each one's when it doesn't say
 GRID_MOST = 4                                   # the most columns the bar offers a choice as a grid of
 
 
@@ -134,7 +134,7 @@ def _turn(doc, page, op):
     parts = _parts(page, op.get("id"))
     first, _, (ox, oy), _ = parts[0]
     if first["kind"] not in STANDS:
-        raise Error(f"{_called(first)} has no direction to turn: a fader or a tab row has")
+        raise Error(f"{_called(first)} has no direction to turn: a fader, a wheel or a tab row has")
     usual = STANDS[first["kind"]]
     other = next(o for o in ("vertical", "horizontal") if o != (first.get("settings") or {}).get(ORIENTATION, usual))
     x, y, width, height = first["frame"]
@@ -201,12 +201,12 @@ def _kind(doc, page, op):
             raise Error(f"a grid's columns are a whole number from 2 to under its {count} choices, not {columns!r}")
         if columns == _grid(first):
             raise Error(f"{name} is {f'a grid {columns} across' if columns else 'a row'} already")
-        def made(old):
+        def made(old, frame):
             return {**{k: v for k, v in old.items() if k != "columns"}, **({"columns": columns} if columns else {})}
         did = f"Make {name} a {'grid' if columns else 'row'}"
         reform = (controller_layout.lines(count, _grid(first)), controller_layout.lines(count, columns))
     elif first["kind"] in controller_layout.FLOATS:
-        can = " or ".join(_a(k) for k in controller_layout.FLOATS)
+        can = ", ".join(_a(k) for k in controller_layout.FLOATS[:-1]) + f" or {_a(controller_layout.FLOATS[-1])}"
         if kind not in controller_layout.FLOATS:
             raise Error(f"{name} plays a number: it can be {can}, not {_a(str(kind))}")
         if kind == first["kind"]:
@@ -215,14 +215,17 @@ def _kind(doc, page, op):
             raise Error(f"{name} springs back when let go: it stays a fader")
         ours = controller_layout.MADE[kind]
 
-        def made(old):
-            return {**ours, **{k: v for k, v in old.items() if k in ours or (k == ORIENTATION and kind in STANDS)}}
+        def made(old, frame):
+            kept = {k: v for k, v in old.items() if k in ours or (k == ORIENTATION and kind in STANDS)}
+            if kind in STANDS and first["kind"] not in STANDS and frame[2] > frame[3]:
+                kept[ORIENTATION] = "horizontal"    # from a kind with no direction: as it lies
+            return {**ours, **kept}
         did = f"Make {name} {_a(kind)}"
     else:
         raise Error(f"{name} stays {_a(first['kind'])}: no other kind plays what {_a(first['kind'])} does")
     scopes = _edited(page, parts)
     for w, _, (ox, oy), _ in parts:
-        w.update(kind=kind, settings=made(w.get("settings") or {}))
+        w.update(kind=kind, settings=made(w.get("settings") or {}, w["frame"]))
         if not w["settings"]:
             del w["settings"]
         if reform:

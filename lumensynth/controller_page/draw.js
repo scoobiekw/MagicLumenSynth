@@ -62,6 +62,10 @@ function draw(node) {
       const x = Math.max(0, Math.min(1, v.x || 0)), o = p.orientation ?? 0;
       const vertical = o === 0 || o === 2, flip = o === 2 || o === 3;
       const long = vertical ? h : w, thick = vertical ? w : h;
+      if (node.turned !== undefined) {          // a wheel (#688), seen edge-on: its lines go round as it turns
+        el.firstChild.innerHTML = svg(node, wheel(long, thick, vertical, (flip ? -1 : 1) * node.turned, c, r) + outline);
+        return;
+      }
       const knob = p.cursor !== false ? Math.min(thick * 1.15, long / 3) : 0;
       const at = (knob / 2) + (long - knob) * (flip ? 1 - x : x);       // the handle's middle, from the start
       let s = back;
@@ -128,6 +132,27 @@ function draw(node) {
     default:
       el.firstChild.innerHTML = svg(node, back + outline);
   }
+}
+// A wheel seen edge-on: a cylinder lying across the control, its lines round it WHEEL_LINES to the turn. A line at angle
+// a from the middle of what is seen stands sin(a) of the way to the end, and shows thinner and fainter the nearer the
+// end it is, as a rim's does; the ends are shaded. `turned`: how far it has turned, in its own lengths (a finger moves
+// the rim under it, so a length is 2 radians).
+const WHEEL_LINES = 28;
+function wheel(long, thick, vertical, turned, c, r) {
+  const R = long / 2, step = 2 * Math.PI / WHEEL_LINES;
+  let s = rect(0, 0, vertical ? thick : long, vertical ? long : thick, rgba(c, DIM), r);
+  for (let k = 0; k < 4; k++) {                 // the rim curving away at each end
+    const d = long * 0.05 * (k + 1) / 4, shade = `rgba(0,0,0,${0.16})`;
+    for (const at of [0, long - d]) s += vertical ? rect(0, at, thick, d, shade, 0) : rect(at, 0, d, thick, shade, 0);
+  }
+  const first = ((turned * 2) % step + step) % step - Math.PI / 2;
+  for (let a = first; a < Math.PI / 2; a += step) {
+    const along = vertical ? R - R * Math.sin(a) : R + R * Math.sin(a), face = Math.cos(a);
+    const line = `stroke="${rgba(c, 0.25 + 0.7 * face)}" stroke-width="${(0.6 + 1.8 * face).toFixed(2)}"`;
+    s += vertical ? `<line x1="1" x2="${thick - 1}" y1="${along.toFixed(2)}" y2="${along.toFixed(2)}" ${line}/>`
+                  : `<line y1="1" y2="${thick - 1}" x1="${along.toFixed(2)}" x2="${along.toFixed(2)}" ${line}/>`;
+  }
+  return s;
 }
 const INTERACTIVE = new Set(["BUTTON", "FADER", "XY", "RADIO", "RADIAL", "ENCODER"]);
 function repictureAll() {          // a followed crosspoint rerouted: the pictures that follow one again

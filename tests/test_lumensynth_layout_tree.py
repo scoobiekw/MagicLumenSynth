@@ -248,6 +248,41 @@ def test_a_zoom_rocker_wider_than_tall_has_down_at_its_left_and_an_added_one_is_
     assert layout_tree._prop(value, "orientation") == 1                 # its bar lies under them
 
 
+def test_a_fader_made_a_wheel_is_served_as_a_fader_with_the_wheels_script_beside_the_value(instrument):
+    root, _, fresh = instrument
+    wid = alone(fresh, "fader")
+    swap = {"do": "kind", "page": "perform", "id": wid, "kind": "wheel"}
+    doc, shown, notes, tree, nodes = built(root, fresh, swap)
+    assert notes == [] and stands(shown) == stands(doc)
+    at = frames(doc)[wid][0]
+    read = next(w for w, frame in controller_layout.placed(shown["pages"][0]) if frame == at and w["kind"] != "container")
+    assert read["kind"] == "wheel" and read["settings"] == {"double_tap": "reset", "sensitivity": 0.5}
+    assert read["bind"] == next(w for w, _ in controller_layout.placed(doc["pages"][0]) if w["id"] == wid)["bind"]
+    before, after = names(root), names(tree)
+    wheel, value = (after[n] for n in nodes[wid][:2])
+    assert layout_tree._TYPES[wheel[1]] == "FADER" and touchosc_export.WHEEL_SCRIPT in layout_tree._prop(wheel, "script")
+    assert layout_tree._prop(wheel, "tag") == f"wheel {nodes[wid][1]} 0.5 1" and wheel[4][1] == []      # it sends nothing itself
+    assert layout_tree._prop(wheel, "bar") is False and layout_tree._prop(wheel, "orientation") == 0
+    assert value[0] == before[nodes[wid][1]][0] and value[4] == before[nodes[wid][1]][4]             # the generator's fader sends
+    assert layout_tree._prop(value, "interactive") is False
+    (wx, wy, ww, wh), (vx, vy, vw, vh) = (layout_tree._prop(n, "frame") for n in (wheel, value))
+    assert wh == vh and wy == vy and wx + ww < vx and vw < ww           # the value's bar along its right
+    # turned, it lies across with the value under it; a sensitivity of its own goes in its tag
+    doc, shown, notes, tree, nodes = built(root, fresh, swap, {"do": "turn", "page": "perform", "id": wid})
+    wheel, value = (names(tree)[n] for n in nodes[wid][:2])
+    assert notes == [] and stands(shown) == stands(doc)
+    assert layout_tree._prop(wheel, "orientation") == 1 and layout_tree._prop(value, "orientation") == 1
+    assert layout_tree._prop(wheel, "frame")[1] < layout_tree._prop(value, "frame")[1]
+    section = controller_layout.stored(doc)
+    for p in section["pages"]:
+        for w, _ in controller_layout.placed(p):
+            if w["id"] == wid:
+                w["settings"] = {"sensitivity": 0.25}
+    tree = copy.deepcopy(root)
+    assert layout_tree.arrange(tree, section) == []
+    assert layout_tree._prop(names(tree)[nodes[wid][0]], "tag").split()[2:] == ["0.25", "0"]
+
+
 def test_a_row_of_choices_made_a_grid_is_served_as_its_lines_and_a_grid_made_a_row_as_one(instrument):
     root, _, fresh = instrument
     row, grid = "perform/choice/mirror1/mirror", "perform/choice/side_a_s1_geo/mirror"

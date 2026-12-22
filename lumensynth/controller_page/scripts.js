@@ -1007,7 +1007,7 @@ B.SPRING = (self, env) => {
   };
 };
 
-// The page's own, for a control whose script plays another (a zoom rocker's button, its fader): while this one is
+// The page's own, for a control whose script plays another (a wheel or a zoom rocker's button, its fader): while this one is
 // touched the host's feedback leaves that one alone, and at the release it settles on the host's value, as a touched
 // control does (feedback.js). TouchOSC is sent no value back by the host, so its scripts have no such care to take.
 function plays(self, f) {
@@ -1048,6 +1048,66 @@ B.ROCKER = (self, env, text) => {  // a zoom rocker's button (#688): nudges the 
     self.visible = has;
     const l = self.parent.findByName(self.name + "_label");
     if (l) l.visible = has;
+  };
+};
+
+B.WHEEL = (self, env, text) => {   // a wheel (#688): a drag along it nudges the fader beside it, endlessly; two taps reset
+  const m = /local TAP, GAP, STILL, JUMP = (\d+), (\d+), (\S+), (\d+)/.exec(text) || [0, 250, 300, 0.03, 40];
+  const TAP = +m[1], GAP = +m[2], STILL = +m[3], JUMP = +m[4];
+  let name = null, sensitivity = 0, resets = false;
+  let last = null, jumped = -1000, down = null, tapped = null, travelled = 0, quiet = false;
+  self.turned = 0;                  // the page's own: how far it has turned, for its lines (draw.js)
+  function fader() {
+    if (name === null) {
+      const w = /^wheel (\S+) (\S+) (\S+)/.exec(self.tag || "");
+      if (w) { name = w[1]; sensitivity = tonum(w[2]) ?? 0; resets = w[3] === "1"; }
+    }
+    return name === null ? null : plays(self, self.parent.findByName(name));
+  }
+  function reset() {
+    const f = fader();
+    if (!f || !resets) return;
+    const list = split((/reset:(\S+)/.exec(f.tag || "") || ["", ""])[1]), msgs = f.messages.OSC;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] !== "-" && msgs[i] !== undefined && msgs[i].enabled) { sendOSC(list[i] + "/reset"); return; }
+    }
+  }
+  function touched(on) {
+    const now = getMillis();
+    if (on) {
+      down = now; travelled = 0; last = null;
+      if (now - jumped < JUMP) last = self.values.x;
+      return;
+    }
+    const tap = down !== null && now - down <= TAP && travelled <= STILL;
+    if (!tap) tapped = null;
+    else if (tapped !== null && down - tapped <= GAP) { tapped = null; reset(); }
+    else tapped = now;
+    down = null; last = null;
+    quiet = true; self.values.x = 0.5; quiet = false;
+  }
+  env.onValueChanged = key => {
+    if (key === "touch") touched(self.values.touch);
+    else if (key === "x" && !quiet) {
+      const x = self.values.x;
+      if (!self.values.touch) jumped = getMillis();
+      else if (last === null) last = x;
+      else {
+        const f = fader(), by = x - last;
+        last = x; travelled += Math.abs(by);
+        if (f) {
+          const was = f.values.x;
+          f.values.x = Math.max(0, Math.min(1, was + by * sensitivity));
+          if (f.values.x !== was) self.turned += by;            // its lines turn while the value moves, and stop at its ends
+        }
+      }
+    }
+  };
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    const f = fader();
+    if (value[2] !== undefined) self.color = Color(value[2], value[3], value[4]);
+    self.visible = !f || (f.tag || "").charAt(value[0] - 1) === "1";
   };
 };
 
@@ -1175,6 +1235,7 @@ const MARKERS = [
   ["JOYSTICK", "-- A PTZ head's XY pad as a joystick for MagicLumenSynth"],
   ["SPRING", "-- A fader that springs back for MagicLumenSynth"],
   ["ROCKER", "-- A zoom rocker's button for MagicLumenSynth"],
+  ["WHEEL", "-- A wheel for MagicLumenSynth"],
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],

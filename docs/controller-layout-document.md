@@ -151,6 +151,7 @@ the builder and inert on stage, and binds again if the address comes back.
 | `fader` | a float | `orientation`, `double_tap` (`reset`), `name_inside`, `spring` (`true`: back to rest on release) | fader |
 | `xy` | two floats, X and Y (`bind.x`, `bind.y`) | `double_tap` | XY pad |
 | `joystick` | two floats, sprung to the centre | `modes` (`x`, `y`: the parameters saying rate or position for each axis) | XY pad with the joystick script |
+| `wheel` | a float nudged by a drag along it, endlessly | `sensitivity` (how much of the value's range a drag from one end of it to the other covers, 0.5), `orientation`, `double_tap` (`reset`) | a fader with the wheel script, its handle back at its middle when let go, and a fader that takes no touch: it sends the value and shows it, a bar along its side |
 | `zoom_rocker` | a float nudged up and down | `step` (how much of the value's range a press moves it, 0.05), `repeat` (seconds between nudges while it is held, 0.1; 0: a hold nudges once) | two buttons with the rocker script, + over − (taller than wide) or − left of + (wider), and a fader that takes no touch: it sends the value and shows it, a bar along their side |
 | `choice` | a choice parameter, as a row or a grid | `choices` (the steps, in order), `columns`, `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
 | `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s), `role` (`bypass`: its module's Bypass, which shades its card; with `off`, a choice's Off, where the layout draws that apart from the row; `auto`: the routed camera's `param`, an auto setting, its two `labels`), `armed` (a Take: it blinks while it waits), `readout` (an address whose value it shows: Tap's BPM) | button |
@@ -281,6 +282,9 @@ it is and whether it is there:
   and its tab, and remembers as it did, as a bar that takes no touch; the rocker's two buttons,
   made beside it, move its value (`ROCKER_SCRIPT`). So the kind is new and what it plays is
   untouched;
+- a fader made a wheel keeps the generator's fader the same way, as the bar that shows the
+  value; the wheel, made beside it, moves that value by each move of the finger
+  (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset;
 - a choice made a grid or a row has its rows of steps made again from the generator's: a line's
   row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step.
 
@@ -350,7 +354,6 @@ changes under it (an edit in the app, a module added).
 Not built yet:
 
 - rebinding a widget, its label, colour and settings; pages and tabs of the user's own;
-- the wheel, a kind still to add (Changing a control, below);
 - adding a card, a Group or a module whole (below), a control that follows the tabs, a Nest
   control, or one kept off the layout by `on_controller` (the palette is what the generator
   made); a menu item for `on_controller`;
@@ -372,29 +375,44 @@ What the user asked of the builder on 2026-12-22: "Controls should be resizable,
 limited rotary, I like the edge-on feel, like using a scroll wheel)."
 
 - **Size**: built. The selected widget's corner resizes it on the grid.
-- **Direction**: built (`{"do": "turn"}`, the bar's **Turn**). A fader's `orientation` becomes
-  the other of `vertical` and `horizontal` (the setting says only what isn't the kind's usual: a
-  fader's `horizontal`, a tab row's `vertical`), and its frame's width and height change places
+- **Direction**: built (`{"do": "turn"}`, the bar's **Turn**). A fader's or a wheel's
+  `orientation` becomes the other of `vertical` and `horizontal` (the setting says only what
+  isn't the kind's usual: a fader's `horizontal`, a tab row's `vertical`), and its frame's
+  width and height change places
   about its centre, on the grid and kept on the canvas. The same for a `tab_row`. One Undo step
   ("Turn Hue shift"). Both controllers are served it: the fader's own orientation, its name over
   it as the crossfader's is; a tab row's steps, each with its text and colour, down the row.
 - **Kind**: built (`{"do": "kind", "kind", "columns"}`, the bar's **Kind…**, which lists what the
   selected control can become). A control's `kind` changed for another that plays the same
   thing, its `bind`, label, colour and frame kept, and of its settings those the new kind has,
-  the rest as that kind is made (`controller_layout.MADE`): a float as a `fader` or a
-  `zoom_rocker` (a `wheel` once that kind is added); a choice as a row, or with `columns` a grid
+  the rest as that kind is made (`controller_layout.MADE`): a float as a `fader`, a `wheel` or
+  a `zoom_rocker`; a choice as a row, or with `columns` a grid
   that many across (2 to 4 offered), its frame changed so its steps stay the size they were. A
   toggle or a Trigger has one kind, a `button`. Refused, saying why: a kind that plays something
   else (that is a rebind, not a swap), a fader that springs back, a Router's inputs as a grid.
   One Undo step ("Make Hue shift a zoom rocker", "Make Blend a row"). Both controllers are
   served it (Drawn by both controllers, above).
-- **The wheel**: a kind to add. An endless control seen edge-on, turned by dragging along it as
-  a scroll wheel is: it has no end stops and no position of its own, each move nudges the value
-  by its distance (`sensitivity`: the value's range for a full drag across it), and it stops at
-  the parameter's ends. Not a rotary with a limited sweep. Its lines move as it turns, and the
-  value shows beside it as a fader's does. To settle when it is built: how TouchOSC draws it (its
-  own encoder is a round knob: a fader with a script that sends steps, or the encoder as it is),
-  and whether double tap resets it as a fader's does.
+- **The wheel**: built (the kind `wheel`; **Kind…** offers it for any float that doesn't
+  spring back). An endless control seen edge-on, turned by dragging along it as a scroll wheel
+  is: it has no end stops and no position of its own, each move of the finger nudges the value
+  by the distance moved (`sensitivity`: how much of the value's range a drag from one end of
+  the wheel to the other covers, 0.5 as made), a second stroke goes on from where the value is,
+  and it stops at the parameter's ends. Not a rotary with a limited sweep. The value shows in a
+  bar along its side, as a fader's does. On the controller page its lines move as it turns, and
+  stand still once the value is at an end.
+  - *In TouchOSC it is a fader with a script, not TouchOSC's encoder.* The encoder is a round
+    knob turned about its centre: the limited-rotary feel the user asked not to have, and a
+    control this app has never made (no captured defaults to build one from). A fader is
+    dragged in a straight line along its length, which is the scroll wheel's motion under a
+    finger: the script takes each move as a step and puts the handle back at the middle when
+    the finger lifts, so every stroke starts with the whole length ahead of it. TouchOSC draws
+    a fader's grid lines where they are, so there its lines stand still and the handle follows
+    the finger; only the page draws them turning.
+  - *Double tap resets it* (`double_tap`: `reset`, as a fader's), sending the parameter's
+    reset. A wheel shows no place to drag back to, so a reset is the one quick way to the saved
+    value; and a tap on a wheel moves nothing (the first value of a touch is only where the
+    finger landed), so unlike a fader's there is no jump to put back first and no way to reset
+    by accident while playing it.
 
 ## Adding a Group or a module whole
 

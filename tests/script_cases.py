@@ -315,6 +315,37 @@ case("ROCKER", "on a shared page it takes its tab's colour and hides, with its s
          target(1, 2), expect({"fx_up_label.visible": True}, visible=True)],
      around=[node("fx", "FADER", tag="10 x=/a|- reset:/a|-"), label("fx_up_label")])
 
+# ------------------------------------------------------------ WHEEL: an endless control seen edge-on (#688)
+WHEEL = "wheel fx 0.5 1"
+case("WHEEL", "a drag along it nudges the fader beside it by its distance times its sensitivity; where the finger lands moves nothing",
+     node("fx_wheel", "FADER", tag=WHEEL, x=0.5), [
+         at(1000), touch(True), hand("x", 0.7), expect({"fx.x": 0.3}, sent=[]),
+         hand("x", 0.9), expect({"fx.x": 0.4}), hand("x", 0.5), expect({"fx.x": 0.2}),
+         touch(False), expect({"fx.x": 0.2}, x=0.5)],                   # let go, its handle rests in the middle
+     around=[node("fx", "FADER", x=0.3)])
+case("WHEEL", "it has no end of its own: a stroke goes on from where the value is, which stops at the parameter's ends",
+     node("fx_wheel", "FADER", tag=WHEEL, x=0.5), [
+         at(1000), touch(True), hand("x", 0), hand("x", 1), expect({"fx.x": 0.8}), touch(False),
+         at(2000), touch(True), hand("x", 0), hand("x", 1), expect({"fx.x": 1}), hand("x", 0.9), expect({"fx.x": 0.95}), touch(False)],
+     around=[node("fx", "FADER", x=0.3)])
+case("WHEEL", "a jump that comes before its touch is where the finger landed too",
+     node("fx_wheel", "FADER", tag=WHEEL, x=0.5), [
+         at(1000), hand("x", 0.2), at(1002), touch(True), hand("x", 0.4), expect({"fx.x": 0.4})],
+     around=[node("fx", "FADER", x=0.3)])
+case("WHEEL", "two taps reset the parameter its fader plays now, and a drag is no tap",
+     node("fx_wheel", "FADER", tag=WHEEL, x=0.5), [
+         *tap(1000, 0.8), expect(sent=[]), *tap(1200, 0.8), expect({"fx.x": 0.3}, sent=[["/b/reset", []]]),
+         at(3000), touch(True), hand("x", 0.6), hand("x", 0.9), at(3050), touch(False), *tap(3200, 0.4), expect(sent=[]),
+         *tap(5000, 0.4), *tap(5500, 0.4), expect(sent=[])],             # too far apart
+     around=[node("fx", "FADER", x=0.3, tag="01 x=/a|/b reset:/a|/b", messages=(False, True, True, True))])
+case("WHEEL", "one made without the reset takes no double tap",
+     node("fx_wheel", "FADER", tag="wheel fx 0.5 0", x=0.5), [*tap(1000, 0.8), *tap(1200, 0.8), expect(sent=[])],
+     around=[node("fx", "FADER", x=0.3, tag="reset:/a")])
+case("WHEEL", "on a shared page it takes its tab's colour and hides where the fader isn't",
+     node("fx_wheel", "FADER", tag=WHEEL), [
+         target(2, 2, (0.1, 0.2, 0.3)), expect(visible=False, color=[0.1, 0.2, 0.3]), target(1, 2), expect(visible=True)],
+     around=[node("fx", "FADER", tag="10 x=/a|- reset:/a|-")])
+
 # ------------------------------------------------------------ SPRING, CAMERA: a PTZ camera's focus, its panel
 case("SPRING", "let go, it goes back to its middle and sends 0 to the one the touch began on",
      node("f", "FADER", tag="spring:-|/c/focus_speed", messages=(False, True), x=0.5), [

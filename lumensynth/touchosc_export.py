@@ -2743,6 +2743,115 @@ def rocker(fader, frame, colour, step, repeat, lying, visible=True):
     return out
 
 
+WHEEL_LINES = 24                        # the lines across a wheel in TouchOSC (a fader's grid; the page draws its own, turning)
+WHEEL_SCRIPT = """\
+-- A wheel for MagicLumenSynth (#688): an endless control seen edge-on, dragged along its length
+-- as a scroll wheel is. It is a fader whose own value is only where the finger is: the tag is
+-- "wheel <fader> <sensitivity> <1: a double tap resets>", and each move of the finger nudges the
+-- fader named <fader>, beside it, by the distance moved times <sensitivity> (how much of the
+-- value's range a drag from one end of the wheel to the other covers). That fader, which takes no
+-- touch, sends the value and shows it, and stops at its ends: the wheel has no position of its
+-- own and no end, and let go its handle goes back to its middle.
+-- The first value of a touch is where the finger landed, which moves nothing: TouchOSC jumps a
+-- fader there, after the touch begins or just before it (within JUMP ms, as DOUBLE_TAP_SCRIPT finds).
+-- Two taps (each a touch of at most TAP ms that travels no more than STILL, the second starting
+-- within GAP ms of the first's end) reset the parameter the fader plays now: <its address>/reset,
+-- the address from the fader's own tag's "reset:" word for its first enabled block of messages
+-- (DOUBLE_TAP_SCRIPT's). A tap moves no value, so there is nothing to put back first.
+-- On a page several Groups share, the tab row's notify "target" {t, n, r, g, b} gives it tab t's
+-- colour and hides it for a Group without the fader (the fader's tag's mask, TARGET_SCRIPT's).
+local TAP, GAP, STILL, JUMP = %(tap)d, %(gap)d, %(still)s, 40
+local name, sensitivity, resets = nil, 0, false
+local last = nil                        -- where the finger was, once it has landed
+local jumped = -1000                    -- when the wheel's value last changed with no finger on it
+local down, tapped, travelled = nil, nil, 0
+local quiet = false
+
+local function fader()
+  if name == nil then
+    local s, r
+    name, s, r = string.match(self.tag or "", "^wheel (%%S+) (%%S+) (%%S+)")
+    sensitivity, resets = tonumber(s) or 0, r == "1"
+  end
+  if name == nil then return nil end
+  return self.parent:findByName(name)
+end
+
+local function reset()
+  local f = fader()
+  if f == nil or not resets then return end
+  local list = string.match(f.tag or "", "reset:(%%S+)")
+  local i = 0
+  for address in string.gmatch(list or "", "[^|]+") do
+    i = i + 1
+    local m = f.messages.OSC[i]
+    if address ~= "-" and m ~= nil and m.enabled then
+      sendOSC(address .. "/reset")
+      return
+    end
+  end
+end
+
+local function touched(on)
+  local now = getMillis()
+  if on then
+    down, travelled, last = now, 0, nil
+    if now - jumped < JUMP then last = self.values.x end       -- it jumped to the finger before the touch
+    return
+  end
+  local tap = down ~= nil and now - down <= TAP and travelled <= STILL
+  if not tap then
+    tapped = nil
+  elseif tapped ~= nil and down - tapped <= GAP then
+    tapped = nil
+    reset()
+  else
+    tapped = now
+  end
+  down, last = nil, nil
+  quiet = true
+  self.values.x = 0.5
+  quiet = false
+end
+
+function onValueChanged(key)
+  if key == "touch" then
+    touched(self.values.touch)
+  elseif key == "x" and not quiet then
+    local x = self.values.x
+    if not self.values.touch then
+      jumped = getMillis()
+    elseif last == nil then
+      last = x
+    else
+      local f = fader()
+      local by = x - last
+      last, travelled = x, travelled + math.abs(by)
+      if f ~= nil then f.values.x = math.max(0, math.min(1, f.values.x + by * sensitivity)) end
+    end
+  end
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  local f = fader()
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  self.visible = f == nil or string.sub(f.tag or "", value[1], value[1]) == "1"
+end
+""" % {"tap": TAP_MS, "gap": DOUBLE_TAP_MS, "still": TAP_STILL}
+
+
+def wheel(fader, frame, colour, sensitivity, lying, reset=True, visible=True):
+    """A wheel (WHEEL_SCRIPT) for the fader named `fader`: <fader>_wheel, a fader with no bar whose
+    script nudges that one by `sensitivity` of its range for a drag from end to end; `lying`,
+    across. `reset`: two taps reset what the fader plays."""
+    return node("FADER", fader + "_wheel", frame,
+                [prop("color", "c", colour), prop("orientation", "i", 1 if lying else 0), prop("bar", "b", False),
+                 prop("gridSteps", "i", WHEEL_LINES), prop("visible", "b", visible),
+                 prop("tag", "s", f"wheel {fader} {sensitivity:g} {int(bool(reset))}"), prop("script", "s", WHEEL_SCRIPT)],
+                values=value("x", 0.5) + value("touch", "false"))
+
+
 def is_spring(ip):
     """Whether a fader of `ip`, an (instance, parameter), springs back (SPRING_SCRIPT)."""
     return ip is not None and ip[1].id in SPRINGS and ip[1].type == "float"
