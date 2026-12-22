@@ -217,6 +217,45 @@ def test_an_edit_to_a_widget_in_a_card_is_kept_when_the_card_shows_on_more_tabs_
     assert SATURATION not in placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")
 
 
+def test_a_move_to_where_the_widget_stands_is_refused_and_a_newer_apps_section_is_never_edited(instrument):
+    fresh = instrument[2]
+    _, was = placed(fresh, "perform")[SATURATION]
+    with pytest.raises(controller_layout.LayoutDocumentError, match="stands there already"):
+        layout_builder.edit(None, fresh, {"do": "move", "page": "perform", "id": SATURATION, "frame": was})
+    newer = {**controller_layout.stored(copy.deepcopy(fresh)), "version": controller_layout.VERSION + 1}
+    with pytest.raises(controller_layout.LayoutDocumentError, match="newer"):
+        layout_builder.edit(newer, fresh, {"do": "remove", "page": "perform", "id": SATURATION})
+
+
+def test_a_section_that_holds_something_of_the_users_is_kept_when_nothing_is_edited(instrument):
+    """A page's title the user gave lives in the section's stub: regenerating the page keeps it."""
+    fresh = instrument[2]
+    section, _ = layout_builder.edit(None, fresh, {"do": "remove", "page": "perform", "id": SATURATION})
+    section["pages"][0]["title"] = "Play"
+    section, _ = layout_builder.edit(section, fresh, {"do": "regenerate", "page": "perform", "tab": None})
+    assert section is not None and not controller_layout.edited(section) and section["pages"][0]["title"] == "Play"
+
+
+def test_a_tab_the_generator_no_longer_makes_doesnt_hold_the_rest_of_its_page_back(instrument):
+    """A made-up case: the document keeps an edited tab the generator has dropped. What every tab
+    shows is still one control on the tabs both have, so a move of it is served."""
+    root, _, fresh = instrument
+    doc = copy.deepcopy(fresh)
+    page = doc["pages"][0]
+    page["tabs"].append({**page["tabs"][-1], "id": "dropped", "label": "Old"})
+    controller_layout.mark_edited(page, ["dropped"])
+    section = controller_layout.stored(controller_layout.check(doc))
+    scopes = controller_layout.scopes(fresh["pages"][0])
+    strip = next(w for w in fresh["pages"][0]["widgets"] if scopes[w["id"]] == [None] and w["kind"] == "fader")
+    x, y, w, h = placed(fresh, "perform")[strip["id"]][1]
+    section, _ = layout_builder.edit(section, fresh, {"do": "move", "page": "perform", "id": strip["id"], "frame": [x, y - 16, w, h]})
+    tree, reading = copy.deepcopy(root), {}
+    notes = layout_tree.arrange(tree, section, None, reading)
+    assert not [n for n in notes if "differs" in n]
+    node = reading["nodes"][strip["id"]][0]
+    assert layout_tree._prop(every(tree)[node], "frame")[1] == layout_tree._prop(every(root)[node], "frame")[1] - 16
+
+
 def test_a_patch_without_a_layout_document_has_none_again_once_nothing_is_edited(instrument):
     fresh = instrument[2]
     section, _ = layout_builder.edit(None, fresh, {"do": "regenerate", "page": "perform", "tab": None})

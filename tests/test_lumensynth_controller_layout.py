@@ -599,7 +599,7 @@ def unread(root):
     return out
 
 
-def test_every_control_the_generator_makes_is_a_widgets_of_the_document(instrument):
+def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(instrument):
     """A control the generator makes that the reader doesn't know is left out of the document
     without a word: the builder can't select it, and nothing fails. (A PTZ camera's panel went so
     when the generator gained it, 2026-12-22.) So every control a hand plays is held by a widget,
@@ -607,6 +607,17 @@ def test_every_control_the_generator_makes_is_a_widgets_of_the_document(instrume
     found = unread(instrument[0])
     assert found["lost"] == []
     assert found["navigation"] and found["not read yet"]
+    # a made-up layout: the same panel under a name the list doesn't have is lost, and said to be
+    odd = copy.deepcopy(instrument[0])
+
+    def rename(n):
+        for prop in n[2]:
+            if prop[1] == "name" and NOT_READ_YET.search(str(prop[2])):
+                prop[2] = "page_mystery"
+        for c in n[5]:
+            rename(c)
+    rename(odd)
+    assert sorted(unread(odd)["lost"]) == sorted(found["not read yet"])
 
 
 def test_the_generated_layout_passes_its_own_style_rules_as_a_document(instrument):

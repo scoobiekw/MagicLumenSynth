@@ -788,10 +788,7 @@ def test_a_touched_control_keeps_the_hands_value_and_settles_on_the_hosts_after_
                                 n.children.forEach(walk); }};
             if (L && L.root) walk(L.root); return f; }})()"""
         x = f"{fader}.values.x"
-        deadline = time.monotonic() + 30
-        while not b.evaluate(f"!!{fader} && document.body.className === 'on'"):
-            assert time.monotonic() < deadline, "the page never drew the layout"
-            time.sleep(0.2)
+        until_true(b, f"!!{fader} && !!document.body && document.body.className === 'on'", why="the page never drew the layout")
         b.evaluate(f"{fader}.set('touch', true, 'touch')")
         b.evaluate(f"{fader}.set('x', 0.2, 'touch')")
         time.sleep(0.5)
@@ -976,8 +973,7 @@ def test_a_pickers_matrix_fed_inputs_show_what_their_outputs_route_and_follow_a_
             controller.stop()
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):
     """A fader released in Safari went back, then forward (#686): an echo of an earlier value, held
     back by Wi-Fi, came after the release. Until the host answers the page's sync, no other feedback
@@ -990,10 +986,7 @@ def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):
                                 n.children.forEach(walk); }};
             if (L && L.root) walk(L.root); return f; }})()"""
         x = f"{fader}.values.x"
-        deadline = time.monotonic() + 30
-        while not b.evaluate(f"!!{fader} && document.body.className === 'on'"):
-            assert time.monotonic() < deadline, "the page never drew the layout"
-            time.sleep(0.2)
+        until_true(b, f"!!{fader} && !!document.body && document.body.className === 'on'", why="the page never drew the layout")
         # the page's syncs held back, as a slow network would
         b.evaluate("""(() => { const send = WebSocket.prototype.send; window.__held = [];
             WebSocket.prototype.send = function (d) {
@@ -1166,10 +1159,7 @@ def test_a_wifi_drop_that_says_nothing_reconnects_and_takes_the_hosts_values(wc,
 
 def drawn(b):
     """Wait for the page to draw the layout and connect."""
-    deadline = time.monotonic() + 30
-    while not b.evaluate(f"!!{FADER} && document.body.className === 'on'"):
-        assert time.monotonic() < deadline, "the page never drew the layout"
-        time.sleep(0.2)
+    until_true(b, f"!!{FADER} && !!document.body && document.body.className === 'on'", why="the page never drew the layout")
 
 
 def one_client(wc, other=None, timeout=10.0):
@@ -1183,8 +1173,7 @@ def one_client(wc, other=None, timeout=10.0):
     raise AssertionError(f"clients: {wc.status()['clients']}")
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_a_drag_reports_touch_to_output_and_a_touch_screen_keeps_clear_of_the_bottom_edge(wc, host):
     """#686: a drag on the page is timed from the touch to the frame going to Output, shown in
     File > Settings; on a touch screen the layout stops short of the bottom edge's system gesture."""
@@ -1209,8 +1198,7 @@ def test_a_drag_reports_touch_to_output_and_a_touch_screen_keeps_clear_of_the_bo
             time.sleep(0.1)
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_back_from_the_background_the_page_connects_afresh_in_its_own_place(wc, host):
     """#686: iPadOS freezes a page in the background and the socket may die unseen. Back after more
     than AWAY ms, the page connects again at once; the host closes its old socket, so it never holds
@@ -1236,8 +1224,7 @@ def test_back_from_the_background_the_page_connects_afresh_in_its_own_place(wc, 
         assert b.evaluate("window.__loaded === true && document.body.className === 'on'")   # no reload
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_a_socket_gone_silent_is_given_up_and_the_page_reconnects(wc, host, monkeypatch):
     """#686: a Wi-Fi drop leaves the socket open in the browser's eyes, perhaps for minutes. With no
     pong for STALE ms the page gives it up and connects again, in its own place."""

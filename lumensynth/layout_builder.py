@@ -106,6 +106,9 @@ def _move(doc, page, op):
     width, height = (min(max(LEAST, v), most) for v, most in zip((width, height), doc["canvas"]))
     x, y = (max(0, min(v, most - size)) for v, size, most in zip((x, y), (width, height), doc["canvas"]))   # kept on the canvas
     resized = [width, height] != list(parts[0][0]["frame"][2:])
+    if all(list(w["frame"]) == [x - ox, y - oy, width, height] and "moves" not in (w.get("settings") or {})
+           for w, _, (ox, oy), _ in parts):
+        raise Error(f"{_called(parts[0][0])} stands there already")     # at the canvas's edge, say: no step for Undo
     scopes = _edited(page, parts)
     for w, _, (ox, oy), _ in parts:
         w["frame"] = [x - ox, y - oy, width, height]
@@ -149,6 +152,8 @@ def edit(section, fresh, op):
     document the generator makes of the patch now. Raises controller_layout.LayoutDocumentError."""
     if not isinstance(op, dict):
         raise Error("an edit is an object")
+    if section is not None and not controller_layout.editable(controller_layout.check(section)):
+        raise Error("this patch's layout was made by a newer MagicLumenSynth: it is shown, and kept as it is")
     doc = controller_layout.drawn(controller_layout.check(section), fresh) if section is not None else copy.deepcopy(fresh)
     do = op.get("do")
     page = _page(doc, op.get("page"))
@@ -165,7 +170,9 @@ def edit(section, fresh, op):
     else:
         raise Error(f"the builder has no edit {do!r}")
     kept = controller_layout.stored(controller_layout.check(doc))
-    return (kept if controller_layout.edited(kept) else None), did       # a patch with nothing edited has none
+    # nothing edited, and nothing else of the user's in it (a page's title, the pages' order): the patch has none
+    plain = not controller_layout.edited(kept) and kept == controller_layout.stored(controller_layout.check(copy.deepcopy(fresh)))
+    return (None if plain else kept), did
 
 
 def palette(fresh):

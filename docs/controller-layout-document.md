@@ -330,7 +330,9 @@ rest generated; one to a widget in a card is one to every tab the card shows on,
 kept whole. Both controllers have one control for a widget whatever tabs show it, so where a
 widget's tabs were edited apart (it is two in the document, the second with "~" after its id) an
 edit is done to every part of it. The section is saved with the patch (File > Save), and a
-patch with nothing edited has none, again once everything edited is regenerated.
+patch with nothing edited has none, again once everything edited is regenerated. (A section that holds
+something else of the user's, a page's title say, is kept.) A section a newer app wrote is shown
+and never edited: the builder refuses, and says why.
 
 The page that edits is told the builder's state after each of its edits, and when the layout
 changes under it (an edit in the app, a module added).

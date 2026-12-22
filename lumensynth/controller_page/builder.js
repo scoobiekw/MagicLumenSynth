@@ -9,9 +9,14 @@ const ov = Object.assign(document.createElement("div"), {id: "eov"});
 const HANDLE = 16, SLOP = 3;            // canvas px: a corner handle's reach, and how far a touch moves before it drags
 let state = null, on = false, playing = false, sel = null, drag = null, items = [], here = null, held = [], addedFrom = null;
 let asked = false;                      // an edit was asked, and its answer hasn't come
+let wanted = false;                     // this page asked to edit, and hasn't asked to stop
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
-function ask(edit) { asked = asked || typeof edit === "object"; wsSend({edit}); }
+function ask(edit) {
+  asked = asked || typeof edit === "object";
+  if (typeof edit === "string") wanted = edit === "begin";
+  wsSend({edit});
+}
 function say(text) {
   toast.textContent = text; toast.classList.add("on");
   clearTimeout(say.timer); say.timer = setTimeout(() => toast.classList.remove("on"), 5000);
@@ -176,7 +181,7 @@ function enter() {
   stage.append(ov);
 }
 function leave() {
-  on = false; state = null; sel = null; drag = null; asked = false;
+  on = false; state = null; sel = null; drag = null; asked = false; wanted = false;
   release(); closePanes();
   document.documentElement.classList.remove("editing");
   ov.remove();
@@ -189,8 +194,9 @@ function nudge(dx, dy) {
   const it = items.find(i => i.id === sel);
   if (!it) return;
   if (asked) return;                    // a held key repeats: each step from where the last one landed
-  const [x, y, w, h] = frameOf(it);
-  ask({do: "move", page: it.page.id, id: it.id, frame: [x + dx, y + dy, w, h]});
+  const [x, y, w, h] = frameOf(it), [cw, ch] = state.doc.canvas;
+  const to = [Math.max(0, Math.min(x + dx, cw - w)), Math.max(0, Math.min(y + dy, ch - h))];     // kept on the canvas
+  if (to[0] !== x || to[1] !== y) ask({do: "move", page: it.page.id, id: it.id, frame: [...to, w, h]});
 }
 function pane(el, fill) {             // open it with what `fill` lists, or close it when it shows that already
   const again = el.classList.contains("open") && el.filled === fill;
@@ -263,6 +269,7 @@ builder.hello = h => {
 builder.heard = m => {
   if (m.error) say(m.error);
   if (!m.editing) { if (on) leave(); return; }
+  if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.editing;
   if (!on) enter();
   if (drag && !asked) return;           // the patch changed elsewhere mid-drag: drawn when the drag ends

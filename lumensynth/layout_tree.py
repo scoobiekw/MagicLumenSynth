@@ -569,10 +569,12 @@ def uncopied(w):
     return ""
 
 
-def _on_tabs(page, where, ids):
-    """The tabs of `page` that show any of the widgets `ids` (`where`: controller_layout.scopes)."""
+def _on_tabs(page, where, ids, among):
+    """The tabs, of those `among`, on which `page` shows any of the widgets `ids` (`where`:
+    controller_layout.scopes). `among`: the tabs both the document's page and the generator's
+    have, since an edited tab the generator dropped, or one it gained, shows nothing of the other's."""
     every = {t["id"] for t in page.get("tabs", [])}
-    return set().union(*(every if where[i] == [None] else set(where[i]) for i in ids))
+    return set().union(*(every if where[i] == [None] else set(where[i]) for i in ids)) & among
 
 
 def _plays_as(part, w):
@@ -631,6 +633,7 @@ def arrange(root, section, palette=None, reading=None):
                 continue
             ids[wid] = [n[0] for n in _copied(nodes[like], w, frame, nodes[(PAGE, theirs["id"])])]
         shown, showed = controller_layout.scopes(page), controller_layout.scopes(theirs)
+        both = {t["id"] for t in page.get("tabs", [])} & {t["id"] for t in theirs.get("tabs", [])}
         for wid, (w, frame) in was.items():
             # the widget, and the "~" parts a tab keeps of it when its tabs aren't edited together
             # (controller_layout.mark_edited): the tree has one control for them all
@@ -639,7 +642,7 @@ def arrange(root, section, palette=None, reading=None):
                 _remove(nodes[wid])
                 continue
             mine = now[parts[0]]
-            if _on_tabs(page, shown, parts) != _on_tabs(theirs, showed, [wid]) or any(_stands(*now[i]) != _stands(*mine) for i in parts):
+            if _on_tabs(page, shown, parts, both) != _on_tabs(theirs, showed, [wid], both) or any(_stands(*now[i]) != _stands(*mine) for i in parts):
                 notes.append(f'"{wid}" on page "{page["id"]}" differs between the tabs that share it')
                 continue
             if not all(_plays_as(now[i][0], w) for i in parts):
