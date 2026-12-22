@@ -14,12 +14,14 @@ const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
 function ask(edit) {
   asked = asked || typeof edit === "object";
-  if (typeof edit === "string") wanted = edit === "begin";
+  if (typeof edit === "string") wanted = edit !== "end";
   wsSend({edit});
 }
-function say(text) {
+function say(text, take) {              // take: another page has the turn at editing, so with a button that takes it
   toast.textContent = text; toast.classList.add("on");
-  clearTimeout(say.timer); say.timer = setTimeout(() => toast.classList.remove("on"), 5000);
+  if (take) toast.append(Object.assign(document.createElement("button"), {type: "button", id: "etake", textContent: "Take over",
+    onclick: () => { toast.classList.remove("on"); ask("take"); }}));
+  clearTimeout(say.timer); say.timer = setTimeout(() => toast.classList.remove("on"), take ? 15000 : 5000);
 }
 // every widget of the document: its frame on the canvas, the tabs that show it (null: every tab), its page, its container
 function widgets() {
@@ -268,12 +270,16 @@ window.addEventListener("keydown", e => {
   e.preventDefault();
 });
 // ---- what the host says
+builder.offered = may => {              // whether pages may edit: on connect, and whenever the setting changes
+  document.documentElement.classList.toggle("can-edit", !!may);
+  if (!may && on) leave();
+};
 builder.hello = h => {
-  document.documentElement.classList.toggle("can-edit", !!h.edit);
+  builder.offered(h.edit);
   if (on) ask("begin");                 // back on a new socket: the turn at editing went with the old one
 };
 builder.heard = m => {
-  if (m.error) say(m.error);
+  if (m.error) say(m.error, m.held);
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.editing;

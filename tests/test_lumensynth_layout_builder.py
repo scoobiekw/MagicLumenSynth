@@ -429,6 +429,32 @@ def test_the_builder_undoes_layout_edits_and_leaves_the_node_graphs_steps_to_the
     builder.end("tablet")
 
 
+def test_an_undo_that_arrives_as_the_app_edits_the_node_graph_leaves_that_step_alone(running, monkeypatch):
+    # scoobiekw/MagicLumenSynth#841: the page's Undo is done on the frame thread, a frame after it
+    # was asked. An edit of the app's that lands in between is then the patch's last step, and
+    # the builder takes back steps of the Layout document only.
+    host, builder = running
+    state = builder.begin("tablet")
+    _, was = placed(state["doc"], "perform")[SATURATION]
+    builder.edit("tablet", {"do": "move", "page": "perform", "id": SATURATION, "frame": [was[0] + 40, was[1], was[2], was[3]]})
+    at_next_frame = host.at_next_frame
+
+    def after_the_apps_edit(fn, *args, **kwargs):          # the app's page renames a box before the frame takes the Undo
+        monkeypatch.setattr(host, "at_next_frame", at_next_frame)
+        host.apply_edits([{"op": "rename", "id": "crossfader", "name": "Crossfade"}])
+        return at_next_frame(fn, *args, **kwargs)
+    monkeypatch.setattr(host, "at_next_frame", after_the_apps_edit)
+    with pytest.raises(ValueError, match="Nothing of the layout to undo"):
+        builder.edit("tablet", {"do": "undo"})
+    assert host.history()["undo"] not in (None, "Move Saturation")      # the app's step: still the patch's last
+    assert next(i for i in host.patch()["instances"] if i["id"] == "crossfader")["name"] == "Crossfade"
+    assert controller_layout.edited(host.patch()[controller_layout.FIELD])          # and the move still stands
+    host.undo()                                                         # the app's Undo takes its own step back,
+    assert builder.edit("tablet", {"do": "undo"})["redo"] == "Move Saturation"      # and then the builder's is next
+    assert controller_layout.FIELD not in host.patch()
+    builder.end("tablet")
+
+
 def test_one_page_edits_at_a_time_and_only_while_it_is_allowed(running):
     host, builder = running
     builder.begin("tablet")
@@ -445,6 +471,25 @@ def test_one_page_edits_at_a_time_and_only_while_it_is_allowed(running):
     with pytest.raises(ValueError, match="on air"):
         builder.begin("phone")
     assert builder.editor is None
+
+
+def test_a_page_takes_the_turn_from_one_left_in_edit_mode(running):
+    # scoobiekw/MagicLumenSynth#841: a tablet left in edit mode doesn't keep the other from editing
+    host, builder = running
+    builder.begin("tablet")
+    with pytest.raises(layout_builder.Held, match="Another controller is editing"):
+        builder.begin("phone")
+    state, was = builder.take("phone")
+    assert was == "tablet" and builder.editor == "phone"
+    assert state["names"][SATURATION] == "Saturation"       # the builder's state, as begin gives it
+    with pytest.raises(layout_builder.Held):
+        builder.edit("tablet", {"do": "remove", "page": "perform", "id": SATURATION})
+    assert controller_layout.FIELD not in host.patch()
+    assert builder.take("phone")[1] is None                 # its own turn already: nobody's taken
+    builder.on_air = lambda: "Video Out is on air"
+    with pytest.raises(ValueError, match="on air") as refused:
+        builder.take("tablet")
+    assert not isinstance(refused.value, layout_builder.Held) and builder.editor == "phone"
 
 
 # --- over the web controller's socket
@@ -510,6 +555,61 @@ def test_pages_are_told_whether_they_may_edit_and_refused_when_they_may_not(serv
         page.close()
 
 
+def test_a_second_page_takes_the_edit_turn_over_its_socket_and_the_first_is_told(served):
+    host, builder, controller = served
+    tablet, phone = Page(controller.port), Page(controller.port)
+    try:
+        for p in (tablet, phone):
+            synced(p)
+        tablet.send({"edit": "begin"})
+        state = tablet.until(lambda m: "editing" in m, timeout=10)["editing"]
+        _, was = placed(state["doc"], "perform")[SATURATION]
+        phone.send({"edit": "begin"})
+        refused = phone.until(lambda m: "editing" in m, timeout=10)
+        assert refused["editing"] is None and refused["held"] is True       # the page offers to take the turn
+        phone.send({"edit": "take"})
+        taken = phone.until(lambda m: "editing" in m, timeout=10)
+        assert "error" not in taken and taken["editing"]["names"][SATURATION] == "Saturation"
+        told = tablet.until(lambda m: "editing" in m, timeout=10)
+        assert told["editing"] is None and "took over" in told["error"] and "held" not in told
+        move = {"do": "move", "page": "perform", "id": SATURATION, "frame": [was[0] + 40, was[1], was[2], was[3]]}
+        tablet.send({"edit": move})                         # the first page's turn is over
+        late = tablet.until(lambda m: "editing" in m, timeout=10)
+        assert late["editing"] is None and late["held"] is True and controller_layout.FIELD not in host.patch()
+        phone.send({"edit": move})
+        assert phone.until(lambda m: "editing" in m, timeout=10)["editing"]["undo"] == "Move Saturation"
+    finally:
+        tablet.close()
+        phone.close()
+
+
+def test_open_pages_are_told_when_allow_editing_changes_and_the_one_that_edits_stops(served):
+    # scoobiekw/MagicLumenSynth#841: no reload to see Edit layout come or go
+    host, builder, controller = served
+    allowed = [False]
+    builder.offered = lambda: allowed[0]
+    tablet, phone = Page(controller.port), Page(controller.port)
+    try:
+        for p in (tablet, phone):
+            assert p.until(lambda m: "hello" in m)["hello"]["edit"] is False
+        allowed[0] = True
+        controller.tell_editing()
+        for p in (tablet, phone):
+            assert p.until(lambda m: "edit" in m)["edit"] is True
+        tablet.send({"edit": "begin"})
+        assert tablet.until(lambda m: "editing" in m, timeout=10)["editing"]
+        allowed[0] = False
+        controller.tell_editing()
+        over = tablet.until(lambda m: "editing" in m)       # the page that edits: its editing is over, and why
+        assert over["editing"] is None and "Allow editing" in over["error"]
+        for p in (tablet, phone):
+            assert p.until(lambda m: "edit" in m)["edit"] is False
+        assert builder.editor is None
+    finally:
+        tablet.close()
+        phone.close()
+
+
 # --- the page's edit mode, in a browser
 
 BUILDER = "window.__lumen.builder"
@@ -556,6 +656,69 @@ def test_the_page_moves_resizes_removes_and_undoes_a_widget_by_touch(served):
     while builder.editor is not None and time.monotonic() < end:
         time.sleep(0.02)
     assert builder.editor is None
+
+
+SHOWN = "getComputedStyle(document.getElementById('%s')).display !== 'none'"
+EDITING = f"{BUILDER}.on && {BUILDER}.items.length > 20"
+PLAYING = f"!{BUILDER}.on && !document.getElementById('eov')"
+
+
+@in_a_browser
+def test_the_page_shows_and_hides_edit_layout_as_allow_editing_changes_without_a_reload(served):
+    # scoobiekw/MagicLumenSynth#841
+    host, builder, controller = served
+    allowed = [False]
+    builder.offered = lambda: allowed[0]
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        assert not b.evaluate(SHOWN % "ebtn")
+        b.evaluate("window.__sameLoad = true")              # gone if the page were loaded again
+        allowed[0] = True
+        controller.tell_editing()
+        until_true(b, SHOWN % "ebtn", why="Edit layout never appeared when editing was allowed")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, EDITING, why="the page never started editing")
+        allowed[0] = False
+        controller.tell_editing()                           # under a page in edit mode: it leaves it
+        until_true(b, f"{PLAYING} && !document.documentElement.classList.contains('can-edit')",
+                   why="the page stayed in edit mode with editing switched off")
+        assert not b.evaluate(SHOWN % "ebtn") and not b.evaluate(SHOWN % "ebar")
+        assert "Allow editing" in b.evaluate("document.getElementById('etoast').textContent")
+        assert b.evaluate("window.__sameLoad === true")
+    assert builder.editor is None
+
+
+@in_a_browser
+def test_a_second_page_takes_the_edit_turn_from_one_left_in_edit_mode_which_drops_back_to_play(served):
+    # scoobiekw/MagicLumenSynth#841: two tablets, the first left in edit mode
+    host, builder, controller = served
+    url = f"http://127.0.0.1:{controller.port}/?k={CODE}"
+    frame = f"(() => {{ const b = {BUILDER}, it = b.items.find(i => i.id === '{HUE}'); return it ? b.frameOf(it) : null; }})()"
+    with page_probe.Browser(url, size=(1024, 768), gpu=False) as first, \
+            page_probe.Browser(url, size=(1024, 768), gpu=False) as second:
+        for b in (first, second):
+            wait_for_the_layout(b)
+            until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        first.evaluate("document.getElementById('ebtn').click()")
+        until_true(first, EDITING, why="the first page never started editing")
+        second.evaluate("document.getElementById('ebtn').click()")
+        until_true(second, "!!document.getElementById('etake')", why="the second page isn't offered the turn")
+        assert "Another controller is editing" in second.evaluate("document.getElementById('etoast').textContent")
+        assert not second.evaluate(f"{BUILDER}.on") and first.evaluate(f"{BUILDER}.on")
+        second.evaluate("document.getElementById('etake').click()")
+        until_true(second, EDITING, why="the second page never took the turn")
+        until_true(first, PLAYING, why="the first page stayed in edit mode after its turn was taken")
+        assert "took over" in first.evaluate("document.getElementById('etoast').textContent")
+        assert first.evaluate(SHOWN % "ebtn") and not first.evaluate(SHOWN % "ebar")    # back to Play, Edit layout offered
+        assert not second.evaluate(SHOWN % "etoast")
+        x, y, w, h = second.evaluate(frame)                 # and the second edits: both pages are served it
+        canvas_drag(second, [x + w / 2, y + h / 2], [x + w / 2 + 40, y + h / 2])
+        until_true(second, f"{BUILDER}.state.undo === 'Move Hue shift'", why="the second page's move never came back from the host")
+        node = builder.reading["nodes"][HUE][0]
+        moved = ("(() => { const n = [...document.querySelectorAll('.n')].map(e => e.__node).find(n => n.id === '%s');"
+                 " return n ? n.frame.x : null; })()" % node)
+        at = second.evaluate(moved)
+        until_true(first, f"{moved} === {at}", why="the first page was never served the second's edit")
 
 
 @in_a_browser
