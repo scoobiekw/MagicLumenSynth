@@ -435,7 +435,7 @@ def test_the_page_moves_resizes_removes_and_undoes_a_widget_by_touch(served):
     host, builder, controller = served
     frame = f"(() => {{ const b = {BUILDER}, it = b.items.find(i => i.id === '{HUE}'); return it ? b.frameOf(it) : null; }})()"
     with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
-        until_true(b, "document.body.className === 'on' && document.documentElement.classList.contains('can-edit')", WAIT,
+        until_true(b, "!!document.body && document.body.className === 'on' && document.documentElement.classList.contains('can-edit')", WAIT,
                    why="the page isn't offered Edit layout")
         b.evaluate("document.getElementById('ebtn').click()")
         until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", WAIT, why="the page never started editing")
