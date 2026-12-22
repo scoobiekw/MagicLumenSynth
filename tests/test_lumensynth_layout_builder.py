@@ -284,6 +284,75 @@ def test_a_widget_of_another_page_is_added_as_a_copy_that_plays_the_same(instrum
     assert len(both) == 2 and first in both         # each has an id of its own, and keeps it
 
 
+def setup_card(fresh):
+    """A module's card of a Setup page, each of its controls playing one thing: (its page's id, the container)."""
+    return next((p["id"], w) for p in fresh["pages"] if p["menu"] == "setup" and "tabs" not in p
+                for w in p["widgets"] if w["kind"] == "container" and not layout_tree.uncopied(w))
+
+
+def test_a_modules_card_is_added_whole_with_a_widget_for_each_of_its_controls(instrument):
+    fresh = instrument[2]
+    _, source = setup_card(fresh)
+    section, did = layout_builder.edit(None, fresh, {"do": "add", "page": "perform", "from": source["id"], "at": [2000, 40]})
+    name = source["id"].rsplit("/", 1)[1].replace("_", " ").capitalize()
+    assert did == f"Add {name}"
+    drawn = placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")
+    (cid, (card, frame)), = ((i, at) for i, at in drawn.items() if i.startswith("added/container/"))
+    assert frame == [1024 - source["frame"][2], 40, *source["frame"][2:]]              # whole, as big as it is, kept on the canvas
+    assert card["label"] == name and card["settings"] == {**source["settings"], "of": source["id"]}
+    assert [(w["kind"], w["frame"], w.get("bind"), w.get("settings")) for w in card["widgets"]] == \
+           [(w["kind"], w["frame"], w.get("bind"), w.get("settings")) for w in source["widgets"]]
+    ids = [w["id"] for w in card["widgets"]]
+    assert all(i.startswith(f"added/{w['kind']}/") for i, w in zip(ids, card["widgets"])) and len(set(ids)) == len(ids)
+    # its controls are then edited singly, and the card goes with what is left of them
+    section, did = layout_builder.edit(section, fresh, {"do": "remove", "page": "perform", "id": ids[0]})
+    section, did = layout_builder.edit(section, fresh, {"do": "remove", "page": "perform", "id": cid})
+    assert did == f"Remove {name}"
+    assert not [i for i in placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform") if i.startswith("added/")]
+    offered = {w["id"]: w for p in layout_builder.palette(fresh) for w in p["widgets"]}
+    assert offered[source["id"]] == {"id": source["id"], "label": f"{name.lower()} · the whole card", "kind": "container", "why": ""}
+
+
+def test_a_made_up_card_is_added_with_its_heading_and_one_whose_control_cant_be_says_which():
+    inner = [widget("gain", frame=(8, 32, 48, 200), bind={"address": "/lumensynth/made/gain"}),
+             widget("head", kind="label", frame=(8, 4, 100, 20), settings={"text": "Made", "size": 14})]
+    tabbed = [widget("each", frame=(8, 32, 48, 200), bind={"address": {"a": "/lumensynth/one/gain", "b": "/lumensynth/two/gain"}})]
+    fresh = document(a_page(id="p", tabs=[{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], widgets=[widget("p/container/made", kind="container", frame=(16, 64, 120, 240), settings={"card": True}, widgets=inner),
+                                             widget("p/container/sides", kind="container", frame=(200, 64, 120, 240), settings={"card": True}, widgets=tabbed)]),
+                     a_page(id="q", title="Other"))
+    for p in fresh["pages"]:
+        p.update(ownership="generated", source=p["id"])
+    section, did = layout_builder.edit(None, fresh, {"do": "add", "page": "q", "from": "p/container/made", "at": [40, 80]})
+    assert did == "Add Made"
+    (card, frame), = (at for i, at in placed(section, "q").items() if i.startswith("added/container/"))
+    assert frame == [40, 80, 120, 240] and [w["kind"] for w in card["widgets"]] == ["fader", "label"]
+    with pytest.raises(controller_layout.LayoutDocumentError, match="Sides: a control on this card can't be added yet"):
+        layout_builder.edit(None, fresh, {"do": "add", "page": "q", "from": "p/container/sides", "at": [0, 0]})
+
+
+def test_a_card_resized_scales_its_widgets_with_it_and_moved_takes_them_as_they_are(instrument):
+    inner = [widget("gain", frame=(8, 32, 48, 200), bind={"address": "/lumensynth/made/gain"}),
+             widget("deep", kind="container", frame=(64, 32, 48, 200), widgets=[widget("pan", frame=(8, 8, 32, 96), bind={"address": "/lumensynth/made/pan"})]),
+             widget("head", kind="label", frame=(8, 4, 100, 20), settings={"text": "Made", "size": 14})]
+    fresh = made_up(widget("card", kind="container", frame=(16, 64, 120, 240), settings={"card": True}, widgets=inner))
+    section, did = layout_builder.edit(None, fresh, {"do": "move", "page": "p", "id": "card", "frame": [200, 64, 120, 240]})
+    assert did == "Move Card" and [w["frame"] for w in placed(section, "p")["card"][0]["widgets"]] == [w["frame"] for w in inner]
+    section, did = layout_builder.edit(section, fresh, {"do": "move", "page": "p", "id": "card", "frame": [200, 64, 240, 120]})
+    assert did == "Resize Card"
+    now = placed(section, "p")
+    assert [now[i][0]["frame"] for i in ("gain", "deep", "pan", "head")] == [[16, 16, 96, 100], [128, 16, 96, 100], [16, 4, 64, 48], [16, 2, 200, 10]]
+    section, _ = layout_builder.edit(section, fresh, {"do": "move", "page": "p", "id": "card", "frame": [200, 64, 8, 8]})
+    assert all(min(now[2:]) >= 1 for _, now in placed(section, "p").values())          # however small: every widget still has a size
+    # on the instrument: a Setup page's card, added to the Perform page and made a quarter the size, its controls in it still
+    _, source = setup_card(instrument[2])
+    section, _ = layout_builder.edit(None, instrument[2], {"do": "add", "page": "perform", "from": source["id"], "at": [8, 40]})
+    card = next(w for w in section["pages"][0]["widgets"] if w["id"].startswith("added/container/"))
+    width, height = card["frame"][2] // 2, card["frame"][3] // 2
+    section, _ = layout_builder.edit(section, instrument[2], {"do": "move", "page": "perform", "id": card["id"], "frame": [8, 40, width, height]})
+    small = next(w for w in section["pages"][0]["widgets"] if w["id"] == card["id"])
+    assert all(0 <= x and 0 <= y and x + w <= width + 1 and y + h <= height + 1 for x, y, w, h in (w["frame"] for w in small["widgets"]))
+
+
 def test_what_cant_be_added_yet_says_why(instrument):
     fresh = instrument[2]
     for wid, why in ((SATURATION, "each tab"), (next(w["id"] for w in fresh["pages"][0]["widgets"] if w["kind"] == "container"), "card")):
@@ -711,3 +780,29 @@ def test_the_page_turns_a_fader_and_swaps_its_kind_from_its_bar(served):
         card = next(w["id"] for w in builder.reading["doc"]["pages"][0]["widgets"] if w["kind"] == "container")
         b.evaluate(f"{BUILDER}.select('{card}')")
         assert b.evaluate("document.getElementById('eturn').disabled && document.getElementById('ekind').disabled")     # a card has neither
+
+
+@in_a_browser
+def test_the_page_adds_a_modules_card_whole_from_add(served):
+    host, builder, controller = served
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        _, source = setup_card(builder.reading["fresh"])
+        b.evaluate("document.getElementById('eaddb').click()")
+        b.evaluate("(() => { const f = document.getElementById('efind'); f.value = 'whole card'; f.dispatchEvent(new Event('input')); })()")
+        name = source["id"].rsplit("/", 1)[1].replace("_", " ") + " · the whole card"
+        offered = "[...document.querySelectorAll('#elist button')]"
+        assert name in b.evaluate(f"{offered}.map(e => e.textContent)")                 # its name alone: no "(container)" after it
+        assert b.evaluate(f"{offered}.some(e => e.disabled)")                           # a Perform card plays each tab's own: not yet
+        b.evaluate(f"{offered}.find(e => e.textContent === {json.dumps(name)}).click()")
+        until_true(b, f"({BUILDER}.selected || '').startsWith('added/container/')", why="the added card never came back selected")
+        card = b.evaluate(f"{BUILDER}.selected")
+        inner = [w["id"] for w in placed(builder.reading["doc"], "perform")[card][0]["widgets"]]
+        assert len(inner) == len(source["widgets"])
+        drawn = "[...document.querySelectorAll('.n')].map(e => e.__node.id)"
+        until_true(b, f"{json.dumps([builder.reading['nodes'][i][0] for i in [card, *inner]])}.every(i => {drawn}.includes(i))",
+                   why="the card and its controls aren't drawn")
+        assert b.evaluate(f"{BUILDER}.state.undo").startswith("Add ")

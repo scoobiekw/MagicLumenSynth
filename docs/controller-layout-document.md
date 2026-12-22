@@ -276,6 +276,9 @@ it is and whether it is there:
 - a widget the generator doesn't make is drawn as a copy of the generator's widget of its kind
   that plays the same, of any page, where it makes one: the copy is a control of its own, with
   ids that stay the same each time the layout is made, among its page's widgets on every tab;
+- a card added whole is a copy of the generator's card (the one its `of` setting names) and of
+  each of its controls and headings; the card's copy is named for its Bypass's copy, as the
+  generator's is, so that Bypass dims it;
 - a fader or a tab row turned has its own orientation, a fader's name over it as the
   crossfader's is, a tab row's steps down it;
 - a fader made a zoom rocker keeps the generator's fader, which still sends, follows the host
@@ -328,7 +331,8 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - **Turn** (a fader's or a tab row's direction) and **Kind…** (another kind that plays the
   same: Changing a control, below),
   **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
-  makes that plays one thing, found by name; what can't be added yet says why), **Regenerate…**
+  makes that plays one thing, or of a module's card whole, found by name; what can't be added
+  yet says why), **Regenerate…**
   (this tab, or the whole page, back to what the generator makes: an overwrite);
 - **Undo / Redo**: the patch's own (Edit > Undo in the app's page too): each edit is one step,
   named for what it did ("Move Saturation"). The builder takes back steps of the Layout document
@@ -354,9 +358,10 @@ changes under it (an edit in the app, a module added).
 Not built yet:
 
 - rebinding a widget, its label, colour and settings; pages and tabs of the user's own;
-- adding a card, a Group or a module whole (below), a control that follows the tabs, a Nest
-  control, or one kept off the layout by `on_controller` (the palette is what the generator
-  made); a menu item for `on_controller`;
+- adding a Group whole, or a module the generator laid out no card for (below), a control or
+  a card that follows the tabs (a Perform side's cards), a Nest control, or one kept off the
+  layout by `on_controller` (the palette is what the generator made); a menu item for
+  `on_controller`;
 - adding to the tab shown alone: an added widget shows on every tab of its page, and what every
   tab shows goes back to generated only with the whole page;
 - one tab alone of several that share a control: Regenerate for one such tab makes it generated
@@ -416,10 +421,10 @@ limited rotary, I like the edge-on feel, like using a scroll wheel)."
 
 ## Adding a Group or a module whole
 
-The builder's palette (still to build) offers every parameter singly, and a Group or a module
-whole: a container with a widget for each of its controls, which are then edited singly like any
-other. What comes with it is what the `on_controller` flag leaves on, the same that the
-generator lays out:
+The builder's palette offers every parameter singly, and a Group or a module whole: a
+container with a widget for each of its controls, which are then edited singly like any other.
+What comes with it is what the `on_controller` flag leaves on, the same that the generator lays
+out:
 
 - **A Group** brings its Controls but those marked `"on_controller": false` on the Control
   (`groups.on_controller`: the flag that was `"touchosc": false`, still read under that name).
@@ -427,6 +432,17 @@ generator lays out:
   `"on_controller": {"zoom": false}` on the instance (`controller_flag.py`). The generator leaves
   such a parameter off its pages, the strip and a Nest page's marks; it is not counted as left
   out, and it still answers over OSC and MIDI.
+
+Built: **a module's card whole** (Add…, "uvc1 geo · the whole card"; `{"do": "add", "from": the
+card's id}`). Every card the generator makes is offered, and added as big as it is, kept on the
+canvas: a container called what the card was (its `label`), its `"of"` setting naming the
+generator's card it is a copy of, with a widget of its own for each control and heading, at the
+places they had in it. One Undo step ("Add Uvc1 geo"). Its controls are then moved, resized,
+turned, swapped and removed singly, and **resizing the card scales its widgets with it** (any
+card: moving it takes them as they are). Their text keeps its size, so a card made much smaller
+crowds its names. A card with a control that plays a different parameter on each tab (a Perform
+side's) can't be added yet, and says so. Not built: a Group whole (its Controls have no card of
+their own to copy), and a module the generator made no card for.
 
 A flagged control can still be dragged on singly: the flag says what comes with the whole, and
 what the generator places, not what a widget may bind. Both flags are set in the patch's JSON

@@ -246,7 +246,7 @@ function fillAdd() {
     const found = group.widgets.filter(w => !find || `${group.page} ${w.label} ${w.kind}`.toLowerCase().includes(find));
     if (!found.length) continue;
     list.append(Object.assign(document.createElement("p"), {textContent: group.page}));
-    for (const w of found.slice(0, 60)) choice(list, `${w.label} (${w.kind.replace("_", " ")})`, w.why ? null : () => {
+    for (const w of found.slice(0, 60)) choice(list, w.kind === "container" ? w.label : `${w.label} (${w.kind.replace("_", " ")})`, w.why ? null : () => {
       addedFrom = new Set(widgets().map(i => i.id));
       ask({do: "add", page: here.page.id, from: w.id, at: [snap(W / 2), snap(H / 2 - 80)]});
     }, w.why);

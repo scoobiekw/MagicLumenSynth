@@ -248,6 +248,32 @@ def test_a_zoom_rocker_wider_than_tall_has_down_at_its_left_and_an_added_one_is_
     assert layout_tree._prop(value, "orientation") == 1                 # its bar lies under them
 
 
+def test_a_card_added_whole_is_served_as_a_copy_of_the_card_and_of_each_of_its_controls(instrument):
+    root, _, fresh = instrument
+    source = next(w for p in fresh["pages"] if p["menu"] == "setup" and "tabs" not in p
+                  for w in p["widgets"] if w["kind"] == "container" and not layout_tree.uncopied(w))
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "perform", "from": source["id"], "at": [8, 40]})
+    doc = controller_layout.drawn(controller_layout.check(section), fresh)
+    card = next(w for w in doc["pages"][0]["widgets"] if w["id"].startswith("added/container/"))
+    section, _ = layout_builder.edit(section, fresh, {"do": "move", "page": "perform", "id": card["id"], "frame": [16, 48, *card["frame"][2:]]})
+    tree, reading = copy.deepcopy(root), {}
+    assert layout_tree.arrange(tree, section, None, reading) == []
+    by_id = {n[0]: n for n in names(tree).values()}
+    assert len(by_id) == len(names(tree))                                # every node an id and a name of its own
+    box = by_id[reading["nodes"][card["id"]][0]]
+    assert layout_tree._rect(box) == [16, 48, *card["frame"][2:]]        # the Perform page's corner is the canvas's
+    for mine, theirs in zip(card["widgets"], source["widgets"]):
+        control, made = by_id[reading["nodes"][mine["id"]][0]], by_id[reading["nodes"][theirs["id"]][0]]
+        assert control[1] == made[1] and control[4] == made[4]           # the same control, playing the same
+        assert layout_tree._rect(control) == [16 + mine["frame"][0], 48 + mine["frame"][1], *layout_tree._rect(made)[2:]]
+    named = layout_tree._name(box).removesuffix("_card")                 # its Bypass's copy finds it by name, as the generator's does
+    assert layout_tree._name(box).endswith("_card") and named in names(tree) and named not in names(root)
+    shown = layout_tree.from_tree(tree)                                  # read back: a card where it was put, holding its widgets
+    back = next(w for w in shown["pages"][0]["widgets"] if w["kind"] == "container" and w["frame"] == [16, 48, *card["frame"][2:]])
+    held = [(w["kind"], w["frame"]) for w in back["widgets"]]            # (and what of the Perform page it was put over)
+    assert all((w["kind"], w["frame"]) in held for w in card["widgets"])
+
+
 def test_a_copy_on_a_later_page_of_a_fader_made_a_wheel_is_still_a_fader_of_its_own(instrument):
     root, _, fresh = instrument
     wid = alone(fresh, "fader")

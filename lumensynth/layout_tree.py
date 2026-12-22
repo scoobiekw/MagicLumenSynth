@@ -689,20 +689,40 @@ def _renewed(n, wid, base, own):
         _renewed(c, wid, base, own)
 
 
-def _copied(entry, widget, frame, page):
+def _own(base, wid):
+    """The name of the copy, for the widget `wid`, of the control named `base`."""
+    return f"{base}~{re.sub(r'[^0-9A-Za-z]+', '_', wid)}"
+
+
+def _copied(entry, widget, frame, page, named=None):
     """A copy of the nodes of one of the generator's widgets (`entry`), for `widget` of the
     document, standing at `frame` on the canvas among `page`'s (its (PAGE, id) entry). The copy
-    plays what the original plays; its first node is the control."""
+    plays what the original plays; its first node is the control. `named`: (the start of its
+    nodes' names, what the copy's have there), where that isn't the control's name with the
+    widget's id (a card's: `_card_named`)."""
     _, (ox, oy), nodes = entry
     home, corner, _ = page
     made = copy.deepcopy(nodes)
-    base = _name(nodes[0])
+    base, own = named or (_name(nodes[0]), _own(_name(nodes[0]), widget["id"]))
     for n in made:
-        _renewed(n, widget["id"], base, f"{base}~{re.sub(r'[^0-9A-Za-z]+', '_', widget['id'])}")
+        _renewed(n, widget["id"], base, own)
     x, y, w, h = _rect(nodes[0])
     _move((home, (ox, oy), made), [x + ox, y + oy, w, h], frame, widget, to=corner)
     home[5].extend(made)
     return made
+
+
+def _card_named(card, entry, alike, nodes):
+    """How the copy of a card's nodes (`entry`) is named for the added card `card`: after the copy
+    of the control the card is named for, as the generator's is (<its Bypass>_card: BYPASS_SCRIPT
+    finds its card so, and dims it). None where the card has that control no more."""
+    name = _name(entry[2][0])
+    for inner in card.get("widgets", []):
+        like = alike.get(_plays(inner))
+        first = nodes[like][2][0] if like in nodes and nodes[like][2] else None
+        if first is not None and _name(first) + "_card" == name:
+            return _name(first), _own(_name(first), inner["id"])
+    return None
 
 
 def _remove(entry):
@@ -719,14 +739,22 @@ def _stands(widget, frame):
 def _plays(w):
     """What makes two widgets copies of one control: what they play, and their kind, or that it
     plays a float (the builder swaps those kinds for one another)."""
+    if w["kind"] == controller_layout.CONTAINER:    # a card: itself, or the generator's that it was added as a copy of
+        return w["kind"], (w.get("settings") or {}).get("of") or w["id"]
+    if w["kind"] == "label":
+        return w["kind"], json.dumps(w.get("settings"), sort_keys=True)
     return "float" if w["kind"] in controller_layout.FLOATS else w["kind"], json.dumps(w.get("bind"), sort_keys=True)
 
 
 def uncopied(w):
     """Why a widget like `w`, which the generator doesn't make, can't be drawn as a copy of one it
     makes yet, or "" when it can."""
-    if w["kind"] == controller_layout.CONTAINER:
-        return "a card can't be added whole yet"
+    if w["kind"] == controller_layout.CONTAINER:    # a card: whole, so each of its controls
+        why = next((r for r in map(uncopied, w.get("widgets", [])) if r), "")
+        return f"a control on this card can't be added yet: {why.split(': it can')[0]}" if why else ""
+    if w["kind"] == "label":                        # a heading: its text, or the name the host sends it
+        follow = (w.get("settings") or {}).get("follow")
+        return "it shows a different name on each tab: it can't be added yet" if isinstance(follow, dict) else ""
     if "inputs" in (w.get("settings") or {}):
         return "a Nest control follows its output's routing: it can't be added yet"
     if any(isinstance(v, dict) for v in (w.get("bind") or {}).values()):
@@ -779,7 +807,7 @@ def arrange(root, section, palette=None, reading=None):
     for p in fresh["pages"]:
         for w, _ in controller_layout.placed(p):
             kinds[w["id"]] = w["kind"]
-            if w.get("bind") and w["kind"] != controller_layout.CONTAINER:
+            if w.get("bind") or w["kind"] in (controller_layout.CONTAINER, "label"):
                 alike.setdefault(_plays(w), w["id"])
     notes = []
     asmade = {}                                     # a widget's nodes as the generator made them, kept where its kind is changed: what a later page's copy of it is made of
@@ -802,7 +830,8 @@ def arrange(root, section, palette=None, reading=None):
                 continue
             home, corner, _ = nodes[(PAGE, theirs["id"])]
             source = asmade.get(like, nodes[like])
-            copies = _copied(source, w, frame, (home, corner, []))
+            named = _card_named(w, source, alike, nodes) if w["kind"] == controller_layout.CONTAINER else None
+            copies = _copied(source, w, frame, (home, corner, []), named)
             shapes = {id(c): _rect(n) for c, n in zip(copies, source[2])}
             _turned((home, corner, copies), w, frame, shapes)
             _formed((home, corner, copies), w, frame, shapes)

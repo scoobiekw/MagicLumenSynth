@@ -4,13 +4,15 @@ it does to a patch's Layout document (controller_layout.py).
 `edit` is one thing the builder's page asks, done to the document: a new section for the patch to
 store, and what it did, for Undo.
     {"do": "move", "page": id, "id": widget id, "frame": [x, y, w, h]}
-        where the widget stands on the canvas now, and how big (a container takes its widgets
+        where the widget stands on the canvas now, and how big (a container resized scales its
+        widgets with it; a container takes its widgets
         with it; a Nest control stands there whatever its output routes)
     {"do": "remove", "page": id, "id": widget id}       a container goes with its widgets
     {"do": "add", "page": id, "from": widget id, "at": [x, y]}
         a copy of a widget the generator makes, of any page, added to this one where every tab
-        shows it, on the canvas and at most a third of it either way; not yet a container, a Nest
-        control, or one that plays something else on each tab
+        shows it, on the canvas and at most a third of it either way; or of a module's card, whole
+        and as big as it is, with a widget for each of its controls, then edited singly. Not yet a
+        Nest control, or one that plays something else on each tab (or a card with one)
     {"do": "turn", "page": id, "id": widget id}
         a fader's, a wheel's or a tab row's direction, the other of vertical and horizontal: its frame's
         width and height change places about its centre, on the grid and kept on the canvas
@@ -109,7 +111,22 @@ def _called(w):
     if words:
         return words[-1].replace("_", " ").capitalize()
     last = w["id"].rsplit("/", 1)[-1]               # a Nest mark, a crosspoint: which of them
+    if w["kind"] == controller_layout.CONTAINER and not w["id"].startswith(ADDED):
+        return last.replace("_", " ").capitalize()  # a module's card: its instance
     return (w["kind"].replace("_", " ") + (f" {last}" if last.isdigit() else "")).capitalize()
+
+
+def _scaled(widgets, sx, sy):
+    """The widgets of a container that was made `sx` as wide and `sy` as high, with it: each
+    one's edges where they were of its width and height, no smaller than a point; a container's
+    own widgets with it."""
+    for w in widgets:
+        x, y, width, height = w["frame"]
+        left, top = int(round(x * sx)), int(round(y * sy))
+        now = [left, top, max(1, int(round((x + width) * sx)) - left), max(1, int(round((y + height) * sy)) - top)]
+        if w["kind"] == controller_layout.CONTAINER:
+            _scaled(w["widgets"], now[2] / width if width else 1, now[3] / height if height else 1)
+        w["frame"] = now
 
 
 def _move(doc, page, op):
@@ -123,6 +140,8 @@ def _move(doc, page, op):
         raise Error(f"{_called(parts[0][0])} stands there already")     # at the canvas's edge, say: no step for Undo
     scopes = _edited(page, parts)
     for w, _, (ox, oy), _ in parts:
+        if w["kind"] == controller_layout.CONTAINER and resized:        # a card resized: its widgets with it
+            _scaled(w["widgets"], width / w["frame"][2] if w["frame"][2] else 1, height / w["frame"][3] if w["frame"][3] else 1)
         w["frame"] = [x - ox, y - oy, width, height]
         if "moves" in (w.get("settings") or {}):    # a Nest control: one place now, whatever is routed
             w["settings"] = {k: v for k, v in w["settings"].items() if k != "moves"}
@@ -265,11 +284,22 @@ def _add(doc, fresh, page, op):
         raise Error(f"{_called(source)}: {why}")
     x, y = _whole(op.get("at"), 2)
     used = {w["id"] for p in doc["pages"] for w, _ in controller_layout.placed(p)}
-    wid = next(i for i in iter(lambda: f"{ADDED}{source['kind']}/{secrets.token_hex(3)}", None) if i not in used)
-    w = {k: copy.deepcopy(v) for k, v in source.items() if k != "tabs"}
-    width, height = (min(v, most // 3) for v, most in zip(source["frame"][2:], doc["canvas"]))    # a Setup page's fader is the page high
-    w.update(id=wid, frame=[max(0, min(x, doc["canvas"][0] - width)), max(0, min(y, doc["canvas"][1] - height)),
-               width, height])
+
+    def own(made):                                  # an id of its own, and its widgets': it shows where its page or its card does
+        wid = next(i for i in iter(lambda: f"{ADDED}{made['kind']}/{secrets.token_hex(3)}", None) if i not in used)
+        used.add(wid)
+        made.update(id=wid)
+        made.pop("tabs", None)
+        for inner in made.get("widgets", []):
+            own(inner)
+    w = copy.deepcopy(source)
+    whole = source["kind"] == controller_layout.CONTAINER
+    if whole:                                       # a card: as big as it is, called what it was, and which card it is a copy of
+        w.update(label=_called(source), settings={**(source.get("settings") or {}), "of": source["id"]})
+    own(w)
+    width, height = (min(v, most if whole else most // 3) for v, most in zip(source["frame"][2:], doc["canvas"]))    # a Setup page's fader is the page high
+    w = {k: w[k] for k in ("id", "kind", "frame", "bind", "label", "colour", "settings", "widgets") if k in w}
+    w.update(frame=[max(0, min(x, doc["canvas"][0] - width)), max(0, min(y, doc["canvas"][1] - height)), width, height])
     page.setdefault("widgets", []).append(w)
     controller_layout.mark_edited(page, [None])
     return f"Add {_called(w)}"
@@ -311,10 +341,12 @@ def edit(section, fresh, op):
 def palette(fresh):
     """What the builder offers to add: [{"page": a page's title, "widgets": [{"id", "label",
     "kind", "why": why it can't be added yet, or ""}]}] of the generator's document `fresh`: every
-    widget that plays something, named with the instance it plays ("side a s1 color · Saturation")."""
+    widget that plays something, named with the instance it plays ("side a s1 color · Saturation"),
+    and before a card's its card whole."""
     def offered(widgets):
         for w in widgets:
             if w["kind"] == controller_layout.CONTAINER:
+                yield {"id": w["id"], "label": f"{_called(w).lower()} · the whole card", "kind": w["kind"], "why": layout_tree.uncopied(w)}
                 yield from offered(w["widgets"])
             elif w["kind"] != "label" and w.get("bind"):
                 of = _plays(w)[:-1]             # the instance, or the Matrix and its output
