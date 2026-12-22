@@ -417,14 +417,14 @@ def test_what_the_tree_cant_show_yet_is_noted_and_left_as_the_generator_made_it(
     perform["widgets"].append(widget("w-new", frame=(900, 100, 48, 200), bind={"address": "/lumensynth/nothing/made"}))
     shown, notes, _ = arranged(root, controller_layout.stored(doc))
     assert notes == ['"w-new" on page "perform" is not one the generator makes'] and frames(shown) == frames(fresh)
-    # one side's tab edited alone: the Saturation fader it shares with the other three can't stand apart yet
+    # Perform's strip, one control for all its tabs: one of it that a section written by hand has some tabs show
     doc = copy.deepcopy(fresh)
     perform = doc["pages"][0]
-    controller_layout.mark_edited(perform, ["side_a_src1"])
-    fader = next(w for w, _ in controller_layout.placed(perform) if w["id"] == "perform/fader/side_a_s1_color/saturation")
-    fader["frame"] = [fader["frame"][0] + 30, *fader["frame"][1:]]
+    controller_layout.mark_edited(perform, [None, *(t["id"] for t in perform["tabs"])])
+    strip = next(w for w in perform["widgets"] if controller_layout.scopes(perform)[w["id"]] == [None] and w["kind"] == "fader")
+    strip["tabs"] = ["side_a_src1"]
     shown, notes, _ = arranged(root, controller_layout.stored(doc))
-    assert notes == ['"perform/fader/side_a_s1_color/saturation" on page "perform" differs between the tabs that share it']
+    assert notes == [f'"{strip["id"]}" on page "perform" differs between the tabs that share it']
     assert frames(shown) == frames(fresh)
     rebound = edit(fresh, 0, alone(fresh, "fader"), lambda w: w.update(bind={"address": "/lumensynth/crossfader/crossfade"}))[1]
     assert "plays something else" in arranged(root, rebound)[1][0]
@@ -565,7 +565,7 @@ def test_the_app_arranges_the_export_off_the_hosts_lock(tmp_path, monkeypatch):
         seen["generated"] = bool(held)
         return "<lexml/>", {"left_out": []}
 
-    def exported(xml, info, section, palette=None):
+    def exported(xml, info, section, palette=None, maker=None):
         seen.update(arranged=bool(held), section=section)
         return b"file", {**info, "notes": []}
     monkeypatch.setattr(touchosc_export, "xml_for_patch", xml_for_patch)

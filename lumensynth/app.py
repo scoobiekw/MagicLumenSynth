@@ -478,6 +478,7 @@ from .host import Host
 from .host import armable
 from .host import canvas_size
 from .layout_builder import Builder
+from .layout_builder import Locked
 from .link_clock import open_session as open_link_session
 from .live import AUTO
 from .live import FPS
@@ -2275,7 +2276,7 @@ class App:
             return (*touchosc_export.xml_for_patch(patch, dict(host.graph.instances), title, palette, host.saved_patch()),
                     controller_layout.of(patch))
         xml, info, section = host.read(generated)
-        data, info = layout_tree.exported(xml, info, section, palette)     # off the lock, as the served layout is arranged
+        data, info = layout_tree.exported(xml, info, section, palette, Locked(host))    # off the lock, as the served layout is arranged
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):

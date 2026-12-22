@@ -2638,6 +2638,8 @@ SPRING_SCRIPT = """\
 -- runs only while the fader is held. Its messages send as any fader's; the tag's word
 -- "spring:<address>|...|-" gives, for each block of them, the speed's address ("-": an ordinary
 -- parameter's). Let go, the fader goes back to its middle and sends 0 to the one the touch began on.
+-- "<address>/reset" is a parameter that is no speed, sprung in the builder (#688): let go, it is
+-- reset to its value in the patch as saved, and the host's feedback moves the fader there.
 local springs, driving = nil, nil
 
 local function spring()
@@ -2662,9 +2664,226 @@ function onValueChanged(key)
   elseif driving ~= nil then
     local address = driving
     driving = nil
+    if string.sub(address, -6) == "/reset" then
+      sendOSC(address)
+      return
+    end
     if spring() == address then self.values.x = 0.5 end
     sendOSC(address, 0)
   end
+end
+"""
+
+HOLD_SCRIPT = """\
+-- A button held to act for MagicLumenSynth (#688), after any other script of the control: the
+-- tag's word "hold:<seconds>:<toggle or press>:<address>|...|-" gives how long, and for each block of
+-- its messages (which only receive) the address it plays ("-": none), the first block enabled the
+-- one it plays now (TARGET_SCRIPT's). Held that long, its ring (<button>_ring) fills and it sends:
+-- a toggle the other of 1 and 0, a press the address alone; let go sooner it sends nothing. A
+-- toggle is lit while the host says it is on.
+local wait, toggles, plays = nil, false, {}
+local ring, pressed, sent = nil, nil, false
+local quiet = false
+local states = {}                       -- an address in lower case -> whether the host says it is on
+local hold_init, hold_changed, hold_heard = init, onValueChanged, onReceiveOSC
+local hold_update, hold_retargeted = update, retargeted
+
+local function playing()
+  if wait == nil then
+    local seconds, what, list = string.match(self.tag or "", "hold:([%d%.]+):(%a+):(%S+)")
+    wait, toggles, plays = tonumber(seconds) or 0, what == "toggle", {}
+    for a in string.gmatch(list or "", "[^|]+") do plays[#plays + 1] = a end
+  end
+  local msgs = self.messages.OSC
+  local per = #msgs / math.max(1, #plays)
+  for i, a in ipairs(plays) do
+    local m = msgs[(i - 1) * per + 1]
+    if a ~= "-" and m ~= nil and m.enabled then return a end
+  end
+  return nil
+end
+
+local function fill(v)
+  if ring == nil then ring = self.parent:findByName(self.name .. "_ring") end
+  if ring ~= nil then ring.values.x = v end
+end
+
+local function lit()
+  if pressed ~= nil then return end
+  local a = playing()
+  quiet = true
+  if toggles and a ~= nil and states[string.lower(a)] then self.values.x = 1 else self.values.x = 0 end
+  quiet = false
+end
+
+function init()
+  if hold_init ~= nil then hold_init() end
+  fill(0)
+end
+
+function onValueChanged(key)
+  if quiet then return end
+  if hold_changed ~= nil then hold_changed(key) end
+  if key == "touch" then
+    if self.values.touch then
+      pressed, sent = getMillis(), false
+    else
+      pressed = nil
+      fill(0)
+      lit()
+    end
+  elseif key == "x" then
+    lit()                               -- the button's own release, come after the touch ended
+  end
+end
+
+function onReceiveOSC(message)
+  playing()
+  local path, arg = string.lower(message[1]), message[2][1]
+  for _, a in ipairs(plays) do
+    if string.lower(a) == path then
+      if arg ~= nil then states[path] = (tonumber(arg.value) or 0) > 0.5 end
+      lit()
+      return true
+    end
+  end
+  if hold_heard ~= nil then return hold_heard(message) end
+  return false
+end
+
+function update()
+  if hold_update ~= nil then hold_update() end
+  if pressed == nil or sent then return end
+  local a = playing()
+  local t = 1
+  if wait > 0 then t = (getMillis() - pressed) / (wait * 1000) end
+  if t < 1 then
+    fill(t)
+    return
+  end
+  sent = true
+  fill(1)
+  if a == nil then return end
+  if not toggles then
+    sendOSC(a)
+    return
+  end
+  local on = not states[string.lower(a)]
+  states[string.lower(a)] = on
+  if on then sendOSC(a, 1) else sendOSC(a, 0) end
+end
+
+function retargeted()
+  if hold_retargeted ~= nil then hold_retargeted() end
+  pressed = nil
+  fill(0)
+  lit()
+end
+"""
+
+
+COLOUR_SCRIPT = """\
+-- A control in a colour of its own for MagicLumenSynth (#688), after every other script of the
+-- control: the tab row's notify "target" {t, n, r, g, b} points it at tab t's Group as ever, but
+-- without tab t's colour, so it keeps the one it was given in the builder.
+local coloured = onReceiveNotify
+function onReceiveNotify(key, value)
+  if key == "target" then value = {value[1], value[2]} end
+  if coloured ~= nil then coloured(key, value) end
+end
+"""
+
+
+COLOUR_PAD_SCRIPT = """\
+-- A colour pad for MagicLumenSynth (#688), an XY pad that picks a colour, after any other script of
+-- the control: its hue from left to right, and upwards from black through the full colour, halfway,
+-- to white. The tag's word "colour:<address>|...|-" gives, for each block of its messages (which
+-- only receive), the address it plays ("-": none), the first block enabled the one it plays now
+-- (TARGET_SCRIPT's). Moved, it sends that address the red, green and blue, 0 to 1, and is drawn in
+-- them; the host's colour ("#rrggbb") for each address is kept, and the one it plays shown.
+local plays = nil
+local heard = {}                        -- an address in lower case -> {r, g, b} the host has, or was sent
+local quiet = false
+local pad_heard, pad_notified = onReceiveOSC, onReceiveNotify
+
+local function playing()
+  if plays == nil then
+    plays = {}
+    for a in string.gmatch(string.match(self.tag or "", "colour:(%S+)") or "", "[^|]+") do plays[#plays + 1] = a end
+  end
+  local msgs = self.messages.OSC
+  for i, a in ipairs(plays) do
+    if a ~= "-" and msgs[i] ~= nil and msgs[i].enabled then return a end
+  end
+  return nil
+end
+
+local function within(v) return math.max(0, math.min(1, v)) end
+
+local function mixed(x, y)
+  local h = x * 6
+  local c = {within(math.abs(h - 3) - 1), within(2 - math.abs(h - 2)), within(2 - math.abs(h - 4))}
+  for i = 1, 3 do
+    if y <= 0.5 then c[i] = c[i] * y * 2 else c[i] = c[i] + (1 - c[i]) * (y * 2 - 1) end
+  end
+  return c
+end
+
+local function drawn(c)                 -- a near black still shows where the pad is
+  local low = math.max(0, 0.2 - math.max(c[1], c[2], c[3]))
+  self.color = Color(c[1] + low, c[2] + low, c[3] + low)
+end
+
+local function show()
+  local a = playing()
+  local c = a ~= nil and heard[string.lower(a)] or nil
+  if c == nil or self.values.touch then return end
+  local most, least = math.max(c[1], c[2], c[3]), math.min(c[1], c[2], c[3])
+  local d = most - least
+  quiet = true
+  if d > 0 then                         -- a grey has no hue: it stays where it was across
+    local h
+    if most == c[1] then h = (c[2] - c[3]) / d
+    elseif most == c[2] then h = 2 + (c[3] - c[1]) / d
+    else h = 4 + (c[1] - c[2]) / d end
+    if h < 0 then h = h + 6 end
+    self.values.x = h / 6
+  end
+  self.values.y = (most + least) / 2
+  quiet = false
+  drawn(c)
+end
+
+function onValueChanged(key)
+  if quiet or (key ~= "x" and key ~= "y") then return end
+  local a = playing()
+  if a == nil then return end
+  local c = mixed(self.values.x, self.values.y)
+  heard[string.lower(a)] = c
+  drawn(c)
+  sendOSC(a, c[1], c[2], c[3])
+end
+
+function onReceiveOSC(message)
+  playing()
+  local path, arg = string.lower(message[1]), message[2][1]
+  for _, a in ipairs(plays) do
+    if string.lower(a) == path then
+      local r, g, b = string.match(tostring(arg ~= nil and arg.value or ""), "^#(%x%x)(%x%x)(%x%x)$")
+      if r ~= nil then heard[path] = {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255} end
+      show()
+      return true
+    end
+  end
+  if pad_heard ~= nil then return pad_heard(message) end
+  return false
+end
+
+function onReceiveNotify(key, value)
+  if pad_notified ~= nil then
+    if key == "target" then pad_notified(key, {value[1], value[2]}) else pad_notified(key, value) end
+  end
+  if key == "target" then show() end
 end
 """
 
@@ -3974,17 +4193,21 @@ def _size_for(text, width, sizes):
     return next((s for s in sizes if len(text) * TEXT_PX[s] <= width), sizes[-1])
 
 
-def _fader_nodes(pp, name, slot, frame, colour, orientation=0):
+def _fader_nodes(pp, name, slot, frame, colour, orientation=0, spring=False):
+    """A fader. `spring`: one that goes back to its parameter's saved value when let go, whatever
+    it plays (the builder's setting; a speed, is_spring, always springs, to 0)."""
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
     remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
     msgs += _remembering(remember)
     springs = [is_spring(ip) for ip in slot.params]
     word = reset_word([None if s else a for s, a in zip(springs, slot.addresses())])
-    if any(springs):
+    if spring:
+        word = "spring:" + "|".join("-" if a is None else a if s else a + "/reset" for s, a in zip(springs, slot.addresses())) + " " + word
+    elif any(springs):
         word = spring_word([ip if s else None for s, ip in zip(springs, slot.params)]) + " " + word
     props = (_shared_props(slot, colour, remember=remember, word=word) + [prop("orientation", "i", orientation)]
-             + _script(slot, (SPRING_SCRIPT if any(springs) else "") + DOUBLE_TAP_SCRIPT, remember=bool(remember)))
+             + _script(slot, (SPRING_SCRIPT if spring or any(springs) else "") + DOUBLE_TAP_SCRIPT, remember=bool(remember)))
     return node("FADER", name, frame, props,
                 values=value("x", pp.saved_norm(slot.present[0])) + value("touch", "false"), messages=msgs)
 

@@ -355,6 +355,49 @@ case("SPRING", "let go, it goes back to its middle and sends 0 to the one the to
 case("SPRING", "an ordinary parameter's block stays where it was let go",
      node("f", "FADER", tag="spring:-|/c/focus_speed", messages=(True, False), x=0.5), [
          touch(True), hand("x", 0.9), touch(False), expect(x=0.9, sent=[])])
+case("SPRING", "sprung in the builder, a parameter that is no speed is reset as it is let go",
+     node("f", "FADER", tag="spring:/c/hue/reset|-", messages=(True, False), x=0.2), [
+         touch(True), hand("x", 0.9), expect(sent=[]), touch(False), expect(x=0.9, sent=[["/c/hue/reset", []]])])
+HELD = [node("b_ring", "RADIAL")]
+case("HOLD", "a toggle held long enough sends the other of what the host says, let go sooner nothing",
+     node("b", tag="hold:0.5:toggle:/c/on", messages=(True,)), [
+         init(), at(0), touch(True), press(), at(300), update(), expect({"b_ring.x": 0.6}, sent=[]),
+         touch(False), release(), update(), expect({"b_ring.x": 0}, x=0, sent=[]),
+         at(1000), touch(True), press(), at(1500), update(), expect({"b_ring.x": 1}, sent=[["/c/on", [1]]]),
+         at(1600), update(), expect(sent=[]), release(), touch(False), expect({"b_ring.x": 0}, x=1),
+         at(2000), touch(True), press(), at(2500), update(), expect(sent=[["/c/on", [0]]]), touch(False), release(), expect(x=0)],
+     around=HELD)
+case("HOLD", "it is lit while the host says so, and stays so whichever comes first of its release and the touch's end",
+     node("b", tag="hold:1:toggle:/c/on"), [
+         init(), hear("/C/on", 1), expect(took=[True], x=1), touch(True), press(), touch(False), release(), expect(x=1, sent=[]),
+         hear("/c/on", 0), expect(x=0), hear("/c/other", 1), expect(took=[False], x=0)], around=HELD)
+case("TARGET+HOLD", "a press on a shared page sends to the tab's address, and a tab picked under it ends the hold",
+     node("b", tag="11 hold:0.5:press:/a/take|/b/take", messages=(True, False)), [
+         init(), target(2, 2, (0.1, 0.2, 0.3)), expect(enabled=[False, True], color=[0.1, 0.2, 0.3]),
+         at(0), touch(True), press(), at(500), update(), expect(sent=[["/b/take", []]]), touch(False), release(),
+         at(1000), touch(True), press(), target(1, 2), at(1600), update(), expect({"b_ring.x": 0}, sent=[])], around=HELD)
+case("TARGET+COLOUR", "pointed at a tab, a control in a colour of its own keeps it",
+     node("f", "FADER", tag="11", color=BASE, messages=(True, False)), [
+         target(2, 2, (1, 0, 0)), expect(enabled=[False, True], color=BASE)])
+case("COLOUR", "what another script is told besides is told it still",
+     node("f", "FADER", color=BASE), [notify("resync"), target(1, 1, (1, 0, 0)), expect(color=BASE)])
+case("COLOUR_PAD", "a colour picked is sent as its red, green and blue, and drawn: hue across, black to white upwards",
+     node("p", "XY", tag="colour:/c/tint", messages=(True,), x=0, y=0), [
+         touch(True), hand("x", 0.5), hand("y", 0.5), expect(color=[0, 1, 1], sent=[["/c/tint", [0, 0, 0]], ["/c/tint", [0, 1, 1]]]),
+         hand("y", 1), expect(color=WHITE, sent=[["/c/tint", [1, 1, 1]]]), hand("y", 0.25), expect(color=[0, 0.5, 0.5], sent=[["/c/tint", [0, 0.5, 0.5]]]),
+         hand("y", 0), expect(color=[0.2, 0.2, 0.2], sent=[["/c/tint", [0, 0, 0]]])])
+case("COLOUR_PAD", "the host's colour puts it where that is picked, a grey where it was across, and sends nothing back",
+     node("p", "XY", tag="colour:/c/tint", messages=(True,), x=0.3, y=0), [
+         hear("/C/tint", "#ffffff"), expect(took=[True], x=0.3, y=1, color=WHITE),
+         hear("/c/tint", "#0000ff"), expect(took=[True], x=4 / 6, y=0.5, color=[0, 0, 1]),
+         hear("/c/tint", "#ff00ff"), expect(took=[True], x=5 / 6, y=0.5),
+         hear("/c/tint", "none"), hear("/c/other", "#ff0000"), expect(took=[True, False], x=5 / 6, sent=[]),
+         touch(True), hear("/c/tint", "#ff0000"), expect(took=[True], x=5 / 6), touch(False)])
+case("TARGET+COLOUR_PAD", "on a shared page it shows and plays the picked tab's own colour, not the tab's",
+     node("p", "XY", tag="111 colour:/a/tint|/b/tint|-", color=BASE, messages=(True, False, False), x=0, y=0.5), [
+         hear("/b/tint", "#00ffff"), expect(took=[True], x=0, color=BASE), target(2, 3, (1, 0, 0)),
+         expect(x=0.5, y=0.5, color=[0, 1, 1], enabled=[False, True, False]), touch(True), hand("y", 1),
+         expect(sent=[["/b/tint", [1, 1, 1]]])])
 case("NEST_FADER+SPRING", "routed elsewhere while held, it still stops the camera",
      node("f", "FADER", tag=f"{OUT1}=3\n2=Hue\n3=Focus\nspring:-|/c/focus_speed", messages=(False, True, True), x=0.5), [
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 2), touch(False),

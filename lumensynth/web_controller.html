@@ -108,8 +108,19 @@ html.editing #ebar{display:flex}
 #eadd{width:min(420px,calc(100vw - 12px))}
 #eadd input{width:100%;font:14px system-ui,-apple-system,sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:7px;padding:6px 8px;
   -webkit-user-select:text;user-select:text}
+#eadd.away{opacity:0}
+#eghost{position:fixed;z-index:10;transform:translate(-50%,-50%);pointer-events:none;background:#2bd67be0;color:#000;border-radius:7px;padding:8px 12px;
+  font:600 13px system-ui,-apple-system,sans-serif;max-width:240px}
 #eadd button:disabled{color:#777;border-color:#333}
 #eadd button small{color:#999;font-weight:400}
+#emenu .esw{display:flex;flex-wrap:wrap;gap:5px;margin:3px 0}
+#emenu .esw button{width:34px;height:34px;margin:0;padding:0}
+#emenu .esw button.tab{width:auto;padding:0 10px}
+#emenu .eopt{display:flex;flex-wrap:wrap;gap:4px}
+#emenu .eopt button{width:auto;margin:0}
+#emenu button.on{border-color:#2bd67b;box-shadow:inset 0 0 0 1px #2bd67b}
+#emenu input[type=text]{width:100%;font:14px system-ui,-apple-system,sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:7px;padding:6px 8px;user-select:text;-webkit-user-select:text}
+#emenu input[type=color]{width:44px;height:34px;padding:0;border:1px solid #555;border-radius:7px;background:#222}
 #etoast{position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:10;display:none;background:#333;color:#fff;border:1px solid #777;
   padding:8px 14px;border-radius:8px;font-size:14px;max-width:80vw;text-align:center}
 #etoast.on{display:block}
@@ -132,7 +143,8 @@ html.editing #ebar{display:flex}
   <span class="emode" role="group" aria-label="Touches"><button type="button" id="earrange" class="on">Arrange</button><button type="button" id="eplay">Play</button></span>
   <button id="eundo" type="button">Undo</button><button id="eredo" type="button">Redo</button>
   <span id="ewhat"></span>
-  <button id="eturn" type="button">Turn</button><button id="ekind" type="button">Kind…</button><button id="edelete" type="button">Delete</button><button id="eaddb" type="button">Add…</button><button id="eregen" type="button">Regenerate…</button>
+  <button id="eonly" type="button" title="Whether an edit is to every tab that shares the control, or to the tab shown alone">All tabs</button>
+  <button id="eturn" type="button">Turn</button><button id="ekind" type="button">Kind…</button><button id="eedit" type="button">Edit…</button><button id="edelete" type="button">Delete</button><button id="eaddb" type="button">Add…</button><button id="eregen" type="button">Regenerate…</button>
   <button id="ewarn" type="button"></button><button id="eflip" type="button" aria-label="Move this bar to the other edge">⇅</button></div>
 <div id="emenu"></div>
 <div id="eadd"><input id="efind" type="search" placeholder="Find a control" autocomplete="off"><div id="elist"></div></div>

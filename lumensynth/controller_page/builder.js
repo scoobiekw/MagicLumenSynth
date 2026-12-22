@@ -9,6 +9,10 @@ const ov = Object.assign(document.createElement("div"), {id: "eov"});
 const HANDLE = 16, SLOP = 3;            // canvas px: a corner handle's reach, and how far a touch moves before it drags
 let state = null, on = false, playing = false, sel = null, drag = null, items = [], here = null, held = [], addedFrom = null;
 let asked = false;                      // an edit was asked, and its answer hasn't come
+let has = {modules: [], follows: {}};   // what the patch has to bind: sent as it changes, not with every state
+let picking = null;                     // the picker's: what to do with the parameter picked, and which may be
+let opened = null;                      // the module the picker shows open
+let only = false;                       // an edit is one to the tab shown alone, not to every tab that shares the widget
 let wanted = false;                     // this page asked to edit, and hasn't asked to stop
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
@@ -29,7 +33,9 @@ function widgets() {
   for (const page of state.doc.pages) {
     const walk = (list, ox, oy, tabs, parent) => {
       for (const w of list) {
-        const [x, y, width, height] = w.frame, own = w.tabs || tabs;
+        const [x, y, width, height] = w.frame;
+        let own = w.tabs || tabs;
+        for (const a of Object.values(w.bind || {})) if (typeof a === "object") own = (own || page.tabs.map(t => t.id)).filter(t => t in a);   // an address for some tabs: shown on those
         const it = {w, page, id: w.id, frame: [x + ox, y + oy, width, height], tabs: own, parent, kids: []};
         out.push(it);
         if (parent) parent.kids.push(it);
@@ -49,6 +55,11 @@ function onCanvas(el) {
 }
 // where a widget stands now: the document's frame, but for a Nest control, which stands where its output's routing puts it
 const frameOf = it => (it.w.settings && it.w.settings.inputs && drawn(it)[0]) ? onCanvas(drawn(it)[0].el) : it.frame;
+function barTab(tabs) {                 // of a page whose tabs are the top bar's tiles (a Nest page): the one its hidden row, "master", has picked
+  const master = root && root.children.find(n => n.name === "master");
+  const [, t, n] = master ? ((master.tag || "").split(" ")[Math.round(master.vals.x) + 1] || "").split(":") : [];
+  return +n === tabs.length ? tabs[t - 1] || null : null;
+}
 function where() {                      // the page, and the tab if one is known, that the layout shows now
   const count = new Map();
   for (const it of items) count.set(it.page, (count.get(it.page) || 0) + 1);
@@ -59,7 +70,8 @@ function where() {                      // the page, and the tab if one is known
   let tabs = null;
   for (const it of items) if (it.page === page && it.tabs) tabs = tabs ? tabs.filter(t => it.tabs.includes(t)) : it.tabs.slice();
   const tab = row ? all.find(t => t.id === row.w.settings.tabs[Math.round(control(row).vals.x)]) || null
-            : tabs && tabs.length === 1 ? all.find(t => t.id === tabs[0]) || null : null;
+            : tabs && tabs.length === 1 ? all.find(t => t.id === tabs[0]) || null
+            : page && page.menu !== "perform" ? barTab(all) : null;
   return {page, tab};
 }
 // a warning in the widgets' names, not their ids
@@ -74,6 +86,7 @@ function render() {
   ov.classList.toggle("play", playing);
   items = on && state ? widgets().filter(showing) : [];
   here = where();
+  if (here.tab) items = items.filter(it => it.page !== here.page || !it.tabs || it.tabs.includes(here.tab.id));    // of a widget's parts, the one this tab shows
   if (sel && !(on && state && state.names[sel] !== undefined)) sel = null;    // kept while the document has it, shown or not
   const amber = new Set(on && state ? state.warnings.flatMap(w => w.widgets) : []);
   if (!playing) for (const it of items) {
@@ -98,12 +111,19 @@ function render() {
   $("edelete").disabled = !it || playing;
   $("eturn").disabled = !it || playing || !state.turns.includes(it.w.kind);
   $("ekind").disabled = !it || playing || !(state.forms[it.id] || []).length;
+  $("eedit").disabled = !it || playing || !(state.can[it.id] || []).length;
+  const tab = here.tab && (here.page.tabs || []).length > 1;
+  $("eonly").disabled = playing || !tab;
+  $("eonly").classList.toggle("on", !!(only && tab));
+  $("eonly").textContent = only && tab ? "This tab" : "All tabs";
   $("eaddb").disabled = playing || !here.page;
   $("eregen").disabled = playing || !here.page || !editedHere();
   const warned = warnedHere().length, cant = state.notes.length;
   $("ewarn").textContent = warned + cant ? `⚠ ${warned + cant}` : "";
   $("ewarn").style.display = warned + cant ? "" : "none";
 }
+const alone = () => only && here.tab && here.page.tabs.length > 1 ? {only: here.tab.id} : {};
+const to = it => ({page: it.page.id, id: it.id, ...alone()});           // the widget an edit is to, and on which tab if on one alone
 const later = () => requestAnimationFrame(() => requestAnimationFrame(render));   // once the layout's changes are drawn
 function select(id) { sel = id; closePanes(); render(); }
 function closePanes() { menu.classList.remove("open"); addPane.classList.remove("open"); }
@@ -174,7 +194,7 @@ function drop(e, cancelled) {
   const d = drag;
   drag = null;
   if (cancelled || !d.to || d.to.every((v, k) => v === d.from[k])) { release(); render(); return; }
-  ask({do: "move", page: d.it.page.id, id: d.it.id, frame: d.to});     // the nodes stay moved until the host's answer
+  ask({do: "move", ...to(d.it), frame: d.to});     // the nodes stay moved until the host's answer
 }
 ov.addEventListener("pointerup", e => drop(e, false));
 ov.addEventListener("pointercancel", e => drop(e, true));
@@ -194,19 +214,19 @@ function leave() {
 }
 function remove() {
   const it = items.find(i => i.id === sel);
-  if (it) ask({do: "remove", page: it.page.id, id: it.id});
+  if (it) ask({do: "remove", ...to(it)});
 }
 function turn() {                       // a fader's or a tab row's direction: the other
   const it = items.find(i => i.id === sel);
-  if (it) ask({do: "turn", page: it.page.id, id: it.id});
+  if (it) ask({do: "turn", ...to(it)});
 }
 function nudge(dx, dy) {
   const it = items.find(i => i.id === sel);
   if (!it) return;
   if (asked) return;                    // a held key repeats: each step from where the last one landed
   const [x, y, w, h] = frameOf(it), [cw, ch] = state.doc.canvas;
-  const to = [Math.max(0, Math.min(x + dx, cw - w)), Math.max(0, Math.min(y + dy, ch - h))];     // kept on the canvas
-  if (to[0] !== x || to[1] !== y) ask({do: "move", page: it.page.id, id: it.id, frame: [...to, w, h]});
+  const at = [Math.max(0, Math.min(x + dx, cw - w)), Math.max(0, Math.min(y + dy, ch - h))];     // kept on the canvas
+  if (at[0] !== x || at[1] !== y) ask({do: "move", ...to(it), frame: [...at, w, h]});
 }
 function pane(el, fill) {             // open it with what `fill` lists, or close it when it shows that already
   const again = el.classList.contains("open") && el.filled === fill;
@@ -226,6 +246,8 @@ function fillRegenerate() {
   const {page, tab} = here;
   if (tab && (tab.ownership || page.ownership) === "edited")
     choice(menu, `This tab: ${tab.label || tab.id}`, () => ask({do: "regenerate", page: page.id, tab: tab.id}));
+  if ((page.tabs || []).length && page.ownership === "edited")
+    choice(menu, "What every tab shows", () => ask({do: "regenerate", page: page.id, tab: null, own: true}));
   choice(menu, `The whole page: ${page.title}`, () => ask({do: "regenerate", page: page.id, tab: null}));
 }
 function fillKind() {                   // what the selected control can become and still play the same thing
@@ -234,7 +256,94 @@ function fillKind() {                   // what the selected control can become 
   if (!it) return;
   menu.append(Object.assign(document.createElement("p"), {textContent: `${state.names[it.id] || it.w.kind}, as:`}));
   for (const form of state.forms[it.id] || [])
-    choice(menu, form.label, () => ask({do: "kind", page: it.page.id, id: it.id, kind: form.kind, ...(form.columns ? {columns: form.columns} : {})}));
+    choice(menu, form.label, () => ask({do: "kind", ...to(it), kind: form.kind, ...(form.columns ? {columns: form.columns} : {})}));
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const bound = v => typeof v === "object" ? Object.values(v)[0] : v;             // an address for each tab: the first's
+function called(address) {              // an address as the module's and the parameter's names
+  for (const m of has.modules) for (const p of m.params) if (p.address === address) return `${m.label} · ${p.name}`;
+  return address;
+}
+const PLAYS = {fader: ["float"], wheel: ["float"], zoom_rocker: ["float"], xy: ["float"], joystick: [], choice: ["choice", "inputs"], button: ["toggle", "trigger"],
+  colour_pad: ["color"], text: ["text"]};
+function fillEdit() {                   // what the selected control plays, and its name, colour and settings: kept open over its edits
+  menu.textContent = "";
+  const it = items.find(i => i.id === sel), may = (it && state.can[it.id]) || [];
+  if (!it) return;
+  const op = more => ask({...to(it), ...more}), w = it.w;
+  const head = text => menu.append(Object.assign(document.createElement("p"), {textContent: text}));
+  const line = cls => { const d = Object.assign(document.createElement("div"), {className: cls}); menu.append(d); return d; };
+  const pressed = (into, text, isOn, act) => {
+    const b = Object.assign(document.createElement("button"), {type: "button", textContent: text, onclick: act});
+    b.classList.toggle("on", isOn); into.append(b); return b;
+  };
+  head(state.names[it.id] || w.kind);
+  if (may.includes("bind")) for (const [field, a] of Object.entries(w.bind)) {
+    const each = typeof a === "object" ? " (one for each tab)" : "";
+    if (w.kind === "joystick" && field === "y") continue;
+    const b = pressed(menu, `${{address: "Plays", x: w.kind === "joystick" ? "Plays" : "X plays", y: "Y plays"}[field]}: ${called(bound(a))}${each}…`, false, () => {
+      picking = {title: "Play:", kinds: PLAYS[w.kind], pads: field === "address" || field === "y" ? [] : [w.kind], page: it.page,
+                 act: (bind, pad) => op({do: "bind", bind: pad || field === "address" ? bind : {[field]: bind.address}})};
+      opened = null; $("efind").value = "";
+      pane(addPane, fillPick);
+    });
+    b.dataset.field = field;
+  }
+  if (may.includes("label")) {
+    head(w.kind === "label" ? "Text" : "Name (empty: its parameter's)");
+    const input = Object.assign(document.createElement("input"), {type: "text", id: "ename", maxLength: 60, autocomplete: "off",
+      value: (w.kind === "label" ? w.settings.text : w.label) || ""});
+    input.addEventListener("change", () => op({do: "label", label: input.value}));
+    menu.append(input);
+  }
+  if (may.includes("colour")) {
+    head("Colour");
+    const swatches = line("esw"), now = w.colour || {role: "tab"};
+    for (const c of state.colours) {
+      const b = pressed(swatches, c.rgb ? "" : c.label, same(now, c.colour), () => op({do: "colour", colour: c.colour}));
+      b.title = c.label;
+      if (c.rgb) b.style.background = c.rgb; else b.className += " tab";
+    }
+    const own = Object.assign(document.createElement("input"), {type: "color", title: "Any colour", value: now.rgb || "#ffffff"});
+    own.addEventListener("change", () => op({do: "colour", colour: {rgb: own.value}}));
+    swatches.append(own);
+  }
+  for (const row of state.settings[w.kind] || []) if (may.includes(row.key)) {
+    head(row.label);
+    const options = line("eopt"), now = (w.settings || {})[row.key] ?? null;
+    for (const o of row.options) pressed(options, o.label, same(now, o.value), () => op({do: "set", key: row.key, value: o.value}));
+  }
+}
+function patchGroups(page, plays) {     // the patch's parameters and pads `plays` lets through, by module, those that follow the page's tabs first
+  const labels = new Map((page.tabs || []).map(t => [t.id, t.label || t.id]));
+  const follows = (has.follows[page.id] || []).map((f, k) => ({...f, key: `follows ${k}`, label: `${f.label} · follows the tabs (${f.tabs.map(t => labels.get(t)).join(", ")})`}));
+  return [...follows, ...has.modules.map(m => ({...m, key: m.id}))].map(g => ({key: g.key, label: g.label, id: g.id, rows: [
+    ...g.pads.filter(p => plays(p.kind, true)).map(p => ({name: `${p.name} (a pad)`, pad: true, bind: p.bind || {x: p.x, y: p.y}})),
+    ...g.params.filter(p => plays(p.type, false)).map(p => ({name: p.name, bind: p.bind || {address: p.address}}))]}));
+}
+function listed(title, groups, act, again) {      // the groups in the finder's list: each a line that opens it, or, once a name is typed, the rows it finds
+  const list = $("elist"), find = $("efind").value.trim().toLowerCase();
+  list.textContent = "";
+  const head = text => list.append(Object.assign(document.createElement("p"), {textContent: text}));
+  head(title);
+  let left = 80;
+  for (const g of groups) {
+    const found = g.rows.filter(p => !find || `${g.label} ${g.id || ""} ${p.name}`.toLowerCase().includes(find));
+    if (!found.length) continue;
+    const open = find || opened === g.key;
+    if (find) { if (left <= 0) break; head(g.label); }
+    else choice(list, `${open ? "▾" : "▸"} ${g.label} (${found.length})`, () => { opened = open ? null : g.key; again(); addPane.classList.add("open"); });
+    if (open) for (const p of found.slice(0, find ? left : undefined)) {
+      left--;
+      choice(list, p.name, p.why ? null : () => act(p), p.why);
+      list.lastChild.row = p;
+    }
+  }
+  if (left <= 0) head("More: type more of the name");
+}
+function fillPick() {                   // the patch's parameters to pick from: by module, or found by name
+  const {title, kinds, pads, page, act} = picking;
+  listed(title, patchGroups(page, (kind, pad) => (pad ? pads : kinds).includes(kind)), p => act(p.bind, !!p.pad), fillPick);
 }
 function fillWarnings() {
   menu.textContent = "";
@@ -245,35 +354,71 @@ function fillWarnings() {
   if (state.notes.length) menu.append(Object.assign(document.createElement("p"), {textContent: "Not shown yet:"}));
   for (const n of state.notes) menu.append(Object.assign(document.createElement("p"), {textContent: n}));
 }
-function fillAdd() {
-  const list = $("elist"), find = $("efind").value.trim().toLowerCase();
-  list.textContent = "";
-  for (const group of state.palette) {
-    const found = group.widgets.filter(w => !find || `${group.page} ${w.label} ${w.kind}`.toLowerCase().includes(find));
-    if (!found.length) continue;
-    list.append(Object.assign(document.createElement("p"), {textContent: group.page}));
-    for (const w of found.slice(0, 60)) choice(list, w.kind === "container" ? w.label : `${w.label} (${w.kind.replace("_", " ")})`, w.why ? null : () => {
-      addedFrom = new Set(widgets().map(i => i.id));
-      ask({do: "add", page: here.page.id, from: w.id, at: [snap(W / 2), snap(H / 2 - 80)]});
-    }, w.why);
-  }
+function fillAdd() {                    // every control the patch can have, then the generator's own to copy
+  const {page} = here;
+  if (!page) { closePanes(); return; }
+  const made = state.palette.map(g => ({key: `made ${g.source}`, label: `Copy from ${g.page}`, rows: g.widgets.map(w => ({
+    name: w.kind === "container" ? w.label : `${w.label} (${w.kind.replace("_", " ")})`, from: w.id, why: g.source === page.source ? "" : w.why}))}));
+  listed(`Drag one onto the page${alone().only ? ", for this tab alone" : ""}, or touch it to add it in the middle`,
+         [...patchGroups(page, () => true), ...made], p => { if (!lifted) add(p, [W / 2, H / 2]); }, fillAdd);
 }
+function add(row, centre) {
+  addedFrom = new Set(widgets().map(i => i.id));
+  ask({do: "add", page: here.page.id, ...(row.from ? {from: row.from} : {bind: row.bind}), centre: centre.map(Math.round), ...alone()});
+}
+// ---- a row of Add… dragged onto the page; a finger's drag along the list scrolls it, so it lifts a row by a drag sideways
+let lift = null, lifted = false;        // the row under the pointer; whether that pointer dragged it, so its click adds nothing
+addPane.addEventListener("pointerdown", e => {
+  lifted = false;
+  const button = e.target.closest("button");
+  if (addPane.filled !== fillAdd || !button || !button.row || button.disabled) return;
+  lift = {pointer: e.pointerId, button, start: [e.clientX, e.clientY], ghost: null};
+  button.setPointerCapture(e.pointerId);        // a quick drag has left the pane by its first move
+});
+addPane.addEventListener("pointermove", e => {
+  if (!lift || e.pointerId !== lift.pointer) return;
+  if (!lift.ghost) {
+    const dx = Math.abs(e.clientX - lift.start[0]), dy = Math.abs(e.clientY - lift.start[1]);
+    if (Math.hypot(dx, dy) < 8 || e.pointerType === "touch" && dx < dy) return;
+    lifted = true;
+    lift.ghost = Object.assign(document.createElement("div"), {id: "eghost", textContent: lift.button.row.name});
+    document.body.append(lift.ghost);
+    addPane.classList.add("away");      // out of sight, not gone: it holds the pointer
+  }
+  lift.ghost.style.left = `${e.clientX}px`; lift.ghost.style.top = `${e.clientY}px`;
+});
+function put(e, cancelled) {
+  if (!lift || e.pointerId !== lift.pointer) return;
+  const {ghost, button} = lift, [x, y] = at(e);
+  lift = null;
+  addPane.classList.remove("away");
+  if (!ghost) return;
+  ghost.remove();
+  if (cancelled || !state || !here.page || x < 0 || y < 0 || x > W || y > H) return;
+  closePanes();
+  add(button.row, [x, y]);
+}
+addPane.addEventListener("pointerup", e => put(e, false));
+addPane.addEventListener("pointercancel", e => put(e, true));
+addPane.addEventListener("lostpointercapture", e => put(e, true));
 ebtn.addEventListener("click", () => ask("begin"));
 $("edone").addEventListener("click", () => { ask("end"); leave(); });
 $("earrange").addEventListener("click", () => { playing = false; render(); });
 $("eplay").addEventListener("click", () => { playing = true; sel = null; closePanes(); render(); });
 $("eundo").addEventListener("click", () => ask({do: "undo"}));
 $("eredo").addEventListener("click", () => ask({do: "redo"}));
+$("eonly").addEventListener("click", () => { only = !only; closePanes(); render(); });
 $("edelete").addEventListener("click", remove);
 $("eturn").addEventListener("click", turn);
 $("ekind").addEventListener("click", () => pane(menu, fillKind));
-$("eaddb").addEventListener("click", () => pane(addPane, fillAdd));
-$("efind").addEventListener("input", fillAdd);
+$("eedit").addEventListener("click", () => pane(menu, fillEdit));
+$("eaddb").addEventListener("click", () => { opened = null; lifted = false; pane(addPane, fillAdd); });
+$("efind").addEventListener("input", () => addPane.filled());
 $("eregen").addEventListener("click", () => pane(menu, fillRegenerate));
 $("ewarn").addEventListener("click", () => pane(menu, fillWarnings));
 $("eflip").addEventListener("click", () => bar.classList.toggle("top"));
 window.addEventListener("keydown", e => {
-  if (!on || playing || e.target === $("efind")) return;
+  if (!on || playing || e.target.tagName === "INPUT") return;
   const step = e.shiftKey ? 1 : grid(), move = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[e.key];
   const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z", y = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y";
   if (move && sel) nudge(...move);
@@ -297,14 +442,17 @@ builder.heard = m => {
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.editing;
+  if (state.modules) has = {modules: state.modules, follows: state.follows};
   if (!on) enter();
   if (drag && !asked) return;           // the patch changed elsewhere mid-drag: drawn when the drag ends
   release();
-  if (addedFrom) { const made = widgets().find(i => !addedFrom.has(i.id)); addedFrom = null; if (made) sel = made.id; }
+  if (addedFrom) {     // not a "~" part, new too when a tab is first edited alone
+    const made = widgets().find(i => i.id.startsWith("added/") && !addedFrom.has(i.id)); addedFrom = null; if (made) sel = made.id; }
   // a control the layout update drew again has lost what the host's feedback had set (a colour, a name's fit): all of it again
   if (asked) askSync(true);
   asked = false;
   render();
+  if (menu.classList.contains("open") && menu.filled === fillEdit) { if (sel) fillEdit(); else closePanes(); }
   later();
 };
 builder.drawn = () => { if (on && !drag) { stage.append(ov); render(); later(); } };   // never under a drag: its box and pointer go with the overlay
