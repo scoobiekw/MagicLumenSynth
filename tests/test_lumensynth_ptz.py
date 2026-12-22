@@ -21,6 +21,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
+from lumensynth import ndi_runtime  # noqa: E402
 from lumensynth import ptz  # noqa: E402
 from lumensynth import ptz_learn  # noqa: E402
 from lumensynth import visca  # noqa: E402
@@ -617,6 +618,88 @@ def test_a_head_whose_camera_answers_keeps_ndi_out_of_it(ctx):
     finally:
         host.release()
         cam.close()
+
+
+class _Found:
+    """An NDI receiver that found the source it was asked for, on this computer's NDI."""
+    size = (8, 4)
+    last_frame = via = lost = None
+    rate = dropped = 0
+    top_first = True
+
+    def __init__(self, source):
+        self.source = source
+
+    def texture(self, ctx):
+        return None
+
+    def poll(self):
+        pass
+
+    def waiting(self):
+        return "waiting"
+
+    def ptz_target(self):
+        return None
+
+    def release(self):
+        pass
+
+
+def _auto(ctx, sources, address="auto", wanted="Cam"):
+    """_beside_ndi with NDI's sources being `sources`, {name: url}; NDI In is set to `wanted`."""
+    host = _beside_ndi(ctx, address)
+    receives = host.graph.receives
+    receives.open_receiver = lambda system, name, options, r: _Found(next((n for n in sources if name in n), None))
+    receives.ndi_addresses = ndi_runtime.Addresses(lambda: ((lambda: list(sources.items())), lambda: None))
+    host.apply_control_message("/lumensynth/ndi1/source", [wanted])
+    return host, host.service("ptz1", "ptz")
+
+
+def test_a_head_on_auto_drives_the_camera_its_ndi_in_shows(ctx):
+    """The address comes from the NDI source chosen beside the head, and follows it to another."""
+    sources = {"PC (Cam)": "192.0.2.7:5961", "PC (Other)": "192.0.2.8:5961"}
+    (host, head), t0 = _auto(ctx, sources), time.monotonic()
+    try:
+        assert _frames(host, WAIT, t0, until=lambda: head.opened == ("192.0.2.7", visca.PORT))
+        sources.clear()                                 # NDI loses it for a moment: the camera is kept
+        _frames(host, 1.0, t0)
+        assert head.opened == ("192.0.2.7", visca.PORT)
+        host.apply_control_message("/lumensynth/ndi1/source", ["Other"])
+        _frames(host, 0.1, t0)
+        assert head.opened is None and "waiting for the NDI source" in head.report()["status"]   # never the old camera
+        sources["PC (Other)"] = "192.0.2.8:5961"
+        host.graph.receives.receivers.clear()           # as its receiver finds it
+        assert _frames(host, WAIT, t0, until=lambda: head.opened == ("192.0.2.8", visca.PORT))
+    finally:
+        host.release()
+
+
+def test_an_ndi_hx_cameras_name_says_its_address(ctx):
+    (host, head), t0 = _auto(ctx, {"CAMERA (Cam, 192.0.2.9)": "192.0.2.7:5961"}), time.monotonic()
+    try:
+        assert _frames(host, WAIT, t0, until=lambda: head.opened == ("192.0.2.9", visca.PORT))
+    finally:
+        host.release()
+
+
+@pytest.mark.parametrize("address, opened", [("none", None), ("192.0.2.1:99", ("192.0.2.1", 99))])
+def test_an_address_set_by_hand_is_left_alone(ctx, address, opened):
+    (host, head), t0 = _auto(ctx, {"PC (Cam)": "192.0.2.7:5961"}, address), time.monotonic()
+    try:
+        _frames(host, 0.8, t0)
+        assert head.opened == opened
+    finally:
+        host.release()
+
+
+def test_addresses_without_the_ndi_runtime_come_from_names_alone():
+    def missing():
+        raise OSError("no runtime")
+    addresses = ndi_runtime.Addresses(missing)
+    assert addresses.of("PC (Cam)") is None and addresses.of("CAMERA (Cam, 192.0.2.9)") == "192.0.2.9"
+    assert ndi_runtime.address_in("PC (Version 1.2.3)") is None and ndi_runtime.address_in("any") is None
+    addresses.close()
 
 
 def test_connecting_takes_the_cameras_position_and_moves_nothing(running):

@@ -1078,6 +1078,7 @@ class Receives:
         self._rested = {}           # owner -> its receiver's key, let go this frame (rest)
         self._lists = {}            # system -> (time.monotonic(), names)
         self._finder = None
+        self.ndi_addresses = ndi_runtime.Addresses()
         self._lock = threading.Lock()       # sources() is asked from the page's thread
         self._finder_lock = threading.Lock()    # and receivers open on threads of their own
 
@@ -1096,6 +1097,15 @@ class Receives:
                 finder.open()
                 self._finder = finder
             return self._finder
+
+    def ndi_address(self, owner, wanted):
+        """The IP address of the NDI source `owner` (an NDI In set to `wanted`) receives, or None while
+        it isn't known: where a PTZ head beside it finds its camera (ptz.AUTO). Before its receiver has
+        found it (or while it rests), of the source called just `wanted`; never of the source `owner`
+        was set to before, whose receiver may still be the one it has."""
+        key = self.keys.get(owner)
+        receiver = self.receivers.get(key) if key is not None and key[1] == wanted else None
+        return self.ndi_addresses.of(getattr(receiver, "source", None) or wanted)
 
     def _receiver(self, system, name, options, owner, open=True):
         key = (system, name, tuple(sorted(options.items())))
@@ -1302,6 +1312,7 @@ class Receives:
             self.opening.pop(key).abandon()
         self._abandoned = {}
         self._used, self.status, self.last_frames = set(), {}, {}
+        self.ndi_addresses.close()
         with self._finder_lock:
             self._released = True
             if self._finder is not None:

@@ -62,6 +62,8 @@ within the spread. Responsiveness doesn't choose between them.
 
 - The instrument's controls move a camera that takes NDI PTZ with no setup, and a VISCA address
   makes them use VISCA, with no change to the patch or to the TouchOSC layout.
+- The VISCA address needn't be typed: a head's `address` is `auto` unless set, the IP address of the source its
+  Group's NDI In receives. A source that isn't a camera doesn't answer VISCA, so NDI stays the fallback.
 - An NDI In used on its own (not in a Group with a PTZ head) is unchanged.
 - Over NDI, a joystick's small pushes multiplied by `max_speed` (0.25) fall below 0.02, where the
   Tongveo doesn't move. This is a feel issue for NDI In's speed scaling, taken up in #729.

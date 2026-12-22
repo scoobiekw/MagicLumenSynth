@@ -3,7 +3,8 @@ VISCA over IP (visca.py). It has no picture: the camera's picture comes in throu
 Camera In as any other. Its controls are ordinary parameters, so OSC, MIDI learn, Modulators,
 Presets and patches reach them with nothing more.
 
-The camera: `address` ("host" or "host:port", 52381 by default; "none": no camera) and `profile`,
+The camera: `address` ("host" or "host:port", 52381 by default; "auto": where the NDI source of the
+NDI In in its Group is, which for a camera with both is the camera; "none": no camera) and `profile`,
 the name of the camera's profile (PROFILES; unknown: Sony's, and the module says so). A profile
 maps the module's pan and tilt (-1..1, left to right and down to up) and zoom (0..1, wide to
 tele) onto the camera's raw VISCA range, says whether a raw reading is signed, how fast the head
@@ -99,6 +100,8 @@ TAKE_SETTINGS = 1.5     # seconds to wait for the camera's settings before going
 PROFILE_SLACK = 0.05    # a reading this far past its profile's ends (a share of the range) still fits
 DEADZONE = 0.02         # |speed| below this is still
 LOOKAHEAD = 0.35        # seconds of travel a drive stops short of a limit: readback's lag
+AUTO = "auto"           # `address`: the NDI In in the head's Group says where its source is
+AUTO_EVERY = 0.5        # seconds between asking it, while it isn't known or may have changed
 ADOPT_AFTER = 1.0       # seconds without a move before readback is taken into a position
 FRESH = 1.0             # seconds: readback older than this isn't trusted to move anything
 MAX_STEP = 0.25         # seconds: the longest frame step a glide takes (a stall doesn't jump)
@@ -843,6 +846,7 @@ class PtzService:
         self._stops = None                  # the stop Trigger's count as last seen
         self._time = None
         self._handed = False
+        self._auto = (None, None, None)     # AUTO: (the source NDI In is set to, its address, when asked)
         self.handover = Handover()
 
     # The graph's Service interface (services.py)
@@ -870,7 +874,7 @@ class PtzService:
         dt = 0.0 if self._time is None else max(g.frame_time - self._time, 0.0)
         self._time = g.frame_time
         profile = self._resolve(inst, params["profile"])
-        address = visca.parse_address(params["address"])
+        address = self._address(inst, params["address"])
         if address != self.opened or profile != self.profile:
             self._open(address, profile)
         self._hand_over(inst, params)
@@ -917,11 +921,35 @@ class PtzService:
             self.client.send(kind, payload)
         self._adopt(inst, move.adopt)
 
+    def _partner(self, inst):
+        """The NDI In in the head's Group, or None."""
+        partner_of = getattr(self.graph, "ptz_partner", None)
+        return partner_of(inst.id) if partner_of is not None else None
+
+    def _address(self, inst, text):
+        """`address` as (host, port), or None. AUTO: where the source of the NDI In in the head's Group
+        is, kept while NDI In is set to it, so a source that drops out for a moment (or a receiver
+        closed while idle) doesn't let the camera go."""
+        if str(text).strip().lower() != AUTO:
+            self._auto = (None, None, None)
+            return visca.parse_address(text)
+        partner = self._partner(inst)
+        if partner is None:
+            self._auto = (None, None, None)
+            return None
+        wanted = self.graph.values(partner)["source"]
+        source, host, asked = self._auto
+        if source != wanted:
+            host, asked = None, None
+        if asked is None or not 0 <= self.graph.frame_time - asked < AUTO_EVERY:
+            host, asked = self.graph.receives.ndi_address(partner.id, wanted) or host, self.graph.frame_time
+        self._auto = (wanted, host, asked)
+        return None if host is None else (host, visca.PORT)
+
     def _hand_over(self, inst, params):
         """NDI as the fallback (Handover): the NDI In in the head's Group, if any, gets the head's
         changes while its camera doesn't answer over VISCA."""
-        partner_of = getattr(self.graph, "ptz_partner", None)
-        partner = partner_of(inst.id) if partner_of is not None else None
+        partner = self._partner(inst)
         answering = self.client is not None and self.client.status()["answering"]
         for pid, v in self.handover.step(params, partner is not None and not answering).items():
             if partner is not None and partner.manifest.parameter(pid) is not None:
@@ -1105,7 +1133,7 @@ class PtzService:
     def take_over(self, old):
         """Carry on with the old service's camera (a live edit)."""
         for k in ("client", "opened", "drive", "settings", "profile", "profile_known", "profile_state",
-                  "learn", "marks", "note", "_matched", "_stops", "_time", "handover"):
+                  "learn", "marks", "note", "_matched", "_stops", "_time", "handover", "_auto"):
             setattr(self, k, getattr(old, k))
         old._handed = True
 
@@ -1116,7 +1144,9 @@ class PtzService:
         lacking = {q for f, ps in FEATURES.items() if f not in self.profile.supports for q in ps}
         about = self._about()
         if self.opened is None:
-            return {"status": "No camera: set its address (host or host:port)", "error": None,
+            looking = self._auto[0] is not None         # an NDI In beside it, its source not found yet
+            return {"status": "No camera yet: waiting for the NDI source beside it" if looking else
+                    "No camera: set its address (host or host:port)", "error": None,
                     "readback": {}, "unsupported": sorted(lacking), **about}
         host, port = self.opened
         s = self.client.status() if self.client else {"answering": False, "error": None, "readback": {},

@@ -222,7 +222,8 @@ the composition's level of the crossfader's picture (the logo stays over it).
 
 - Plug in a camera: **UVC Camera 1**'s Camera In takes the first one it finds. Type your second
   camera's name into **UVC Camera 2**'s `device`, your NDI senders into the NDI Groups' NDI In
-  `source`, and the PTZ camera's address into **NDI PTZ head**'s `address` (a Tongveo gets its `profile`
+  `source`. **NDI PTZ head** takes the PTZ camera's address from the NDI source you chose beside it; if the
+  camera's VISCA is somewhere else, type that into its `address` (a Tongveo gets its `profile`
   by itself; for another camera, pick or Learn one). Until the head's camera answers over VISCA, its controls move the camera
   over NDI through the Group's NDI In; once it answers, VISCA has priority (docs/adr/0014).
 - Put clips in **Clip 1-5** and the **Logo** Media (PNG with alpha for a logo), then play a clip in
