@@ -877,6 +877,135 @@ modules, their build or the test hook, and on every push to main. Tests pick the
 tree. Cython is a build tool only: its licence says the C it writes carries no licence terms of
 its own, and nothing of Cython ships in the app, so THIRD_PARTY_NOTICES.md needs no section for it.
 
+## Addendum, 2026-12-21: a GPU FFT for Diffraction (#764)
+
+**The question.** How fast is a 2D FFT in this host's pipeline (moderngl, on the frame thread) on
+the Zephyrus, and what internal size N, texture format and number of white-light lookups K should
+the Diffraction module use? Measured with a throwaway prototype; the module's ticket builds the
+real one.
+
+**The short answer.** **N = 512 in RGBA16F, K = 16.** At full clock that costs about 0.4 ms of
+GPU at 1080p and 0.7 ms at 4K. In the host's frames, stacked after Pattern, Geometry and Color, it
+adds 0.55 ms at 1080p and 1.0 ms at 4K. Paced at 60 fps it never made a frame late. 16-bit is
+precise enough for Range compression over up to 6 decades: every Airy ring and sinc fringe stays.
+Offer N = 1024 and K = 32 as a high setting (1.5 ms at 1080p, 2.6 ms at 4K alone). Over 8 decades
+a 16-bit FFT shows a noise floor; there, a 32-bit FFT with a 16-bit |F|² matches 32-bit for
+0.3–0.5 ms more at N = 512.
+
+**What was measured.** [`tools/fft_profile.py`](../../tools/fft_profile.py), new with this
+addendum, on the host's own GL context:
+
+- **The FFT:** radix-2 Stockham in fragment passes, rows then columns, 2 log₂N passes ping-ponging
+  two N × N RGBA textures. Each texel carries two complex fields, RG and BA, and each pass halves.
+- **|F|²:** divided by its DC term (the peak) and scaled by 2¹⁵, into a linearly filtered, repeating
+  texture. Without the division, a 16-bit |F|² underflows: a small aperture's peak is about 1.5e-4,
+  and most Airy rings fell below fp16's range.
+- **The white-light lookups:** K wavelength-scaled reads of |F|² per output pixel, each coloured
+  by `spectral.py`'s colour matching of a 5200 K Planck white, then Range compression, a log over
+  a set number of decades of luminance.
+- **The modes:**
+  - `--alone` times each stage with `GL_TIME_ELAPSED` queries.
+  - `--stacked` adds the prototype after the graph in `tools/frame_profile.py`'s frames, on
+    `tools/profile_patches/diffraction_stack.json` (Pattern → Geometry → Color → Video Out,
+    reading what goes into the Video Out), with its `paced` and `gpu` passes, and once without it
+    as the baseline.
+  - `--precision` checks the transform against numpy in float64.
+- **Formats:** "f2" is RGBA16F throughout, "f4" is RGBA32F throughout, and "f4/f2" is a 32-bit
+  FFT with a 16-bit |F|².
+
+**How it was measured.** On the Zephyrus (`ROGER`, RTX 2070 Super Max-Q, driver as installed
+2026-12-21, plugged in, Turbo), after the Asus hard reset that cleared the GPU's stuck 930 MHz
+state:
+
+- **Quiet:** both CI runners idle with nothing queued, no other session's suites or profiling, and
+  `lumensynth-heavy.lock` held for the whole run (17:19–18:15).
+- **Clocks:** the clock was checked under load before each segment (1695–1800 MHz for a 6 s burst)
+  and sampled every 0.5 s with `nvidia-smi` during it.
+- **Full clock:** frames are drawn back to back (`--fps 1000`), so the GPU is never idle. Under
+  that sustained load it held a median of **1320–1410 MHz at about 65 W**, the 10th to 90th
+  percentiles 1110–1770 MHz: NVIDIA's power cap, not a fault. Each full-clock segment ran four
+  times, because the runner's 5 % clock gate flagged that spread. The times repeated within a few
+  per cent across the four (the 1024 RGBA32F FFT measured 2.33 ms each time), and the tables give
+  the last.
+- **Paced at 60 fps,** as the app runs: the driver drops the clock to a median of **675–930 MHz**
+  (about 23–34 W), so the same work reads 2–6× longer and still fits.
+- **Lengths:** 3 s per cell alone, 3 s per pass stacked at full clock and 4 s paced, each after
+  1 s of warm-up.
+
+**Each stage alone, at full clock** (GPU ms per frame, median; p95 within 5 % of it):
+
+| N | Format | FFT | \|F\|² | Lookups 1080p, K 8 / 16 / 32 | Lookups 4K, K 8 / 16 / 32 |
+| --- | --- | --- | --- | --- | --- |
+| 512 | f2 | 0.15–0.24 | 0.01 | 0.11 / 0.17 / 0.24 | 0.26 / 0.51 / 1.10 |
+| 512 | f4/f2 | 0.51 | 0.02 | 0.08 / 0.14 / 0.31 | 0.33 / 0.66 / 1.37 |
+| 512 | f4 | 0.51 | 0.03 | 0.14 / 0.27 / 0.55 | 0.63 / 1.22 / 2.47 |
+| 1024 | f2 | 1.08 | 0.04 | 0.13 / 0.18 / 0.35 | 0.39 / 0.74 / 1.48 |
+| 1024 | f4/f2 | 2.33 | 0.07 | 0.10 / 0.18 / 0.34 | 0.41 / 0.77 / 1.58 |
+| 1024 | f4 | 2.33 | 0.11 | 0.18 / 0.37 / 0.73 | 0.68 / 1.34 / 2.69 |
+
+The FFT doesn't depend on K or the output size. RGBA32F costs about 2.2× the FFT's time, and
+doubling N about 4.5× (more than the 4.4× of N² log N: the 1024² textures no longer fit the
+cache). The lookups grow with K and with output pixels, and a 32-bit |F|² doubles them.
+
+**Stacked, in the host's frames** (GPU ms per frame, `frame_profile`'s `gpu` pass, median; the
+baseline is Pattern, Geometry, Color and Video Out alone):
+
+| N | Format | K | 1080p full clock | 4K full clock | 1080p paced | 4K paced |
+| --- | --- | --- | --- | --- | --- | --- |
+| — | baseline | — | 0.40 | 1.47 | 3.2 | 5.0 |
+| 512 | f2 | 8 | 0.88 | 1.92 | 4.9 | 6.0 |
+| 512 | f2 | 16 | **0.96** | **2.49** | 5.0 | 6.0 |
+| 512 | f2 | 32 | 1.07 | 3.17 | 5.6 | 6.4 |
+| 512 | f4/f2 | 16 | 1.07 | 2.83 | 4.4 | 3.4 |
+| 512 | f4 | 16 | 1.21 | 3.40 | 4.9 | 4.3 |
+| 1024 | f2 | 16 | 1.49 | 3.48 | 1.9 | 6.2 |
+| 1024 | f2 | 32 | 1.72 | 4.23 | 2.2 | 6.4 |
+| 1024 | f4/f2 | 16 | 2.55 | 4.47 | 6.0 | 6.3 |
+| 1024 | f4 | 32 | 3.11 | 6.30 | 6.3 | 6.3 |
+
+`fft_profile.py --stacked` prints every combination; the rows left out fall between these. Paced:
+**0 late frames** in every configuration, at both sizes (241 frames each). The frame thread's work
+went from 1.0 ms to about 1.25 ms: the prototype's 21–23 draw calls. The paced GPU times follow
+the clock the driver picked for each run, not the work, which is why they don't rise in order;
+the most any run took was 6.4 ms of 16.7.
+
+**Precision.** |F|² over its peak against numpy in float64, on a circular aperture (radius N/16:
+Airy rings), a slit (N/64 × N/4: sinc fringes) and a random aperture 30 % open. Range compression
+to 8-bit codes, then the pixels more than 2 codes off the true picture, and the side lobes along
+the axis that still stand 2 or more codes above their troughs:
+
+| N | Aperture | Decades | Pixels > 2 codes off, f2 / f4/f2 / f4 | Side lobes kept, true: f2 / f4/f2 / f4 |
+| --- | --- | --- | --- | --- |
+| 512 | Airy | 6 | 0.008 % / 0 / 0 | 28: 28 / 28 / 28 |
+| 512 | Airy | 8 | 0.14 % / 0 / 0 | 30: 30 / 30 / 30 |
+| 512 | sinc | 8 | 3.0 % / 0 / 0 | 3: 3 / 3 / 3 |
+| 1024 | Airy | 6 | 0.004 % / 0 / 0 | 48: 47 / 48 / 48 |
+| 1024 | Airy | 8 | 0.18 % / 0 / 0 | 61: 61 / 61 / 61 |
+| 1024 | sinc | 6 | 0.012 % / 0 / 0 | 7: 7 / 7 / 7 |
+| 1024 | sinc | 8 | 15.4 % / 0 / 0 | 7: 7 / 7 / 7 |
+| 1024 | random | 8 | 0.001 % / 0 / 0 | 173: 173 / 173 / 173 |
+
+At 4 decades every format matches exactly. A 16-bit FFT's error is about 8e-3 of the peak at worst
+(fp16's rounding through 18–20 passes). That sets a floor near 1e-8 of the peak intensity: below
+6 decades it doesn't show; at 8 it speckles the far field of a slit, whose sinc² falls there. A
+32-bit FFT with a 16-bit |F|² is off by at most 5e-4 (fp16's last bit) and shows nothing.
+
+**Recommendation for the Diffraction module.**
+
+- **Internal size 512.** It leaves room for three more modules at 1080p60 and runs at 4K60 alone
+  with most of the frame to spare. 1024 sharpens the finest fringes for 0.5–1 ms more; offer it at
+  Quality high.
+- **K = 16 white-light lookups.** K = 32 costs little at 1080p (+0.1 ms) but +0.6 ms at 4K. Make
+  K follow Quality: 8, 16, 32. How many lookups the eye needs before the spectral steps in the
+  outer rings stop showing wasn't judged here: the module ticket should look.
+- **RGBA16F throughout, |F|² divided by its DC term.** If Range compression offers more than about
+  6 decades, run the FFT in RGBA32F there and keep |F|² in RGBA16F (+0.3–0.5 ms at N 512).
+
+**Not measured.** A Diffraction module with its own aperture input at the canvas size, whose
+downsampling to N × N will cost a little more than this prototype's single `LOAD` pass. A compute
+shader FFT. Battery power. The GPU in its stuck 930 MHz low-power state (runs then were thrown
+away).
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.
