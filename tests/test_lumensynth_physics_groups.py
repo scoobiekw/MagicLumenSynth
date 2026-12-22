@@ -22,7 +22,7 @@ from lumensynth import groups  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.rig import STARTER_PATCH  # noqa: E402
 
-PHYSICS = ["Physics/Double slit", "Physics/Fresnel lens", "Physics/Newton's rings", "Physics/Thin film",
+PHYSICS = ["Physics/Double slit", "Physics/Fresnel lens", "Physics/Newton's rings", "Physics/Thin film (still)",
            "Physics/Wire mesh"]
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 

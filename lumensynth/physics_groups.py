@@ -10,7 +10,7 @@ one used.
                             a spherical one, which is what a zone plate is
     Physics/Double slit     two Patterns' circles (phase) as Interference's beams: two sources' waves
                             and the hyperbolic fringes where they meet
-    Physics/Thin film       Pattern's wavy lines (phase) as Interference's Path in white light, swirled
+    Physics/Thin film (still) Pattern's wavy lines (phase) as Interference's Path in white light, swirled
                             by Twirl: a draining soap film's interference colours
     Physics/Wire mesh       two square grids, one turned a little, over each other in a Mixer: the
                             classic moire
@@ -88,8 +88,8 @@ DOUBLE_SLIT = _group(
      ("Colour", "screen", "wavelength"), ("Brightness", "screen", "exposure")])
 
 THIN_FILM = _group(
-    "Thin film",
-    "Thin film: a soap film or oil on water, its colours those of white light reflected from a film a few "
+    "Thin film (still)",
+    "Thin film (still): a soap film or oil on water, its colours those of white light reflected from a film a few "
     "hundred nanometres thick, draining in wavy bands and swirled. Film thickness picks the colours; Bands "
     "sets how fast it thickens across the picture; Drain keeps the colours flowing; Swirl stirs it.",
     [_instance("bands", "pattern", "Draining", {"pattern": "wavy_lines", "spacing": 0.08}, (0, 0)),
