@@ -79,7 +79,6 @@ import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
-from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs
 from urllib.parse import quote
 from urllib.parse import unquote
@@ -87,6 +86,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
+from . import tcp_port
 from . import touchosc_export
 from . import touchosc_wire
 from .advertise import lan_addresses
@@ -333,14 +333,14 @@ class WebController:
     # ------------------------------------------------------------ the server
     def start(self, port, bind="0.0.0.0"):
         """Serve on `port` (0: any free one) on every network (`bind`: tests give 127.0.0.1).
-        True if it serves."""
+        True if it serves. A port another program has on any of this computer's addresses,
+        127.0.0.1 alone included, is refused (tcp_port.py), so every link of urls() is this page's."""
         self.stop()
         try:
-            server = ThreadingHTTPServer((bind, port), _handler(self))
+            server = tcp_port.HttpServer((bind, port), _handler(self))
         except OSError as e:
-            self.error = f"Can't serve the web controller on TCP port {port}: {e}"
+            self.error = f"Can't serve the web controller on TCP port {port}: {tcp_port.refusal(e)}"
             return False
-        server.daemon_threads = True
         self.server, self.port, self.error = server, server.server_address[1], ""
         self._stop = threading.Event()
         self._listener = self.noted

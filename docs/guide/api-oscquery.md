@@ -14,7 +14,8 @@ It is read only. Set values with [OSC](api-osc.md), on port 9010.
 | `GET /<path>?VALUE` | One attribute of it, such as `{"VALUE": [0.5]}` |
 | `GET /?HOST_INFO` | The app's name, its OSC port and what it supports |
 
-Try it in a browser on the same computer: `http://127.0.0.1:9012/lumensynth`.
+Try it in a browser on the same computer: `http://127.0.0.1:9012/lumensynth`. If nothing answers,
+[another program may have the port](settings.md#the-web-controller-or-oscquery-isnt-served).
 
 ## A parameter's node
 

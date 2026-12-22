@@ -248,6 +248,19 @@ await settingsDialog(); shown.actions.find(a => a[0] === "Reset to defaults")[1]
     assert error.startswith("Can't serve")
 
 
+def test_a_port_another_program_has_says_so_in_its_row_of_the_ports(tmp_path):
+    # tcp_port.py: the web controller and OSCQuery refuse a port another program has on this computer
+    why = "Can't serve OSCQuery on TCP 9012: another program on this computer has that port"
+    fine, said, other = serve_run(tmp_path, """
+await settingsDialog("Ports");
+out.push(el("port_oscquery_error") || null);
+ST.not_serving = {oscquery: %s};
+await settingsDialog("Ports");
+out.push(el("port_oscquery_error").textContent, el("port_controller_error") || null);""" % json.dumps(why), None)
+    assert fine is None and other is None                       # nothing said of a port it serves on
+    assert said == why + ". Give it another port here."
+
+
 # --- File > Settings > Web controller (#684, web_controller.py)
 
 def test_ticking_the_web_controller_serves_at_once_and_draws_its_qr_code(tmp_path):

@@ -46,11 +46,11 @@ import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
-from http.server import ThreadingHTTPServer
 
 from . import groups as groups_module
 from . import instance_values
 from . import routers
+from . import tcp_port
 from .feedback import Throttle
 from .feedback import Worker
 from .feedback import changed
@@ -492,16 +492,6 @@ class Client:
 
 
 # ---------------------------------------------------------------- the server ---
-class _Server(ThreadingHTTPServer):
-    allow_reuse_address = False             # as app._Server: never share a port on Windows
-    daemon_threads = True
-
-    def server_bind(self):                  # no name lookup (as app._Server)
-        self.socket.bind(self.server_address)
-        self.server_address = self.socket.getsockname()
-        self.server_name, self.server_port = self.server_address[:2]
-
-
 class OscQueryServer:
     """The OSCQuery server for a Host (see the module docstring). `name` and `osc_port` are what
     ?HOST_INFO says; the app calls tick() every frame, so modulated values stream."""
@@ -528,13 +518,15 @@ class OscQueryServer:
 
     # ------------------------------------------------------------ lifecycle
     def start(self, port=OSCQUERY_PORT, bind="0.0.0.0"):
-        """Serve on `port` (0: any free one), on every network unless `bind` says otherwise."""
+        """Serve on `port` (0: any free one), on every network unless `bind` says otherwise. False,
+        with `error` saying why, if it can't: a port another program has on any of this computer's
+        addresses, 127.0.0.1 alone included, is refused (tcp_port.py)."""
         self.stop()
         self.error = ""
         try:
-            self.server = _Server((bind, int(port)), _handler(self))
+            self.server = tcp_port.HttpServer((bind, int(port)), _handler(self))
         except OSError as e:
-            self.error = f"Can't serve OSCQuery on TCP {port}: {e}"
+            self.error = f"Can't serve OSCQuery on TCP {port}: {tcp_port.refusal(e)}"
             return False
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, name="oscquery", daemon=True)

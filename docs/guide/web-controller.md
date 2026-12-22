@@ -11,6 +11,8 @@ A tablet or phone can play the patch from its browser. There is no app to buy. I
 
 Up to four pages can be open at once.
 
+If the settings say another program has the port, [give the web controller another one](settings.md#the-web-controller-or-oscquery-isnt-served).
+
 The link has a pairing code in it, and a page without the code is refused. **New code** makes another, which closes the
 old link everywhere. Anyone with the link can play your patch, so don't show the QR code on a big screen.
 

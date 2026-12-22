@@ -84,6 +84,10 @@ on TCP 9012, and the web controller (while it is on) on TCP 9013. **File > Setti
 ports for the next start (kept in the settings folder's `ports.json`); `--port`, `--osc-port`,
 `--feedback-port`, `--rtpmidi-port`, `--oscquery-port` and `--controller-port` override them for one run. When an update installs itself
 and restarts, the new copy is started with the same command line, so it uses the same ports.
+OSCQuery, the web controller and the layout served to TouchOSC never share a TCP port: one that another
+program has on any of this computer's addresses, 127.0.0.1 alone included (ASUS's Armoury Crate holds
+9012 and 9013 so), is refused, and File > Settings says so (`lumensynth/tcp_port.py`); the port kept is
+never swapped for another, since tablets keep the link, port and all, on their Home Screens.
 
 **Your cameras in the bundled patches.** A local build (from source, or an exe from `build_lumensynth.bat`) keeps
 the camera, NDI source and PTZ settings you give a bundled patch in the settings folder's `device_settings.json`,

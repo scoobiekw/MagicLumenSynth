@@ -60,6 +60,15 @@ Graphics**, add `MagicLumenSynth.exe`, choose **Options > High performance**, th
 - If a line appears marked **ignored**, it says why.
 - Check that **View > MIDI input**, **OSC input** or **DMX input** is on.
 
+### The web controller or OSCQuery isn't served
+
+**File > Settings** says "another program on this computer has that port". The app never shares a port, even with a program
+that holds it only for this computer's own address, 127.0.0.1. ASUS's Armoury Crate holds 9012 and 9013 that way.
+
+1. Give it another port in **File > Settings > Connections > Ports**.
+2. Start the app again.
+3. Scan the web controller's QR code again, and set the new port in an OSCQuery client such as Chataigne.
+
 ### Another app doesn't see the picture
 
 - Look for the **sender** name in the Output's parameters.

@@ -662,8 +662,12 @@ const menubar = (() => {
         value: st.ports[key], id: `port_${key}`});
       tr.insertCell().append(inputs[key]);
       const now = st.running[key];
-      tr.insertCell().textContent = [notes[key], st.from_flags.includes(key) ? `${now} now, from the command line`
+      const said = tr.insertCell();
+      said.textContent = [notes[key], st.from_flags.includes(key) ? `${now} now, from the command line`
         : now !== st.ports[key] ? `${now} now` : ""].filter(Boolean).join("; ");
+      // a port another program has on this computer (st.not_serving, tcp_port.py): not served, and why
+      if (st.not_serving[key]) said.append(Object.assign(document.createElement("p"), {className: "bad",
+        id: `port_${key}_error`, textContent: `${st.not_serving[key]}. Give it another port here.`}));
     }
     const error = Object.assign(document.createElement("p"), {className: "bad", id: "settingsError"});
     section("Ports", t, Object.assign(document.createElement("p"), {textContent:
