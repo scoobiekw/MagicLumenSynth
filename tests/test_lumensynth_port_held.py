@@ -148,8 +148,9 @@ def test_a_server_stopped_serves_again_on_the_same_port_at_once(host):
         assert wc.start(0), wc.error
         port = wc.port
         at_loopback(port, f"/?k={CODE}")
-        wc.stop()
-        assert wc.start(port), wc.error                     # File > Settings: unticked, then ticked
+        with socket.create_connection(("127.0.0.1", port), timeout=5):      # a page's connection, still open
+            wc.stop()
+            assert wc.start(port), wc.error                 # File > Settings: unticked, then ticked
         assert b"MagicLumenSynth controller" in at_loopback(port, f"/?k={CODE}")
     finally:
         wc.stop()
