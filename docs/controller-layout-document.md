@@ -227,8 +227,11 @@ as ever. A tray entry whose address goes is dropped.
 The style rules (`docs/touchosc-style.md`) are checked on the document and shown as warnings in
 the builder, never refusals: widgets overlapping (rule 4), a frame leaving the canvas, a touch
 target under 44 points on a `perform` or `setup` page or under 20 elsewhere (rule 5), a widget on
-a template page off its tab's colour (rule 2), the compiled layout over the 2,500-node budget
-(rule 7: not checked until the TouchOSC compile exists to count). A label or a container is not
+a template page off its tab's colour (rule 2), two module cards under 8 points apart (rule 2: on
+a tab they share; a card inside a card aside), the compiled layout over the 2,500-node budget
+(rule 7). The budget is of the layout both controllers are served, as arranged by the document
+(`layout_tree.count`), so its warning names no page or widget and the builder shows it on every
+page. A label or a container is not
 played, so it overlaps nothing; widgets overlap only on a tab they share, and those that follow
 the routing only for an input both show for, each where it stands for that input. The TouchOSC compile is
 tested the same way, plus structural checks (every widget
@@ -291,9 +294,22 @@ generator's layout standing there meanwhile:
   alone): the generated layout has one control for them all;
 - a page the user made, and a page's title, menu, order or colour: the top bar is the generator's.
 
-The `.tosc` file File > Export writes is the generator's too. So the web controller does not yet
-draw the document by itself, kind by kind, as ADR 0016 has it: that comes with the kinds' own
-renderers, and this is what makes an edit visible on both controllers until then.
+So the web controller does not yet draw the document by itself, kind by kind, as ADR 0016 has
+it: that comes with the kinds' own renderers, and this is what makes an edit visible on both
+controllers until then.
+
+### The exported file
+
+The `.tosc` file File > Export TouchOSC layout for this patch writes is arranged the same way
+(`layout_tree.for_patch`): the generated layout, arranged by the patch's section, written back as
+a `.tosc` (`touchosc_wire.xml`, which `touchosc_wire.tree` reads back as the same tree). So a
+tablet that loads the file shows what the served layout shows, every edit with it, and what is
+not drawn yet (above) is the generator's in the file too: the app's "saved" message lists it.
+Where the section changes nothing (a patch without one, nothing edited, one a newer app wrote)
+the file is the generator's own, byte for byte, and so it is when the section can't be arranged,
+with a note of why. An arranged file differs from the generator's in its writing, not in what
+TouchOSC reads of it: each property the generator leaves at TouchOSC's default is left out, and
+numbers are written as 32 bits hold them.
 
 ## The builder
 
