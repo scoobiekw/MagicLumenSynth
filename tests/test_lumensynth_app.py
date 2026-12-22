@@ -29,6 +29,7 @@ import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import check_context  # noqa: E402
 from lumensynth import app as lumen_app  # noqa: E402
+from lumensynth import blends  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import feedback  # noqa: E402
 from lumensynth import first_run  # noqa: E402
@@ -511,8 +512,7 @@ def test_the_page_shows_the_mixers_parameters_and_its_auto_fades_the_crossfade(t
     a = App(tmp_path)
     try:
         params = {p["id"]: p for p in instance(a.json("/api/state"), "mixer")["params"]}
-        assert params["mode"]["choices"] == ["alpha", "add", "difference", "difference_inverted", "xor", "intersect",
-                                            "mask", "mask_inverted", "luma_mask", "luma_mask_inverted"]
+        assert params["mode"]["choices"] == blends.SHARED       # the Compositor's modes too (#811)
         assert params["crossfade"]["range"] == [0, 1] and params["crossfade"]["value"] == 0.5   # the middle: A and B at full
         assert params["auto"]["type"] == "trigger"
         assert params["auto"]["fade"] == {"parameter": "crossfade", "beats": "auto_length"}
