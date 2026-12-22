@@ -1455,6 +1455,8 @@ def salvo_buttons(name, inst, frame, colour, columns=None):
 # the input the output shows enabled (its crosspoint's feedback), so the faders follow the routing.
 # Positions are the rig's, scaled to the iPad (800 x 570 → 1024 x 730), the grid's rows 34 high on
 # a 50 pitch (the rig's 40 on 60) so the Re-entries' row fits over the faders where the rig has them.
+# An input that plays a PTZ camera has a panel of its own there instead (nest_camera): the camera's
+# controls laid out as on its Group's Setup page, and its presets as buttons beside them.
 # With Salvos (#632), a row of them under the Re-entries (nest_salvo_row), the faders shortened under it.
 NEST_SCALE = 1.28
 NEST_GRID = 5                           # 5 x 5: the rig's 25 queue buttons
@@ -1802,17 +1804,17 @@ end
 
 NEST_PRESETS = 8                        # a PTZ camera's preset buttons on the Nest page (#668): presets 1-8
 NEST_PRESET_ROWS = 4                    # in rows of this many columns' worth, down the faders' height
-NEST_AUTOS = (("focus_mode", "AF", "MF"), ("exposure", "AE", "ME"))   # after them, its auto focus and exposure:
-                                        # (parameter, the button's text while it is auto, and by hand)
+NEST_PRESET_COLUMNS = 2
+NEST_CAMERA_LEAVES = ("preset", "recall", "store")      # a camera's Controls its preset buttons stand for
 NEST_PRESET_W = 35                      # a preset button's width (rig units: 45 px, a touch target)
 PRESET_SCRIPT = """\
--- A Nest page's PTZ preset button for MagicLumenSynth (#668), between the faders and the XY pads:
+-- A Nest page's PTZ preset button for MagicLumenSynth (#668), beside the camera's controls:
 -- a tap recalls its preset on the camera the tab picked plays; held HOLD seconds, its ring
 -- (<button>_ring) fills and it stores where that camera is as its preset. The tag's first line is
 -- NEST_FADER_SCRIPT's (each tab's crosspoint address and the input it routes, "<address>=<n>"),
 -- then a line "<input>=<camera>" (its instance's address, /lumensynth/<id>) for each Matrix
 -- input that plays a PTZ camera, a line "at <input>=<x> <y> <w> <h>" for each (its frame for that
--- input, frame_line: just after its last fader), then "preset <k>". It shows only while the output of the tab
+-- input, frame_line), then "preset <k>". It shows only while the output of the tab
 -- picked routes one of those inputs; the master row's "target" {t, n, r, g, b} switches tabs, in
 -- tab t's colour. Its messages: one receive-only per tab's crosspoint.
 local HOLD = %(hold)s
@@ -1928,79 +1930,64 @@ function update()
   end
 end
 """ % {"hold": HOLD_SECONDS}
-AUTO_SCRIPT = """\
--- A Nest page's camera auto button for MagicLumenSynth, after a PTZ camera's presets: it shows
--- whether the camera the tab picked plays focuses (or exposes) by itself, bright with the first
--- of its texts, or by hand, dim with the second; a tap changes it. The tag is PRESET_SCRIPT's,
--- its last line "auto <parameter> <text on auto> <text by hand>". Its messages: one receive-only per
--- tab's crosspoint, then one per camera's parameter.
-local crosspoints, cameras, routed, frames, auto = {}, {}, {}, {}, {}
-local active, param, texts, camera = 1, nil, {}, nil
-local r, g, b = nil, nil, nil
+CAMERA_SCRIPT = """\
+-- A Nest page's PTZ camera panel for MagicLumenSynth: this control, <panel>_routes, shows the group
+-- beside it, <panel>, of the camera's controls laid out as on its Setup page, while the output of
+-- the tab picked routes that camera's input, its controls in the tab's colour. (Not the group's own
+-- script: the routes change, and a group that changed is served as the whole layout.) The tag's first line is each tab's crosspoint address and the
+-- input it routes, "<address>=<n> ...", its second "input <n>", this camera's. Its messages: one
+-- receive-only per tab's crosspoint. The master row's "target" {t, n, r, g, b} switches tabs.
+local crosspoints, routed = {}, {}
+local active, input = 1, nil
 
 local function parse()
-  crosspoints, cameras, frames = {}, {}, {}
-  local first = true
-  for line in string.gmatch(self.tag, "[^\\n]+") do
-    if first then
-      first = false
-      for w in string.gmatch(line, "%S+") do
-        local a, n = string.match(w, "^(.-)=(%d+)$")
-        if a ~= nil then
-          crosspoints[#crosspoints + 1] = a
-          routed[#crosspoints] = tonumber(n)
-        end
-      end
-    else
-      local n, address = string.match(line, "^(%d+)=(%S+)$")
-      if n ~= nil then cameras[tonumber(n)] = address end
-      local at, x, y, w, h = string.match(line, "^at (%d+)=(%S+) (%S+) (%S+) (%S+)$")
-      if at ~= nil then frames[tonumber(at)] = {tonumber(x), tonumber(y), tonumber(w), tonumber(h)} end
-      local p, on, off = string.match(line, "^auto (%S+) (%S+) (%S+)$")
-      if p ~= nil then param, texts = p, {on, off} end
+  crosspoints = {}
+  for w in string.gmatch(self.tag, "%S+") do
+    local a, n = string.match(w, "^(.-)=(%d+)$")
+    if a ~= nil then
+      crosspoints[#crosspoints + 1] = a
+      routed[#crosspoints] = tonumber(n)
     end
   end
+  input = tonumber(string.match(self.tag, "input (%d+)$"))
+end
+
+local function panel()
+  return self.parent:findByName((string.gsub(self.name, "_routes$", "")))
 end
 
 local function show()
-  if r == nil then r, g, b = self.color.r, self.color.g, self.color.b end
-  camera = cameras[routed[active] or -1]
-  self.visible = camera ~= nil
-  local f = frames[routed[active] or -1]
-  local l = self.parent:findByName(self.name .. "_label")
-  if l ~= nil then l.visible = camera ~= nil end
-  if f ~= nil then
-    self.frame.x, self.frame.y, self.frame.w, self.frame.h = f[1], f[2], f[3], f[4]
-    if l ~= nil then l.frame.x, l.frame.y, l.frame.w, l.frame.h = f[1], f[2], f[3], f[4] end
-  end
-  if camera == nil then return end
-  local on = auto[camera] ~= false
-  local k = 0.35
-  if on then k = 1 end
-  self.color = Color(r * k, g * k, b * k)
-  if l ~= nil then
-    if on then l.values.text = texts[1] else l.values.text = texts[2] end
-  end
+  local p = panel()
+  if p ~= nil then p.visible = routed[active] == input end
 end
 
 function init()
   parse()
+  show()
 end
 
 function onReceiveNotify(key, value)
   if key ~= "target" then return end
-  if #crosspoints == 0 then parse() end
+  if input == nil then parse() end
   active = value[1]
-  if value[3] ~= nil then r, g, b = value[3], value[4], value[5] end
+  local p = panel()
+  if p ~= nil and value[3] ~= nil then
+    for i = 1, #p.children do           -- its controls and its card (as opaque as it was), not their names
+      local c = p.children[i]
+      if c.interactive or string.find(c.name, "_card") ~= nil then
+        c.color = Color(value[3], value[4], value[5], c.color.a)
+      end
+    end
+  end
   show()
 end
 
 function onReceiveOSC(message)
-  if #crosspoints == 0 then parse() end
+  if input == nil then parse() end
   local path = string.lower(message[1])
-  local arg = message[2][1]
   for t, address in ipairs(crosspoints) do
     if path == string.lower(address) then
+      local arg = message[2][1]
       if arg ~= nil then
         routed[t] = math.floor(tonumber(arg.value) + 0.5)
         if t == active then show() end
@@ -2008,26 +1995,7 @@ function onReceiveOSC(message)
       return true
     end
   end
-  for _, address in pairs(cameras) do
-    if path == string.lower(address .. "/" .. param) then
-      if arg ~= nil then
-        auto[address] = tostring(arg.value) == "auto"
-        show()
-      end
-      return true
-    end
-  end
   return false
-end
-
-function onValueChanged(key)
-  if key ~= "x" or self.values.x == 0 then return end
-  if #crosspoints == 0 then parse() end
-  camera = cameras[routed[active] or -1]
-  if camera == nil then return end
-  auto[camera] = auto[camera] == false
-  if auto[camera] then sendOSC(camera .. "/" .. param, "auto") else sendOSC(camera .. "/" .. param, "manual") end
-  show()
 end
 """
 
@@ -2062,14 +2030,13 @@ def nest_salvo_row():
     return (_nest(x0), _nest(y0 + NEST_GRID * dy + h) + GAP, _nest((NEST_GRID - 1) * dx + w), BUTTON)
 
 
-def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, presets=0, shapes=None):
+def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, shapes=None):
     """The Nest page's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
     row], [`re_entries` buttons on the row under them, across the grid's width], [`faders` faders],
-    [their names], [XY pads], [their names], [preset buttons]), the last three one list per shape.
-    `shapes` [(faders, pads, presets)] is what each input plays (default: the one, `faders`, `pads`,
-    `presets`); the faders stand at one pitch from the rig's left for all of them, and each shape's
-    preset buttons (#668, NEST_PRESET_ROWS rows down the faders' height) and then its pads follow
-    just after its own last fader, so an input with fewer faders takes their room. The pads are as
+    [their names], [XY pads], [their names]), the last two one list per shape. `shapes`
+    [(faders, pads)] is what each input plays (default: the one, `faders`, `pads`); the faders
+    stand at one pitch from the rig's left for all of them, and each shape's pads follow just
+    after its own last fader, so an input with fewer faders takes their room. The pads are as
     tall as the faders, square where they fit: the faders close up from the rig's pitch, as far as
     its layer pages' (NEST_PITCH_MIN), for the input that needs it most, then that input's pads
     narrow. With `salvos` the faders and pads start under the Salvos' row (nest_salvo_row), their
@@ -2087,40 +2054,79 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
         _, sy, _, sh = nest_salvo_row()
         top = (sy + sh + GAP) / NEST_SCALE
         fy, fh = top, fy + fh - top
-    shapes = [(faders, pads, presets)] if shapes is None else shapes
+    shapes = [(faders, pads)] if shapes is None else shapes
     right = NEST_PAGE_W - fx                            # the row's right end, the rig's margin
 
-    def columns(q):                                     # the preset buttons', the autos (NEST_AUTOS) in one of their own
-        return -(-min(q, NEST_PRESETS) // NEST_PRESET_ROWS) + (q > NEST_PRESETS)
-
-    def cell(k, q):                                     # a preset button's column and row
-        across = columns(min(q, NEST_PRESETS))
-        return (k % across, k // across) if k < NEST_PRESETS else (across, k - NEST_PRESETS)
-
-    def block(q):                                       # the preset buttons' width, and a gap after them
-        return columns(q) * (NEST_PRESET_W + NEST_PAD_GAP)
-
-    def tail(f, at):                                    # where a shape's presets and pads start
+    def tail(f, at):                                    # where a shape's pads start
         return fx + f * at if f else fx
-    for f, p, q in shapes:                              # close up for the input whose square pads need it
-        if p and f and tail(f, pitch) + block(q) + p * (fh + NEST_PAD_GAP) - NEST_PAD_GAP > right:
-            pitch = max(NEST_PITCH_MIN, (right - fx - block(q) - p * (fh + NEST_PAD_GAP) + NEST_PAD_GAP) / f)
-    n_faders = max(f for f, _, _ in shapes)
+    for f, p in shapes:                                 # close up for the input whose square pads need it
+        if p and f and tail(f, pitch) + p * (fh + NEST_PAD_GAP) - NEST_PAD_GAP > right:
+            pitch = max(NEST_PITCH_MIN, (right - fx - p * (fh + NEST_PAD_GAP) + NEST_PAD_GAP) / f)
+    n_faders = max(f for f, _ in shapes)
     fader_frames = [(_nest(fx + k * pitch), _nest(fy), _nest(fw), _nest(fh)) for k in range(n_faders)]
     names = [(_nest(fx + fw / 2 + k * pitch - pitch / 2), _nest(NEST_NAME_Y), _nest(pitch), _nest(NEST_NAME_H))
              for k in range(n_faders)]
-    bh = (fh - (NEST_PRESET_ROWS - 1) * NEST_PAD_GAP) / NEST_PRESET_ROWS
-    pad_frames, pad_names, preset_frames = [], [], []
-    for f, p, q in shapes:
+    pad_frames, pad_names = [], []
+    for f, p in shapes:
         left = tail(f, pitch)
-        preset_frames.append([(_nest(left + c * (NEST_PRESET_W + NEST_PAD_GAP)), _nest(fy + r * (bh + NEST_PAD_GAP)),
-                               _nest(NEST_PRESET_W), _nest(bh)) for c, r in (cell(k, q) for k in range(q))])
-        left += block(q)
         side = min(fh, (right - left + NEST_PAD_GAP) / p - NEST_PAD_GAP) if p else fh
         xs = [left + j * (side + NEST_PAD_GAP) for j in range(p)]
         pad_frames.append([(_nest(x), _nest(fy), _nest(side), _nest(fh)) for x in xs])
         pad_names.append([(_nest(x), _nest(NEST_NAME_Y), _nest(side), _nest(NEST_NAME_H)) for x in xs])
-    return grid, row, fader_frames, names, pad_frames, pad_names, preset_frames
+    return grid, row, fader_frames, names, pad_frames, pad_names
+
+
+def nest_camera(pp, name, inst, port, camera, salvos):
+    """A PTZ `camera`'s panel on the Nest page (the maintainer's choice: its Setup page's layout,
+    without the name over it): (its frame, [(item, frame in it)] laid out as there, the preset
+    buttons' frames on the page). Its frame is its controls' alone, clear of the grid's touches.
+    It holds the camera's Controls of the Group feeding Matrix `inst`'s `port` (of a camera in no
+    Group: its parameters marked for performance and its choices of auto or manual); the
+    preset buttons (#668) stand at its right in place of its Preset and Recall. Of more Controls
+    than leave its faders MIN_BODY tall, those that fit, the ones marked for performance and the
+    choices of auto or manual first: its Setup page has the rest."""
+    first = {*_marked(camera), "focus_mode", "exposure"}
+    src = inst.wires[port][0]
+    gid = pp.group_of.get(src)
+    if gid is not None and gid != pp.group_of.get(inst.id):
+        controls = [(c.get("name") or _readable(c["id"]), pp.resolve(*c["param"]))
+                    for c in pp.controls_on(pp.by_id[gid]) if groups.on_touchosc(c) and c["param"][0] == camera.id]
+    else:
+        controls = [(p.name or _readable(p.id), (camera, p)) for p in camera.manifest.parameters
+                    if p.id in first]
+    slots = [Slot(f"{name}_{camera.id}_{ip[1].id}", text, [ip], [pp.named(ip)]) for text, ip in controls
+             if ip is not None and ip[1].type in CONTROLS and ip[1].id not in NEST_CAMERA_LEAVES]
+    x0, y0, _, bh, _, dy = NEST_BUTTON
+    top = _nest(y0 + NEST_GRID * dy + bh) + GROUP_GAP           # under the Re-entries' row, or the Salvos'
+    if salvos:
+        _, sy, _, sh = nest_salvo_row()
+        top = sy + sh + GAP
+    height = NEST_H - top
+    pw = _nest(NEST_PRESET_W)
+    presets_w = NEST_PRESET_COLUMNS * (pw + GAP) - GAP
+    body = height - 2 * CARD_PAD + HEAD_H
+
+    def fitted(some):                                   # laid out, or None when they don't all fit
+        placed, left_out = _arrange(some, body, SIZE[0] - 2 * MARGIN - presets_w - GROUP_GAP)
+        short = any(it[0] in ("fader", "xy") and f[3] < MIN_BODY for it, f in placed)
+        return None if left_out or short or any(f[1] + f[3] > MARGIN + body for it, f in placed if it[0] != "card") else placed
+    placed = fitted(slots)
+    if placed is None:
+        placed, kept = [], set()
+        for s in sorted(slots, key=lambda s: s.present[0][1].id not in first):
+            more = fitted([t for t in slots if id(t) in kept or t is s])
+            if more is not None:
+                placed = more
+                kept.add(id(s))
+    own = [(it, f) for it, f in placed if it[0] not in ("card", "head", "bypass", "name_bar")]
+    up = min((f[1] for _, f in own), default=0) - CARD_PAD              # over the room its name had
+    own = [(it, (x, y - up, w, h)) for it, (x, y, w, h) in own]
+    items = [_card([(("head", own[0][0][1]), own[0][1])] + own, None)] + own if own else []
+    left = SIZE[0] - MARGIN - presets_w
+    ph = (height + GAP) / NEST_PRESET_ROWS
+    presets = [(left + k % NEST_PRESET_COLUMNS * (pw + GAP), round(top + k // NEST_PRESET_COLUMNS * ph), pw, round(ph) - GAP)
+               for k in range(NEST_PRESETS)]
+    return (0, top, left - GAP, height), items, presets
 
 
 def nest_items(played, most=NEST_FADERS):
@@ -2259,18 +2265,16 @@ def _nest_nodes(pp, name, inst, ports, colour):
     re_entries = sorted(after + [next(spare) for _ in range(NEST_GRID - len(after))])   # the row's places, live
     places = {port: nest_places(inst, port, re_entries) for port in ports}       # each tab's grid (#640)
     played = {n: nest_items(_played(pp, inst, p.id)) for n, p in sorted(inputs.items()) if p.id in inst.wires}
+    cameras = {n: cam for n, (_, x) in played.items() if (cam := preset_camera(x)) is not None}
+    played.update({n: ([], []) for n in cameras})                   # a panel of its own instead (nest_camera)
     n_faders = max((len(f) for f, _ in played.values()), default=0)
     n_pads = max((len(x) for _, x in played.values()), default=0)
     salvos = bool(matrix.salvos(inst) or matrix.filter_sets(inst))     # the row of Salvos and Filter sets
-    cameras = {n: cam for n, (_, x) in played.items() if (cam := preset_camera(x)) is not None}
-    n_presets = NEST_PRESETS if cameras else 0
-    autos = [a for a in NEST_AUTOS if cameras and all(cam.manifest.parameter(a[0]) is not None for cam in cameras.values())]
-    shapes = [(len(f), len(x), NEST_PRESETS + len(autos) if n in cameras else 0) for n, (f, x) in played.items()]
-    grid, row, faders, under, pad_at, pad_names_at, preset_at = nest_frames(
-        len(re_entries), n_faders, n_pads, salvos, n_presets, shapes or None)
+    shapes = [(len(f), len(x)) for f, x in played.values()]
+    grid, row, faders, under, pad_at, pad_names_at = nest_frames(len(re_entries), n_faders, n_pads, salvos, shapes or None)
     pad_at = dict(zip(played, pad_at)) if shapes else {}                # each input's own: after its faders
     pad_names_at = dict(zip(played, pad_names_at)) if shapes else {}
-    preset_at = dict(zip(played, preset_at)) if shapes else {}
+    panels = {n: nest_camera(pp, name, inst, inputs[n].id, cam, salvos) for n, cam in cameras.items()}
 
     def shown_at(frames, k):                        # a control's frames per input that has it, and the one shown
         at = {n: fs[k] for n, fs in frames.items() if k < len(fs)}
@@ -2370,9 +2374,18 @@ def _nest_nodes(pp, name, inst, ports, colour):
             out.append(node("XY", fname, frame, props, values=value("x", pp.saved_norm(shown[0]))
                             + value("y", pp.saved_norm(shown[1])) + value("touch", "false"), messages=msgs))
         out.append(label(fname + "_name", first or "", below, nest_name_size(first or ""), visible=first is not None))
+    routes = " ".join(f"{a}={r}" for a, r in zip(crosspoints, routed))
+    for n, (where, items, _) in panels.items():     # a PTZ camera's own panel: its controls as on Setup
+        out.append(node("BOX", f"{name}_camera{n}_routes", (where[0], where[1], 1, 1),       # shows it, by the routes
+                        [prop("color", "c", colour), prop("background", "b", False), prop("interactive", "b", False),
+                         prop("visible", "b", False), prop("tag", "s", f"{routes}\ninput {n}"), prop("script", "s", CAMERA_SCRIPT)],
+                        messages="".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)))
+        out.append(node("GROUP", f"{name}_camera{n}", where,
+                        [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", False)],
+                        children=[c for item, frame in items for c in _item_nodes(pp, name, item, frame, colour)]))
     shows = bool(routed) and routed[0] in cameras
-    for k in range(n_presets):                      # a PTZ camera's presets (#668): a tap recalls, a hold stores
-        at, frame = shown_at({n: preset_at[n] for n in cameras}, k)
+    for k in range(NEST_PRESETS if cameras else 0):  # a PTZ camera's presets (#668): a tap recalls, a hold stores
+        at, frame = shown_at({n: frames for n, (_, _, frames) in panels.items()}, k)
         k += 1
         bname = f"{name}_preset{k}"
         tag = "\n".join([" ".join(f"{a}={r}" for a, r in zip(crosspoints, routed))]
@@ -2390,19 +2403,6 @@ def _nest_nodes(pp, name, inst, ports, colour):
                          prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", shows)],
                         values=value("x", 0)))
         out.append(label(bname + "_label", str(k), frame, 18, visible=shows))
-    for k, (pid, on, off) in enumerate(autos, NEST_PRESETS):    # and its auto focus and exposure
-        at, frame = shown_at({n: preset_at[n] for n in cameras}, k)
-        bname = f"{name}_{pid}"
-        tag = "\n".join([" ".join(f"{a}={r}" for a, r in zip(crosspoints, routed))]
-                        + [f"{n}={PREFIX}/{cam.id}" for n, cam in sorted(cameras.items())]
-                        + [frame_line(n, f) for n, f in sorted(at.items())] + [f"auto {pid} {on} {off}"])
-        listens = [*crosspoints, *dict.fromkeys(f"{PREFIX}/{cam.id}/{pid}" for _, cam in sorted(cameras.items()))]
-        out.append(node("BUTTON", bname, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
-                                                 prop("tag", "s", tag), prop("script", "s", AUTO_SCRIPT),
-                                                 prop("visible", "b", shows)],
-                        values=value("x", 0) + value("touch", "false"),
-                        messages="".join(osc(a, "ANY", receive=True, send=False) for a in listens)))
-        out.append(label(bname + "_label", on, frame, 14, visible=shows))
     return out
 
 
