@@ -55,7 +55,7 @@ Learn (ptz_learn.py: the sweep, or jog and mark) change the patch's copy until i
 settings. A camera whose readings don't fit a built-in
 profile left as it comes (Sony is the default), and fit just one other known profile, is given that
 one (matching): with the Tongveo on Sony's, a tenth of the zoom fader covered its whole zoom. That
-moves nothing, happens once for each address, and leaves a profile that was edited or learned alone.
+moves nothing, happens at most once for each address, and leaves a profile that was edited or learned alone.
 A profile's angles (pan_degrees, tilt_degrees) show readback in degrees and let pan and
 tilt be set in them; its focal-length table shows the zoom's focal length and field of view. The
 actions are OSC: /lumensynth/<ptz>/ptz/<action> (host.py), so a controller can Learn and Mark.
@@ -309,10 +309,11 @@ def fits(axis, v):
     return lo - PROFILE_SLACK <= v <= 1.0 + PROFILE_SLACK
 
 
-def matching(profile, readback, known):
+def matching(profile, readback, store):
     """The profile a camera reading raw `readback` should have instead of `profile`, or None to keep
-    it: the one of the `known` profiles that every axis fits, when `profile` doesn't fit, is a
-    built-in one as it comes, and no other known one fits as well."""
+    it: the one of the `store`'s profiles that every axis fits, when `profile` doesn't fit, is a
+    built-in one as it comes, and no other one fits as well. Asked every frame until it finds one: a camera pointing where both
+    fit is told apart once it moves."""
     if profile != PROFILES.get(profile.name.lower()) or any(a not in readback for a in AXES):
         return None
 
@@ -320,7 +321,7 @@ def matching(profile, readback, known):
         return all(fits(a, p.from_raw(a, readback[a])) for a in AXES)
     if fitting(profile):
         return None
-    found = [p for p in known if p is not None and p.name.lower() != profile.name.lower() and fitting(p)]
+    found = [p for p in map(store.get, store.names()) if p is not None and p.name.lower() != profile.name.lower() and fitting(p)]
     return found[0] if len(found) == 1 else None
 
 
@@ -735,7 +736,7 @@ class PtzService:
         self._resolved = None               # what the profile was resolved from, so it's done once
         self.learn = None                   # the running (or last) Learn sweep (ptz_learn.Sweep)
         self.marks = {}                     # jog and mark: (axis, end) -> raw reading, as read
-        self._matched = False               # whether this camera's readings have been held against the profiles
+        self._matched = False               # whether this camera was given a profile that fits it (matching)
         self.note = ""                      # what the last action said
         self._stops = None                  # the stop Trigger's count as last seen
         self._time = None
@@ -777,12 +778,11 @@ class PtzService:
         status = self.client.status()
         now = self.client.clock()
         actual = self._actual(status, now)
-        if actual and not self._matched and (self.learn is None or self.learn.done) \
-                and all(a in status["readback"] for a in AXES):
-            self._matched = True
-            store = self._store()
-            found = matching(profile, status["readback"], [store.get(n) for n in store.names()])
-            if found is not None and self.profile_known:
+        if actual and not self._matched and self.profile_known and (self.learn is None or self.learn.done) \
+                and not any(self.drive.driving.values()):       # a new Drive wouldn't stop the old one's
+            found = matching(profile, status["readback"], self._store())
+            if found is not None:
+                self._matched = True
                 inst.values.set("profile", [found.name])
                 self.note = f"the camera reads outside {profile.name}'s range and fits {found.name}'s: using {found.name}"
                 return                      # the next frame opens with it, taking the camera's position

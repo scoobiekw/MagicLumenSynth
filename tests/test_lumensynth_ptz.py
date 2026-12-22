@@ -1060,18 +1060,18 @@ def test_a_profile_found_in_settings_becomes_the_patchs_copy(running):
     assert r.copy() == TONGVEO.to_dict() and r.report()["profile_state"] == "same"
 
 
-def test_a_camera_outside_its_profile_is_matched_to_the_one_other_it_fits():
-    known = [SONY, TONGVEO]
+def test_a_camera_outside_its_profile_is_matched_to_the_one_other_it_fits(tmp_path):
+    known = ptz.ProfileStore(str(tmp_path))
     middle = {"pan": 13341, "tilt": 6745, "zoom": 0}                       # the Tongveo's, as read
     assert ptz.matching(SONY, middle, known) == TONGVEO
     assert ptz.matching(TONGVEO, {"pan": -900 & 0xFFFF, "tilt": 100, "zoom": 9000}, known) == SONY
     assert ptz.matching(TONGVEO, middle, known) is None                     # it fits
     assert ptz.matching(SONY, {"pan": 13341, "tilt": 6745}, known) is None  # the zoom isn't read yet
     assert ptz.matching(SONY, {"pan": 30000, "tilt": 30000, "zoom": 0}, known) is None     # nothing fits
-    other = dataclasses.replace(TONGVEO, name="Studio B")
-    assert ptz.matching(SONY, middle, [*known, other]) is None              # which of the two?
     edited = dataclasses.replace(SONY, zoom=(0, 9999))
     assert ptz.matching(edited, middle, known) is None                      # someone's own numbers
+    known.save(dataclasses.replace(TONGVEO, name="Studio B"))
+    assert ptz.matching(SONY, middle, known) is None                        # which of the two?
 
 
 def test_a_tongveo_on_the_default_profile_gets_its_own_and_the_zoom_its_whole_fader(running):
@@ -1087,6 +1087,17 @@ def test_a_tongveo_on_the_default_profile_gets_its_own_and_the_zoom_its_whole_fa
     r.send("profile", "Sony")                                               # picked by hand: kept
     r.run(1.0)
     assert r.value("profile") == "Sony"
+
+
+def test_a_tongveo_first_seen_where_both_profiles_fit_is_matched_once_it_moves(running):
+    r = running(FakeCamera(pan=1500, tilt=800), profile="Sony")
+    r.ready()
+    r.run(0.5)
+    assert r.value("profile") == "Sony"                                     # it could be either
+    r.cam.pan.go(12000, 8000.0)                                             # by its own remote, or a preset
+    assert r.run(WAIT, until=lambda: r.value("profile") == "Tongveo")
+    assert r.run(WAIT, until=lambda: not r.cam.moving())
+    assert r.cam.position()[0] == 12000                                     # matching didn't stop or turn it
 
 
 def test_the_tongveos_picture_settings_reach_their_measured_ends():
