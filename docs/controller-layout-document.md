@@ -340,6 +340,8 @@ changes under it (an edit in the app, a module added).
 Not built yet:
 
 - rebinding a widget, its label, colour and settings; pages and tabs of the user's own;
+- turning a control (a fader's direction) and swapping its kind, and the wheel, a kind still to
+  add (Changing a control, below);
 - adding a card, a Group or a module whole (below), a control that follows the tabs, a Nest
   control, or one kept off the layout by `on_controller` (the palette is what the generator
   made); a menu item for `on_controller`;
@@ -353,6 +355,28 @@ Not built yet:
   the builder can't select it;
 - telling open pages that Allow editing changed (a page learns it when it connects: reload it),
   and taking the turn from a page left in edit mode (it ends when that page goes).
+
+## Changing a control: its size, direction and kind
+
+What the user asked of the builder on 2026-12-22: "Controls should be resizable, reorientable
+(change fader direction) and swappable (for example a radial encoder for a fader. Rather than a
+limited rotary, I like the edge-on feel, like using a scroll wheel)."
+
+- **Size**: built. The selected widget's corner resizes it on the grid.
+- **Direction**: to build. A fader's `orientation` (`vertical` or `horizontal`) set in the
+  builder, its frame's width and height changing places about its centre, kept on the canvas.
+  The same for a `tab_row`.
+- **Kind**: to build. A control's `kind` changed for another that plays the same thing, its
+  `bind`, label and colour kept and its settings carried where the new kind has them: a float as
+  a `fader`, a `wheel` or a `zoom_rocker`; a choice as a row or a grid (`columns`); a toggle as a
+  `button`. A kind that plays something else is a rebind, not a swap.
+- **The wheel**: a kind to add. An endless control seen edge-on, turned by dragging along it as
+  a scroll wheel is: it has no end stops and no position of its own, each move nudges the value
+  by its distance (`sensitivity`: the value's range for a full drag across it), and it stops at
+  the parameter's ends. Not a rotary with a limited sweep. Its lines move as it turns, and the
+  value shows beside it as a fader's does. To settle when it is built: how TouchOSC draws it (its
+  own encoder is a round knob: a fader with a script that sends steps, or the encoder as it is),
+  and whether double tap resets it as a fader's does.
 
 ## Adding a Group or a module whole
 
