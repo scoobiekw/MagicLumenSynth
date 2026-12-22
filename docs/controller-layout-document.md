@@ -301,7 +301,7 @@ controllers until then.
 ### The exported file
 
 The `.tosc` file File > Export TouchOSC layout for this patch writes is arranged the same way
-(`layout_tree.for_patch`): the generated layout, arranged by the patch's section, written back as
+(`layout_tree.exported`): the generated layout, arranged by the patch's section, written back as
 a `.tosc` (`touchosc_wire.xml`, which `touchosc_wire.tree` reads back as the same tree). So a
 tablet that loads the file shows what the served layout shows, every edit with it, and what is
 not drawn yet (above) is the generator's in the file too: the app's "saved" message lists it.

@@ -2,13 +2,14 @@
 layout_tree.py): what the web controller and TouchOSC draw is the generated layout arranged by
 the patch's "controller_layout". The check throughout is the document's own: the arranged tree,
 read back (layout_tree.from_tree), stands as the document says. The .tosc file File > Export
-writes is arranged the same way (layout_tree.for_patch, scoobiekw/MagicLumenSynth#838). On the
+writes is arranged the same way (layout_tree.exported, scoobiekw/MagicLumenSynth#838). On the
 Performance instrument's layout; skips without an OpenGL 3.3 context (the Host that makes it)."""
 import copy
 import os
 import sys
 import xml.etree.ElementTree as ET
 import zlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -25,6 +26,7 @@ from lumensynth import layout_tree  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_wire  # noqa: E402
+from lumensynth.app import App as InProcess  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
 from test_lumensynth_controller_layout import INSTRUMENT  # noqa: E402
@@ -254,6 +256,13 @@ def with_layout(patch, section):
     return {**patch, controller_layout.FIELD: section}
 
 
+def export(patch, instances, title="MagicLumenSynth"):
+    """The .tosc of `patch` as the app makes it (App.touchosc_layout): the generator's XML, then
+    arranged by the patch's Layout document. (bytes, info)."""
+    xml, info = touchosc_export.xml_for_patch(patch, instances, title)
+    return layout_tree.exported(xml, info, controller_layout.of(patch))
+
+
 def file_nodes(data):
     """{node id: its element} of a .tosc file's bytes."""
     return {n.get("ID"): n for n in ET.fromstring(zlib.decompress(data)).iter("node")}
@@ -268,10 +277,10 @@ def test_a_patch_with_nothing_edited_exports_the_same_file_as_before(running, in
     patch, instances = running
     _, _, fresh = instrument
     data, info = touchosc_export.for_patch(patch, instances, TITLE)
-    assert layout_tree.for_patch(patch, instances, TITLE) == (data, {**info, "notes": []})
+    assert export(patch, instances, TITLE) == (data, {**info, "notes": []})
     newer = {"version": controller_layout.VERSION + 1, "pages": [{"id": "p", "ownership": "edited"}]}     # shown, never arranged
     for section in (controller_layout.empty(), controller_layout.stored(fresh), newer):
-        assert layout_tree.for_patch(with_layout(patch, section), instances, TITLE) == (data, {**info, "notes": []})
+        assert export(with_layout(patch, section), instances, TITLE) == (data, {**info, "notes": []})
 
 
 def test_an_edited_layout_is_exported_as_both_controllers_are_served_it(running, instrument):
@@ -287,7 +296,7 @@ def test_an_edited_layout_is_exported_as_both_controllers_are_served_it(running,
                {"do": "add", "page": "perform", "from": setup, "at": [640, 200]}):
         section, _ = layout_builder.edit(section, fresh, op)
     doc = controller_layout.drawn(controller_layout.check(section), fresh)
-    data, info = layout_tree.for_patch(with_layout(patch, section), instances, TITLE)
+    data, info = export(with_layout(patch, section), instances, TITLE)
     # the file, read as TouchOSC reads one, is the layout both controllers are served
     served, reading = copy.deepcopy(root), {}
     assert layout_tree.arrange(served, section, None, reading) == [] == info["notes"]
@@ -321,10 +330,54 @@ def nodes_of(root):
 def test_a_layout_document_that_cant_be_arranged_exports_the_generators_file_and_says_why(running):
     patch, instances = running
     broken = {"version": 1, "pages": [{"id": "p", "ownership": "edited"}]}
-    data, info = layout_tree.for_patch(with_layout(patch, broken), instances, TITLE)
+    data, info = export(with_layout(patch, broken), instances, TITLE)
     made, plain = touchosc_export.for_patch(patch, instances, TITLE)
     assert data == made and info == {**plain, "notes": [info["notes"][0]]}
     assert info["notes"][0].startswith("The patch's controller layout can't be shown: ")
+
+
+@pytest.mark.parametrize("step", ["tree", "xml"])
+def test_a_layout_that_cant_be_read_or_written_exports_the_generators_file_too(running, instrument, monkeypatch, step):
+    """Whatever stops the arranging (the tree read, the file written), File > Export still saves a layout."""
+    patch, instances = running
+    _, _, fresh = instrument
+    section, _ = layout_builder.edit(None, fresh, a_move(fresh)[2])
+    made, plain = touchosc_export.for_patch(patch, instances, TITLE)
+
+    def refuses(*args):
+        raise ValueError("a node of type 42 isn't known here")
+    monkeypatch.setattr(touchosc_wire, step, refuses)
+    data, info = export(with_layout(patch, section), instances, TITLE)
+    assert data == made and info == {**plain, "notes": ["The patch's controller layout can't be shown: a node of type 42 isn't known here"]}
+
+
+def test_the_app_arranges_the_export_off_the_hosts_lock(tmp_path, monkeypatch):
+    """Only the generating reads the Host: arranging a layout takes as long again, and no frame
+    lands while the Host is held."""
+    app = InProcess(str(tmp_path), None, draw=False, advertise=False)
+    held, seen = [], {}
+    section = {"version": 1, "pages": [{"id": "p", "title": "P", "menu": "inputs", "ownership": "edited"}]}
+
+    def read(fn):
+        held.append(True)
+        try:
+            return fn()
+        finally:
+            held.pop()
+
+    def xml_for_patch(patch, instances, title, palette=None, saved=None):
+        seen["generated"] = bool(held)
+        return "<lexml/>", {"left_out": []}
+
+    def exported(xml, info, section, palette=None):
+        seen.update(arranged=bool(held), section=section)
+        return b"file", {**info, "notes": []}
+    monkeypatch.setattr(touchosc_export, "xml_for_patch", xml_for_patch)
+    monkeypatch.setattr(layout_tree, "exported", exported)
+    app.host = SimpleNamespace(read=read, patch=lambda: {"instances": [], controller_layout.FIELD: section},
+                               saved_patch=lambda: None, graph=SimpleNamespace(instances={}))
+    assert app.touchosc_layout() == (b"file", {"left_out": [], "notes": []}, "MagicLumenSynth.tosc")
+    assert seen == {"generated": True, "arranged": False, "section": section}
 
 
 def a_move(fresh):
@@ -346,8 +399,8 @@ def test_another_patchs_edited_layout_is_exported_so_too(ctx, tmp_path):
         fresh = layout_tree.from_tree(touchosc_wire.tree(zlib.decompress(plain)))
         wid, to, op = a_move(fresh)
         section, did = layout_builder.edit(None, fresh, op)
-        data, info = layout_tree.for_patch(with_layout(patch, section), instances)
-        assert layout_tree.for_patch(patch, instances)[0] == plain
+        data, info = export(with_layout(patch, section), instances)
+        assert export(patch, instances)[0] == plain
     assert did.startswith("Move ") and data != plain and info["notes"] == []
     shown = layout_tree.from_tree(touchosc_wire.tree(zlib.decompress(data)))
     assert frames(shown) == frames(controller_layout.drawn(controller_layout.check(section), fresh))
