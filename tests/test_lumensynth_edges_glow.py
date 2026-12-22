@@ -52,11 +52,11 @@ def test_at_glow_0_its_passes_dont_run(ctx):
         r.frame(SQUARE)
         plain = r.picture().copy()
         inst = r.host.graph.instances["edges1"]
-        assert inst.targets == {}
+        assert set(inst.targets) == {"found"}
         assert plain[MID, 24, :3].max() == 0            # nothing 8 px out from the square's edge
         r.set(glow=2)
         r.frame(SQUARE, dt=1)
-        assert set(inst.targets) == {"glow_lines", "glow_x", "glow_y"}
+        assert set(inst.targets) == {"found", "glow_lines", "glow_x", "glow_y"}
         assert r.picture()[MID, 28, :3].min() > 0.05
 
 

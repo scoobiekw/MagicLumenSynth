@@ -1,7 +1,7 @@
 // Edges (scoobiekw/MagicLumenSynth#259, #292): clean lines along a picture's edges, or along a phase
 // or coordinates wire's contours. Its own pass, after the passes Flow DoG, Canny and Paint need
-// (tensor.frag, paint.frag, fdog.frag, canny.frag; each runs only while it is used); what they
-// share is EdgesCommon.glsl. Its outputs: the picture, the lines alone (`lines`:
+// (tensor.frag, paint.frag, fdog.frag, canny.frag; each runs only while it is used) and the one that
+// finds the lines (found.frag); what they share is EdgesCommon.glsl. Its outputs: the picture, the lines alone (`lines`:
 // white, alpha the line) and each edge's strength (`strength`: grey, the response after Steady),
 // which it keeps as a one-frame history, history_strength (manifest "history"), for Steady.
 //
@@ -60,12 +60,11 @@ void main()
 {
     vec2 p = gl_FragCoord.xy;
     vec2 gradient;
-    float line, reach, response;
-    bool wire;
-    edge_line(p, line, gradient, response, reach, wire);
-    strength = vec4(vec3(wire ? line : response), 1.0);
+    float line, response;
+    found_line(p, line, gradient, response);
+    strength = vec4(vec3(from_wire() ? line : response), 1.0);
     lines = vec4(line);
-    vec3 c = line_colour(p, gradient, reach) * line;
+    vec3 c = line_colour(p, gradient) * line;
     if (behind == 2) picture = input_at(p) * (1.0 - line) + vec4(c, line);
     else if (behind == 3) picture = source_at(p) * (1.0 - line) + vec4(c, line);
     else picture = vec4(c, behind == 1 ? 1.0 : line);

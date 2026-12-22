@@ -37,6 +37,11 @@ vec4 input_at(vec2 q)               // bilinear, q in px as gl_FragCoord (wires 
                mix(input_texel(i + ivec2(0, 1)), input_texel(i + ivec2(1, 1)), f.x), f.y);
 }
 
+bool from_wire()                    // the lines are a phase or coordinates wire's contours
+{
+    return source == 1 && plug_picture == 1 && (kind_picture == KIND_PHASE || kind_picture == KIND_COORDINATES);
+}
+
 bool painting()                     // Paint is on: its pass drew pass_paint this frame
 {
     return paint > 0.0 && plug_picture == 1;

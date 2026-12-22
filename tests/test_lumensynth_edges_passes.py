@@ -73,19 +73,20 @@ def test_each_new_operator_draws_lines_on_the_squares_edges_and_nowhere_else(ctx
 def test_the_passes_run_only_for_what_uses_them(ctx):
     with Rig(ctx, glow=0, operator="sobel", steady=0) as r:
         r.frame(SQUARE)
+        before = pre_runs(r)
         r.frame(SQUARE)
-        assert pre_runs(r) == 0                                         # Sobel, no Paint: one pass
-        assert r.host.graph.instances["edges1"].targets == {}          # and no memory for the others
+        assert pre_runs(r) == before + 1                                # Sobel, no Paint: found.frag alone
+        assert set(r.host.graph.instances["edges1"].targets) == {"found"}      # and no memory for the others
         for change in ({"operator": "flow_dog"}, {"operator": "canny"}, {"operator": "dog", "paint": 4}):
             r.set(**change)
             before = pre_runs(r)
             r.frame(SQUARE, dt=1)
-            assert pre_runs(r) > before, change
+            assert pre_runs(r) > before + 1, change
         r.set(paint=0)
         r.frame(SQUARE, dt=1)
         before = pre_runs(r)
         r.frame(SQUARE)
-        assert pre_runs(r) == before
+        assert pre_runs(r) == before + 1
 
 
 # -- Canny --------------------------------------------------------------------------------------
@@ -214,3 +215,10 @@ def test_the_new_parameters_survive_a_save_and_osc(ctx, tmp_path):
         r.host.load_patch(saved)
         v = r.host.graph.instances["edges1"].values.now()
         assert (v["operator"], v["paint"], v["behind"]) == ("canny", 5.0, "painted")
+
+
+def test_only_one_pass_compiles_the_operators():
+    """They take seconds to compile the first time a patch opens: every other pass reads found.frag's lines."""
+    m = load_manifest(MODULES_DIR / "edges")
+    assert [p.target for p in m.prepasses if "void edge_line(" in p.fragment] == ["found"]
+    assert "void edge_line(" not in m.fragment

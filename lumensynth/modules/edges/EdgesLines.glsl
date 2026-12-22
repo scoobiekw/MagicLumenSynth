@@ -1,6 +1,7 @@
 // Edges' lines (scoobiekw/MagicLumenSynth#259, #292, #293): its operators, the threshold and Steady,
-// and a wire's contours, as edge_line() gives them, and their colour, for its own pass (edges.frag),
-// the Glow's lines (glow_lines.frag) and the Outline's seeds (outline.frag), which must find exactly the same lines. EdgesCommon.glsl comes first.
+// and a wire's contours, as edge_line() gives them, for found.frag alone: it takes seconds to compile
+// the first time, so every other pass reads what found.frag drew (EdgesFound.glsl).
+// EdgesCommon.glsl comes first.
 const float FLOW_SIGMA = 3.0;       // px: how far Flow DoG smooths along the flow (sigma, before smoothing)
 
 // -- the operators: a response (1: a step of 1 in luma) and the gradient's direction (toward light)
@@ -123,27 +124,21 @@ float wire_lines(out vec2 gradient)
     return max(a, b);
 }
 
-// How much line p has (0..1, after threshold and Steady), its gradient (toward the light), the
-// response before the threshold (after Steady) and how far to the light side its colour is read;
-// wire: drawn from a wire's contours. edges.frag draws it; outline.frag seeds the Outline from it.
-void edge_line(vec2 p, out float line, out vec2 gradient, out float response, out float reach, out bool wire)
+// How much line p has (0..1, after threshold and Steady), its gradient (toward the light) and the
+// response before the threshold (after Steady).
+void edge_line(vec2 p, out float line, out vec2 gradient, out float response)
 {
-    wire = source == 1 && plug_picture == 1 && (kind_picture == KIND_PHASE || kind_picture == KIND_COORDINATES);
     response = 0.0;
-    if (wire) {
+    if (from_wire()) {
         line = wire_lines(gradient);
-        reach = 1.0;
     } else {
         if (operator == 1 || operator == 2) {
             if (operator == 1) dog(p, response, gradient);
             else flow_dog(p, response, gradient);
-            reach = 3.2 * max(0.25 * width, 0.35) + smoothing;
         } else if (operator == 3) {
             canny_edge(p, response, gradient);
-            reach = 1.5 + max(smoothing, 1.0);
         } else {
             sobel(p, response, gradient);
-            reach = max(0.5 * width, 0.5) + 0.5 + smoothing;
         }
         float at = threshold;
         if (steady > 0.0 && history_strength_count > 0) {
@@ -153,31 +148,4 @@ void edge_line(vec2 p, out float line, out vec2 gradient, out float response, ou
         }
         line = thresholded(response, at);
     }
-}
-
-// -- colour -------------------------------------------------------------------------------------
-
-vec3 linear_srgb(vec3 lab)          // OKLab (Björn Ottosson's) to linear sRGB
-{
-    vec3 lms = mat3(1.0, 1.0, 1.0,
-                    0.3963377774, -0.1055613458, -0.0894841775,
-                    0.2158037573, -0.0638541728, -1.2914855480) * lab;
-    return mat3(4.0767416621, -1.2684380046, -0.0041960863,
-                -3.3077115913, 2.6097574011, -0.7034186147,
-                0.2309699292, -0.3413193965, 1.7076147010) * (lms * lms * lms);
-}
-
-vec3 line_colour(vec2 p, vec2 gradient, float reach)
-{
-    if (colour_mode == 1) {         // the picture's own colour, a little way to the light side
-        vec2 n = length(gradient) > 1e-6 ? normalize(gradient) : vec2(0.0);
-        vec4 v = source_at(p + n * reach);
-        vec3 c = v.a > 1e-6 ? v.rgb / v.a : vec3(0.0);
-        return mix(c, c / max(max(c.r, max(c.g, c.b)), 1e-3), vivid);
-    }
-    if (colour_mode == 2) {         // a hue from which way the edge faces, turned by the rotation
-        float h = (length(gradient) > 1e-6 ? atan(gradient.y, gradient.x) : 0.0) + radians(rotation);   // atan(0, 0) is undefined
-        return clamp(linear_srgb(vec3(DIRECTION_L, DIRECTION_C * cos(h), DIRECTION_C * sin(h))), 0.0, 1.0);
-    }
-    return color;
 }

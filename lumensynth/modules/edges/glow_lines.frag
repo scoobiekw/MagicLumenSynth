@@ -6,8 +6,7 @@ void main()
 {
     vec2 p = gl_FragCoord.xy;
     vec2 gradient;
-    float line, reach, response;
-    bool wire;
-    edge_line(p, line, gradient, response, reach, wire);
-    coloured = vec4(line_colour(p, gradient, reach) * line, line);
+    float line, response;
+    found_line(p, line, gradient, response);
+    coloured = vec4(line_colour(p, gradient) * line, line);
 }

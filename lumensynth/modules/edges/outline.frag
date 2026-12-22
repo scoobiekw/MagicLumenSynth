@@ -1,6 +1,6 @@
 // Edges' Outline (scoobiekw/MagicLumenSynth#293): the nearest line to every pixel, by jump flooding
 // (Rong and Tan's), in runs (pass_index) into one target:
-//   0      the seeds: each pixel with a line as Edges draws it (edge_line, after threshold and
+//   0      the seeds: each pixel with a line as Edges draws it (found.frag, after threshold and
 //          Steady: at least half covered) holds (its position in px, its line's direction, 1);
 //          the others (0, 0, 0, 0)
 //   1 ..   each run looks a step away in the 8 directions (and here) and keeps the nearest seed
@@ -25,9 +25,8 @@ void main()
     vec2 p = gl_FragCoord.xy;
     if (pass_index == 0) {
         vec2 gradient;
-        float line, reach, response;
-        bool wire;
-        edge_line(p, line, gradient, response, reach, wire);
+        float line, response;
+        found_line(p, line, gradient, response);
         nearest = line >= 0.5 ? vec4(p, direction(gradient), 1.0) : vec4(0.0);
         return;
     }
