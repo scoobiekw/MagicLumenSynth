@@ -766,6 +766,35 @@ def test_the_builder_warns_of_cards_too_close_and_of_a_layout_over_the_node_budg
     builder.end("tablet")
 
 
+def test_a_widget_bound_named_coloured_and_set_is_kept_by_the_patch_each_one_step_of_undo(running):
+    """scoobiekw/MagicLumenSynth#833: what each edit leaves in the patch is served, saved and undone."""
+    host, builder = running
+    state = builder.begin("tablet")
+    assert set(state["can"][SATURATION]) >= {"bind", "label", "colour", "double_tap", "spring"}
+    assert any(m["id"] == "side_a_s1_color" for m in state["modules"]) and state["follows"]["perform"]
+    here = {"page": "perform", "id": SATURATION}
+    was = placed(state["doc"], "perform")[SATURATION][0]["bind"]["address"]
+    contrasts = {t: a.replace("/saturation", "/contrast") for t, a in was.items()}
+    first = builder.edit("tablet", {"do": "bind", **here, "bind": {"address": contrasts}})
+    assert "modules" not in first and "follows" not in first            # told once: as they were
+    steps = [first["undo"], *(builder.edit("tablet", {**op, **here})["undo"] for op in (
+        {"do": "label", "label": "Bite"}, {"do": "colour", "colour": {"rgb": "#ff8800"}}, {"do": "set", "key": "spring", "value": True}))]
+    assert len(set(steps)) == 4 and all(steps)
+    kept, _ = placed(controller_layout.drawn(host.patch()[controller_layout.FIELD], builder.reading["fresh"]), "perform")[SATURATION]
+    assert (kept["bind"], kept["label"], kept["colour"], kept["settings"]["spring"]) == ({"address": contrasts}, "Bite", {"rgb": "#ff8800"}, True)
+    fader = every(builder.layout.root)[builder.reading["nodes"][SATURATION][0]]
+    assert "/contrast" in layout_tree._prop(fader, "tag") and "/saturation" not in layout_tree._prop(fader, "tag")
+    assert builder.layout.notes == []
+    for step in reversed(steps):
+        assert host.history()["undo"] == step
+        builder.edit("tablet", {"do": "undo"})
+    assert controller_layout.FIELD not in host.patch()
+    with pytest.raises(ValueError, match="a fader plays a number"):
+        builder.edit("tablet", {"do": "bind", **here, "bind": {"address": "/lumensynth/side_a_s1_color/bypass"}})
+    assert controller_layout.FIELD not in host.patch()                  # refused: nothing kept
+    builder.end("tablet")
+
+
 def test_one_page_edits_at_a_time_and_only_while_it_is_allowed(running):
     host, builder = running
     builder.begin("tablet")
@@ -1117,6 +1146,53 @@ def test_the_page_adds_a_modules_card_whole_from_add(served):
         until_true(b, f"{json.dumps([builder.reading['nodes'][i][0] for i in [card, *inner]])}.every(i => {drawn}.includes(i))",
                    why="the card and its controls aren't drawn")
         assert b.evaluate(f"{BUILDER}.state.undo").startswith("Add ")
+
+
+@in_a_browser
+def test_the_page_binds_names_and_colours_a_control_from_edit(served):
+    """scoobiekw/MagicLumenSynth#833: Edit… lists what can change of the control selected; the
+    parameter is found by name, and what the page then draws plays and shows it."""
+    host, builder, controller = served
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.documentElement.classList.contains('can-edit')", why="the page isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        assert b.evaluate("document.getElementById('eedit').disabled")                  # nothing selected
+        b.evaluate(f"{BUILDER}.select('{SATURATION}')")
+        b.evaluate("document.getElementById('eedit').click()")
+        b.evaluate("document.querySelector('#emenu [data-field=address]').click()")
+        listed = "[...document.querySelectorAll('#elist button')]"
+        assert b.evaluate(f"{listed}.length") > 20 and "follows the tabs" in b.evaluate(f"{listed}[0].textContent")     # shut: a line a module
+        b.evaluate("(() => { const f = document.getElementById('efind'); f.value = 'contrast'; f.dispatchEvent(new Event('input')); })()")
+        assert b.evaluate(f"{listed}.map(e => e.textContent)")[0] == "Contrast"         # the one that follows the tabs first
+        b.evaluate(f"{listed}[0].click()")
+        until_true(b, f"({BUILDER}.state.undo || '').startsWith('Bind ')", why="the binding never came back from the host")
+        node = f"[...document.querySelectorAll('.n')].map(e => e.__node).find(n => n.id === '{builder.reading['nodes'][SATURATION][0]}')"
+        until_true(b, f"({node} || {{props: {{}}}}).props.tag?.includes('/contrast')", why="the page doesn't draw the new control")
+        host.apply_control_message("/lumensynth/side_a_s1_color/contrast/norm", [0.8])      # feedback: the host's value shows on it
+        until_true(b, f"Math.abs({node}.vals.x - 0.8) < 0.01", why="the value isn't shown on the control")
+        b.evaluate("document.getElementById('eplay').click()")                          # and played, it moves the parameter
+        left, top, width, height = b.evaluate(f"(() => {{ const r = {node}.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+        b.drag([left + width / 2, top + height * 0.2], [left + width / 2, top + height * 0.7], steps=6)
+        end = time.monotonic() + 5
+        contrast = "/lumensynth/side_a_s1_color/contrast"
+
+        def norm():
+            return host.control_readings([contrast])[contrast].norm
+        while abs(norm() - 0.8) < 0.2 and time.monotonic() < end:
+            time.sleep(0.02)
+        assert norm() < 0.6
+        b.evaluate("document.getElementById('earrange').click()")
+        b.evaluate(f"{BUILDER}.select('{SATURATION}')")
+        b.evaluate("document.getElementById('eedit').click()")
+        b.evaluate("(() => { const f = document.getElementById('ename'); f.value = 'Bite'; f.dispatchEvent(new Event('change')); })()")
+        until_true(b, "[...document.querySelectorAll('.n')].some(e => e.textContent === 'Bite' && e.getClientRects().length)", why="the name isn't drawn")
+        assert b.evaluate("document.getElementById('emenu').classList.contains('open')")    # still open, for the next change
+        b.evaluate("document.querySelectorAll('#emenu .esw button')[3].click()")
+        until_true(b, f"({BUILDER}.state.undo || '').startsWith('Colour ')", why="the colour never came back")
+        b.evaluate("[...document.querySelectorAll('#emenu .eopt button')].find(e => e.textContent === 'Springs back').click()")
+        until_true(b, f"{BUILDER}.items.find(i => i.id === '{SATURATION}')?.w.settings.spring === true", why="the setting never came back")
 
 
 @in_a_browser

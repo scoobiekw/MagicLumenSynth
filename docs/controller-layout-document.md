@@ -148,7 +148,7 @@ the builder and inert on stage, and binds again if the address comes back.
 
 | Kind | Plays | Settings (examples) | In TouchOSC |
 |---|---|---|---|
-| `fader` | a float | `orientation`, `double_tap` (`reset`), `name_inside`, `spring` (`true`: back to rest on release) | fader |
+| `fader` | a float | `orientation`, `double_tap` (`reset`), `name_inside`, `spring` (`true`: back to rest on release, the parameter's saved value) | fader |
 | `xy` | two floats, X and Y (`bind.x`, `bind.y`) | `double_tap` | XY pad |
 | `joystick` | two floats, sprung to the centre | `modes` (`x`, `y`: the parameters saying rate or position for each axis) | XY pad with the joystick script |
 | `wheel` | a float nudged by a drag along it, endlessly | `sensitivity` (how much of the value's range a drag from one end of it to the other covers, 0.5), `orientation`, `double_tap` (`reset`) | a fader with the wheel script, its handle back at its middle when let go, and a fader that takes no touch: it sends the value and shows it, a bar along its side |
@@ -307,7 +307,17 @@ it is and whether it is there:
 - a choice made a grid or a row has its rows of steps made again from the generator's: a line's
   row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step; made a column
   it is one row with TouchOSC's orientation turned (read back as `columns` 1), its steps'
-  names down it.
+  names down it;
+- a widget bound to another parameter, or with a setting its control is made with (`double_tap`,
+  `spring`, `mode`, `hold`), has its control made again in its place, as the generator makes one
+  of its kind (`layout_controls.Maker`, with `touchosc_export`'s own makers), so it sends, shows
+  the host's value and follows its tab as any other. A control that plays one parameter on each
+  tab does so by its tab's target, and its tab row asks the host for what it plays now;
+- a widget with a label or a colour of its own has it written on the control it has; a control
+  with its own colour keeps it whatever tab is picked (`COLOUR_SCRIPT`). A control the generator
+  left unnamed is made again with its name;
+- a widget none of whose addresses are in the patch is a grey box, "Unbound", that takes no
+  touch, and binds again if the address comes back.
 
 A change to the section is served as a whole layout, never as an update of the controls that
 moved: a control drawn again starts its script again, and only a whole layout has the tab rows
@@ -316,10 +326,8 @@ tell every control its tab's colour and target again.
 Not drawn yet, each noted when the layout is made (`ServedLayout.notes`, and the log), the
 generator's layout standing there meanwhile:
 
-- a widget the generator makes no control for, or one bound to something else on each tab, or a
-  Nest control, added to another page;
-- a binding, a label, a colour or a setting changed, but a direction, a kind and a choice's
-  columns (above): a moved widget still plays what the generator bound it to;
+- a Nest control added to another page;
+- a setting the builder doesn't offer (below), written into the section by hand;
 - a widget that stands differently on some of the tabs that share it (one side's tab edited
   alone): the generated layout has one control for them all;
 - a page the user made, and a page's title, menu, order or colour: the top bar is the generator's.
@@ -367,7 +375,7 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
   touches play the layout, to change page or tab;
 - **Turn** (a fader's or a tab row's direction) and **Kind…** (another kind that plays the
   same: Changing a control, below),
-  **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
+  **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
   makes that plays one thing, or of a module's card whole, found by name; what can't be added
   yet says why), **Regenerate…**
   (this tab, or the whole page, back to what the generator makes: an overwrite);
@@ -379,7 +387,7 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - the warnings of the page shown (the style rules, above), a warned widget's box in amber.
 
 The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
-"add" | "turn" | "kind" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
+"add" | "turn" | "kind" | "bind" | "label" | "colour" | "set" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
 full, and kept by the running patch as the live edit `{"op": "controller_layout", "section"}`
 (edits.py: the section set whole, nothing compiled). An edit to a widget is one to every tab that
 shows it, so moving a control the four sides share makes those four tabs edited and leaves the
@@ -398,7 +406,9 @@ changes under it (an edit in the app, a module added).
 
 Not built yet:
 
-- rebinding a widget, its label, colour and settings; pages and tabs of the user's own;
+- pages and tabs of the user's own;
+- binding a control that plays what its page's routing says (a Nest control, a crosspoint, a
+  Salvo, a Preset), or one control to a parameter of a different type;
 - adding a Group whole, or a module the generator laid out no card for (below), a control or
   a card that follows the tabs (a Perform side's cards), a Nest control, or one kept off the
   layout by `on_controller` (the palette is what the generator made); a menu item for
@@ -473,6 +483,28 @@ inside 5x2 matrix'".
     value; and a tap on a wheel moves nothing (the first value of a touch is only where the
     finger landed), so unlike a fader's there is no jump to put back first and no way to reset
     by accident while playing it.
+
+## What a control plays, its name, colour and settings
+
+**Edit…** opens a list for the control selected, which stays open over its edits. Each choice in
+it is one edit, one Undo step named for what it did ("Bind Saturation to Contrast"):
+
+- **Plays: …** opens the parameters to pick from, by module (tap one to open it) or found by
+  name. Only those the control's kind can play are listed, so a finger can't pick a wrong one;
+  asked by anything else, the host refuses and says why ("Bypass is a switch: a fader plays a
+  number"). The list is `layout_controls.catalogue`: every parameter and Trigger of every module
+  of the patch, those off the layout by `on_controller` too, and the pairs a pad plays. First in
+  it are the modules that **follow the tabs** (`layout_builder.follows`): on Perform, "Colour" is
+  each side's own, so a control bound to its Contrast plays the picked side's. An XY pad's axes
+  are bound one at a time, or to a pad's pair together; a joystick to a camera's pan and tilt.
+  A widget bound anew loses its old label, and keeps its place, its colour and the settings that
+  still mean something (a choice's steps are the new parameter's).
+- **Name**: the control's label, 60 characters at most; empty, its parameter's name again. A
+  heading's is its text.
+- **Colour**: a role of the palette, the tab's ("Its tab's"), or any colour.
+- **The kind's settings** (`layout_builder.SETTINGS`): a fader's double tap and whether it springs
+  back; a wheel's sensitivity and double tap; a zoom rocker's step and repeat; a pad's double tap;
+  whether a button switches or is on while pressed, and whether it must be held first.
 
 ## Adding a Group or a module whole
 
