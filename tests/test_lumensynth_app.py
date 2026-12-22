@@ -47,6 +47,7 @@ from lumensynth import window  # noqa: E402
 from lumensynth.osc import build_message  # noqa: E402
 from lumensynth.osc import parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
+from test_lumensynth_web_controller import Page  # noqa: E402
 
 
 def free_tcp_port():
@@ -341,6 +342,25 @@ def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pa
         assert app.json("/api/settings")["controller"] == fresh["controller"]       # kept
     finally:
         off = app.post("/api/settings", {"controller": {"on": False}})
+    assert off["ok"] and off["controller_serving"]["running"] is False
+
+
+def test_an_open_controller_page_is_told_when_allow_editing_changes(app):
+    # scoobiekw/MagicLumenSynth#841: the page shows or hides Edit layout without a reload
+    code = app.json("/api/settings")["controller"]["code"]
+    try:
+        assert app.post("/api/settings", {"controller": {"on": True}})["controller_serving"]["running"]
+        page = Page(app.controller_port, code=code)
+        try:
+            assert page.until(lambda m: "hello" in m, timeout=10)["hello"]["edit"] is False
+            assert app.post("/api/settings", {"controller": {"editing": True}})["controller"]["editing"] is True
+            assert page.until(lambda m: "edit" in m, timeout=10) == {"edit": True}
+            assert app.post("/api/settings", {"controller": {"editing": False}})["controller"]["editing"] is False
+            assert page.until(lambda m: "edit" in m, timeout=10) == {"edit": False}
+        finally:
+            page.close()
+    finally:
+        off = app.post("/api/settings", {"controller": {"on": False, "editing": False}})
     assert off["ok"] and off["controller_serving"]["running"] is False
 
 

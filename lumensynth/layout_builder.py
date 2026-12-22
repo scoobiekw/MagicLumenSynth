@@ -31,9 +31,9 @@ is in (controller_layout.mark_edited); the rest of the page stays generated. Bot
 have one control for a widget whatever tabs show it, so every part of it is edited alike.
 
 `Builder` is one host's edit mode: who may edit and when (ADR 0016: allowed by a setting, off by
-default; never while an Output is on air; one page at a time), the served layout arranged by the
-document (layout_tree.arrange, for both controllers), and each edit applied to the running patch
-as a step of its undo history (Host.apply_edits).
+default; never while an Output is on air; one page at a time, whose turn another may take), the
+served layout arranged by the document (layout_tree.arrange, for both controllers), and each edit
+applied to the running patch as a step of its undo history (Host.apply_edits).
 """
 import copy
 import logging
@@ -403,12 +403,28 @@ def palette(fresh):
     return [p for p in pages if p["widgets"]]
 
 
+HELD = "Another controller is editing the layout"     # why a page is refused while another has the turn
+
+
+class Held(ValueError):
+    """Refused because another page has the turn at editing, and for that alone: the turn can be
+    taken (Builder.take)."""
+
+
+TRIES = 3               # times an edit is worked out while the patch's section keeps changing under it
+
+
+class _Changed(Exception):
+    """The patch's section is no longer the one an edit was worked out from (Builder._set)."""
+
+
 class Builder:
     """One host's edit mode. `layout`: the served layout (served_layout.ServedLayout), whose
     `arrange` hook is this one's `arrange`; `colours()`: the palette the layout is generated in;
     `offered()`: whether pages may edit at all (File > Settings > Web controller > Allow editing);
     `on_air()`: why editing is refused now, or "" (an Output on air). One page edits at a time:
-    `begin(who)` takes the turn, `end(who)` gives it back."""
+    `begin(who)` takes the turn when nobody has it, `end(who)` gives it back, and `take(who)`
+    takes it from whoever has it (a tablet left in edit mode)."""
 
     def __init__(self, host, colours=lambda: None, offered=lambda: True, on_air=lambda: ""):
         self.host, self.colours, self.offered, self.on_air = host, colours, offered, on_air
@@ -442,24 +458,39 @@ class Builder:
             log.warning("the controller layout: %s", note)
         return notes
 
-    def refused(self, who):
-        """Why `who` can't edit now, or ""."""
+    def refused(self, who, taking=False):
+        """Why `who` can't edit now, or ""; `taking`: nor take the turn from whoever has it."""
         if not self.offered():
             return "Editing is off: File > Settings > Web controller > Allow editing switches it on"
-        if self.editor is not None and self.editor is not who:
-            return "Another controller is editing the layout"
+        if not taking and self.editor is not None and self.editor is not who:
+            return HELD
         return self.on_air()
 
+    def _allowed(self, who, taking=False):
+        """Raises ValueError saying why `who` can't edit now (`refused`): Held when it is only
+        that another has the turn."""
+        why = self.refused(who, taking)
+        if why:
+            raise Held(why) if why == HELD else ValueError(why)
+
     def begin(self, who):
-        """`who` starts editing: the builder's state (`state`). Raises ValueError saying why not."""
+        """`who` starts editing: the builder's state (`state`). Raises ValueError saying why not,
+        Held when another has the turn."""
+        return self._start(who, False)[0]
+
+    def take(self, who):
+        """`who` starts editing, taking the turn from whoever has it: (the builder's state, who
+        had the turn until now, or None). Raises ValueError saying why not."""
+        return self._start(who, True)
+
+    def _start(self, who, taking):
         with self.lock:
-            why = self.refused(who)
-            if why:
-                raise ValueError(why)
+            self._allowed(who, taking)
+            was = self.editor if self.editor is not who else None
             self.editor, self.reading = who, None
             try:
                 self.layout.refresh(force=True)     # read for the builder (arrange, above)
-                return self.state()
+                return self.state(), was
             except Exception:
                 self.end(who)
                 raise
@@ -468,6 +499,12 @@ class Builder:
         with self.lock:
             if self.editor is who:
                 self.editor, self.reading = None, None
+
+    def stop(self):
+        """End the turn of whoever edits (editing was switched off): who it was, or None."""
+        with self.lock:
+            who, self.editor, self.reading = self.editor, None, None
+            return who
 
     def steps(self):
         """{"undo": what the patch's Undo would take back, when that is a step of the Layout
@@ -500,21 +537,57 @@ class Builder:
         patch's own while its step is one of the Layout document's (`steps`). The builder's state
         after it. Raises ValueError for one that can't be done."""
         with self.lock:
-            why = self.refused(who) or ("" if self.editor is who else "Start editing first")
-            if why:
-                raise ValueError(why)
+            self._allowed(who)
+            if self.editor is not who:
+                raise ValueError("Start editing first")
             host, do = self.host, op.get("do") if isinstance(op, dict) else None
-            if do in (graph_history.UNDO, graph_history.REDO):
-                if self.steps()[do] is None:
-                    raise ValueError(f"Nothing of the layout to {do}: the patch's last step is the app's to {do}")
-                edits, did = [{"op": do}], None
-            else:
-                reading = self.reading
-                if reading is None:
-                    raise ValueError("The layout couldn't be read for editing")
-                section, did = edit(self.section(), reading["fresh"], op)
-                edits = [{"op": controller_layout.OP, "section": section}]
             # on the frame thread, and applied when it returns: a step of the Layout document compiles nothing
-            host.at_next_frame(lambda: host.apply_edits(edits, did))
+            if do in (graph_history.UNDO, graph_history.REDO):
+                host.at_next_frame(lambda: self._take_back(do))
+            else:
+                self._make(op)
             self.layout.refresh()
             return self.state()
+
+    def _make(self, op):
+        """Do the edit `op` to the patch's section. It is worked out here, on the asking page's
+        thread (tens of ms on a big layout: never the frame's), and the frame sets it only if the
+        section is still the one it was worked out from (`_set`): the app's Undo or Redo of a
+        layout step may land in between, and the section is set whole, so an edit set as worked
+        out would bring that step back (#841). Then it is worked out again from the layout as it
+        is now, TRIES times at most."""
+        for left in reversed(range(TRIES)):
+            reading = self.reading
+            if reading is None:
+                raise ValueError("The layout couldn't be read for editing")
+            was = self.section()
+            section, did = edit(was, reading["fresh"], op)
+            try:
+                self.host.at_next_frame(lambda: self._set(was, section, did))    # noqa: B023 (run before the next turn)
+                return
+            except _Changed:
+                if not left:
+                    raise ValueError("The layout changed as the edit was made: try it again") from None
+                self.layout.refresh()               # read again, as it is now
+
+    def _set(self, was, section, did):
+        """Set the patch's section to `section`, a step named `did`, if it is still `was`, looked
+        at and set in one hold of the host's lock (Host.edit). Raises _Changed if it isn't."""
+        host = self.host
+
+        def step():
+            if host.fields.get(controller_layout.FIELD) != was:
+                raise _Changed
+            return [{"op": controller_layout.OP, "section": section}]
+        host.edit(step, did)
+
+    def _take_back(self, do):
+        """Undo or redo (`do`) the patch's last step, if it is one of the Layout document's. Which
+        step that is is looked at as it is taken, in one hold of the host's lock (Host.edit):
+        looked at when the page asked, an edit of the app's that landed before the frame took this
+        one would be the step taken back, a node graph's (#841). Raises ValueError when it isn't."""
+        def step():
+            if self.steps()[do] is None:
+                raise ValueError(f"Nothing of the layout to {do}: the patch's last step is the app's to {do}")
+            return [{"op": do}]
+        self.host.edit(step)

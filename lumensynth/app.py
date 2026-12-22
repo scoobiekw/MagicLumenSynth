@@ -2340,7 +2340,8 @@ class App:
 
     def serve_controller(self, setting):
         """Serve the web controller, or stop, as `setting` ({"on", "code"}: settings.
-        read_controller) says, on this run's controller port. Returns controller_status()."""
+        read_controller) says, on this run's controller port, and tell its open pages whether
+        they may edit the layout now (its "editing", #841). Returns controller_status()."""
         wc = self.web_controller
         if wc is None:                      # no frames running yet: _start_inputs serves it
             return None
@@ -2354,6 +2355,7 @@ class App:
                 print(wc.error, flush=True)
         elif not setting["on"]:
             wc.stop()
+        wc.tell_editing()
         return self.controller_status()
 
     def controller_status(self):

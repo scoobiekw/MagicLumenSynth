@@ -1,7 +1,7 @@
 // ------------------------------------------------------------ the connection: reconnect with backoff, the layout
 // (only when it changed) and every value on each connect; a ping every 2 s (and to notice a silent drop)
 let ws = null, backoff = 250, online = false, paired = true, pingTimer = 0, lastPong = 0, retry = 0;
-const builder = {hello() {}, heard() {}, drawn() {}};   // the edit mode's hooks (the builder, below)
+const builder = {hello() {}, heard() {}, drawn() {}, offered() {}};   // the edit mode's hooks (the builder, below)
 const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its new socket replaces its old one
 const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
 function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
@@ -50,6 +50,7 @@ function connect() {
       badge(`${Math.round(rtt)} ms`); wsSend({rtt, awake: !!lock && !lock.released}); return; }
     if (m.shown !== undefined) { shown(m); return; }
     if (m.editing !== undefined) { builder.heard(m); return; }
+    if (m.edit !== undefined) { builder.offered(m.edit); return; }
     if (m.hello) {
       online = true; document.body.className = "on"; badge("Connected");
       builder.hello(m.hello);
