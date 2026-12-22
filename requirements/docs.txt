@@ -1,0 +1,8 @@
+# Building and publishing the HTML docs (tools/build_docs.py, tools/publish_docs.py), as
+# .github/workflows/publish-docs.yml does. Nothing here is bundled in the app.
+markdown
+paramiko                    # the upload, over SFTP
+# the API reference imports the app, which needs these
+numpy
+pillow
+moderngl<6

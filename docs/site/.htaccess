@@ -1,0 +1,11 @@
+# Pages and the stylesheet are checked with the server on every visit, so a new release's docs show at
+# once (the host's own cache time is a day). Pictures keep it.
+<FilesMatch "\.(html|css)$">
+  <IfModule mod_expires.c>
+    ExpiresActive Off
+  </IfModule>
+  <IfModule mod_headers.c>
+    Header unset Expires
+    Header set Cache-Control "no-cache, must-revalidate"
+  </IfModule>
+</FilesMatch>

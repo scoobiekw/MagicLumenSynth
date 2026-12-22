@@ -1,0 +1,88 @@
+# Performing
+
+How to choose what is on air, mix it, keep it in time and make it move.
+
+## Choose a picture: the Bus router
+
+A **Bus router** has many inputs and two buses:
+
+- **Program** is on air.
+- **Preview** is lined up next.
+
+**Take** swaps them. Press <kbd>1</kbd> to <kbd>9</kbd> to put an input on Preview, then
+<kbd>Space</kbd> to Take. <kbd>Shift</kbd> with a number cuts straight to Program.
+
+**Quantize** says when a Take lands: at once, on the next beat, or on the next bar. The button is armed
+until then.
+
+A **Matrix router** sends any input to any output. Click its grid to route. With **use take** on, your
+changes wait until you press **Take**, then land together. A **Salvo** is a saved set of routes.
+
+## Mix pictures
+
+- The **Mixer** crossfades two pictures, A and B. Its **mode** says how they combine: alpha, add,
+  difference, multiply, screen, overlay and more. **Auto** makes the crossfade by itself, over a number of beats.
+- The **Compositor** stacks many pictures as **layers**. Each has its own opacity and blend mode, and you can
+  change their order.
+- **Key** and **Luma key** make part of a picture transparent, so another shows through.
+
+## Go to black
+
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> is the **Blackout**. It fades every Output to black, and back.
+**File > Settings > Performing** sets how many beats it takes; 0 is a cut. Viewers stay live, so you can set
+up the next picture.
+
+## The Perform view
+
+Right-click a parameter and choose **Show in Perform view**. The Perform pane shows the ones you picked, large, in
+your order. The [TouchOSC layout](controllers.md#touchosc) and the [web controller](web-controller.md) are built
+from the same choice.
+
+## Keep time: the master clock
+
+The app follows the best tempo source it can find, in the order you set with **Order…**:
+
+| Source | Comes from |
+|---|---|
+| **Link** | Ableton Link, shared with the other Link apps on the network |
+| **Pulse** | Hybrid Labs Pulse, over OSC |
+| **Resolume** | Resolume's tempo, over OSC |
+| **rtpMIDI**, **USB MIDI** | MIDI clock |
+| **Tap** | You, with <kbd>T</kbd> or the Tap button. Always last |
+
+**÷2** and **×2** halve and double the tempo. **Resync** makes the nearest beat the start of a bar.
+
+## Movement: Modulators
+
+Press **~** beside a parameter to make it move by itself.
+
+- An **LFO** swings it in a shape: sine, bounce, loop, square, random and others. It can follow the clock (for
+  example 1/4, or 2 bars) or run free in Hz. **Once** makes one pass each time you press Start.
+- A **Follower** follows a **Measurement**: the level of the sound, a DMX channel, or where a Tracker sees your
+  hand. **Gain**, **attack** and **release** shape it.
+
+**Depth** is how far it moves, as a share of the parameter's range.
+
+A **rate** such as Spin is a speed. Changing it never makes the picture jump.
+
+### Move to sound
+
+Choose the device in the **Audio** pane. Then set a Follower's source to `audio/low`, `audio/mid`, `audio/high` or
+`audio/level`. The **Audio In** module listens to a device of its own, and can draw the sound as a picture. The
+[Audio In patch](../patches/audio_in.md) shows both.
+
+## What runs, and what doesn't
+
+Only what reaches an Output or a visible Viewer is drawn. Everything else is idle and costs almost nothing, so a
+patch can hold many more looks than the computer could draw at once.
+
+A box's outline shows its state: red is **on air**, green is previewed.
+
+## Before a show
+
+1. Set the frame rate in **File > Settings > Rendering**, and watch the status line through your heaviest looks.
+2. Hide the Viewers you don't need. Each one costs a little.
+3. On a laptop with two graphics chips, check that the app uses the fast one
+   ([how](settings.md#a-laptop-with-two-graphics-chips)).
+4. Turn off **View > MIDI input**, **OSC input** or **DMX input** for anything you aren't using.
+5. Save the patch, and save a copy as a file on a USB stick.

@@ -12,8 +12,10 @@ the same path the rest of the host uses:
     /lumensynth/<instance>/<param>/now     the value with no glide, there on the next frame: for a
                                            timeline's automation (Chataigne), which draws its own
                                            curve (/norm/now: 0..1); a quantized one still waits
+    /lumensynth/<instance>/<param>/norm/now   the same, as 0..1
     /lumensynth/<instance>/<param>/glide <s>   a float's glide time in this patch, 0-60 s (none: back
                                            to the module's), saved with the patch
+    /lumensynth/<instance>/glide/<param> <s>   the same, as OSCQuery lists it
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (none: back
                                            to the module's own range); values clamp to it
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
@@ -32,6 +34,7 @@ the same path the rest of the host uses:
     /lumensynth/<router>/program <n>       cut input n straight to a Router's Program (at its quantize)
     /lumensynth/<router>/preview <n>       line input n up on its Preview (at once)
     /lumensynth/<router>/take              swap Program and Preview (a Trigger, at its quantize)
+    /lumensynth/<router>/take/pending      feedback only: 1 while a Take waits for its quantize point
     /lumensynth/<router>/quantize <when>   immediate, next_beat (default) or next_bar
     /lumensynth/<group>/swap <name>        a Group's inside becomes the library Group <name> (live)
     /lumensynth/<router>/look <n> <name>   deprecated: swap the Group on input n (or place one there)
@@ -39,6 +42,9 @@ the same path the rest of the host uses:
     /lumensynth/sync [<instance> ...]      send every value back (feedback, on 9011); with instance
                                            (or Group) ids, theirs alone: a TouchOSC tab's page
     /lumensynth/<router>/inputs <n>        feedback only: how many inputs the Router offers
+    /lumensynth/<router>/inputs/labels     feedback only: what feeds each input, in order
+    /lumensynth/<instance>/tally           feedback only: on_air, previewed or idle, for a tally light
+    /lumensynth/<instance>/<param>/label   feedback only: a Control's name, or a Matrix output's label
     /lumensynth/tap                        a tap on tap tempo (the master clock; a Trigger)
     /lumensynth/halve_tempo, /double_tempo   tap tempo's ÷2 and ×2 (Triggers)
     /lumensynth/resync                     the beat nearest now starts a bar (a Trigger); these
@@ -47,13 +53,17 @@ the same path the rest of the host uses:
     /lumensynth/restart_on_bar <1|0>       modulators restart on the bar (those left to the clock)
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py; Triggers)
-    /lumensynth/transport/locate <s>       jump the show position there (playing <1|0>, rate <x>,
-                                           loop <1|0>, length <s> too; feedback sends position)
+    /lumensynth/transport/locate <s>       jump the show position there (feedback sends position)
+    /lumensynth/transport/playing <1|0>    play or pause
+    /lumensynth/transport/rate <x>         show seconds a second, -4..4
+    /lumensynth/transport/loop <1|0>, /length <s>   at its length (0: open-ended) go back to 0 s
     /lumensynth/link <1|0>                 Ableton Link on or off (shares tempo and bars)
     /lumensynth/resolume_address <host>    Resolume's OSC input (127.0.0.1), asked for its tempo
     /lumensynth/resolume_port <n>          ... and its port (7000)
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, its answers (3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/frame_rate <60|50|30|25|auto>   the frame rate (File > Settings); feedback also
+                                           sends /lumensynth/fps, a readout
     /lumensynth/blackout [<1|0>]           Blackout: every Output fades to black over File > Settings'
                                            beats, or back; no argument toggles (Ctrl+Shift+B)
     /lumensynth/fullscreen/toggle          every Full Screen off; again: back on (Ctrl+Shift+D)
@@ -66,32 +76,55 @@ the same path the rest of the host uses:
     /lumensynth/<instance>/swap_with <other>   Swap values with: the two swap them (one undo step)
     /lumensynth/<instance>/defaults        Reset to defaults: as a new one of its module starts
                                            (Ranges and glide times included)
-    /lumensynth/<instance>/reset           back to the patch as saved (/<param>/reset: one parameter)
+    /lumensynth/<instance>/reset           every parameter back to the patch as saved
+    /lumensynth/<instance>/<param>/reset   one parameter back to the patch as saved
     /lumensynth/<matrix>/output<n> <input> [confirm]   route an input into a Matrix's output (0:
                                            nothing); a Feedback crosspoint needs "confirm" after it
+    /lumensynth/<matrix>/<output>/loops    feedback only: the inputs that would feed back in that output
+    /lumensynth/<matrix>/<output>/filtered <n> ...   feedback only: the inputs its Filter leaves out
     /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
-    /lumensynth/<matrix>/salvo/remove <name> remove it
+    /lumensynth/<matrix>/salvo/remove <name>  remove it
+    /lumensynth/<matrix>/salvo/loaded <name>   feedback only: the Salvo loaded last
     /lumensynth/<matrix>/label/<output> <text>   name a Matrix's output ("Deck 1"; 1 to 32 characters)
     /lumensynth/<matrix>/filter/<output> <input> <1|0>   check or uncheck a Source in an output's
                                            Filter: an unchecked one isn't offered on its panel (#640)
     /lumensynth/<matrix>/filter/clear      check every Source again, for every output
     /lumensynth/<matrix>/filterset/save|load|remove <name>   a named copy of the whole Filter
+    /lumensynth/<matrix>/filterset/loaded <name>   feedback only: the Filter set loaded last
     /lumensynth/<mapping>/surface/<id>/corner/<1-4> <x> <y>   a Mapping surface's corner pin (0..1, +y down)
     /lumensynth/<mapping>/surface/<id>/from/<1-4> <x> <y>     ... a corner of its input region
     /lumensynth/<mapping>/surface/<id>/nudge <dx> <dy>        move its whole pin, in output px
+    /lumensynth/<mapping>/surface/<id>/bend <l> <r> <t> <b>   bend its mesh for a curved screen: each edge's bow
+    /lumensynth/<mapping>/mask/<id>/point/<n> <x> <y>   move a point of a Mapping's mask (0..1, +y down)
+    /lumensynth/<mapping>/mask/<id>/enabled <0|1>   the mask on or off
+    /lumensynth/<mapping>/keystone/<1-4> <x> <y>   a corner of its keystone frame: surfaces and masks follow
+    /lumensynth/<mapping>/keystone/reset   put the frame back on the output's corners, moving nothing
     /lumensynth/<mapping>/mapping/save <name>  save its calibration as a mapping file
     /lumensynth/<mapping>/mapping/load <name>  load a mapping file onto it
     /lumensynth/<compositor>/order <n> <n> ...  its layers' z order: layer numbers, bottom first
+    /lumensynth/<tracker>/pick <x> <y>     take a Tracker's hue, or a Key's key colour, from that point of its
+                                           picture (-1..1, +y down)
+    /lumensynth/<ptz>/ptz/learn sweep|cancel   find a PTZ camera's ranges by an automatic sweep, or stop
+    /lumensynth/<ptz>/ptz/mark left|right|down|up|wide|tele   say the camera is at that end of its range
+    /lumensynth/<ptz>/ptz/edit <field> <low> <high>   set a range by hand: pan, tilt, zoom, focus (raw),
+                                           pan_degrees or tilt_degrees
+    /lumensynth/<ptz>/ptz/save [<name>]    keep its profile in the settings folder
+    /lumensynth/<ptz>/ptz/use patch|settings   which copy of a profile to keep, when the patch's differs
+    /lumensynth/<ptz>/ptz/degrees pan|tilt <degrees>   point the camera, in degrees
     /lumensynth/instance/add <module> [<id>]   add an instance (live, at the next frame)
     /lumensynth/instance/remove <id>       remove an instance and its wires
-    /lumensynth/instance/rename <id> <new> give an instance a new id (its addresses follow)
+    /lumensynth/instance/rename <id> <new>  give an instance a new id (its addresses follow)
     /lumensynth/<instance>/name <text>     its display name (the page's; its id stays its address)
+    /lumensynth/<instance>/short_label <text>   its short label, for TouchOSC's tabs ("" for none of its own)
     /lumensynth/wire/add <from> <output> <to> <input>   wire an output into an input
     /lumensynth/wire/remove <to> <input>   remove the wire into an input
     /lumensynth/undo, /lumensynth/redo     undo or redo the last node graph edit (Triggers)
     /lumensynth/library/place <name> [<instance> <input>]   place a Group from the Group library (onto that wire)
     /lumensynth/library/save <group> <name>   save a Group to the Group library (never over one it has)
+    /lumensynth/measure/trigger/add <name> <address> [<arg> ...]   fire that Trigger when the Measurement crosses
+                                           a level (/lumensynth/measure/trigger/set <index> <level> <gap> [<falls 1|0>], .../remove <index>)
+    /lumensynth/measure/send <name> <1|0>   send a Measurement out over OSC, as /lumensynth/measure/<name>, or stop
     /beat, /measure, /bpm, /confidence     Hybrid Labs Pulse's beat and tempo (osc_clock.py)
     /composition/tempocontroller/tempo     Resolume's tempo, 0..1 over 20-500 BPM (osc_clock.py)
 

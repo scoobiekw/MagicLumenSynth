@@ -22,8 +22,9 @@ there, and the patch is reopened there (settings.Session). Around it:
   free one of 20 (so it never shares Magic Moire Studio's)
 
 HTTP API (JSON in and out):
-  GET  /                      the page;  /full?output=<id>  the full-resolution preview page of
-                              an Output (none given: the patch's first)
+  GET  /                      the page (/index.html too)
+  GET  /full?output=<id>      the full-resolution preview page of an Output (none given: the
+                              patch's first)
   GET  /api/config            what the page needs once: title, canvas sizes, Stage white range,
                               beats per bar's limit, the control addresses it sends to
                               ("param" has {instance} and {param} to fill in, "preset_save",
@@ -218,6 +219,19 @@ HTTP API (JSON in and out):
                               many the Broken list has (#475), and with broken=1 "broken_items":
                               those the words of q are found in (shader_manager.broken: each
                               {"what", "kind", "name", "file", "why", "id", "by", "retry"})}
+  POST /api/shader            File > Add shader… and Paste Shadertoy shader… (App.add_shader): {"path"}: a
+                              shader file on this computer; {"filename", "text", "files"?: [{"name",
+                              "data": base64}]}: one picked in the page, with the files it links to; or
+                              {"name", "tabs": {"Image": code, ...}, "edit"?}: Shadertoy code tab by tab;
+                              {"ok", "module", "missing"?: images it reads that weren't found} or {"ok":
+                              false, "error"}; {"code": <instance id>} reads back what was pasted
+  POST /api/import_shaders    File > Scan and Import… (App.import_shaders): {} lists the places that hold
+                              shaders; {"places": [ids]} copies those in; {"add_folder"} or
+                              {"remove_folder"}: a folder to look in too, or no longer; {"ok", "places",
+                              "added"} (after a copy, "copied" and "imported" too) or {"ok": false, "error"}
+  POST /api/ffgl              File > FFGL plugins… (App.ffgl): {"action": "list" | "rescan" | "pick" |
+                              "add_folder" | "remove_folder" | "retry" | "reload", "path"?, "instance"?};
+                              {"ok", "found", "folders", "added"} or {"ok": false, "error"}
   POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
   POST /api/shader_sort       Sort into folders (shader_sort.py, #478): {"op": "move", "ids", "kind",

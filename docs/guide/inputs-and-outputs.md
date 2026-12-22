@@ -1,0 +1,85 @@
+# Inputs, outputs and mapping
+
+How pictures come in, how they leave, and how to place them on projectors.
+
+## Bring a picture in
+
+| Module | Receives |
+|---|---|
+| **Camera In** | A USB camera or capture device |
+| **Media** | A video, audio or image file, or a folder of numbered images |
+| **Texture In** | Spout (Windows) or Syphon (Mac), from another app on this computer |
+| **NDI In** | NDI, over the network |
+| **OMT In** | Open Media Transport, over the network |
+| **DMX In** | A lighting desk's pixel map, as a picture |
+| **Audio In** | Sound, as a picture and as Measurements |
+
+**Keep Open** is on by default, so a cut to a camera is instant. Turn it off to save the work of receiving a
+picture you aren't showing.
+
+NDI needs the NDI 6 Runtime on the computer ([Windows](https://ndi.link/NDIRedistV6),
+[macOS](https://ndi.link/NDIRedistV6Apple)). OMT downloads what it needs the first time you use it, about 36 MB.
+
+### Move a PTZ camera
+
+The **PTZ** module drives a pan, tilt and zoom camera over VISCA. When the camera doesn't answer there, it uses NDI,
+through the NDI In in the same Group. **Learn** finds how far the camera can move.
+
+### Follow something in a picture
+
+The **Tracker** looks for a colour, brightness or movement in its picture. It publishes where that is and how much
+of it there is, as Measurements that a [Follower](performing.md#movement-modulators) can use. Start with the
+[hand as a controller](../patches/camera_hand.md) patch.
+
+## Send a picture out
+
+| Module | Sends to |
+|---|---|
+| **Full Screen** | A display on this computer |
+| **Video Out** | Other apps on this computer, over Spout (Windows) or Syphon (Mac) |
+| **NDI Out** | The network, as NDI |
+| **OMT Out** | The network, as OMT |
+| **Mapping** | One projector, warped to fit |
+| **Combine** | Several Mappings in one picture, for a splitter or wall controller |
+
+A patch can have several Outputs. **View > Full preview** shows exactly what one of them sends.
+
+## The canvas
+
+The **canvas** is the size the patch is drawn at. Set it in **Edit > Canvas size**. For an ordinary screen, use the
+screen's own size.
+
+For a wide surface or several projectors, use **File > Canvas wizard…**. It asks what shape the surface is and
+what feeds it, measures this computer, and suggests a size. [The Canvas wizard](../canvas-wizard.md) explains it.
+
+## Map to projectors
+
+Add one **Mapping** for each projector, and wire the picture into it. **View > Projector window** puts it on a
+screen. **Identify screens** there shows each screen's number.
+
+In the **Mapping** pane:
+
+1. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it.
+2. Drag a surface's four corners until it fits. That is its **corner pin**. Arrow keys nudge.
+3. For a curved screen, use **Bend**, or move the points of its **mesh**.
+4. Add a **mask** to keep light off something.
+5. Press <kbd>T</kbd> for a test card.
+
+**Keystone** moves every surface of a projector together.
+
+### Blend projectors
+
+Where two projectors overlap, a **soft edge** on each makes the light even. The Mapping pane's **blend helper** sets
+up a row or grid of projectors for you. **Blend check** shows a flat white or grey, so you can judge the overlap with
+no picture in the way.
+
+The **Canvas** pane shows one picture with every projector's part drawn over it.
+
+These patches are ready to start from: [two projectors](../patches/mapping_two_projector_blend.md),
+[three projectors](../patches/mapping_three_projector_blend.md) and
+[three through a quad splitter](../patches/mapping_quad_splitter_three_projectors.md).
+
+### Align with a camera
+
+The app can project patterns, watch them with a camera, and work out the mapping. Start a scan from the Mapping pane.
+Keep the camera still until it finishes.

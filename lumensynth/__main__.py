@@ -64,8 +64,8 @@ DEFAULT_PATCH = {"format": PATCH_FORMAT, "wires": [],
                  "instances": [{"id": "pattern1", "module": "pattern", "params": {"spacing": 0.1}}]}
 
 
-def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
+def parser():
+    """The command line's options (the docs list them too: tools/docs_reference.py)."""
     ap = argparse.ArgumentParser(prog="python -m lumensynth", description=__doc__.splitlines()[0])
     ap.add_argument("--patch", help="open this patch (JSON) instead of the current one")
     ap.add_argument("--size", default="1920x1080", help="canvas WIDTHxHEIGHT in px")
@@ -96,6 +96,12 @@ def main(argv=None):
                     help="don't list the OSC port and OSCQuery on the network (Bonjour/Zeroconf, as TouchOSC browses)")
     ap.add_argument("--hold-clock", action="store_true",
                     help="keep the master clock on its first beat, so nothing quantized lands (tests)")
+    return ap
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    ap = parser()
     args = ap.parse_args(argv)
     try:
         size = tuple(int(v) for v in args.size.lower().split("x"))

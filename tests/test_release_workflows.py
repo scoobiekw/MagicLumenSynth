@@ -37,24 +37,28 @@ def _evaluate(expression, github, inputs=None):
                      {"github": github, "inputs": inputs or SimpleNamespace(ref=""), "startsWith": lambda s, p: str(s).lower().startswith(p.lower())}))
 
 
-def _jobs_on_release(name, tag):
+def _jobs_on_release(name, tag, prerelease=False):
     """The jobs of workflow `name` that run when a release tagged `tag` is published."""
     wf = _load(name)
     on = wf["on"]
     if "release" not in on or "published" not in on["release"]["types"]:
         return []
     github = SimpleNamespace(event_name="release",
-                             event=SimpleNamespace(release=SimpleNamespace(tag_name=tag)))
+                             event=SimpleNamespace(release=SimpleNamespace(tag_name=tag, prerelease=prerelease)))
     return [job for job, spec in wf["jobs"].items() if _evaluate(spec.get("if", "true"), github)]
 
 
-HOST = ["host-release.yml"]
+HOST = ["host-release.yml", "publish-docs.yml"]
 
 
 @pytest.mark.parametrize("name", HOST)
 def test_host_workflow_builds_magiclumensynth_releases_only(name):
     assert _jobs_on_release(name, "magiclumensynth-v0.1.0")
     assert _jobs_on_release(name, "v1.6.0") == []
+
+
+def test_a_prerelease_publishes_no_docs():
+    assert _jobs_on_release("publish-docs.yml", "magiclumensynth-v0.4.0", prerelease=True) == []
 
 
 def test_every_release_workflow_is_tested_here():

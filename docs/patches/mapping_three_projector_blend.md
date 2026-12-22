@@ -13,6 +13,7 @@ the canvas one to one, with square pixels. The **middle projector** is the new c
 top and bottom.
 
 The picture is made to judge a blend by:
+
 - a **grey ramp**, white at the top to black at the bottom: every overlap crosses every grey.
   A blend that is right at white but wrong in the greys (a projector that doesn't follow sRGB)
   shows as a band that comes and goes down the ramp;

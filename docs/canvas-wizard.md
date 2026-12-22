@@ -18,6 +18,7 @@ resolution, it draws it smaller and the outputs scale it up.
       overlap between neighbours in px), or one wall controller or processor input (its px),
       or neither.
    3. **The canvas**. The wizard says:
+
       - what a frame costs now: the GPU's time and the frame thread's CPU time;
       - the surface's own px in the feed: three 1920 × 1080 projectors blended with 240 px
         overlaps light 5280 × 1080, of which a 3:1 surface is 3240 × 1080;
