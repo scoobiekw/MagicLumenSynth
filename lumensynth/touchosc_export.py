@@ -2663,6 +2663,86 @@ end
 """
 
 
+ROCKER_HOLD_MS = 400                    # a zoom rocker's button repeats once held this long
+ROCKER_GAP = 2                          # between its two buttons
+ROCKER_SCRIPT = """\
+-- A zoom rocker's button for MagicLumenSynth (#688), which nudges a value up or down: the tag is
+-- "rocker <fader> <step> <repeat>". A press moves the fader named <fader>, beside it, by <step> of
+-- its range (its sign the way), and again every <repeat> ms (0: never) once held HOLD ms. The
+-- fader, which takes no touch, sends the value and shows it, and stops at its ends. On a page
+-- several Groups share, the tab row's notify "target" {t, n, r, g, b} gives it tab t's colour and
+-- hides it, with its sign, for a Group without the fader (the fader's tag's mask, TARGET_SCRIPT's).
+local HOLD = %(hold)d
+local name, step, every = nil, 0, 0
+local due = nil                         -- when a held button nudges again
+
+local function fader()
+  if name == nil then
+    name, step, every = string.match(self.tag or "", "^rocker (%%S+) (%%S+) (%%S+)")
+    step, every = tonumber(step) or 0, tonumber(every) or 0
+  end
+  if name == nil then return nil end
+  return self.parent:findByName(name)
+end
+
+local function nudge()
+  local f = fader()
+  if f ~= nil then f.values.x = math.max(0, math.min(1, f.values.x + step)) end
+end
+
+function onValueChanged(key)
+  if key ~= "x" then return end
+  if self.values.x > 0.5 then
+    nudge()
+    due = getMillis() + HOLD
+  else
+    due = nil
+  end
+end
+
+function update()
+  if due == nil or every <= 0 then return end
+  local now = getMillis()
+  if now < due then return end
+  nudge()
+  due = now + every
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  local f = fader()
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  local has = f == nil or string.sub(f.tag or "", value[1], value[1]) == "1"
+  self.visible = has
+  local l = self.parent:findByName(self.name .. "_label")
+  if l ~= nil then l.visible = has end
+end
+""" % {"hold": ROCKER_HOLD_MS}
+
+
+def rocker(fader, frame, colour, step, repeat, lying, visible=True):
+    """A zoom rocker's two buttons (ROCKER_SCRIPT) for the fader named `fader`, in `frame`: up
+    (<fader>_up, "+") over down (<fader>_down, "\u2212"), or `lying`, down at the left of up; each
+    nudges by `step` of the fader's range and repeats every `repeat` s while held. Each button,
+    then its sign."""
+    x, y, w, h = frame
+    if lying:
+        half = (w - ROCKER_GAP) // 2
+        places = (("_up", "+", (x + w - half, y, half, h), step), ("_down", "\u2212", (x, y, half, h), -step))
+    else:
+        half = (h - ROCKER_GAP) // 2
+        places = (("_up", "+", (x, y, w, half), step), ("_down", "\u2212", (x, y + h - half, w, half), -step))
+    out = []
+    for suffix, text, place, by in places:
+        name = fader + suffix
+        out += [node("BUTTON", name, place, [prop("color", "c", colour), prop("buttonType", "i", 0), prop("visible", "b", visible),
+                                             prop("tag", "s", f"rocker {fader} {by:g} {round(repeat * 1000)}"),
+                                             prop("script", "s", ROCKER_SCRIPT)],
+                     values=value("x", 0) + value("touch", "false")),
+                label(name + "_label", text, place, 22, visible=visible)]
+    return out
+
+
 def is_spring(ip):
     """Whether a fader of `ip`, an (instance, parameter), springs back (SPRING_SCRIPT)."""
     return ip is not None and ip[1].id in SPRINGS and ip[1].type == "float"

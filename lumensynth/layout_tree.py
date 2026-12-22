@@ -202,6 +202,9 @@ class _Reader:
                     settings["spring"] = True
             if e.DOUBLE_TAP_SCRIPT in script:
                 settings["double_tap"] = "reset"
+            rocker = next((_words(d) for d in decor if e.ROCKER_SCRIPT in (_prop(d, "script") or "")), None)
+            if rocker:                              # a fader made a zoom rocker: its buttons' step and repeat
+                w["kind"], settings = "zoom_rocker", {"step": abs(float(rocker[2])), "repeat": float(rocker[3]) / 1000}
         elif type_ == "BUTTON" and e.SALVO_SCRIPT in script:
             load, _, hold = words[:3]
             name = tag.split("\n", 1)[1] if "\n" in tag else text
@@ -307,7 +310,12 @@ class _Reader:
             self.nodes[(PAGE, self.page_id)] = (home, at, [])
         script_of = {id(n): _prop(n, "script") or "" for n in nodes}
         nest = (e.NEST_BUTTON_SCRIPT, e.NEST_FADER_SCRIPT, e.PRESET_SCRIPT)
-        played = [n for n in nodes if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON")]
+        beside = {}                                 # a fader's name -> the controls a swapped kind stands beside it (_as_kind)
+        for n in nodes:
+            if e.ROCKER_SCRIPT in script_of[id(n)]:
+                beside.setdefault(_words(n)[1], []).append(n)
+        made = {id(n) for more in beside.values() for n in more}
+        played = [n for n in nodes if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON") and id(n) not in made]
         lines = {}                                  # a grid's lines after its first: one choice
         for n in played:
             base, _, line = _name(n).rpartition("_line")
@@ -348,6 +356,8 @@ class _Reader:
             frame = _frame(n, ox, oy)
             if _name(n) in lines:
                 frame = _union([frame] + [_frame(m, ox, oy) for m in lines[_name(n)]])
+            if _name(n) in beside:
+                frame = _union([frame] + [_frame(m, ox, oy) for m in beside[_name(n)]])
             w = self.control(n, frame, tabs, decor.get(_name(n), []))
             if w is not None:
                 more = lines.get(_name(n), [])
@@ -519,18 +529,28 @@ def _move(entry, was, now, widget, to=None):
         _set(first, "tag", "\n".join(lines))
 
 
+BAR = 6                                 # how thick the bar is that shows a zoom rocker's value beside it
+
+
+def _lies(widget, frame):
+    """Whether `widget`, standing at `frame`, lies across: as its settings say, a zoom rocker by its shape."""
+    if widget["kind"] == "zoom_rocker":
+        return frame[2] > frame[3]
+    usual = "horizontal" if widget["kind"] == "tab_row" else "vertical"
+    return (widget.get("settings") or {}).get("orientation", usual) == "horizontal"
+
+
 def _turned(entry, widget, frame, shapes):
     """Turn the nodes of one widget (`entry`, moved to `frame` on the canvas already) to the
-    direction `widget` says, where that isn't the generator's. A fader's name lies on it (across:
+    direction `widget` has, where that isn't the generator's. A fader's name lies on it (across:
     over it all, as the crossfader's; standing: in its foot, as high as it was made); a tab row's
     steps, each its text and its colour's box, go down it or along it. `shapes`: {id(node): its
     frame as the generator made it}."""
     _, (ox, oy), nodes = entry
     first = nodes[0]
-    if widget["kind"] not in ("fader", "tab_row"):
+    if widget["kind"] not in ("tab_row", *controller_layout.FLOATS) or _TYPES[first[1]] not in ("FADER", "RADIO"):
         return
-    usual = "horizontal" if widget["kind"] == "tab_row" else "vertical"
-    across = (widget.get("settings") or {}).get("orientation", usual) == "horizontal"
+    across = _lies(widget, frame)
     if across == _across(first):
         return
     _set(first, "orientation", 1 if across else 0)
@@ -550,6 +570,101 @@ def _turned(entry, widget, frame, shapes):
         if _name(n) == _name(first) + "_name":
             high = min(shapes[id(n)][3], h)
             _set(n, "frame", _placed([x, y, w, h] if across else [x, y + h - high, w, high]))
+
+
+NAME_OVER = 20                          # how high a grid's name stands over it (the generator's HEAD_H)
+
+
+def _formed(entry, widget, frame, shapes):
+    """Draw the nodes of one choice (`entry`, moved to `frame` on the canvas already) as the row
+    or the grid `widget` is, where that isn't the generator's: its lines' rows (the first, then
+    <row>_line2, ..., made or taken away as its lines need), each with its steps of the choices,
+    and each step's name on its step. Its own name keeps its size: over a grid, left of a row
+    where there is room. `shapes`: {id(node): its frame as the generator made it}. A choice
+    whose steps aren't names (a Router's inputs) is left as it is."""
+    home, (ox, oy), nodes = entry
+    first = nodes[0]
+    rows = [n for n in nodes if _TYPES[n[1]] == "RADIO"]
+    tags = [_words(n) for n in rows]
+    if widget["kind"] != "choice" or tags[0][0] not in ("names", "grid"):
+        return
+    choices = [c for words in tags for c in words[2:]]
+    wanted = controller_layout.lines(len(choices), (widget.get("settings") or {}).get("columns"))
+    if wanted == [len(words) - 2 for words in tags] and (tags[0][0] == "grid") == (len(wanted) > 1):
+        return
+    labels = {(_name(n), c): m for n, words in zip(rows, tags) for c in words[2:]
+              for m in nodes if _name(m) == f"{_name(n)}_{c}"}          # each step's name, by its line and choice
+    line_of = {c: _name(n) for n, words in zip(rows, tags) for c in words[2:]}
+    x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
+    gap, grid, base = controller_layout.GRID_GAP, len(wanted) > 1, _name(first)
+    pitch, across = (h + gap) / len(wanted), max(wanted[:-1] or wanted)
+    at = next(k for k, n in enumerate(home[5]) if n is first)
+    done = 0
+    for k, count in enumerate(wanted):
+        part = choices[done:done + count]
+        done += count
+        name = base if k == 0 else f"{base}_line{k + 1}"
+        if k < len(rows):
+            row = rows[k]
+        else:                                       # a line more: the first's copy, with an id that is the same each time
+            row = copy.deepcopy(first)
+            row[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{first[0]}|line{k + 1}"))
+            home[5].insert(at + k, row)
+            nodes.insert(k, row)
+        top, bottom = round(y + k * pitch), round(y + (k + 1) * pitch) - gap
+        width = w * min(count, across) / across
+        for key, value in (("name", name), ("frame", _placed([x, top, width, bottom - top])), ("steps", count),
+                           ("tag", " ".join(["grid" if grid else "names", tags[0][1], *part]))):
+            _set(row, key, value)
+        for v in row[3]:                            # a grid's line shows none till the host says which line has it
+            if v[0] == "x":
+                v[3] = v[4] = "-1" if grid else "0"
+        for i, c in enumerate(part):
+            label = labels.get((line_of[c], c))
+            if label is not None:
+                _set(label, "name", f"{name}_{c}")
+                _set(label, "frame", _placed([x + i * width / count, top, width / count, bottom - top]))
+    for row in rows[len(wanted):]:                  # a line too many
+        home[5][:] = [n for n in home[5] if n is not row]
+        nodes[:] = [n for n in nodes if n is not row]
+    own = next((n for n in nodes if _name(n) == base + "_name"), None)
+    if own is not None:
+        _, _, wide, high = shapes[id(own)]
+        beside = not grid and x - wide - gap >= 0
+        _set(own, "frame", _placed([x - wide - 3 * gap, y, wide, h] if beside else [x, y - NAME_OVER, min(wide, w), NAME_OVER]))
+
+
+def _setting(widget, key):
+    """A widget's setting that is a number: its own, or its kind's as it is made where it has none or it isn't one."""
+    v = (widget.get("settings") or {}).get(key)
+    return float(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else controller_layout.MADE[widget["kind"]][key])
+
+
+def _as_kind(entry, was, widget, frame):
+    """Make the nodes of one widget (`entry`: the generator's of kind `was`, standing at `frame`
+    on the canvas and turned already) those of the kind `widget` is now, where that is another.
+    Returns why it can't, or "". A zoom rocker: its two buttons, which nudge the generator's own
+    fader; that fader, never touched now, sends the value and shows it, a bar along their side."""
+    home, (ox, oy), nodes = entry
+    kind, first = widget["kind"], nodes[0]
+    if kind == was:
+        return ""
+    if was != "fader" or kind != "zoom_rocker":
+        return f"a {was.replace('_', ' ')} as a {kind.replace('_', ' ')} can't be shown yet"
+    x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
+    lying = _lies(widget, frame)
+    bar, room = ([x, y + h - BAR, w, BAR], (x, y, w, h - BAR - 1)) if lying else ([x + w - BAR, y, BAR, h], (x, y, w - BAR - 1, h))
+    for key, value in (("frame", _placed(bar)), ("orientation", 1 if lying else 0), ("interactive", False), ("cursor", False),
+                       ("grid", False), ("outline", False)):
+        _set(first, key, value)
+    made = [touchosc_wire.node_of(xml) for xml in touchosc_export.rocker(
+        _name(first), [int(round(v)) for v in room], tuple(_prop(first, "color")[:3]), _setting(widget, "step"),
+        max(0.0, _setting(widget, "repeat")), lying, _prop(first, "visible"))]
+    at = next(k for k, n in enumerate(home[5]) if n is first)
+    home[5][at + 1:at + 1] = made                   # over the fader, under its name
+    nodes[:0] = [made[0], made[2]]                  # the widget's controls first: up, down, then the fader
+    nodes[3:3] = [made[1], made[3]]
+    return ""
 
 
 def _renewed(n, wid, base, own):
@@ -591,8 +706,9 @@ def _stands(widget, frame):
 
 
 def _plays(w):
-    """What makes two widgets copies of one control: their kind and what they play."""
-    return w["kind"], json.dumps(w.get("bind"), sort_keys=True)
+    """What makes two widgets copies of one control: what they play, and their kind, or that it
+    plays a float (the builder swaps those kinds for one another)."""
+    return "float" if w["kind"] in controller_layout.FLOATS else w["kind"], json.dumps(w.get("bind"), sort_keys=True)
 
 
 def uncopied(w):
@@ -619,7 +735,7 @@ def _on_tabs(page, where, ids, among):
 
 def _plays_as(part, w):
     """Whether `part`, a widget as some tabs show it, plays what the generator's `w` does there."""
-    if part["kind"] != w["kind"] or set(part.get("bind") or {}) != set(w.get("bind") or {}):
+    if _plays(part)[0] != _plays(w)[0] or set(part.get("bind") or {}) != set(w.get("bind") or {}):
         return False
     return all(mine == theirs or isinstance(mine, dict) and isinstance(theirs, dict) and mine.items() <= theirs.items()
                for mine, theirs in ((v, w["bind"][k]) for k, v in (part.get("bind") or {}).items()))
@@ -648,9 +764,10 @@ def arrange(root, section, palette=None, reading=None):
         reading.update(fresh=fresh, doc=drawn, nodes=ids)
     if doc is None or not controller_layout.editable(doc):
         return []
-    alike = {}                                      # the generator's widget for each control, to copy
+    alike, kinds = {}, {}                           # the generator's widget for each control, to copy; each one's kind
     for p in fresh["pages"]:
         for w, _ in controller_layout.placed(p):
+            kinds[w["id"]] = w["kind"]
             if w.get("bind") and w["kind"] != controller_layout.CONTAINER:
                 alike.setdefault(_plays(w), w["id"])
     notes = []
@@ -673,7 +790,12 @@ def arrange(root, section, palette=None, reading=None):
                 continue
             home, corner, _ = nodes[(PAGE, theirs["id"])]
             copies = _copied(nodes[like], w, frame, (home, corner, []))
-            _turned((home, corner, copies), w, frame, {id(c): _rect(n) for c, n in zip(copies, nodes[like][2])})
+            shapes = {id(c): _rect(n) for c, n in zip(copies, nodes[like][2])}
+            _turned((home, corner, copies), w, frame, shapes)
+            _formed((home, corner, copies), w, frame, shapes)
+            why = _as_kind((home, corner, copies), kinds[like], w, frame)
+            if why:
+                notes.append(f'"{wid}" on page "{page["id"]}": {why}')
             ids[wid] = [n[0] for n in copies]
         shown, showed = controller_layout.scopes(page), controller_layout.scopes(theirs)
         both = {t["id"] for t in page.get("tabs", [])} & {t["id"] for t in theirs.get("tabs", [])}
@@ -696,4 +818,10 @@ def arrange(root, section, palette=None, reading=None):
             if _stands(*mine) != _stands(w, frame):
                 _move(nodes[wid], frame, mine[1], mine[0])
             _turned(nodes[wid], mine[0], mine[1], shapes)
+            _formed(nodes[wid], mine[0], mine[1], shapes)
+            why = _as_kind(nodes[wid], w["kind"], mine[0], mine[1])
+            if why:
+                notes.append(f'"{wid}" on page "{page["id"]}": {why}')
+            for i in parts:
+                ids[i] = [n[0] for n in nodes[wid][2]]
     return notes

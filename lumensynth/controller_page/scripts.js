@@ -1007,6 +1007,50 @@ B.SPRING = (self, env) => {
   };
 };
 
+// The page's own, for a control whose script plays another (a zoom rocker's button, its fader): while this one is
+// touched the host's feedback leaves that one alone, and at the release it settles on the host's value, as a touched
+// control does (feedback.js). TouchOSC is sent no value back by the host, so its scripts have no such care to take.
+function plays(self, f) {
+  if (f && self.plays !== f) { self.plays = f; (f.players = f.players || new Set()).add(self); }
+  return f;
+}
+
+B.ROCKER = (self, env, text) => {  // a zoom rocker's button (#688): nudges the fader beside it, and again while held
+  const HOLD = +param(text, /local HOLD = (\d+)/, 400);
+  let name = null, step = 0, every = 0, due = null;
+  function fader() {
+    if (name === null) {
+      const m = /^rocker (\S+) (\S+) (\S+)/.exec(self.tag || "");
+      if (m) { name = m[1]; step = tonum(m[2]) ?? 0; every = tonum(m[3]) ?? 0; }
+    }
+    return name === null ? null : plays(self, self.parent.findByName(name));
+  }
+  function nudge() {
+    const f = fader();
+    if (f) f.values.x = Math.max(0, Math.min(1, f.values.x + step));
+  }
+  env.onValueChanged = key => {
+    if (key !== "x") return;
+    if (self.values.x > 0.5) { nudge(); due = getMillis() + HOLD; } else due = null;
+  };
+  env.update = () => {
+    if (due === null || every <= 0) return;
+    const now = getMillis();
+    if (now < due) return;
+    nudge();
+    due = now + every;
+  };
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    const f = fader();
+    if (value[2] !== undefined) self.color = Color(value[2], value[3], value[4]);
+    const has = !f || (f.tag || "").charAt(value[0] - 1) === "1";
+    self.visible = has;
+    const l = self.parent.findByName(self.name + "_label");
+    if (l) l.visible = has;
+  };
+};
+
 B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while the tab's output routes its input
   let crosspoints = [], routed = {}, active = 1, input = null;
   function parse() {
@@ -1130,6 +1174,7 @@ const MARKERS = [
   ["PRESET", "-- A Nest page's PTZ preset button for MagicLumenSynth"],
   ["JOYSTICK", "-- A PTZ head's XY pad as a joystick for MagicLumenSynth"],
   ["SPRING", "-- A fader that springs back for MagicLumenSynth"],
+  ["ROCKER", "-- A zoom rocker's button for MagicLumenSynth"],
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],

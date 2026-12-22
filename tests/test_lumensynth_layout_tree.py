@@ -17,6 +17,7 @@ from gl_context import standalone_context  # noqa: E402
 from lumensynth import controller_layout  # noqa: E402
 from lumensynth import layout_builder  # noqa: E402
 from lumensynth import layout_tree  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from test_lumensynth_controller_layout import instrument_layout  # noqa: E402
 from test_lumensynth_controller_layout import widget  # noqa: E402
 
@@ -196,6 +197,86 @@ def test_a_tab_row_turned_is_served_as_a_column_of_its_tabs(instrument):
         for part in (f"{row}_{k + 1}", f"{row}_{k + 1}_tab"):
             x, y, w, h = layout_tree._prop(after[part], "frame")
             assert 8 <= x and x + w <= 104 and abs(y - (64 + k * 480 / steps)) <= 2 and abs(h - 480 / steps) <= 3
+
+
+def stands(doc):
+    """Where each widget of `doc` stands, whatever its id (a swapped kind's is read back under its new kind's)."""
+    return sorted(str(at) for at in frames(doc).values())
+
+
+def test_a_fader_made_a_zoom_rocker_is_served_as_two_buttons_that_nudge_its_value(instrument):
+    root, _, fresh = instrument
+    wid = alone(fresh, "fader")
+    swap = {"do": "kind", "page": "perform", "id": wid, "kind": "zoom_rocker"}
+    doc, shown, notes, tree, nodes = built(root, fresh, swap, {"do": "move", "page": "perform", "id": wid, "frame": [400, 200, 64, 160]})
+    assert notes == [] and stands(shown) == stands(doc)
+    read = next(w for w, at in controller_layout.placed(shown["pages"][0]) if at == [400, 200, 64, 160])
+    assert read["kind"] == "zoom_rocker" and read["settings"] == {"step": 0.05, "repeat": 0.1}
+    before, after = names(root), names(tree)
+    up, down, value = nodes[wid][:3]
+    assert value in before and before[value][0] == after[value][0] and before[value][4] == after[value][4]   # the fader's own: it sends
+    assert layout_tree._prop(after[value], "interactive") is False        # and shows the value, a bar beside them, never touched
+    for name, step in ((up, "0.05"), (down, "-0.05")):
+        button = after[name]
+        assert layout_tree._TYPES[button[1]] == "BUTTON" and touchosc_export.ROCKER_SCRIPT in layout_tree._prop(button, "script")
+        assert layout_tree._prop(button, "tag") == f"rocker {value} {step} 100"
+        assert layout_tree._prop(button, "color") == layout_tree._prop(after[value], "color")
+        assert layout_tree._prop(button, "frame")[3] >= 44
+    assert layout_tree._prop(after[up], "frame")[1] < layout_tree._prop(after[down], "frame")[1]    # up over down
+    again = built(root, fresh, swap, {"do": "move", "page": "perform", "id": wid, "frame": [400, 200, 64, 160]})
+    assert again[4] == nodes and names(again[3])[up][0] == after[up][0]   # the same ids each time it is made
+    doc, shown, notes, tree, nodes = built(root, fresh, swap, {"do": "kind", "page": "perform", "id": wid, "kind": "fader"})
+    assert notes == [] and tree == root                                 # a fader again: as the generator made it
+
+
+def test_a_zoom_rocker_wider_than_tall_has_down_at_its_left_and_an_added_one_is_served_too(instrument):
+    root, _, fresh = instrument
+    _, source = next((p["id"], w) for p in fresh["pages"] if p["menu"] == "setup" and "tabs" not in p
+                     for w, _ in controller_layout.placed(p) if w["kind"] == "fader" and not layout_tree.uncopied(w))
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "perform", "from": source["id"], "at": [400, 300]})
+    added = next(w["id"] for w, _ in controller_layout.placed(controller_layout.drawn(controller_layout.check(section), fresh)["pages"][0])
+                 if w["id"].startswith("added/"))
+    tree, reading = copy.deepcopy(root), {}
+    for op in ({"do": "kind", "page": "perform", "id": added, "kind": "zoom_rocker"},
+               {"do": "move", "page": "perform", "id": added, "frame": [400, 304, 200, 56]}):
+        section, _ = layout_builder.edit(section, fresh, op)
+    assert layout_tree.arrange(tree, section, None, reading) == []
+    by_id = {n[0]: n for n in names(tree).values()}
+    up, down, value = (by_id[i] for i in reading["nodes"][added][:3])
+    assert layout_tree._prop(down, "frame")[0] < layout_tree._prop(up, "frame")[0]
+    assert layout_tree._prop(up, "tag").split()[1] == layout_tree._name(value) and layout_tree._name(value) not in names(root)
+    assert layout_tree._prop(value, "orientation") == 1                 # its bar lies under them
+
+
+def test_a_row_of_choices_made_a_grid_is_served_as_its_lines_and_a_grid_made_a_row_as_one(instrument):
+    root, _, fresh = instrument
+    row, grid = "perform/choice/mirror1/mirror", "perform/choice/side_a_s1_geo/mirror"
+    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "kind", "page": "perform", "id": row, "kind": "choice", "columns": 3},
+                                           {"do": "kind", "page": "perform", "id": grid, "kind": "choice"})
+    assert notes == [] and frames(shown) == frames(doc)
+    read = {w["id"]: w for w, _ in controller_layout.placed(shown["pages"][0])}
+    was = {w["id"]: w for w, _ in controller_layout.placed(fresh["pages"][0])}
+    assert read[row]["settings"] == {**was[row]["settings"], "columns": 3}             # read back from the served tree
+    assert read[grid]["settings"] == {k: v for k, v in was[grid]["settings"].items() if k != "columns"}
+    after = names(tree)
+    first = nodes[row][0]
+    lines = [after[n] for n in (first, first + "_line2")]
+    assert first + "_line3" not in after                                 # 7 choices, 3 across: its odd last one joins the line before
+    address = "/lumensynth/mirror1/mirror"
+    assert [layout_tree._prop(n, "tag") for n in lines] == [f"grid {address} off left_to_right right_to_left",
+                                                            f"grid {address} top_to_bottom bottom_to_top quad quad_flipped"]
+    assert [layout_tree._prop(n, "steps") for n in lines] == [3, 4] and lines[0][4] == lines[1][4] == names(root)[first][4]
+    assert all(v[3] == "-1" for n in lines for v in n[3] if v[0] == "x")  # none picked till the host says which line has it
+    x, y, w, h = layout_tree._prop(lines[1], "frame")
+    named = layout_tree._prop(after[first + "_line2_quad"], "frame")         # each step's name on its step, to the point
+    assert all(abs(a - b) <= 1 for a, b in zip(named, [x + w / 2, y, w / 4, h]))
+    assert after[first + "_line2_quad"][0] == names(root)[first + "_quad"][0]
+    one = nodes[grid][0]
+    assert layout_tree._prop(after[one], "steps") == 6 and layout_tree._prop(after[one], "tag").startswith("names ")
+    assert not any(n.startswith(one + "_line") for n in after) and one + "_quad" in after
+    assert [v[3] for v in after[one][3] if v[0] == "x"] == ["0"]
+    again = built(root, fresh, {"do": "kind", "page": "perform", "id": row, "kind": "choice", "columns": 3})
+    assert names(again[3])[first + "_line2"][0] == lines[1][0]            # the same ids each time it is made
 
 
 def test_what_the_tree_cant_show_yet_is_noted_and_left_as_the_generator_made_it(instrument):

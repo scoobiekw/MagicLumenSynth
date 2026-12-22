@@ -30,6 +30,9 @@ CONTAINER = "container"                 # the kind that holds widgets
 KINDS = ("fader", "xy", "joystick", "zoom_rocker", "choice", "button", "preset", "crosspoint", "salvo",
          "tab_row", "label", "mark_fader", "mark_xy", "destination_panel", "xy_router", "viewer_tile",
          "thumbnail_button", "group_picker", CONTAINER)
+FLOATS = ("fader", "zoom_rocker")       # the kinds that play one float: a control of one may become another (the builder's swap)
+MADE = {"fader": {"double_tap": "reset"}, "zoom_rocker": {"step": 0.05, "repeat": 0.1}}    # each one's settings, as it is made
+GRID_GAP = 2                            # between the lines of a choice drawn as a grid
 UNTOUCHED = ("label", CONTAINER)            # kinds nothing is played on: they may lie under or over others
 BUTTONS = ("button", "preset", "crosspoint", "salvo", "thumbnail_button", "choice", "tab_row", "zoom_rocker",
            "group_picker")              # rule 5's 44 points
@@ -419,6 +422,18 @@ def regenerated(doc, fresh, page_id, tab=None):
     _own(page, {s: GENERATED if tab in (None, s) else was for s, was in owned.items()})
     out["pages"] = [_stored(p) for p in out["pages"]]
     return drawn(out, fresh)
+
+
+def lines(count, columns):
+    """How many steps each line of a choice of `count` steps has, drawn `columns` across (None, or
+    as many as it has: one row): an odd last step joins the line before it, since TouchOSC draws a
+    row of one step as two."""
+    if not columns or columns >= count:
+        return [count]
+    out = [min(columns, count - at) for at in range(0, count, columns)]
+    if len(out) > 1 and out[-1] == 1:
+        out[-2:] = [out[-2] + 1]
+    return out
 
 
 def _count(v):

@@ -342,6 +342,78 @@ def test_a_turned_control_is_kept_on_the_canvas_and_a_tab_row_turns_too():
         layout_builder.edit(section, fresh, {"do": "turn", "page": "p", "id": "press"})
 
 
+# --- a control changed: its kind
+
+def test_a_faders_kind_is_swapped_for_another_that_plays_a_number_and_back(instrument):
+    fresh = instrument[2]
+    was, at = placed(fresh, "perform")[SATURATION]
+    section, did = layout_builder.edit(None, fresh, {"do": "kind", "page": "perform", "id": SATURATION, "kind": "zoom_rocker"})
+    assert did == "Make Saturation a zoom rocker"
+    assert {s for s, o in owned(section, "perform").items() if o == controller_layout.EDITED} == set(SIDES)
+    now, stands = placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")[SATURATION]
+    assert now["kind"] == "zoom_rocker" and stands == at
+    assert [now.get(k) for k in ("bind", "label", "colour")] == [was.get(k) for k in ("bind", "label", "colour")]
+    assert now["settings"] == {"step": 0.05, "repeat": 0.1}             # the new kind's, as it is made
+    with pytest.raises(controller_layout.LayoutDocumentError, match="Saturation is a zoom rocker already"):
+        layout_builder.edit(section, fresh, {"do": "kind", "page": "perform", "id": SATURATION, "kind": "zoom_rocker"})
+    section, did = layout_builder.edit(section, fresh, {"do": "kind", "page": "perform", "id": SATURATION, "kind": "fader"})
+    back, _ = placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform")[SATURATION]
+    assert did == "Make Saturation a fader" and back == was
+
+
+def test_a_swap_keeps_what_the_new_kind_has_and_refuses_a_kind_that_plays_something_else():
+    fresh = made_up(widget("w", frame=(400, 300, 200, 48), bind={"address": "/lumensynth/made/up"}, label="Wobble",
+                           colour={"role": "master"}, settings={"orientation": "horizontal", "double_tap": "reset", "step": 0.2}),
+                    widget("sprung", bind={"address": "/lumensynth/made/focus"}, settings={"spring": True}),
+                    widget("press", kind="button", frame=(500, 400, 48, 48), bind={"address": "/lumensynth/made/go"}, settings={"mode": "toggle"}),
+                    widget("pad", kind="xy", frame=(600, 400, 96, 96), bind={"x": "/lumensynth/made/x", "y": "/lumensynth/made/y"}),
+                    widget("words", kind="label", frame=(700, 400, 96, 24), settings={"text": "Words"}))
+    section, _ = layout_builder.edit(None, fresh, {"do": "kind", "page": "p", "id": "w", "kind": "zoom_rocker"})
+    rocker = placed(section, "p")["w"][0]
+    assert (rocker["label"], rocker["colour"], rocker["bind"]) == ("Wobble", {"role": "master"}, {"address": "/lumensynth/made/up"})
+    assert rocker["settings"] == {"step": 0.2, "repeat": 0.1}           # the step it carried; a rocker has no direction
+    for wid, kind, why in (("w", "button", "Wobble plays a number: it can be a fader or a zoom rocker, not a button"),
+                           ("w", "teapot", "not a teapot"),
+                           ("sprung", "zoom_rocker", "Focus springs back when let go: it stays a fader"),
+                           ("press", "fader", "no other kind plays what a button does"),
+                           ("pad", "fader", "no other kind plays what an XY pad does"),
+                           ("words", "fader", "no other kind plays what a label does")):
+        with pytest.raises(controller_layout.LayoutDocumentError, match=why):
+            layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": wid, "kind": kind})
+    forms = layout_builder.forms
+    assert [f["label"] for f in forms(rocker)] == ["Fader"] and forms(placed(fresh, "p")["press"][0]) == []
+    assert forms(placed(fresh, "p")["sprung"][0]) == [] and forms(placed(fresh, "p")["pad"][0]) == []
+
+
+def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
+    modes = {"labels": "names", "choices": ["alpha", "mask", "add", "screen", "darken", "lighten"]}
+    fresh = made_up(widget("mode", kind="choice", frame=(8, 300, 600, 44), bind={"address": "/lumensynth/made/mode"}, label="Mode", settings=modes),
+                    widget("input", kind="choice", frame=(8, 400, 600, 44), bind={"address": "/lumensynth/made/input"},
+                           settings={"labels": "inputs", "steps": 6}))
+    mode = placed(fresh, "p")["mode"][0]
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(mode)] == [("Grid, 2 across", 2), ("Grid, 3 across", 3), ("Grid, 4 across", 4)]
+    section, did = layout_builder.edit(None, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": 3})
+    grid = placed(section, "p")["mode"][0]
+    assert did == "Make Mode a grid" and grid["settings"] == {**modes, "columns": 3} and grid["kind"] == "choice"
+    assert grid["frame"] == [8, 300, 300, 90]                           # its steps as big as they were: two lines of three, 2 apart
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(grid)] == [("Row", None), ("Grid, 2 across", 2), ("Grid, 4 across", 4)]
+    with pytest.raises(controller_layout.LayoutDocumentError, match="Mode is a grid 3 across already"):
+        layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": 3})
+    section, did = layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice"})
+    assert did == "Make Mode a row" and placed(section, "p")["mode"][0]["settings"] == modes
+    assert placed(section, "p")["mode"][0]["frame"] == [8, 300, 600, 44]
+    wide = made_up(widget("mode", kind="choice", frame=(900, 700, 120, 60), bind={"address": "/lumensynth/made/mode"},
+                          settings={**modes, "choices": modes["choices"] + ["glow"], "columns": 2}))
+    row = placed(layout_builder.edit(None, wide, {"do": "kind", "page": "p", "id": "mode", "kind": "choice"})[0], "p")["mode"]
+    assert row[1] == [604, 700, 420, 19]                                # three lines (2, 2, and the odd one with the last 2): kept on the canvas
+    with pytest.raises(controller_layout.LayoutDocumentError, match="Input's steps are a Router's inputs, as many as it offers: it stays a row"):
+        layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "input", "kind": "choice", "columns": 2})
+    assert layout_builder.forms(placed(fresh, "p")["input"][0]) == []
+    for columns in (0, -1, 2.5, "3", 9):
+        with pytest.raises(controller_layout.LayoutDocumentError, match="columns"):
+            layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": columns})
+
+
 @pytest.mark.parametrize("op, why", [
     ({"do": "move", "page": "nowhere", "id": SATURATION, "frame": [0, 0, 8, 8]}, 'no page "nowhere"'),
     ({"do": "move", "page": "perform", "id": "nothing", "frame": [0, 0, 8, 8]}, 'no widget "nothing"'),
@@ -559,7 +631,7 @@ def test_the_page_moves_resizes_removes_and_undoes_a_widget_by_touch(served):
 
 
 @in_a_browser
-def test_the_page_turns_a_fader_from_its_bar(served):
+def test_the_page_turns_a_fader_and_swaps_its_kind_from_its_bar(served):
     host, builder, controller = served
     shape = ("(() => { const n = window.__lumen.root && [...document.querySelectorAll('.n')].map(e => e.__node)"
              ".find(n => n.id === '%s'); return n ? [n.props.orientation, n.frame.w, n.frame.h] : null; })()")
@@ -578,6 +650,24 @@ def test_the_page_turns_a_fader_from_its_bar(served):
         until_true(b, f"JSON.stringify({shape % node}) === '{json.dumps([1, h, w], separators=(',', ':'))}'",
                    why="the fader isn't drawn lying across")
         assert b.evaluate(f"{BUILDER}.selected") == HUE
+        # its kind: the bar lists what it can become, and the one picked is asked of the host
+        b.evaluate("document.getElementById('ekind').click()")
+        offered = "[...document.querySelectorAll('#emenu button')].map(e => e.textContent)"
+        assert b.evaluate(offered) == ["Zoom rocker"]
+        b.evaluate("document.querySelector('#emenu button').click()")
+        until_true(b, f"{BUILDER}.state.undo === 'Make Hue shift a zoom rocker'", why="the swap never came back from the host")
+        up, down, value = builder.reading["nodes"][HUE][:3]
+        assert value == node
+        until_true(b, f"{shape % up} !== null && {shape % down} !== null", why="the rocker's buttons aren't drawn")
+        x = f"window.__lumen.root && [...document.querySelectorAll('.n')].map(e => e.__node).find(n => n.id === '{value}').vals.x"
+        was = b.evaluate(x)
+        b.evaluate("document.getElementById('eplay').click()")                          # played: a press of its + moves the value
+        left, top, width, height = b.evaluate(
+            f"(() => {{ const r = [...document.querySelectorAll('.n')].find(e => e.__node.id === '{up}').getBoundingClientRect();"
+            " return [r.left, r.top, r.width, r.height]; })()")
+        b.drag([left + width / 2, top + height / 2], [left + width / 2, top + height / 2 + 1], steps=1)
+        until_true(b, f"Math.abs({x} - {min(1.0, was + 0.05)}) < 1e-6", why="a press of the rocker's + never nudged the value")
+        b.evaluate("document.getElementById('earrange').click()")
         card = next(w["id"] for w in builder.reading["doc"]["pages"][0]["widgets"] if w["kind"] == "container")
         b.evaluate(f"{BUILDER}.select('{card}')")
-        assert b.evaluate("document.getElementById('eturn').disabled")                  # a card has no direction
+        assert b.evaluate("document.getElementById('eturn').disabled && document.getElementById('ekind').disabled")     # a card has neither

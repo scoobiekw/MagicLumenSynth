@@ -151,7 +151,7 @@ the builder and inert on stage, and binds again if the address comes back.
 | `fader` | a float | `orientation`, `double_tap` (`reset`), `name_inside`, `spring` (`true`: back to rest on release) | fader |
 | `xy` | two floats, X and Y (`bind.x`, `bind.y`) | `double_tap` | XY pad |
 | `joystick` | two floats, sprung to the centre | `modes` (`x`, `y`: the parameters saying rate or position for each axis) | XY pad with the joystick script |
-| `zoom_rocker` | a float nudged up and down | `step`, `repeat` | two buttons |
+| `zoom_rocker` | a float nudged up and down | `step` (how much of the value's range a press moves it, 0.05), `repeat` (seconds between nudges while it is held, 0.1; 0: a hold nudges once) | two buttons with the rocker script, + over − (taller than wide) or − left of + (wider), and a fader that takes no touch: it sends the value and shows it, a bar along their side |
 | `choice` | a choice parameter, as a row or a grid | `choices` (the steps, in order), `columns`, `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
 | `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s), `role` (`bypass`: its module's Bypass, which shades its card; with `off`, a choice's Off, where the layout draws that apart from the row; `auto`: the routed camera's `param`, an auto setting, its two `labels`), `armed` (a Take: it blinks while it waits), `readout` (an address whose value it shows: Tap's BPM) | button |
 | `preset` | recalls a Preset, or the routed PTZ camera's preset (`bind.matrix`, `bind.output`) | `slot`, `store_on_hold` | button with the preset script |
@@ -274,7 +274,15 @@ it is and whether it is there:
 
 - a widget the generator doesn't make is drawn as a copy of the generator's widget of its kind
   that plays the same, of any page, where it makes one: the copy is a control of its own, with
-  ids that stay the same each time the layout is made, among its page's widgets on every tab.
+  ids that stay the same each time the layout is made, among its page's widgets on every tab;
+- a fader or a tab row turned has its own orientation, a fader's name over it as the
+  crossfader's is, a tab row's steps down it;
+- a fader made a zoom rocker keeps the generator's fader, which still sends, follows the host
+  and its tab, and remembers as it did, as a bar that takes no touch; the rocker's two buttons,
+  made beside it, move its value (`ROCKER_SCRIPT`). So the kind is new and what it plays is
+  untouched;
+- a choice made a grid or a row has its rows of steps made again from the generator's: a line's
+  row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step.
 
 A change to the section is served as a whole layout, never as an update of the controls that
 moved: a control drawn again starts its script again, and only a whole layout has the tab rows
@@ -285,8 +293,8 @@ generator's layout standing there meanwhile:
 
 - a widget the generator makes no control for, or one bound to something else on each tab, or a
   Nest control, added to another page;
-- a binding, a label, a colour or a setting changed: a moved widget still plays what the
-  generator bound it to;
+- a binding, a label, a colour or a setting changed, but a direction, a kind and a choice's
+  columns (above): a moved widget still plays what the generator bound it to;
 - a widget that stands differently on some of the tabs that share it (one side's tab edited
   alone): the generated layout has one control for them all;
 - a page the user made, and a page's title, menu, order or colour: the top bar is the generator's.
@@ -313,7 +321,8 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - **Arrange / Play**: in Arrange a touch selects a widget and a drag moves it, or resizes it by
   a corner, on the 8 px grid (the arrow keys nudge, Shift for 1 px), kept on the canvas; in Play
   touches play the layout, to change page or tab;
-- **Turn** (a fader's or a tab row's direction: Changing a control, below),
+- **Turn** (a fader's or a tab row's direction) and **Kind…** (another kind that plays the
+  same: Changing a control, below),
   **Delete** (a card goes with its widgets), **Add…** (a copy of any control the generator
   makes that plays one thing, found by name; what can't be added yet says why), **Regenerate…**
   (this tab, or the whole page, back to what the generator makes: an overwrite);
@@ -323,7 +332,7 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - the warnings of the page shown (the style rules, above), a warned widget's box in amber.
 
 The page asks, the host does (`layout_builder.edit`): an edit is `{"do": "move" | "remove" |
-"add" | "turn" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
+"add" | "turn" | "kind" | "regenerate", "page", ...}` over the controller's socket, done to the document drawn in
 full, and kept by the running patch as the live edit `{"op": "controller_layout", "section"}`
 (edits.py: the section set whole, nothing compiled). An edit to a widget is one to every tab that
 shows it, so moving a control the four sides share makes those four tabs edited and leaves the
@@ -341,7 +350,7 @@ changes under it (an edit in the app, a module added).
 Not built yet:
 
 - rebinding a widget, its label, colour and settings; pages and tabs of the user's own;
-- swapping a control's kind, and the wheel, a kind still to add (Changing a control, below);
+- the wheel, a kind still to add (Changing a control, below);
 - adding a card, a Group or a module whole (below), a control that follows the tabs, a Nest
   control, or one kept off the layout by `on_controller` (the palette is what the generator
   made); a menu item for `on_controller`;
@@ -369,10 +378,16 @@ limited rotary, I like the edge-on feel, like using a scroll wheel)."
   about its centre, on the grid and kept on the canvas. The same for a `tab_row`. One Undo step
   ("Turn Hue shift"). Both controllers are served it: the fader's own orientation, its name over
   it as the crossfader's is; a tab row's steps, each with its text and colour, down the row.
-- **Kind**: to build. A control's `kind` changed for another that plays the same thing, its
-  `bind`, label and colour kept and its settings carried where the new kind has them: a float as
-  a `fader`, a `wheel` or a `zoom_rocker`; a choice as a row or a grid (`columns`); a toggle as a
-  `button`. A kind that plays something else is a rebind, not a swap.
+- **Kind**: built (`{"do": "kind", "kind", "columns"}`, the bar's **Kind…**, which lists what the
+  selected control can become). A control's `kind` changed for another that plays the same
+  thing, its `bind`, label, colour and frame kept, and of its settings those the new kind has,
+  the rest as that kind is made (`controller_layout.MADE`): a float as a `fader` or a
+  `zoom_rocker` (a `wheel` once that kind is added); a choice as a row, or with `columns` a grid
+  that many across (2 to 4 offered), its frame changed so its steps stay the size they were. A
+  toggle or a Trigger has one kind, a `button`. Refused, saying why: a kind that plays something
+  else (that is a rebind, not a swap), a fader that springs back, a Router's inputs as a grid.
+  One Undo step ("Make Hue shift a zoom rocker", "Make Blend a row"). Both controllers are
+  served it (Drawn by both controllers, above).
 - **The wheel**: a kind to add. An endless control seen edge-on, turned by dragging along it as
   a scroll wheel is: it has no end stops and no position of its own, each move nudges the value
   by its distance (`sensitivity`: the value's range for a full drag across it), and it stops at

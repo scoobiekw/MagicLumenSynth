@@ -93,6 +93,7 @@ function render() {
   for (const [id, step] of [["eundo", state.undo], ["eredo", state.redo]]) { $(id).disabled = !step; $(id).title = step || ""; }
   $("edelete").disabled = !it || playing;
   $("eturn").disabled = !it || playing || !state.turns.includes(it.w.kind);
+  $("ekind").disabled = !it || playing || !(state.forms[it.id] || []).length;
   $("eaddb").disabled = playing || !here.page;
   $("eregen").disabled = playing || !here.page || !editedHere();
   const warned = here.page ? state.warnings.filter(w => w.page === here.page.id).length : 0, cant = state.notes.length;
@@ -223,6 +224,14 @@ function fillRegenerate() {
     choice(menu, `This tab: ${tab.label || tab.id}`, () => ask({do: "regenerate", page: page.id, tab: tab.id}));
   choice(menu, `The whole page: ${page.title}`, () => ask({do: "regenerate", page: page.id, tab: null}));
 }
+function fillKind() {                   // what the selected control can become and still play the same thing
+  menu.textContent = "";
+  const it = items.find(i => i.id === sel);
+  if (!it) return;
+  menu.append(Object.assign(document.createElement("p"), {textContent: `${state.names[it.id] || it.w.kind}, as:`}));
+  for (const form of state.forms[it.id] || [])
+    choice(menu, form.label, () => ask({do: "kind", page: it.page.id, id: it.id, kind: form.kind, ...(form.columns ? {columns: form.columns} : {})}));
+}
 function fillWarnings() {
   menu.textContent = "";
   for (const w of state.warnings.filter(w => here.page && w.page === here.page.id))
@@ -251,6 +260,7 @@ $("eundo").addEventListener("click", () => ask({do: "undo"}));
 $("eredo").addEventListener("click", () => ask({do: "redo"}));
 $("edelete").addEventListener("click", remove);
 $("eturn").addEventListener("click", turn);
+$("ekind").addEventListener("click", () => pane(menu, fillKind));
 $("eaddb").addEventListener("click", () => pane(addPane, fillAdd));
 $("efind").addEventListener("input", fillAdd);
 $("eregen").addEventListener("click", () => pane(menu, fillRegenerate));

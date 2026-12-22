@@ -373,6 +373,12 @@ def tree(xml):
     return _node(top)
 
 
+def node_of(xml):
+    """One node's tree, its children with it, from its own XML (touchosc_export.node's): a control
+    made for a layout after it was generated (layout_tree.arrange). Raises ValueError as `tree`."""
+    return _node(ET.fromstring(xml))
+
+
 def document(root):
     """The editor's whole-layout message after its "s": MessagePack of ["lx", 5, root, []]."""
     return pack(["lx", VERSION, root, []])

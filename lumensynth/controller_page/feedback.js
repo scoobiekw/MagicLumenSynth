@@ -1,5 +1,7 @@
 // ------------------------------------------------------------ the host's feedback
-function touched(k) { const l = listeners.get(k); return !!l && l.some(n => n.vals.touch); }
+// a finger on a control that listens there, or on one whose script plays it (scripts.js's plays: a zoom rocker's button)
+const held = n => n.vals.touch || (!!n.players && [...n.players].some(p => p.vals.touch));
+function touched(k) { const l = listeners.get(k); return !!l && l.some(held); }
 // After a release, the host's own value of the control's instances (a full sync of them), asked
 // once the hand's last value is sent: the host applies a page's messages in order, so its answer
 // comes after them. Until it does, no other feedback of those instances is shown: a late echo of

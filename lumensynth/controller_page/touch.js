@@ -44,6 +44,7 @@ function touchable(node) {
     }
     node.set("touch", false, "touch");
     settle(node);
+    if (node.plays) settle(node.plays);         // the control its script plays (scripts.js's plays)
   };
   el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
 }

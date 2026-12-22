@@ -297,6 +297,24 @@ case("NEST_FADER+JOYSTICK", "a finger on it isn't moved by the routing",
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 3), expect(took=[True], x=0.9, y=0, sent=[])],
      around=[label("pad_name")])
 
+# ------------------------------------------------------------ ROCKER: a zoom rocker's buttons (the builder's swap, #688)
+case("ROCKER", "a press nudges the fader beside it by its step, again while held, and stops at its end",
+     node("fx_up", tag="rocker fx 0.2 100"), [
+         press(), expect({"fx.x": 0.5}, sent=[]), at(399), update(), expect({"fx.x": 0.5}),
+         at(400), update(), expect({"fx.x": 0.7}), at(450), update(), expect({"fx.x": 0.7}),
+         at(500), update(), expect({"fx.x": 0.9}), at(600), update(), at(700), update(), expect({"fx.x": 1}),
+         release(), at(900), update(), expect({"fx.x": 1})],
+     around=[node("fx", "FADER", x=0.3)])
+case("ROCKER", "its down button's step is under 0, and with no repeat a hold nudges once",
+     node("fx_down", tag="rocker fx -0.25 0"), [
+         press(), at(2000), update(), expect({"fx.x": 0.05}), release(), press(), expect({"fx.x": 0})],
+     around=[node("fx", "FADER", x=0.3)])
+case("ROCKER", "on a shared page it takes its tab's colour and hides, with its sign, where the fader isn't",
+     node("fx_up", tag="rocker fx 0.2 100"), [
+         target(2, 2, (0.1, 0.2, 0.3)), expect({"fx_up_label.visible": False}, visible=False, color=[0.1, 0.2, 0.3]),
+         target(1, 2), expect({"fx_up_label.visible": True}, visible=True)],
+     around=[node("fx", "FADER", tag="10 x=/a|- reset:/a|-"), label("fx_up_label")])
+
 # ------------------------------------------------------------ SPRING, CAMERA: a PTZ camera's focus, its panel
 case("SPRING", "let go, it goes back to its middle and sends 0 to the one the touch began on",
      node("f", "FADER", tag="spring:-|/c/focus_speed", messages=(False, True), x=0.5), [
