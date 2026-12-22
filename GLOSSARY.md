@@ -646,6 +646,10 @@ _Avoid_: crossfader (the Mixer's control), A/B sides
 A blend mode of the Mixer and the Compositor, LumenSynth's own (not Magic Moire Studio's), in which the picture on top doesn't show but keeps the picture beneath it: by its alpha (mask) or its brightness (luma mask), or, inverted, cuts it out.
 _Avoid_: key (the Key module's, which makes alpha from a colour), matte
 
+**Separable blend**:
+A blend mode of the Mixer and the Compositor, LumenSynth's own (#811), that combines each colour channel of the picture on top with the one beneath by one function, mixed in where the two overlap: multiply (light through two screens), screen, subtract, divide, overlay, lighten and darken. The two modules share one list of modes, these at its end. The Mixer's crossfade reaches the full blend in the middle, as for Add and the Differences; a Compositor layer's opacity scales its coverage, so the full blend comes at 1.
+_Avoid_: layer style, transfer mode, composite operation
+
 **Solid**:
 A source module that fills the canvas with one colour at an opacity. Under a picture (as A of an alpha Mixer, the picture as B) it is a background, as Magic Moire Studio's is.
 _Avoid_: background (the Solid's use, not the module), colour (the Color module), fill
