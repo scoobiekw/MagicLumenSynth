@@ -72,8 +72,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    axes): floats of one instance whose ids differ only in a last `x` and `y` (`position_x` and
    `position_y`, `dx` and `dy`, `iMouse.x` and `iMouse.y`, `offset_x` and `offset_y`), and a PTZ
    head's `pan` (X) and `tilt` (Y), whichever comes first. On every page: the Perform pages, Setup's, and the Nest page,
-   where the pads stand just after the routed input's own last fader (a PTZ camera's preset buttons
-   between), moving as the routed input changes, so an input with fewer faders gives its pads their
+   where the pads stand just after the routed input's own last fader (a PTZ camera's controls there
+   are its Setup page's, laid out as there with no name over them, its preset buttons beside them), moving as the routed input changes, so an input with fewer faders gives its pads their
    room; as tall as the faders, square where they fit (the faders close up to 43 for the input that
    needs it, and only its pads narrow), one per pair the routed input plays (of the rig's 14
    places, a pad takes one). Its name under it: "X / Y".
