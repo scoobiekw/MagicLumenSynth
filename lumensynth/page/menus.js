@@ -909,7 +909,9 @@ const menubar = (() => {
       + "for the page full screen). The tablet must be on the same network as this computer. The link carries a pairing "
       + "code; a page without it is refused. Ticking Serve starts it at once, and unticking stops it, "
       + "without Save; Reset to defaults waits for Save. "
-      + "Its port is under Connections > Ports. Default: off."}));
+      + "Its port is under Connections > Ports. Default: off. "
+      + "The link carries the port and the pairing code, so a link kept on a tablet (its Home Screen's too) opens nothing once "
+      + `either changes: scan again. The port as it comes is ${st.defaults.controller}; until 0.3.22 it was 9013.`}));
     const palette = () => Object.fromEntries(PALETTE_ROWS.map(([key]) =>
       [key, Array.isArray(rigPalette[key]) ? swatches[key].map(el => el.value) : swatches[key][0].value]));
     box.append(error);                              // under the tabs: seen whichever is open

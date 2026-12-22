@@ -7,7 +7,7 @@
 
 One thread runs the frames (run_live at File > Settings' frame rate) and owns the GL context: the Host is made
 there, and the patch is reopened there (settings.Session). Around it:
-  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py); OSCQuery on TCP 9012, on every
+  OSC in on 9010 and feedback out on 9011 (osc.py, feedback.py); OSCQuery on TCP 9109, on every
   network (oscquery.py: the parameter tree for Chataigne and other OSCQuery clients)
   the TouchOSC layout served to TouchOSC, when File > Settings > TouchOSC turns it on (TCP 6667,
   touchosc_serve.py, #583)

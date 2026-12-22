@@ -13,6 +13,9 @@ Up to four pages can be open at once.
 
 If the settings say another program has the port, [give the web controller another one](settings.md#the-web-controller-or-oscquery-isnt-served).
 
+The link has the port in it, which is 9110 unless you change it. Until version 0.3.22 it was 9013, so
+[a link saved before then needs scanning again](settings.md#a-tablets-link-stopped-working-after-an-update).
+
 The link has a pairing code in it, and a page without the code is refused. **New code** makes another, which closes the
 old link everywhere. Anyone with the link can play your patch, so don't show the QR code on a big screen.
 

@@ -3,7 +3,8 @@
 Windows lets a server bind a port on every address while another program holds the same port
 on 127.0.0.1 alone, and then gives 127.0.0.1's connections to the other program: the server
 runs, tablets on the network reach it, and this computer's own browser gets the other program's
-page (ASUS's Armoury Crate holds 9012 and 9013 so: its page is a white one). Python's HTTP
+page (ASUS's Armoury Crate holds 9012, 9013 and 9014 so: its page is a white one; the two were
+OSCQuery's and the web controller's defaults until 0.3.22, settings.FORMER_PORTS). Python's HTTP
 servers ask for SO_REUSEADDR besides, which on Windows lets two programs bind the very same
 address. So the app's servers on every address (the web controller, OSCQuery, the layout served
 to TouchOSC) bind with bind() here, which fails where another program has the port on any

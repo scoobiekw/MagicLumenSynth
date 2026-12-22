@@ -1,6 +1,6 @@
 """How long the web controller takes, over the network it plays on (scoobiekw/MagicLumenSynth#686).
 
-    python tools/controller_latency.py "http://192.168.1.23:9013/?k=ABC234" [--address ADDR] [--count 50]
+    python tools/controller_latency.py "http://192.168.1.23:9110/?k=ABC234" [--address ADDR] [--count 50]
 
 The link is the one in the QR code (File > Settings > Web controller). Run it on a laptop on the show's
 Wi-Fi, beside the tablets, at soundcheck or rehearsal, never mid-set (it moves a control, so the Output
@@ -115,7 +115,7 @@ def main(argv=None):
     code = (parse_qs(u.query).get("k") or [""])[0]
     if not code:
         raise SystemExit("the link has no pairing code (?k=...): copy it from the QR code")
-    ws = Socket(u.hostname, u.port or 9013, code)
+    ws = Socket(u.hostname, u.port or 9110, code)
     hello = ws.until(lambda m: "hello" in m)
     if not hello:
         raise SystemExit("no hello from the controller")

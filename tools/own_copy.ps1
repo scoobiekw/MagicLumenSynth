@@ -1,6 +1,6 @@
 # Start your own copy of MagicLumenSynth beside the user's: fresh throwaway settings (so their settings
 # and current patch are never touched) and ports of its own (their copy holds the defaults: page 8775,
-# OSC 9010, feedback 9011, RTP-MIDI 5004, OSCQuery 9012, web controller 9013). Several sessions can each start one at once: each picks free
+# OSC 9010, feedback 9011, RTP-MIDI 5004, OSCQuery 9109, web controller 9110). Several sessions can each start one at once: each picks free
 # ports (from page 8900 up; tools\own_copy_lib.ps1) and a settings folder of its own, and never deletes
 # a folder another running copy holds. Prints the id of the process serving its page, the page URL and
 # settings folder, then its ports, then how to stop it.

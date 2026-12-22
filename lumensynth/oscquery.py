@@ -3,7 +3,7 @@ streams values, so OSCQuery clients (Chataigne's generic OSCQuery module, ossia 
 parameter with its type, range and choices, and follow it live. Values are still set over OSC
 (osc.py, UDP 9010): this server is read-only.
 
-On its own TCP port (9012), bound to every network: the page's server stays on 127.0.0.1.
+On its own TCP port (9109), bound to every network: the page's server stays on 127.0.0.1.
 
     GET /                      the tree: {"FULL_PATH": "/", "CONTENTS": {"lumensynth": ...}}
     GET /<path>                the node at an OSC address, e.g. /lumensynth/pattern/hue
@@ -69,7 +69,7 @@ from .viewer_feed import close_frame
 from .viewer_feed import frame_head
 from .viewer_feed import read_frame
 
-OSCQUERY_PORT = 9012
+OSCQUERY_PORT = 9109              # not 9012, its default until 0.3.22 (settings.FORMER_PORTS)
 MAX_CLIENTS = 16                            # WebSockets at once: more are refused (503)
 ROOT = PREFIX.strip("/")                    # the tree's one top container: lumensynth
 EXTENSIONS = {"ACCESS": True, "VALUE": True, "RANGE": True, "TYPE": True, "DESCRIPTION": True,

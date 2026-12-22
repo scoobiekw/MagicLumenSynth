@@ -115,7 +115,7 @@ from .viewer_feed import read_frame
 
 log = logging.getLogger(__name__)
 
-PORT = 9013                     # after OSCQuery's 9012 (settings.DEFAULT_PORTS["controller"])
+PORT = 9110                     # after OSCQuery's 9109 (settings.DEFAULT_PORTS["controller"]); 9013 until 0.3.22
 PROTOCOL = 2                    # 2: the TouchOSC layout's tree (#685); 1 drew the Perform view alone
 MAX_CLIENTS = 4                 # a main and a backup, with room to spare
 FEEDBACK_HZ = 30

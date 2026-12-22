@@ -250,7 +250,7 @@ await settingsDialog(); shown.actions.find(a => a[0] === "Reset to defaults")[1]
 
 def test_a_port_another_program_has_says_so_in_its_row_of_the_ports(tmp_path):
     # tcp_port.py: the web controller and OSCQuery refuse a port another program has on this computer
-    why = "Can't serve OSCQuery on TCP 9012: another program on this computer has that port"
+    why = "Can't serve OSCQuery on TCP 9109: another program on this computer has that port"
     fine, said, other = serve_run(tmp_path, """
 await settingsDialog("Ports");
 out.push(el("port_oscquery_error") || null);
@@ -271,7 +271,7 @@ const now = () => ({qr: (el("controllerQr") || {}).innerHTML || null, url: (el("
 const tick = async on => { el("controllerNow").children = []; el("controllerOn").checked = on; await el("controllerOn").onchange(); };
 await settingsDialog("Web controller");
 answer = {ok: true, controller: {on: true, code: "ABCD"}, controller_serving:
-  {running: true, port: 9013, error: "", urls: ["http://10.0.0.2:9013/?k=ABCD"], clients: [], qr: "<svg>QR</svg>"}};
+  {running: true, port: 9110, error: "", urls: ["http://10.0.0.2:9110/?k=ABCD"], clients: [], qr: "<svg>QR</svg>"}};
 await tick(true); out.push(now());
 answer = {ok: true, controller: {on: false, code: "ABCD"}, controller_serving:
   {running: false, port: null, error: "", urls: [], clients: [], qr: null}};
@@ -284,7 +284,7 @@ answer = {ok: true, controller: {on: false, code: "WXYZ"}, controller_serving: {
 el("controllerNow").children = [];
 const pending = el("controllerNewCode").onclick(), locked = el("controllerOn").disabled && el("controllerNewCode").disabled;
 await pending; out.push({...now(), locked, says: el("controllerNow").children[0].textContent});""", None)
-    assert ticked["qr"] == "<svg>QR</svg>" and ticked["url"] == "http://10.0.0.2:9013/?k=ABCD"
+    assert ticked["qr"] == "<svg>QR</svg>" and ticked["url"] == "http://10.0.0.2:9110/?k=ABCD"
     assert ticked["on"] and not ticked["busy"] and ticked["posted"] == {"controller": {"on": True}}  # nothing else is saved
     assert unticked["qr"] is None and unticked["posted"] == {"controller": {"on": False}}
     assert refused["error"] == "couldn't keep the settings: disk full" and refused["on"] is False   # as it still is
