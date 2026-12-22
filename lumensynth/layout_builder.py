@@ -42,12 +42,6 @@ ADDED = "added/"                                # how the id of a widget made he
 Error = controller_layout.LayoutDocumentError
 ORIENTATION = "orientation"                     # the setting Turn changes
 STANDS = {"fader": "vertical", "tab_row": "horizontal"}     # the kinds with a direction: each one's when it doesn't say
-HELD = "Another controller is editing the layout"
-
-
-class Held(ValueError):
-    """Refused because another page has the turn at editing, and for that alone: the turn can be
-    taken (Builder.take)."""
 
 
 def _whole(frame, n):
@@ -227,6 +221,14 @@ def palette(fresh):
                        "kind": w["kind"], "why": layout_tree.uncopied(w)}
     pages = [{"page": p["title"], "widgets": list(offered(p.get("widgets", [])))} for p in fresh["pages"]]
     return [p for p in pages if p["widgets"]]
+
+
+HELD = "Another controller is editing the layout"     # why a page is refused while another has the turn
+
+
+class Held(ValueError):
+    """Refused because another page has the turn at editing, and for that alone: the turn can be
+    taken (Builder.take)."""
 
 
 class Builder:
