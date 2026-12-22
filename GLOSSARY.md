@@ -433,11 +433,11 @@ The running patch's TouchOSC layout as the app serves it to TouchOSC itself (`to
 _Avoid_: live layout, pushed layout
 
 **Layout document**:
-The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; to be built after the 2026-12-30 show, MagicLumenSynth#688). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder.
+The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; MagicLumenSynth#688: its format, warnings and the reading of a generated layout into it are built, `lumensynth/controller_layout.py`, the rest to come). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder.
 _Avoid_: layout (the window's panes: **Layout**), .tosc (one output compiled from it), template (a **Page template** is one page of it)
 
 **Widget kind**:
-One of the fixed set of controls a Layout document's widgets are made of (fader, XY pad, joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label, Destination panel, Viewer tile, thumbnail button, Group picker), each with its settings. A widget's behaviour comes only from its kind, which the renderers own; the document never holds code. A kind may be web-only: TouchOSC gets a labelled placeholder or nothing.
+One of the fixed set of controls a Layout document's widgets are made of (fader, XY pad, joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label, Destination panel, XY router, Viewer tile, thumbnail button, Group picker, and the group, which holds widgets and is a module's card), each with its settings. A widget's behaviour comes only from its kind, which the renderers own; the document never holds code. A kind may be web-only: TouchOSC gets a labelled placeholder or nothing.
 _Avoid_: control type, component, script
 
 **Generated page**, **edited page**:

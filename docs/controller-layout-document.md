@@ -3,9 +3,17 @@
 The format of a patch's `"controller_layout"`: the one layout both controllers show, the web
 controller drawing it and TouchOSC compiled from it. Why it is this way is ADR 0016
 (`docs/adr/0016-the-controller-layout-is-a-document-in-the-patch.md`); the build is
-scoobiekw/MagicLumenSynth#688, after the 2026-12-30 show. Nothing reads or writes it yet: this
-is the format the work will build to, and details may move while it is built (a change after
+scoobiekw/MagicLumenSynth#688. Its first step is built, on a branch kept off main until the
+Performance rig is fully usable: `lumensynth/controller_layout.py` checks a document (`check`),
+warns on it (`warnings`) and reads today's generated layout into one (`from_tree`, below). The
+Host keeps a patch's section untouched, with its other fields it doesn't read; neither controller
+draws it yet, and nothing edits it. Details may still move while the rest is built (a change after
 that is a new `version`).
+
+The builder it serves has two uses (the maintainer, 2026-12-22): a quick change to a generated
+layout, and a whole layout built by hand, any module's any control dragged from a palette onto
+the canvas, with pages, tabs and groups to arrange them. So a widget binds any parameter's
+address, wherever it stands, and nothing in the format belongs to the generator alone.
 
 ## The section
 
@@ -53,7 +61,7 @@ patch; a later version may hold a list of named layouts, each this shape.
 | `colour` | A palette role (below): the page's tile and, unless a tab or widget says otherwise, its widgets' colour. |
 | `ownership` | `generated`: rebuilt from the patch whenever what it shows changes, its widgets not stored (a generated page in the section is a stub keeping its id, menu, order and colour). `edited`: kept as the user left it, widgets and all. Moving, resizing, binding, adding or removing a widget makes a page edited; changing its title, menu, order or colour does not. "Regenerate this page" sets it back to generated. |
 | `source` | Which page of the generator's this is (`perform`, `setup:<tab>`, `routing:<matrix>`, `nest:<matrix>`), so a page can be regenerated; absent for a page the user made. |
-| `tabs` | Present on a **page template** only: its tabs, each giving the context its widgets bind to. |
+| `tabs` | Present on a **page template** only: its tabs, each giving the context its widgets bind to, or showing widgets of its own (a widget's `tabs`). |
 | `widgets` | An edited page's widgets, in drawing order. |
 
 ### Page templates
@@ -71,7 +79,16 @@ and has its own label and colour:
 A tab gives a Group (`"group"`) or a Matrix router destination (`"matrix"` and `"output"`, as the
 Nest page's tabs do). A widget's binding then says `{group}`, `{matrix}` or `{output}` where the
 tab's value goes, so one widget serves every tab and one edit changes them all. A tab row widget
-picks the tab; the picked tab's colour is the page's widgets' `tab` role.
+picks the tab; the picked tab's colour is the page's widgets' `tab` role. A page with tabs and no
+tab row has a tile for each tab in its menu, as the Nest page's slot tabs have today.
+
+Where the tabs' addresses share no pattern (a Group's copies' members have ids of their own:
+`side_a_s1_color`, `side_b_s2_color`), a binding gives an address for each tab instead,
+`{"address": {"<tab id>": "/lumensynth/side_a_s1_color/hue", ...}}`, and the widget shows on the
+tabs it names. A widget's `"tabs": ["<tab id>", ...]` says the same for one with no binding (a
+label, a group): it shows on those tabs alone. Tabs are so the format's paging inside a page: the
+Perform page is one page whose tab row's tabs each show their own widgets over the strip, which
+shows on them all.
 
 ## Widgets
 
@@ -96,6 +113,8 @@ picks the tab; the picked tab's colour is the page's widgets' `tab` role.
 | `label` | Its text, where the kind shows one; absent, the renderer names it from the binding (the parameter's short label, which follows renames). |
 | `colour` | A palette role; `{"rgb": "#rrggbb"}` only as an explicit override on this widget. |
 | `settings` | The kind's settings; an unknown setting is kept and ignored. |
+| `tabs` | On a page with tabs: the tabs it shows on; absent, all of them (above). |
+| `widgets` | A `group`'s alone: the widgets it holds, their frames from its own corner. |
 
 **Unbound** is not stored: it is what a widget is when its binding no longer resolves (its
 instance, parameter or Group gone). It stays where it is, greyed, with its old address shown in
@@ -105,18 +124,20 @@ the builder and inert on stage, and binds again if the address comes back.
 
 | Kind | Plays | Settings (examples) | In TouchOSC |
 |---|---|---|---|
-| `fader` | a float | `orientation`, `double_tap` (`reset`), `name_inside` | fader |
+| `fader` | a float | `orientation`, `double_tap` (`reset`), `name_inside`, `spring` (a speed: back to rest on release) | fader |
 | `xy` | two floats, X and Y (`bind.x`, `bind.y`) | `double_tap` | XY pad |
-| `joystick` | two floats, sprung to the centre | `modes` (rate or position per axis) | XY pad with the joystick script |
+| `joystick` | two floats, sprung to the centre | `modes` (`x`, `y`: the parameters saying rate or position for each axis) | XY pad with the joystick script |
 | `zoom_rocker` | a float nudged up and down | `step`, `repeat` | two buttons |
-| `choice` | a choice parameter, as a row or a grid | `columns`, `labels` (`names`, `numbers`), `off_as_bypass` | radio with the choice script |
-| `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s) | button |
+| `choice` | a choice parameter, as a row or a grid | `choices` (the steps, in order), `columns`, `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
+| `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s), `role` (`bypass`: its group's Bypass, which shades its card; with `off`, a choice's Off), `armed` (a Take: it blinks while it waits), `readout` (an address whose value it shows: Tap's BPM) | button |
 | `preset` | recalls a Preset or a PTZ camera's preset | `slot`, `store_on_hold` | button with the preset script |
 | `crosspoint` | one Crosspoint of a Matrix | `matrix`, `output`, `input`; the Feedback hold comes from the Matrix | button with the crosspoint script |
 | `salvo` | loads a Salvo | `matrix`, `salvo`; a Safe Salvo holds | button with the Salvo script |
 | `tab_row` | picks a template page's tab, or a page | `tabs` (ids), `orientation` | radio with the tab script |
 | `label` | nothing | `text`, `size`, `follow` (a name to follow) | label |
 | `destination_panel` | one Matrix destination (below) | `matrix`, `output`, `grid`, `re_entries`, `marks` | the Nest controls it is drawn as today |
+| `xy_router` | a Matrix's outputs in use (`bind.matrix`), each showing what it routes; tapping one opens its Sources to pick from (a Router page's XY router panel) | `outputs`, `inputs` | the two groups it is drawn as today |
+| `group` | nothing itself: it holds widgets (`widgets`), which move, copy and hide with it; a group may hold groups | `card` (drawn as a module's card, `touchosc-style.md` rule 2: tinted, edged, shaded while its Bypass is on) | boxes under its widgets |
 | `viewer_tile` | a Viewer's picture (#767) | `viewer` (`side_a`, `side_b`, `selected`) | web only: a labelled placeholder |
 | `thumbnail_button` | a button with a picture (#768) | what it shows; else a button's | button, no picture |
 | `group_picker` | swaps a Group from a library folder (#755) | `folder`, `columns` | buttons, no pictures |
@@ -165,8 +186,32 @@ The style rules (`docs/touchosc-style.md`) are checked on the document and shown
 the builder, never refusals: widgets overlapping (rule 4), a frame leaving the canvas, a touch
 target under 44 points on a `perform` or `setup` page or under 20 elsewhere (rule 5), a widget on
 a template page off its tab's colour (rule 2), the compiled layout over the 2,500-node budget
-(rule 7). The TouchOSC compile is tested the same way, plus structural checks (every widget
+(rule 7: not checked until the TouchOSC compile exists to count). A label or a group is not
+played, so it overlaps nothing; widgets overlap only on a tab they share. The TouchOSC compile is
+tested the same way, plus structural checks (every widget
 arrives with its addresses and frame), not by byte equality.
+
+## Read from today's generated layout
+
+`controller_layout.from_tree` reads the layout `touchosc_export` generates (its tree, as both
+controllers are served it) into a document, every page generated and written out in full. It is
+how a generated page becomes widgets the builder can change, until the generator makes the
+document itself (ADR 0016's order of work, step 1):
+
+- **Pages**, as the top bar lists them: Perform (`perform`), then each menu's. Their ids are
+  their `source` (`nest:sources`, `routing:destinations`, `setup:uvc1_color`: the page's first
+  instance), so a page keeps its id while the patch around it changes.
+- **Perform** is one page: a tab for each of its tab row's, named by the first instance it plays
+  (`side_a_src1`), its widgets on the tabs that show them, the strip on all.
+- **The Nest page** is one page, a tab for each output it routes, its pickers and marks one
+  Destination panel; **a Router page**'s panel one `xy_router`, its Salvos a `salvo` each.
+- **A module's card** is a `group` with `card`, holding the module's controls and its name.
+- **Ids** come from the page, the kind and the binding (`perform/fader/crossfader/crossfade`),
+  so the same layout reads to the same ids.
+- What only TouchOSC needs (scripts, tags, rings, hatches, a control's remembered values) is not
+  read: it is the renderers' own.
+
+The Performance instrument reads to 10 pages and 333 widgets, with no warning.
 
 ## Worked example: an edited Nest page
 
@@ -212,7 +257,7 @@ panel and its Salvo row serve both. A generated Perform page and an empty tray a
         {
           "id": "nest/panel",
           "kind": "destination_panel",
-          "frame": [8, 120, 1008, 560],
+          "frame": [8, 120, 1008, 472],
           "bind": {"matrix": "{matrix}", "output": "{output}"},
           "colour": {"role": "tab"},
           "settings": {"grid": [5, 5], "re_entries": true, "marks": {"faders": 7, "pads": true}}
