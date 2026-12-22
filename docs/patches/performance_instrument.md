@@ -173,7 +173,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Kaleido FX on the rig's Kaleido A and Kaleido B tabs, and moving as that did, in time with the
   tempo: its mirrors turn once every 16 bars (`kaleido_spin` 0.0625 turns a bar: the rig's 64
   beats) and its zoom swings in and out over 8 bars (the rig's 32-beat ping-pong: an LFO synced to
-  the tempo, Depth 0.05, about x0.74 to x1.35), so `kaleido_zoom` sets the centre of the swing.
+  the tempo, Depth 0.065, about x0.74 to x1.35), so `kaleido_zoom` sets the centre of the swing.
   Its opacity is `kaleidoscope` (Mix, 0 at the start: not drawn, #541); `segments` is the rig's
   Repetitions; `kaleido_x`/`kaleido_y` move its centre (the rig's Move), and the pattern turns
   and zooms about it; `kaleido_texture_x`/`y` stretch the picture under the mirrors across and up

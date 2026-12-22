@@ -682,7 +682,7 @@
           "sync": true,
           "rate": "8 bars",
           "phase": 0.0,
-          "depth": 0.05
+          "depth": 0.0651
         }
       }
     },
@@ -876,7 +876,7 @@
           "sync": true,
           "rate": "8 bars",
           "phase": 0.0,
-          "depth": 0.05
+          "depth": 0.0651
         }
       }
     },

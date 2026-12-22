@@ -36,7 +36,7 @@ The LFOs:
 
 - **Position X**: a sine over 8 bars, Depth 0.03 of its −1 to 1 range: the copy slides between
   about −0.04 and 0.08.
-- **Scale**: a sine over 16 bars, Depth 0.01 along Scale's log curve: about 0.98 to 1.10.
+- **Scale**: a sine over 16 bars, Depth 0.013 along Scale's log curve: about 0.98 to 1.10.
 - **Mix**: a sine over 4 bars, Depth 0.5, round Mix's default of 1. The swing is clamped at 1,
   so the grade is full for half the cycle and fades to half (0.5) for the other half.
 
