@@ -1,0 +1,25 @@
+{
+  "id": "scanlines",
+  "version": "0.1.0",
+  "name": "Scanlines",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "darkness", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Lines", "field": true,
+     "tip": "How dark the lines are: 0 none, 1 black in the middle of each. A field wired in here darkens them more where it is bright"},
+    {"id": "count", "perform": true, "type": "float", "unit": "lines", "range": [4, 200], "curve": "log", "default": 40, "group": "Lines",
+     "tip": "How many lines fit in one frame height"},
+    {"id": "angle", "type": "float", "unit": "°", "range": [-90, 90], "default": 0, "group": "Lines",
+     "tip": "Which way the lines run: 0 level, positive turning them clockwise"},
+    {"id": "roll", "perform": true, "type": "float", "unit": "lines/s", "range": [-10, 10], "default": 0, "group": "Lines", "rate": true,
+     "tip": "How fast the lines move: positive down the frame (at Angle 0), negative up, 0 still"}
+  ],
+  "mix": true,
+  "passes": [
+    {"fragment": "scanlines.frag"}
+  ]
+}
