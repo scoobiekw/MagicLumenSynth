@@ -289,3 +289,38 @@ def test_the_pop_out_shows_pictures_only_while_open_and_remembers_its_tiles(host
                 time.sleep(0.05)
     finally:
         reader.release()
+
+
+@in_a_browser
+def test_the_pop_out_toggles_between_three_side_by_side_and_one_large(host, wc, feed):
+    """A clear layout toggle, 3 × 1 or 1 large; in 1 large a row of the three sources picks which
+    one; tapping a picture still swaps. The choice is this tablet's own, kept over a reload."""
+    url = f"http://127.0.0.1:{wc.port}/?k={CODE}"
+    shown = "[...document.querySelectorAll('#viewers .vtile')].map(t => t.offsetWidth > 0)"
+    on = "['vthree', 'vone'].map(id => document.getElementById(id).classList.contains('on'))"
+    with page_probe.Browser(url, size=(1024, 768), gpu=False) as b:
+        deadline = time.monotonic() + 30
+        while not b.evaluate("!!(window.__lumen && window.__lumen.viewers)"):
+            assert time.monotonic() < deadline, "the page never started"
+            time.sleep(0.2)
+        b.evaluate("document.getElementById('vbtn').click()")
+        assert b.evaluate(shown) == [True, True, True] and b.evaluate(on) == [True, False]
+        assert b.evaluate("getComputedStyle(document.getElementById('vpick')).display") == "none"
+        b.evaluate("document.getElementById('vone').click()")
+        assert b.evaluate(shown) == [True, False, False] and b.evaluate(on) == [False, True]
+        b.evaluate("document.querySelectorAll('#vpick button')[2].click()")
+        assert b.evaluate(shown) == [False, False, True]
+        assert b.evaluate("[...document.querySelectorAll('#vpick button')].map(x => x.classList.contains('on'))") \
+            == [False, False, True]
+        b.evaluate("document.getElementById('vthree').click()")
+        assert b.evaluate(shown) == [True, True, True]
+        b.evaluate("document.getElementById('vone').click()")          # back to the one last made large
+        assert b.evaluate(shown) == [False, False, True]
+        b.evaluate("location.reload()")
+        time.sleep(1)
+        deadline = time.monotonic() + 30
+        while not b.evaluate("!!(window.__lumen && window.__lumen.viewers)"):
+            assert time.monotonic() < deadline, "the page never started again"
+            time.sleep(0.2)
+        b.evaluate("document.getElementById('vbtn').click()")
+        assert b.evaluate(shown) == [False, False, True] and b.evaluate(on) == [False, True]
