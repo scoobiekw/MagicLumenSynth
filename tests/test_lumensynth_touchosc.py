@@ -15,6 +15,7 @@ import shutil
 import sys
 import xml.etree.ElementTree as ET
 import zlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -710,8 +711,9 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
 
 def test_the_served_nest_grid_names_each_sources_picture_and_touchosc_never_gets_it(instrument):
     """The served layout's Nest buttons (#768) carry a THUMB property: each wired input's feeding
-    instance, whose thumbnail the web controller draws on the button showing it (a Re-entry, fed by
-    a Matrix output, has none). TouchOSC is served the layout without it, exactly the layout it had,
+    instance, whose thumbnail the web controller draws on the button showing it. A Bus router's input
+    fed by a Matrix output names that output, and the Matrix's inputs' pictures (#788): the page shows
+    the one it routes. TouchOSC is served the layout without it, exactly the layout it had,
     and a .tosc never has it."""
     h = instrument
     args = (h.patch(), dict(h.graph.instances), "Performance instrument")
@@ -738,10 +740,33 @@ def test_the_served_nest_grid_names_each_sources_picture_and_touchosc_never_gets
         assert len(found[row[0]]) == len(routers)
         for pictures, rid in zip(found[row[0]], routers):
             inst = h.graph.instances.get(rid)
-            want = {} if inst is None else {
-                p.number: inst.wires[p.id][0] for p in inst.manifest.inputs
-                if p.id in inst.wires and not matrix.is_matrix(h.graph.instances[inst.wires[p.id][0]])}
+            want = {}
+            for p in inst.manifest.inputs if inst is not None else []:
+                if p.id in inst.wires:                  # a Matrix output: what it routes, from feedback (#788)
+                    src, port = inst.wires[p.id]
+                    want[p.number] = f"@{src}:{port}" if src == "sources" else src
+                    if src == "sources":
+                        want.update({f"@sources:{n}": iid for n, iid in expected.items()})
             assert pictures == want, rid
+    sides = [found[r[0]] for r in rows if "/lumensynth/side_a_src1/" in next(p[2] for p in r[2] if p[1] == "tag")]
+    assert sides and sides[0][0][1] == "@sources:output1"     # the sides' source pickers: Cam 1 ... (#788)
+
+
+def test_a_pictures_matrix_fed_by_another_names_both_once_and_a_cycle_of_them_ends():
+    """#788: an input fed by a Matrix output names that output; the Matrix's inputs' pictures follow
+    once, a Matrix behind it too, and two Matrices feeding each other end (the page follows at most
+    a few crosspoints). A Matrix with nothing pictured behind it gives none."""
+    def inst(iid, wires, is_matrix=False, n=2):
+        services = [matrix.SERVICE] if is_matrix else []
+        inputs = [SimpleNamespace(id=f"input{k}", number=k) for k in range(1, n + 1)]
+        return SimpleNamespace(id=iid, wires=wires, manifest=SimpleNamespace(services=services, inputs=inputs))
+    instances = {i.id: i for i in [
+        inst("cam", {}), inst("blank", {}, True),
+        inst("a", {"input1": ("cam", "picture"), "input2": ("b", "output1")}, True),
+        inst("b", {"input1": ("a", "output2")}, True),
+        inst("side", {"input1": ("a", "output1"), "input2": ("blank", "output1")})]}
+    assert touchosc_export.thumb_word(instances["side"], instances) == \
+        "1=@a:output1 @a:1=cam @a:2=@b:output1 @b:1=@a:output2"
 
 
 def nodes_of(root):

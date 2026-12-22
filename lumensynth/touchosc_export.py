@@ -2168,18 +2168,35 @@ THUMB = "thumb"                         # a served control's pictures (#768): se
 
 
 def thumb_word(inst, instances):
-    """Router `inst`'s pictures, for a THUMB property: "<input number>=<instance id> ..." of each
-    input fed by an instance whose static thumbnail (thumbs.py) shows it. A Nest button carries its
-    Matrix's, and shows the picture of whichever input it shows (its tab's, packed by a Filter: the
-    page's port of NEST_BUTTON_SCRIPT works that out); a Bus router's row of inputs one per tab,
-    "|" between them (CHOICE_SCRIPT's port). An input fed by a Matrix (a Re-entry, a side's slot)
-    has none: a Matrix's thumbnail is one of its outputs, not necessarily that one. "" for none."""
-    out = []
-    for p in inst.manifest.inputs:
-        src = inst.wires.get(p.id)
+    """Router `inst`'s pictures, for a THUMB property: "<input number>=<picture> ..." of each input
+    whose picture is known. A Nest button carries its Matrix's, and shows the picture of whichever
+    input it shows (its tab's, packed by a Filter: the page's port of NEST_BUTTON_SCRIPT works that
+    out); a Bus router's row of inputs one per tab, "|" between them (CHOICE_SCRIPT's port).
+
+    A picture is an instance id, whose static thumbnail (thumbs.py) shows the input, or, for an
+    input fed by a Matrix output (a side's slot, a Re-entry), "@<Matrix id>:<output port>" (#788):
+    a Matrix's thumbnail is one of its outputs, not necessarily that one, so the page shows the
+    picture of the input that output routes now, from its crosspoint's feedback. Each such Matrix
+    comes once after the inputs, "@<Matrix id>:<its input number>=<picture> ...", Matrices behind
+    it too (a cycle of them ends: nothing new). "" for none."""
+    matrices, under_way = {}, set()                 # {Matrix id: [(input number, picture)]}
+
+    def picture(src):
         fed = instances.get(src[0]) if src is not None else None
-        if fed is not None and not matrix.is_matrix(fed):
-            out.append(f"{p.number}={fed.id}")
+        if fed is None:
+            return None
+        if not matrix.is_matrix(fed):
+            return fed.id
+        if fed.id not in matrices:
+            matrices[fed.id] = []
+            under_way.add(fed.id)                   # a cycle back to it refers to it
+            matrices[fed.id] = [(p.number, w) for p in fed.manifest.inputs
+                                if (w := picture(fed.wires.get(p.id))) is not None]
+            under_way.discard(fed.id)
+        return f"@{fed.id}:{src[1]}" if matrices[fed.id] or fed.id in under_way else None
+
+    out = [f"{p.number}={w}" for p in inst.manifest.inputs if (w := picture(inst.wires.get(p.id))) is not None]
+    out += [f"@{mid}:{n}={w}" for mid, pictured in matrices.items() for n, w in pictured]
     return " ".join(out)
 
 
