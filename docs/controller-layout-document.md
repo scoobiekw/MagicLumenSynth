@@ -240,10 +240,19 @@ The Performance instrument reads to 10 pages and 386 widgets, with no warning.
 
 The builder's palette (still to build) offers every parameter singly, and a Group or a module
 whole: a container with a widget for each of its controls, which are then edited singly like any
-other. A Group brings its Controls but those marked `"on_controller": false`
-(`groups.on_controller`: the flag that was `"touchosc": false`, still read under that name),
-the same ones the generator lays out on its page. A module's own parameters have no such flag
-yet: the nearest is its Performance marks, the few it offers to play live.
+other. What comes with it is what the `on_controller` flag leaves on, the same that the
+generator lays out:
+
+- **A Group** brings its Controls but those marked `"on_controller": false` on the Control
+  (`groups.on_controller`: the flag that was `"touchosc": false`, still read under that name).
+- **A module** brings its parameters but those its instance marks off, per parameter:
+  `"on_controller": {"zoom": false}` on the instance (`controller_flag.py`). The generator leaves
+  such a parameter off its pages, the strip and a Nest page's marks; it is not counted as left
+  out, and it still answers over OSC and MIDI.
+
+A flagged control can still be dragged on singly: the flag says what comes with the whole, and
+what the generator places, not what a widget may bind. Both flags are set in the patch's JSON
+today; the builder will set them.
 
 ## Worked example: an edited Nest page
 

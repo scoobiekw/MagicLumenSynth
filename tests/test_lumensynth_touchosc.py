@@ -531,7 +531,29 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measure
     assert info["controls"] == len(list(tree(blob).iter("node"))) < 2500
 
 
-def test_a_control_marked_touchosc_false_is_left_off_the_page_but_still_answers(instrument):
+def test_a_modules_parameter_marked_off_the_controller_is_nowhere_on_the_layout_but_still_answers(instrument):
+    """scoobiekw/MagicLumenSynth#688: an instance's "on_controller": {parameter: false} is a
+    Control's flag for a module's own parameter. UVC Camera 1's Brightness has a fader on its
+    Setup page and is its first Performance mark on the Nest page: flagged, it has neither, it is
+    not counted as left out (that is what didn't fit), and nothing else moves."""
+    address = "/lumensynth/uvc1_color/brightness"
+    def played(blob):
+        return {m["path"].removesuffix("/norm") for _, _, msgs, _, _ in controls(blob) for m in msgs if m["send"]}
+    def named(blob):
+        return [tag for _, _, _, tag, _ in controls(blob) if address in (tag or "")]
+    before, info = instrument_layout(instrument)
+    assert address in played(before) and named(before)
+    patch = instrument.patch()
+    next(i for i in patch["instances"] if i["id"] == "uvc1_color")["on_controller"] = {"brightness": False}
+    instrument.load_patch(patch)
+    after, info_after = instrument_layout(instrument)
+    assert played(after) == played(before) - {address} and not named(after)
+    assert info_after["left_out"] == info["left_out"]
+    assert instrument.apply_control_message(address, [0.5])
+    assert next(i for i in instrument.patch()["instances"] if i["id"] == "uvc1_color")["on_controller"] == {"brightness": False}
+
+
+def test_a_control_marked_off_the_controller_is_left_off_the_page_but_still_answers(instrument):
     """Kaleidoscope's zoom, rotate, source position, source spin, ratio and polar stay Controls
     (#589) but have no fader: the rig's Texture pad is the source's stretch instead, and its page
     has no Ratio or Polar."""

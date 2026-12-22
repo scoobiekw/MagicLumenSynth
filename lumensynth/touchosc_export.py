@@ -48,6 +48,7 @@ import re
 import uuid
 import zlib
 
+from . import controller_flag
 from . import groups
 from . import matrix
 from . import perform
@@ -2235,7 +2236,9 @@ def recall_buttons(name, inst, frame, colour, columns=None):
 
 
 def _marked(inst):
-    return performance_marks.marked(inst.manifest, inst.extra)
+    """The instance's Performance marks that are on the controller (controller_flag.py)."""
+    off = controller_flag.off(inst.manifest, inst.extra)
+    return [pid for pid in performance_marks.marked(inst.manifest, inst.extra) if pid not in off]
 
 
 def frame_line(n, frame):
@@ -3394,6 +3397,9 @@ def plan(patch, instances):
     def usable(slot):
         fresh = [ip for ip in slot.present if (ip[0].id, ip[1].id) not in seen]
         if not fresh:
+            return False
+        if not any(controller_flag.shown(inst.manifest, inst.extra, p.id) for inst, p in slot.present):
+            seen.update((inst.id, p.id) for inst, p in fresh)       # kept off the controller (#688): not left out
             return False
         if slot.present[0][1].type not in CONTROLS:
             left_out.extend((inst.id, p.id) for inst, p in fresh)

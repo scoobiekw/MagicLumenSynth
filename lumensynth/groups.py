@@ -50,12 +50,13 @@ fed from outside it (a Look loaded onto it would replace instances outside the G
 import copy
 import re
 
+from . import controller_flag
 from . import short_labels
 from .manifest import ManifestError
 
 FIELD = "groups"                    # the patch's field
 PREFIX = "group"                    # a new Group's id: group<n> (edits.free_id)
-ON_CONTROLLER = "on_controller"     # a Control's: false leaves it off its Group's page of the controller layout
+ON_CONTROLLER = controller_flag.FIELD    # a Control's: false leaves it off its Group's page of the controller layout
 TOUCHOSC = "touchosc"               # that flag's name before #688: read, never written
 TOUCHOSC_PAGE = "touchosc_page"     # a Control's: the Group whose page the TouchOSC export puts it on
 IN, OUT = "in", "out"

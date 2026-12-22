@@ -148,6 +148,10 @@ _Avoid_: load (what Looks did: it renamed every instance), replace, recall (a Pr
 An input or output on a Group's box, standing for one port of an instance inside it; grouping makes one for each wire crossing the selection's edge, named after the inner port.
 _Avoid_: inlet, outlet, pin, socket
 
+**On controller** (the flag):
+Whether the controller layout shows a control: a Group's Control marked `"on_controller": false`, or a module's parameter its instance marks off (`"on_controller": {"<parameter>": false}`), is left off the layout the generator makes and out of what the Layout document's builder adds with its Group or module whole. It stays a Control or a parameter everywhere else and still answers over OSC and MIDI. It was a Control's `"touchosc": false` before the Layout document (still read).
+_Avoid_: TouchOSC flag, hidden (a parameter the page hides: `shown_by`), Performance mark (the few an instance offers to play live)
+
 **Control** (of a Group):
 One parameter of an instance inside a Group, shown on the Group and in its Parameters panel under a name of its own (right-click the parameter > Show on Group). It is the inner parameter, not a copy: moving either moves both. Only this is a Control: a module's own setting is a Parameter (whose _Avoid_ lists *control*).
 _Avoid_: promoted parameter, custom parameter, knob, exposed parameter
