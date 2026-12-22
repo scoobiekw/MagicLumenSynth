@@ -85,19 +85,41 @@ def test_the_two_sides_are_copies_of_one_group_design():
 
 def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
     """UVC Camera 1 and 2, NDI PTZ, NDI Phone and NDI Guest: source, colour and geometry (no Bus
-    router of standby clips: the Source matrix reaches the clips), alike but for the source module (Camera In, NDI In) and NDI PTZ's head."""
+    router of standby clips: the Source matrix reaches the clips), alike but for the source module (Camera In, NDI In) and NDI PTZ, whose head has the camera's
+    own controls in place of its Geometry's X, Y and Zoom, and alone play its Nest page."""
     patch = bundled.read(NAME)
     by_id = {i["id"]: i for i in patch["instances"]}
     shapes = []
     for gid in INPUT_GROUPS:
         g = groups(patch)[gid]
-        members = [unprefixed(dict(by_id[m], name=None, params=None), gid) for m in g["members"]
+        members = [unprefixed(dict(by_id[m], name=None, params=None, performance=None), gid) for m in g["members"]
                    if by_id[m]["module"] not in ("camera_in", "ndi_in") and m != f"{gid}_head"]
-        controls = [unprefixed(dict(c), gid) for c in g["controls"] if c["param"][0] != f"{gid}_head"]
+        controls = [unprefixed(dict(c), gid) for c in g["controls"] if c["param"][0] != f"{gid}_head"
+                    and c["param"][1] not in ("position_x", "position_y", "scale")]
+        assert len(g["controls"]) - len(controls) == (12 if gid == "ndi_ptz" else 3)
         shapes.append((members, unprefixed(g["ports"], gid), controls))
         assert [by_id[m]["module"] for m in g["members"]][0] == ("camera_in" if gid.startswith("uvc") else "ndi_in")
     assert all(shape == shapes[0] for shape in shapes)
-    assert any(c["param"][0] == "ndi_ptz_head" for c in groups(patch)["ndi_ptz"]["controls"])
+    head = {c["id"]: c["param"] for c in groups(patch)["ndi_ptz"]["controls"] if c["param"][0] == "ndi_ptz_head"}
+    assert {k: p for k, (_, p) in head.items()} == {
+        "pan": "pan", "tilt": "tilt", "ptz_zoom": "zoom", "focus_mode": "focus_mode", "focus": "focus_speed",
+        "exposure_mode": "exposure", "iris": "iris", "shutter": "shutter",
+        "gain": "gain", "max_speed": "max_speed", "preset": "preset", "recall": "recall"}
+
+
+def test_the_ptz_inputs_nest_page_plays_the_camera_only(ctx):
+    """Its colour and geometry stay on its Setup page; the other cameras' Nest pages keep theirs."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        plays = {gid: [c["param"] for c in groups(h.patch())[gid]["controls"]        # its Controls marked for performance
+                       if c["param"][1] in h.performance_marked(c["param"][0])] for gid in ("ndi_ptz", "uvc1")}
+        assert {iid for iid, _ in plays["ndi_ptz"]} == {"ndi_ptz_head"}
+        assert {iid for iid, _ in plays["uvc1"]} == {"uvc1_color", "uvc1_geo"}
+        head = h.graph.instances["ndi_ptz_head"]
+        played = [(pid, (head, head.manifest.parameter(pid))) for _, pid in plays["ndi_ptz"]]
+        faders, pads = touchosc_export.nest_items(played)
+        assert {f[0] for f in faders} == {"zoom", "focus_speed", "iris", "shutter", "gain", "max_speed"}
+        assert [(a[0], b[0]) for a, b in pads] == [("pan", "tilt")]
 
 
 def test_an_input_group_feeds_its_source_straight_into_its_colour():
@@ -422,7 +444,7 @@ def test_every_zoom_runs_from_none_to_3x_and_its_geometry_has_a_tenth_of_its_wei
         h.load_patch(bundled.read(NAME))
         patch = h.patch()
         zooms = [c["param"] for g in patch["groups"] for c in g["controls"] if c["param"][1] == "scale"]
-        assert len(zooms) == 12
+        assert len(zooms) == 11
         for iid, _ in zooms:
             values = h.graph.instances[iid].values
             scale = h.graph.instances[iid].manifest.parameter("scale")

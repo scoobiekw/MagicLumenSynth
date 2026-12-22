@@ -197,7 +197,12 @@
     {
       "id": "ndi_ptz_color",
       "module": "color",
-      "name": "NDI PTZ colour"
+      "name": "NDI PTZ colour",
+      "performance": {
+        "brightness": false,
+        "saturation": false,
+        "hue_shift": false
+      }
     },
     {
       "id": "ndi_ptz_geo",
@@ -212,6 +217,9 @@
           1,
           3
         ]
+      },
+      "performance": {
+        "rotate": false
       }
     },
     {
@@ -220,6 +228,13 @@
       "name": "NDI PTZ head",
       "params": {
         "address": "none"
+      },
+      "performance": {
+        "focus_speed": true,
+        "gain": true,
+        "shutter": true,
+        "iris": true,
+        "max_speed": true
       }
     },
     {
@@ -3102,30 +3117,6 @@
           ]
         },
         {
-          "id": "x",
-          "name": "X",
-          "param": [
-            "ndi_ptz_geo",
-            "position_x"
-          ]
-        },
-        {
-          "id": "y",
-          "name": "Y",
-          "param": [
-            "ndi_ptz_geo",
-            "position_y"
-          ]
-        },
-        {
-          "id": "zoom",
-          "name": "Zoom",
-          "param": [
-            "ndi_ptz_geo",
-            "scale"
-          ]
-        },
-        {
           "id": "rotate",
           "name": "Rotate",
           "param": [
@@ -3175,7 +3166,7 @@
         },
         {
           "id": "focus_mode",
-          "name": "Focus mode",
+          "name": "Autofocus",
           "param": [
             "ndi_ptz_head",
             "focus_mode"
@@ -3186,7 +3177,47 @@
           "name": "Focus",
           "param": [
             "ndi_ptz_head",
-            "focus"
+            "focus_speed"
+          ]
+        },
+        {
+          "id": "exposure_mode",
+          "name": "Camera exposure",
+          "param": [
+            "ndi_ptz_head",
+            "exposure"
+          ]
+        },
+        {
+          "id": "iris",
+          "name": "Iris",
+          "param": [
+            "ndi_ptz_head",
+            "iris"
+          ]
+        },
+        {
+          "id": "shutter",
+          "name": "Shutter",
+          "param": [
+            "ndi_ptz_head",
+            "shutter"
+          ]
+        },
+        {
+          "id": "gain",
+          "name": "Gain",
+          "param": [
+            "ndi_ptz_head",
+            "gain"
+          ]
+        },
+        {
+          "id": "max_speed",
+          "name": "Max speed",
+          "param": [
+            "ndi_ptz_head",
+            "max_speed"
           ]
         },
         {

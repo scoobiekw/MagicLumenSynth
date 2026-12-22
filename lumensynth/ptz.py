@@ -65,6 +65,7 @@ commands. The service runs on every frame, on air or not (a module with no outpu
 but not in a warm-up (graph.on_air False), so a live edit's off-air copy never opens a camera:
 the running one is handed over (take_over).
 """
+import collections
 import dataclasses
 import json
 import logging
@@ -101,6 +102,12 @@ LOOKAHEAD = 0.35        # seconds of travel a drive stops short of a limit: read
 ADOPT_AFTER = 1.0       # seconds without a move before readback is taken into a position
 FRESH = 1.0             # seconds: readback older than this isn't trusted to move anything
 MAX_STEP = 0.25         # seconds: the longest frame step a glide takes (a stall doesn't jump)
+FOLLOW_LAG = 0.5        # following the zoom: seconds before a drive or a stop shows in readback (0.4-0.5 measured)
+FOLLOW_EASE = 0.5       # seconds it aims to close the distance in: slower as it gets near
+FOLLOW_KEEP = (0.3, 0.7)    # it keeps a drive's speed until the one it wants is this share of it slower, or faster
+FOLLOW_REST = 0.15      # seconds the target holds still before the last small move onto it
+REFOCUS = 1.0           # seconds the zoom rests before manual focus is asked for again (Settings._keep_manual)
+ZOOM_SLACK = 0.02       # the zoom's landing: its lens rests in steps of up to 1.6% of the Tongveo's range
 
 
 @dataclass(frozen=True)
@@ -119,7 +126,9 @@ class Profile:
     signed: frozenset = frozenset({"pan", "tilt"})      # readings that are signed 16-bit
     pan_drive: tuple = ((1, 5.0), (24, 1333.0))         # (speed byte, counts/s) of a drive
     tilt_drive: tuple = ((1, 5.0), (23, 1333.0))
-    zoom_rate: float = 6500.0   # raw units/s at the top zoom speed
+    zoom_rate: float = 6500.0   # raw units/s at the top zoom speed, where zoom_drive isn't measured
+    zoom_drive: tuple = ()      # (speed 0..7, raw units/s) of a zoom drive; () (not measured): position mode
+                                # glides by absolute moves. With it, it follows by drives (Drive._follow_zoom)
     step: int = 1               # the head's smallest step, in counts
     supports: frozenset = frozenset(FEATURES)       # what the camera can do (FEATURES' keys)
     pan_degrees: tuple = None   # the angles at pan's raw ends (left, right), from the spec sheet
@@ -182,12 +191,12 @@ class Profile:
         return u * 2.0 - 1.0 if axis in ("pan", "tilt") else u
 
     def drive_table(self, axis):
-        return self.pan_drive if axis == "pan" else self.tilt_drive
+        return getattr(self, f"{axis}_drive")
 
     def top(self, axis):
         """The axis's top speed in module units a second."""
         if axis == "zoom":
-            return self.zoom_rate / self.span("zoom")
+            return (self.zoom_drive[-1][1] if self.zoom_drive else self.zoom_rate) / self.span("zoom")
         return self.drive_table(axis)[-1][1] / self.span(axis) * 2.0
 
     def drive_rate(self, axis, byte):
@@ -201,7 +210,7 @@ class Profile:
         return pts[-1][1]
 
     def drive_byte(self, axis, counts):
-        """The slowest drive speed byte reaching `counts` a second (at least 1, at most the top)."""
+        """The slowest drive speed byte reaching `counts` a second (at least the table's first, at most its top)."""
         pts = self.drive_table(axis)
         for b in range(pts[0][0], pts[-1][0] + 1):
             if self.drive_rate(axis, b) >= counts - 1e-9:
@@ -220,7 +229,9 @@ TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), fo
                   tilt_drive=((1, 213.0), (2, 320.0), (3, 426.0), (4, 533.0), (6, 744.0), (8, 958.0),
                               (10, 1172.0), (12, 1380.0), (14, 1590.0), (16, 1811.0), (18, 2013.0),
                               (20, 2228.0), (23, 2230.0)),
-                  zoom_rate=350.0, step=2, gain=(0, 99), shutter=(9, 27), iris=(0, 15),
+                  zoom_rate=350.0,      # superseded by zoom_drive, measured 2026-12-22
+                  zoom_drive=((0, 117.0), (1, 135.0), (2, 152.0), (3, 177.0), (4, 210.0), (5, 260.0),
+                              (6, 370.0), (7, 570.0)), step=2, gain=(0, 99), shutter=(9, 27), iris=(0, 15),
                   red_gain=(0, 99), blue_gain=(0, 99),
                   supports=frozenset(FEATURES) - {"focus_position"},
                   pan_degrees=(-25100 / 96.5 / 2, 25100 / 96.5 / 2),
@@ -264,11 +275,11 @@ def profile_from_dict(d):
         if not isinstance(v, list) or len(v) != 2 or number(v[0]) == number(v[1]):
             raise ValueError(f"profile {name}: {k} is two different numbers")
         kw[k] = tuple(float(x) for x in v) if k.endswith("_degrees") else tuple(int(round(x)) for x in v)
-    for k in ("pan_drive", "tilt_drive", "focal"):
+    for k in ("pan_drive", "tilt_drive", "zoom_drive", "focal"):
         if k in d:
             v = d[k]
             if not isinstance(v, list) or not all(isinstance(p, list) and len(p) == 2 for p in v) \
-                    or (k != "focal" and not v) or any(number(p[1]) <= 0 for p in v):
+                    or (k in ("pan_drive", "tilt_drive") and not v) or any(number(p[1]) <= 0 for p in v):
                 raise ValueError(f"profile {name}: {k} is a list of [speed or zoom, value above 0]")
             kw[k] = tuple((int(round(number(p[0]))), float(p[1])) for p in v)
     for k, allowed in (("signed", ("pan", "tilt", "zoom", "focus")), ("supports", tuple(FEATURES))):
@@ -286,6 +297,9 @@ def profile_from_dict(d):
         kw["notes"] = str(d["notes"])
     if "pan" not in kw or "tilt" not in kw or "zoom" not in kw:
         raise ValueError(f"profile {name}: pan, tilt and zoom are needed")
+    builtin = PROFILES.get(kw["name"].lower())
+    if "zoom_drive" not in d and builtin is not None:       # a copy from before it was measured
+        kw["zoom_drive"] = builtin.zoom_drive
     return Profile(**kw)
 
 
@@ -397,12 +411,17 @@ class Drive:
         self.driving = {"pan_tilt": False, "zoom": False}
         self.sent = {}                          # kind -> the payload last asked for
         self.pushed = set()
+        self.following = False                  # the zoom is on its way to cmd by drives (_follow_zoom)
+        self.zoom_way = 0.0                     # the drive following sent last: raw units/s, signed
+        self.asked = collections.deque()        # (from when, raw units/s) of its drives and stops, FOLLOW_LAG back
         self.held = dict.fromkeys(AXES)         # the value an axis's parameter took from the camera,
                                                 # while nothing has set it since (None: set since)
 
     def tolerance(self, axis):
         """How far readback may be from where the host sent it before it counts as moved:
-        a few of the head's steps, or 0.1% of the range."""
+        a few of the head's steps, or 0.1% of the range (ZOOM_SLACK for a zoom that is followed)."""
+        if axis == "zoom" and self.profile.zoom_drive:
+            return ZOOM_SLACK
         unit = 2.0 / self.profile.span(axis) if axis != "zoom" else 1.0 / self.profile.span(axis)
         return max(4 * self.profile.step * unit, 0.001 * (2.0 if axis != "zoom" else 1.0))
 
@@ -458,15 +477,78 @@ class Drive:
                 continue                        # nothing has set it: leave the camera be
             self.held[axis] = None
             if min(max(want, lo), hi) != c:
-                self.cmd[axis] = glide(c, want, lo, hi, limit * p.top(axis) * dt)
+                if axis == "zoom" and p.zoom_drive and a is not None:
+                    self.cmd[axis], self.following = min(max(want, lo), hi), True
+                else:
+                    self.cmd[axis] = glide(c, want, lo, hi, limit * p.top(axis) * dt)
                 self.moved_at[axis] = now
                 self.pushed.add(axis)
+            elif axis == "zoom" and self.following:
+                pass                            # on its way there
             elif (a is not None and now - self.moved_at[axis] > ADOPT_AFTER
                   and abs(a - c) > self.tolerance(axis)):
                 self._take(m, axis, a, lo, hi, now, moved=False)       # moved by something else
         self._pan_tilt(m, params, ranges, speeds, limit)
-        self._zoom(m, params, ranges, speeds, limit)
+        if self.following and params["zoom_mode"] == "position" and actual.get("zoom") is not None:
+            self._follow_zoom(m, float(actual["zoom"]), now, limit)
+        else:
+            self._unfollow()                    # a rocker took over, or the readback is lost
+            self._zoom(m, params, ranges, speeds, limit)
         return m
+
+    def _follow_zoom(self, m, a, now, limit):
+        """Take the zoom to cmd["zoom"], which may be moving (a fader), smoothly. Absolute moves in
+        small steps make the lens stop and start (measured on the Tongveo: still half the time),
+        and one sent during a drive pauses it, while drives change speed without a break. So: drive
+        towards it, slower as it gets near, stop where the lens will come to rest on it, and once
+        both rest, make up what is left with one absolute move. Readback is FOLLOW_LAG behind, so
+        the travel asked for since then is counted as done."""
+        p = self.profile
+        table, span = p.drive_table("zoom"), p.span("zoom")
+        way = 1 if span > 0 else -1             # the raw direction of tele
+        left = (self.cmd["zoom"] - a) * abs(span)               # raw units to go, + towards tele
+        since = now - FOLLOW_LAG
+        while len(self.asked) > 1 and self.asked[1][0] <= since:
+            self.asked.popleft()
+        coming, until = 0.0, now
+        for at, rate in reversed(self.asked):
+            coming += rate * (until - max(at, since))
+            until = at
+        ahead = left - coming
+        near, rested = table[0][1] * FOLLOW_EASE, now - self.moved_at["zoom"] >= FOLLOW_REST
+        if self.driving["zoom"]:
+            if ahead * self.zoom_way <= 0:
+                self.driving["zoom"] = False
+                self._going(0.0, now)
+                self._ask(m, "zoom", visca.zoom_stop())
+                return
+        elif coming and abs(ahead) <= 2 * near:
+            return                              # still coming to rest
+        elif abs(left) <= (2 * near if rested else near):       # too near for a drive
+            if rested:
+                self._unfollow()
+                self.moved_at["zoom"] = now
+                self._ask(m, "zoom", visca.zoom_absolute(p.to_raw("zoom", self.cmd["zoom"])))
+            return
+        most = self._drive_byte("zoom", 1.0, limit)
+        rate = min(abs(ahead) / FOLLOW_EASE, p.drive_rate("zoom", most))
+        speed, (slower, faster) = abs(self.zoom_way), FOLLOW_KEEP
+        if self.zoom_way * ahead > 0 and speed * (1 - slower) <= rate <= speed * (1 + faster):
+            return                              # near enough: readback's steps aren't a change of speed
+        byte = next((b for b in range(most, table[0][0], -1) if p.drive_rate("zoom", b) <= rate), table[0][0])
+        self.driving["zoom"] = True
+        self._going(math.copysign(p.drive_rate("zoom", byte), ahead), now)
+        self._ask(m, "zoom", visca.zoom_drive(way if ahead > 0 else -way, byte))
+
+    def _going(self, rate, now):
+        """Note the drive (raw units/s; 0: a stop) the follow asks for from now."""
+        if rate != self.zoom_way:
+            self.zoom_way = rate
+            self.asked.append((now, rate))
+
+    def _unfollow(self):
+        self.following, self.zoom_way = False, 0.0
+        self.asked.clear()
 
     def _take(self, m, axis, a, lo, hi, now, moved=True):
         """Take readback `a` into the axis: where the host has it, and its parameter (clamped to
@@ -479,21 +561,23 @@ class Drive:
     def _rate(self, axis, share, limit):
         """Module units a second of a drive at `share` of max_speed (as _drive_byte sends it)."""
         p = self.profile
-        if axis == "zoom":
+        if axis == "zoom" and not p.zoom_drive:
             return (self._zoom_speed(share, limit) + 1) / 8 * p.top("zoom")
-        return p.drive_rate(axis, self._drive_byte(axis, share, limit)) / p.span(axis) * 2.0
+        return p.drive_rate(axis, self._drive_byte(axis, share, limit)) / p.span(axis) * (1.0 if axis == "zoom" else 2.0)
 
     def _drive_byte(self, axis, share, limit):
         p = self.profile
         top = p.drive_table(axis)[-1][1]
         most = p.drive_byte(axis, limit * top)
         if p.drive_rate(axis, most) > limit * top + 1e-9:
-            most = max(most - 1, 1)             # never past max_speed
+            most = max(most - 1, p.drive_table(axis)[0][0])     # never past max_speed
         return min(p.drive_byte(axis, share * limit * top), most)
 
-    @staticmethod
-    def _zoom_speed(share, limit):
-        """A zoom drive's speed 0..7: (p + 1) / 8 of the top speed, within max_speed."""
+    def _zoom_speed(self, share, limit):
+        """A zoom drive's speed 0..7, within max_speed: as measured (zoom_drive), or taking speed p
+        to go (p + 1) / 8 of the top speed."""
+        if self.profile.zoom_drive:
+            return self._drive_byte("zoom", share, limit)
         most = max(int(math.floor(limit * 8)) - 1, 0)
         return min(max(int(math.ceil(share * limit * 8)) - 1, 0), most)
 
@@ -562,6 +646,7 @@ class Drive:
                 self.held[axis] = float(params[axis])
                 self.moved_at[axis] = -math.inf
         self.driving = {"pan_tilt": False, "zoom": False}
+        self._unfollow()
 
     def stop(self, actual, ranges):
         """Stop: halt at once; positions take readback (or where they were sent)."""
@@ -575,6 +660,7 @@ class Drive:
             m.adopt[f"{axis}_speed"] = 0.0
             self.blocked[axis] = 0
         self.driving = {"pan_tilt": False, "zoom": False}
+        self._unfollow()
         self.sent = {}                          # where it stops is where it is: nothing more to send
         p = self.profile
         if self.cmd["pan"] is not None and self.cmd["tilt"] is not None:
@@ -590,7 +676,8 @@ class Settings:
     read once (visca.Client.ask) and taken into the parameters, so connecting changes none of them
     (a mode outside the module's choices, such as the Tongveo's white balance EE, is left as the
     parameter has it). Focus, read back with the position, is taken into `focus` while the focus
-    mode is auto, so switching to manual starts where autofocus left it."""
+    mode is auto, so switching to manual starts where autofocus left it. A zoom puts the Tongveo's
+    autofocus back on, so manual is asked for again after each one (_keep_manual)."""
     TRIGGERS = ("focus_one_push", "white_balance_one_push", "home", "recall", "store")
 
     def __init__(self, profile):
@@ -599,6 +686,20 @@ class Settings:
         self.asked_at = None
         self.fired = None           # the Triggers' counts as last seen
         self.focusing = None        # the focus drive last sent while focus_speed is off zero
+        self.zoomed = (None, None)  # the zoom as last read, and since when; no time: nothing to ask for
+
+    def _keep_manual(self, params, zoom, now, client):
+        """Ask for manual focus again once a zoom, whoever moved it, has rested REFOCUS s: the
+        Tongveo turns its autofocus on with any zoom and leaves it on (measured 2026-12-22), and
+        by then it has focused for the new zoom, which manual holds. Not during a focus drive, which
+        the zoom may have come after: once it ends."""
+        last, since = self.zoomed
+        if zoom != last:
+            self.zoomed = (zoom, None if last is None else now)
+        elif since is not None and now - since >= REFOCUS and self.focusing is None:
+            self.zoomed = (zoom, None)
+            if params["focus_mode"] == "manual":
+                client.send("focus_mode", visca.focus_mode("manual"))
 
     def _can(self, feature):
         return feature in self.profile.supports
@@ -647,6 +748,7 @@ class Settings:
                 if s or self.focusing is not None:
                     client.send("focus_speed", drive)
                 self.focusing = drive if s else None
+            self._keep_manual(params, rb.get("zoom"), now, client)
         if self._can("focus_position"):
             f = float(params["focus"])
             if params["focus_mode"] == "auto":  # autofocus: the parameter follows the camera
@@ -994,6 +1096,8 @@ class PtzService:
             if address is not None:
                 polled = ("pan_tilt", "zoom", *(("focus",) if "focus_position" in profile.supports else ()))
                 self.client = self.client_factory(address, inquiries=polled)
+        elif self.client is not None and self.drive is not None and any(self.drive.driving.values()):
+            self.client.urgent([visca.pan_tilt_stop(), visca.zoom_stop()])      # the new Drive wouldn't
         self.profile = profile
         self.drive = Drive(profile)         # a new camera or profile: take its position afresh
         self.settings = Settings(profile)

@@ -1240,6 +1240,101 @@ B.JOYSTICK = (self, env, text) => {
       }
     } else if ((key === "x" || key === "y") && held) drive(shaped(self.values.x), shaped(self.values.y));
   };
+  function centre() { if (!self.values.touch && stick() !== null) { self.values.x = 0.5; self.values.y = 0.5; } }
+  const notified = env.onReceiveNotify, received = env.onReceiveOSC;
+  if (notified) env.onReceiveNotify = (key, value) => { notified(key, value); centre(); };
+  if (received) env.onReceiveOSC = message => { const done = received(message); centre(); return done; };
+};
+
+B.SPRING = (self, env) => {
+  let springs = null, driving = null;
+  function spring() {
+    if (springs === null) springs = split((/spring:(\S+)/.exec(self.tag || "") || ["", ""])[1]);
+    const msgs = self.messages.OSC;
+    for (let i = 0; i < springs.length; i++) if (springs[i] !== "-" && msgs[i] !== undefined && msgs[i].enabled) return springs[i];
+    return null;
+  }
+  const chained = env.onValueChanged;
+  env.onValueChanged = key => {
+    if (chained) chained(key);
+    if (key !== "touch") return;
+    if (self.values.touch) driving = spring();
+    else if (driving !== null) {
+      const address = driving;
+      driving = null;
+      if (spring() === address) self.values.x = 0.5;
+      sendOSC(address, 0);
+    }
+  };
+};
+
+B.AUTO = (self, env) => {
+  let crosspoints = [], cameras = {}, frames = {}, active = 1, param = null, texts = [], camera = null, rgb = null;
+  const routed = {}, auto = {};
+  function parse() {
+    crosspoints = []; cameras = {}; frames = {};
+    lines(self.tag).forEach((line, k) => {
+      if (k === 0) {
+        for (const w of words(line)) {
+          const m = /^(.*?)=(\d+)$/.exec(w);
+          if (m) { crosspoints.push(m[1]); routed[crosspoints.length] = +m[2]; }
+        }
+      } else {
+        const c = /^(\d+)=(\S+)$/.exec(line);
+        if (c) cameras[+c[1]] = c[2];
+        const a = /^at (\d+)=(\S+) (\S+) (\S+) (\S+)$/.exec(line);
+        if (a) frames[+a[1]] = [+a[2], +a[3], +a[4], +a[5]];
+        const p = /^auto (\S+) (\S+) (\S+)$/.exec(line);
+        if (p) { param = p[1]; texts = [p[2], p[3]]; }
+      }
+    });
+  }
+  const place = (c, x, y, w, h) => { c.frame.x = x; c.frame.y = y; c.frame.w = w; c.frame.h = h; };
+  function show() {
+    if (rgb === null) rgb = [self.color.r, self.color.g, self.color.b];
+    const r = routed[active] ?? -1;
+    camera = cameras[r] ?? null;
+    self.visible = camera !== null;
+    const f = frames[r], l = self.parent.findByName(self.name + "_label");
+    if (l) l.visible = camera !== null;
+    if (f) { place(self, ...f); if (l) place(l, ...f); }
+    if (camera === null) return;
+    const on = auto[camera] !== false, k = on ? 1 : 0.35;
+    self.color = Color(rgb[0] * k, rgb[1] * k, rgb[2] * k);
+    if (l) l.values.text = texts[on ? 0 : 1];
+  }
+  env.init = () => parse();
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    if (!crosspoints.length) parse();
+    active = value[0];
+    if (value[2] !== undefined) rgb = [value[2], value[3], value[4]];
+    show();
+  };
+  env.onReceiveOSC = message => {
+    if (!crosspoints.length) parse();
+    const path = lower(message[0]), arg = message[1][0];
+    for (let t = 1; t <= crosspoints.length; t++) {
+      if (path !== lower(crosspoints[t - 1])) continue;
+      if (arg !== undefined) { routed[t] = Math.floor(Number(arg.value) + 0.5); if (t === active) show(); }
+      return true;
+    }
+    for (const address of Object.values(cameras)) {
+      if (path !== lower(address + "/" + param)) continue;
+      if (arg !== undefined) { auto[address] = String(arg.value) === "auto"; show(); }
+      return true;
+    }
+    return false;
+  };
+  env.onValueChanged = key => {
+    if (key !== "x" || self.values.x === 0) return;
+    if (!crosspoints.length) parse();
+    camera = cameras[routed[active] ?? -1] ?? null;
+    if (camera === null) return;
+    auto[camera] = auto[camera] === false;
+    sendOSC(camera + "/" + param, auto[camera] ? "auto" : "manual");
+    show();
+  };
 };
 
 B.XY_PANEL = (self, env) => {
@@ -1329,6 +1424,8 @@ const MARKERS = [
   ["NEST_FADER", "-- A Nest page's fader for MagicLumenSynth"],
   ["PRESET", "-- A Nest page's PTZ preset button for MagicLumenSynth"],
   ["JOYSTICK", "-- A PTZ head's XY pad as a joystick for MagicLumenSynth"],
+  ["SPRING", "-- A fader that springs back for MagicLumenSynth"],
+  ["AUTO", "-- A Nest page's camera auto button for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],
   ["XY_BACK", "-- A modal XY router panel's Back"],

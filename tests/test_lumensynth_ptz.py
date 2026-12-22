@@ -198,6 +198,112 @@ def test_zoom_speed_mode_drives_and_stops():
     assert m.commands["zoom"] == visca.zoom_stop()
 
 
+class Lens:
+    """A zoom as the Tongveo's behaves: `lag` seconds before a command takes effect, readback in
+    steps, and an absolute move that comes to rest before the next one starts."""
+
+    def __init__(self, at=200.0, lag=0.4):
+        self.at, self.lag, self.velocity, self.target, self.waiting = at, lag, 0.0, None, []
+        self.stops = 0
+
+    def send(self, payload, now):
+        self.waiting.append((now + self.lag, payload))
+
+    def advance(self, now, dt):
+        while self.waiting and self.waiting[0][0] <= now:
+            p = self.waiting.pop(0)[1]
+            if p[3] == 0x47:
+                self.target, self.velocity = visca.from_nibbles(p[4:8]), 0.0
+            else:
+                was, self.target = self.velocity, None
+                self.velocity = {0x20: 1, 0x30: -1}.get(p[4] & 0xF0, 0) * dict(TONGVEO.zoom_drive)[p[4] & 7]
+                self.stops += bool(was and not self.velocity)
+        if self.target is not None:
+            self.at += max(-350 * dt, min(self.target - self.at, 350 * dt))
+        self.at = min(max(self.at + self.velocity * dt, 0), 1437)
+
+    @property
+    def zoom(self):
+        return (self.at // 12 * 12) / 1437
+
+
+def follow(fader, seconds, max_speed=1.0, at=200.0):
+    """Play `fader` (time -> zoom) into a Drive and a Lens; returns (lens, [(t, raw)], payloads)."""
+    lens, trace, sent, dt = Lens(at), [], [], 1 / 60
+    d = contact(at={**HERE, "zoom": lens.zoom})
+    start = d.held["zoom"]
+    for n in range(1, int(seconds * 60)):
+        t = n * dt
+        lens.advance(t, dt)
+        v = fader(t)
+        m = d.step({**DEFAULTS, "zoom": start if v is None else v, "max_speed": max_speed}, FULL, dt, t, {**HERE, "zoom": lens.zoom})
+        assert "zoom" not in m.adopt or t > seconds - 1
+        if "zoom" in m.commands:
+            lens.send(m.commands["zoom"], t)
+            sent.append(m.commands["zoom"])
+        trace.append((t, lens.at))
+    return lens, trace, sent
+
+
+def test_the_zoom_follows_a_moving_fader_without_stopping_and_lands_on_it():
+    lens, trace, sent = follow(lambda t: 0.2 + 0.15 * min(t, 4.0), 8.0)     # 216 units/s for 4 s
+    moving = [(t, z) for t, z in trace if 1.0 < t < 4.0]
+    assert all(b > a for (_, a), (_, b) in zip(moving, moving[1:]))         # it never stands still
+    assert lens.at == pytest.approx(0.8 * 1437, abs=2)
+    assert sum(p[3] == 0x47 for p in sent) == 1 and sent[-1][3] == 0x47     # one absolute move, at the end
+
+
+@pytest.mark.parametrize("max_speed", [0.01, 0.25, 1.0])
+@pytest.mark.parametrize("to", [0.0, 0.15, 0.5, 1.0])
+def test_a_jump_of_the_zoom_is_one_smooth_move_that_does_not_overshoot(to, max_speed):
+    lens, trace, _ = follow(lambda t: to, 13.0, max_speed)
+    goal = to * 1437
+    assert lens.at == pytest.approx(goal, abs=2) and lens.stops <= 1
+    past = max((z - goal) * (1 if goal > 200 else -1) for _, z in trace)
+    assert past <= 40
+
+
+def test_a_nudge_of_the_zoom_is_one_absolute_move_and_a_reversal_turns_it_round():
+    lens, _, sent = follow(lambda t: 0.16, 2.0)
+    assert sent == [visca.zoom_absolute(TONGVEO.to_raw("zoom", 0.16))] and lens.at == pytest.approx(230, abs=1)
+    lens, trace, _ = follow(lambda t: 1.0 if t < 1.5 else 0.05, 7.0)
+    assert max(z for _, z in trace) < 1100 and lens.at == pytest.approx(72, abs=2)
+
+
+def test_a_slow_fader_moves_the_zoom_in_long_strokes():
+    _, trace, sent = follow(lambda t: 0.2 + 0.03 * t, 10.0)                 # 43 units/s, under its slowest drive
+    assert sum(p[3] == 0x47 for p in sent) <= 1 and trace[-1][1] > 550
+    assert sum(p == visca.zoom_stop() for p in sent) <= 7
+
+
+def test_stop_and_a_rocker_end_a_follow():
+    d = contact()
+    p = {**DEFAULTS, "zoom": 1.0}
+    assert d.step(p, FULL, 1 / 60, 0.1, HERE).commands["zoom"][4] & 0xF0 == 0x20
+    m = d.step({**p, "zoom_mode": "speed"}, FULL, 1 / 60, 0.2, HERE)
+    assert m.commands["zoom"] == visca.zoom_stop()
+    d = contact()
+    d.step(p, FULL, 1 / 60, 0.1, HERE)
+    m = d.stop({**HERE, "zoom": 0.1}, FULL)
+    assert visca.zoom_stop() in m.urgent
+    after = d.step({**p, "zoom": m.adopt["zoom"]}, FULL, 1 / 60, 0.2, {**HERE, "zoom": 0.1})
+    assert after.commands == {}
+
+
+def test_a_camera_whose_zoom_drive_isnt_measured_glides_as_before():
+    d = contact(SONY)
+    m = d.step({**DEFAULTS, "zoom": 1.0}, FULL, 1 / 60, 0.1, HERE)
+    assert m.commands["zoom"][3] == 0x47
+
+
+def test_a_patchs_older_copy_of_the_tongveo_gets_its_zoom_drive():
+    old = TONGVEO.to_dict()
+    del old["zoom_drive"]
+    assert ptz.profile_from_dict(old) == TONGVEO                            # so nothing to ask about
+    del old["name"]
+    assert ptz.profile_from_dict({**old, "name": "Mine"}).zoom_drive == ()
+
+
 def test_a_camera_moved_by_something_else_is_followed_once_the_host_is_idle():
     d = contact()
     moved = {**HERE, "pan": 0.4}
@@ -766,6 +872,32 @@ def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongve
     assert "focus" in r.host.service("ptz1", "ptz").report()["unsupported"]
 
 
+def test_manual_focus_stays_manual_through_a_zoom(running):
+    """The Tongveo turns its autofocus on with any zoom: manual is asked for again once it rests.
+    With autofocus on, a zoom asks for nothing."""
+    r = running(profile="Tongveo", max_speed=1.0)
+    r.ready()
+    manual = visca.focus_mode("manual")
+    r.send("zoom", 0.2)
+    assert r.run(WAIT, until=lambda: r.cam.position()[2] > 100 and not r.cam.moving())
+    r.run(2.0)
+    assert manual not in r.cam.commands_since()
+    r.send("focus_mode", "manual")
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
+    r.send("zoom", 0.5)
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x02)        # the camera's own doing
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
+    r.run(1.5)
+    assert r.cam.settings[0x38] == 0x03 and not r.cam.moving() and r.value("focus_mode") == "manual"
+    r.send("focus_speed", 0.5)                                          # the focus held, then a zoom
+    assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+    r.send("zoom", 0.3)
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x02)
+    r.run(3.0)
+    r.send("focus_speed", 0.0)
+    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
+
+
 def test_stop_and_leaving_the_camera_stop_the_focus_drive_too(running):
     r = running()
     assert r.run(WAIT, until=lambda: r.value("gain") != 0)
@@ -1098,6 +1230,24 @@ def test_a_tongveo_first_seen_where_both_profiles_fit_is_matched_once_it_moves(r
     assert r.run(WAIT, until=lambda: r.value("profile") == "Tongveo")
     assert r.run(WAIT, until=lambda: not r.cam.moving())
     assert r.cam.position()[0] == 12000                                     # matching didn't stop or turn it
+
+
+def test_the_zoom_turns_round_through_a_stop_the_camera_needs():
+    with FakeCamera(zoom=700) as cam:
+        c = visca.Client(("127.0.0.1", cam.port), rate=20)
+        try:
+            c.send("zoom", visca.zoom_drive(1, 7))
+            end = time.monotonic() + WAIT
+            while cam.position()[2] < 800 and time.monotonic() < end:
+                time.sleep(0.01)
+            c.send("zoom", visca.zoom_stop())
+            c.send("zoom", visca.zoom_drive(-1, 7))                         # the newest alone would be ignored
+            while cam.position()[2] > 600 and time.monotonic() < end:
+                time.sleep(0.01)
+            assert cam.position()[2] <= 600
+            assert cam.commands_since() == [visca.zoom_drive(1, 7), visca.zoom_stop(), visca.zoom_drive(-1, 7)]
+        finally:
+            c.close()
 
 
 def test_the_tongveos_picture_settings_reach_their_measured_ends():

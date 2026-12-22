@@ -1802,6 +1802,8 @@ end
 
 NEST_PRESETS = 8                        # a PTZ camera's preset buttons on the Nest page (#668): presets 1-8
 NEST_PRESET_ROWS = 4                    # in rows of this many columns' worth, down the faders' height
+NEST_AUTOS = (("focus_mode", "AF", "MF"), ("exposure", "AE", "ME"))   # after them, its auto focus and exposure:
+                                        # (parameter, the button's text while it is auto, and by hand)
 NEST_PRESET_W = 35                      # a preset button's width (rig units: 45 px, a touch target)
 PRESET_SCRIPT = """\
 -- A Nest page's PTZ preset button for MagicLumenSynth (#668), between the faders and the XY pads:
@@ -1926,6 +1928,108 @@ function update()
   end
 end
 """ % {"hold": HOLD_SECONDS}
+AUTO_SCRIPT = """\
+-- A Nest page's camera auto button for MagicLumenSynth, after a PTZ camera's presets: it shows
+-- whether the camera the tab picked plays focuses (or exposes) by itself, bright with the first
+-- of its texts, or by hand, dim with the second; a tap changes it. The tag is PRESET_SCRIPT's,
+-- its last line "auto <parameter> <text on auto> <text by hand>". Its messages: one receive-only per
+-- tab's crosspoint, then one per camera's parameter.
+local crosspoints, cameras, routed, frames, auto = {}, {}, {}, {}, {}
+local active, param, texts, camera = 1, nil, {}, nil
+local r, g, b = nil, nil, nil
+
+local function parse()
+  crosspoints, cameras, frames = {}, {}, {}
+  local first = true
+  for line in string.gmatch(self.tag, "[^\\n]+") do
+    if first then
+      first = false
+      for w in string.gmatch(line, "%S+") do
+        local a, n = string.match(w, "^(.-)=(%d+)$")
+        if a ~= nil then
+          crosspoints[#crosspoints + 1] = a
+          routed[#crosspoints] = tonumber(n)
+        end
+      end
+    else
+      local n, address = string.match(line, "^(%d+)=(%S+)$")
+      if n ~= nil then cameras[tonumber(n)] = address end
+      local at, x, y, w, h = string.match(line, "^at (%d+)=(%S+) (%S+) (%S+) (%S+)$")
+      if at ~= nil then frames[tonumber(at)] = {tonumber(x), tonumber(y), tonumber(w), tonumber(h)} end
+      local p, on, off = string.match(line, "^auto (%S+) (%S+) (%S+)$")
+      if p ~= nil then param, texts = p, {on, off} end
+    end
+  end
+end
+
+local function show()
+  if r == nil then r, g, b = self.color.r, self.color.g, self.color.b end
+  camera = cameras[routed[active] or -1]
+  self.visible = camera ~= nil
+  local f = frames[routed[active] or -1]
+  local l = self.parent:findByName(self.name .. "_label")
+  if l ~= nil then l.visible = camera ~= nil end
+  if f ~= nil then
+    self.frame.x, self.frame.y, self.frame.w, self.frame.h = f[1], f[2], f[3], f[4]
+    if l ~= nil then l.frame.x, l.frame.y, l.frame.w, l.frame.h = f[1], f[2], f[3], f[4] end
+  end
+  if camera == nil then return end
+  local on = auto[camera] ~= false
+  local k = 0.35
+  if on then k = 1 end
+  self.color = Color(r * k, g * k, b * k)
+  if l ~= nil then
+    if on then l.values.text = texts[1] else l.values.text = texts[2] end
+  end
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  if #crosspoints == 0 then parse() end
+  active = value[1]
+  if value[3] ~= nil then r, g, b = value[3], value[4], value[5] end
+  show()
+end
+
+function onReceiveOSC(message)
+  if #crosspoints == 0 then parse() end
+  local path = string.lower(message[1])
+  local arg = message[2][1]
+  for t, address in ipairs(crosspoints) do
+    if path == string.lower(address) then
+      if arg ~= nil then
+        routed[t] = math.floor(tonumber(arg.value) + 0.5)
+        if t == active then show() end
+      end
+      return true
+    end
+  end
+  for _, address in pairs(cameras) do
+    if path == string.lower(address .. "/" .. param) then
+      if arg ~= nil then
+        auto[address] = tostring(arg.value) == "auto"
+        show()
+      end
+      return true
+    end
+  end
+  return false
+end
+
+function onValueChanged(key)
+  if key ~= "x" or self.values.x == 0 then return end
+  if #crosspoints == 0 then parse() end
+  camera = cameras[routed[active] or -1]
+  if camera == nil then return end
+  auto[camera] = auto[camera] == false
+  if auto[camera] then sendOSC(camera .. "/" .. param, "auto") else sendOSC(camera .. "/" .. param, "manual") end
+  show()
+end
+"""
 
 
 def preset_camera(pads):
@@ -1986,9 +2090,15 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
     shapes = [(faders, pads, presets)] if shapes is None else shapes
     right = NEST_PAGE_W - fx                            # the row's right end, the rig's margin
 
+    def columns(q):                                     # the preset buttons', the autos (NEST_AUTOS) in one of their own
+        return -(-min(q, NEST_PRESETS) // NEST_PRESET_ROWS) + (q > NEST_PRESETS)
+
+    def cell(k, q):                                     # a preset button's column and row
+        across = columns(min(q, NEST_PRESETS))
+        return (k % across, k // across) if k < NEST_PRESETS else (across, k - NEST_PRESETS)
+
     def block(q):                                       # the preset buttons' width, and a gap after them
-        columns = -(-q // NEST_PRESET_ROWS)
-        return columns * (NEST_PRESET_W + NEST_PAD_GAP) if q else 0
+        return columns(q) * (NEST_PRESET_W + NEST_PAD_GAP)
 
     def tail(f, at):                                    # where a shape's presets and pads start
         return fx + f * at if f else fx
@@ -2003,10 +2113,8 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
     pad_frames, pad_names, preset_frames = [], [], []
     for f, p, q in shapes:
         left = tail(f, pitch)
-        columns = -(-q // NEST_PRESET_ROWS)
-        preset_frames.append([(_nest(left + (k % columns) * (NEST_PRESET_W + NEST_PAD_GAP)),
-                               _nest(fy + (k // columns) * (bh + NEST_PAD_GAP)), _nest(NEST_PRESET_W), _nest(bh))
-                              for k in range(q)])
+        preset_frames.append([(_nest(left + c * (NEST_PRESET_W + NEST_PAD_GAP)), _nest(fy + r * (bh + NEST_PAD_GAP)),
+                               _nest(NEST_PRESET_W), _nest(bh)) for c, r in (cell(k, q) for k in range(q))])
         left += block(q)
         side = min(fh, (right - left + NEST_PAD_GAP) / p - NEST_PAD_GAP) if p else fh
         xs = [left + j * (side + NEST_PAD_GAP) for j in range(p)]
@@ -2156,7 +2264,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
     salvos = bool(matrix.salvos(inst) or matrix.filter_sets(inst))     # the row of Salvos and Filter sets
     cameras = {n: cam for n, (_, x) in played.items() if (cam := preset_camera(x)) is not None}
     n_presets = NEST_PRESETS if cameras else 0
-    shapes = [(len(f), len(x), NEST_PRESETS if n in cameras else 0) for n, (f, x) in played.items()]
+    autos = [a for a in NEST_AUTOS if cameras and all(cam.manifest.parameter(a[0]) is not None for cam in cameras.values())]
+    shapes = [(len(f), len(x), NEST_PRESETS + len(autos) if n in cameras else 0) for n, (f, x) in played.items()]
     grid, row, faders, under, pad_at, pad_names_at, preset_at = nest_frames(
         len(re_entries), n_faders, n_pads, salvos, n_presets, shapes or None)
     pad_at = dict(zip(played, pad_at)) if shapes else {}                # each input's own: after its faders
@@ -2230,8 +2339,11 @@ def _nest_nodes(pp, name, inst, ports, colour):
         words = (["sync"] if c == 0 else []) + [f"{a}={r}" for a, r in zip(crosspoints, routed)]
         sticks = [kind == "xy" and is_joystick(ips[:1], ips[1:]) for _, _, ips in here]   # an input's PTZ head pan and tilt (#668)
         lines = [joystick_word([ips if stick else None for stick, (_, _, ips) in zip(sticks, here)])] if any(sticks) else []
-        lines += [reset_word([None if stick else [PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) for ip in ips]
-                             for stick, (_, _, ips) in zip(sticks, here)])]                 # (#652)
+        springs = [kind == "fader" and is_spring(ips[0]) for _, _, ips in here]           # its focus drive
+        if any(springs):
+            lines.append(spring_word([ips[0] if s else None for s, (_, _, ips) in zip(springs, here)]))
+        lines += [reset_word([None if stick or spring else [PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) for ip in ips]
+                             for stick, spring, (_, _, ips) in zip(sticks, springs, here)])]    # (#652)
         moves = [frame_line(n, pad_moves[k][n]) for n, _, _ in here] if kind == "xy" else []
         tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, text, _ in here] + moves + lines)
 
@@ -2243,7 +2355,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
                        norm(ips[0], "x", n == routed[0]) + (norm(ips[1], "y", n == routed[0]) if kind == "xy" else "")
                        for stick, (n, _, ips) in zip(sticks, here))
         msgs += "".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)
-        script = NEST_FADER_SCRIPT + (JOYSTICK_SCRIPT if any(sticks) else "") + DOUBLE_TAP_SCRIPT
+        script = (NEST_FADER_SCRIPT + (JOYSTICK_SCRIPT if any(sticks) else "") + (SPRING_SCRIPT if any(springs) else "")
+                  + DOUBLE_TAP_SCRIPT)
         props = [prop("color", "c", colour), prop("tag", "s", tag), prop("script", "s", script),
                  prop("visible", "b", first is not None)]
         shown = next((ips for n, _, ips in here if routed and n == routed[0]), [None, None])    # its saved value (#652)
@@ -2277,6 +2390,19 @@ def _nest_nodes(pp, name, inst, ports, colour):
                          prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", shows)],
                         values=value("x", 0)))
         out.append(label(bname + "_label", str(k), frame, 18, visible=shows))
+    for k, (pid, on, off) in enumerate(autos, NEST_PRESETS):    # and its auto focus and exposure
+        at, frame = shown_at({n: preset_at[n] for n in cameras}, k)
+        bname = f"{name}_{pid}"
+        tag = "\n".join([" ".join(f"{a}={r}" for a, r in zip(crosspoints, routed))]
+                        + [f"{n}={PREFIX}/{cam.id}" for n, cam in sorted(cameras.items())]
+                        + [frame_line(n, f) for n, f in sorted(at.items())] + [f"auto {pid} {on} {off}"])
+        listens = [*crosspoints, *dict.fromkeys(f"{PREFIX}/{cam.id}/{pid}" for _, cam in sorted(cameras.items()))]
+        out.append(node("BUTTON", bname, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
+                                                 prop("tag", "s", tag), prop("script", "s", AUTO_SCRIPT),
+                                                 prop("visible", "b", shows)],
+                        values=value("x", 0) + value("touch", "false"),
+                        messages="".join(osc(a, "ANY", receive=True, send=False) for a in listens)))
+        out.append(label(bname + "_label", on, frame, 14, visible=shows))
     return out
 
 
@@ -2399,7 +2525,9 @@ JOYSTICK_SCRIPT = """\
 -- the camera slowly; letting go springs the pad back to its centre and sends 0: the camera stops.
 -- A joystick block's messages neither send nor receive (the host's speeds don't move it): this
 -- sends. A block that is "-" is an ordinary pad's (a Nest page's pad plays other inputs' X and Y
--- too): its own messages send, and the pad neither springs back nor sets a mode.
+-- too): its own messages send, and the pad neither springs back nor sets a mode. When the tab or
+-- the routing turns the pad from one of those into a joystick, it goes to its centre, and nothing
+-- is sent: no feedback would move it from where the other input had it.
 local DEAD = %(dead)s
 local sticks, held = nil, false
 
@@ -2466,7 +2594,79 @@ function onValueChanged(key)
     drive(shaped(self.values.x), shaped(self.values.y))
   end
 end
+
+local function centre()
+  if not self.values.touch and stick() ~= nil then
+    self.values.x = 0.5
+    self.values.y = 0.5
+  end
+end
+
+local notify_chained = onReceiveNotify
+if notify_chained ~= nil then
+  function onReceiveNotify(key, value)
+    notify_chained(key, value)
+    centre()
+  end
+end
+
+local osc_chained = onReceiveOSC
+if osc_chained ~= nil then
+  function onReceiveOSC(message, connections)
+    local done = osc_chained(message, connections)
+    centre()
+    return done
+  end
+end
 """ % {"dead": STICK_DEAD}
+
+
+SPRINGS = ("focus_speed",)              # speeds a fader drives while it is held: a PTZ camera's focus
+SPRING_SCRIPT = """\
+-- A fader that springs back for MagicLumenSynth: a speed, such as a PTZ camera's focus drive, that
+-- runs only while the fader is held. Its messages send as any fader's; the tag's word
+-- "spring:<address>|...|-" gives, for each block of them, the speed's address ("-": an ordinary
+-- parameter's). Let go, the fader goes back to its middle and sends 0 to the one the touch began on.
+local springs, driving = nil, nil
+
+local function spring()
+  if springs == nil then
+    springs = {}
+    local list = string.match(self.tag or "", "spring:(%S+)")
+    for entry in string.gmatch(list or "", "[^|]+") do springs[#springs + 1] = entry end
+  end
+  for i, address in ipairs(springs) do
+    local m = self.messages.OSC[i]
+    if address ~= "-" and m ~= nil and m.enabled then return address end
+  end
+  return nil
+end
+
+local spring_chained = onValueChanged
+function onValueChanged(key)
+  if spring_chained ~= nil then spring_chained(key) end
+  if key ~= "touch" then return end
+  if self.values.touch then
+    driving = spring()
+  elseif driving ~= nil then
+    local address = driving
+    driving = nil
+    if spring() == address then self.values.x = 0.5 end
+    sendOSC(address, 0)
+  end
+end
+"""
+
+
+def is_spring(ip):
+    """Whether a fader of `ip`, an (instance, parameter), springs back (SPRING_SCRIPT)."""
+    return ip is not None and ip[1].id in SPRINGS and ip[1].type == "float"
+
+
+def spring_word(entries):
+    """SPRING_SCRIPT's tag word: for each block of a fader's messages its (instance, parameter), or None."""
+    return "spring:" + "|".join("-" if ip is None else PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id)
+                                for ip in entries)
 
 
 def joystick(ip):
@@ -3506,8 +3706,12 @@ def _fader_nodes(pp, name, slot, frame, colour, orientation=0):
                                                              receive=True, enabled=e))
     remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
     msgs += _remembering(remember)
-    props = (_shared_props(slot, colour, remember=remember, word=reset_word(slot.addresses()))
-             + [prop("orientation", "i", orientation)] + _script(slot, DOUBLE_TAP_SCRIPT, remember=bool(remember)))
+    springs = [is_spring(ip) for ip in slot.params]
+    word = reset_word([None if s else a for s, a in zip(springs, slot.addresses())])
+    if any(springs):
+        word = spring_word([ip if s else None for s, ip in zip(springs, slot.params)]) + " " + word
+    props = (_shared_props(slot, colour, remember=remember, word=word) + [prop("orientation", "i", orientation)]
+             + _script(slot, (SPRING_SCRIPT if any(springs) else "") + DOUBLE_TAP_SCRIPT, remember=bool(remember)))
     return node("FADER", name, frame, props,
                 values=value("x", pp.saved_norm(slot.present[0])) + value("touch", "false"), messages=msgs)
 

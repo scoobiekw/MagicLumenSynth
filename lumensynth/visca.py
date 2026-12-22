@@ -38,6 +38,7 @@ COMMAND, INQUIRY, REPLY, CONTROL, CONTROL_REPLY = 0x0100, 0x0110, 0x0111, 0x0200
 RATE = 20.0             # commands a second, at most, per camera (the module's command_rate)
 POLL = 0.2              # seconds between readbacks: 5 a second
 ACK_TIMEOUT = 0.3       # seconds: a command whose acknowledgement hasn't come by then is let go
+TURN_GAP = 0.05         # seconds from the stop to the zoom drive the other way (_step)
 ANSWERING = 2.0         # seconds: a camera that has replied within this is answering: longer than
                         # ptz_learn.LOST, so a slow reply or a busy PC doesn't flicker the status;
                         # the sweep counts LOST from its start, so it never gives up at once (#426)
@@ -94,6 +95,13 @@ def zoom_drive(direction, speed=0):
 
 def zoom_stop():
     return zoom_drive(0)
+
+
+def zoom_way(payload):
+    """A zoom drive's direction (+1 tele, -1 wide, 0 a stop), or None for any other command."""
+    if payload[:4] != b"\x81\x01\x04\x07":
+        return None
+    return {0x20: 1, 0x30: -1}.get(payload[4] & 0xF0, 0)
 
 
 def zoom_absolute(z):
@@ -256,6 +264,7 @@ class Client:
         self._target = None             # (ip, port) once the name resolves
         self._pending = []              # [(type, kind or readback name, sent at)] awaiting a reply, in order
         self._waiting = None            # the pending entry of the (rate-limited) command awaiting its ack
+        self._zoom_way = 0              # which way the zoom was last sent driving (zoom_way)
         self._last_send = -1e9
         self._next_poll = 0.0
         self._urgent = []               # commands to send now, ahead of everything (Stop)
@@ -348,6 +357,9 @@ class Client:
     def _send(self, ptype, payload):
         self._seq = (self._seq + 1) & 0xFFFFFFFF if ptype != CONTROL else 0
         self._sock.sendto(header(ptype, payload, self._seq), self._target)
+        way = zoom_way(payload) if ptype == COMMAND else None
+        if way is not None:
+            self._zoom_way = way
         return self._seq
 
     def _step(self):
@@ -367,6 +379,10 @@ class Client:
             with self.lock:
                 kind = next(iter(self.slots), None)
                 payload = self.slots.pop(kind) if kind is not None else None
+                turning = payload is not None and (zoom_way(payload) or 0) * self._zoom_way < 0
+                if turning:                     # the Tongveo acknowledges a drive the other way and
+                    self.slots = {kind: payload, **self.slots}      # ignores it, unless it is stopped first
+                    payload = zoom_stop()
             if payload is not None:
                 self._send(COMMAND, payload)
                 self._waiting = (COMMAND, kind, now)
@@ -375,6 +391,8 @@ class Client:
                 # rate holds on average; never earlier than one interval ago, so no burst
                 interval = 1.0 / self.rate
                 self._last_send = max(self._last_send + interval, now - interval)
+                if turning:
+                    self._last_send = max(self._last_send, now + TURN_GAP - interval)
                 self._note_sent(now, kind)
         if now >= self._next_poll:
             self._next_poll = now + POLL

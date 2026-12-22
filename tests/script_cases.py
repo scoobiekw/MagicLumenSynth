@@ -285,6 +285,42 @@ case("JOYSTICK", "a touch drives the speeds, squared past the dead zone; let go,
 case("JOYSTICK", "an ordinary pad's block sends nothing and stays where it was let go",
      node("pad", "XY", tag="joystick:-|" + STICK.split(":")[1], messages=(True, True, False, False), x=0.5, y=0.5), [
          touch(True), hand("x", 0.9), touch(False), expect(x=0.9, sent=[])])
+SHARED = f"{OUT1}=2 {OUT2}=3\n2=X / Y\n3=Pan / Tilt\njoystick:-|" + STICK.split(":")[1]
+SHARED_MESSAGES = (True, True, False, False, True, True)
+case("NEST_FADER+JOYSTICK", "routed to a PTZ camera, or its tab picked, it goes to its middle and sends nothing",
+     node("pad", "XY", tag=SHARED, messages=SHARED_MESSAGES, x=0, y=0), [
+         init(), target(1, 2), expect(x=0, y=0, sent=[]), target(2, 2), expect(x=0.5, y=0.5, sent=[]),
+         target(1, 2), hand("x", 0.1), expect(x=0.1), hear(OUT1, 3), expect(took=[True], x=0.5, y=0.5, sent=[])],
+     around=[label("pad_name")])
+case("NEST_FADER+JOYSTICK", "a finger on it isn't moved by the routing",
+     node("pad", "XY", tag=SHARED, messages=SHARED_MESSAGES, x=0, y=0), [
+         init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 3), expect(took=[True], x=0.9, y=0, sent=[])],
+     around=[label("pad_name")])
+
+# ------------------------------------------------------------ SPRING, AUTO: a PTZ camera's focus and modes
+case("SPRING", "let go, it goes back to its middle and sends 0 to the one the touch began on",
+     node("f", "FADER", tag="spring:-|/c/focus_speed", messages=(False, True), x=0.5), [
+         touch(True), hand("x", 0.9), expect(x=0.9, sent=[]), touch(False), expect(x=0.5, sent=[["/c/focus_speed", [0]]])])
+case("SPRING", "an ordinary parameter's block stays where it was let go",
+     node("f", "FADER", tag="spring:-|/c/focus_speed", messages=(True, False), x=0.5), [
+         touch(True), hand("x", 0.9), touch(False), expect(x=0.9, sent=[])])
+case("NEST_FADER+SPRING", "routed elsewhere while held, it still stops the camera",
+     node("f", "FADER", tag=f"{OUT1}=3\n2=Hue\n3=Focus\nspring:-|/c/focus_speed", messages=(False, True, True), x=0.5), [
+         init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 2), touch(False),
+         expect(took=[True], x=0.9, sent=[["/c/focus_speed", [0]]])],
+     around=[label("f_name")])
+case("AUTO", "shows the routed camera's mode, bright on auto and dim by hand; a tap changes it",
+     node("af", tag=f"{OUT1}=2 {OUT2}=3\n3=/lumensynth/cam1\nat 3=10 20 30 40\nauto focus_mode AF MF", messages=(True, True, True)), [
+         init(), target(1, 2, (1, 0.8, 0.6)), expect({"af_label.visible": False}, visible=False), press(), release(),
+         expect(sent=[]), target(2, 2, (1, 0.8, 0.6)),
+         expect({"af_label.visible": True, "af_label.text": "AF", "af_label.frame": [10, 20, 30, 40]},
+                visible=True, color=[1, 0.8, 0.6], frame=[10, 20, 30, 40]),
+         hear("/lumensynth/cam1/focus_mode", "manual"),
+         expect({"af_label.text": "MF"}, took=[True], color=[0.35, 0.28, 0.21], sent=[]),
+         press(), release(), expect({"af_label.text": "AF"}, sent=[["/lumensynth/cam1/focus_mode", ["auto"]]]),
+         press(), release(), expect({"af_label.text": "MF"}, sent=[["/lumensynth/cam1/focus_mode", ["manual"]]]),
+         hear("/lumensynth/cam1/iris", 1), expect(took=[False])],
+     around=[label("af_label")])
 
 FX_A, FX_B = "/lumensynth/side_a_fx/mix", "/lumensynth/side_b_fx/mix"
 case("DOUBLE_TAP", "two taps send back where it was, then the reset",
