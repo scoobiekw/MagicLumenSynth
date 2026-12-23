@@ -22,6 +22,10 @@
     "mode": ["all", "rgb", "spectrum"],
     "unit": ["beats", "seconds", "frames"]
   },
+  "displace": {
+    "push": ["own_slopes", "map_slopes", "map_push"],
+    "edge": ["clamp", "mirror", "repeat", "black"]
+  },
   "dmx_in": {
     "protocol": ["artnet", "sacn"],
     "channels": ["mono", "rgb", "rgbw"],
