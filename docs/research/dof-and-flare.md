@@ -361,7 +361,9 @@ Map: #798. Order and blocking edges:
 ## 8. Open questions
 
 - **Per-module Quality naming** (section 4): follow #761.
-- **Which lens designs**, and whether their prescriptions are clear to ship (#800).
+- **Which lens designs**, and whether their prescriptions are clear to ship (#800): answered in
+  [flare-ghosts.md](flare-ghosts.md). Four designs from expired patents, with the tables in
+  `shaders/FlareLenses.glsl`.
 - **Halo and streak**: kept as named looks beside the physical ghosts, or left out?
   Recommended: kept, 0 by default (#804).
 - **Does the gather's bokeh need sprites?** tilter says points under about 10 px won't make
