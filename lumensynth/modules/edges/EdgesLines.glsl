@@ -43,7 +43,7 @@ void flow_dog(vec2 p, out float response, out vec2 gradient)
         for (int k = 1; k <= reach; k++) {
             vec2 g, t;
             float a;
-            flow_at(q, g, t, a);
+            paint_flow(pass_tensor, q / resolution, g, t, a);
             if (k == 1) t *= float(way);
             else if (dot(t, last) < 0.0) t = -t;
             last = t;

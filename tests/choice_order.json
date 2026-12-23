@@ -129,5 +129,8 @@
   },
   "viewer": {
     "follows": ["its_wire", "selected", "output"]
+  },
+  "watercolour": {
+    "wash": ["quick", "painted"]
   }
 }
