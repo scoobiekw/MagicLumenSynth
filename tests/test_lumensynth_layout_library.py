@@ -225,6 +225,47 @@ def test_the_mark_of_a_control_on_a_page_shows_its_page_and_tab_and_selects_it(p
 
 
 @in_a_browser
+def test_after_a_search_the_keys_are_the_pages_again_once_a_control_is_selected(page):
+    _, _, b = page
+    b.evaluate("document.getElementById('efind').focus()")
+    find(b, "hue")
+    x, y = b.evaluate(f"(() => {{ const i = {BUILDER}.items.find(i => i.w.kind === 'fader' && !i.tabs && !i.parent), [x, y, w, h] = {BUILDER}.frameOf(i),"
+                      " s = document.getElementById('eov').getBoundingClientRect(); return [s.left + (x + w / 2) * s.width / 1024, s.top + (y + h / 2) * s.height / 768]; })()")
+    b.drag([x, y], [x, y], steps=1)
+    assert b.evaluate(f"!!{BUILDER}.selected && document.activeElement.id") != "efind"
+    b.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Delete', bubbles: true}))")
+    until_true(b, f"({BUILDER}.state.undo || '').startsWith('Remove ')", why="Delete was still the search's")
+
+
+@in_a_browser
+def test_a_tap_is_not_lost_when_the_layout_changes_under_the_finger(page):
+    _, _, b = page
+    find(b, "s1 hue")
+    row = f"{LISTED}[0]"
+    x, y = b.evaluate(f"(() => {{ const r = {row}.getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; }})()")
+    b.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=1)
+    wid = b.evaluate(f"{BUILDER}.items.find(i => i.w.kind === 'fader' && !i.tabs && !i.parent).id")
+    b.evaluate(f"{BUILDER}.ask({{do: 'remove', page: 'perform', id: {json.dumps(wid)}}})")
+    until_true(b, f"{BUILDER}.pending === 0 && !!{BUILDER}.state.undo", why="the edit never came back")
+    b.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=1)
+    added(b, "the tap added nothing")
+
+
+@in_a_browser
+def test_a_moment_with_no_page_known_doesnt_lose_the_place(page):
+    _, _, b = page
+    go(b, "follows")
+    go(b, "follows 2")
+    inside = trail(b)
+    assert len(inside) == 3
+    hide = "document.getElementById('stage').firstChild.style.display = '%s'; window.__lumen.builder.select(null)"
+    b.evaluate(hide % "none")                                           # as while a layout is being put back
+    assert b.evaluate(f"{BUILDER}.here.page") is None and trail(b) == ["Patch"]
+    b.evaluate(hide % "")
+    assert trail(b) == inside
+
+
+@in_a_browser
 def test_a_text_and_a_box_are_added_and_the_text_is_set_from_edit(page):
     _, builder, b = page
     go(b, "blank")

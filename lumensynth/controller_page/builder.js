@@ -195,7 +195,8 @@ function refill() {                     // an open list, as the state is now
   if (menu.filled === fillEdit) { if (sel) fillEdit(); else closePanes(); }
   if (menu.filled === fillPages) { if (here.page) fillPages(); else closePanes(); }
 }
-function select(id) { sel = id; closePanes(); render(); }
+function select(id) { sel = id; toPage(); closePanes(); render(); }
+function toPage() { if (addPane.contains(document.activeElement)) document.activeElement.blur(); }      // the keys are the page's again, not the search's
 function closePanes() { menu.classList.remove("open"); if (picking) { picking = null; showLibrary(); } }     // the Library stays
 
 // ---- a drag: a move by the widget's body, a resize by a corner of the one selected
@@ -475,7 +476,7 @@ const view = () => picking || library;
 const shelf = () => shelved || !!picking;               // whether its panel is open
 let listing = null, listingOf = [], listed = null;      // the places as last made, what they were made of, and those the panel shows
 function places() {
-  const {page, tab} = here, of = [state.doc, has, state.palette, page, tab];
+  const {page, tab} = here, of = [state.doc, has, state.palette, state.colours, page, tab];
   if (listing && of.every((v, k) => v === listingOf[k])) return listing;
   listingOf = of;
   const on = new Map(), put = (key, it, t) => { if (!on.has(key)) on.set(key, []); on.get(key).push({it, tab: t}); };
@@ -544,7 +545,7 @@ const FOUND_MOST = 80;                  // rows a search lists: past them, more 
 function drawLibrary() {
   const v = view(), list = $("elist"), trail = $("etrail"), types = $("etypes"), was = list.scrollTop, way = [listed = places()];
   for (const key of v.level) { const next = way[way.length - 1].kids.find(k => k.key === key); if (!next) break; way.push(next); }
-  v.level = way.slice(1).map(p => p.key);               // what is gone from the patch is gone up from
+  const level = way.slice(1).map(p => p.key);           // as far down v.level as there is now: that is kept, for a page shown again in a moment
   const at = way[way.length - 1], find = v.find.trim().toLowerCase(), go = (...level) => { v.level = level; drawLibrary(); list.scrollTop = 0; };
   const button = (into, text, act) => { const b = Object.assign(document.createElement("button"), {type: "button", textContent: text, onclick: act}); into.append(b); return b; };
   const small = (b, text) => b.append(Object.assign(document.createElement("small"), {textContent: text}));
@@ -556,7 +557,7 @@ function drawLibrary() {
   trail.textContent = "";
   way.forEach((p, k) => {
     if (k) trail.append(" › ");
-    button(trail, p.label, () => go(...v.level.slice(0, k))).disabled = p === at;
+    button(trail, p.label, () => go(...level.slice(0, k))).disabled = p === at;
   });
   if (find && at.key) button(trail, "Search the whole patch", () => go()).id = "ewiden";
   list.textContent = "";
@@ -600,7 +601,7 @@ function drawLibrary() {
       if (!count) continue;
       any = true;
       if (k.head && k.head !== head) say(head = k.head);
-      const b = button(list, `${k.label} (${count})`, () => { if (!lifted) go(...v.level, k.key); });
+      const b = button(list, `${k.label} (${count})`, () => { if (!lifted) go(...level, k.key); });
       b.className = "eplace"; b.dataset.key = k.key;
       if (k.small) small(b, k.small);
       if (!picking && k.whole) { b.row = k.whole; b.title = "Drag it onto the page to add it whole"; }
@@ -620,11 +621,11 @@ function showLibrary() {                // its panel open or shut, and the page 
 // of the places a control is on ({it, tab}), the one to go to: shown now, else on this page, else the first
 const nearest = seen => seen.find(s => items.includes(s.it) && (!s.tab || !here.tab || s.tab === here.tab.id)) || seen.find(s => s.it.page === here.page) || seen[0];
 function reveal({it, tab}) {            // its page and its tab shown, and it selected there
-  playing = false; closePanes();
+  playing = false; toPage(); closePanes();
   const {page} = it, all = (page.tabs || []).map(t => t.id), may = tab ? [tab] : it.tabs || all;
   const want = here.page === page && here.tab && may.includes(here.tab.id) ? here.tab.id : may[0], goes = (state.pages[page.id] || {goes: []}).goes;
   const k = all.indexOf(want);
-  if (here.page !== page || here.tab && want && want !== here.tab.id) {
+  if (here.page !== page || want && (!here.tab || want !== here.tab.id)) {
     if (goes.length && (here.page !== page || goes.length === all.length)) goTo(goes[k] || goes[0]);
     const row = widgets().find(i => i.page === page && i.w.kind === "tab_row" && i.w.settings && i.w.settings.tabs), n = row && control(row);
     if (n && want) n.set("x", row.w.settings.tabs.indexOf(want), "script");
@@ -633,7 +634,8 @@ function reveal({it, tab}) {            // its page and its tab shown, and it se
   later();
 }
 function add(row, centre) {
-  playing = false;
+  if (!here.page) return;
+  playing = false; toPage();
   addedFrom = new Set(widgets().map(i => i.id));
   const what = ["from", "whole", "blank", "bind"].find(k => row[k]), waits = library.unplaced && row.waits;
   ask({do: "add", page: here.page.id, [what]: row[what], centre: centre.map(Math.round), ...(waits && waits.tab && here.tab ? {only: here.tab.id} : alone())});
@@ -662,9 +664,8 @@ function put(e, cancelled) {
   if (!lift || e.pointerId !== lift.pointer) return;
   const {ghost, button} = lift, [x, y] = at(e);
   lift = null;
-  if (state && places() !== listed) drawLibrary();              // what changed while it held the pointer
+  setTimeout(() => { lifted = false; if (on && state && !lift) render(); }, 50);    // past the click this ends in: a row drawn again would lose it, and a drag's adds nothing
   if (!ghost) return;
-  setTimeout(() => { lifted = false; }, 50);            // past the click that ends the drag: a key's on a row is one to add it
   ghost.remove();
   if (cancelled || !state || !here.page || x < 0 || y < 0 || x > W || y > H) return;
   add(button.row, [x, y]);
@@ -695,7 +696,7 @@ $("eregen").addEventListener("click", () => pane(fillRegenerate));
 $("ewarn").addEventListener("click", () => pane(fillWarnings));
 $("eflip").addEventListener("click", () => bar.classList.toggle("top"));
 window.addEventListener("keydown", e => {
-  if (!on || playing || e.target.tagName === "INPUT") return;
+  if (!on || playing || e.target.tagName === "INPUT" && e.target.type !== "checkbox") return;
   const step = e.shiftKey ? 1 : grid(), move = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[e.key];
   const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z", y = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y";
   if (move && sel) nudge(...move);
