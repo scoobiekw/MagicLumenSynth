@@ -10,7 +10,7 @@ void main()
     vec2 p = gl_FragCoord.xy;
     vec2 gradient, tangent;
     float anisotropy;
-    flow_at(p, gradient, tangent, anisotropy);
+    paint_flow(pass_tensor, p / resolution, gradient, tangent, anisotropy);
     float blur = smoothing * smoothing;
     float sigma_e = sqrt(pow(max(0.25 * width, 0.35), 2.0) + blur), sigma_r = sqrt(pow(1.6 * max(0.25 * width, 0.35), 2.0) + blur);
     int reach = int(ceil(2.5 * sigma_r));

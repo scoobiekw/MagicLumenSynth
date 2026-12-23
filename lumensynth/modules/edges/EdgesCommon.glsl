@@ -1,7 +1,7 @@
 // What the Edges' passes share (scoobiekw/MagicLumenSynth#259, #292): its uniforms, reading its
-// input (bilinear, premultiplied linear), the luma edges are found on (sRGB-encoded, Rec.709), and
-// the edge flow: the structure tensor (E, F, G) of that luma, smoothed (tensor.frag), whose
-// orientation is the way the edge runs at each pixel.
+// input (bilinear, premultiplied linear) and the luma edges are found on (sRGB-encoded, Rec.709).
+// The edge flow (the way an edge runs at each pixel: tensor.frag's smoothed structure tensor) and
+// Paint are shaders/LumenPaint.glsl's, which the passes that use them include after this file.
 uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;
@@ -37,6 +37,11 @@ vec4 input_at(vec2 q)               // bilinear, q in px as gl_FragCoord (wires 
                mix(input_texel(i + ivec2(0, 1)), input_texel(i + ivec2(1, 1)), f.x), f.y);
 }
 
+vec4 paint_source(vec2 q)          // what LumenPaint.glsl paints, and finds the edge flow of: the input
+{
+    return input_at(q);
+}
+
 bool from_wire()                    // the lines are a phase or coordinates wire's contours
 {
     return source == 1 && plug_picture == 1 && (kind_picture == KIND_PHASE || kind_picture == KIND_COORDINATES);
@@ -65,19 +70,6 @@ float luma_at(vec2 q)               // blurred by `smoothing`: 5 taps, sigma = s
     float r = smoothing * 1.41421356;
     return 0.5 * l + 0.125 * (luma(source_at(q + vec2(r, r))) + luma(source_at(q + vec2(-r, r)))
                               + luma(source_at(q + vec2(r, -r))) + luma(source_at(q + vec2(-r, -r))));
-}
-
-// The edge flow at q (px): the smoothed structure tensor's directions. gradient: across the edge
-// (unsigned: the tensor has no sign); tangent: along it; anisotropy 0 (no direction) .. 1 (a clean edge).
-void flow_at(vec2 q, out vec2 gradient, out vec2 tangent, out float anisotropy)
-{
-    vec3 t = texture(pass_tensor, q / resolution).rgb;
-    float e = t.x, f = t.y, g = t.z;
-    float root = sqrt((e - g) * (e - g) + 4.0 * f * f);
-    float angle = 0.5 * atan(2.0 * f, e - g + 1e-12);
-    gradient = vec2(cos(angle), sin(angle));
-    tangent = vec2(-gradient.y, gradient.x);
-    anisotropy = root / max(e + g, 1e-6);
 }
 
 float normal_cdf(float x)           // Phi(x), by Abramowitz and Stegun 7.1.26 (error under 1.5e-7)
