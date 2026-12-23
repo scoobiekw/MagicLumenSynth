@@ -2334,7 +2334,9 @@ class App:
         except RuntimeError:                # the patch went (closed) since
             return None
         section = patch.pop(controller_layout.FIELD, None)      # host.patch()'s own copy
-        return (patch_signature(patch), self.patch_name, json.dumps(settings.read_touchosc(self.folder)["palette"], sort_keys=True),
+        # a module read again (a plugin rescanned) has a manifest of its own, the patch the same
+        manifests = tuple((i.id, id(i.manifest)) for i in list(host.graph.instances.values()))
+        return (patch_signature(patch), manifests, self.patch_name, json.dumps(settings.read_touchosc(self.folder)["palette"], sort_keys=True),
                 json.dumps(section, sort_keys=True, default=str))
 
     def serve_touchosc(self, setting):

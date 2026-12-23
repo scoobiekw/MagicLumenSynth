@@ -360,12 +360,12 @@ class WebController:
         self._listener = None
 
     # ------------------------------------------------------------ the server
-    def start(self, port, bind="0.0.0.0"):
+    def start(self, port, bind="0.0.0.0", alone=False):
         """Serve on `port` (0: any free one) on every network (`bind`: tests give 127.0.0.1).
         True if it serves. A port another program has on any of this computer's addresses,
         127.0.0.1 alone included, is refused (tcp_port.py), so every link of urls() is this page's."""
         self.stop()
-        self.alone = False
+        self.alone = alone
         try:
             server = tcp_port.HttpServer((bind, port), _handler(self))
         except OSError as e:
@@ -385,8 +385,7 @@ class WebController:
     def start_alone(self, port):
         """Serve on `port` to this computer alone, for the layout editor while the web controller is
         off. True if it serves."""
-        self.alone = self.start(port, bind="127.0.0.1")
-        return self.alone
+        return self.start(port, bind="127.0.0.1", alone=True)
 
     def editor_open(self):
         """Whether a layout editor's window has its socket open."""
@@ -569,7 +568,12 @@ class WebController:
     def full(self, page=""):
         """Whether another page can't connect (`page`'s own old sockets don't count: it replaces them)."""
         with self.lock:
-            return len([c for c in self.clients if not (page and c.page == page)]) >= MAX_CLIENTS
+            return self._places([c for c in self.clients if not (page and c.page == page)]) >= MAX_CLIENTS
+
+    @staticmethod
+    def _places(clients):
+        """How many of MAX_CLIENTS `clients` take: the layout editor's window takes none."""
+        return sum(not c.local for c in clients)
 
     def attach(self, sock, peer, code, page="", local=False):
         """Serve one page's WebSocket (after the handshake) until it closes. False: too many. A
@@ -580,7 +584,7 @@ class WebController:
         with self.lock:
             old = [c for c in self.clients if page and c.page == page]
             self.clients = [c for c in self.clients if c not in old]
-            if len(self.clients) >= MAX_CLIENTS or self.server is None:
+            if self.server is None or not local and self._places(self.clients) >= MAX_CLIENTS:
                 self.clients += old
                 client.send_raw(close_frame(CLOSE_FULL))
                 return False
@@ -692,15 +696,16 @@ class WebController:
             told = self._answer(client, asked)
         finally:
             client.answering = False
-        if told is not None and told != self.layout.version:    # the patch changed since: what it edits, as it is now
+        reading = self.builder.reading
+        if told is not None and reading is not None and reading["nodes"] is not told["nodes"]:    # the patch changed since: as it is now
             try:
                 client.send({"editing": self.builder.state()})
             except ValueError:                  # its turn is over
                 pass
 
     def _answer(self, client, asked):
-        """Do a page's {"edit"} and answer it (`_edit`): the layout's version it was told the
-        builder's state at, or None when it isn't editing."""
+        """Do a page's {"edit"} and answer it (`_edit`): the builder's state it was told, or None
+        when it isn't editing."""
         builder, error, held = self.builder, None, False
         try:
             if asked == "begin":
@@ -728,11 +733,10 @@ class WebController:
             log.exception("web controller: a page's edit")
             error, state = "The edit failed: the app's log says why", None
             builder.end(client)
-        version = self.layout.version
         self.follow()
         self._send_layout(client)
         client.send({"editing": state, **({"error": error} if error else {}), **({"held": True} if held else {})})
-        return version if state is not None and builder.editor is client else None
+        return state if builder.editor is client else None
 
     def tell_editing(self):
         """Tell every page whether it may edit the layout now: File > Settings > Web controller >
@@ -892,6 +896,9 @@ def _handler(controller):
             self.wfile.write(body)
 
         def do_GET(self):
+            if controller.alone and self.client_address[0] != "127.0.0.1":     # kept open from before it was switched off
+                self.close_connection = True
+                return self._send(403, REFUSED_PAGE.encode(), "text/html; charset=utf-8")
             url = urlsplit(self.path)
             if url.path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
                 # the Home Screen's icon: Safari asks for it without the code, which must not count
@@ -931,7 +938,7 @@ def _handler(controller):
             asked = parse_qs(urlsplit(self.path).query)
             page = (asked.get("c") or [""])[0][:32]
             local = "host" in asked and self.client_address[0] == "127.0.0.1"
-            if controller.full(page):
+            if not local and controller.full(page):
                 return self._send(503, b"too many controllers", "text/plain")
             self.send_response(101)
             self.send_header("Upgrade", "websocket")

@@ -86,6 +86,8 @@ def test_an_edit_arranges_the_layout_kept_and_leaves_it_as_it_was_generated(runn
     me = object()
     host_edit = lambda op: builder.edit(me, op)       # noqa: E731
     state = builder.begin(me)
+    assert made == [1]                                                   # made afresh as the editing starts
+    made.clear()
     kept, read = copy.deepcopy(layout._kept[1]), copy.deepcopy(builder.kept[1].fresh)
     page = next(p for p in state["doc"]["pages"] if p["id"] == "perform")
     fader = placed(state["doc"], "perform")[SATURATION][0]

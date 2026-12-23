@@ -133,7 +133,8 @@ class ServedLayout:
         self._failed = (_NONE, 0.0)             # (signature(), clock()) when making it last failed
 
     def refresh(self, force=False):
-        """Make the layout again if signature() changed (or `force`, or there is none yet): an update
+        """Make the layout again if signature() changed (or `force`, which keeps nothing of the last,
+        or there is none yet): an update
         of the nodes that changed when only those did, else a whole layout. True if a version was
         made. Never raises."""
         with self.build_lock:
@@ -145,6 +146,8 @@ class ServedLayout:
                 failed_sig, failed_at = self._failed
                 if sig == failed_sig and self.clock() - failed_at < RETRY:
                     return False            # it failed as it is: again once that changes, or later
+                if force:
+                    self._kept = (_NONE, None)
                 fresh = self._fresh(sig)
                 if fresh is None:
                     return False

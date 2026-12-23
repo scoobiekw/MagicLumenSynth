@@ -4,6 +4,7 @@ playing the page, on 127.0.0.1; its settings (settings.read_controller) and the 
 (qr.py, read back with OpenCV's QR detector); and two controllers at 60 messages a second on the
 Performance instrument holding the frame rate."""
 import base64
+import http.client
 import io
 import json
 import os
@@ -532,6 +533,35 @@ def test_the_pictures_buttons_show_are_versioned_in_feedback_and_served_as_jpegs
     finally:
         page.close()
         controller.stop()
+
+
+def test_the_layout_editor_takes_no_tablets_place_and_always_gets_in(wc):
+    pages = [Page(wc.port, query="&host=1")] + [Page(wc.port) for _ in range(web_controller.MAX_CLIENTS)]
+    try:
+        assert all(p.status == 101 for p in pages) and connected(wc, web_controller.MAX_CLIENTS)
+        pages.pop(0).close()
+        pages.append(Page(wc.port, query="&host=1"))
+        assert pages[-1].status == 101 and Page(wc.port).status == 503
+    finally:
+        for p in pages:
+            p.close()
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac has no 127.0.0.2")
+def test_a_connection_open_from_before_is_refused_once_it_serves_this_computer_alone(wc):
+    wc.start(0)                                         # on every network
+    port = wc.port
+    other = http.client.HTTPConnection("127.0.0.1", port, timeout=5, source_address=("127.0.0.2", 0))       # another computer's
+    try:
+        other.request("GET", f"/?k={CODE}")
+        answer = other.getresponse()
+        assert answer.status == 200 and answer.read()
+        assert wc.start_alone(port), wc.error
+        other.request("GET", f"/?k={CODE}")
+        assert other.getresponse().status == 403
+        assert get(wc, f"/?k={CODE}")[0] == 200 and wc.status()["running"] is False
+    finally:
+        other.close()
 
 
 def test_at_most_max_clients_pages(wc):
