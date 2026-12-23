@@ -20,10 +20,11 @@ let shelved = false, picking = null;    // picking: the same while it is picked 
 let only = false;                       // an edit is one to the tab shown alone, not to every tab that shares the widget
 let visit = null;                       // what to show once the edit asked has made it: {had: the ids there were, tabsOf: the page a tab was added to, or null for a page, or page: the one to show}
 let wanted = false;                     // this page asked to edit, and hasn't asked to stop
+let asking = false;                     // it asked to edit, and no answer has come: one lost with its socket is asked for again
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
 function ask(edit, shows) {
-  if (typeof edit === "string") { wanted = edit !== "end"; pending = []; since = ++numbers; wsSend({edit, n: since}); return; }
+  if (typeof edit === "string") { wanted = asking = edit !== "end"; pending = []; since = ++numbers; wsSend({edit, n: since}); return; }
   const last = pending[pending.length - 1];
   if (last && !last.n && shows && shows.to && last.to && last.id === shows.id && last.edit.only === edit.only) {   // still waiting: where it ends up
     last.to = shows.to; last.edit = edit;
@@ -746,7 +747,7 @@ builder.offered = may => {              // whether pages may edit: on connect, a
 builder.hello = h => {
   builder.offered(h.edit);
   kept = [];
-  if (on || HOST && !wanted) ask("begin");      // the editor's window starts editing by itself; or back on a new socket: the turn at editing went with the old one
+  if (on || asking || HOST && !wanted) ask("begin");      // the editor's window starts editing by itself; or back on a new socket: the turn at editing, or the answer to asking for it, went with the old one
 };
 function settle() {                      // the layout held for the answer
   const drew = kept.some(m => m.layout || m.parts);
@@ -754,6 +755,7 @@ function settle() {                      // the layout held for the answer
   kept = [];
   if (drew) for (const n of updating) n.env.update();         // the tab rows put back the page and tab shown now, not a frame on
 }
+builder.waits = () => asking || pending.some(p => p.n);      // the host is at work for this page
 builder.keeps = m => { if (!pending.length || !pending[0].n) { remade = remade || !m.moves; return false; } kept.push(m); return true; };
 function merged(m) {                    // the state, of which the host says what changed ("parts": of those by id, entry by entry)
   const s = {...state, ...m.editing};
@@ -768,6 +770,7 @@ builder.heard = m => {
   const done = pending.length && pending[0].n === m.n ? pending.shift() : null;
   settle();
   if (m.n < since) return;
+  asking = false;
   if (m.error) { say(m.error, m.held); if (done && done.visits) visit = null; }
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn

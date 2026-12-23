@@ -1,9 +1,10 @@
 // ------------------------------------------------------------ the connection: reconnect with backoff, the layout
 // (only when it changed) and every value on each connect; a ping every 2 s (and to notice a silent drop)
 let ws = null, backoff = 250, online = false, paired = true, pingTimer = 0, lastPong = 0, retry = 0;
-const builder = {hello() {}, heard() {}, drawn() {}, offered() {}, keeps() { return false; }};   // the edit mode's hooks (the builder, below)
+const builder = {hello() {}, heard() {}, drawn() {}, offered() {}, keeps() { return false; }, waits() { return false; }};   // the edit mode's hooks (the builder, below)
 const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its new socket replaces its old one
 const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
+const BUSY = 20000;                 // the same while an edit's answer is due: the host answers no ping until it is done
 function arranged(m) { if (m.layout) layout(m.layout); else if (m.update) update(m.update); else if (m.parts) regrouped(m.parts); else moves(m.moves); }
 function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function send(obj) { wsSend(obj); }
@@ -42,7 +43,7 @@ function connect() {
     backoff = 250; lastPong = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => { if (me.readyState !== 1) return;
-      if (performance.now() - lastPong > STALE) { abandon(); backoff = 250; lost("Offline, reconnecting…"); return; }
+      if (performance.now() - lastPong > (builder.waits() ? BUSY : STALE)) { abandon(); backoff = 250; lost("Offline, reconnecting…"); return; }
       wsSend({ping: performance.now()}); }, 2000);
   };
   me.onmessage = e => {
