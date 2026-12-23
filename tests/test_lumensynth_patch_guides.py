@@ -104,11 +104,16 @@ def test_a_patch_file_without_a_known_category_still_opens_from_the_menu(tmp_pat
     assert dict(bundled.categories())[bundled.OTHER] == ["Odd", "Plain, renamed"]
 
 
+# Kept at an older version on purpose: the Studio's patch lays layer B over A as Magic Moire Studio does
+# (test_lumensynth_patches.py holds it to that), which Alpha did until Mixer 0.4.0 made it a crossfade.
+KEPT = {("magic_moire_studio", "blend"): "0.3.0", ("magic_moire_studio", "over_background"): "0.3.0"}
+
+
 @pytest.mark.parametrize("stem, doc", patch_files(), ids=[s for s, _ in patch_files()])
 def test_every_bundled_patch_runs_the_latest_modules(stem, doc):
     """A demo is read-only and always shows the modules as they are now: none of the app's own is
     pinned to a version, replaced, or set by a parameter or choice since renamed or retired; a
-    MilkDrop preset it carries is pinned at the controls every preset has now."""
+    MilkDrop preset it carries is pinned at the controls every preset has now. KEPT are the exceptions."""
     registry = Registry()
     for inst in doc["instances"]:
         where = f"patches/{stem}.json's {inst['id']}"
@@ -119,7 +124,7 @@ def test_every_bundled_patch_runs_the_latest_modules(stem, doc):
             if text["dialect"] == "milkdrop":
                 assert inst.get("version") == milkdrop_sources.version(text["text"]), f"{where} is pinned to an old version"
             continue
-        assert "version" not in inst, f"{where} is pinned to {inst.get('version')}: leave it out, so it runs the latest"
+        assert inst.get("version") == KEPT.get((stem, inst["id"])), f"{where} is pinned to {inst.get('version')}: leave it out, so it runs the latest"
         manifest = registry.get(inst["module"])
         for pid, value in (inst.get("params") or {}).items():
             p = manifest.parameter(pid)
