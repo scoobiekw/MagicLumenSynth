@@ -39,6 +39,7 @@ import struct
 import threading
 import uuid
 
+from . import saved_colours
 from . import tcp_port
 from . import touchosc_wire
 from .matrix import USE_TAKE
@@ -170,7 +171,7 @@ class Connection:
 
 # ------------------------------------------------------------ what the layout shows
 VALUES = ("params", "glide", "depth", "range", "per_beat", "mods", "position")      # an instance's
-PLAYED = ("clock", "stage_white", "transport")                                      # the patch's
+PLAYED = ("clock", "stage_white", "transport", saved_colours.FIELD)                 # the patch's
 
 
 def patch_signature(patch):

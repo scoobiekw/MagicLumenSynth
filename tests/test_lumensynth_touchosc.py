@@ -448,6 +448,13 @@ def everything_picked(h):
             or h.graph.instances[iid].values.targets.get(matrix.USE_TAKE)}
 
 
+def coloured(h):
+    """What the Colours page plays (#867): the marked colours of what feeds the Source matrix, each with its opacity."""
+    fed = {w["from"][0] for w in h.patch()["wires"] if w["to"][0] == "sources"}
+    patterns = [i for i in sorted(fed) if h.graph.instances[i].manifest.id == "pattern"]
+    return {(i, p) for i in patterns for p in ("color", "background", "background_opacity")}
+
+
 def pages(blob):
     """Perform's pages, page1, page2, ... (its tab row shows one at a time)."""
     return [n for n in perform_group(blob).findall("children/node") if n.get("type") == "GROUP"]
@@ -504,8 +511,9 @@ def own_messages(n):
 
 
 def played(page):
+    """A page's controls, but a wheel: the bar beside it plays its value."""
     return [n for n in page.findall("children/node")
-            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] != ["targets"]]
+            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] not in (["targets"], ["wheel"])]
 
 
 def paths(n):
@@ -516,11 +524,11 @@ def paths(n):
 def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measured_budget(instrument):
     blob, info = instrument_layout(instrument)
     spares = {("sources", "output9"), ("destinations", "output5")}     # the Matrices' spare outputs: nothing to route
-    assert info["laid_out"] == len(everything_picked(instrument) - spares) and info["left_out"] == []
+    assert info["laid_out"] == len(everything_picked(instrument) - spares | coloured(instrument)) and info["left_out"] == []
     assert info["pages"] == ["A1", "A2", "A FX", "A Kaleido", "B1", "B2", "B FX", "B Kaleido", "Logo", "Mirrors",
                              "Composition"]                  # as the rig's Resolume tabs; the master's last
     assert info["master"] == ["Setup", "Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Dest",
-                              "Perform"]
+                              "Colours", "Perform"]
     assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return",
                              "Routing settings"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
@@ -643,11 +651,11 @@ def nest_page(blob):
 def test_the_master_pager_is_setup_the_slots_and_perform_picked_from_the_top_bar(instrument):
     """The master pager's steps: Setup, then as the rig's Nest One, Nest Two, ...: a step per output
     of the Source matrix (its label), sharing the Nest page, then the Destinations Matrix's own page
-    (#632; its short label), then Perform, shown at the start. Hidden (#727): the top bar picks them."""
+    (#632; its short label), the Colours page (#867), then Perform, shown at the start. Hidden (#727): the top bar picks them."""
     blob, _ = instrument_layout(instrument)
     top = tab_row(blob, "master")
     slots = ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
-    assert [text for text, _, _, _ in top] == ["Setup"] + slots + ["Dest", "Perform"]
+    assert [text for text, _, _, _ in top] == ["Setup"] + slots + ["Dest", "Colours", "Perform"]
     assert [(t, n) for _, _, t, n in top[1:9]] == [(t, 8) for t in range(1, 9)] and len({p for _, p, _, _ in top[1:9]}) == 1
     root = tree(blob).find("node")
     radio = next(n for n in root.findall("children/node") if prop(n, "name") == "master")
@@ -1108,21 +1116,48 @@ def route(c, crosspoint, n):
     c.g.onReceiveOSC(c.lua.eval(f"{{'{crosspoint}', {{{{value = {n}}}}}}}"))
 
 
-def test_the_ptz_cameras_focus_springs_back(instrument):
-    """On the Nest page and the Setup page the PTZ head's focus is a fader that drives while it is
-    held (SPRING_SCRIPT): let go, it goes back to its middle and sends 0."""
+def test_a_ptz_cameras_zoom_and_focus_are_wheels_two_drags_long(instrument):
+    """scoobiekw/MagicLumenSynth#865: on the Nest page's panel and the Setup page the PTZ head's zoom
+    and focus positions are wheels (WHEEL_SCRIPT): two drags from end to end take each from one
+    end of its range to the other. No other control of the layout is one."""
     pytest.importorskip("lupa.lua51")
     blob, _ = instrument_layout(instrument)
-    head = "/lumensynth/ndi_ptz_head"
-    faders = [n for n in tree(blob).iter("node") if n.get("type") == "FADER" and f"{head}/focus_speed/norm" in paths(n)]
-    assert len(faders) == 2
-    for fader in faders:
-        c = Control(prop(fader, "script"), prop(fader, "tag"), [True])
-        c.self["values"]["x"] = 0.5
-        c.at(0).touch(True).move(x=0.9)
-        c.sent.clear()
-        c.at(500).touch(False)
-        assert c.self["values"]["x"] == 0.5 and c.sent == [(f"{head}/focus_speed", [0])]
+    head, xml = "/lumensynth/ndi_ptz_head", tree(blob)
+    wheels = [n for n in xml.iter("node") if touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or "")]
+    beside = {id(n): group for group in xml.iter("children") for n in group}
+    plays = []
+    for wheel in wheels:
+        name = prop(wheel, "name").removesuffix("_wheel")
+        value = next(n for n in beside[id(wheel)] if prop(n, "name") == name)
+        assert prop(wheel, "tag") == f"wheel {name} 0.5 1" and not wheel.findall("messages/osc")     # a drag: half the range
+        assert prop(value, "interactive") == "0" and all(m.findtext("send") == "1" for m in value.findall("messages/osc"))
+        (x, y, w, h), (bx, by, _, bh) = frame(wheel), frame(value)
+        assert w >= 25 and x + w < bx and (by, bh) == (y, h) and h >= touchosc_export.MIN_BODY      # its value's bar at its side
+        plays += paths(value)
+    assert sorted(plays) == [f"{head}/focus/norm"] * 2 + [f"{head}/zoom/norm"] * 2
+    assert not any("focus_speed" in a for n in xml.iter("node") for a in paths(n))
+
+
+def test_a_ptz_cameras_focus_wheel_says_auto_while_the_camera_focuses(instrument):
+    """scoobiekw/MagicLumenSynth#865: focus is set by hand in manual alone, so in auto a shade with
+    AUTO on it lies over the wheel, clear of its name; it lets touches through."""
+    def shades():
+        xml = tree(instrument_layout(instrument)[0])
+        return [n for n in xml.iter("node") if touchosc_export.AUTO_SCRIPT in (prop(n, "script") or "")], xml
+    found, xml = shades()
+    mode = "/lumensynth/ndi_ptz_head/focus_mode"
+    assert [prop(n, "tag") for n in found] == [f"auto:{mode}=1"] * 2 and all(paths(n) == [mode] for n in found)
+    assert all(prop(n, "visible") == "1" and prop(n, "interactive") == "0" for n in found)
+    names = {prop(n, "name"): n for n in xml.iter("node")}
+    for n in found:
+        base = prop(n, "name").removesuffix("_auto")
+        assert text_of(names[base + "_auto_label"]) == "AUTO" and not overlap(frame(n), frame(names[base + "_name"]))
+        x, y, w, h = frame(names[base + "_wheel"])
+        assert frame(n)[:2] == (x, y) and frame(n)[2] > w
+    instrument.apply_control_message(mode, ["manual"])
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    assert [prop(n, "visible") for n in shades()[0]] == ["0", "0"]
 
 
 def test_the_nest_pads_and_presets_move_to_the_place_of_the_input_routed(instrument):
@@ -1213,8 +1248,8 @@ def test_the_faders_follow_what_the_output_routes(instrument):
 # --- Salvo buttons and the Destinations page (scoobiekw/MagicLumenSynth#632)
 
 def destinations_page(blob):
-    """The Destinations Matrix's own page: the master row's tab before Perform."""
-    page = tab_row(blob, "master")[-2][1]
+    """The Destinations Matrix's own page: the master row's tab named "Dest"."""
+    page = next(p for text, p, _, _ in tab_row(blob, "master") if text == "Dest")
     return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == page)
 
 
@@ -1738,7 +1773,7 @@ def test_two_matrices_feeding_the_pickers_have_their_slot_tabs_in_patch_order(in
     blob, _ = instrument_layout(instrument)
     texts = [t for t, _, _, _ in tab_row(blob, "master")]
     assert texts[0] == "Setup" and texts[1:9] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
-    assert texts[9].endswith("Output 1") and texts[10:] == ["Dest", "Perform"]
+    assert texts[9].endswith("Output 1") and texts[10:] == ["Dest", "Colours", "Perform"]
     assert len({p for _, p, _, _ in tab_row(blob, "master")[1:10]}) == 2
 
 
@@ -1753,7 +1788,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 305                      # 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 314                      # 305 before the Colours page, three each of three patterns (#867); 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -2194,7 +2229,7 @@ def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(ins
     blob, _ = styled(instrument)
     master = [box for box, _ in tab_colours_of(blob, "master")]
     assert [near(c, e) for c, e in zip(master[1:10], touchosc_palette.SLOT_COLOURS[:9])] == [True] * 9
-    assert near(master[10], touchosc_palette.MASTER_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
+    assert near(master[11], touchosc_palette.MASTER_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
     dest = [n for n in destinations_page(blob).findall("children/node") if n.get("type") in TOUCHED]
     assert dest and all(near(colour_of(n), touchosc_export.SAFE_COLOUR if "Safe" in (prop(n, "tag") or "") else master[9])
                         for n in dest)
@@ -2360,8 +2395,8 @@ def test_edges_line_up(instrument, styled):
     for parent, _ in parents(blob):
         ends = {}
         for n in parent.findall("children/node"):
-            if n.get("type") == "FADER" and prop(n, "orientation") == "0":
-                x, y, w, h = frame(n)
+            if n.get("type") == "FADER" and prop(n, "orientation") == "0" and not prop(n, "name").endswith("_sat"):
+                x, y, w, h = frame(n)               # (a colour picker's saturation ends with its pad)
                 ends.setdefault(y, set()).add(y + h)
         assert all(len(e) == 1 for e in ends.values()), (prop(parent, "name"), ends)
     levels = [frame(n) for n in perform_group(blob).findall("children/node")
@@ -2876,8 +2911,10 @@ def test_every_fader_and_xy_pad_double_taps_to_its_parameters_reset(instrument):
     blob, _ = instrument_layout(instrument)
     kinds, sent = set(), set()
     for n in tree(blob).iter("node"):
-        if n.get("type") not in ("FADER", "XY"):
-            continue
+        if n.get("type") not in ("FADER", "XY") or touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or ""):
+            continue                                # a wheel's two taps are its own script's (script_cases.py)
+        if any(s in (prop(n, "script") or "") for s in (touchosc_export.COLOUR_PAD_SCRIPT, touchosc_export.SATURATION_SCRIPT)):
+            continue                                # a colour is picked: a tap on a saved one puts it back
         kinds.add(n.get("type"))
         script, per = prop(n, "script"), 2 if n.get("type") == "XY" else 1
         assert script.endswith(touchosc_export.DOUBLE_TAP_SCRIPT)
@@ -3077,7 +3114,7 @@ def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
     bar_env = lua.eval("run")(bar, g.bar)
     g.master["values"]["x"] = 2
     bar_env.update()
-    assert g.bar.children[1].color.a == 1 and g.bar.children[3].color.a == 0.45      # Perform lit, Setup dim
+    assert g.bar.children[1].color.a == 1 and g.bar.children[3].color.a == touchosc_export.TAB_OFF      # Perform lit, Setup dim
     g.setupm.visible = True
     g.opener["values"]["x"] = 1
     opener.onValueChanged("x")
@@ -3089,11 +3126,11 @@ def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
     tile.onValueChanged("x")
     assert (g.master["values"]["x"], g.setup_tabs["values"]["x"], g.inputs.visible) == (0, 2, False)
     bar_env.update()
-    assert g.bar.children[3].color.a == 1 and g.bar.children[1].color.a == 0.45
+    assert g.bar.children[3].color.a == 1 and g.bar.children[1].color.a == touchosc_export.TAB_OFF
     assert (g.tab.visible, g.tab.tag, g.tab_label["values"]["text"]) == (True, "go:0:setup_tabs:2", "NDI PTZ")
     g.master["values"]["x"] = 2
     bar_env.update()
-    assert g.tab.visible and g.bar.children[4].color.a == 0.45      # kept, dim
+    assert g.tab.visible and g.bar.children[4].color.a == touchosc_export.TAB_OFF      # kept, dim
 
 
 def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
@@ -3169,31 +3206,22 @@ def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(ins
     assert prop(kids[row + "_label"], "outlineStyle") == "0"
 
 
-def test_a_picked_tab_s_label_is_dark_on_a_light_colour_in_lua():
-    """#736: white fails on the light palette entries (yellow, light green, light blue). TAB_SCRIPT
-    makes the picked step's label dark where that reads better (luminance over 0.179), white on a
-    dark colour, and every unpicked step's white on its dim colour, for any palette."""
+def test_every_tabs_label_stays_white_on_any_colour_in_lua():
+    """The maintainer's choice (2026-12-23, over #736's dark ink on light colours): a picked tab stands
+    out by its full colour, the others at TAB_OFF, and TAB_SCRIPT leaves every label as made, white."""
     te = touchosc_export
     lua = lua_tree()
     lua.execute("""
       root = make("root"); make("tab_memory", root, {values = {text = ""}})
       bar = make("bar", root)
-      p1 = make("p1", root); p2 = make("p2", root); p3 = make("p3", root)
-      row = make("tabs", bar, {tag = "tabs p1:1:1:ffff00 p2:1:1:0000ff p3:1:1:00a8ad"})
-      for k = 1, 3 do make("tabs_" .. k, bar, {values = {text = "T" .. k}}) end
+      p1 = make("p1", root); p2 = make("p2", root)
+      row = make("tabs", bar, {tag = "tabs p1:1:1:ffff00 p2:1:1:0000ff"})
+      for k = 1, 2 do make("tabs_" .. k, bar, {values = {text = "T" .. k}, textColor = "as made"}) end
       function sendOSC() end
     """)
     g = lua.globals()
     env = lua.eval("run")(te.TAB_SCRIPT, g.row)
-
-    def ink(k):                                                          # tabs_k's text colour
-        return round(g.bar.children[k + 1].textColor.r, 2)
-
-    env.onValueChanged("x")                                              # yellow picked: dark
-    assert [ink(k) for k in (1, 2, 3)] == [0.08, 1, 1]
-    g.row["values"]["x"] = 1
-    env.onValueChanged("x")                                              # blue picked: white
-    assert [ink(k) for k in (1, 2, 3)] == [1, 1, 1]
-    g.row["values"]["x"] = 2
-    env.onValueChanged("x")                                              # the rig's teal: dark
-    assert [ink(k) for k in (1, 2, 3)] == [1, 1, 0.08]
+    for step in (0, 1):                                                  # yellow picked, then blue
+        g.row["values"]["x"] = step
+        env.onValueChanged("x")
+        assert [g.bar.children[k + 1].textColor for k in (1, 2)] == ["as made"] * 2

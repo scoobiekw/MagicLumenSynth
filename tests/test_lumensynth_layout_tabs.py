@@ -84,7 +84,7 @@ def group_for(root, page, tab_ids, tab):
     for row in every(root):
         if layout_tree._TYPES[row[1]] != "RADIO" or touchosc_export.TAB_SCRIPT not in (layout_tree._prop(row, "script") or ""):
             continue
-        steps = [s for s in layout_tree._steps_of(row) if (s[0].startswith("page15")) == (page == NEST) and s[0].startswith("page") and s[0] != "page13"]
+        steps = [s for s in layout_tree._steps_of(row) if (s[0].startswith("page16")) == (page == NEST) and s[0].startswith("page") and s[0] != "page13"]
         if len(steps) >= len(tab_ids):
             step = steps[tab_ids.index(tab)]
             return where[step[0]], step

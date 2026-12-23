@@ -28,7 +28,7 @@ from test_lumensynth_groups import chain  # noqa: E402
 
 PATTERN = load_manifest(os.path.join(MODULES_DIR, "pattern"))
 PATTERN_MARKED = ["spacing", "weight", "count", "curl", "zoom", "angle", "spin", "flow", "offset_x", "offset_y",
-                  "opacity"]
+                  "color", "opacity", "background"]
 
 
 def mark(patch, iid, pid, marked=True):

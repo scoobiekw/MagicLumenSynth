@@ -895,9 +895,26 @@ const menubar = (() => {
       if (!wc) return line("Not serving: no patch is running.");
       if (wc.error) return line(wc.error);
       if (!wc.running) return line(`Not serving. Its pairing code is ${wcKept.code}.`);
-      if (wc.qr) wcBox.append(Object.assign(document.createElement("div"), {className: "qr", id: "controllerQr", innerHTML: wc.qr}));
-      wc.urls.forEach((url, k) => wcBox.append(Object.assign(document.createElement("p"), {className: "selectable",
-        textContent: url + (k === 0 && wc.urls.length > 1 ? "  (the QR code's)" : ""), ...(k === 0 ? {id: "controllerUrl"} : {})})));
+      const code = Object.assign(document.createElement("div"), {className: "qr", id: "controllerQr"}), marks = [];
+      const show = k => {               // the k-th link's QR code: a click on the link or its button
+        code.innerHTML = wc.qrs[k];
+        marks.forEach((m, j) => { m.disabled = j === k; m.textContent = j === k ? "QR code shown" : "Show QR code"; });
+      };
+      wcBox.append(code);
+      wc.urls.forEach((url, k) => {
+        const p = document.createElement("p"), link = Object.assign(document.createElement("span"), {className: "selectable", textContent: url,
+          ...(k === 0 ? {id: "controllerUrl"} : {})});
+        p.append(link);
+        if (wc.urls.length > 1) {
+          link.classList.add("link");
+          link.title = "Show this link's QR code";
+          marks.push(Object.assign(document.createElement("button"), {className: "small", type: "button"}));
+          link.onclick = marks[k].onclick = () => show(k);
+          p.append(" ", marks[k]);
+        }
+        wcBox.append(p);
+      });
+      show(0);
       // each tablet: its round trip, touch to Output (the median of its last touches) and whether its
       // screen is kept awake (scoobiekw/MagicLumenSynth#686)
       const told = c => [c.rtt_ms !== null && c.rtt_ms !== undefined ? `${Math.round(c.rtt_ms)} ms` : "",
@@ -1270,7 +1287,7 @@ const menubar = (() => {
       const pages = r && r.pages ? r.pages : [];
       if (r && r.ok) dialog("TouchOSC layout saved", `${r.path}\n${r.laid_out} control${r.laid_out === 1 ? "" : "s"}`
         + (pages.length ? ` on ${pages.length} page${pages.length === 1 ? "" : "s"} (${pages.join(", ")}) and the strip` : " on the strip")
-        + (r.left_out.length ? `; left out (colours or text): ${r.left_out.map(x => x.join("/")).join(", ")}` : "")
+        + (r.left_out.length ? `; left out (text): ${r.left_out.map(x => x.join("/")).join(", ")}` : "")
         + ((r.notes || []).length ? `\nNot shown yet of the edited layout: ${r.notes.join("; ")}` : ""));   // #838: the builder's edits the file can't show
     },
     quit: () => api("/api/quit", {}),

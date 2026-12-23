@@ -561,13 +561,50 @@ function valuesItems(inst, done) {
        + "(not the patch as saved)",
      fn: async () => said(await send(fill("defaults")))}];
 }
+// Copy settings, and Paste settings onto every selected box when this one is among them, else onto
+// it alone (#866; Host.copy_settings, paste_settings). The host keeps what was copied, so every
+// window pastes the same. done(r): the answer, else a dialog says what needs saying.
+function settingsItems(inst, done) {
+  const said = done || (r => {
+    if (r.ok === false || (r.skipped || []).length) menubar.dialog("Paste settings", r.error || r.message);
+  });
+  const copied = ((STATE && STATE.copied) || {}).settings;
+  const picked = window.graphSelected ? window.graphSelected() : [];
+  const onto = picked.includes(inst.id) ? picked : [inst.id];
+  return [
+    {label: "Copy settings", title: "Its values, modulators and field depths, to paste onto other boxes of its module "
+       + "(not its wires, name, Min/Max or glide times)",
+     fn: async () => { const r = await api("/api/values", {action: "copy", instance: inst.id});
+                       said(r.ok ? {...r, message: `Copied ${inst.name}'s settings`} : r); }},
+    {label: onto.length > 1 ? `Paste settings onto ${onto.length} selected boxes` : "Paste settings", enabled: !!copied,
+     title: copied ? `${copied.name}'s settings, onto boxes of its module (${copied.module})` : "Copy a box's settings first",
+     fn: async () => said(await api("/api/values", {action: "paste", instances: onto}))}];
+}
+// The same pair for one parameter (Host.copy_parameter, paste_parameter): on its row's menu, a
+// Group's Control's (the parameter it plays) and the Perform view's. None for what a copy never carries.
+function parameterItems(inst, p) {
+  if (["trigger", "text"].includes(p.type) || p.id === CFG.bypass) return [];
+  const copied = ((STATE && STATE.copied) || {}).parameter;
+  const post = async action => {
+    const r = await api("/api/values", {action, instance: inst.id, param: p.id});
+    if (r.ok === false || r.note) menubar.dialog(action === "copy" ? "Copy parameter settings" : "Paste parameter settings", r.error || r.note);
+  };
+  return [
+    {label: "Copy parameter settings", title: "Its value, modulator and Min/Max, to paste onto another parameter",
+     fn: () => post("copy")},
+    {label: "Paste parameter settings" + (copied ? ` (${copied.name})` : ""), enabled: !!copied && copied.type === p.type,
+     title: !copied ? "Copy a parameter's settings first"
+       : copied.type === p.type ? `${copied.name}'s value, modulator and Min/Max, kept inside this parameter's own range`
+       : `${copied.name} is a ${copied.type}, this a ${p.type}: settings go only between parameters of the same type`,
+     fn: () => post("paste")}];
+}
 function valuesButton(inst) {
   const b = Object.assign(document.createElement("button"), {className: "small", textContent: "Values…",
-    title: "Copy values to, Swap values with or Reset to defaults"});
+    title: "Copy settings, Paste settings, Copy values to, Swap values with or Reset to defaults"});
   b.onclick = () => {
     const now = ((STATE && STATE.instances) || []).find(i => i.id === inst.id) || inst;
     const r = b.getBoundingClientRect();
-    menubar.popup(valuesItems(now), r.left, r.bottom);
+    menubar.popup([...settingsItems(now), {separator: true}, ...valuesItems(now)], r.left, r.bottom);
   };
   return b;
 }

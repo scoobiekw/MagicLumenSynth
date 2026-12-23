@@ -32,7 +32,7 @@
     {"id": "focus_mode", "type": "choice", "choices": ["auto", "manual"], "default": "auto", "group": "Focus",
      "tip": "auto: the camera focuses, and focus follows it. manual: focus sets it"},
     {"id": "focus", "type": "float", "range": [0, 1], "default": 0.5, "glide": 0, "group": "Focus",
-     "tip": "Near (0) to far (1), through the profile's focus range. Set in manual; follows the camera in auto"},
+     "tip": "Near (0) to far (1), through the profile's focus range. Set in manual (a camera that takes no focus position is driven there, which takes a while); follows the camera in auto"},
     {"id": "focus_speed", "type": "float", "range": [-1, 1], "default": 0, "glide": 0, "group": "Focus",
      "shown_by": {"parameter": "focus_mode", "in": ["manual"]}, "tip": "In manual: drive the focus near (-1) or far (1) while off zero"},
     {"id": "focus_one_push", "type": "trigger", "group": "Focus", "tip": "Focus once, now (in manual)"},

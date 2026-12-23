@@ -89,6 +89,17 @@ def to_norm(p, value, span=None):
     return (value - lo) / (hi - lo)
 
 
+def colour_of(args):
+    """A control message's `args` as a colour, "#rrggbb": that text, or red, green and blue, 0 to 1;
+    None when they are neither."""
+    if args and isinstance(args[0], str) and _HEX.match(args[0]):
+        return args[0].lower()
+    rgb = [number(a) for a in args[:3]]
+    if len(rgb) == 3 and None not in rgb:
+        return "#" + "".join(f"{round(min(max(c, 0.0), 1.0) * 255):02x}" for c in rgb)
+    return None
+
+
 def _truthy(arg, current):
     """As Magic Moire Studio's OSC: no argument toggles; "1/true/on/yes"; numbers >= 0.5."""
     if arg is None:
@@ -297,6 +308,13 @@ class Values:
         self.mods = {pid: modulator(settings, lfo_seed(self.seed, pid)) for pid, settings in mods.items()
                      if self.modulatable(self.manifest.parameter(pid)) and isinstance(settings, dict)}
 
+    def put_mod(self, pid, settings):
+        """Give parameter pid the modulator `settings` (as set_mods), None: none; the others run on."""
+        if settings is None:
+            self.mods.pop(pid, None)
+        elif self.modulatable(self.manifest.parameter(pid)):
+            self.mods[pid] = modulator(settings, lfo_seed(self.seed, pid))
+
     def _float(self, pid):
         p = self.manifest.parameter(pid)
         return p is not None and p.type == "float"
@@ -346,6 +364,16 @@ class Values:
             self.glides[p.id].set(v, self.glide_time(p))
         return True
 
+    def fit(self, p, value, span):
+        """Float p's (value, Range) nearest to `value` and `span` ([min, max], or None: p's whole
+        range) from another parameter, in the same units: the span cut to p's whole range, or p's
+        own Range where none of it is inside, and the value clamped to that. The Range is None
+        where it is p's whole range."""
+        own = self._span(p, span) or self.range(p) if span else p.range
+        lo, hi = own
+        value = min(max(value, lo), hi)
+        return float(round(value)) if p.whole else value, None if tuple(own) == tuple(p.range) else list(own)
+
     def range_settings(self):
         """{float id: [min, max]}, the Ranges the patch narrows, as a patch keeps them."""
         return {pid: list(span) for pid, span in self.ranges.items()}
@@ -382,12 +410,7 @@ class Values:
         if p.type == "toggle":
             return _truthy(arg, self.targets.get(p.id, p.default))
         if p.type == "color":
-            if isinstance(arg, str) and _HEX.match(arg):
-                return arg.lower()
-            rgb = [number(a) for a in args[:3]]
-            if len(rgb) == 3 and None not in rgb:
-                return "#" + "".join(f"{round(min(max(c, 0.0), 1.0) * 255):02x}" for c in rgb)
-            return None
+            return colour_of(args)
         if p.type == "text":
             if isinstance(arg, str) and 0 < len(arg.strip()) <= MAX_TEXT:
                 return arg.strip()

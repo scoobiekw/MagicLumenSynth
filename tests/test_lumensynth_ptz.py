@@ -13,6 +13,7 @@ import os
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -32,6 +33,7 @@ from lumensynth.ptz import ADOPT_AFTER  # noqa: E402
 from lumensynth.ptz import SONY  # noqa: E402
 from lumensynth.ptz import TONGVEO  # noqa: E402
 from lumensynth.ptz import Drive  # noqa: E402
+from test_lumensynth_ndi_ptz import FakePtz  # noqa: E402
 from visca_fake import FakeCamera  # noqa: E402
 
 PAN_TOP = TONGVEO.drive_table("pan")[-1][1]     # counts/s of the Tongveo's fastest pan drive
@@ -74,8 +76,8 @@ def test_profiles_map_module_units_onto_the_cameras_range():
     assert TONGVEO.from_raw("pan", 12550) == pytest.approx(0.0)
     assert SONY.from_raw("pan", 0xF725) == pytest.approx(-1.0)  # Sony's are signed
     assert SONY.to_raw("tilt", -1) == -400
-    assert TONGVEO.from_raw("focus", 0xF84B) == pytest.approx(0.0)             # the Tongveo's focus is signed:
-    assert TONGVEO.from_raw("focus", -3178 & 0xFFFF) == pytest.approx(1.0)     # near -1973 .. far -3178
+    assert TONGVEO.from_raw("focus", 724) == pytest.approx(0.0)                # the Tongveo's focus is signed:
+    assert TONGVEO.from_raw("focus", -4152 & 0xFFFF) == pytest.approx(1.0)     # near 724 .. far -4152
 
 
 # ---------------------------------------------------------------- the moving, without I/O
@@ -605,6 +607,164 @@ def test_a_head_with_no_camera_answering_moves_it_over_ndi(ctx):
         host.release()
 
 
+def test_a_heads_zoom_and_focus_wheels_run_the_camera_over_ndi(ctx):
+    """scoobiekw/MagicLumenSynth#865: handing over moves nothing, though the head's zoom and focus differ
+    from NDI In's; a turn of a wheel then runs the camera that way, and Stop ends it."""
+    fake, (host, t0) = FakePtz(), (_beside_ndi(ctx, "none"), time.monotonic())
+    try:
+        ndi = host.graph.instances["ndi1"]
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        ndi.values.set_range("zoom", [0.0, 0.5])                # narrower than the head's: still nothing moves
+        for pid, v in (("zoom", 0.7), ("focus", 0.2), ("focus_mode", "manual")):
+            host.graph.instances["ptz1"].values.set(pid, [v], now=True)
+        host.watch(["ndi1"])
+        _frames(host, 0.6, t0)
+        values = host.graph.values(ndi)
+        assert (values["zoom"], values["focus"], values["focus_mode"]) == (0.5, 0.2, "manual") and fake.calls == []
+        host.apply_control_message("/lumensynth/ptz1/zoom", [0.4])
+        host.apply_control_message("/lumensynth/ptz1/focus", [0.5])
+        _frames(host, 0.5, t0)
+        assert ("zoom", (-0.25,)) in fake.methods() and ("focus", (0.5,)) in fake.methods()       # wide; far
+        host.apply_control_message("/lumensynth/ptz1/stop", [])
+        _frames(host, 0.4, t0)
+        assert dict(fake.methods()[-3:]) == {"pan_and_tilt": (0.0, 0.0), "zoom": (0.0,), "focus": (0.0,)}
+    finally:
+        host.release()
+
+
+def test_a_heads_exposure_reaches_the_camera_over_ndi(ctx):
+    """Handing over sends nothing; then the head's iris, gain, shutter and exposure go over, a priority
+    mode, which NDI hasn't, as auto."""
+    fake, (host, t0) = FakePtz(), (_beside_ndi(ctx, "none"), time.monotonic())
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        for pid, v in (("exposure", "manual"), ("iris", 0.75), ("gain", 0.25), ("shutter", 0.5)):
+            host.graph.instances["ptz1"].values.set(pid, [v], now=True)
+        host.watch(["ndi1"])
+        _frames(host, 0.6, t0)
+        assert fake.calls == []
+        for pid, v, call in (("gain", 0.5, ("set_exposure_fine", (0.75, 0.5, 0.5))),
+                             ("iris", 0.25, ("set_exposure_fine", (0.25, 0.5, 0.5))),
+                             ("shutter", 0.75, ("set_exposure_fine", (0.25, 0.5, 0.25))),
+                             ("exposure", "iris_priority", ("exposure_auto", ())),
+                             ("exposure", "manual", ("set_exposure_fine", (0.25, 0.5, 0.25))),
+                             ("exposure", "auto", ("exposure_auto", ()))):
+            host.apply_control_message(f"/lumensynth/ptz1/{pid}", [v])
+            sent = len(fake.calls)
+            assert _frames(host, 1.0, t0, until=lambda sent=sent: len(fake.calls) > sent), (pid, v)
+            assert fake.methods()[-1] == call
+    finally:
+        host.release()
+
+
+def test_a_heads_white_balance_reaches_the_camera_over_ndi(ctx):
+    """Handing over sends nothing; then the head's mode, red and blue gain go over. Its one push goes
+    only in that mode, as over VISCA: NDI's would leave another mode for it."""
+    fake, (host, t0) = FakePtz(), (_beside_ndi(ctx, "none"), time.monotonic())
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        for pid, v in (("white_balance", "manual"), ("red_gain", 0.25), ("blue_gain", 0.75)):
+            host.graph.instances["ptz1"].values.set(pid, [v], now=True)
+        host.watch(["ndi1"])
+        _frames(host, 0.6, t0)
+        assert fake.calls == []
+        for pid, v, call in (("red_gain", [0.5], ("set_white_balance", (0.5, 0.75))),
+                             ("blue_gain", [0.25], ("set_white_balance", (0.5, 0.25))),
+                             ("white_balance", ["indoor"], ("white_balance_indoor", ())),
+                             ("white_balance_one_push", [], None),
+                             ("white_balance", ["outdoor"], ("white_balance_outdoor", ())),
+                             ("white_balance", ["one_push"], None),                     # waits for the button
+                             ("white_balance_one_push", [], ("white_balance_oneshot", ())),
+                             ("white_balance_one_push", [], ("white_balance_oneshot", ())),
+                             ("white_balance", ["manual"], ("set_white_balance", (0.5, 0.25))),
+                             ("white_balance", ["auto"], ("white_balance_auto", ()))):
+            sent = len(fake.calls)
+            host.apply_control_message(f"/lumensynth/ptz1/{pid}", v)
+            got = _frames(host, 1.0 if call else 0.3, t0, until=lambda sent=sent: len(fake.calls) > sent)
+            assert fake.methods()[sent:] == ([call] if call else []), (pid, v, got)
+    finally:
+        host.release()
+
+
+class Quiet:
+    """A visca.Client that can be made to look as if its camera had stopped answering."""
+    def __init__(self, client):
+        self.client, self.quiet, self.kinds = client, False, []
+
+    def __getattr__(self, name):
+        return getattr(self.client, name)
+
+    def status(self):
+        return {**self.client.status(), **({"answering": False} if self.quiet else {})}
+
+    def send(self, kind, payload):
+        self.kinds.append((kind, bytes(payload)))
+        if not self.quiet:
+            self.client.send(kind, payload)
+
+
+def test_exposure_set_over_ndi_while_visca_is_away_ends_as_the_head_shows(ctx):
+    """From a priority mode, auto goes over NDI though it knows no priority; and once VISCA answers
+    again the camera gets the head's exposure settings, which NDI can't all give it."""
+    fake, cam, t0 = FakePtz(), FakeCamera(), time.monotonic()
+    host = _beside_ndi(ctx, cam.address)
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        host.watch(["ndi1"])
+        head = host.service("ptz1", "ptz")
+        assert _frames(host, WAIT, t0, until=lambda: head.settings.last is not None)
+        host.apply_control_message("/lumensynth/ptz1/exposure", ["iris_priority"])
+        _frames(host, 0.3, t0)
+        head.client = Quiet(head.client)
+        head.client.quiet = True
+        _frames(host, 0.3, t0)
+        assert not any("exposure" in m for m, _ in fake.methods())
+        host.apply_control_message("/lumensynth/ptz1/exposure", ["auto"])
+        assert _frames(host, 1.0, t0, until=lambda: ("exposure_auto", ()) in fake.methods())
+        host.apply_control_message("/lumensynth/ptz1/exposure", ["shutter_priority"])
+        _frames(host, 0.3, t0)
+        host.apply_control_message("/lumensynth/ptz1/white_balance", ["one_push"])      # NDI sends nothing for it
+        _frames(host, 0.3, t0)
+        head.client.quiet, head.client.kinds = False, []
+        _frames(host, 0.3, t0)
+        sent = dict(head.client.kinds)
+        assert sent["exposure"] == visca.exposure_mode("shutter_priority") and {"iris", "gain", "shutter"} <= set(sent)
+        assert sent["white_balance"] == visca.white_balance_mode("one_push")        # or its button would do nothing
+        head.client.kinds = []
+        _frames(host, 0.2, t0)
+        assert "exposure" not in dict(head.client.kinds)                # once
+    finally:
+        host.release()
+        cam.close()
+
+
+def test_a_run_over_ndi_stops_when_visca_comes_back(ctx):
+    fake, cam, host, t0 = FakePtz(), FakeCamera(), _beside_ndi(ctx, "none"), time.monotonic()
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        host.graph.instances["ptz1"].values.set("focus_mode", ["manual"], now=True)
+        host.watch(["ndi1"])
+        _frames(host, 0.3, t0)
+        host.apply_control_message("/lumensynth/ptz1/zoom", [1.0])
+        host.apply_control_message("/lumensynth/ptz1/focus", [1.0])
+        assert _frames(host, 1.0, t0, until=lambda: {"zoom", "focus"} <= {m for m, _ in fake.methods()})
+        host.apply_control_message("/lumensynth/ptz1/address", [cam.address])
+        assert _frames(host, WAIT, t0, until=lambda: host.service("ptz1", "ptz").report().get("answering"))
+        _frames(host, 0.4, t0)
+        last, sent = dict(fake.methods()), len(fake.calls)
+        assert (last["zoom"], last["focus"]) == ((0.0,), (0.0,))
+        _frames(host, 0.5, t0)
+        assert len(fake.calls) == sent                          # and NDI is left alone from then on
+    finally:
+        host.release()
+        cam.close()
+
+
 def test_a_head_whose_camera_answers_keeps_ndi_out_of_it(ctx):
     """With the camera answering over VISCA, the head drives it and NDI In is left alone."""
     cam = FakeCamera()
@@ -940,7 +1100,6 @@ def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongve
     r = running()
     assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.send("focus_mode", "manual")
-    r.send("focus", 0.75)                                               # no direct focus on it
     r.send("focus_speed", 1.0)                                          # far
     assert r.run(WAIT, until=lambda: visca.signed16(r.cam.focus) < visca.signed16(0xF830) - 10)
     r.send("focus_speed", 0.0)
@@ -953,7 +1112,66 @@ def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongve
     assert focus < visca.signed16(0xF830) - 10                          # it went towards far
     r.run(0.3)
     assert visca.signed16(r.cam.focus) == focus                         # and stopped
-    assert "focus" in r.host.service("ptz1", "ptz").report()["unsupported"]
+    assert "focus" not in r.report()["unsupported"]                     # it is driven to a position instead
+
+
+def _focused(r):
+    """Where the fake's focus is, near (0) to far (1)."""
+    return TONGVEO.from_raw("focus", r.cam.focus)
+
+
+def test_a_focus_position_is_driven_to_by_readback_on_a_camera_that_takes_none(running):
+    """scoobiekw/MagicLumenSynth#865: the Focus wheel plays `focus`, and the Tongveo ignores a direct
+    position, so its focus is driven there, slowly once it is near, and stops. The parameter keeps
+    what was asked. In auto the parameter follows the camera, and turning it moves nothing."""
+    r = running()
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    assert r.run(WAIT, until=lambda: abs(r.value("focus") - _focused(r)) < 0.003)       # taken from the camera
+    start = _focused(r)
+    r.send("focus", start + 0.3)                                        # in auto: it goes back to the camera's
+    assert r.run(WAIT, until=lambda: abs(r.value("focus") - start) < 0.003)
+    assert not commands_of(r.cam, 0x08)
+    r.send("focus_mode", "manual")
+    for by in (0.05, -0.05):                                              # far, then near again
+        target = start + max(by, 0.0)
+        r.send("focus", target)
+        assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+        assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
+        r.run(1.0)
+        assert abs(_focused(r) - target) < 0.01 and not r.cam.focus_axis.moving
+        assert r.value("focus") == pytest.approx(target)
+    sent = commands_of(r.cam, 0x08)
+    assert visca.focus_drive(1, 7) in sent and visca.focus_drive(-1, 7) in sent and sent[-1] == visca.focus_drive(0)
+    assert not commands_of(r.cam, 0x48)
+    assert sent.count(visca.focus_drive(1, 7)) > 2                      # sent again on the way: one may be missed
+
+
+def test_a_focus_the_lens_cant_reach_is_given_up_and_the_parameter_says_where_it_is(running):
+    """A drive that gets no nearer stops, not to run on."""
+    r = running(FakeCamera(focus_range=(-2200, -1973), focus=-2150 & 0xFFFF))
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.send("focus", 0.9)
+    assert r.run(WAIT, until=lambda: commands_of(r.cam, 0x08)[-1:] == [visca.focus_drive(1, 7)])
+    assert r.run(WAIT, until=lambda: commands_of(r.cam, 0x08)[-1:] == [visca.focus_drive(0)])
+    assert r.run(WAIT, until=lambda: abs(r.value("focus") - _focused(r)) < 0.003)
+    before = len(commands_of(r.cam, 0x08))
+    r.run(0.5)
+    assert len(commands_of(r.cam, 0x08)) == before                      # and it stays there
+
+
+def test_stop_autofocus_and_a_lost_camera_end_a_focus_on_its_way(running):
+    r = running()
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    for end in (("stop",), ("focus_mode", "auto"), ("address", "none")):
+        r.send("focus_mode", "manual")
+        r.run(0.3)
+        r.send("focus", 1.0)
+        assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+        r.send(*end)
+        assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving), end
+        r.run(0.5)
+        assert not r.cam.focus_axis.moving, end
 
 
 def test_manual_focus_stays_manual_through_a_zoom(running):

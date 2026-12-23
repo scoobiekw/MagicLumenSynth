@@ -1,0 +1,252 @@
+"""The controllers' colour picker (scoobiekw/MagicLumenSynth#867): where the generated layout has one,
+what it is made of, how the Layout document reads it and the builder adds it, and the patch's eight
+saved colours. How its controls act by touch is tests/script_cases.py's."""
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gl_context import standalone_context  # noqa: E402
+from lumensynth import Host  # noqa: E402
+from lumensynth import bundled  # noqa: E402
+from lumensynth import controller_layout  # noqa: E402
+from lumensynth import layout_builder  # noqa: E402
+from lumensynth import layout_controls  # noqa: E402
+from lumensynth import layout_tree  # noqa: E402
+from lumensynth import saved_colours  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
+from lumensynth import touchosc_serve  # noqa: E402
+from lumensynth import touchosc_wire  # noqa: E402
+from test_lumensynth_outputs import Senders  # noqa: E402
+
+INSTRUMENT = "Performance instrument: two sides, a crossfader and mirrors"
+PATTERNS = ("gen_spiral", "gen_circles", "gen_zone_plate")
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    c = standalone_context(330)
+    yield c
+    c.release()
+
+
+@pytest.fixture
+def host(ctx, tmp_path):
+    with Host((64, 36), ctx=ctx, senders=Senders(), platform="win32", folder=str(tmp_path)) as h:
+        yield h
+
+
+@pytest.fixture(scope="module")
+def instrument(ctx, tmp_path_factory):
+    """The Performance instrument's Host, loaded once: no test here changes it."""
+    with Host((64, 36), ctx=ctx, senders=Senders(), platform="win32", folder=str(tmp_path_factory.mktemp("instrument"))) as h:
+        yield run(h, bundled.read(INSTRUMENT))
+
+
+def run(h, patch):
+    h.load_patch(patch)
+    h.set_time(0.1)
+    h.run_frame()
+    return h
+
+
+def generated(h):
+    """(the generated layout's tree, what it holds, its Layout document, the Library's offers)."""
+    patch, instances = h.patch(), dict(h.graph.instances)
+    xml, info = touchosc_export.xml_for_patch(patch, instances)
+    root = touchosc_wire.tree(xml)
+    return root, info, layout_tree.from_tree(root), layout_builder.offers(patch, instances)
+
+
+def every(n):
+    yield n
+    for c in n[5]:
+        yield from every(c)
+
+
+def prop(n, key):
+    return next((v for _, k, v in n[2] if k == key), None)
+
+
+def pickers(doc):
+    """{address or each tab's: (widget, its frame on the canvas, its page's id)} of the document's colour pads."""
+    out = {}
+    for p in doc["pages"]:
+        for w, frame in controller_layout.placed(p):
+            if w["kind"] == "colour_pad":
+                address = w["bind"]["address"]
+                for a in address.values() if isinstance(address, dict) else [address]:
+                    out[a] = (w, frame, p["id"])
+    return out
+
+
+def two_patterns(**fields):
+    """A made-up patch: two patterns through a Matrix nothing else is on, one in a Group."""
+    return {"format": 5, "canvas": [64, 36], "instances": [
+        {"id": "p1", "module": "pattern", "name": "One", "params": {"color": "#6b7f99"}},
+        {"id": "p2", "module": "pattern", "name": "Two"}, {"id": "out", "module": "video_out", "name": "Out"}],
+        "wires": [{"from": ["p1", "picture"], "to": ["out", "picture"]}], **fields}
+
+
+# --- the generated layout
+
+def test_the_instrument_has_a_picker_for_each_patterns_colour_and_background_on_the_colours_page(instrument):
+    root, info, doc, _ = generated(instrument)
+    found = pickers(doc)
+    assert set(found) == {f"/lumensynth/{i}/{p}" for i in PATTERNS for p in ("color", "background")}
+    assert {page for _, _, page in found.values()} == {"colours:inputs"}
+    page = next(p for p in doc["pages"] if p["id"] == "colours:inputs")
+    assert (page["title"], page["menu"], info["left_out"]) == ("Colours", "inputs", [])
+    assert all(w["settings"] == {"picker": True} for w, _, _ in found.values())
+    beside = {w["bind"]["address"] for w, _ in controller_layout.placed(page) if w["kind"] == "fader"}
+    assert beside == {f"/lumensynth/{i}/background_opacity" for i in PATTERNS}      # a Background shows once it is up
+    assert not controller_layout.warnings(doc)
+
+
+def test_more_colours_than_a_page_holds_go_on_a_second_that_is_edited_on_its_own(host):
+    patch = bundled.read(INSTRUMENT)
+    more = [f"more{k}" for k in range(1, 4)]
+    patch["instances"] += [{"id": i, "module": "pattern"} for i in more] + [{"id": "extra", "module": "matrix"}]
+    patch["wires"] += [{"from": [i, "picture"], "to": ["extra", f"input{k}"]} for k, i in enumerate(more, 1)]
+    patch["wires"].append({"from": ["extra", "output1"], "to": ["side_a_src1", "input8"]})
+    root, info, fresh, offered = generated(run(host, patch))
+    found = pickers(fresh)
+    assert set(found) == {f"/lumensynth/{i}/{p}" for i in (*PATTERNS, *more) for p in ("color", "background")}
+    assert info["left_out"] == [] and [t for t in info["master"] if t.startswith("Colours")] == ["Colours", "Colours 2"]
+    pages = [p for p in fresh["pages"] if p["title"].startswith("Colours")]
+    assert len({p["id"] for p in pages}) == len({p["source"] for p in pages}) == 2
+
+
+def test_a_background_picked_on_another_page_leaves_no_opacity_alone_on_the_colours_page(host):
+    patch = bundled.read(INSTRUMENT)
+    patch["perform"].append({"param": ["gen_spiral", "background"]})
+    _, info, doc, _ = generated(run(host, patch))
+    assert pickers(doc)["/lumensynth/gen_spiral/background"][2] == "perform" and info["left_out"] == []
+    page = next(p for p in doc["pages"] if p["id"] == "colours:inputs")
+    there = {w["bind"]["address"] for w, _ in controller_layout.placed(page) if "bind" in w}
+    assert there == {f"/lumensynth/{i}/{p}" for i in PATTERNS[1:] for p in ("color", "background", "background_opacity")} | {"/lumensynth/gen_spiral/color"}
+
+
+def test_a_pickers_parts_are_touch_targets_in_its_frame_clear_of_each_other(instrument):
+    root, _, doc, _ = generated(instrument)
+    nodes = {prop(n, "name"): n for n in every(root)}
+    for i in PATTERNS:
+        for p in ("color", "background"):
+            name = f"{i}_{p}"
+            parts = [nodes[name], nodes[name + "_sat"], *(nodes[f"{name}_colour{k}"] for k in range(1, 9))]
+            frames = [prop(n, "frame") for n in parts]
+            assert all(f[2] >= 44 and f[3] >= 44 for f in frames), name
+            for k, a in enumerate(frames):
+                for b in frames[k + 1:]:
+                    assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]
+            x, y, w, h = pickers(doc)[f"/lumensynth/{i}/{p}"][1]
+            assert (max(f[0] + f[2] for f in frames) - min(f[0] for f in frames), max(f[1] + f[3] for f in frames) - min(f[1] for f in frames)) == (w, h)
+            assert w >= 194 and h >= 194
+
+
+def test_a_colour_a_groups_control_plays_has_its_picker_on_its_card(host):
+    controls = [{"id": "tint", "name": "Tint", "param": ["p1", "color"]}, {"id": "zoom", "name": "Zoom", "param": ["p1", "zoom"]}]
+    _, info, doc, _ = generated(run(host, two_patterns(groups=[{"id": "g", "name": "Glow", "members": ["p1"], "controls": controls}])))
+    found = pickers(doc)
+    assert set(found) == {"/lumensynth/p1/color"} and info["left_out"] == []
+    card = next(w for p in doc["pages"] for w in p["widgets"] if w["kind"] == "container")
+    assert {w["kind"] for w in card["widgets"]} >= {"colour_pad", "fader"}
+
+
+def test_two_groups_alike_share_a_picker_that_plays_the_tabs_own_colour(host):
+    groups = [{"id": g, "name": g.upper(), "members": [i], "controls": [{"id": "tint", "name": "Tint", "param": [i, "color"]},
+                                                                      {"id": "zoom", "name": "Zoom", "param": [i, "zoom"]}]}
+              for g, i in (("ga", "p1"), ("gb", "p2"))]
+    shown = [{"param": [i, "zoom"]} for i in ("p1", "p2")]
+    _, _, doc, _ = generated(run(host, two_patterns(groups=groups, perform=shown)))
+    (w, _, page), other = (pickers(doc)[f"/lumensynth/{i}/color"] for i in ("p1", "p2"))
+    assert other[0] is w and page == "perform" and len(set(w["bind"]["address"])) == 2
+
+
+def test_a_colour_on_the_perform_view_has_a_page_there(host):
+    _, info, doc, _ = generated(run(host, two_patterns(perform=[{"param": ["p1", "color"]}])))
+    assert pickers(doc)["/lumensynth/p1/color"][2] == "perform" and info["left_out"] == []
+
+
+def test_a_patch_with_no_marked_colour_has_no_colours_page(host):
+    _, info, doc, _ = generated(run(host, two_patterns()))
+    assert not pickers(doc) and "Colours" not in info["master"]
+
+
+# --- the builder
+
+def test_the_library_adds_a_picker_and_a_pad_added_before_there_was_one_stays_a_pad(host):
+    root, _, fresh, offered = generated(run(host, two_patterns()))
+    page = next(p["id"] for p in fresh["pages"])
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": page, "at": [100, 100], "bind": {"address": "/lumensynth/p1/color"}}, offered)
+    added = next(w for p in section["pages"] for w, _ in controller_layout.placed(p) if w["kind"] == "colour_pad")
+    assert added["settings"] == {"picker": True}
+    maker = layout_controls.Maker(host.patch(), dict(host.graph.instances))
+    names = [prop(n, "name").split("_")[-1] for n in maker.make("t", added, [added["bind"]], added["frame"], (1, 1, 1))]
+    assert names == ["t", "sat", *(f"colour{k}" for k in range(1, 9)), "name"]
+    bare = {k: v for k, v in added.items() if k != "settings"}
+    assert [prop(n, "name") for n in maker.make("t", bare, [bare["bind"]], [0, 0, 160, 120], (1, 1, 1))] == ["t", "t_name"]
+
+
+def test_a_picker_added_to_a_generated_page_has_the_page_ask_for_the_saved_colours(instrument):
+    root, _, fresh, offered = generated(instrument)
+    page = next(p for p in fresh["pages"] if p["source"] == "setup:uvc1_color")
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": page["id"], "at": [600, 100],
+                                                   "bind": {"address": "/lumensynth/side_a_black/color"}}, offered)
+    maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
+    assert layout_tree.arrange(root, section, maker=maker) == []
+    home = next(n for n in every(root) if any(prop(c, "script") == touchosc_export.SAVED_COLOUR_SCRIPT and "made~" in prop(c, "name") for c in n[5]))
+    assert {"side_a_black", "saved_colour"} <= set(prop(home, "tag").split())
+
+
+def test_a_picker_moved_and_resized_takes_its_parts_along(instrument):
+    root, _, fresh, offered = generated(instrument)
+    w, frame, page = pickers(fresh)["/lumensynth/gen_circles/background"]
+    to = [frame[0] + 8, frame[1], frame[2] / 2, frame[3] / 2]
+    section, _ = layout_builder.edit(None, fresh, {"do": "move", "page": page, "id": w["id"], "frame": to}, offered)
+    maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
+    assert layout_tree.arrange(root, section, maker=maker) == []
+    at = pickers(layout_tree.from_tree(root))["/lumensynth/gen_circles/background"][1]
+    assert at == pytest.approx(controller_layout_frame(section, w["id"]), abs=1.5)
+
+
+def controller_layout_frame(section, wid):
+    return next(f for p in section["pages"] for w, f in controller_layout.placed(p) if w["id"] == wid)
+
+
+# --- the patch's saved colours
+
+def test_a_colour_saved_is_the_patchs_and_every_controller_is_told(host):
+    run(host, two_patterns())
+    assert host.patch().get("saved_colours") is None                        # nothing of the user's in it
+    layout = touchosc_serve.patch_signature(host.patch())
+    assert host.apply_control_message("/lumensynth/saved_colour/3", [0x6b / 255, 0x7f / 255, 0x99 / 255])
+    assert host.apply_control_message("/lumensynth/saved_colour/8", ["#8C857B"])
+    told = dict(host.controls())
+    assert (told["/lumensynth/saved_colour/3"], told["/lumensynth/saved_colour/8"]) == (["#6b7f99"], ["#8c857b"])
+    patch = host.patch()
+    assert patch["saved_colours"] == [*saved_colours.DEFAULTS[:2], "#6b7f99", *saved_colours.DEFAULTS[3:7], "#8c857b"]
+    assert touchosc_serve.patch_signature(patch) == layout                  # the layout isn't made again for it
+    run(host, two_patterns())
+    assert host.saved_colours == list(saved_colours.DEFAULTS)               # another look: its own
+    assert run(host, patch).patch()["saved_colours"] == patch["saved_colours"]
+
+
+def test_what_is_no_saved_colour_is_refused(host):
+    run(host, two_patterns())
+    for address, args in (("/lumensynth/saved_colour/9", ["#ffffff"]), ("/lumensynth/saved_colour/0", ["#ffffff"]),
+                          ("/lumensynth/saved_colour/1", ["red"]), ("/lumensynth/saved_colour/1", [])):
+        assert not host.apply_control_message(address, args), address
+    assert host.saved_colours == list(saved_colours.DEFAULTS)
+
+
+@pytest.mark.parametrize("field", [None, 5, "red", ["red", None, 3], []])
+def test_a_field_that_is_no_list_of_colours_reads_as_the_defaults(field):
+    assert saved_colours.read(field) == list(saved_colours.DEFAULTS)
+
+
+def test_a_short_list_keeps_its_colours_and_the_rest_are_the_defaults():
+    assert saved_colours.read(["#6B7F99"]) == ["#6b7f99", *saved_colours.DEFAULTS[1:]]

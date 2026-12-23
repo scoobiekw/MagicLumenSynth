@@ -24,6 +24,9 @@ NDI has no readback: the module shows what it last sent, and never where the cam
   and a stop when it comes back. With no readback, a drive can't keep within the Range: only
   position mode keeps to the limits. Pan and tilt share a command: while either drives, a position
   change to the other waits until the drive ends;
+- a zoom or focus set while `zoom_mode` is speed (the default: the camera takes no absolute moves) is run
+  there instead (#865): zoom's or focus's speed command the way it was turned, for the time the turn takes
+  at the Tongveo's measured rates (RUN_RATES). Nothing says where it got to, so it lands near, not exactly;
 - Stop sends stops at once, ahead of the rate, sets the speeds to 0, and leaves each position
   parameter at what was last sent.
 
@@ -37,6 +40,14 @@ camera use speed mode, or the PTZ module over VISCA, for positions. Checked agai
 scoobiekw/MagicLumenSynth#668 with VISCA readback: set_pan_and_tilt_values (0.3, 0), (0.3, 0.2),
 (-0.3, -0.1) and (0.5, 0) left it where it was, (0, 0) sent it home and zoomed it out. So pan,
 tilt and zoom default to speed mode; position mode is for cameras that take NDI's absolute moves.
+Its zoom runs at the rates in RUN_RATES both ways. Its focus moves at a speed of exactly 0.5 alone
+(FOCUS_SPEED), ~11 units/s of its 4876; any other does nothing, and set_focus only nudges it by up to 52
+units. Both go the other way than NDI says: +0.5 is far, as its VISCA counts far (measured 2026-12-23).
+Exposure works, auto and set_exposure_fine: gain 0..99, iris 0..13 (VISCA reaches 15), shutter the other way
+than NDI says, 0 its fastest (raw 27) and 1 its slowest (7) (measured 2026-12-23). So in zoom's speed mode, its
+way, focus and shutter are turned round. White balance works as NDI says: auto, indoor, outdoor, one push
+and red and blue gain 0..99, as over VISCA. NDI has no one push mode, only the taking of it: choosing it sends
+nothing, and the camera keeps the balance it had until white_balance_one_push.
 A TouchOSC layout drives pan and tilt as a joystick (touchosc_export.JOYSTICK_SCRIPT), setting speed
 mode itself. A PTZ head in NDI In's Group (the performance instrument's NDI PTZ) has priority
 over VISCA; while its camera doesn't answer, it hands its moves to NDI In (ptz.Handover, #676).
@@ -64,9 +75,18 @@ log = logging.getLogger("lumensynth.ndi_ptz")
 TOP = {"pan": 1.0, "tilt": 1.0, "zoom": 0.5}    # nominal top speed, module units a second
 SLOWEST = 0.02          # NDI pan/tilt speed: the least that moves the Tongveo's head (0.01 doesn't, #676)
 REPEAT = 0.25           # seconds: a speed command is sent again this often while it lasts
+LEFT = 1.0              # seconds after which a speed drive no frame has sent again is stopped (Worker)
 RATE = 20.0             # calls a second, at most (command_rate)
 ASK_EVERY = 0.5         # seconds between asking the receiver whether its source takes PTZ
 PRESETS = 99            # NDI's presets are 0..99
+FOCUS_SPEED = 0.5       # the one NDI focus speed that moves the Tongveo's focus
+# A run to a position by speed: {axis: ((NDI speed, share of the range a second), ...)} as the Tongveo's
+# lens went, read over VISCA (zoom of 1437 units, focus of 4876)
+RUN_RATES = {"zoom": ((0.0, 0.081), (0.1, 0.081), (0.25, 0.093), (0.5, 0.13), (0.9, 0.24), (1.0, 0.386)),
+             "focus": ((FOCUS_SPEED, 0.00226),)}
+RUN_LEAST = 0.15        # seconds: a shorter run waits until more is asked, or its stop would overtake it
+RUN_TURN = 0.2          # seconds a run rests, stopped, before it goes the other way
+REFOCUS = 1.0           # seconds after a zoom that manual focus is taken back from the camera's autofocus
 
 # What NDI PTZ does, and the parameters of each: a kind of call the source refuses shows its
 # feature's parameters as not supported.
@@ -82,9 +102,12 @@ KIND_FEATURE = {"pan_tilt": "pan_tilt", "zoom": "zoom", "focus": "focus", "focus
                 "white_balance_one_push": "white_balance", "recall": "presets", "store": "presets"}
 TRIGGERS = ("white_balance_one_push", "recall", "store")
 SETTINGS = ("focus_mode", "focus", "exposure", "gain", "shutter", "iris", "white_balance", "red_gain", "blue_gain")
+EXPOSURE = ("exposure", "gain", "shutter", "iris")
+BALANCE = ("white_balance", "red_gain", "blue_gain")
 WHITE_BALANCE = {"auto": "white_balance_auto", "indoor": "white_balance_indoor",
-                 "outdoor": "white_balance_outdoor", "one_push": "white_balance_oneshot"}
+                 "outdoor": "white_balance_outdoor"}      # one_push: nothing until its button
 STOPS = (("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,)))
+DRIVES = {(kind, method) for kind, method, _ in STOPS}
 
 
 def _unit(v, lo=0.0):
@@ -101,6 +124,15 @@ def _drive_speed(s, limit, pan_tilt):
         return s * limit
     lo = min(SLOWEST, limit)
     return math.copysign(lo + (abs(s) - DEADZONE) / (1.0 - DEADZONE) * (limit - lo), s)
+
+
+def run_rate(axis, speed):
+    """How fast a run of `axis` goes at NDI `speed`: a share of its range a second."""
+    points = RUN_RATES[axis]
+    for (s0, r0), (s1, r1) in zip(points, points[1:]):
+        if speed <= s1:
+            return r0 + (r1 - r0) * max(speed - s0, 0.0) / (s1 - s0)
+    return points[-1][1]
 
 
 @dataclass
@@ -123,6 +155,40 @@ class Control:
         self.fired = {}                     # the Triggers' counts as last seen
         self.driving = {}                   # kind -> (args, time sent) of a speed drive going on
         self.waiting = set()                # pan or tilt: set it too, so the other can go
+        self.runs = dict.fromkeys(RUN_RATES, 0.0)   # zoom and focus: how far there is still to run, + to tele or far
+        self.running = {}                   # axis -> the way (+1, -1) it runs now
+        self.rests = {}                     # axis -> when it may run again, after a turn
+        self.ran = {}                       # zoom and focus as last seen
+        self.synced = {}                    # values to take without moving (sync)
+        self.time = None                    # when the frame before was
+        self.refocus = None                 # when to take manual focus back after a zoom
+
+    def sync(self, values):
+        """End any run, and take `values` {parameter: value}, about to be set, as where the camera is:
+        a PTZ head begins, or ends, handing its moves over."""
+        self.synced = dict(values)
+        self.runs = dict.fromkeys(self.runs, 0.0)
+        self.refocus = None
+
+    def _run(self, axis, params, allowed, speed, now, dt):
+        """The signed NDI speed (+ to tele or far) that runs `axis` as far as its parameter was turned,
+        `allowed` (else what is left is dropped): 0 while there is nothing to run."""
+        value, was = float(params[axis]), self.ran.get(axis, float(params[axis]))
+        self.ran[axis] = value
+        if value != was:
+            self.runs[axis] += value - self.synced.pop(axis, was)
+        rate = run_rate(axis, speed)
+        way = self.running.get(axis, 0)
+        if not allowed or not speed:
+            self.runs[axis], way = 0.0, 0
+        elif way:
+            self.runs[axis] -= way * rate * dt
+            if self.runs[axis] * way <= 0:          # there; any left over is the other way's
+                way, self.rests[axis] = 0, now + RUN_TURN
+        elif abs(self.runs[axis]) >= rate * RUN_LEAST and now >= self.rests.get(axis, now):
+            way = 1 if self.runs[axis] > 0 else -1
+        self.running[axis] = way
+        return way * speed
 
     def step(self, params, ranges, dt, now):
         m = Move()
@@ -131,7 +197,11 @@ class Control:
             self.held = {a: float(params[a]) for a in AXES}
             self.last = {n: params[n] for n in SETTINGS}
             self.fired = {t: params[t] for t in TRIGGERS}
+            self.ran = {a: float(params[a]) for a in RUN_RATES}
+            self.time = now
+            self.synced = {}
             return m
+        since, self.time = min(max(now - self.time, 0.0), LEFT), now    # the Worker stops a drive after LEFT
         limit = _unit(params["max_speed"])
         dt = min(max(dt, 0.0), MAX_STEP)
         speeds, pushed = dict.fromkeys(AXES, 0.0), set()
@@ -141,6 +211,11 @@ class Control:
                 speeds[axis] = 0.0 if abs(s) < DEADZONE else _drive_speed(s, limit, axis != "zoom")
                 if speeds[axis]:            # driven: where it ends up isn't known
                     self.cmd[axis], self.held[axis] = None, float(params[axis])
+        by_speed = params["zoom_mode"] == "speed"
+        run = self._run("zoom", params, by_speed and not speeds["zoom"], limit, now, since)
+        speeds["zoom"] = speeds["zoom"] or run
+        if by_speed:                        # a switch to position mode then waits for the next change
+            self.cmd["zoom"], self.held["zoom"] = None, float(params["zoom"])
         # pan and tilt share NDI's command: while either drives, or on the frame its stop goes,
         # a position change to the other waits
         pan_tilt_busy = bool(speeds["pan"] or speeds["tilt"]) or "pan_tilt" in self.driving
@@ -179,7 +254,7 @@ class Control:
         self._drive(m, "zoom", "zoom", (speeds["zoom"],), now)
         if "zoom" not in self.driving and "zoom" in pushed:
             m.commands["zoom"] = ("set_zoom_level", (_unit(self.cmd["zoom"]),))
-        self._settings(m, params, now)
+        self._settings(m, params, now, since, by_speed)
         return m
 
     def _drive(self, m, kind, method, args, now):
@@ -199,26 +274,44 @@ class Control:
             self.last[n] = params[n]
         return changed
 
-    def _settings(self, m, params, now):
+    def _settings(self, m, params, now, since, by_speed):
         manual = params["focus_mode"] == "manual"
-        if self._changed(params, ("focus_mode",)):
-            m.commands["focus"] = ("set_focus", (_unit(1.0 - float(params["focus"])),)) if manual else ("autofocus", ())
-            self.last["focus"] = params["focus"]
-        elif manual and self._changed(params, ("focus",)):
-            m.commands["focus"] = ("set_focus", (_unit(1.0 - float(params["focus"])),))   # NDI: 0 is far
+        for n in ("focus_mode", *EXPOSURE, *BALANCE):   # taken from a head that hands over: nothing to send
+            if n in self.synced and params[n] != self.last[n] and self.synced.pop(n) == params[n]:
+                self.last[n] = params[n]
         s = float(params["focus_speed"]) if manual else 0.0
-        s = 0.0 if abs(s) < DEADZONE else max(-1.0, min(s, 1.0))
-        self._drive(m, "focus_speed", "focus", (-s,), now)      # NDI: +1 focuses in (near)
+        s = 0.0 if abs(s) < DEADZONE else math.copysign(FOCUS_SPEED, s) if by_speed else max(-1.0, min(s, 1.0))
+        run = self._run("focus", params, by_speed and manual and not s, FOCUS_SPEED, now, since)
+        if by_speed:                            # as zoom's: a switch to position mode sends nothing by itself
+            self.last["focus"] = params["focus"]
+        if by_speed and manual:                 # any focus drive takes the focus from the camera's autofocus
+            if "zoom" in self.driving:          # which a zoom turns on
+                self.refocus = now + REFOCUS
+            if self.last["focus_mode"] != "manual" or self.refocus is not None and now >= self.refocus:
+                self.refocus = None
+                self.runs["focus"] = max(self.runs["focus"], 1.5 * RUN_LEAST * run_rate("focus", FOCUS_SPEED), key=abs)
+        if self._changed(params, ("focus_mode",)):
+            if not manual:
+                m.commands["focus"] = ("autofocus", ())
+            elif not by_speed:
+                m.commands["focus"] = ("set_focus", (_unit(1.0 - float(params["focus"])),))
+            self.last["focus"] = params["focus"]
+        elif manual and not by_speed and self._changed(params, ("focus",)):
+            m.commands["focus"] = ("set_focus", (_unit(1.0 - float(params["focus"])),))   # NDI: 0 is far
+        far = 1 if by_speed else -1             # NDI: +1 focuses in (near), but on the Tongveo, out
+        self._drive(m, "focus_speed", "focus", (far * (s or run),), now)
         exposure = params["exposure"]
-        mode = self._changed(params, ("exposure",))
-        fine = self._changed(params, ("iris", "gain", "shutter"))
+        mode = self._changed(params, EXPOSURE[:1])
+        fine = self._changed(params, EXPOSURE[1:])
         if exposure == "manual" and (mode or fine):
-            m.commands["exposure"] = ("set_exposure_fine", tuple(_unit(params[n]) for n in ("iris", "gain", "shutter")))
+            m.commands["exposure"] = ("set_exposure_fine", (
+                _unit(params["iris"]), _unit(params["gain"]),
+                _unit(1.0 - float(params["shutter"]) if by_speed else params["shutter"])))    # NDI: 0 is slow
         elif mode:
             m.commands["exposure"] = ("exposure_auto", ())
         wb = params["white_balance"]
-        mode = self._changed(params, ("white_balance",))
-        gains = self._changed(params, ("red_gain", "blue_gain"))
+        mode = self._changed(params, BALANCE[:1])
+        gains = self._changed(params, BALANCE[1:])
         if wb == "manual" and (mode or gains):
             m.commands["white_balance"] = ("set_white_balance", (_unit(params["red_gain"]), _unit(params["blue_gain"])))
         elif mode and wb in WHITE_BALANCE:
@@ -238,6 +331,7 @@ class Control:
         """The camera was sent somewhere unknown: no position is known until its parameter is set."""
         self.cmd = dict.fromkeys(AXES)
         self.held = {a: float(params[a]) for a in AXES}
+        self.runs = dict.fromkeys(self.runs, 0.0)
 
     def stop(self, ranges):
         """Stop: halt at once. Each position parameter takes what was last sent; the speeds go to 0."""
@@ -248,14 +342,16 @@ class Control:
                 m.adopt[axis] = self.held[axis] = min(max(self.cmd[axis], lo), hi)
             m.adopt[f"{axis}_speed"] = 0.0
         m.adopt["focus_speed"] = 0.0
-        self.driving = {}
+        self.driving, self.running, self.refocus = {}, {}, None
+        self.runs = dict.fromkeys(self.runs, 0.0)
         return m
 
 
 class Worker:
     """Sends PTZ calls to a receiver's PTZ (cyndilib's Receiver.ptz, or a stand-in) on a thread of
     its own: one slot per kind, the newest wins, sent in the order first set, at most `rate` a
-    second; urgent calls (Stop) go first, ahead of the rate. A call answered false marks its kind
+    second; urgent calls (Stop) go first, ahead of the rate. A speed drive that isn't sent again within LEFT
+    s (the frames hang, or no longer reach NDI In) is stopped. A call answered false marks its kind
     refused (the source doesn't do it); one answered true clears that."""
     SENT_KEPT = 200
 
@@ -269,6 +365,7 @@ class Worker:
         self.error = None
         self.sent = []                      # (clock(), kind, method, args), the last SENT_KEPT
         self._urgent = []                   # (ptz, kind, method, args)
+        self._live = {}                     # kind -> when a drive of it going on was last asked for
         self._last_send = -1e9
         self._closed = False
         self._wake = threading.Event()
@@ -285,11 +382,16 @@ class Worker:
             if self.ptz is not None:
                 self._urgent += [(self.ptz, *s) for s in STOPS]
             self.ptz, self.slots, self.refused, self.error = ptz, {}, set(), None
+            self._live = {}
         self._wake.set()
 
     def send(self, kind, method, args=()):
         with self.lock:
             self.slots[kind] = (method, tuple(args))
+            if (kind, method) in DRIVES and any(args):
+                self._live[kind] = self.clock()
+            else:
+                self._live.pop(kind, None)
         self._wake.set()
 
     def urgent(self, calls, clear=()):
@@ -297,6 +399,7 @@ class Worker:
         with self.lock:
             for kind in clear:
                 self.slots.pop(kind, None)
+                self._live.pop(kind, None)
             self._urgent += [(self.ptz, *c) for c in calls]
         self._wake.set()
 
@@ -330,7 +433,12 @@ class Worker:
     def _step(self):
         """Send what is due; returns how long to wait before stepping again."""
         with self.lock:
-            urgent, self._urgent = self._urgent, []
+            left = [k for k, asked in self._live.items() if self.clock() - asked >= LEFT]
+            for kind in left:
+                self._live.pop(kind)
+                self.slots.pop(kind, None)
+            urgent = self._urgent + [(self.ptz, *s) for s in STOPS if s[0] in left]
+            self._urgent = []
         for ptz, kind, method, args in urgent:
             self._call(ptz, kind, method, args)
         if self._closed:
@@ -412,9 +520,20 @@ class NdiPtz:
             self.worker.urgent(move.urgent, clear=("pan_tilt", "zoom", "focus_speed"))
             self._adopt(inst, move.adopt)
             params = {**params, **move.adopt}   # this frame goes on as stopped
+        synced = getattr(inst, "ptz_sync", None)
+        if synced is not None:              # a PTZ head begins or ends handing over (ptz.PtzService._hand_over)
+            inst.ptz_sync = None
+            self.control.sync(synced)
+        if getattr(inst, "ptz_again", False):       # the head's exposure mode changed, though not NDI's word for it
+            inst.ptz_again = False
+            if self.control.started:
+                self.control.last["exposure"] = None
         move = self.control.step(params, rng, dt, now)
         for kind, (method, args) in move.commands.items():
-            self.worker.send(kind, method, args)
+            if (kind, method) in DRIVES and not any(args):      # a drive's stop: at once, ahead of the rate
+                self.worker.urgent(((kind, method, args),), clear=(kind,))
+            else:
+                self.worker.send(kind, method, args)
         self._adopt(inst, move.adopt)
 
     @staticmethod

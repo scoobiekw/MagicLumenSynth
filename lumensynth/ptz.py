@@ -88,12 +88,15 @@ AXES = ("pan", "tilt", "zoom")
 FEATURES = {"pan_tilt": ("pan", "tilt", "pan_mode", "tilt_mode", "pan_speed", "tilt_speed"),
             "zoom": ("zoom", "zoom_mode", "zoom_speed"),
             "focus": ("focus_mode", "focus_one_push", "focus_speed"),
-            "focus_position": ("focus",),       # a direct focus position (the Tongveo has none)
+            "focus_position": ("focus",),       # a direct focus position (the Tongveo has none: it is driven there)
             "exposure": ("exposure", "gain", "shutter", "iris"),
             "white_balance": ("white_balance", "white_balance_one_push", "red_gain", "blue_gain"),
             "home": ("home",),
             "presets": ("preset", "recall", "store")}
+FOCUSED = {"focus", "focus_position"}   # with either, the focus is read with the position
 SETTINGS = ("focus_mode", "exposure", "white_balance", "gain", "shutter", "iris", "red_gain", "blue_gain")
+EXPOSURE = ("exposure", "gain", "shutter", "iris")
+BALANCE = ("white_balance", "red_gain", "blue_gain")
 MODES = {"focus_mode": visca.FOCUS_MODES, "exposure": visca.EXPOSURE_MODES,
          "white_balance": visca.WHITE_BALANCE_MODES}
 TAKE_SETTINGS = 1.5     # seconds to wait for the camera's settings before going on without them
@@ -109,6 +112,11 @@ FOLLOW_LAG = 0.5        # following the zoom: seconds before a drive or a stop s
 FOLLOW_EASE = 0.5       # seconds it aims to close the distance in: slower as it gets near
 FOLLOW_KEEP = (0.3, 0.7)    # it keeps a drive's speed until the one it wants is this share of it slower, or faster
 FOLLOW_REST = 0.15      # seconds the target holds still before the last small move onto it
+FOCUS_NEAR = 0.003      # a focus driven to a position is there when it reads this close (a share of its range)
+FOCUS_DRIFT = 0.005     # in manual, `focus` is left alone until the focus reads this far from it
+FOCUS_SLOW = 0.008, 0.5 # and goes at this speed when this near it: readback lags it by 0.4-0.5 s
+FOCUS_AGAIN = 0.5       # seconds its drive is sent again after: the Tongveo misses one now and then
+FOCUS_STALL = 1.5       # seconds without getting nearer: it can't get there
 REFOCUS = 1.0           # seconds the zoom rests before manual focus is asked for again (Settings._keep_manual)
 ZOOM_SLACK = 0.02       # the zoom's landing: its lens rests in steps of up to 1.6% of the Tongveo's range
 
@@ -224,7 +232,7 @@ class Profile:
 SONY = Profile("Sony", pan=(-2267, 2267), tilt=(-400, 1200), zoom=(0, 0x4000),
                pan_degrees=(-170.0, 170.0), tilt_degrees=(-20.0, 90.0),
                notes="Sony BRC/SRG: pan +-170 deg, tilt -20..+90 deg, zoom 0..0x4000")
-TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), focus=(-1973, -3178),
+TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), focus=(724, -4152),
                   signed=frozenset({"focus"}),
                   pan_drive=((1, 532.0), (2, 1064.0), (3, 1592.0), (4, 1913.0), (6, 2231.0), (8, 2758.0),
                              (10, 2972.0), (12, 3399.0), (14, 3700.0), (16, 3899.0), (18, 4117.0),
@@ -246,8 +254,8 @@ TONGVEO = Profile("Tongveo", pan=(0, 25100), tilt=(0, 12480), zoom=(0, 1437), fo
                         "absolute moves ignore their speed and clamp at the end stops. Ends of every "
                         "control checked 2026-12-21 against readback and the NDI picture: gain, red and "
                         "blue gain take 0..99; shutter 7..27, 7 and 8 as bright as 9; iris takes any number, "
-                        "0 closed, nothing changing above 15; focus only drives (a direct position is ignored), ~50 units/s "
-                        "at speed 7, and its white balance mode reads EE. Presets: a Sony-style preset reset "
+                        "0 closed, nothing changing above 15; focus only drives (a direct position is ignored), near 724 to "
+                        "far -4152 at any zoom, ~49 units/s at speed 7 at wide and ~97 at tele (2026-12-23), and its white balance mode reads EE. Presets: a Sony-style preset reset "
                         "(81 01 04 3F 00 pp) lost a different preset on it (#274): don't send one; the "
                         "module never does")
 PROFILES = {p.name.lower(): p for p in (SONY, TONGVEO)}
@@ -679,7 +687,9 @@ class Settings:
     read once (visca.Client.ask) and taken into the parameters, so connecting changes none of them
     (a mode outside the module's choices, such as the Tongveo's white balance EE, is left as the
     parameter has it). Focus, read back with the position, is taken into `focus` while the focus
-    mode is auto, so switching to manual starts where autofocus left it. A zoom puts the Tongveo's
+    mode is auto, so switching to manual starts where autofocus left it. A camera that takes no
+    direct focus position (the Tongveo) is driven to it by readback (_seek), and `focus`
+    then follows where its focus is in manual too, unless it is on its way. A zoom puts the Tongveo's
     autofocus back on, so manual is asked for again after each one (_keep_manual)."""
     TRIGGERS = ("focus_one_push", "white_balance_one_push", "home", "recall", "store")
 
@@ -688,7 +698,10 @@ class Settings:
         self.last = None            # parameter -> value as last sent or taken; None until taken
         self.asked_at = None
         self.fired = None           # the Triggers' counts as last seen
-        self.focusing = None        # the focus drive last sent while focus_speed is off zero
+        self.focusing = None        # the focus drive last sent, while it drives
+        self.driven = 0.0           # when that was sent
+        self.goal = None            # the focus position being driven to, by a camera that takes none itself
+        self.nearest = None         # how it is getting there (_seek)
         self.zoomed = (None, None)  # the zoom as last read, and since when; no time: nothing to ask for
 
     def _keep_manual(self, params, zoom, now, client):
@@ -707,8 +720,64 @@ class Settings:
     def _can(self, feature):
         return feature in self.profile.supports
 
-    def step(self, params, status, now, client):
-        """A frame: commands sent through `client`; returns (values to take into parameters,
+    def _seek(self, at, now):
+        """The focus speed (-1..1) that takes a focus read as `at` to `goal`: slow once it is
+        near. 0, and no goal any more, once it is there or past it, comes no nearer for
+        FOCUS_STALL s, or isn't read (`at` None)."""
+        if at is None:
+            self.goal = None
+            return 0.0
+        off = self.goal - at
+        if self.nearest is None:
+            self.nearest = off, abs(off), now       # (which way it set off, how near it has come, when)
+        way, near, since = self.nearest
+        if abs(off) < near - 1e-4:
+            self.nearest = way, abs(off), now
+        elif now - since >= FOCUS_STALL:
+            self.goal = None
+        if abs(off) <= FOCUS_NEAR or off * way < 0:
+            self.goal = None
+        near, slow = FOCUS_SLOW
+        return 0.0 if self.goal is None else math.copysign(slow if abs(off) <= near else 1.0, off)
+
+    def _focus(self, params, status, now, client, limits):
+        """The focus: driven by focus_speed in manual, sent to `focus` (or driven there, by a camera
+        that takes no position), and read back into it. Returns the value `focus` takes, or None."""
+        rb, manual, f = status["readback"], params["focus_mode"] == "manual", float(params["focus"])
+        fresh = status.get("read_at") is not None and now - status["read_at"] <= FRESH
+        at = min(max(self.profile.from_raw("focus", rb["focus"]), 0.0), 1.0) if "focus" in rb else None
+        direct, asked = self._can("focus_position"), f != self.last["focus"]
+        self.last["focus"] = f
+        if self._can("focus"):
+            s = float(params["focus_speed"]) if manual else 0.0
+            s = 0.0 if abs(s) < DEADZONE else s
+            if s or not manual:
+                self.goal = None
+            elif asked and not direct:
+                self.goal, self.nearest = f, None
+            if self.goal is not None:
+                s = self._seek(at if fresh else None, now)
+            drive = visca.focus_drive((s > 0) - (s < 0), int(math.ceil(abs(s) * 8)) - 1 if s else 0)
+            if drive != self.focusing or self.goal is not None and now - self.driven >= FOCUS_AGAIN:
+                if s or self.focusing is not None:
+                    client.send("focus_speed", drive)
+                    self.driven = now
+                self.focusing = drive if s else None
+            self._keep_manual(params, rb.get("zoom"), now, client)
+        if direct and manual:
+            if asked:
+                client.send("focus", visca.focus_absolute(self.profile.to_raw("focus", f)))
+            return None
+        if at is None or not fresh or self.goal is not None:
+            return None
+        read = min(max(at, limits[0]), limits[1])
+        if abs(read - f) <= (FOCUS_DRIFT if manual else 0.002):
+            return None
+        self.last["focus"] = read
+        return read
+
+    def step(self, params, status, now, client, limits=(0.0, 1.0)):
+        """A frame: commands sent through `client` (`limits`: focus's Min and Max); returns (values to take into parameters,
         whether the camera was sent somewhere: Home or a preset)."""
         adopt, moved = {}, False
         p, rb = self.profile, status["readback"]
@@ -729,8 +798,8 @@ class Settings:
                     v = self._value(n, rb[n])
                     if v is not None:
                         adopt[n] = v
-            if self._can("focus_position") and "focus" in rb:
-                adopt["focus"] = min(max(p.from_raw("focus", rb["focus"]), 0.0), 1.0)
+            if "focus" in rb:
+                adopt["focus"] = min(max(p.from_raw("focus", rb["focus"]), limits[0]), limits[1])
             self.last = {n: adopt.get(n, params[n]) for n in (*SETTINGS, "focus")}
             return adopt, moved
         for n in names:                         # a setting changed: send it
@@ -743,26 +812,9 @@ class Settings:
                     client.send(n, sender(v))
                 else:
                     client.send(n, visca.setting(n, p.to_raw(n, float(v))))
-        if self._can("focus"):                  # focus_speed: drive it, in manual
-            s = float(params["focus_speed"]) if params["focus_mode"] == "manual" else 0.0
-            s = 0.0 if abs(s) < DEADZONE else s
-            drive = visca.focus_drive((s > 0) - (s < 0), int(math.ceil(abs(s) * 8)) - 1 if s else 0)
-            if drive != self.focusing:
-                if s or self.focusing is not None:
-                    client.send("focus_speed", drive)
-                self.focusing = drive if s else None
-            self._keep_manual(params, rb.get("zoom"), now, client)
-        if self._can("focus_position"):
-            f = float(params["focus"])
-            if params["focus_mode"] == "auto":  # autofocus: the parameter follows the camera
-                if "focus" in rb:
-                    read = min(max(p.from_raw("focus", rb["focus"]), 0.0), 1.0)
-                    if abs(read - f) > 0.002:
-                        adopt["focus"] = read
-                        self.last["focus"] = read
-            elif f != self.last["focus"]:
-                self.last["focus"] = f
-                client.send("focus", visca.focus_absolute(p.to_raw("focus", f)))
+        focus = self._focus(params, status, now, client, limits)
+        if focus is not None:
+            adopt["focus"] = focus
         fired = {t: params[t] != self.fired[t] for t in self.TRIGGERS}
         self.fired = {t: params[t] for t in self.TRIGGERS}
         preset = int(round(float(params["preset"])))
@@ -774,13 +826,15 @@ class Settings:
             if fired[t] and self._can(feature):
                 client.send(t, payload)
                 moved = moved or t in ("home", "recall")
+                if t in ("focus_one_push", "home", "recall"):
+                    self.goal = None            # the camera's focus goes elsewhere now
         return adopt, moved
 
     def stop(self):
         """Stop: the focus drive too. Returns (commands to send now, values to take)."""
         if not self._can("focus"):
             return [], {}
-        self.focusing = None
+        self.focusing = self.goal = None
         return [visca.focus_drive(0)], {"focus_speed": 0.0}
 
     def _value(self, name, raw):
@@ -802,13 +856,21 @@ class Handover:
     once the camera answers over VISCA, NDI In's drives are stopped and it is left alone. No I/O:
     step() says what to set on the partner."""
     MIRRORED = ("pan_mode", "tilt_mode", "zoom_mode", "pan", "tilt", "zoom", "pan_speed", "tilt_speed",
-                "zoom_speed", "max_speed", "focus_mode", "focus", "focus_speed", "preset")
-    TRIGGERS = ("recall", "store", "stop", "focus_one_push")
+                "zoom_speed", "max_speed", "focus_mode", "focus", "focus_speed", "preset",
+                *EXPOSURE, *BALANCE)
+    TAKEN = ("focus_mode", "zoom", "focus", "max_speed", *EXPOSURE, *BALANCE)   # as it begins
+    TRIGGERS = ("recall", "store", "stop", "focus_one_push", "white_balance_one_push")
     SPEEDS = ("pan_speed", "tilt_speed", "zoom_speed", "focus_speed")
     FIRE = object()                         # step()'s value for a Trigger to fire
 
     def __init__(self):
         self.last = None                    # the head's values as last seen while handing over
+        self.owed = set()                   # the settings to send again once VISCA answers: NDI may not have given them all
+
+    @staticmethod
+    def for_ndi(pid, v):
+        """`v` of the head's `pid` as NDI In has it: a priority mode is auto there."""
+        return "auto" if pid == "exposure" and v != "manual" else v
 
     def step(self, params, handing):
         """{partner parameter: value, or FIRE} for this frame: the head's changes while `handing`,
@@ -904,7 +966,7 @@ class PtzService:
                 self.client.urgent(self.learn.cancel("stopped"))
         self._stops = stops
         if self.learn is not None and not self.learn.done:
-            adopt, moved = self.settings.step(params, status, now, self.client)
+            adopt, moved = self.settings.step(params, status, now, self.client, ranges(inst, ("focus",))["focus"])
             self._adopt(inst, adopt)
             if moved:                           # Home or a preset: the camera goes there, not back
                 self.client.urgent(self.learn.abandon("the camera was sent elsewhere"))
@@ -912,7 +974,7 @@ class PtzService:
             return
         blind = {a for a, inquiry in (("pan", "pan_tilt"), ("tilt", "pan_tilt"), ("zoom", "zoom"))
                  if inquiry in status["unread"]}
-        adopt, moved = self.settings.step(params, status, now, self.client)
+        adopt, moved = self.settings.step(params, status, now, self.client, ranges(inst, ("focus",))["focus"])
         if moved:
             self.drive.release(params)
         self._adopt(inst, adopt)
@@ -948,12 +1010,36 @@ class PtzService:
 
     def _hand_over(self, inst, params):
         """NDI as the fallback (Handover): the NDI In in the head's Group, if any, gets the head's
-        changes while its camera doesn't answer over VISCA."""
+        changes while its camera doesn't answer over VISCA. As that begins NDI In takes the head's zoom and
+        focus as they are, moving nothing: what they are then turned by is how far it runs them (#865); and
+        the exposure and white balance settings, which NDI sends together. NDI has no priority modes: they go
+        as auto."""
         partner = self._partner(inst)
         answering = self.client is not None and self.client.status()["answering"]
-        for pid, v in self.handover.step(params, partner is not None and not answering).items():
+        handing, began = partner is not None and not answering, self.handover.last is None
+        if partner is not None and handing == began:            # it begins, or it ends
+            now = {k: Handover.for_ndi(k, params[k]) for k in Handover.TAKEN} if handing else {}
+            had = {k: partner.values.targets[k] for k in now}
+            for pid, v in now.items():
+                partner.values.set(pid, [v], now=True)
+            took = {k: partner.values.targets[k] for k in now}      # within its own Range
+            partner.ptz_sync = {k: v for k, v in took.items() if v != had[k]}
+        for pid, v in self.handover.step(params, handing).items():
             if partner is not None and partner.manifest.parameter(pid) is not None:
+                if pid == "white_balance_one_push" and params["white_balance"] != "one_push":
+                    continue                    # over VISCA it does nothing then; NDI's would change the mode
+                v = Handover.for_ndi(pid, v)
+                if pid in EXPOSURE:
+                    self.handover.owed.update(EXPOSURE)
+                    if pid == "exposure" and partner.values.targets[pid] == v:      # from one priority to another, or auto
+                        partner.ptz_again = True
+                if pid == "white_balance":       # NDI sends nothing for one_push
+                    self.handover.owed.add(pid)
                 partner.values.set(pid, [] if v is Handover.FIRE else [v], now=True)
+        if answering and self.handover.owed:     # VISCA is back: the camera gets what NDI couldn't give it
+            if self.settings.last is not None:      # else a new client, about to take the camera's own
+                self.settings.last.update(dict.fromkeys(self.handover.owed))
+            self.handover.owed = set()
 
     # ---------------------------------------------------------------- profiles
     def _store(self):
@@ -1122,10 +1208,13 @@ class PtzService:
             self.learn, self.marks = None, {}
             self._matched = False
             if address is not None:
-                polled = ("pan_tilt", "zoom", *(("focus",) if "focus_position" in profile.supports else ()))
+                polled = ("pan_tilt", "zoom", *(("focus",) if FOCUSED & profile.supports else ()))
                 self.client = self.client_factory(address, inquiries=polled)
-        elif self.client is not None and self.drive is not None and any(self.drive.driving.values()):
-            self.client.urgent([visca.pan_tilt_stop(), visca.zoom_stop()])      # the new Drive wouldn't
+        elif self.client is not None and self.drive is not None:        # the new Drive and Settings wouldn't
+            if any(self.drive.driving.values()):
+                self.client.urgent([visca.pan_tilt_stop(), visca.zoom_stop()])
+            if self.settings.goal is not None:
+                self.client.urgent([visca.focus_drive(0)], clear=("focus_speed",))
         self.profile = profile
         self.drive = Drive(profile)         # a new camera or profile: take its position afresh
         self.settings = Settings(profile)
@@ -1142,6 +1231,8 @@ class PtzService:
         parameters of what the profile says the camera can't do, or a command it refused."""
         params = {q for ps in FEATURES.values() for q in ps}
         lacking = {q for f, ps in FEATURES.items() if f not in self.profile.supports for q in ps}
+        if "focus" in self.profile.supports:
+            lacking.discard("focus")        # driven there instead (Settings._seek)
         about = self._about()
         if self.opened is None:
             looking = self._auto[0] is not None         # an NDI In beside it, its source not found yet
@@ -1160,7 +1251,7 @@ class PtzService:
         f = self.profile.focal_length(s["readback"]["zoom"]) if "zoom" in s["readback"] else None
         if f is not None:
             where += f"  f {f:.0f} px, {math.degrees(2 * math.atan(960 / f)):.1f} deg wide"
-        if "focus" in s["readback"] and "focus_position" in self.profile.supports:
+        if "focus" in s["readback"]:
             where += f"  focus {self.profile.from_raw('focus', s['readback']['focus']):.3f}"
         state = "answering" if s["answering"] else "not answering"
         outside = [a for a, v in rb.items() if not fits(a, v)]

@@ -169,6 +169,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/saved_colour/<1-8> <colour>   one of the patch's saved colours (saved_colours.py),
+                                           "#rrggbb" or red, green and blue, 0 to 1
     /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to MAX_CANVAS px a side
                                            (canvas_size): kept in the patch
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py): play, pause, or
@@ -334,6 +336,7 @@ from . import performance_marks
 from . import quality as quality_module
 from . import rig
 from . import routers
+from . import saved_colours as saved_colours_module
 from . import scan as scan_module
 from . import scanner as scanner_module
 from . import settings as settings_module
@@ -382,6 +385,7 @@ from .osc_clock import ResolumePoll
 from .osc_clock import ResolumeSource
 from .params import SCALES
 from .params import Values
+from .params import colour_of
 from .params import to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
@@ -408,13 +412,13 @@ from .viewers import shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "transport", "instances", "wires", "measures_out",
-                "measure_triggers", "shaders", "ffgl")    # what load_patch reads
+                "measure_triggers", "shaders", "ffgl", saved_colours_module.FIELD)    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "range", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
-HOST_IDS = ("transport",)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+HOST_IDS = ("transport", saved_colours_module.ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
 
 
@@ -800,6 +804,7 @@ class Host:
         if self.gpu_warning:
             gpu_log.warning(self.gpu_warning)
         self._stage_white = STAGE_WHITE
+        self.saved_colours = list(saved_colours_module.DEFAULTS)    # the patch's (saved_colours.py)
         self.folder = folder
         # File > Settings' frame rate, {"rate", "headroom", "viewers"} (settings.read_frame_rate): the app
         # runs at it; fps_readout is what it says it runs at, for controllers (the app sets it)
@@ -841,6 +846,8 @@ class Host:
         self._scan = None                   # the last camera-mapping scan (scanner.Scan), running or done
         self._scan_cache = {}               # scan file -> (its mtime, scanner.Result, info): the pane reads them often
         self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
+        self._copied_settings = None        # Copy settings' (copy_settings, #866), kept across patches
+        self._copied_parameter = None       # and Copy parameter settings' (copy_parameter)
         if self._link_saved():
             self.link.set_enabled(True)
         self.watching = set()               # instance ids the window shows (watch)
@@ -1117,6 +1124,7 @@ class Host:
             self._map_marks.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
+            self.saved_colours = settings["saved_colours"]
             priority, beats, restart = settings["clock"]
             self.clock.set_priority(priority)
             self.clock.set_beats_per_bar(beats)
@@ -1146,6 +1154,7 @@ class Host:
             if perform_module.FIELD in kept:
                 fields[perform_module.FIELD] = kept[perform_module.FIELD]
         return {"stage_white": float(patch.get("stage_white", self.stage_white)),
+                "saved_colours": saved_colours_module.read(patch.get(saved_colours_module.FIELD)),
                 "clock": self.clock.read(patch.get("clock")),
                 "transport": transport_module.Transport.read(patch.get("transport")),
                 "fields": fields,
@@ -1191,6 +1200,7 @@ class Host:
                     plugins[m.id] = copy.deepcopy(m.plugin.hint)
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
+                    **saved_colours_module.written(self.saved_colours),
                     "clock": self.clock.settings(),
                     **({"transport": show} if (show := self.transport.settings()) else {}),
                     "instances": instances, "wires": wires,
@@ -2047,6 +2057,107 @@ class Host:
             self._changed()
         return changed
 
+    def copy_settings(self, source):
+        """Copy settings (#866): keep instance `source`'s state, as copy_values carries it, as it is
+        now, for paste_settings; kept until the next copy, across patches. Raises ValueError: no such
+        instance."""
+        with self.lock:
+            inst = self._known_instance(str(source))
+            self._copied_settings = {"name": inst.name, "module": inst.manifest.name,
+                                     "module_id": inst.manifest.id, "state": self._state(inst)}
+
+    def paste_settings(self, targets):
+        """Paste settings: each instance of `targets` (ids) that is of the copied one's module takes
+        its state, in one step of Undo, none when nothing changes; the others, a Group among them, are
+        left alone. {"pasted": [ids], "skipped": [names], "message": what it did, in words}. Raises
+        ValueError, changing nothing: nothing copied, no such box, or none of that module."""
+        with self.lock:
+            if self._copied_settings is None:
+                raise ValueError("No settings to paste: use Copy settings on a box first")
+            copied, fits, skipped = self._copied_settings, [], []
+            for target in dict.fromkeys(str(t).lower() for t in targets):
+                group = groups_module.find(self.fields, target) if self._instance(target) is None else None
+                inst = self._known_instance(target) if group is None else None
+                if inst is not None and inst.manifest.id == copied["module_id"]:
+                    fits.append(inst)
+                else:
+                    skipped.append(inst.name if inst is not None else group.get("name") or group["id"])
+            left = f"not {copied['module']}: {', '.join(skipped)}"
+            if not fits:
+                raise ValueError(f"Nothing pasted, {left}" if skipped else "Nothing pasted: select a box first")
+            changed = self._record_states(instance_values.paste_label(copied["name"], [i.name for i in fits]),
+                                          {i.id: copied["state"] for i in fits})
+        if changed:
+            self._changed()
+        onto = fits[0].name if len(fits) == 1 else f"{len(fits)} boxes"
+        message = (f"Pasted {copied['name']}'s settings onto {onto}" if changed
+                   else f"Nothing to change: {onto} had {copied['name']}'s settings already")
+        return {"pasted": [i.id for i in fits], "skipped": skipped,
+                "message": message + (f". Skipped, {left}" if skipped else "")}
+
+    def copied(self):
+        """What Copy settings keeps, for the page's menus: {"settings": {"name", "module"} or None,
+        "parameter": {"name", "type"} or None}."""
+        with self.lock:
+            s, p = self._copied_settings, self._copied_parameter
+            return {"settings": {k: s[k] for k in ("name", "module")} if s else None,
+                    "parameter": {k: p[k] for k in ("name", "type")} if p else None}
+
+    def copy_parameter(self, source, param_id):
+        """Copy parameter settings (#866): keep one parameter's value, modulator and Range as they are
+        now, for paste_parameter, as copy_settings does an instance's. Raises ValueError: no such
+        instance or parameter, or one a copy doesn't carry (a Trigger, a text, Bypass, a crosspoint)."""
+        with self.lock:
+            inst, p = self._copyable(source, param_id)
+            value = self._now_value(inst, p)
+            self._copied_parameter = {
+                "name": self._param_name(inst, p), "type": p.type, "follows": p.follows if value is FOLLOWS else None,
+                "value": copy.deepcopy(self.graph.values(inst)[p.id] if value is FOLLOWS else value),
+                "mod": inst.values.mod_settings().get(p.id), "range": inst.values.range_settings().get(p.id)}
+
+    def paste_parameter(self, target, param_id):
+        """Paste parameter settings: a parameter of the copied one's type, of any module, takes its
+        value, modulator (or none) and Range (or none: its module's whole range), in one step of
+        Undo, none when nothing changes. The value is in real units; where the two parameters' ranges
+        differ, Values.fit brings both inside the target's. {"note": how the value differs from the
+        copied one, "" when it doesn't}. Raises ValueError, changing nothing: nothing copied, a
+        parameter copy_parameter refuses, another type, or a choice the target hasn't."""
+        with self.lock:
+            copied = self._copied_parameter
+            if copied is None:
+                raise ValueError("No parameter settings to paste: use Copy parameter settings first")
+            inst, p = self._copyable(target, param_id)
+            name = self._param_name(inst, p)
+            if p.type != copied["type"]:
+                raise ValueError(f"{copied['name']} is a {copied['type']} and {name} a {p.type}: "
+                                 "a parameter's settings go only onto one of its type")
+            value, span, note = copied["value"], None, ""
+            if p.type == "float":
+                value, span = inst.values.fit(p, value, copied["range"])
+            elif inst.values.coerce(p, [value]) is None:
+                raise ValueError(f"{name} has no choice {value!r}")
+            if copied["follows"] and copied["follows"] == p.follows:
+                value = FOLLOWS
+            elif value != copied["value"]:
+                note = f"{name} is set to {value:g}, the nearest it takes to {copied['value']:g}"
+            changed = self._record_states(instance_values.parameter_label(copied["name"], name), {inst.id: {
+                "only": p.id, "params": {p.id: value}, "mods": {p.id: copied["mod"]} if copied["mod"] else {},
+                "ranges": {p.id: span} if span else {}}})
+        if changed:
+            self._changed()
+        return {"note": note}
+
+    def _copyable(self, target, param_id):
+        """(instance, parameter) as a parameter's copy and paste name them (host locked). Raises ValueError."""
+        inst = self._known_instance(str(target))
+        p = inst.manifest.parameter(str(param_id))
+        instance_values.check_parameter(inst, p, param_id, self._carried(inst))
+        return inst, p
+
+    @staticmethod
+    def _param_name(inst, p):
+        return f"{inst.name} {p.name or groups_module.readable(p.id)}"
+
     def _value_pair(self, a, b):
         """The two instances a copy or swap names (host locked). Raises ValueError."""
         if self.graph is None:
@@ -2057,6 +2168,13 @@ class Host:
 
     def _carried(self, inst):
         return instance_values.carried(inst.manifest, lambda p: _routes(inst, p))
+
+    def _parameter_state(self, inst, pid):
+        """The part of inst's state that is parameter pid's: its value, modulator and Range (host locked)."""
+        v = inst.values
+        return {"only": pid, "params": {pid: copy.deepcopy(self._now_value(inst, inst.manifest.parameter(pid)))},
+                "mods": {k: m for k, m in v.mod_settings().items() if k == pid},
+                "ranges": {k: r for k, r in v.range_settings().items() if k == pid}}
 
     def _state(self, inst, controls=False):
         """Instance inst's state as instance_values.py has it (host locked): each value where it is
@@ -2074,6 +2192,11 @@ class Host:
         already there and one its module hasn't; the rest as a Preset recall does. Whether
         anything changed."""
         v, changed = inst.values, False
+        only = state.get("only")
+        if only is not None:                            # one parameter's: the rest as it is now
+            state = {"params": state["params"], "depth": {}, "per_beat": v.per_beat,
+                     "mods": {**{k: m for k, m in v.mod_settings().items() if k != only}, **state["mods"]},
+                     "ranges": {**{k: r for k, r in v.range_settings().items() if k != only}, **state["ranges"]}}
         if "ranges" in state and state["ranges"] != v.range_settings():     # before the values it clamps
             for pid in list(v.ranges):
                 v.set_range(pid, [])
@@ -2107,23 +2230,28 @@ class Host:
             v.per_beat, changed = per_beat, True
         mods = {pid: m for pid, m in state["mods"].items()     # those its module has (rows grown apart)
                 if v.modulatable(inst.manifest.parameter(pid))}
-        if mods != v.mod_settings():
-            v.set_mods(mods)
-            changed = True
-        self._stop_fade(inst)                           # as a hand on its values would
+        now = v.mod_settings()
+        for pid in {**now, **mods}:                     # one that stays the same runs on
+            if mods.get(pid) != now.get(pid):
+                v.put_mod(pid, mods.get(pid))
+                changed = True
+        self._stop_fade(inst, only)                     # as a hand on its values would
         return changed
 
     def _record_states(self, label, wanted):
         """Give each instance id of `wanted` its state, as one step of Undo (host locked), each
-        state taken before any is put (a swap). Whether anything changed (no step if not)."""
-        before = {iid: self._state(self.graph.instances[iid], controls="ranges" in wanted[iid]) for iid in wanted}
-        changed = False
+        state taken before any is put (a swap). The step keeps only those it changed, so its Undo
+        leaves the others as they are then. Whether anything changed (no step if not)."""
+        before = {}
         for iid, state in wanted.items():
-            changed = self._put_state(self.graph.instances[iid], state) or changed
+            inst = self.graph.instances[iid]
+            before[iid] = (self._parameter_state(inst, state["only"]) if "only" in state
+                           else self._state(inst, controls="ranges" in state))
+        changed = [iid for iid, state in wanted.items() if self._put_state(self.graph.instances[iid], state)]
         if changed:
             self._graph_history.record_states(label, [(iid, before[iid], copy.deepcopy(wanted[iid]))
-                                                      for iid in wanted])
-        return changed
+                                                      for iid in changed])
+        return bool(changed)
 
     def _values_message(self, name, args):
         """/lumensynth/<instance>/copy_to <other>, /lumensynth/<instance>/swap_with <other> and
@@ -2255,6 +2383,12 @@ class Host:
             if v is not None:
                 self.stage_white = v
             return v is not None, NOT_A_VALUE
+        slot = saved_colours_module.number_at(name)
+        if slot is not None:
+            colour = colour_of(args)
+            if colour is not None:
+                self.saved_colours[slot] = colour
+            return colour is not None, NOT_A_VALUE
         if name in TEMPO_TRIGGERS:
             if args and (args[0] is False or first_number(args) == 0):
                 return True, ""             # a button's release (Pulse, too, takes only a 1)
@@ -4674,7 +4808,7 @@ class Host:
         modulated now (a rate: its speed), and its modulator's settings (/mod/<setting>): these
         change every frame, so feedback sends them at its capped rate (OscFeedback.tick). Last,
         the master clock's priority order (/lumensynth/clock_priority), whose first source is the
-        one a controller's clock source shows; Link; the Blackout (/lumensynth/blackout, where it is
+        one a controller's clock source shows; Link; the patch's saved colours (saved_colours.py); the Blackout (/lumensynth/blackout, where it is
         going: 1 on); the frame rate setting and its readout
         (/lumensynth/frame_rate, /lumensynth/fps, feedback only); the master tempo
         (/lumensynth/bpm, text to one decimal, feedback only). Each Router also reports how many inputs it offers
@@ -4742,6 +4876,7 @@ class Host:
             out.append((RESTART_ON_BAR, [int(self.clock.restart)]))
             out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
+            out += saved_colours_module.feedback(self.saved_colours)
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout]),
                     (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]
             out += [(measure_address(n), [float(self.measured.value(n))])
