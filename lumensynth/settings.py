@@ -596,8 +596,9 @@ def check_controller(doc):
     yet}; a key left out keeps its default. "editing" (Allow editing) may be there, true or false,
     and is left out: the page sends it with these, and a file from up to 0.3.23 has it. Raises
     ValueError saying what's wrong."""
-    if not isinstance(doc, dict) or not set(doc) <= {*DEFAULT_CONTROLLER, "editing"}:
-        raise ValueError(f"the web controller setting must have {sorted(DEFAULT_CONTROLLER)}")
+    keys = {*DEFAULT_CONTROLLER, "editing"}
+    if not isinstance(doc, dict) or not set(doc) <= keys:
+        raise ValueError(f"the web controller setting must have {sorted(keys)}")
     doc = {**DEFAULT_CONTROLLER, **doc}
     if not isinstance(doc["on"], bool):
         raise ValueError("the web controller is on (true) or off (false)")
