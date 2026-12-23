@@ -1,6 +1,8 @@
 """The controllers' colour picker (scoobiekw/MagicLumenSynth#867): where the generated layout has one,
 what it is made of, how the Layout document reads it and the builder adds it, and the patch's eight
 saved colours. How its controls act by touch is tests/script_cases.py's."""
+import copy
+import dataclasses
 import os
 import sys
 
@@ -20,6 +22,7 @@ from lumensynth import saved_colours  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_serve  # noqa: E402
 from lumensynth import touchosc_wire  # noqa: E402
+from lumensynth.manifest import Parameter
 from test_lumensynth_outputs import Senders  # noqa: E402
 
 INSTRUMENT = "Performance instrument: two sides, a crossfader and mirrors"
@@ -253,6 +256,32 @@ def test_the_popout_covers_the_sources_and_leaves_the_faders_and_its_button_free
     for c in inside:
         a, b, cw, ch = prop(c, "frame")
         assert a >= 0 and b >= 0 and a + cw <= w and b + ch <= h, prop(c, "name")
+
+
+def test_an_opacity_kept_off_the_controller_is_not_in_the_popout_either(host):
+    patch = bundled.read(INSTRUMENT)
+    next(i for i in patch["instances"] if i["id"] == "gen_spiral")["on_controller"] = {"background_opacity": False}
+    root, _, _, _ = generated(run(host, patch))
+    played = {a for panel in popout(root)[1].values() for a in addresses(panel)}
+    assert "/lumensynth/gen_spiral/background_opacity/norm" not in played and "/lumensynth/gen_circles/background_opacity/norm" in played
+
+
+def test_choices_of_one_name_with_other_steps_have_a_panel_each(host):
+    """Two ISF shaders' inputs may share a name and not what it offers: each row sends its own steps."""
+    running = run(host, bundled.read(INSTRUMENT))
+    instances = dict(running.graph.instances)
+    for iid, steps in (("gen_spiral", ("soft", "hard")), ("gen_circles", ("ring", "star", "grid"))):
+        inst = copy.copy(instances[iid])
+        mode = Parameter("mode", "choice", steps[0], choices=steps, perform=True)
+        inst.manifest = dataclasses.replace(inst.manifest, parameters=(*inst.manifest.parameters, mode))
+        instances[iid] = inst
+    root = touchosc_wire.tree(touchosc_export.xml_for_patch(running.patch(), instances)[0])
+    button, panels = popout(root)
+    panel_of = {line.split()[4]: line.split()[1] for line in prop(button, "tag").split("\n")[2:]}
+    assert len(set(panel_of.values())) == 3                 # the third pattern has no such choice
+    for iid, steps in (("gen_spiral", "soft hard"), ("gen_circles", "ring star grid")):
+        rows = [(prop(n, "tag") or "").split() for n in every(panels[panel_of[iid]])]     # a row, or a grid's lines
+        assert [step for row in rows if row[1:2] == [f"/lumensynth/{iid}/mode"] for step in row[2:]] == steps.split()
 
 
 def test_a_patch_with_nothing_more_to_play_has_no_popout(host):

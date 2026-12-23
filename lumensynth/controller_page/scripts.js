@@ -1420,7 +1420,7 @@ B.POPOUT = (self, env) => {        // a Nest page's button for the panel of what
         if (mine[2] > 1) k.notify("target", [mine[1], mine[2], c.r, c.g, c.b]);
         else if (k.name.includes("_card")) k.color = Color(c.r, c.g, c.b, k.color.a);
       }
-      sendOSC("/lumensynth/sync", mine[3]);
+      sendOSC("/lumensynth/sync", ...mine[3].split(","));
     }
     p.visible = true;
   }

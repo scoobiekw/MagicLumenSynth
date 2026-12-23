@@ -164,7 +164,7 @@ case("XY_PANEL", "a pick points the sources, names the heading and asks; back hi
 
 OUT1, OUT2 = "/lumensynth/m/output1", "/lumensynth/m/output2"
 
-POP_TAG = f"{OUT1}=2 {OUT2}=5\nlabels {LABELS}\n2 pop1 1 2 spiral Spiral\n3 pop1 2 2 rings Rings\n4 pop2 1 1 clip Clip"
+POP_TAG = f"{OUT1}=2 {OUT2}=5\nlabels {LABELS}\n2 pop1 1 2 spiral Spiral\n3 pop1 2 2 rings Rings\n4 pop2 1 1 clip,clip_tint Clip"
 
 
 def panels():
@@ -184,7 +184,7 @@ case("POPOUT", "open, it follows the routing, by the inputs' names, and closes o
          hear(OUT1, 3), expect({"pop1_heading.text": "Circles", "pop1.visible": True}, took=[True, True], sent=[[SYNC, ["rings"]]]),
          hear(OUT1, 3), expect(sent=[]), hear(OUT1, 4),
          expect({"pop1.visible": False, "pop2.visible": True, "c2.notified": [], "c2_card.color": BASE, "c2_card.alpha": 0.5},
-                sent=[[SYNC, ["clip"]]]),
+                sent=[[SYNC, ["clip", "clip_tint"]]]),
          hear(OUT1, 1), expect({"pop2.visible": False, "pop_label.visible": False}, visible=False, sent=[]),
          hear(OUT1, 2), expect({"pop1.visible": False, "pop_label.visible": True}, visible=True, sent=[])], around=panels())
 case("POPOUT", "a tab picked shows its own output's, in its colour; Close closes it",

@@ -2026,7 +2026,7 @@ POPOUT_SCRIPT = """\
 -- A Nest page's popout button for MagicLumenSynth: shows, over the page's sources, the panel of what
 -- the output of the tab picked routes: those of its controls the page's faders can't play (its
 -- colours, ...). Its tag: "<crosspoint address>=<input> ...", a tab each; "labels <address>", the
--- Matrix's inputs' names; then a line per input that has any, "<input> <panel> <t> <n> <id> <name>":
+-- Matrix's inputs' names; then a line per input that has any, "<input> <panel> <t> <n> <id>,... <name>", the instances it plays:
 -- inputs of one kind share a panel, which this points at the t-th of its n (notify "target" {t, n,
 -- r, g, b}, as a tab row does), so many patterns take no more controls than one. A press opens the
 -- panel or closes it; open, it follows the routing and the tab picked, and closes on something with
@@ -2091,7 +2091,9 @@ local function show()
         k.color = Color(c.r, c.g, c.b, k.color.a)
       end
     end
-    sendOSC("/lumensynth/sync", mine[4])
+    local ids = {}
+    for id in string.gmatch(mine[4], "[^,]+") do ids[#ids + 1] = id end
+    sendOSC("/lumensynth/sync", (table.unpack or unpack)(ids))
   end
   p.visible = true
 end
@@ -2274,7 +2276,8 @@ def _nest_more(pp, inst, port):
         done.add((ip[0].id, ip[1].id))
         out.append((key, text, ip))
         opacity = ip[0].manifest.parameter(f"{ip[1].id}_opacity") if ip[1].type == "color" else None
-        if opacity is not None and (ip[0].id, opacity.id) not in done:
+        if (opacity is not None and (ip[0].id, opacity.id) not in done
+                and controller_flag.shown(ip[0].manifest, ip[0].extra, opacity.id)):
             done.add((ip[0].id, opacity.id))
             out.append((f"{key}_opacity", "Opacity", (ip[0], opacity)))
     return out
@@ -2283,10 +2286,10 @@ def _nest_more(pp, inst, port):
 def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
     """The Nest page's popout: its button, <page>_popout (POPOUT_SCRIPT), and a panel over the sources for
     each kind of input in `more` {input number: _nest_more's}, hidden, the inputs of a kind (the same
-    keys: many patterns) sharing one's controls, a target each, as a page shares its tabs'."""
+    controls, a choice's steps too: many patterns) sharing one's controls, a target each, as a page shares its tabs'."""
     kinds = {}
     for n, items in more.items():
-        kinds.setdefault(tuple((key, _kind(*ip)) for key, _, ip in items), []).append(n)
+        kinds.setdefault(tuple((key, text, _kind(*ip), tuple(ip[1].choices or ())) for key, text, ip in items), []).append(n)
     button = f"{name}_popout"
     inputs = {p.number: p for p in inst.manifest.inputs}
     top = _nest(NEST_BUTTON[1]) - MARGIN
@@ -2317,7 +2320,7 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
         panels.append(node("GROUP", panel, (0, top, w, h), [prop("background", "b", False), prop("interactive", "b", True),
                                                             prop("visible", "b", False)], children=kids))
         for t, n in enumerate(ns, 1):
-            ids = more[n][0][2][0].id
+            ids = ",".join(dict.fromkeys(ip[0].id for _, _, ip in more[n]))
             text = routers.shown_input_label(inst, inputs[n].id, pp.instances, pp.groups, pp.patch.get("name"))
             lines[n] = f"{n} {panel} {t} {len(ns)} {ids} {text}"
     labels = ROUTER_INPUTS.format(instance=inst.id) + LABELS
