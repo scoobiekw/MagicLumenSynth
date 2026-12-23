@@ -4,8 +4,9 @@ OKLCH lightness about mid-grey (L = 0.5), hue, chroma and alpha kept.
 
   Invert    a repeat's distance from mid-grey times 1 - 2 invert: at 1 every odd copy is the
             negative; in Trails, where a repeat is a second, the loop turns over once a second
-  Contrast  lightness's odds, l / (1 - l), to the power contrast per repeat: per copy in Copies,
-            per second in Trails
+  Contrast  the slope at mid-grey, contrast per repeat (per copy in Copies, per second in Trails):
+            over 1, lightness's odds, l / (1 - l), to that power; under 1, the distance from
+            mid-grey times it
 
 At their defaults (0 and 1) a repeat isn't touched. The rig and pictures are
 test_lumensynth_feedback_effect.py's (96 x 64 px); the swatch (tests/lumensynth_modules) is a flat
@@ -173,10 +174,25 @@ def test_contrast_moves_each_copy_further_from_mid_grey(ctx, colour, level):
     assert all(b > a + 0.03 for a, b in zip(away, away[1:]))
 
 
-def test_contrast_under_1_brings_each_copy_nearer_mid_grey(ctx):
-    got = copies(ctx, (128 / 255,) * 3, 2, contrast=0.5)
-    assert got == pytest.approx([curved(GREY_L, 0.5), curved(GREY_L, 0.25)], abs=0.003)
-    assert GREY_L > got[0] > got[1] > 0.5
+@pytest.mark.parametrize("colour, level", [((128 / 255,) * 3, GREY_L), ((0, 0, 0), 0), ((1, 1, 1), 1)],
+                         ids=["grey", "black", "white"])
+def test_contrast_under_1_brings_each_copy_nearer_mid_grey_black_and_white_too(ctx, colour, level):
+    # by the distance from mid-grey, not the odds, whose curve would leave black and white where
+    # they are and lift what is next to them (a camera's noise) away from them
+    got = copies(ctx, colour, 2, contrast=0.5)
+    assert got == pytest.approx([0.5 + (level - 0.5) * 0.5, 0.5 + (level - 0.5) * 0.25], abs=0.003)
+
+
+@pytest.mark.parametrize("off", [{"contrast": 1.01}, {"contrast": 0.99}, {"invert": 0.01}], ids=str)
+def test_a_hair_off_their_defaults_they_dont_hold_a_copy_to_white(ctx, off):
+    # a white a lightness walk has taken to 1.2, as Add's and Auto gain's Trails go over white: a
+    # fader leaving its default mustn't cut that to 1 at once
+    assert copies(ctx, (1, 1, 1), 1, lightness_walk=0.2, **off)[0] == pytest.approx(1.2, abs=0.02)
+
+
+def test_contrast_brings_what_is_over_white_toward_white(ctx):
+    # a white the lightness walk takes to 1.2 and 1.4: its distance over 1 divided by 2, then by 4
+    assert copies(ctx, (1, 1, 1), 2, lightness_walk=0.2, contrast=2) == pytest.approx([1.1, 1.1], abs=0.02)
 
 
 def test_the_most_contrast_on_the_most_copies_stays_in_range(ctx):
