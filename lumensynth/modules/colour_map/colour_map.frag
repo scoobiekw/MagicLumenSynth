@@ -7,9 +7,12 @@
 // Where a pixel sits in the ramp, in cycles of it:
 //   place = Cycles x brightness + Shift + Cycle
 // Shift is field-driven, so a wire moves the place per pixel; Cycle is a rate, so `cycle` is how
-// many cycles it has walked so far. The ramp repeats every whole cycle: past its last colour it
-// starts again at its first, which above 1 cycle is solarising. White is the end of the last
-// cycle, not the start of the next (brightness stops just under 1).
+// many cycles it has walked so far. Past the end of a cycle the picture solarises, in one of two
+// ways. With Fold every second cycle runs the ramp backwards, so the colours turn round at each
+// cycle's end and there is no seam, on any ramp at any Cycles; the picture then comes round every
+// two cycles of Shift or Cycle, not one. Without it each cycle starts the ramp again, its last
+// colour hard against its first. Up to the end of the first cycle the two are the same. White is
+// the end of the last cycle, not the start of the next (brightness stops just under 1).
 //
 // The ramps. Spectrum is the hue circle in displayed values (red, yellow, green, cyan, blue,
 // magenta and round to red), so it has no seam. Every other ramp is four colours, the first at
@@ -19,8 +22,10 @@
 // the four colour parameters.
 //
 // Bands n > 0 cuts each cycle into n flat steps: the first is the ramp's first colour and the
-// last its last (Spectrum, which comes round, spreads n hues evenly). Edges, between bands and
-// where the ramp starts again, are a pixel wide whatever their slope: the place counted in
+// last its last (Spectrum, which comes round, spreads n hues evenly). At a fold the step before
+// it and the step after are the same colour, one step twice as wide with no edge in it; so a
+// fold has no line, and with Fold on and no bands there are no lines at all. Edges, between bands
+// and where the ramp starts again, are a pixel wide whatever their slope: the place counted in
 // bands, its screen-space derivative gives how far the nearest edge is in px, and the colours of
 // the two sides are mixed by how much of the pixel each covers. Lines draws a line of Line colour
 // along each edge from the same distance, `lines` frame heights wide, so as wide on any canvas
@@ -29,7 +34,9 @@
 // into Shift carries it across. The derivative is a difference between neighbouring pixels, so it
 // is only a slope where the picture is smooth: a step of half a band or more in one px is a hard
 // edge of the picture's own, which gets a hard change of colour and no line (STEEP), and a step
-// of whole cycles in Shift's field, as the seam of an unwrapped phase makes, counts as none.
+// in Shift's field that leaves the colours as they were counts as none: whole cycles, as the seam
+// of an unwrapped phase makes, or with Fold pairs of them (there a seam of one cycle turns the
+// ramp round, and shows).
 //
 // Keep brings back the picture's own brightness under the ramp's colour: the colour is scaled
 // to the pixel's brightness, paled towards grey where a channel would pass what the pixel's alpha
@@ -46,6 +53,7 @@ uniform int kind_picture;
 uniform int ramp;                   // 0 spectrum, 1 fire, 2 thermal, 3 ocean, 4 neon, 5 sunset, 6 custom
 uniform vec3 colour_a, colour_b, colour_c, colour_d;    // linear Rec.709 (the host decodes '#rrggbb')
 uniform float cycles, shift, cycle;
+uniform int fold;                   // 1: every second cycle runs backwards
 uniform float bands;                // steps a cycle; 0: smooth
 uniform float lines;                // frame heights; 0: none
 uniform vec3 line_colour;
@@ -111,12 +119,18 @@ vec3 ramp_colour(float t)           // the ramp at t (0 its start .. 1 its end),
     return clamp(linear_srgb(mix(stop(i), stop(i + 1), f - float(i))), 0.0, 1.0);   // OKLab's straight line can just leave sRGB
 }
 
+bool backwards(float a_cycle)       // whether that cycle (a whole number) runs the ramp from its end
+{
+    return fold == 1 && a_cycle - 2.0 * floor(0.5 * a_cycle) > 0.5;
+}
+
 // The colour of the band (or, smooth, the cycle) numbered `index`, `into` of the way through it.
 vec3 shade(float index, float into, float n)
 {
-    if (n < 1.0) return ramp_colour(into);
+    if (n < 1.0) return ramp_colour(backwards(index) ? 1.0 - into : into);
     float last = ramp == SPECTRUM ? n : max(n - 1.0, 1.0);      // Spectrum's end is its start again
-    return ramp_colour((index - n * floor(index / n)) / last);
+    float in_cycle = floor(index / n), band = index - n * in_cycle;
+    return ramp_colour((backwards(in_cycle) ? n - 1.0 - band : band) / last);
 }
 
 // Displayed values c at brightness y, no channel over `most` (which is at least y).
@@ -137,13 +151,14 @@ void main()
 
     float n = floor(clamp(bands, 0.0, 16.0) + 0.5);
     float per = max(n, 1.0);                            // edges a cycle
-    float start = (drive_shift(shift) + fract(cycle)) * per;
+    float round_again = fold == 1 ? 2.0 * per : per;    // the place's change that brings every colour back
+    float start = (drive_shift(shift) + cycle - 2.0 * floor(0.5 * cycle)) * per;   // Cycle less pairs of cycles: the same either way
     float reach = cycles * per;                         // from black to white, in bands
     float place = start + reach * y;
     // how much the place changes from one pixel to the next, across and down: Shift's share less
-    // whole cycles (a phase's seam moves no colour), brightness's as it is (it has no seams)
+    // what brings the colours round again (a phase's seam), brightness's as it is (it has no seams)
     vec2 shifted = vec2(dFdx(start), dFdy(start));
-    shifted -= per * floor(shifted / per + 0.5);
+    shifted -= round_again * floor(shifted / round_again + 0.5);
     float slope = length(shifted + reach * vec2(dFdx(y), dFdy(y)));     // bands a px
     float sure = 1.0 - smoothstep(STEEP.x, STEEP.y, slope);     // that it is a slope, not a hard edge
     float edge = floor(place + 0.5);                    // the nearest one
@@ -166,7 +181,8 @@ void main()
         float most = max(lumen_encode_srgb(vec3(v.a)).r, y);
         lit = decode(mix(shown, relit(shown, y, most), clamp(keep, 0.0, 1.0)));
     }
-    if (lines > 0.0 && crossed) {
+    bool turns = fold == 1 && edge - per * floor(edge / per) < 0.5;     // a fold: the same colour both sides, no edge
+    if (lines > 0.0 && crossed && !turns) {
         float d = abs(off) / slope;                     // px to the edge
         float covered = clamp(min(d + 0.5, half_width) - max(d - 0.5, -half_width), 0.0, 1.0);
         lit = mix(lit, line_colour * v.a, covered * sure);

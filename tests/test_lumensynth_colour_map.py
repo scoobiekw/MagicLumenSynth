@@ -1,7 +1,8 @@
 """The Colour map Effect (scoobiekw/MagicLumenSynth#871), through the headless Host. The ticket's
 spec: each pixel takes a colour from a ramp by its brightness (the picture over black as displayed,
 Rec.709's weights on its sRGB-encoded values), in the ramp's order from black to white; Cycles 2
-shows the ramp twice; Bands n cuts a cycle into n flat steps; Shift 0.5 moves the colours half a
+shows the ramp twice, with Fold (on in a new one) forwards then backwards, so with no seam, and
+without it starting again; Bands n cuts a cycle into n flat steps; Shift 0.5 moves the colours half a
 cycle, and a field into Shift moves them only where it is bright; Cycle walks them, so many cycles
 a bar of the master clock, and the module holds while it is 0; Lines draws a contour line at each
 band's edge, as wide (in frame heights) on any canvas; Keep at 1 leaves every pixel as bright as it
@@ -163,10 +164,54 @@ def test_the_built_in_ramps_run_from_dark_to_light(ctx):
         assert (np.diff(row[[0, 32, 64, W - 1]]) > 0.1).all(), name
 
 
-def test_cycles_2_shows_the_ramp_twice(ctx):
+def test_folded_cycles_2_shows_the_ramp_forwards_then_backwards(ctx):
+    """The left half is the ramp, as with Fold off; the right half is the left in a mirror, so blue
+    meets blue in the middle and the white end is the ramp's first colour again."""
+    got = render(ctx, cycles=2.0, **PRIMARIES)
+    np.testing.assert_allclose(got[:, :W // 2], render(ctx, cycles=2.0, fold=False, **PRIMARIES)[:, :W // 2], atol=2e-3)
+    np.testing.assert_allclose(got[:, W // 2:], got[:, W // 2 - 1::-1], atol=2e-3)
+    row = got[H // 2]
+    assert int(row[:48, 0].argmax()) in (15, 16) and int(row[48:, 0].argmax()) + 48 in (79, 80)     # red, a third in from each end
+    assert row[47, 2] > 0.95 and row[48, 2] > 0.95      # blue either side of the fold
+    flat(row[W - 1], BLACK, 0.05)
+
+
+@pytest.mark.parametrize("name", ["spectrum", *sorted(BUILT_IN), "custom"])
+@pytest.mark.parametrize("cycles", [2.0, 3.0])
+def test_folded_no_ramp_has_a_seam(ctx, name, cycles):
+    """Along a grey ramp no column jumps from the one before, where with Fold off every ramp but
+    Spectrum does, by most of the way from its last colour to its first."""
+    folded = render(ctx, ramp=name, cycles=cycles)[H // 2]
+    assert np.abs(np.diff(folded, axis=0)).max() < 0.3
+    if name != "spectrum":
+        assert np.abs(np.diff(render(ctx, ramp=name, cycles=cycles, fold=False)[H // 2], axis=0)).max() > 0.6
+
+
+@pytest.mark.parametrize("cycles", [0.5, 1.0])
+def test_fold_changes_nothing_up_to_one_cycle(ctx, cycles):
+    for look in (PRIMARIES, {"ramp": "spectrum"}, {"ramp": "fire", "bands": 4.0}):
+        np.testing.assert_allclose(render(ctx, cycles=cycles, **look), render(ctx, cycles=cycles, fold=False, **look), atol=1e-5)
+
+
+@pytest.mark.parametrize("fold, cycles, want", [(True, 1.0, BLUE), (True, 2.0, BLACK), (True, 3.0, BLUE),
+                                                (False, 2.0, BLUE), (False, 3.0, BLUE)])
+def test_white_is_the_end_of_the_last_cycle(ctx, fold, cycles, want):
+    """Custom's last colour, or folded an even number of cycles, where the way back ends: its first."""
+    flat(render(ctx, cycles=cycles, fold=fold, **grey(1.0), **PRIMARIES), want)
+
+
+def test_folded_spectrum_turns_its_hues_back(ctx):
+    """Red round to red, then back the way it came: yellow is a sixth in from each end."""
+    row = render(ctx, ramp="spectrum", cycles=2.0)[H // 2]
+    np.testing.assert_allclose(row[W // 2:], row[W // 2 - 1::-1], atol=2e-3)
+    flat(row[8], (1, 1, 0), 0.07)
+    flat(row[W - 1 - 8], (1, 1, 0), 0.07)
+
+
+def test_cycles_2_without_fold_shows_the_ramp_twice(ctx):
     """The right half repeats the left, and each has the ramp's stops: red a third of the way
     along each half (between columns 15 and 16, and 63 and 64)."""
-    got = render(ctx, cycles=2.0, **PRIMARIES)
+    got = render(ctx, cycles=2.0, fold=False, **PRIMARIES)
     np.testing.assert_allclose(got[:, W // 2:], got[:, :W // 2], atol=2e-3)
     row = got[H // 2]
     assert int(row[:48, 0].argmax()) in (15, 16) and int(row[48:, 0].argmax()) + 48 in (63, 64)
@@ -192,6 +237,14 @@ def test_bands_n_gives_n_flat_steps(ctx, n):
     assert edges.tolist() == [W * k // n for k in range(1, n)]      # evenly spaced
 
 
+def test_folded_bands_come_back_in_the_same_colours_with_one_step_across_the_fold(ctx):
+    """Cycles 2, Bands 4: black, red, green, blue and back, 12 columns a step; blue is one step
+    of 24 across the fold."""
+    got = render(ctx, cycles=2.0, bands=4.0, **PRIMARIES)
+    for k, want in enumerate((BLACK, RED, GREEN, BLUE, BLUE, GREEN, RED, BLACK)):
+        flat(got[:, 12 * k:12 * (k + 1)], want)
+
+
 def test_bands_of_spectrum_are_evenly_spaced_hues(ctx):
     """Spectrum comes round to red, so 3 bands are red, green and blue, not red, cyan and red."""
     got = render(ctx, ramp="spectrum", bands=3.0)
@@ -202,12 +255,22 @@ def test_bands_of_spectrum_are_evenly_spaced_hues(ctx):
 # ---------------------------------------------------------------- moving the colours
 
 def test_shift_half_moves_the_colours_half_a_cycle(ctx):
-    """Black now starts halfway through the ramp, so every colour is half the frame along, the
-    second half of the ramp wrapping round to the left."""
+    """Black now starts halfway through the ramp, so the ramp's second half is on the left. Past
+    its end, on the right, it folds back through that half again; with Fold off it starts again,
+    the first half wrapped round."""
     still = render(ctx, **PRIMARIES)
     moved = render(ctx, shift=0.5, **PRIMARIES)
-    np.testing.assert_allclose(moved, np.roll(still, W // 2, axis=1), atol=2e-3)
-    assert np.abs(moved - still).max() > 0.5
+    np.testing.assert_allclose(moved[:, :W // 2], still[:, W // 2:], atol=2e-3)
+    np.testing.assert_allclose(moved[:, W // 2:], still[:, :W // 2 - 1:-1], atol=2e-3)
+    wrapped = render(ctx, shift=0.5, fold=False, **PRIMARIES)
+    np.testing.assert_allclose(wrapped, np.roll(still, W // 2, axis=1), atol=2e-3)
+    assert np.abs(wrapped - still).max() > 0.5
+
+
+def test_folded_shift_1_turns_the_ramp_round(ctx):
+    still = render(ctx, **PRIMARIES)
+    np.testing.assert_allclose(render(ctx, shift=1.0, **PRIMARIES), still[:, ::-1], atol=2e-3)
+    np.testing.assert_allclose(render(ctx, shift=1.0, fold=False, **PRIMARIES), still, atol=2e-3)
 
 
 def test_a_field_into_shift_moves_the_colours_only_where_it_is_bright(ctx):
@@ -220,10 +283,26 @@ def test_a_field_into_shift_moves_the_colours_only_where_it_is_bright(ctx):
 
 def test_cycle_walks_the_colours_that_many_cycles_a_bar(ctx):
     """At 120 BPM in 4/4 a bar is 2 s: half a cycle after 1 s, as Shift 0.5; and back after 2."""
-    still = render(ctx, **PRIMARIES)
-    with make_host(ctx, cycle=1.0, **PRIMARIES) as host:
+    still = render(ctx, fold=False, **PRIMARIES)
+    with make_host(ctx, cycle=1.0, fold=False, **PRIMARIES) as host:
         np.testing.assert_allclose(shown(host, 1.0), np.roll(still, W // 2, axis=1), atol=5e-3)
         np.testing.assert_allclose(shown(host, 2.0), still, atol=5e-3)
+
+
+def test_cycle_walks_the_folded_ramp_and_comes_round_every_two_cycles(ctx):
+    """Half a cycle after 1 s, as Shift 0.5; the ramp turned round after one cycle (2 s); back
+    after two (4 s). From frame to frame nothing jumps: no pixel moves more than the picture's own
+    steepest step along the ramp, here and across the turn at 2 s."""
+    still = render(ctx, **PRIMARIES)
+    with make_host(ctx, cycle=1.0, **PRIMARIES) as host:
+        np.testing.assert_allclose(shown(host, 1.0), render(ctx, shift=0.5, **PRIMARIES), atol=5e-3)
+        before = shown(host, 2.0 - 1 / 96)              # a 96th of a cycle, a column's worth, a frame
+        np.testing.assert_allclose(shown(host, 2.0), still[:, ::-1], atol=5e-3)
+        after = shown(host, 2.0 + 1 / 96)
+        steepest = np.abs(np.diff(still, axis=1)).max()
+        assert np.abs(shown(host, 2.0) - before).max() <= steepest + 5e-3
+        assert np.abs(after - before).max() <= 2 * steepest + 5e-3
+        np.testing.assert_allclose(shown(host, 4.0), still, atol=5e-3)
 
 
 def test_it_holds_while_cycle_is_0_and_draws_while_it_runs(ctx):
@@ -275,9 +354,22 @@ def test_a_line_is_as_wide_in_frame_heights_on_any_canvas(ctx, size):
     assert line_width(ctx, size, down=True, lines=0.01) == pytest.approx(0.01 * size[1], abs=0.05)
 
 
-def test_lines_with_no_bands_run_where_the_ramp_starts_again(ctx):
-    """Cycles 2: one seam, halfway along, and none at the ramp's two ends."""
+def test_a_fold_has_no_line(ctx):
+    """Cycles 2, Bands 2, folded: the band edges are at columns 120 and 360, and the fold between
+    them, at 240, has the same step either side and no line. With no bands there is no edge at all."""
+    with make_host(ctx, size=(480, 300), cycles=2.0, bands=2.0, lines=0.01, **ALL_BLACK) as host:
+        shown(host)
+        light = host.read_output("fx")[150, :, 0]
+    assert np.flatnonzero(light > 0.75).tolist() == [119, 120, 359, 360]
+    assert light[200:280].max() == 0
     with make_host(ctx, size=(480, 300), cycles=2.0, lines=0.01, **ALL_BLACK) as host:
+        shown(host)
+        assert not host.read_output("fx")[..., :3].any()
+
+
+def test_lines_with_no_bands_or_fold_run_where_the_ramp_starts_again(ctx):
+    """Cycles 2: one seam, halfway along, and none at the ramp's two ends."""
+    with make_host(ctx, size=(480, 300), cycles=2.0, fold=False, lines=0.01, **ALL_BLACK) as host:
         shown(host)
         light = host.read_output("fx")[150, :, 0]
     assert np.flatnonzero(light > 0.75).tolist() == [239, 240]
@@ -340,7 +432,8 @@ def test_a_step_of_nearly_a_cycle_in_the_picture_is_still_a_hard_edge(ctx):
     the way: its rim steps 1.9 cycles, which is no gentle slope of 0.1 the other way round the
     ramp, so it has no line."""
     a = ((0.475 + 0.055) / 1.055) ** 2.4
-    with make_host(ctx, size=(300, 180), source="plate", source_params={"a": a}, cycles=4.0, lines=0.01, **ALL_BLACK) as host:
+    with make_host(ctx, size=(300, 180), source="plate", source_params={"a": a}, cycles=4.0, fold=False, lines=0.01,
+                   **ALL_BLACK) as host:
         shown(host)
         assert host.read_output("src")[45, 75, 3] > 0 and host.read_output("src")[44, 74, 3] == 0   # odd edges
         assert not host.read_output("fx")[..., :3].any()
@@ -348,10 +441,15 @@ def test_a_step_of_nearly_a_cycle_in_the_picture_is_still_a_hard_edge(ctx):
 
 def test_a_whole_cycle_step_in_shifts_field_shows_nothing(ctx):
     """phase_source's seam of 1: the field is 0 on the left half and a whole cycle on the right,
-    as an unwrapped phase steps. A whole cycle on is the same colour, so the picture is flat."""
-    got = render(ctx, field=("phase_source", "phase", {"seam": 1.0}), bands=4.0, lines=0.01, line_colour="#00ff00",
-                 **grey(0.4), **PRIMARIES)
-    flat(got, RED, 1e-3)
+    as an unwrapped phase steps. With Fold off a whole cycle on is the same colour, so the picture
+    is flat; folded it takes two cycles to come round, and one turns the ramp round: band 1 of 4,
+    red, becomes band 2, green."""
+    look = dict(bands=4.0, lines=0.01, line_colour="#00ff00", **grey(0.4), **PRIMARIES)
+    flat(render(ctx, field=("phase_source", "phase", {"seam": 1.0}), fold=False, **look), RED, 1e-3)
+    flat(render(ctx, field=("phase_source", "phase", {"seam": 2.0}), **look), RED, 1e-3)
+    turned = render(ctx, field=("phase_source", "phase", {"seam": 1.0}), **look)
+    flat(turned[:, :W // 2 - 1], RED, 1e-3)
+    flat(turned[:, W // 2 + 2:], GREEN, 1e-3)
 
 
 # ---------------------------------------------------------------- brightness and alpha
@@ -432,6 +530,8 @@ def test_its_parameters_are_the_tickets_and_a_few_are_marked_for_performance():
     assert [p.id for p in m.parameters if p.perform] == ["cycles", "shift", "cycle", "bands"]
     ramp, cycles, shift, cycle, bands = (m.parameter(p) for p in ("ramp", "cycles", "shift", "cycle", "bands"))
     assert ramp.choices[0] == "spectrum" and ramp.choices[-1] == "custom" and set(BUILT_IN) < set(ramp.choices)
+    assert ramp.default == "fire"                       # black stays black when it is first added
+    assert m.parameter("fold").type == "toggle" and m.parameter("fold").default is True
     assert cycles.curve == "log" and cycles.default == 1.0
     assert shift.field and shift.range == (0.0, 1.0)
     assert cycle.rate and cycle.per_bar and cycle.default == 0.0
