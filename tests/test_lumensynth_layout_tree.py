@@ -639,7 +639,7 @@ def test_the_app_exports_the_layout_as_the_patchs_document_arranges_it(tmp_path)
 # shows while a tab's output routes the camera's input, by the box beside it, <group>_routes
 
 ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"
-PANEL = "page15_camera3"                    # the generator's group for the instrument's PTZ input, 3
+PANEL = "page16_camera3"                    # the generator's group for the instrument's PTZ input, 3
 
 
 def above(tree):

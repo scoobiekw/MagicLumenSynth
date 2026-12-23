@@ -201,11 +201,7 @@ class Maker:
             nodes = e._row_nodes(self.pp, name, slot, frame, colour, named=False)
             nodes.append(e.label(name + "_name", text, (x, y - e.HEAD_H, w, e.HEAD_H), 12, follow=follow))
         elif kind == "colour_pad":
-            word = "colour:" + "|".join(a or "-" for a in slot.addresses())
-            nodes = [e.node("XY", name, frame, e._shared_props(slot, colour, word=word) + e._script(slot, e.COLOUR_PAD_SCRIPT),
-                            values=e.value("x", 0) + e.value("y", 0.5) + e.value("touch", "false"),
-                            messages=e._blocks(slot.addresses(), lambda a, on: e.osc(a, "ANY", receive=True, send=False, enabled=on))),
-                     e._under(name, text, (x, y + h, w, e.LABEL_H), follow)]
+            nodes = e.colour_nodes(name, slot, frame, colour, text, follow, picker=bool(settings.get("picker")))
         elif kind == "text":                        # shown, not typed: what the parameter says now
             shown = e.partial("VALUE", "STRING", "text")
             nodes = [e.node("LABEL", name, frame, [e.prop("outline", "b", True), e.prop("textSize", "i", 14 if h < 40 else 18),

@@ -56,9 +56,11 @@ from . import matrix
 from . import perform
 from . import performance_marks
 from . import routers
+from . import saved_colours
 from . import short_labels
 from .bus_router import is_bus_router
 from .controller_layout import MADE
+from .controller_layout import TOUCH
 from .host import BPM_ADDRESS
 from .host import DOUBLE_TEMPO
 from .host import FILTER_SET_ADDRESS
@@ -2476,10 +2478,11 @@ BUS_BASICS = ("program", "preview", "take", "quantize")
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
 SETTINGS = ("quantize", matrix.USE_TAKE)  # a Router's basics set once: on Setup's Routing settings page
 SETTINGS_TAB = "Routing settings"
-CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter types with a control
+COLOURS_TAB = "Colours"
+CONTROLS = ("float", "choice", "toggle", "trigger", "color")             # the parameter types with a control
 # A colour per tab (#568, docs/touchosc-style.md): touchosc_palette's, the rig's unless File >
 # Settings > TouchOSC changed them. A tab continuing another's page ("Logo 2") keeps its colour.
-MASTER_KINDS = ("slot", "matrix")      # plan's master tabs on the master row: the others go under Setup
+MASTER_KINDS = ("slot", "matrix", "colours")      # plan's master tabs on the master row: the others go under Setup
 STRIP_COLOUR = (0.85, 0.50, 0.15)      # the strip's own controls (the crossfader, its rows): no tab's
 
 MARGIN, GAP = 8, 6
@@ -2811,9 +2814,15 @@ COLOUR_PAD_SCRIPT = """\
 -- only receive), the address it plays ("-": none), the first block enabled the one it plays now
 -- (TARGET_SCRIPT's). Moved, it sends that address the red, green and blue, 0 to 1, and is drawn in
 -- them; the host's colour ("#rrggbb") for each address is kept, and the one it plays shown.
+-- A picker's (#867) has a fader beside it, <pad>_sat, how much colour there is over a grey as light
+-- (SATURATION_SCRIPT: notify "saturation"), and the saved colours under it (SAVED_COLOUR_SCRIPT:
+-- "pick" {r, g, b} picks one, "store" <address> sends that address the colour picked now). A pad
+-- without that fader picks full colours alone. What is picked is kept as its hue, saturation and
+-- lightness: a grey, black and white have no hue, so they keep the one that was picked before.
 local plays = nil
-local heard = {}                        -- an address in lower case -> {r, g, b} the host has, or was sent
+local heard = {}                        -- an address in lower case -> {hue, saturation, lightness}, 0 to 1, picked there
 local quiet = false
+local sat = nil                         -- the saturation's fader; false: none
 local pad_heard, pad_notified = onReceiveOSC, onReceiveNotify
 
 local function playing()
@@ -2828,50 +2837,75 @@ local function playing()
   return nil
 end
 
+local function saturation()
+  if sat == nil then sat = self.parent:findByName(self.name .. "_sat") or false end
+  return sat
+end
+
 local function within(v) return math.max(0, math.min(1, v)) end
 
-local function mixed(x, y)
-  local h = x * 6
+local function mixed(p)
+  local h, s, l = p[1] * 6, p[2], p[3]
   local c = {within(math.abs(h - 3) - 1), within(2 - math.abs(h - 2)), within(2 - math.abs(h - 4))}
   for i = 1, 3 do
-    if y <= 0.5 then c[i] = c[i] * y * 2 else c[i] = c[i] + (1 - c[i]) * (y * 2 - 1) end
+    if l <= 0.5 then c[i] = c[i] * l * 2 else c[i] = c[i] + (1 - c[i]) * (l * 2 - 1) end
+    c[i] = within(l + s * (c[i] - l))
   end
   return c
 end
 
-local function drawn(c)                 -- a near black still shows where the pad is
+local function picked(c, was)            -- {r, g, b} as {hue, saturation, lightness}, `was` picked before
+  local now = mixed(was)
+  if math.max(math.abs(now[1] - c[1]), math.abs(now[2] - c[2]), math.abs(now[3] - c[3])) < 0.003 then
+    return was                          -- the same, as the host rounds it
+  end
+  local most, least = math.max(c[1], c[2], c[3]), math.min(c[1], c[2], c[3])
+  local d, l = most - least, (most + least) / 2
+  if d == 0 then
+    if l == 0 or l == 1 then return {was[1], was[2], l} end
+    return {was[1], 0, l}
+  end
+  local h
+  if most == c[1] then h = (c[2] - c[3]) / d
+  elseif most == c[2] then h = 2 + (c[3] - c[1]) / d
+  else h = 4 + (c[1] - c[2]) / d end
+  if h < 0 then h = h + 6 end
+  return {h / 6, within(d / (1 - math.abs(2 * l - 1))), l}
+end
+
+local function drawn(p)                 -- a near black still shows where the pad is
+  local c = mixed(p)
   local low = math.max(0, 0.2 - math.max(c[1], c[2], c[3]))
   self.color = Color(c[1] + low, c[2] + low, c[3] + low)
+  if saturation() then sat:notify("shown", {p[2], c[1] + low, c[2] + low, c[3] + low}) end
+end
+
+local function at(a)                    -- what is picked at address a
+  return heard[string.lower(a)] or {self.values.x, 1, self.values.y}
 end
 
 local function show()
   local a = playing()
-  local c = a ~= nil and heard[string.lower(a)] or nil
-  if c == nil or self.values.touch then return end
-  local most, least = math.max(c[1], c[2], c[3]), math.min(c[1], c[2], c[3])
-  local d = most - least
+  local p = a ~= nil and heard[string.lower(a)] or nil
+  if p == nil or self.values.touch or (saturation() and sat.values.touch) then return end
   quiet = true
-  if d > 0 then                         -- a grey has no hue: it stays where it was across
-    local h
-    if most == c[1] then h = (c[2] - c[3]) / d
-    elseif most == c[2] then h = 2 + (c[3] - c[1]) / d
-    else h = 4 + (c[1] - c[2]) / d end
-    if h < 0 then h = h + 6 end
-    self.values.x = h / 6
-  end
-  self.values.y = (most + least) / 2
+  self.values.x, self.values.y = p[1], p[3]
   quiet = false
-  drawn(c)
+  drawn(p)
+end
+
+local function send(a, p)
+  heard[string.lower(a)] = p
+  drawn(p)
+  local c = mixed(p)
+  sendOSC(a, c[1], c[2], c[3])
 end
 
 function onValueChanged(key)
   if quiet or (key ~= "x" and key ~= "y") then return end
   local a = playing()
   if a == nil then return end
-  local c = mixed(self.values.x, self.values.y)
-  heard[string.lower(a)] = c
-  drawn(c)
-  sendOSC(a, c[1], c[2], c[3])
+  send(a, {self.values.x, saturation() and at(a)[2] or 1, self.values.y})
 end
 
 function onReceiveOSC(message)
@@ -2880,7 +2914,7 @@ function onReceiveOSC(message)
   for _, a in ipairs(plays) do
     if string.lower(a) == path then
       local r, g, b = string.match(tostring(arg ~= nil and arg.value or ""), "^#(%x%x)(%x%x)(%x%x)$")
-      if r ~= nil then heard[path] = {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255} end
+      if r ~= nil then heard[path] = picked({tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255}, at(a)) end
       show()
       return true
     end
@@ -2893,9 +2927,161 @@ function onReceiveNotify(key, value)
   if pad_notified ~= nil then
     if key == "target" then pad_notified(key, {value[1], value[2]}) else pad_notified(key, value) end
   end
-  if key == "target" then show() end
+  if key == "target" then
+    show()
+    return
+  end
+  local a = playing()
+  if a == nil then return end
+  local p = at(a)
+  if key == "saturation" then
+    send(a, {p[1], value, p[3]})
+  elseif key == "pick" then
+    send(a, picked(value, p))
+    show()
+  elseif key == "store" then
+    local c = mixed(p)
+    sendOSC(value, c[1], c[2], c[3])
+  end
 end
 """
+
+SATURATION_SCRIPT = """\
+-- A colour pad's saturation for MagicLumenSynth (#867): the fader <pad>_sat beside the pad, from a
+-- grey at its foot to the full colour. Moved, it tells its pad (COLOUR_PAD_SCRIPT, notify
+-- "saturation"), which sends the colour; the pad tells it what it shows, "shown" {saturation, r, g,
+-- b}, and it stands there in that colour. The tab row's "target" {t, ...} hides it where its pad is.
+local quiet = false
+
+local function pad()
+  return self.parent:findByName((string.gsub(self.name, "_sat$", "")))
+end
+
+function onValueChanged(key)
+  if quiet or key ~= "x" then return end
+  local p = pad()
+  if p ~= nil then p:notify("saturation", self.values.x) end
+end
+
+function onReceiveNotify(key, value)
+  if key == "shown" then
+    self.color = Color(value[2], value[3], value[4])
+    if self.values.touch then return end
+    quiet = true
+    self.values.x = value[1]
+    quiet = false
+  elseif key == "target" then
+    local p = pad()
+    self.visible = p == nil or string.sub(p.tag or "", value[1], value[1]) == "1"
+  end
+end
+"""
+
+SAVED_COLOUR_SCRIPT = """\
+-- One of the patch's saved colours for MagicLumenSynth (#867), a button under a colour pad:
+-- <pad>_colour<k>, drawn in that colour, which the host sends to the address its tag is. A tap has
+-- its pad pick it (COLOUR_PAD_SCRIPT, notify "pick" {r, g, b}). Held HOLD seconds, it turns into the
+-- colour the pad shows, and is stored as that ("store" <address>); let go sooner it turns back. The
+-- tab row's "target" {t, ...} hides it where its pad is.
+local HOLD = %(hold)s
+local saved = nil                       -- {r, g, b}
+local pressed, stored = nil, false
+local quiet = false
+
+local function pad()
+  return self.parent:findByName((string.gsub(self.name, "_colour%%d$", "")))
+end
+
+local function drawn()
+  if saved ~= nil then self.color = Color(saved[1], saved[2], saved[3]) end
+end
+
+function onValueChanged(key)
+  if key == "x" then                    -- filled, whether it is pressed or not
+    if quiet then return end
+    quiet = true
+    self.values.x = 1
+    quiet = false
+  elseif key == "touch" then
+    if self.values.touch then
+      pressed, stored = getMillis(), false
+      return
+    end
+    local p = pad()
+    if pressed ~= nil and not stored and saved ~= nil and p ~= nil then p:notify("pick", saved) end
+    pressed = nil
+    drawn()
+  end
+end
+
+function update()
+  if pressed == nil or stored then return end
+  local p = pad()
+  if p == nil then return end
+  local t = math.min(1, (getMillis() - pressed) / (HOLD * 1000))
+  local to = {p.color.r, p.color.g, p.color.b}
+  if t < 1 then
+    if saved ~= nil then
+      self.color = Color(saved[1] + (to[1] - saved[1]) * t, saved[2] + (to[2] - saved[2]) * t, saved[3] + (to[3] - saved[3]) * t)
+    end
+    return
+  end
+  stored, saved = true, to
+  drawn()
+  p:notify("store", self.tag)
+end
+
+function onReceiveOSC(message)
+  if string.lower(message[1]) ~= string.lower(self.tag or "") then return false end
+  local arg = message[2][1]
+  local r, g, b = string.match(tostring(arg ~= nil and arg.value or ""), "^#(%%x%%x)(%%x%%x)(%%x%%x)$")
+  if r ~= nil then saved = {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255} end
+  if pressed == nil or stored then drawn() end
+  return true
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  pressed = nil
+  drawn()
+  local p = pad()
+  self.visible = p == nil or string.sub(p.tag or "", value[1], value[1]) == "1"
+end
+""" % {"hold": HOLD_SECONDS}
+
+PICKER_W, PICKER_MAX = 194, 300         # a colour picker's width: four of its saved colours a line, BUTTON wide each
+SATURATION_W = 44
+
+
+def colour_nodes(name, slot, frame, colour, text, follow=None, picker=True):
+    """A colour's control in `frame`, its name's label under it: a pad (COLOUR_PAD_SCRIPT); a
+    `picker` (#867) with its saturation's fader at its right, <name>_sat, and the patch's saved
+    colours in two lines under both, <name>_colour1 on."""
+    x, y, w, h = frame
+    pad, shown = frame, [prop("visible", "b", slot.params[0] is not None)]
+    parts = []
+    if picker:
+        high = max(TOUCH, min(BUTTON, (h - 2 * GAP) // 4))      # a saved colour's, no more than half of the picker's all
+        side = min(SATURATION_W, (w - GAP) // 3)
+        over = h - 2 * (high + GAP)
+        pad = (x, y, w - side - GAP, over)
+        parts.append(node("FADER", name + "_sat", (x + w - side, y, side, over),
+                          [prop("color", "c", colour), prop("orientation", "i", 0), prop("script", "s", SATURATION_SCRIPT)] + shown,
+                          values=value("x", 1) + value("touch", "false")))
+        step, line = (w + GAP) / (saved_colours.COUNT // 2), high + GAP
+        for k in range(saved_colours.COUNT):
+            row, column = divmod(k, saved_colours.COUNT // 2)
+            left, right = round(x + column * step), round(x + (column + 1) * step) - GAP
+            address = saved_colours.ADDRESS.format(number=k + 1)
+            parts.append(node("BUTTON", f"{name}_colour{k + 1}", (left, y + over + GAP + row * line, right - left, high),
+                              [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", address),
+                               prop("script", "s", SAVED_COLOUR_SCRIPT)] + shown,
+                              values=value("x", 1) + value("touch", "false"), messages=osc(address, "ANY", receive=True, send=False)))
+    word = "colour:" + "|".join(a or "-" for a in slot.addresses())
+    return [node("XY", name, pad, _shared_props(slot, colour, word=word) + _script(slot, COLOUR_PAD_SCRIPT),
+                 values=value("x", 0) + value("y", 0.5) + value("touch", "false"),
+                 messages=_blocks(slot.addresses(), lambda a, on: osc(a, "ANY", receive=True, send=False, enabled=on))),
+            *parts, _under(name, text, (x, y + h, w, LABEL_H), follow)]
 
 
 ROCKER_HOLD_MS = 400                    # a zoom rocker's button repeats once held this long
@@ -3619,7 +3805,7 @@ def _row_width(slot, full, named=True):
 
 def _items(slots):
     """The page's items in order: ("row", slot), ("fader", slot), ("xy", x slot, y slot),
-    ("button", slot); an X and its Y (xy_pair, for every target alike) make one XY pad."""
+    ("button", slot), ("colour", slot); an X and its Y (xy_pair, for every target alike) make one XY pad."""
     used, out = set(), []
     for i, s in enumerate(slots):
         if i in used:
@@ -3628,6 +3814,8 @@ def _items(slots):
             out.append(("row", s))
         elif s.kind in ("toggle", "trigger"):
             out.append(("button", s))
+        elif s.kind == "color":
+            out.append(("colour", s))
         else:
             def pairs(x, y):
                 return all((a is None) == (b is None) and (a is None or xy_pair(a, b)) for a, b in zip(x.params, y.params))
@@ -3664,7 +3852,7 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
     then, left to right in signal order (`rank`: {instance id: its place in the chain}), a group
     per instance, its name over it (an effect's Bypass beside it), its faders, XY pads and
     buttons in columns. ([(item, frame)], the slots that didn't fit); an item is ("row" | "fader" |
-    "button", slot), ("xy", x slot, y slot), ("head", first slot) or ("bypass", slot).
+    "button" | "colour", slot), ("xy", x slot, y slot), ("head", first slot) or ("bypass", slot).
     The page is filled as the rig's are: of the layouts leaving out no more than the narrowest
     does, the one in the fewest bands (the tallest faders), then the widest columns (#590)."""
     return _fit(slots, height, width, taken, rank)[:2]
@@ -3708,15 +3896,15 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     items = _items(slots)
     room = {}                                       # a cluster's own width at the narrowest: its columns, an
     for it in items:                                # XY pad's (so a wider pitch moves no row into its cluster)
-        if it[0] in ("fader", "xy", "button"):
-            room[_member(it[1])] = room.get(_member(it[1]), 0) + (XY_MIN if it[0] == "xy" else PITCH)
+        if it[0] in ("fader", "xy", "button", "colour"):
+            room[_member(it[1])] = room.get(_member(it[1]), 0) + {"xy": XY_MIN, "colour": PICKER_W + GROUP_GAP}.get(it[0], PITCH)
     drawn = {m for m, w in room.items() if any(it[0] == "xy" and _member(it[1]) == m for it in items)}
     drawn |= {_member(it[1]) for it in items if it[0] == "row" and _member(it[1]) in room
               and NAME_W + len(_steps(it[1])) * INNER_STEP <= room[_member(it[1])]}
     # rows inside their cluster: a geometry cluster's (an XY pad's), as the rig's, and any that fit it
     rows = [it for it in items if it[0] == "row" and _member(it[1]) not in drawn]     # the rest: in their cluster
     on_top = {_member(it[1]) for it in rows}
-    bodied = {_member(it[1]) for it in items if it[0] in ("fader", "xy")}
+    bodied = {_member(it[1]) for it in items if it[0] in ("fader", "xy", "colour")}
     takes = [it for it in items if it[0] == "button" and _member(it[1]) in on_top and _member(it[1]) not in bodied]
     body = [it for it in items if not (it[0] == "row" and _member(it[1]) not in drawn) and it not in takes]
 
@@ -3847,7 +4035,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 mine.append((it, (column[0], body_top + column[1] * (BUTTON + LABEL_H + GAP), pitch, BUTTON + LABEL_H)))
                 column[1] += 1
                 continue
-            w = min(gb - LABEL_H, XY_MAX) + GAP if it[0] == "xy" else pitch
+            w = min(gb - LABEL_H, XY_MAX) + GAP if it[0] == "xy" else _picker_width(gb, pitch) + GROUP_GAP if it[0] == "colour" else pitch
             if x + w > end:
                 break
             if it[0] == "button":
@@ -3855,8 +4043,9 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 mine.append((it, (x, body_top, pitch, BUTTON + LABEL_H)))
             else:
                 column = None
-                h = min(gb, w - GAP + LABEL_H) if it[0] == "xy" else gb
-                mine.append((it, (x, body_top, w - GAP * (it[0] == "xy"), h)))
+                over = {"xy": GAP, "colour": GROUP_GAP}.get(it[0], 0)       # clear of the next: a picker's saved colours of its own
+                h = min(gb, w - over + LABEL_H + 2 * BUTTON * (it[0] == "colour")) if over else gb
+                mine.append((it, (x, body_top, w - over, h)))
             x += w
         else:
             k = len(group)
@@ -3909,6 +4098,12 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     order = {id(s): i for i, s in enumerate(slots)}
     left = sorted({id(s): s for it in rest for s in it[1:]}.values(), key=lambda s: order[id(s)])
     return placed, left, b + 1, short
+
+
+def _picker_width(height, pitch):
+    """A colour picker's width on a page of columns `pitch` wide, wider with them, where its card has
+    `height` for it: its pad no wider than about as high."""
+    return max(PICKER_W, min(PICKER_MAX, PICKER_W * pitch // PITCH, height - LABEL_H - BUTTON))
 
 
 def _card(own, bypass):
@@ -3976,9 +4171,9 @@ def plan(patch, instances):
     is a master tab's (full height), "items": [(item, frame)]}, a Nest page's with "nest": (Matrix id,
     [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Nest's) with
     "matrix": (its id, [the Slots of its crosspoints in use, Take, Use take, Quantize]); a
-    tab is (text, page index, target 1..n), a master tab (text, page index, "slot" | "matrix" |
-    "input" | "routing", target 1..n): a slot tab and a Router's (Routing ▾'s) are on the master row
-    (MASTER_KINDS), an input's or the Routing settings' on Setup's tab row. A Bus router's own page
+    tab is (text, page index, target 1..n), a master tab (text, page index, "slot" | "matrix" | "colours" |
+    "input" | "routing", target 1..n): a slot tab, the Colours page's ("colours": True, Inputs ▾'s) and a Router's
+    (Routing ▾'s) are on the master row (MASTER_KINDS), an input's or the Routing settings' on Setup's tab row. A Bus router's own page
     has "router": its id; the Routing settings page "settings": [(a Router's id, [its Slots of
     SETTINGS])]. Each parameter is laid out once: the strip first."""
     pp = _Patch(patch, instances)
@@ -4192,13 +4387,40 @@ def plan(patch, instances):
     if settings:
         pages.append({"targets": 1, "top": True, "items": [], "settings": settings})
         top.append((SETTINGS_TAB, len(pages) - 1, "routing", 1))
+    colours = []                                    # Inputs ▾'s Colours page (GLOSSARY.md): the Nest page has no room for them
+    picked = [s for colour, *opacity in _input_colours(pp, nests) if usable(colour)     # laid out elsewhere: its opacity isn't here alone
+              for s in (colour, *filter(usable, opacity))]
+    for k, n in enumerate(add(picked, 1, True) if picked else []):
+        pages[n]["colours"] = True
+        colours.append((COLOURS_TAB + (f" {k + 1}" if k else ""), n, "colours", 1))
     slots = []
     for mid, ports in nests.items():                # a Nest page each (last, so the others keep their names),
         pages.append({"targets": len(ports), "top": True, "nest": (mid, ports), "items": []})
         slots += [(matrix.output_label(instances[mid], port), len(pages) - 1, "slot", t)   # its slot tabs first,
                   for t, port in enumerate(ports, 1)]                                  # in patch order
-    top = slots + matrix_tabs + top
+    top = slots + matrix_tabs + colours + top
     return strip, pages, tabs + master_tabs, top, left_out
+
+
+def _input_colours(pp, nests):
+    """[[Slot, its opacity's (<colour>_opacity) where it has one]] for the colours marked for
+    performance of what feeds the Matrices `nests`, in their inputs' order."""
+    out, done = [], set()
+    for mid in nests:
+        inst = pp.instances[mid]
+        for port in inst.manifest.inputs:
+            src = inst.wires.get(port.id)
+            fed = pp.instances.get(src[0]) if src is not None else None
+            if fed is None or fed.id in done:
+                continue
+            done.add(fed.id)
+            marked = [p for p in map(fed.manifest.parameter, _marked(fed)) if p is not None and p.type == "color"]
+            for p in marked:
+                ip, opacity = (fed, p), fed.manifest.parameter(f"{p.id}_opacity")
+                out.append([Slot(f"{fed.id}_{p.id}", pp.control_names.get((fed.id, p.id)) or p.name or _readable(p.id), [ip], [pp.named(ip)])])
+                if opacity is not None:             # beside the picker it belongs to: no need to say whose
+                    out[-1].append(Slot(f"{fed.id}_{opacity.id}", "Opacity", [(fed, opacity)]))
+    return out
 
 
 class _Followed(str):
@@ -4599,6 +4821,8 @@ def _drawn(pp, page, item, frame, colour):
         texts = [text, _in_group(ys.text, head, ys.present[0][1])]
         return [_xy_nodes(pp, name, slot, ys, (x, y, w, h - LABEL_H), colour),
                 _under(name, " / ".join(texts), (x, y + h - LABEL_H, w, LABEL_H), _follow([slot, ys], texts))]
+    if kind == "colour":
+        return colour_nodes(name, slot, (x, y, w, h - LABEL_H), colour, text, _follow([slot], [text]))
     bw = BUTTON                                     # a square, no more (the maintainer: "a lot of interior padding")
     return _button_nodes(name, slot, (x + (w - bw) // 2, y, bw, BUTTON), colour) + [
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
@@ -4741,7 +4965,7 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
     floats = [s for s in strip if s.kind == "float"]
     crossfader = floats[0] if floats else None
     master, columns = _master_level(pp, strip, tabs, holds)
-    under, overflow = {}, []
+    under, overflow = {}, [s for s in strip if s.kind == "color"]      # a picker is higher than the strip
     for s in floats[1:]:
         if s is master:
             if not columns:
@@ -5156,7 +5380,7 @@ def _master_steps(top, names, pages, palette=PALETTE):
 
 
 MENU_ITEMS = (("inputs", "Inputs"), ("routing", "Routing"), ("setup", "Setup"))   # the bar's menus (#727)
-MENU_KINDS = {"slot": "inputs", "matrix": "routing"}    # a master step's kind: the menu holding its page
+MENU_KINDS = {"slot": "inputs", "colours": "inputs", "matrix": "routing"}    # a master step's kind: the menu holding its page
 BAR_W = 130                             # a bar item's width (the bar's own tab's: BAR_TAB_W)
 BAR_TAB_W = 160
 TILE_W, TILE_H, TILE_COLUMNS = 124, 58, 3               # a menu's tiles: a page each, in its tab's colour
@@ -5218,10 +5442,10 @@ def _menu(item, x, tiles):
 
 def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
     """The top bar (#727), in place of the rig's master row along the bottom, as iPadOS puts its tab
-    bar: Perform at its left, one tap; Inputs ▾ (the slot tabs' pages), Routing ▾ (each Router's own
+    bar: Perform at its left, one tap; Inputs ▾ (the slot tabs' pages, Colours), Routing ▾ (each Router's own
     page) and Setup ▾ (Setup's tabs), at its right, each a menu of tiles; and, hidden till one of those
     pages shows, that page's own tab, kept after (BAR_SCRIPT). `steps`, `colours`, `kinds`: the master
-    pager's steps, their colours and kinds ("perform", "setup", "slot", "matrix"). (bar, [menus])."""
+    pager's steps, their colours and kinds ("perform", "setup", "slot", "matrix", "colours"). (bar, [menus])."""
     perform = kinds.index("perform")
     setup = kinds.index("setup") if "setup" in kinds else None
     pages = [(str(perform), "perform", colours[perform], "Perform")]
@@ -5268,7 +5492,7 @@ def for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=Non
     is (see plan), and what it holds: (bytes, {"laid_out": n, "left_out": [(instance, parameter),
     ...], "pages": [tab texts], "master": [the master row's tabs], "setup": [Setup's tabs],
     "controls": n}). Nothing is dropped for want of room; left out are only parameters with no
-    control (colours, text). `instances`: {id: the Host's instance}. `palette`: colours replacing
+    control (text). `instances`: {id: the Host's instance}. `palette`: colours replacing
     PALETTE's ({"layers": [(r, g, b), ...], "master": (r, g, b), ...}). `saved`: the patch as last
     opened or saved (Host.saved_patch), whose values are the faders' and XY pads' TouchOSC defaults,
     where a double-tap puts them back (#652); None: `patch`'s."""
@@ -5347,7 +5571,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
         if "settings" in page:                      # Setup's Routing settings: a line per Router
             children = _settings_page_nodes(pp, names[n], page["settings"], colour)
             laid |= {(ip[0].id, ip[1].id) for _, line in page["settings"] for s in line for ip in s.present}
-        setup = page["top"] and not {"nest", "matrix", "router"} & set(page)
+        setup = page["top"] and not {"nest", "matrix", "router", "colours"} & set(page)
         if not page["top"]:                         # under the top bar (#727)
             frame, shown = (0, TOP_H, SIZE[0], PAGE_H), n == first
         elif setup:

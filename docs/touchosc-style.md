@@ -25,7 +25,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    the rig's master pager along the bottom (research of 2026-12-20, "Choice C"): there its tabs sat
    10 px under the crossfader, in the iPad's bottom gesture area (#686). The bar, as iPadOS puts its
    own tab bar, holds four labelled items 44 high: **Perform** at the left, one tap; **Inputs ▾**
-   (the Nest page's slot tabs), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
+   (the Nest page's slot tabs, and the Colours page), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
    at the far right (Setup's tabs), each a menu of colour tiles (at least 44 either way) that
    closes when a page is picked or the screen under the bar is pressed. While a menu's page shows,
    its own tab shows in the bar too, and stays there after, so going back is one tap (the
@@ -148,6 +148,13 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     per Router outside the Groups, its short label, its Quantize in one column of Now, Beat, Bar, a
     Matrix's Use take beside it. Perform, top left, takes the Master's tab's colour (Composition's
     magenta), so the way back to the show matches the tab it plays; with no Master, Perform's teal.
+12. **A colour is a picker** (#867): a pad (hue across, black to white upwards), a Saturation fader 44
+    wide at its right and the patch's eight Saved colours (GLOSSARY.md) in two lines of four under
+    both, each 44 px either way on a full-height page, always full in their own colour. A tap picks
+    one; a hold (0.6 s) turns it into the colour shown and stores that. The pad and the fader are
+    drawn in the colour picked, not the tab's. A picker is 194 to 300 wide, wider with the page's
+    columns. The colours of what feeds the Nest page are on a page of their own, **Colours** in
+    Inputs ▾: the Nest page's one set of controls has no room for them.
 
 ## Not yet
 

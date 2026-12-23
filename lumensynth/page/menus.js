@@ -1287,7 +1287,7 @@ const menubar = (() => {
       const pages = r && r.pages ? r.pages : [];
       if (r && r.ok) dialog("TouchOSC layout saved", `${r.path}\n${r.laid_out} control${r.laid_out === 1 ? "" : "s"}`
         + (pages.length ? ` on ${pages.length} page${pages.length === 1 ? "" : "s"} (${pages.join(", ")}) and the strip` : " on the strip")
-        + (r.left_out.length ? `; left out (colours or text): ${r.left_out.map(x => x.join("/")).join(", ")}` : "")
+        + (r.left_out.length ? `; left out (text): ${r.left_out.map(x => x.join("/")).join(", ")}` : "")
         + ((r.notes || []).length ? `\nNot shown yet of the edited layout: ${r.notes.join("; ")}` : ""));   // #838: the builder's edits the file can't show
     },
     quit: () => api("/api/quit", {}),
