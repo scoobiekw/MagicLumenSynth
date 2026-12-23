@@ -30,6 +30,8 @@ EDITED = "edited"
 SET = "set"                             # a page's: which of CHROME the user gave a page of the generator's; the rest follow the patch
 CHROME = ("title", "menu", "colour")    # what the top bar shows a page by
 ORDERED = "ordered"                     # a document's: the user put its pages in order; else they are in the generator's, the user's own last
+HIDDEN = "hidden"                       # a page's: true, neither controller shows it; all it holds is kept (#846)
+BLANK = "blank"                         # a document's: true, a page the generator makes later is hidden too (Start from blank)
 COPY_OF = "copy_of"                     # a page the user made as a copy: the source of the generator's page it was
 OWN = "own:"                            # how the id of a page the user made starts: own:<number>
 WITHOUT = "without"                     # an edited tab's: the ids of its page's own widgets it doesn't show, having its own or none (`split`)
@@ -97,9 +99,14 @@ def edited(section):
 
 def changes(section):
     """Whether `section` (as `edited`'s) has anything to draw otherwise than the generator does:
-    something edited, or a page's title, menu, colour or place in the top bar."""
-    return edited(section) or isinstance(section, dict) and (bool(section.get(ORDERED)) or any(
-        isinstance(p, dict) and bool(p.get(SET)) for p in section.get("pages") or []))
+    something edited, a page's title, menu, colour or place in the top bar, or a page hidden."""
+    return edited(section) or isinstance(section, dict) and (bool(section.get(ORDERED)) or bool(section.get(BLANK)) or any(
+        isinstance(p, dict) and (bool(p.get(SET)) or bool(p.get(HIDDEN))) for p in section.get("pages") or []))
+
+
+def shown(doc):
+    """The pages of `doc` (drawn) that the controllers show: those not hidden."""
+    return [p for p in doc["pages"] if not p.get(HIDDEN)]
 
 
 def original(page):
@@ -218,6 +225,8 @@ def check(doc):
         raise LayoutDocumentError(f"the Layout document's canvas must be [width, height] in whole points, not {canvas!r}")
     if not (_whole(out.setdefault("grid", GRID)) and out["grid"] > 0):
         raise LayoutDocumentError(f"the Layout document's grid must be a whole number over 0, not {out['grid']!r}")
+    if not isinstance(out.get(BLANK, False), bool):
+        raise LayoutDocumentError(f"whether the Layout document started {BLANK} must be true or false")
     if not isinstance(out.get("pages"), list):
         raise LayoutDocumentError("the Layout document's pages must be a list")
     ids, widgets = [], set()
@@ -234,6 +243,8 @@ def check(doc):
             raise LayoutDocumentError(f"{where}: its ownership must be {GENERATED} or {EDITED}, not {p.get('ownership')!r}")
         if "colour" in p:
             check_colour(p["colour"], where)
+        if not isinstance(p.get(HIDDEN, False), bool):
+            raise LayoutDocumentError(f"{where}: whether it is {HIDDEN} must be true or false")
         for key in ("source", COPY_OF):
             if key in p and not _text(p[key]):
                 raise LayoutDocumentError(f"{where}: its {key} must be text")
@@ -475,7 +486,7 @@ def _drawn(page, made):
     generator has added comes after them. The title, menu and colour the user gave it (SET) are
     kept, the colour on its widgets too; the rest are the generator's."""
     owned = _owned(page)
-    kept = {k: page[k] for k in ("id", "ownership", SET, *page.get(SET, [])) if k in page}
+    kept = {k: page[k] for k in ("id", "ownership", HIDDEN, SET, *page.get(SET, [])) if k in page}
     if "colour" in page.get(SET, []) and "colour" in made:
         made = recoloured(made, made["colour"], page["colour"])
     if EDITED not in owned.values():
@@ -525,7 +536,8 @@ def drawn(doc, fresh):
     `fresh`, the document the generator makes of the patch now, every edited one as it is. Pages
     are in the generator's order, the user's own after them, or once the user has ordered them
     (ORDERED) in `doc`'s, one the generator makes that `doc` hasn't last; a generated page of a
-    source it no longer makes is left out. A newer version's is drawn all generated."""
+    source it no longer makes is left out. One the generator makes that `doc` hasn't is hidden where
+    `doc` started BLANK; were every page hidden, the first is shown. A newer version's is drawn all generated."""
     fresh = copy.deepcopy(fresh)
     if not editable(doc):
         return fresh
@@ -540,8 +552,10 @@ def drawn(doc, fresh):
             pages.append(p)
         elif EDITED in _owned(p).values():          # what was generated of it is gone with its page
             pages.append(_left(p))
-    pages += made.values()
+    pages += [{**p, HIDDEN: True} for p in made.values()] if out.get(BLANK) else made.values()
     out["pages"] = pages if out.get(ORDERED) else _ordered(pages, fresh)
+    if out["pages"] and not shown(out):             # the page it showed is one the generator makes no more
+        out["pages"][0].pop(HIDDEN)
     for p in out["pages"]:                          # a tab row's steps: its page's tabs, whoever made them
         ids = [t["id"] for t in p.get("tabs", [])]
         for w in p.get("widgets", []):
@@ -573,7 +587,7 @@ def _unplaced(doc, fresh):
     parameter (Tap)}] of what the generator puts on a page of `fresh` where that
     page, or that tab, is edited in `doc`, and neither the page nor one of the user's own plays."""
     pages = {p["source"]: p for p in doc["pages"] if "source" in p}
-    own = {a for p in doc["pages"] if "source" not in p for w, _ in placed(p) for a in addresses(w)}
+    own = {a for p in shown(doc) if "source" not in p for w, _ in placed(p) for a in addresses(w)}
     out, told = [], set()
     for theirs in fresh["pages"]:
         page = pages.get(theirs.get("source"))
@@ -613,14 +627,23 @@ def _unplaced(doc, fresh):
     return out
 
 
+def show(doc, page):
+    """Have `page` of `doc` shown again. With none left hidden, `doc` is no longer one that started BLANK."""
+    page.pop(HIDDEN, None)
+    if len(shown(doc)) == len(doc["pages"]):
+        doc.pop(BLANK, None)
+
+
 def regenerated(doc, fresh, page_id, tab=None, own=False):
     """`doc` with page `page_id`, or its tab `tab` alone, or (`own`) what it shows on every tab
     alone (Perform's strip), back to generated and drawn from `fresh`
-    (`drawn`). What was edited there is thrown away, never merged with what the generator makes
+    (`drawn`); the whole page, shown again if it was hidden. What was edited there is thrown away, never merged with what the generator makes
     (the maintainer, 2026-12-22: an overwrite; a merge may come later). Raises
     LayoutDocumentError for a page the user made (no "source") or a tab the page hasn't."""
     out = stored(doc)
     page = next((p for p in out["pages"] if p["id"] == page_id), None)
+    if page is not None and tab is None and not own:
+        show(out, page)
     if page is None or "source" not in page:
         raise LayoutDocumentError(f'page "{page_id}" is one the user made: nothing generates it')
     owned = _owned(page)
@@ -725,7 +748,7 @@ def _apart(a, b):
 
 
 def warnings(doc, nodes=None, kept=None):
-    """What the style rules (docs/touchosc-style.md) find in `doc` (check's), for the builder to
+    """What the style rules (docs/touchosc-style.md) find on the pages `doc` (check's) shows, for the builder to
     show: [{"rule": its number, "page": id, "widgets": [ids], "text": the warning}], in page and
     drawing order. Rule 4: widgets that are played overlapping on a tab they share (and, of those
     that follow a Matrix's routing, for an input they share), a frame leaving the canvas. Rule 5: a touch target under 20 points either way, and under 44 a button's or a
@@ -742,7 +765,7 @@ def warnings(doc, nodes=None, kept=None):
         out.append({"rule": 7, "page": None, "widgets": [],
                     "text": f"The layout is {nodes:,} nodes, over the {NODE_BUDGET:,} an iPad was measured to play without lag"})
     kept = {} if kept is None else kept
-    for page in doc["pages"]:
+    for page in shown(doc):
         of = doc["canvas"], page
         if page["id"] not in kept or kept[page["id"]][0] != of:
             kept[page["id"]] = of, _page_warnings(page, *doc["canvas"])

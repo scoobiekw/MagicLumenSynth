@@ -18,7 +18,7 @@ let has = {modules: [], wholes: [], follows: {}};   // what the patch has to bin
 const library = {level: [], find: "", type: "", unplaced: false};
 let shelved = false, picking = null;    // picking: the same while it is picked in for Edit…, with which parameters may be and what to do with the one picked
 let only = false;                       // an edit is one to the tab shown alone, not to every tab that shares the widget
-let visit = null;                       // what to show once the edit asked has made it: {had: the ids there were, tabsOf: the page a tab was added to, or null for a page}
+let visit = null;                       // what to show once the edit asked has made it: {had: the ids there were, tabsOf: the page a tab was added to, or null for a page, or page: the one to show}
 let wanted = false;                     // this page asked to edit, and hasn't asked to stop
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
@@ -62,6 +62,7 @@ function widgets() {
   if (listedOf === state.doc) return listed_;
   const out = [];
   for (const page of state.doc.pages) {
+    if (page.hidden) continue;
     const walk = (list, ox, oy, tabs, parent) => {
       for (const w of list) {
         const [x, y, width, height] = w.frame;
@@ -337,9 +338,9 @@ const goTo = go => {                    // as a tile of the bar does (scripts.js
 };
 function visited() {                    // show the page or the tab just made, once the layout it came in has started its rows
   if (!visit || !state) return;
-  const {had, tabsOf} = visit, pages = state.doc.pages;
+  const {had, tabsOf, page: shown} = visit, pages = state.doc.pages;
   visit = null;
-  const page = pages.find(p => tabsOf ? p.id === tabsOf : !had.has(p.id));
+  const page = pages.find(p => shown ? p.id === shown : tabsOf ? p.id === tabsOf : !had.has(p.id));
   if (!page) return;
   const show = left => {
     if (!on || !state) return;
@@ -386,7 +387,7 @@ function fillPages() {                  // kept open over its edits, but one tha
   if (page.menu !== "perform") {
     const row = line("eopt");
     for (const [id, text] of MENUS) pressed(row, text, page.menu === id, () => op({do: "page", key: "menu", value: id}));
-    const alike = state.doc.pages.filter(p => p.menu === page.menu), at = alike.indexOf(page);
+    const alike = state.doc.pages.filter(p => p.menu === page.menu && !p.hidden), at = alike.indexOf(page);
     pressed(row, "◂ Earlier", false, () => op({do: "order", by: -1})).disabled = at === 0;
     pressed(row, "Later ▸", false, () => op({do: "order", by: 1})).disabled = at === alike.length - 1;
   }
@@ -402,7 +403,22 @@ function fillPages() {                  // kept open over its edits, but one tha
   choice(menu, `Copy page ${page.title}`, () => made({do: "copy_page", page: page.id}));
   const row = line("eopt");
   for (const [id, text] of MENUS) pressed(row, `New page in ${text}`, false, () => { closePanes(); made({do: "new_page", menu: id}); });
-  if (!page.source) choice(menu, `Delete page ${page.title}`, () => op({do: "delete_page"}));
+  choice(menu, "Start from blank", () => made({do: "blank"}), "Hides every page, and makes an empty one");
+  head("Take away");
+  const alone_ = alone(), others = state.doc.pages.some(p => p !== page && !p.hidden);
+  choice(menu, alone_.only ? `Clear tab ${tab.label || tab.id}` : `Clear page ${page.title}`, () => op({do: "clear", ...alone_}),
+    alone_.only ? "All that this tab alone shows" : tabs.length ? "All it holds, on every tab" : "All it holds");
+  const last = [choice(menu, `Hide page ${page.title}`, () => op({do: "hide"}))];
+  if (!page.source) last.push(choice(menu, `Delete page ${page.title}`, () => op({do: "delete_page"})));
+  if (!others) for (const b of last) { b.disabled = true; b.title = "The only page shown: show another first"; }
+  const hidden = state.doc.pages.filter(p => p.hidden);
+  if (hidden.length) head("Hidden pages");
+  for (const p of hidden) {
+    const back = edit => () => { visit = {page: p.id}; ask({page: p.id, ...edit}); };
+    choice(menu, `Show ${p.title}`, back({do: "show"})).dataset.page = p.id;
+    if (p.source && (p.ownership === "edited" || (p.tabs || []).some(t => t.ownership === "edited")))
+      choice(menu, `Show ${p.title} as the app makes it`, back({do: "regenerate", tab: null}), "What was edited there is thrown away");
+  }
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const bound = v => typeof v === "object" ? Object.values(v)[0] : v;             // an address for each tab: the first's

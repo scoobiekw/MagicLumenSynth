@@ -12,6 +12,11 @@ and what the top bar shows a page by. Each is done to a Layout document drawn in
         what it showed on the first, and a tab row
     {"do": "tab", "page": id, "tab": id, "key": "label" or "colour", "value": v}
     {"do": "delete_tab", "page": id, "tab": id}         one the user made, with what it alone shows
+    {"do": "clear", "page": id}                         everything on it goes, but the row its tabs are
+        picked by; with "only", everything that tab shows, but what Perform shows on every tab
+    {"do": "blank"}                                     every page hidden, and an empty one of the
+        user's own made; what the patch gains later is on none (controller_layout.BLANK)
+    {"do": "hide", "page": id}, {"do": "show", "page": id}      a page neither controller shows, and shows again
 
 A page of the generator's keeps following the patch: only what the user gave it is kept
 (controller_layout.SET), and it can't be deleted, as the generator would make it again. How such
@@ -76,7 +81,7 @@ def copy_page(doc, fresh, page, op):
     ids = [p["id"] for p in doc["pages"]]
     made.update(id=_next(controller_layout.OWN, ids), title=_unused(f"{page['title']} copy"[:TITLE_MOST], [p["title"] for p in doc["pages"]]))
     of = controller_layout.original(page)
-    for key in ("source", controller_layout.SET):
+    for key in ("source", controller_layout.SET, controller_layout.HIDDEN):
         made.pop(key, None)
     if of is not None:
         made[controller_layout.COPY_OF] = of
@@ -107,8 +112,62 @@ def copy_page(doc, fresh, page, op):
 def delete_page(doc, fresh, page, op):
     if "source" in page:
         raise Error(f"{page['title']} is a page the app makes from the patch: only a page of your own can be deleted")
+    _leaves_one(doc, page)
     doc["pages"].remove(page)
     return f"Delete page {page['title']}"
+
+
+def _leaves_one(doc, page):
+    """Raises Error when `page` is the only one shown."""
+    if all(p is page for p in controller_layout.shown(doc)):
+        raise Error(f"{page['title']} is the only page shown: show another first")
+
+
+def hide(doc, fresh, page, op):
+    if page.get(controller_layout.HIDDEN):
+        raise Error(f"{page['title']} is hidden already")
+    _leaves_one(doc, page)
+    page[controller_layout.HIDDEN] = True
+    return f"Hide page {page['title']}"
+
+
+def show(doc, fresh, page, op):
+    if not page.get(controller_layout.HIDDEN):
+        raise Error(f"{page['title']} is shown already")
+    controller_layout.show(doc, page)
+    return f"Show page {page['title']}"
+
+
+def blank(doc, fresh, page, op):
+    for p in doc["pages"]:
+        p[controller_layout.HIDDEN] = True
+    doc[controller_layout.BLANK] = True
+    new_page(doc, fresh, None, {"menu": MENUS[0]})
+    return "Start from blank"
+
+
+def clear(doc, fresh, page, op):
+    only, tabs = op.get("only"), [t["id"] for t in page.get("tabs", [])]
+    if only is not None and only not in tabs:
+        raise Error(f'page "{page["id"]}" has no tab "{only}"')
+    goes = [w for w in page.get("widgets", []) if not (tabs and w["kind"] == "tab_row")]
+    if only is not None:
+        on, scopes = controller_layout.showing(page), controller_layout.scopes(page)
+        goes = [w for w in goes if only in on[w["id"]]
+                and not (controller_layout.original(page) == "perform" and scopes[w["id"]] == [None])]     # its strip: one for every tab
+    if not goes:
+        raise Error(f"{page['title']} has nothing to clear{'' if only is None else ' on that tab alone'}")
+    if only is None:
+        page["widgets"] = [w for w in page["widgets"] if not any(w is g for g in goes)]
+        for t in page.get("tabs", []):
+            t.pop(controller_layout.WITHOUT, None)
+        _edit_all(page)
+    else:
+        for wid in [w["id"] for w in goes]:
+            controller_layout.split(page, wid, only)        # the tab's own part keeps the id
+            page["widgets"] = [w for w in page["widgets"] if w["id"] != wid]
+        controller_layout.mark_edited(page, [only])
+    return f"Clear page {page['title']}"
 
 
 def change_page(doc, fresh, page, op):
@@ -148,7 +207,7 @@ def order(doc, fresh, page, op):
     if by not in (-1, 1) or isinstance(by, bool):
         raise Error(f"a page moves one place, -1 or 1, not {by!r}")
     pages = doc["pages"]
-    alike = [k for k, p in enumerate(pages) if p["menu"] == page["menu"]]
+    alike = [k for k, p in enumerate(pages) if p is page or p["menu"] == page["menu"] and not p.get(controller_layout.HIDDEN)]
     at = alike.index(next(k for k, p in enumerate(pages) if p is page))
     if not 0 <= at + by < len(alike):
         raise Error(f"{page['title']} is the {'first' if by < 0 else 'last'} of its menu")
@@ -279,4 +338,5 @@ def delete_tab(doc, fresh, page, op):
 
 
 OPS = {"new_page": new_page, "copy_page": copy_page, "delete_page": delete_page, "page": change_page, "order": order,
-       "new_tab": new_tab, "tab": change_tab, "delete_tab": delete_tab}
+       "new_tab": new_tab, "tab": change_tab, "delete_tab": delete_tab, "clear": clear, "blank": blank, "hide": hide, "show": show}
+PAGELESS = ("new_page", "blank")        # those that name no page

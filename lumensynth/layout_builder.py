@@ -27,7 +27,8 @@ store, and what it did, for Undo.
     {"do": "tabs", "page": id, "id": widget id, "tabs": [tab ids]}
         which of its page's tabs it shows on: one control for each, playing on a tab it had no
         address for what it plays on its first
-    {"do": "new_page", ...}, "copy_page", "delete_page", "page", "order", "new_tab", "tab", "delete_tab"
+    {"do": "new_page", ...}, "copy_page", "delete_page", "page", "order", "new_tab", "tab", "delete_tab",
+    "clear", "blank", "hide", "show"
         pages and tabs of the user's own, and what the top bar shows a page by: layout_pages.py
     {"do": "turn", "page": id, "id": widget id}
         a fader's, a wheel's or a tab row's direction, the other of vertical and horizontal: its frame's
@@ -852,7 +853,7 @@ def edit(section, fresh, op, offered=None):
         raise Error("this patch's layout was made by a newer MagicLumenSynth: it is shown, and kept as it is")
     doc = controller_layout.drawn(controller_layout.check(section), fresh) if section is not None else copy.deepcopy(fresh)
     do = op.get("do")
-    page = _page(doc, op.get("page")) if do != "new_page" else None
+    page = _page(doc, op.get("page")) if do not in layout_pages.PAGELESS else None
     if do in layout_pages.OPS:
         did = layout_pages.OPS[do](doc, fresh, page, op)
     elif do == "tabs":
