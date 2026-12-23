@@ -56,7 +56,7 @@ function connect() {
       online = true; document.body.className = "on"; badge("Connected");
       builder.hello(m.hello);
       answers.length = 0;
-      askSync(true, {have: version, epoch});
+      askSync(true, {have: version, epoch, moves: true});       // it takes {"moves"}
       return;
     }
     if ((m.layout || m.update || m.moves) && !builder.keeps(m)) { arranged(m); builder.drawn(); }

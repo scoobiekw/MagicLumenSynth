@@ -10,7 +10,7 @@ const HANDLE = 16, SLOP = 3;            // canvas px: a corner handle's reach, a
 let state = null, on = false, playing = false, sel = null, drag = null, items = [], here = null, held = [], addedFrom = null;
 // The edits asked whose answers haven't come, oldest first; one is with the host at a time ("n" set: its number), the rest
 // wait. One with `id` shows at once: `from`, `to` the frames a move or resize is from and to, `gone` a removal.
-let pending = [], numbers = 0;
+let pending = [], numbers = 0, since = 0;       // since: the number of the last start or stop; an answer to one before it is nothing to this page now
 let kept = [];                          // the layout an answer brings, held until the state that goes with it comes
 let remade = false;                     // a layout or an update drew controls again since the last answer
 let has = {modules: [], wholes: [], follows: {}};   // what the patch has to bind and to add whole: sent as it changes, not with every state
@@ -22,10 +22,11 @@ let wanted = false;                     // this page asked to edit, and hasn't a
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
 function ask(edit, shows) {
-  if (typeof edit === "string") { wanted = edit !== "end"; pending = []; wsSend({edit, n: ++numbers}); return; }
+  if (typeof edit === "string") { wanted = edit !== "end"; pending = []; since = ++numbers; wsSend({edit, n: since}); return; }
   const last = pending[pending.length - 1];
   if (last && !last.n && shows && shows.to && last.to && last.id === shows.id && last.edit.only === edit.only) {   // still waiting: where it ends up
     last.to = shows.to; last.edit = edit;
+    if (last.to.every((v, k) => v === last.from[k])) pending.pop();         // back where it was: nothing to ask
   } else pending.push({edit, ...shows, visits: !!visit && !pending.some(p => p.visits), adds: edit.do === "add" || edit.do === "copy"});
   next();
   render();
@@ -236,7 +237,7 @@ ov.addEventListener("pointerdown", e => {
     mode = "move";
   }
   const it = items.find(i => i.id === sel);
-  drag = {pointer: e.pointerId, mode, start: p, from: frameOf(it).slice(), to: null, id: it.id};
+  drag = {pointer: e.pointerId, mode, start: p, from: frameOf(it).slice(), to: null, id: it.id, target: to(it)};
   ov.setPointerCapture(e.pointerId);
 });
 ov.addEventListener("pointermove", e => {
@@ -250,9 +251,8 @@ function drop(e, cancelled) {
   if (!drag || e.pointerId !== drag.pointer) return;
   const d = drag;
   drag = null;
-  const it = items.find(i => i.id === d.id);
-  if (cancelled || !it || !d.to || d.to.every((v, k) => v === d.from[k])) { render(); return; }
-  ask({do: "move", ...to(it), frame: d.to}, d);
+  if (cancelled || !d.to || d.to.every((v, k) => v === d.from[k])) { render(); return; }
+  ask({do: "move", ...d.target, frame: d.to}, d);
 }
 ov.addEventListener("pointerup", e => drop(e, false));
 ov.addEventListener("pointercancel", e => drop(e, true));
@@ -266,7 +266,7 @@ function enter() {
 }
 function leave() {
   on = false; state = null; sel = null; drag = null; pending = []; wanted = false; listedOf = null;
-  flush();
+  settle();
   release(); closePanes();
   document.documentElement.classList.remove("editing");
   ov.remove();
@@ -578,9 +578,11 @@ builder.hello = h => {
   kept = [];
   if (on || HOST && !wanted) ask("begin");      // the editor's window starts editing by itself; or back on a new socket: the turn at editing went with the old one
 };
-function flush() {                      // the layout held for the answer
+function settle() {                      // the layout held for the answer
+  const drew = kept.some(m => m.layout);
   for (const m of kept) { arranged(m); remade = remade || !m.moves; }
   kept = [];
+  if (drew) for (const n of updating) n.env.update();         // the tab rows put back the page and tab shown now, not a frame on
 }
 builder.keeps = m => { if (!pending.length || !pending[0].n) { remade = remade || !m.moves; return false; } kept.push(m); return true; };
 function merged(m) {                    // the state, of which the host says what changed ("parts": of those by id, entry by entry)
@@ -594,7 +596,8 @@ function merged(m) {                    // the state, of which the host says wha
 }
 builder.heard = m => {
   const done = pending.length && pending[0].n === m.n ? pending.shift() : null;
-  flush();
+  settle();
+  if (m.n < since) return;
   if (m.error) { say(m.error, m.held); if (done && done.visits) visit = null; }
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn

@@ -61,6 +61,7 @@ function moves(m) {                 // nodes standing elsewhere, nothing else ch
     if (node.el) { node.el.style.left = x + "px"; node.el.style.top = y + "px"; }
   }
   version = m.version;
+  placeViewersButton();
 }
 function fit() {
   // Chrome on the iPad (scoobiekw/MagicLumenSynth#711): its toolbar shows and hides over the page, so the

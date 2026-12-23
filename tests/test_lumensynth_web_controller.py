@@ -307,11 +307,11 @@ def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monke
     assert wc.paired("10.0.0.9", CODE)
 
 
-def synced(page, have=None):
+def synced(page, have=None, **more):
     """hello, then the page's sync: the layout and every value it listens on. (layout, values)"""
     hello = page.until(lambda m: "hello" in m)["hello"]
     assert hello["protocol"] == web_controller.PROTOCOL
-    page.send({"sync": True, "have": have, "epoch": hello["epoch"]})
+    page.send({"sync": True, "have": have, "epoch": hello["epoch"], **more})
     lay = page.until(lambda m: "layout" in m) if have is None else None
     full = page.until(lambda m: m.get("full"))
     return (lay["layout"] if lay else None), full["values"]

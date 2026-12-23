@@ -888,8 +888,8 @@ def test_a_page_edits_over_its_socket_and_every_page_is_sent_the_layout_as_it_le
     host, builder, controller = served
     tablet, phone = Page(controller.port), Page(controller.port)
     try:
-        for p in (tablet, phone):
-            synced(p)
+        synced(tablet, moves=True)
+        synced(phone)                               # a page open since an older app
         tablet.send({"edit": "begin"})
         state = tablet.until(lambda m: "editing" in m, timeout=10)["editing"]
         fader = state["nodes"][SATURATION][0]
@@ -908,7 +908,7 @@ def test_a_page_edits_over_its_socket_and_every_page_is_sent_the_layout_as_it_le
         assert sent, "the page wasn't sent the layout as the edit left it before the builder's state"
         assert [fader, before[0] + 40, before[1]] in sent[-1]["nodes"]
         again = phone.until(lambda m: "moves" in m or "layout" in m, timeout=10)
-        assert [fader, before[0] + 40, before[1]] in again["moves"]["nodes"]
+        assert layout_tree._prop(every(again["layout"]["root"])[fader], "frame")[0] == before[0] + 40
         # anything more is a whole layout, so every control's script starts again as its tab row tells it (a colour, a name's fit)
         tablet.send({"edit": {"do": "move", "page": "perform", "id": SATURATION, "frame": [was[0] + 40, was[1], was[2] + 8, was[3]]}})
         assert "layout" in tablet.until(lambda m: "layout" in m or "editing" in m, timeout=10)
@@ -1094,10 +1094,51 @@ def test_edits_show_at_once_and_one_made_before_the_last_is_answered_starts_from
         until_true(b, f"{BUILDER}.pending === 0", why="the edits were never all answered")
         assert b.evaluate(frame) == last
         assert placed(builder.state()["doc"], "perform")[HUE][1] == last
-        go.clear()
+        go.clear()                      # there and back while an edit is out: nothing more to ask, and no error
+        nudge = "window.dispatchEvent(new KeyboardEvent('keydown', {key: '%s'}))"
+        for key in ("ArrowDown", "ArrowRight", "ArrowLeft"):
+            b.evaluate(nudge % key)
+        assert b.evaluate(f"{BUILDER}.pending") == 1
         b.evaluate("document.getElementById('edelete').click()")
-        assert b.evaluate(frame) is None and b.evaluate(f"{BUILDER}.pending") == 1              # gone at once
+        assert b.evaluate(frame) is None and b.evaluate(f"{BUILDER}.pending") == 2              # gone at once
         go.set()
+        until_true(b, f"{BUILDER}.pending === 0", why="the delete was never answered")
+        assert not b.evaluate("document.getElementById('etoast').classList.contains('on')")
+
+
+@in_a_browser
+def test_a_drag_dropped_as_the_layout_is_drawn_again_still_counts(served, monkeypatch):
+    # on another tab than the first: the layout an answer brings starts on that one until its tab rows run
+    host, builder, controller = served
+    edit_, go = builder.edit, threading.Event()
+    monkeypatch.setattr(builder, "edit", lambda who, op: go.wait(20) and edit_(who, op))
+    with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        b.evaluate(f"(() => {{ const it = {BUILDER}.items.find(i => i.w.kind === 'tab_row');"
+                   f" const id = {BUILDER}.state.nodes[it.id][0]; let n; const find = m => {{ if (m.id === id) n = m; m.children.forEach(find); }};"
+                   " find(window.__lumen.root); n.set('x', 1, 'script'); })()")
+        b.evaluate("document.getElementById('eplay').click(); document.getElementById('earrange').click()")
+        assert b.evaluate(f"{BUILDER}.here.tab.id") == "side_a_src2"
+        two = b.evaluate(f"{BUILDER}.items.filter(i => i.w.kind === 'fader' && i.id.includes('side_a_s2_color')).map(i => [i.id, ...{BUILDER}.frameOf(i)])"
+                         " .slice(0, 2)") or b.evaluate(f"{BUILDER}.items.filter(i => i.w.kind === 'fader').map(i => [i.id, ...{BUILDER}.frameOf(i)]).slice(0, 2)")
+        (one, *a), (other, *c) = two
+        b.evaluate(f"{BUILDER}.select({json.dumps(one)})")
+        canvas_drag(b, [a[0] + a[2], a[1] + a[3]], [a[0] + a[2] + 16, a[1] + a[3]])         # a resize: a whole layout
+        # the drop, in the very task the answer is taken in
+        b.evaluate(f"""(() => {{ const s = document.getElementById('stage').getBoundingClientRect(), k = s.width / 1024, ov = document.getElementById('eov');
+            ov.setPointerCapture = () => {{}};
+            const send = (type, x, y) => ov.dispatchEvent(new PointerEvent(type, {{pointerId: 7, clientX: s.left + x * k, clientY: s.top + y * k, bubbles: true}}));
+            const x = {c[0] + c[2] / 2}, y = {c[1] + c[3] / 2};
+            send('pointerdown', x, y); send('pointermove', x, y + 40);
+            const was = {BUILDER}.state, wait = new MessageChannel();
+            wait.port1.onmessage = () => {{ if ({BUILDER}.state === was) wait.port2.postMessage(0); else {{ window.tabThen = ({BUILDER}.here.tab || {{}}).id; send('pointerup', x, y + 40); }} }};
+            wait.port2.postMessage(0); }})()""")
+        go.set()
+        until_true(b, f"window.tabThen && {BUILDER}.pending === 0", why="the edits were never answered")
+        assert b.evaluate("window.tabThen") == "side_a_src2"
+        page, drop = "perform", placed(builder.state()["doc"], "perform")[other][1]
+        assert drop[1] == snapped(c[1] + 40), page
 
 
 @in_a_browser
