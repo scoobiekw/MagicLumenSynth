@@ -64,6 +64,7 @@ def test_the_fast_envelope_is_the_direct_sum_to_1e_9(light, kw):
     assert np.abs(got - exact).max() <= 1e-9 * np.abs(exact).max()
 
 
+@pytest.mark.timing
 @pytest.mark.parametrize("light,kw", [("band", {"bandwidth": 40.0}), ("white", {"temperature": 5200.0})])
 def test_a_band_or_white_table_builds_well_inside_a_frame(light, kw):
     times = []
