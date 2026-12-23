@@ -9,9 +9,12 @@ the generator laid out: any parameter of any module, as a widget of a kind that 
 """
 import uuid
 
+from . import controller_flag
 from . import controller_layout
+from . import groups
 from . import touchosc_export
 from . import touchosc_wire
+from .manifest import BYPASS
 from .messages import PREFIX
 
 KIND_OF = {"float": controller_layout.FLOATS[0], "choice": "choice", "inputs": "choice", "toggle": "button", "trigger": "button",
@@ -78,6 +81,41 @@ def catalogue(patch, instances):
     return out
 
 
+def wholes(patch, instances, modules):
+    """What the builder adds whole, each Group then each module of `modules` (`catalogue`'s): [{"id",
+    "kind": "group" or "module", "label", "title": what its card is headed, "follow": the address
+    the host sends that name on, "binds": [what each of its controls plays, {"address"} or a pad's
+    {"x", "y"}], "bypass": the address of a module's Bypass, or None}]. What comes with one is what
+    on_controller leaves on (controller_flag.py): a Group's Controls, a module's parameters but
+    those its module hides. Two numbers a pad plays are one control. One left with nothing isn't
+    offered."""
+    pp, has, out = touchosc_export._Patch(patch, instances), {m["id"]: m for m in modules}, []
+
+    def whole(id_, kind, label, params, bypass=None):
+        kept = {_address(inst, p) for inst, p in params}
+        pads, played = {}, set()                    # {its first address: the pad's bind}
+        for m in modules:
+            for pad in m["pads"]:
+                two = [pad[k].removesuffix("_speed") if pad["kind"] == "joystick" else pad[k] for k in ("x", "y")]
+                if kept.issuperset(two) and not played & set(two):
+                    pads[two[0]] = {"x": pad["x"], "y": pad["y"]}
+                    played |= set(two)
+        order = list(dict.fromkeys(a for a in (_address(inst, p) for inst, p in params) if a != bypass))
+        binds = [pads.get(a) or {"address": a} for a in order if a in pads or a not in played]
+        if binds or bypass:
+            out.append({"id": id_, "kind": kind, "label": label, "title": pp.short(id_), "binds": binds, "bypass": bypass,
+                        "follow": touchosc_export.SHORT_LABEL.format(instance=id_)})
+    for g in pp.groups:
+        params = [pp.resolve(*c["param"]) for c in g.get("controls", []) if groups.on_controller(c)]
+        whole(g["id"], "group", str(g.get("name") or g["id"]), [ip for ip in params if ip is not None])
+    for iid, m in has.items():
+        inst = instances[iid]
+        off = controller_flag.off(inst.manifest, inst.extra)
+        params = [(inst, p) for p in inst.manifest.parameters if p.id not in off and not p.hidden]
+        whole(iid, "module", m["label"], params, next((_address(*ip) for ip in params if ip[1].id == BYPASS.id), None))
+    return out
+
+
 def by_address(modules):
     """{address: its entry} of a `catalogue`."""
     return {p["address"]: p for m in modules for p in m["params"]}
@@ -103,6 +141,18 @@ class Maker:
 
     def __init__(self, patch, instances, saved=None, thumbs=False):
         self.pp = touchosc_export._Patch(patch, instances, saved, thumbs)
+
+    def gone(self, widget, tabs=()):
+        """The address, or the Matrix, that `widget` plays when nothing it plays is in the patch,
+        else None. `tabs`: its page's: a Nest control ("{matrix}") plays their Matrix's outputs."""
+        named = [m for m in ((widget.get("settings") or {}).get("matrix"), (widget.get("bind") or {}).get("matrix")) if isinstance(m, str)]
+        ids = [m for m in named if not m.startswith("{")] or [t["matrix"] for t in tabs if named and t.get("matrix")]
+        if ids:
+            return None if any(i in self.pp.instances for i in ids) else ids[0]
+        played = controller_layout.addresses(widget)
+        if not played or any(self.pp.resolve(*where) for where in map(_split, played) if where):
+            return None
+        return played[0]
 
     def _params(self, kind, binds, field):
         """The (instance, parameter) that `field` of each of `binds` names, None where it is None or
@@ -131,7 +181,8 @@ class Maker:
         Raises Unbound when nothing it plays is in the patch, ValueError when its kind can't play it."""
         e, settings = touchosc_export, widget.get("settings") or {}
         kind = "fader" if widget["kind"] in controller_layout.FLOATS else widget["kind"]
-        slots = [self._slot(name, self._params(kind, binds, f), widget) for f in (("x", "y") if kind in PADS else ("address",))]
+        off = kind == "button" and bool(settings.get("off"))        # a grid's Bypass: a choice's OFF as a button
+        slots = [self._slot(name, self._params("choice" if off else kind, binds, f), widget) for f in (("x", "y") if kind in PADS else ("address",))]
         slot = slots[0]
         x, y, w, h = (int(round(v)) for v in frame)
         frame = (x, y, w, h)
@@ -161,6 +212,8 @@ class Maker:
                             values=e.value("text", ""),
                             messages=e._blocks(slot.addresses(), lambda a, on: e.osc(a, "ANY", shown, receive=True, send=False, enabled=on))),
                      e._under(name, text, (x, y + h, w, e.LABEL_H), follow)]
+        elif off:                                   # of no grid here: that one follows the host
+            nodes = e._off_nodes(name, "-", slot, e._steps(slot, True)[0][0], frame, colour)
         else:
             nodes = self._button(name, slot, frame, colour, settings, text, follow, inside)
         nodes = [touchosc_wire.node_of(n) for n in nodes]
@@ -228,11 +281,43 @@ class Maker:
                         e.prop("background", "b", False), e.prop("grid", "b", False)], values=e.value("x", 0))]
 
 
-def unbound(name, widget, frame, key=""):
-    """What stands where a widget is whose binding is gone: a grey box that plays nothing, its
-    name in it, there until its address comes back."""
+def heading(name, widget, frame, key=""):
+    """The node of a heading the generator doesn't make: its text, or the name it follows (its
+    settings' "follow", an address the host sends a name on)."""
+    e, settings, frame = touchosc_export, widget.get("settings") or {}, tuple(int(round(v)) for v in frame)
+    text, follow = str(settings.get("text") or ""), settings.get("follow")
+    size = settings.get("size")
+    follow = e.followed([[(follow, text, "")]], [text]) if isinstance(follow, str) else None
+    n = touchosc_wire.node_of(e.label(name, text, frame, size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else 14, follow=follow))
+    n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
+    return [n]
+
+
+def card(name, frame, colour, key="", follows=False):
+    """The nodes of a card the generator doesn't make, `name` its first box's: the boxes of one of
+    the generator's (touchosc_export._card_nodes), its shade and its hatch, which its Bypass finds by
+    their names. `follows`: it takes its page's picked tab's colour."""
     e, frame = touchosc_export, tuple(int(round(v)) for v in frame)
-    text = str(widget.get("label") or "Unbound")
+    script = [e.prop("script", "s", e.CARD_SCRIPT)] if follows else []
+    still, under = [e.prop("interactive", "b", False)], e._under_head(frame)
+    made = [e.node("BOX", name, frame, [e.prop("color", "c", (*colour[:3], e.CARD_FILL)), e.prop("background", "b", True),
+                                        e.prop("outline", "b", False)] + still + script),
+            e.node("BOX", name + "_edge", frame, [e.prop("color", "c", (*colour[:3], e.CARD_EDGE)), e.prop("background", "b", False),
+                                                  e.prop("outline", "b", True), e.prop("outlineStyle", "i", 0)] + still + script)]
+    if under[3] > 0:
+        made += [e.node("BOX", name + "_shade", under, [e.prop("color", "c", e.SHADE), e.prop("background", "b", True), e.prop("outline", "b", False),
+                                                        e.prop("visible", "b", False)] + still)]
+    nodes = [touchosc_wire.node_of(n) for n in made]
+    for n in nodes:
+        n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
+    return nodes
+
+
+def unbound(name, frame, key="", address=""):
+    """What stands where a widget is whose binding is gone: a grey box that plays nothing, the
+    `address` it played in it, there until that comes back."""
+    e, frame = touchosc_export, tuple(int(round(v)) for v in frame)
+    text = str(address).removeprefix("/lumensynth/") or "Unbound"
     nodes = [touchosc_wire.node_of(n) for n in (
         e.node("BOX", name, frame, [e.prop("color", "c", (0.45, 0.45, 0.5, 0.3)), e.prop("background", "b", True),
                                     e.prop("outline", "b", True), e.prop("interactive", "b", False)]),

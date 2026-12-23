@@ -27,6 +27,11 @@ GRID = 8                                # the builder's snap
 MENUS = ("perform", "inputs", "routing", "setup")       # where the top bar offers a page
 GENERATED = "generated"
 EDITED = "edited"
+SET = "set"                             # a page's: which of CHROME the user gave a page of the generator's; the rest follow the patch
+CHROME = ("title", "menu", "colour")    # what the top bar shows a page by
+ORDERED = "ordered"                     # a document's: the user put its pages in order; else they are in the generator's, the user's own last
+COPY_OF = "copy_of"                     # a page the user made as a copy: the source of the generator's page it was
+OWN = "own:"                            # how the id of a page the user made starts: own:<number>
 WITHOUT = "without"                     # an edited tab's: the ids of its page's own widgets it doesn't show, having its own or none (`split`)
 CONTAINER = "container"                 # the kind that holds widgets
 KINDS = ("fader", "wheel", "xy", "joystick", "zoom_rocker", "choice", "button", "preset", "crosspoint", "salvo",
@@ -88,6 +93,18 @@ def edited(section):
     return isinstance(pages, list) and any(
         isinstance(p, dict) and (p.get("ownership") == EDITED or any(
             isinstance(t, dict) and t.get("ownership") == EDITED for t in p.get("tabs") or [])) for p in pages)
+
+
+def changes(section):
+    """Whether `section` (as `edited`'s) has anything to draw otherwise than the generator does:
+    something edited, or a page's title, menu, colour or place in the top bar."""
+    return edited(section) or isinstance(section, dict) and (bool(section.get(ORDERED)) or any(
+        isinstance(p, dict) and bool(p.get(SET)) for p in section.get("pages") or []))
+
+
+def original(page):
+    """The source of the generator's page that `page` is, or is a copy of; None for one that is neither."""
+    return page.get("source") or page.get(COPY_OF)
 
 
 def editable(doc):
@@ -217,8 +234,11 @@ def check(doc):
             raise LayoutDocumentError(f"{where}: its ownership must be {GENERATED} or {EDITED}, not {p.get('ownership')!r}")
         if "colour" in p:
             check_colour(p["colour"], where)
-        if "source" in p and not _text(p["source"]):
-            raise LayoutDocumentError(f"{where}: its source must be text")
+        for key in ("source", COPY_OF):
+            if key in p and not _text(p[key]):
+                raise LayoutDocumentError(f"{where}: its {key} must be text")
+        if not isinstance(p.get(SET, []), list) or not all(k in CHROME for k in p.get(SET, [])):
+            raise LayoutDocumentError(f"{where}: what the user {SET} of it must be a list of {', '.join(CHROME)}")
         _widgets(p.get("widgets", []), where, _tabs(p, where), widgets)
     if sum(p["menu"] == "perform" for p in out["pages"]) > 1:
         raise LayoutDocumentError("a Layout document has one Perform page: the top bar's Perform item shows it")
@@ -236,6 +256,7 @@ def stored(doc):
     out = copy.deepcopy(doc)
     if editable(out):
         out["pages"] = [_stored(p) for p in out["pages"]]
+        out["unplaced"] = []                        # told anew as it is drawn (`_unplaced`)
     return out
 
 
@@ -438,13 +459,16 @@ def _drawn(page, made):
     """`page` as stored, with what is generated of it drawn from `made`, the generator's page of
     its source now. An edited tab and its widgets are kept; a generated tab is the generator's (so
     its label and colour follow the patch), gone when the generator has none, and a tab the
-    generator has added comes after them. The stub's title, menu and colour are kept."""
+    generator has added comes after them. The title, menu and colour the user gave it (SET) are
+    kept, the colour on its widgets too; the rest are the generator's."""
     owned = _owned(page)
-    kept = {k: page[k] for k in ("id", "title", "menu", "colour", "ownership") if k in page}
+    kept = {k: page[k] for k in ("id", "ownership", SET, *page.get(SET, [])) if k in page}
+    if "colour" in page.get(SET, []) and "colour" in made:
+        made = recoloured(made, made["colour"], page["colour"])
     if EDITED not in owned.values():
         return {**made, **kept}
     if GENERATED not in owned.values():
-        return page
+        return {**page, **{k: made[k] for k in CHROME if k in made}, **kept}
     new = {t["id"]: t for t in made.get("tabs", [])}
     tabs = [t if owned[t["id"]] == EDITED else dict(new[t["id"]]) for t in page.get("tabs", [])
             if owned[t["id"]] == EDITED or t["id"] in new]
@@ -465,11 +489,30 @@ def _drawn(page, made):
     return out
 
 
+def recoloured(page, was, now):
+    """`page` with its widgets of the colour `was` in `now` (a copy), where it has no tabs: on one
+    that has, a widget's colour is its tab's."""
+    if page.get("tabs"):
+        return page
+    page = copy.deepcopy(page)
+    for w, _ in placed(page):
+        if w.get("colour") == was:
+            w["colour"] = dict(now)
+    return page
+
+
+def _ordered(pages, fresh):
+    """`pages` in the generator's order (`fresh`'s), the user's own, and those it no longer makes, last."""
+    order = {p["source"]: k for k, p in enumerate(fresh["pages"]) if "source" in p}
+    return sorted(pages, key=lambda p: order.get(p.get("source"), len(order)))
+
+
 def drawn(doc, fresh):
     """`doc` as a patch stored it (`stored`), drawn in full: every generated page and tab from
     `fresh`, the document the generator makes of the patch now, every edited one as it is. Pages
-    stay in `doc`'s order, a generated page of a source the generator no longer makes is left out,
-    and one it makes that `doc` hasn't comes last. A newer version's is drawn all generated."""
+    are in the generator's order, the user's own after them, or once the user has ordered them
+    (ORDERED) in `doc`'s, one the generator makes that `doc` hasn't last; a generated page of a
+    source it no longer makes is left out. A newer version's is drawn all generated."""
     fresh = copy.deepcopy(fresh)
     if not editable(doc):
         return fresh
@@ -480,9 +523,80 @@ def drawn(doc, fresh):
         theirs = made.pop(p.get("source"), None)
         if theirs is not None:
             pages.append(_drawn(p, theirs))
-        elif "source" not in p or EDITED in _owned(p).values():
+        elif "source" not in p:
             pages.append(p)
-    out["pages"] = pages + list(made.values())
+        elif EDITED in _owned(p).values():          # what was generated of it is gone with its page
+            pages.append(_left(p))
+    pages += made.values()
+    out["pages"] = pages if out.get(ORDERED) else _ordered(pages, fresh)
+    for p in out["pages"]:                          # a tab row's steps: its page's tabs, whoever made them
+        ids = [t["id"] for t in p.get("tabs", [])]
+        for w in p.get("widgets", []):
+            if w["kind"] == "tab_row" and isinstance((w.get("settings") or {}).get("tabs"), list):
+                w["settings"] = {**w["settings"], "tabs": ids}
+    out["unplaced"] = _unplaced(out, fresh)
+    return out
+
+
+def _left(page):
+    """`page`, which the generator makes no more, with what the user edited of it alone."""
+    owned = _owned(page)
+    if page["ownership"] == EDITED or not page.get("tabs"):
+        return page
+    page = {**page, "tabs": [t for t in page["tabs"] if owned[t["id"]] == EDITED]}
+    _own(page, {None: EDITED, **{t["id"]: EDITED for t in page["tabs"]}})
+    return page
+
+
+def addresses(w):
+    """The OSC addresses widget `w` plays, every tab's."""
+    return [a for value in (w.get("bind") or {}).values() for a in (value.values() if isinstance(value, dict) else [value])
+            if isinstance(a, str) and a.startswith("/")]
+
+
+def _unplaced(doc, fresh):
+    """The unplaced tray of `doc` as drawn: [{"address", "page", "tab": where it is one tab's, "bind":
+    what a control of it is bound by, "from": the generator's widget to copy, for what is no module's
+    parameter (Tap)}] of what the generator puts on a page of `fresh` where that
+    page, or that tab, is edited in `doc`, and neither the page nor one of the user's own plays."""
+    pages = {p["source"]: p for p in doc["pages"] if "source" in p}
+    own = {a for p in doc["pages"] if "source" not in p for w, _ in placed(p) for a in addresses(w)}
+    out, told = [], set()
+    for theirs in fresh["pages"]:
+        page = pages.get(theirs.get("source"))
+        if page is None or EDITED not in _owned(page).values():
+            continue
+        owned, scoped = _owned(page), scopes(theirs)
+        has = own | {a for w, _ in placed(page) for a in addresses(w)}
+
+        def tell(address, bind, tab=None, page=page, w=None):
+            if (page["id"], address) not in told:
+                told.add((page["id"], address))
+                out.append({"address": address, "page": page["id"], **({"tab": tab} if tab is not None else {}), "bind": bind,
+                            **({"from": w["id"]} if address.count("/") < 3 else {})})
+        for w, _ in placed(theirs):
+            bind = {k: v for k, v in (w.get("bind") or {}).items() if k in ADDRESSES}
+            missing = [a for a in addresses({"bind": bind}) if a not in has]
+            on = [s for s in scoped[w["id"]] if owned.get(s, page["ownership"]) == EDITED]
+            if not on and scoped[w["id"]] == [None]:        # some tabs of those that show it are edited
+                on = [t for t, whose in owned.items() if whose == EDITED]
+            if not missing or not on:
+                continue
+            if on == [None] and len(missing) == len(addresses({"bind": bind})):         # all of it, as the generator has it
+                tabs = {t["id"] for t in page.get("tabs", [])}
+                bind = {k: {t: a for t, a in v.items() if t in tabs} or first(v) if isinstance(v, dict) else v for k, v in bind.items()}
+                tell(missing[0], bind, w=w)
+                told.update((page["id"], a) for a in missing)
+                continue
+            for tab in on:
+                each = {k: v.get(tab) if isinstance(v, dict) and tab is not None else first(v) for k, v in bind.items()}
+                lacks = {k: a for k, a in each.items() if a in missing}
+                if lacks and len(lacks) == len(each):
+                    tell(next(iter(lacks.values())), each, tab, w=w)
+                    told.update((page["id"], a) for a in lacks.values())
+                elif w["kind"] == "xy":             # a pad's other axis has a control already
+                    for a in lacks.values():
+                        tell(a, {"address": a}, tab, w=w)
     return out
 
 

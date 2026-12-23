@@ -546,6 +546,10 @@ case("TAB", "picks a page, points its controls at the tab's Group, asks for its 
                                "tab_memory.text": "tabs_main:2"}, color=hexrgb("d98026"), sent=[]),
          notify("resync"), expect({"tabs.notified": [["resync"]]})],
      elsewhere=TAB_TREE)
+case("TAB", "a page of the user's own with tabs asks its own row, <page>_tabs (#836)",
+     node("tabs_main", "RADIO", tag="tabs own_1:1:1:1a8c99", steps=1), [
+         init(), update(), expect({"own_1.visible": True, "own_1_tabs.notified": [["resync"]]}, sent=[])],
+     elsewhere=[label("tab_memory"), node("own_1", "GROUP", children=[node("own_1_tabs")])])
 case("TAB", "a layout sent whole again: takes the step noted in the root's memory",
      node("tabs_main", "RADIO", tag=TABS, steps=3), [
          init(), update(), expect({"page_a.visible": True, "tab_memory.text": "other:1 tabs_main:1"}, x=1,

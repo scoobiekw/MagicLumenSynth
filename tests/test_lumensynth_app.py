@@ -2034,6 +2034,21 @@ def test_an_instances_performance_marks_are_in_the_state_and_the_page_toggles_th
         assert hook in page, hook
 
 
+def test_the_page_puts_a_parameter_on_the_controller_or_leaves_it_off(app):
+    # #835: right-click a parameter, or a Group's Control in its panel > On the controller
+    mixer = next(i for i in app.json("/api/state")["instances"] if i["module_id"] == "mixer")
+    assert mixer["off_controller"] == []
+    flag = {"op": "on_controller", "param": [mixer["id"], "crossfade"], "shown": False}
+    assert app.post("/api/edit", {"edits": [flag]})["ok"]
+    try:
+        assert instance(app.json("/api/state"), mixer["id"])["off_controller"] == ["crossfade"]
+    finally:
+        assert app.post("/api/edit", {"edits": [{**flag, "shown": True}]})["ok"]
+    assert instance(app.json("/api/state"), mixer["id"])["off_controller"] == []
+    page = app.get("/")[0].decode()
+    assert page.count("controllerItem({") == 2      # a parameter's menu, and a Group Control's
+
+
 def test_the_clock_pane_shows_the_source_that_leads_and_settings_orders_them(app):
     # the Master clock pane says which source leads; their order is File > Settings > Clock sources
     page = app.get("/")[0].decode()

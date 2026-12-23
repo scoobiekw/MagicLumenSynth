@@ -394,6 +394,7 @@ from . import audio_host
 from . import bundled
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
+from . import controller_flag
 from . import controller_layout
 from . import devices
 from . import first_run
@@ -1509,6 +1510,7 @@ class App:
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": self._params(host, inst, m, raw, kept),
                               "performance": performance_marks.marked(m, raw),     # its Performance marks (#552)
+                              "off_controller": sorted(controller_flag.off(m, raw)),      # (#835)
                               "presets": kept.listed(("presets", m.id), functools.partial(host.presets.names, m.id)),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"]), "input_labels": host.input_labels(raw["id"])}

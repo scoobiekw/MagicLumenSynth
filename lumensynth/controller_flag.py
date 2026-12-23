@@ -13,8 +13,16 @@ A Group's Control carries the same flag on itself ("on_controller": false on the
 groups.on_controller), since a Control is shown or not apart from the parameter under it. Not a
 Performance mark (performance_marks.py): that picks the few an instance offers to play live under
 a Matrix output; this takes a parameter off the controller altogether.
+
+The edit op (edits.py; compiles nothing, a step of the node graph's Undo):
+    {"op": "on_controller", "param": [instance, parameter], "shown": true|false}
+    {"op": "on_controller", "id": a Group's, "control": its Control's id, "shown": true|false}
+The page toggles it: right-click a parameter, or a Group's Control > On the controller. The field
+keeps only false, and is left out when it has none (scoobiekw/MagicLumenSynth#835).
 """
 FIELD = "on_controller"             # an instance's field: {parameter id: false}; a Control's own flag
+OP = "on_controller"
+OPS = (OP,)
 
 
 def off(manifest, raw):
@@ -31,3 +39,51 @@ def off(manifest, raw):
 def shown(manifest, raw, pid):
     """Whether the instance's parameter `pid` (its module's id for it) is on the controller layout."""
     return pid not in off(manifest, raw)
+
+
+def asked(edit):
+    """Whether an on_controller edit asks for its control to be shown. Raises ValueError."""
+    if not isinstance(edit.get("shown"), bool):
+        raise ValueError(f"a control is shown on the controller true or false, not {edit.get('shown')!r}")
+    return edit["shown"]
+
+
+def apply(patch, edit, find_instance):
+    """Apply a parameter's on_controller edit to `patch` (edits.apply's own copy; a Control's is
+    groups.show_on_controller's). Raises ValueError (edits.py makes it a ManifestError: importing
+    that here would close a loop of imports)."""
+    param, shows = edit.get("param"), asked(edit)
+    if not (isinstance(param, (list, tuple)) and len(param) == 2 and all(isinstance(x, str) and x for x in param)):
+        raise ValueError(f"a parameter on the controller is [instance, parameter], not {param!r}")
+    iid = find_instance(patch, param[0])
+    inst = next(i for i in patch["instances"] if i["id"] == iid)
+    had = inst.get(FIELD) if isinstance(inst.get(FIELD), dict) else {}
+    inst[FIELD] = {**{k: v for k, v in had.items() if k.lower() != param[1].lower()}, **({} if shows else {param[1]: False})}
+    normalize(inst)
+
+
+def normalize(raw, manifest=None):
+    """The instance `raw`'s field with only what it says, false, each under its parameter's id where
+    `manifest` has it: the field taken away when none is left. Changes `raw`."""
+    found = raw.get(FIELD) if isinstance(raw.get(FIELD), dict) else {}
+    kept = {}
+    for pid, v in found.items():
+        if v is False:
+            p = manifest.parameter(pid) if manifest is not None else None
+            kept[pid if p is None else p.id] = False
+    if kept:
+        raw[FIELD] = kept
+    else:
+        raw.pop(FIELD, None)
+    return raw
+
+
+def label(edits, called):
+    """The undo label of a batch of on_controller edits (graph_history.label), or None for another.
+    `called(edit)`: what the control an edit names is called."""
+    edits = [e for e in edits if isinstance(e, dict)]
+    if not edits or any(e.get("op") != OP for e in edits):
+        return None
+    if len(edits) > 1:
+        return f"Change {len(edits)} controls on the controller"
+    return f"{'Put' if edits[0].get('shown') else 'Leave'} {called(edits[0])} {'on' if edits[0].get('shown') else 'off'} the controller"

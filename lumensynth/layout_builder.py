@@ -17,6 +17,16 @@ store, and what it did, for Undo.
         and as big as it is, with a widget for each of its controls, then edited singly. A Nest
         control, or one that plays something else on each tab (or a card with one), is added to its
         own page alone, on the tabs its original shows on
+    {"do": "add", "page": id, "whole": a Group's or a module's id, "at" or "centre": [x, y]}
+        all of it, as a card holding a widget for each of its controls that on_controller leaves on
+        (layout_controls.wholes), then edited singly
+    {"do": "copy", "page": id, "id": widget id}
+        another of a widget, a card with what it holds, beside it, on the tabs it shows on
+    {"do": "tabs", "page": id, "id": widget id, "tabs": [tab ids]}
+        which of its page's tabs it shows on: one control for each, playing on a tab it had no
+        address for what it plays on its first
+    {"do": "new_page", ...}, "copy_page", "delete_page", "page", "order", "new_tab", "tab", "delete_tab"
+        pages and tabs of the user's own, and what the top bar shows a page by: layout_pages.py
     {"do": "turn", "page": id, "id": widget id}
         a fader's, a wheel's or a tab row's direction, the other of vertical and horizontal: its frame's
         width and height change places about its centre, on the grid and kept on the canvas. A
@@ -60,7 +70,9 @@ import threading
 
 from . import controller_layout
 from . import graph_history
+from . import layout_cards
 from . import layout_controls
+from . import layout_pages
 from . import layout_tree
 from . import touchosc_export
 from . import touchosc_palette
@@ -120,7 +132,7 @@ def _parts(page, op):
     if part is None:
         raise Error(f"{_called(_found(page, wid)[0][0])} isn't on that tab")
     w, _, _, top = part
-    if page.get("source") == "perform" and controller_layout.scopes(page)[top["id"]] == [None]:
+    if controller_layout.original(page) == "perform" and controller_layout.scopes(page)[top["id"]] == [None]:
         raise Error(f"{_called(w)} is on every tab of {page['title']}, one control for them all: edit it on all tabs")
     controller_layout.split(page, top["id"], only)
     return [p for p in _found(page, w["id"]) if p[0]["id"] == w["id"]]
@@ -561,6 +573,8 @@ def _adjust(page, op, offered):
 
 def _remove(page, op):
     parts = _parts(page, op)
+    if parts[0][0]["kind"] == "tab_row" and page["tabs"][0]["id"].startswith(layout_pages.TAB):
+        raise Error("the tab row is how the page's tabs are picked: delete the tabs, and it goes with them")
     scopes = _edited(page, parts)
     for w, among, *_ in parts:
         among.remove(w)
@@ -572,7 +586,7 @@ def _add(doc, fresh, page, op, offered):
     only = op.get("only")
     if only is not None and only not in [t["id"] for t in page.get("tabs", [])]:
         raise Error(f'page "{page["id"]}" has no tab "{only}"')
-    w = _new(page, op, offered) if "bind" in op else _copy_of(doc, fresh, page, op)
+    w = _new(page, op, offered) if "bind" in op else _whole_of(page, op, offered) if "whole" in op else _copy_of(doc, fresh, page, op)
     if only is not None:                            # that tab's alone, playing what it does there
         mine = controller_layout.on_tabs(w, [only])
         if mine is None:
@@ -580,25 +594,155 @@ def _add(doc, fresh, page, op, offered):
         w = {**mine, "tabs": [only]}
         if "bind" in op:
             w["bind"] = {k: v[only] if isinstance(v, dict) else v for k, v in w["bind"].items()}
+    size, grid = w["frame"][2:], doc["grid"]
+    if "centre" in op:
+        at = [round((v - half / 2) / grid) * grid for v, half in zip(_whole(op["centre"], 2), size)]
+        if "whole" in op:                           # clear of the top bar, where it fits
+            at[1] = max(at[1], min(layout_cards.TOP, doc["canvas"][1] - size[1]))
+    else:
+        at = _whole(op.get("at"), 2)
+    w = _put_on(doc, page, w, at)
+    controller_layout.mark_edited(page, controller_layout.scopes(page)[w["id"]])
+    return f"Add {_called(w)}"
+
+
+def _new_ids(doc, w):
+    """Give the made widget `w` and what it holds ids of their own in `doc`."""
     used = {w["id"] for p in doc["pages"] for w, _ in controller_layout.placed(p)}
 
-    def own(made):                                  # an id of its own, and its widgets'
+    def own(made):
         wid = next(i for i in iter(lambda: f"{ADDED}{made['kind']}/{secrets.token_hex(3)}", None) if i not in used)
         used.add(wid)
         made["id"] = wid
         for inner in made.get("widgets", []):
             own(inner)
     own(w)
-    size, grid = w["frame"][2:], doc["grid"]
-    if "centre" in op:
-        at = [round((v - half / 2) / grid) * grid for v, half in zip(_whole(op["centre"], 2), size)]
-    else:
-        at = _whole(op.get("at"), 2)
+
+
+def _put_on(doc, page, w, at):
+    """Put the made widget `w` on `page`, its corner at `at`, kept on the canvas, with ids of its own
+    for it and what it holds. Returns it."""
+    _new_ids(doc, w)
+    size = w["frame"][2:]
     w["frame"] = [*(max(0, min(v, most - s)) for v, s, most in zip(at, size, doc["canvas"])), *size]
     w = {k: w[k] for k in ("id", "kind", "frame", "bind", "label", "colour", "settings", "tabs", "widgets") if k in w}
     page.setdefault("widgets", []).append(w)
-    controller_layout.mark_edited(page, controller_layout.scopes(page)[w["id"]])
-    return f"Add {_called(w)}"
+    return w
+
+
+def _whole_of(page, op, offered):
+    """The card {"do": "add", "whole"} adds: a Group's or a module's name, and a control for each
+    thing it brings, laid out so they all fit the page (layout_cards.pack)."""
+    whole = next((o for o in offered.wholes if o["id"] == op["whole"]), None)
+    if whole is None:
+        raise Error(f"the patch has no Group or module {op['whole']!r} with a control to add")
+    inner = [_new(page, {"bind": bind}, offered) for bind in whole["binds"]]
+    head = {"kind": "label", "settings": {"text": whole["title"], "size": 14, "follow": whole["follow"]}}
+    bypass = None
+    if whole["bypass"]:                             # in the card's head, and dims it (layout_tree._added)
+        bypass = {"kind": "button", "bind": {"address": whole["bypass"]}, "settings": {"mode": "toggle", "role": "bypass"}}
+    size = layout_cards.pack(head, bypass, inner)
+    return {"id": "", "kind": controller_layout.CONTAINER, "frame": [0, 0, *size], "label": whole["label"], "settings": {"card": True},
+            "widgets": [{"id": "", **w} for w in (head, *([bypass] if bypass else []), *inner)]}
+
+
+BESIDE = 2                                      # how far a copy stands from its original, in grid steps, each way
+
+
+def _copy(doc, fresh, page, op):
+    """{"do": "copy"}: another of a widget of the page's, or of the part of it the tab `only` shows."""
+    only, shown, scopes = op.get("only"), controller_layout.showing(page), controller_layout.scopes(page)
+    parts = _found(page, op.get("id"))
+    part = next((p for p in parts if only is None or only in shown[p[0]["id"]]), None)
+    if part is None:
+        raise Error(f"{_called(parts[0][0])} isn't on that tab")
+    w, _, (ox, oy), top = part
+    if w["kind"] == "tab_row":
+        raise Error("the tab row picks the page's tabs: one is enough")
+    kinds = _known(fresh, page)
+    made, on = copy.deepcopy(w), scopes[w["id"]]
+    at = [v + o + BESIDE * doc["grid"] for v, o in zip(w["frame"], (ox, oy))]
+    _as_copy(made, kinds, top is not w or on != [None])
+    if only is not None:
+        made = {**(controller_layout.on_tabs(made, [only]) or made), "tabs": [only]}
+    elif on != [None]:
+        made["tabs"] = list(on)
+    made = _put_on(doc, page, made, at)
+    controller_layout.mark_edited(page, [only] if only is not None else on)
+    return f"Copy {_called(w)}"
+
+
+def _on(doc, fresh, page, op):
+    """{"do": "tabs"}: which tabs of its page a widget shows on. Where the page's tabs have controls
+    of their own (Perform's), one shown on others than it was becomes a copy of itself, which any
+    group of controls can hold (layout_tree._homes); the parts its tabs had of it become one."""
+    parts, on, every = _found(page, op.get("id")), op.get("tabs"), [t["id"] for t in page.get("tabs", [])]
+    w, among, _, top = parts[0]
+    if not every:
+        raise Error(f"{page['title']} has no tabs")
+    if w["kind"] == "tab_row":
+        raise Error("the tab row shows on every tab: it picks them")
+    if not isinstance(on, list) or [t for t in on if t not in every]:
+        raise Error(f"the tabs a widget shows on are a list of its page's, not {on!r}")
+    if not on:
+        raise Error(f"{_called(w)} shows on one tab at least: Delete takes it away")
+    on = [t for t in every if t in on]
+    shown, scopes = controller_layout.showing(page), controller_layout.scopes(page)
+    was = {t for part, *_ in parts for t in shown[part["id"]]}
+    if set(on) == was:
+        raise Error(f"{_called(w)} shows on those tabs already")
+    if w is not top and not set(on) <= set(shown[top["id"]]):
+        raise Error(f"{_called(w)} is on a card, which isn't on all of those tabs: put the card on them")
+    changed = {s for *_, part in parts for s in scopes[part["id"]]}
+    for _, others, *_ in parts[1:]:
+        others[:] = [o for o in others if not any(o is part for part, *_ in parts[1:])]
+    if controller_layout.original(page) == "perform" and (changed == {None} or not set(on) <= was):
+        own = copy.deepcopy(w)
+        _as_copy(own, _known(fresh, page), True)
+        among[next(k for k, o in enumerate(among) if o is w)] = own
+        _new_ids(doc, own)
+        w, top = own, own if top is w else top
+    w["id"] = w["id"].rstrip("~") if not any(o["id"] == w["id"].rstrip("~") for o, _ in controller_layout.placed(page)) else w["id"]
+
+    def held(v, tabs):                              # an address for each of them, where it has one for each
+        if v.get("bind"):
+            v["bind"] = {k: {t: a.get(t, controller_layout.first(a)) for t in tabs} if isinstance(a, dict) else a for k, a in v["bind"].items()}
+        for inner in v.get("widgets", []):
+            if "tabs" in inner:
+                inner["tabs"] = [t for t in inner["tabs"] if t in tabs]
+                if not inner["tabs"]:
+                    del inner["tabs"]
+            held(inner, tabs)
+    held(w, on)
+    w.pop("tabs", None)
+    if on != (every if w is top else shown.get(top["id"], every)):
+        w["tabs"] = on
+    controller_layout.mark_edited(page, sorted(changed | set(on) | set(controller_layout.scopes(page)[top["id"]]), key=str))
+    return f"Show {_called(w)} on {', '.join(_tab_called(page, t) for t in on) if on != every else 'every tab'}"
+
+
+def _known(fresh, page):
+    """{id: the generator's widget it is}: of every page `fresh` has, and, of a copy of one of them
+    the user made (`page`), of its own ids."""
+    kinds = {w["id"]: w for p in fresh["pages"] for w, _ in controller_layout.placed(p)}
+    if controller_layout.COPY_OF in page:
+        kinds.update(layout_tree.copied_ids(page, next((p for p in fresh["pages"] if p["source"] == page[controller_layout.COPY_OF]), None)))
+    return kinds
+
+
+def _as_copy(w, kinds, follows):
+    """Make `w`, a copy of a widget, and what it holds say which of the generator's (`kinds`: {id:
+    widget}) each is a copy of, where a control like it isn't found by what it plays ("of":
+    layout_tree._sources). `follows`: it may play something else on each tab."""
+    w.pop("tabs", None)
+    base, settings = w["id"].rstrip("~"), {k: v for k, v in (w.get("settings") or {}).items() if k != "moves"}     # a Nest control stands in one place
+    if base in kinds and (w["kind"] in (controller_layout.CONTAINER, *layout_tree.NAMING) or follows and layout_tree.uncopied(kinds[base])):
+        settings["of"] = kinds[base]["id"]
+    w.pop("settings", None)
+    if settings:
+        w["settings"] = settings
+    for inner in w.get("widgets", []):
+        _as_copy(inner, kinds, follows)
 
 
 def _copy_of(doc, fresh, page, op):
@@ -607,21 +751,11 @@ def _copy_of(doc, fresh, page, op):
     if source is None:
         raise Error(f'the generator makes no widget "{op.get("from")}"')
     why = layout_tree.uncopied(source)
-    if why and page.get("source") != theirs["source"]:
+    if why and controller_layout.original(page) != theirs["source"]:
         raise Error(f"{_called(source)}: {why}")
     w, scopes = copy.deepcopy(source), controller_layout.scopes(theirs)
     whole = source["kind"] == controller_layout.CONTAINER
-
-    def follows_on(w):                              # which of the generator's each one that follows its tabs is a copy of
-        w.pop("tabs", None)
-        settings = {k: v for k, v in (w.get("settings") or {}).items() if k != "moves"}     # a Nest control stands in one place
-        if w["kind"] in (controller_layout.CONTAINER, *layout_tree.NAMING) or why and layout_tree.uncopied(w):
-            settings["of"] = w["id"]
-        if settings:
-            w["settings"] = settings
-        for inner in w.get("widgets", []):
-            follows_on(inner)
-    follows_on(w)
+    _as_copy(w, {w["id"]: w for w, _ in controller_layout.placed({"widgets": [source]})}, bool(why))
     if whole:                                       # a card: as big as it is, and called what it was
         w["label"] = _called(source)
     if why and scopes[source["id"]] != [None]:      # it shows where its original does
@@ -688,11 +822,19 @@ def _modes(bind):
 
 
 class Offered(dict):
-    """{address: its entry} of a layout_controls.catalogue (`modules`), and its `pads`."""
+    """{address: its entry} of a layout_controls.catalogue (`modules`), and its `pads`; `wholes`:
+    the Groups and modules that can be added whole (layout_controls.wholes)."""
 
-    def __init__(self, modules=()):
+    def __init__(self, modules=(), wholes=()):
+        self.wholes = list(wholes)
         super().__init__(layout_controls.by_address(modules))
         self.modules, self.pads = list(modules), [p for m in modules for p in m["pads"]]
+
+
+def offers(patch, instances):
+    """What `patch`, running as `instances`, offers the builder (Offered)."""
+    modules = layout_controls.catalogue(patch, instances)
+    return Offered(modules, layout_controls.wholes(patch, instances, modules))
 
 
 def _tab_called(page, tab):
@@ -712,8 +854,12 @@ def edit(section, fresh, op, offered=None):
         raise Error("this patch's layout was made by a newer MagicLumenSynth: it is shown, and kept as it is")
     doc = controller_layout.drawn(controller_layout.check(section), fresh) if section is not None else copy.deepcopy(fresh)
     do = op.get("do")
-    page = _page(doc, op.get("page"))
-    if do == "regenerate":
+    page = _page(doc, op.get("page")) if do != "new_page" else None
+    if do in layout_pages.OPS:
+        did = layout_pages.OPS[do](doc, fresh, page, op)
+    elif do == "tabs":
+        did = _on(doc, fresh, page, op)
+    elif do == "regenerate":
         own = bool(op.get("own"))
         doc = controller_layout.regenerated(doc, fresh, page["id"], op.get("tab"), own)
         did = f"Regenerate {'what every tab shows' if own else _tab_called(page, op.get('tab')) or page['title']}"
@@ -735,13 +881,15 @@ def edit(section, fresh, op, offered=None):
         did = _adjust(page, op, offered)
     elif do == "add":
         did = _add(doc, fresh, page, op, offered)
+    elif do == "copy":
+        did = _copy(doc, fresh, page, op)
     else:
         raise Error(f"the builder has no edit {do!r}")
     if op.get("only") is not None and do != "regenerate":
         did += f" on {_tab_called(page, op['only'])} alone"
     kept = controller_layout.stored(controller_layout.check(doc))
     # nothing edited, and nothing else of the user's in it (a page's title, the pages' order): the patch has none
-    plain = not controller_layout.edited(kept) and kept == controller_layout.stored(controller_layout.check(copy.deepcopy(fresh)))
+    plain = not controller_layout.changes(kept) and kept == controller_layout.stored(controller_layout.check(copy.deepcopy(fresh)))
     return (None if plain else kept), did
 
 
@@ -844,6 +992,9 @@ class Locked:
     def make(self, *args):
         return self.host.read(lambda: self._maker().make(*args))
 
+    def gone(self, widget, tabs=()):
+        return self.host.read(lambda: self._maker().gone(widget, tabs))
+
 
 HELD = "Another controller is editing the layout"     # why a page is refused while another has the turn
 
@@ -891,19 +1042,24 @@ class Builder:
         if section != self.arranged and self.layout is not None:
             self.layout.whole = True                # an edit: every control's script starts again (ServedLayout.refresh)
         self.arranged = section
-        if self.editor is None and not controller_layout.edited(section):
+        if self.editor is None and not controller_layout.changes(section):
             return []
         reading = {} if self.editor is not None else None
         notes = layout_tree.arrange(root, section, self.colours(), reading, Locked(self.host, thumbs=True))
         if reading is not None:
-            reading["offered"] = Offered(self.host.read(
-                lambda: layout_controls.catalogue(self.host.patch(), dict(self.host.graph.instances)) if self.host.graph is not None else []))
+            reading["offered"] = self.host.read(self._offered)
         if reading is not None and self.editor is not None:    # not one read as the editing ended
             reading["size"] = layout_tree.count(root)          # the layout as arranged: what rule 7's budget counts (#838)
             self.reading = reading
         for note in notes:
             log.warning("the controller layout: %s", note)
         return notes
+
+    def _offered(self):
+        """What the running patch has to bind and to add whole (Offered); under the host's lock."""
+        if self.host.graph is None:
+            return Offered()
+        return offers(self.host.patch(), dict(self.host.graph.instances))
 
     def refused(self, who, taking=False):
         """Why `who` can't edit now, or ""; `taking`: nor take the turn from whoever has it."""
@@ -966,22 +1122,26 @@ class Builder:
         call it}, "warnings" (controller_layout.warnings: the document's, and the served layout's
         over the node budget, which is no page's: its "page" None),
         "notes": what of the document the served layout can't show yet, "palette" (`palette`),
+        "pages": {page id: {"node": its group's id in the served layout, "goes": where the top bar finds it}},
+        "unbound": {the id of a widget that plays nothing the patch has now: the address it played},
         "undo", "redo": what Undo and Redo would do here (`steps`), or None, "grid", "turns": the
         kinds Turn turns, "forms": {widget id: what it can become (`forms`)} of those that can,
         "can": {widget id: what Edit… can change of it (`can`)}, "settings": {kind: [{"key", "label",
         "options": [{"value", "label"}]}]}, "colours": [{"colour", "label", "rgb"}] of the palette,
-        "modules": what the patch has to bind (layout_controls.catalogue), "follows": {page id: what
-        follows its tabs (`follows`)}}. Those two, some 250 KB of the Performance instrument's, are
+        "modules": what the patch has to bind (layout_controls.catalogue), "wholes": the Groups and
+        modules to add whole, [{"id", "kind", "label", "count": their controls}], "follows": {page id:
+        what follows its tabs (`follows`)}}. Those three, some 250 KB of the Performance instrument's, are
         left out while they are as the page was last told."""
         reading = self.reading
         if reading is None:
             raise ValueError("The layout couldn't be read for editing" + (f": {self.layout.error}" if self.layout.error else ""))
         steps, offered = self.steps(), reading["offered"]
-        has = {"modules": offered.modules, "follows": {p["id"]: follows(p, offered) for p in reading["fresh"]["pages"] if p.get("tabs")}}
+        has = {"modules": offered.modules, "wholes": [{k: o[k] for k in ("id", "kind", "label")} | {"count": len(o["binds"])} for o in offered.wholes],
+               "follows": {p["id"]: follows(p, offered) for p in reading["fresh"]["pages"] if p.get("tabs")}}
         new, self.told = has != self.told, has
         every = [w for p in reading["doc"]["pages"] for w, _ in controller_layout.placed(p)]
         names = {w["id"]: _called(w) for w in every}
-        return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names,
+        return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names, "pages": reading["pages"], "unbound": reading["unbound"],
                 "warnings": controller_layout.warnings(reading["doc"], reading["size"]), "notes": list(self.layout.notes),
                 "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
                 "grid": controller_layout.GRID, "turns": list(TURNS),

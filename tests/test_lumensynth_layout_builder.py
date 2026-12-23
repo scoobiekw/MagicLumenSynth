@@ -234,7 +234,7 @@ def test_a_section_that_holds_something_of_the_users_is_kept_when_nothing_is_edi
     """A page's title the user gave lives in the section's stub: regenerating the page keeps it."""
     fresh = instrument[2]
     section, _ = layout_builder.edit(None, fresh, {"do": "remove", "page": "perform", "id": SATURATION})
-    section["pages"][0]["title"] = "Play"
+    section["pages"][0].update(title="Play", set=["title"])
     section, _ = layout_builder.edit(section, fresh, {"do": "regenerate", "page": "perform", "tab": None})
     assert section is not None and not controller_layout.edited(section) and section["pages"][0]["title"] == "Play"
 

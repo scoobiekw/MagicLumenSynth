@@ -473,7 +473,7 @@ def test_the_graph_describes_each_group_with_its_ports_kinds_controls_and_place(
                                                                      ("phase_2", "out", "phase")]
     assert g["inputs"] == [] and g["thumb"] == "left"           # its first output's instance
     assert g["controls"] == [{"id": "angle", "name": "Angle", "param": ["right", "angle"],
-                              "address": "/lumensynth/group1/angle"}]
+                              "address": "/lumensynth/group1/angle", "on_controller": True}]
     assert g["place"] == [0, 0]
     assert {b["id"]: b.get("group") for b in shown["instances"]} == {
         "fringes": None, "left": "group1", "right": "group1", "pattern9": None}

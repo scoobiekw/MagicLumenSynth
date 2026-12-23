@@ -272,6 +272,16 @@ def on_controller(control):
     return control.get(ON_CONTROLLER, control.get(TOUCHOSC, True)) is not False
 
 
+def show_on_controller(patch, edit):
+    """Apply an on_controller edit (controller_flag.py) that names a Group's Control to `patch`
+    (edits.apply's own copy). Raises ValueError."""
+    c, shows = _known_control(_known(patch, edit.get("id")), edit.get("control")), controller_flag.asked(edit)
+    c.pop(TOUCHOSC, None)
+    c.pop(ON_CONTROLLER, None)
+    if not shows:
+        c[ON_CONTROLLER] = False
+
+
 def touchosc_page(control):
     """The id of the Group on whose page the TouchOSC export lays a Control out instead of its own
     ("touchosc_page", MagicLumenSynth#654), or None."""

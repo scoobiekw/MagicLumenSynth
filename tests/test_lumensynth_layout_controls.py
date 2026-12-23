@@ -259,7 +259,7 @@ def test_a_widget_bound_to_what_the_patch_no_longer_has_is_a_grey_box_that_plays
     text = json.dumps(section).replace("uvc1_color/hue_shift", "uvc1_color/gone")
     _, nodes, notes = serve(rig, json.loads(text))
     box, name = nodes[SATURATION]
-    assert notes == [] and layout_tree._TYPES[box[1]] == "BOX" and layout_tree._label_text(name) == "Unbound"
+    assert notes == [] and layout_tree._TYPES[box[1]] == "BOX" and layout_tree._label_text(name) == "uvc1_color/gone"
     assert not hears(box) and not sends(box)
 
 

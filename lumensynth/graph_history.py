@@ -28,6 +28,7 @@ loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_histor
 import copy
 
 from . import compositor
+from . import controller_flag
 from . import controller_layout
 from . import groups
 from . import mapping
@@ -39,7 +40,7 @@ from .manifest import ManifestError
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
-LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD)   # a box's fields that are the graph's
+LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD, controller_flag.FIELD)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
 
 
@@ -142,6 +143,15 @@ def label(before, edits, after=None):
     marked = performance_marks.label(before, edits)
     if marked is not None:
         return marked
+
+    def flagged(e):                                 # the control an on_controller edit names
+        g = groups.find(before, e.get("id"))
+        c = groups.control(g, e.get("control")) if g else None
+        iid, pid = (e.get("param") or ["", ""])[:2]
+        return f"{g['name']} {c['name']}" if c else f"{_name(before, iid)} {str(pid).replace('_', ' ')}".strip()
+    flag = controller_flag.label(edits, flagged)
+    if flag is not None:
+        return flag
     ops = [e.get("op") for e in edits]
     if set(ops) == {"rename", short_labels.OP} and len({str(e.get("id", "")).lower() for e in edits}) == 1:
         ops = ["rename"] * len(edits)               # a name and its short label (the node graph's rename)

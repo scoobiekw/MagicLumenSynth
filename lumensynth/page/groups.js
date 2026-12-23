@@ -10,7 +10,7 @@ function groupEdit(edits) {
 function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its mark, its OSC address, its Group
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
   e.preventDefault();
-  const items = [performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), copyAddressItem(inst.id, p.id)];
+  const items = [performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), controllerItem({param: [inst.id, p.id]}, !(inst.off_controller || []).includes(p.id)), copyAddressItem(inst.id, p.id)];
   if (g) {
     const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
     items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
@@ -33,6 +33,12 @@ function markItem(inst, pid) {             // its Performance mark (#552): not t
           title: "The instance's few parameters to play live: the TouchOSC export's faders under a Matrix output that routes it",
           fn: () => api("/api/edit", {edits: [{op: "mark_for_performance", param: [inst.id, pid], marked: !marked}]})
             .then(r => { if (!r.ok) menubar.dialog("Mark for performance", r.error || "That edit can't apply"); })};
+}
+function controllerItem(what, shown) {     // whether the controller layout shows it (#835; controller_flag.py): a parameter's, or a Group's Control's
+  return {label: "On the controller", checked: shown,
+          title: "Whether the web controller's and TouchOSC's generated pages show it, and whether it comes with its Group or module when the builder adds that whole",
+          fn: () => api("/api/edit", {edits: [{op: "on_controller", ...what, shown: !shown}]})
+            .then(r => { if (!r.ok) menubar.dialog("On the controller", r.error || "That edit can't apply"); })};
 }
 function pairItem(inst) {                  // its Take and Bypass at once, for the show (#403)
   const picked = new Set(((STATE && STATE.perform) || []).filter(x => x.param[0] === inst.id).map(x => x.param[1]));
@@ -212,7 +218,9 @@ function groupPanel(state, g) {
     label.ondblclick = () => renameControl(label, g.id, c.id);
     row.addEventListener("contextmenu", e => {
       e.preventDefault();
-      menubar.popup([{label: "Remove from Group", fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}],
+      menubar.popup([{label: "Remove from Group", fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])},
+                     controllerItem({id: g.id, control: c.id}, ((((STATE && STATE.graph && STATE.graph.groups) || []).find(x => x.id === g.id) || g)
+                       .controls.find(x => x.id === c.id) || c).on_controller)],
                     e.clientX, e.clientY);
     });
     if (CFG.midi_learn.types.includes(p.type)) { row.classList.add("learnable"); row.append(midiLearn(c.address)); }
