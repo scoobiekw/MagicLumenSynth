@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import time
+import zlib
 
 import pytest
 
@@ -21,7 +22,9 @@ from controller_browser import in_a_browser  # noqa: E402
 from controller_browser import until_true  # noqa: E402
 from controller_browser import wait_for_the_layout  # noqa: E402
 from lumensynth import controller_layout  # noqa: E402
+from lumensynth import layout_builder  # noqa: E402
 from lumensynth import layout_tree  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_wire  # noqa: E402
 from test_lumensynth_layout_builder import BUILDER  # noqa: E402
 from test_lumensynth_layout_builder import running  # noqa: E402, F401 (a fixture)
@@ -232,6 +235,34 @@ def test_clear_empties_one_tab_alone(instrument):  # noqa: F811
     assert serve(instrument, section)[2] == []
     with pytest.raises(Error, match="on that tab alone"):
         run(instrument, {"do": "clear", "page": "perform", "only": first}, section=section)
+
+
+def test_clear_takes_a_ptz_cameras_panel_off_the_nest_page_too(instrument):  # noqa: F811
+    nest = next(p for p in instrument.fresh["pages"] if p["id"].startswith("nest:"))
+    panels = lambda tree: [n for n in every(tree) if layout_tree._name(n).endswith("_routes")]        # noqa: E731
+    was = len(panels(serve(instrument, None)[0]))
+    assert was
+    tree, _, notes = serve(instrument, run(instrument, {"do": "clear", "page": nest["id"]})[0])
+    assert notes == [] and panels(tree) == []
+    # one tab alone: the others keep theirs
+    tree, _, notes = serve(instrument, run(instrument, {"do": "clear", "page": nest["id"], "only": nest["tabs"][0]["id"]})[0])
+    assert notes == [] and len(panels(tree)) == was
+
+
+def test_the_exported_file_leaves_out_a_page_that_is_only_hidden(running):  # noqa: F811
+    host, _ = running
+    fresh = layout_tree.from_tree(touchosc_wire.tree(xml_of(host)[0]))
+    for op in ({"do": "hide", "page": "perform"}, BLANK):
+        section, _ = layout_builder.edit(None, fresh, op)
+        data, info = layout_tree.exported(*xml_of(host), section)
+        root = touchosc_wire.tree(zlib.decompress(data))
+        assert info["notes"] == [] and named(root, "perform") is None
+        master = named(root, "master")
+        assert layout_tree._steps_of(master)[int(x_of(master))][0] != "perform"
+
+
+def xml_of(host):
+    return touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), "Performance instrument")
 
 
 # --- the running patch: one step of Undo each, and the file

@@ -1904,6 +1904,9 @@ def _arranged(unit, page, theirs, scopes, split, rig, stand, notes):
             continue
         for wid in held:                        # none of it here: a page edited before the panel was read (#840)
             del was[wid]
+        if not any(i.rstrip("~") in known for i in now):    # nor anything else of the generator's: cleared (#846)
+            here[0][5][:] = [c for c in here[0][5] if c is not group and c is not box]
+            continue
         notes.append(f'the PTZ camera\'s panel for input {n} on page "{page["id"]}" is not in the page\'s layout: '
                      "it is as the generator made it until the page is regenerated")
     _carried(routed, here, was, now, nodes)
@@ -2082,7 +2085,7 @@ def exported(xml, info, section, palette=None, maker=None):
     generator's, byte for byte (touchosc_export.for_patch's); and so it is, with a note of why,
     when the layout can't be arranged or written. `maker` as `arrange`'s. Needs nothing else of
     the Host: the app runs it off the Host's lock, as the served layout is arranged."""
-    if not controller_layout.edited(section):
+    if not controller_layout.changes(section):
         return touchosc_export.packed(xml), {**info, "notes": []}
     try:
         root = touchosc_wire.tree(xml)
