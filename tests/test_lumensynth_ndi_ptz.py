@@ -271,6 +271,26 @@ def test_a_hand_over_before_the_source_connects_leaves_nothing_behind():
     assert run_until_still(c, at, 0.2)[1][0] == ("focus", (0.5,))           # Manual holds the focus
 
 
+def test_in_speed_mode_the_shutter_goes_the_tongveos_way_round():
+    """NDI says 0 is slow; the Tongveo takes 0 for its fastest (raw 27) and 1 for its slowest (7)."""
+    c = started(**SPEEDS)
+    m = c.step(params(**SPEEDS, exposure="manual", iris=0.2, gain=0.3, shutter=0.9), FULL, 0.02, 0.02)
+    method, args = m.commands["exposure"]
+    assert method == "set_exposure_fine" and args == pytest.approx((0.2, 0.3, 0.1))
+
+
+def test_a_hand_over_takes_the_exposure_without_sending_it():
+    c, at = started(**SPEEDS), params(**SPEEDS, exposure="manual", iris=0.2, gain=0.3, shutter=0.4)
+    c.sync({n: at[n] for n in ("exposure", "iris", "gain", "shutter")})
+    assert c.step(at, FULL, 0.02, 0.02).commands == {}
+    m = c.step({**at, "gain": 0.6}, FULL, 0.02, 0.04)
+    assert m.commands["exposure"][1] == pytest.approx((0.2, 0.6, 0.6))
+    assert "exposure" in c.step({**at, "gain": 0.3}, FULL, 0.02, 0.06).commands         # back: a change too
+    c.sync({"gain": 0.8})
+    assert "exposure" in c.step({**at, "gain": 0.5}, FULL, 0.02, 0.08).commands         # set again before it was seen
+    assert "exposure" in c.step({**at, "gain": 0.8}, FULL, 0.02, 0.10).commands
+
+
 def test_stop_auto_a_recall_and_a_sync_end_a_run():
     for end in ("stop", "auto", "recall", "sync"):
         c = started(**SPEEDS, focus_mode="manual")

@@ -633,6 +633,82 @@ def test_a_heads_zoom_and_focus_wheels_run_the_camera_over_ndi(ctx):
         host.release()
 
 
+def test_a_heads_exposure_reaches_the_camera_over_ndi(ctx):
+    """Handing over sends nothing; then the head's iris, gain, shutter and exposure go over, a priority
+    mode, which NDI hasn't, as auto."""
+    fake, (host, t0) = FakePtz(), (_beside_ndi(ctx, "none"), time.monotonic())
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        for pid, v in (("exposure", "manual"), ("iris", 0.75), ("gain", 0.25), ("shutter", 0.5)):
+            host.graph.instances["ptz1"].values.set(pid, [v], now=True)
+        host.watch(["ndi1"])
+        _frames(host, 0.6, t0)
+        assert fake.calls == []
+        for pid, v, call in (("gain", 0.5, ("set_exposure_fine", (0.75, 0.5, 0.5))),
+                             ("iris", 0.25, ("set_exposure_fine", (0.25, 0.5, 0.5))),
+                             ("shutter", 0.75, ("set_exposure_fine", (0.25, 0.5, 0.25))),
+                             ("exposure", "iris_priority", ("exposure_auto", ())),
+                             ("exposure", "manual", ("set_exposure_fine", (0.25, 0.5, 0.25))),
+                             ("exposure", "auto", ("exposure_auto", ()))):
+            host.apply_control_message(f"/lumensynth/ptz1/{pid}", [v])
+            sent = len(fake.calls)
+            assert _frames(host, 1.0, t0, until=lambda sent=sent: len(fake.calls) > sent), (pid, v)
+            assert fake.methods()[-1] == call
+    finally:
+        host.release()
+
+
+class Quiet:
+    """A visca.Client that can be made to look as if its camera had stopped answering."""
+    def __init__(self, client):
+        self.client, self.quiet, self.kinds = client, False, []
+
+    def __getattr__(self, name):
+        return getattr(self.client, name)
+
+    def status(self):
+        return {**self.client.status(), **({"answering": False} if self.quiet else {})}
+
+    def send(self, kind, payload):
+        self.kinds.append((kind, bytes(payload)))
+        if not self.quiet:
+            self.client.send(kind, payload)
+
+
+def test_exposure_set_over_ndi_while_visca_is_away_ends_as_the_head_shows(ctx):
+    """From a priority mode, auto goes over NDI though it knows no priority; and once VISCA answers
+    again the camera gets the head's exposure settings, which NDI can't all give it."""
+    fake, cam, t0 = FakePtz(), FakeCamera(), time.monotonic()
+    host = _beside_ndi(ctx, cam.address)
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        host.watch(["ndi1"])
+        head = host.service("ptz1", "ptz")
+        assert _frames(host, WAIT, t0, until=lambda: head.settings.last is not None)
+        host.apply_control_message("/lumensynth/ptz1/exposure", ["iris_priority"])
+        _frames(host, 0.3, t0)
+        head.client = Quiet(head.client)
+        head.client.quiet = True
+        _frames(host, 0.3, t0)
+        assert not any("exposure" in m for m, _ in fake.methods())
+        host.apply_control_message("/lumensynth/ptz1/exposure", ["auto"])
+        assert _frames(host, 1.0, t0, until=lambda: ("exposure_auto", ()) in fake.methods())
+        host.apply_control_message("/lumensynth/ptz1/exposure", ["shutter_priority"])
+        _frames(host, 0.3, t0)
+        head.client.quiet, head.client.kinds = False, []
+        _frames(host, 0.3, t0)
+        sent = dict(head.client.kinds)
+        assert sent["exposure"] == visca.exposure_mode("shutter_priority") and {"iris", "gain", "shutter"} <= set(sent)
+        head.client.kinds = []
+        _frames(host, 0.2, t0)
+        assert "exposure" not in dict(head.client.kinds)                # once
+    finally:
+        host.release()
+        cam.close()
+
+
 def test_a_run_over_ndi_stops_when_visca_comes_back(ctx):
     fake, cam, host, t0 = FakePtz(), FakeCamera(), _beside_ndi(ctx, "none"), time.monotonic()
     try:

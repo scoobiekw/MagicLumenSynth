@@ -43,6 +43,9 @@ tilt and zoom default to speed mode; position mode is for cameras that take NDI'
 Its zoom runs at the rates in RUN_RATES both ways. Its focus moves at a speed of exactly 0.5 alone
 (FOCUS_SPEED), ~11 units/s of its 4876; any other does nothing, and set_focus only nudges it by up to 52
 units. Both go the other way than NDI says: +0.5 is far, as its VISCA counts far (measured 2026-12-23).
+Exposure works, auto and set_exposure_fine: gain 0..99, iris 0..13 (VISCA reaches 15), shutter the other way
+than NDI says, 0 its fastest (raw 27) and 1 its slowest (7) (measured 2026-12-23). So in zoom's speed mode, its
+way, focus and shutter are turned round.
 A TouchOSC layout drives pan and tilt as a joystick (touchosc_export.JOYSTICK_SCRIPT), setting speed
 mode itself. A PTZ head in NDI In's Group (the performance instrument's NDI PTZ) has priority
 over VISCA; while its camera doesn't answer, it hands its moves to NDI In (ptz.Handover, #676).
@@ -97,6 +100,7 @@ KIND_FEATURE = {"pan_tilt": "pan_tilt", "zoom": "zoom", "focus": "focus", "focus
                 "white_balance_one_push": "white_balance", "recall": "presets", "store": "presets"}
 TRIGGERS = ("white_balance_one_push", "recall", "store")
 SETTINGS = ("focus_mode", "focus", "exposure", "gain", "shutter", "iris", "white_balance", "red_gain", "blue_gain")
+EXPOSURE = ("exposure", "gain", "shutter", "iris")
 WHITE_BALANCE = {"auto": "white_balance_auto", "indoor": "white_balance_indoor",
                  "outdoor": "white_balance_outdoor", "one_push": "white_balance_oneshot"}
 STOPS = (("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,)))
@@ -269,8 +273,9 @@ class Control:
 
     def _settings(self, m, params, now, since, by_speed):
         manual = params["focus_mode"] == "manual"
-        if self.synced.get("focus_mode") == params["focus_mode"]:
-            self.last["focus_mode"] = self.synced.pop("focus_mode")
+        for n in ("focus_mode", *EXPOSURE):     # taken from a head that hands over: nothing to send
+            if n in self.synced and params[n] != self.last[n] and self.synced.pop(n) == params[n]:
+                self.last[n] = params[n]
         s = float(params["focus_speed"]) if manual else 0.0
         s = 0.0 if abs(s) < DEADZONE else math.copysign(FOCUS_SPEED, s) if by_speed else max(-1.0, min(s, 1.0))
         run = self._run("focus", params, by_speed and manual and not s, FOCUS_SPEED, now, since)
@@ -293,10 +298,12 @@ class Control:
         far = 1 if by_speed else -1             # NDI: +1 focuses in (near), but on the Tongveo, out
         self._drive(m, "focus_speed", "focus", (far * (s or run),), now)
         exposure = params["exposure"]
-        mode = self._changed(params, ("exposure",))
-        fine = self._changed(params, ("iris", "gain", "shutter"))
+        mode = self._changed(params, EXPOSURE[:1])
+        fine = self._changed(params, EXPOSURE[1:])
         if exposure == "manual" and (mode or fine):
-            m.commands["exposure"] = ("set_exposure_fine", tuple(_unit(params[n]) for n in ("iris", "gain", "shutter")))
+            m.commands["exposure"] = ("set_exposure_fine", (
+                _unit(params["iris"]), _unit(params["gain"]),
+                _unit(1.0 - float(params["shutter"]) if by_speed else params["shutter"])))    # NDI: 0 is slow
         elif mode:
             m.commands["exposure"] = ("exposure_auto", ())
         wb = params["white_balance"]
@@ -514,6 +521,10 @@ class NdiPtz:
         if synced is not None:              # a PTZ head begins or ends handing over (ptz.PtzService._hand_over)
             inst.ptz_sync = None
             self.control.sync(synced)
+        if getattr(inst, "ptz_again", False):       # the head's exposure mode changed, though not NDI's word for it
+            inst.ptz_again = False
+            if self.control.started:
+                self.control.last["exposure"] = None
         move = self.control.step(params, rng, dt, now)
         for kind, (method, args) in move.commands.items():
             if (kind, method) in DRIVES and not any(args):      # a drive's stop: at once, ahead of the rate

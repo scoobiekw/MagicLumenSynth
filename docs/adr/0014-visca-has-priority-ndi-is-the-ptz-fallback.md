@@ -68,6 +68,8 @@ within the spread. Responsiveness doesn't choose between them.
 - The zoom and focus wheels (#865) play positions, which the Tongveo ignores over NDI, so NDI In runs them there by
   speed for the time a turn takes (`ndi_ptz.RUN_RATES`). With no readback they land near, not exactly, and focus is
   slow: ~11 units/s, the one NDI speed that moves it, where VISCA reaches ~49.
+- The head's exposure, iris, gain and shutter go over too. NDI has no shutter or iris priority, so those go as auto,
+  and the Tongveo's iris opens to 13 of its 15 steps there.
 - Over NDI, a joystick's small pushes multiplied by `max_speed` (0.25) fall below 0.02, where the
   Tongveo doesn't move. This is a feel issue for NDI In's speed scaling, taken up in #729.
 - The Tongveo profile's drive table (byte 1 → 110, byte 24 → 2850 counts/s) is well below what the
