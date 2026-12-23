@@ -109,7 +109,7 @@ jobs:
         env:
           REQUIRE_GL: "1"
         run: |
-          & $env:PY -m pytest -rs -n 8 -m "not timing"     # in parallel: about 2½ min, not 10
+          & $env:PY -m pytest -rs -n 8 -m "not timing"     # in parallel: about 7 min
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $env:PY -m pytest -rs -m timing                # then the speed tests alone, unloaded
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -160,8 +160,12 @@ jobs:
         run: python -m pytest -rs
 
   gl-linux:
-    name: GL tests (Linux, Mesa llvmpipe)
+    name: GL tests (Linux, Mesa llvmpipe, part ${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false            # each part's failures are reported
+      matrix:
+        part: [1, 2, 3]           # tests/parts.py
     env:
       REQUIRE_GL: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
@@ -209,14 +213,20 @@ jobs:
       - name: Tests
         if: steps.scope.outputs.docs_only != 'true'
         # Serial: GitHub's runner has 4 cores, which llvmpipe already uses for rendering, and in parallel
-        # the tests that wait on frames time out. This job isn't the queue's bottleneck; Windows is.
+        # the tests that wait on frames time out. Three runners each take a third of the test files instead.
+        env:
+          TESTS_PART: ${{ matrix.part }}/3
         run: xvfb-run -a python -m pytest -rs
 
   compiled-linux:
-    name: Tests against the compiled graph walk (Linux)
+    name: Tests against the compiled graph walk (Linux, part ${{ matrix.part }})
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false            # each part's failures are reported
+      matrix:
+        part: [1, 2, 3]           # tests/parts.py
     env:
       REQUIRE_GL: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
@@ -245,4 +255,6 @@ jobs:
 
       - name: Tests
         # Serial, as gl-linux and for the same reason; the speed tests are left to the plain runs.
+        env:
+          TESTS_PART: ${{ matrix.part }}/3
         run: xvfb-run -a python -m pytest -rs -m "not timing"

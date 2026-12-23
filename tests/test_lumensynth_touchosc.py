@@ -9,6 +9,7 @@ name or a number, and selects the step whose choice the host's feedback names.
 Every message a control can send must be one the rig answers (apply_control_message is True), and
 every control that follows the host must find its address in what feedback sends (controls()).
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
+import functools
 import os
 import re
 import shutil
@@ -68,8 +69,9 @@ def prop(node, key):
     return None
 
 
+@functools.lru_cache(maxsize=4)          # a tenth of a second each, and a test reads one layout many times
 def tree(blob=None):
-    """The layout's XML root: the shipped file's, or `blob`'s (a .tosc's bytes)."""
+    """The layout's XML root, to read only: the shipped file's, or `blob`'s (a .tosc's bytes)."""
     return ET.fromstring(zlib.decompress(open(LAYOUT, "rb").read() if blob is None else blob))
 
 
