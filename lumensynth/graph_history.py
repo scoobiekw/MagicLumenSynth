@@ -28,6 +28,8 @@ loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_histor
 import copy
 
 from . import compositor
+from . import controller_flag
+from . import controller_layout
 from . import groups
 from . import mapping
 from . import perform
@@ -38,23 +40,26 @@ from .manifest import ManifestError
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
-LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD)   # a box's fields that are the graph's
+LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD, controller_flag.FIELD)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
 
 
 def structure(patch):
     """What of `patch` the history keeps steps of: ({id: (module, version and its LAYOUT
-    fields)}, the wires as sorted (from, to) pairs, its Groups, its Perform view)."""
+    fields)}, the wires as sorted (from, to) pairs, its Groups, its Perform view, its Layout
+    document)."""
     boxes = {i["id"]: tuple(_frozen(i.get(k)) for k in STRUCTURE) for i in patch.get("instances", [])}
     wires = sorted((tuple(w["from"]), tuple(w["to"])) for w in patch.get("wires", []))
-    return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch))
+    return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch)), repr(controller_layout.of(patch))
 
 
 def _graph(patch):
-    """What a step keeps of a patch: its instances, wires, Groups and Perform view (not its
-    embedded shaders or other fields, which restore takes from the patch as it is)."""
+    """What a step keeps of a patch: its instances, wires, Groups, Perform view and Layout
+    document (not its embedded shaders or other fields, which restore takes from the patch as
+    it is)."""
     return {"instances": _copy(patch.get("instances", [])), "wires": _copy(patch.get("wires", [])),
-            groups.FIELD: _copy(groups.of(patch)), perform.FIELD: _copy(perform.of(patch))}
+            groups.FIELD: _copy(groups.of(patch)), perform.FIELD: _copy(perform.of(patch)),
+            controller_layout.FIELD: _copy(controller_layout.of(patch))}
 
 
 _ATOMS = (str, int, float, bool, type(None))
@@ -101,7 +106,7 @@ def restore(current, target):
                 kept.pop(k, None)
         instances.append(kept)
     out = {**copy.deepcopy(current), "instances": instances, "wires": copy.deepcopy(target.get("wires", []))}
-    for field, of in ((groups.FIELD, groups.of), (perform.FIELD, perform.of)):
+    for field, of in ((groups.FIELD, groups.of), (perform.FIELD, perform.of), (controller_layout.FIELD, controller_layout.of)):
         out.pop(field, None)
         if of(target):
             out[field] = copy.deepcopy(of(target))
@@ -132,9 +137,21 @@ def label(before, edits, after=None):
     picked = perform.label(edits)
     if picked is not None:
         return picked
+    laid = controller_layout.label(edits)
+    if laid is not None:
+        return laid
     marked = performance_marks.label(before, edits)
     if marked is not None:
         return marked
+
+    def flagged(e):                                 # the control an on_controller edit names
+        g = groups.find(before, e.get("id"))
+        c = groups.control(g, e.get("control")) if g else None
+        iid, pid = (e.get("param") or ["", ""])[:2]
+        return f"{g['name']} {c['name']}" if c else f"{_name(before, iid)} {str(pid).replace('_', ' ')}".strip()
+    flag = controller_flag.label(edits, flagged)
+    if flag is not None:
+        return flag
     ops = [e.get("op") for e in edits]
     if set(ops) == {"rename", short_labels.OP} and len({str(e.get("id", "")).lower() for e in edits}) == 1:
         ops = ["rename"] * len(edits)               # a name and its short label (the node graph's rename)
@@ -182,6 +199,17 @@ class History:
         """{"undo": the label of the step Undo takes back, or None; "redo": likewise}."""
         return {UNDO: self.undo[-1]["label"] if self.undo else None,
                 REDO: self.redo[-1]["label"] if self.redo else None}
+
+    def only(self, field):
+        """{"undo": whether the step Undo takes back changed nothing of the patch but its `field`
+        (False with no step); "redo": likewise}."""
+        def just(steps):
+            step = steps[-1] if steps else {}
+            if "before" not in step:
+                return False
+            before, after = ({k: v for k, v in step[side].items() if k != field} for side in ("before", "after"))
+            return before == after
+        return {UNDO: just(self.undo), REDO: just(self.redo)}
 
     def record(self, label, before, after):
         """Keep a batch that changed `before` into `after` as a step, if it changed the graph's

@@ -311,6 +311,8 @@ from . import blackout as blackout_module
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
 from . import compositor as compositor_module
+from . import controller_flag
+from . import controller_layout
 from . import edits as edits_module
 from . import ffgl
 from . import ffgl_host
@@ -3959,19 +3961,22 @@ class Host:
 
     def _check_marks(self, edited, edits):
         """Each instance a batch marks for performance (performance_marks.py) keeps only the marks
-        that differ from its module's; raises ManifestError for a parameter it hasn't."""
-        marking = {str(e["param"][0]).lower() for e in edits
-                   if isinstance(e, dict) and e.get("op") in performance_marks.OPS}
+        that differ from its module's, and one it puts on or takes off the controller
+        (controller_flag.py) its flags by its parameters' ids; raises ManifestError for a parameter
+        it hasn't."""
+        ops = (*performance_marks.OPS, *controller_flag.OPS)
+        marks = [e for e in edits if isinstance(e, dict) and e.get("op") in ops and "param" in e]
+        marking = {str(e["param"][0]).lower() for e in marks}
         wired_in, wired_out = _wired(edited.get("wires", []))
         for raw in edited["instances"]:
             if raw["id"].lower() not in marking:
                 continue
             m = self._grown(raw, wired_in, wired_out)       # as edited: its rows grown, its items held
-            for e in edits:
-                if isinstance(e, dict) and e.get("op") in performance_marks.OPS \
-                        and str(e["param"][0]).lower() == raw["id"].lower() and m.parameter(e["param"][1]) is None:
+            for e in marks:
+                if str(e["param"][0]).lower() == raw["id"].lower() and m.parameter(e["param"][1]) is None:
                     raise ManifestError(f"{raw.get('name') or raw['id']} has no parameter {e['param'][1]!r}")
             performance_marks.normalize(raw, m)
+            controller_flag.normalize(raw, m)
 
     def performance_marked(self, iid):
         """The ids of instance `iid`'s parameters marked for performance (performance_marks.py,
@@ -4003,6 +4008,12 @@ class Host:
         "redo": likewise} (Edit > Undo Remove Pattern 3)."""
         with self.lock:
             return self._graph_history.labels()
+
+    def history_only(self, field):
+        """Whether the step Undo, and the one Redo, would take changed only the patch's `field`:
+        {"undo": bool, "redo": bool} (graph_history.History.only)."""
+        with self.lock:
+            return self._graph_history.only(field)
 
     @staticmethod
     def _history_op(edits):
@@ -4067,6 +4078,10 @@ class Host:
                     inst.extra[performance_marks.FIELD] = dict(performance_marks.overrides(raw))
                 else:
                     inst.extra.pop(performance_marks.FIELD, None)
+                if isinstance(raw.get(controller_flag.FIELD), dict):    # its parameters off the controller (#835)
+                    inst.extra[controller_flag.FIELD] = dict(raw[controller_flag.FIELD])
+                else:
+                    inst.extra.pop(controller_flag.FIELD, None)
             self._regrow_mappings(edited)
         elif not self._swap_in(before, edited, edits, label):
             return False
@@ -4076,6 +4091,9 @@ class Host:
         self.fields.pop(perform_module.FIELD, None)     # the Perform view as edited (a view too)
         if perform_module.of(edited):
             self.fields[perform_module.FIELD] = copy.deepcopy(perform_module.of(edited))
+        self.fields.pop(controller_layout.FIELD, None)  # the Layout document as edited (the builder's, #688)
+        if controller_layout.of(edited):
+            self.fields[controller_layout.FIELD] = copy.deepcopy(controller_layout.of(edited))
         self._forget_surfaces(before, edited)
         return True
 

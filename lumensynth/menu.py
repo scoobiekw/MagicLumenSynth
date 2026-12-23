@@ -49,7 +49,7 @@ CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds 
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
            "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
-           "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
+           "layout_editor", "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "presets_import", "presets_export", "check_updates", "check_updates_on_start", "log_folder", "about")
@@ -271,10 +271,16 @@ def interface_items(size):
     return [_item(f"{n} %", "interface_size", {"size": n}, checked=n == size) for n in INTERFACE_SIZES]
 
 
+LAYOUT_EDITOR_TIP = ("Rearrange the controller layout, the one TouchOSC and the web controller show, here on this computer "
+                     "with the mouse. It is saved with the patch")
+
+
 def _window(window, ctx):
     names = ctx.get("pane_names") or {}
     new = [_item(names.get(p, p), "pane_to_window", {"pane": p, "window": None}) for p, _ in _panes(ctx)]
     items = [_item("New window", items=new)]
+    if window == layout_module.MAIN:
+        items.append(_item("Layout editor", "layout_editor", title=LAYOUT_EDITOR_TIP))
     lay = ctx.get("layout") or {"windows": []}
     others = [w["id"] for w in lay["windows"] if w["id"] != layout_module.MAIN]
     hidden_windows = layout_module.hidden_windows(lay)

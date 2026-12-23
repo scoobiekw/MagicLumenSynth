@@ -11,8 +11,11 @@ can quit the app and change settings. Every request carries the pairing code (?k
 code's link); one without it is refused, and an address that keeps guessing is refused outright
 for a while (FAILS within FAIL_WINDOW s).
 
-    GET /?k=CODE               the controller page (web_controller.html)
+    GET /?k=CODE               the controller page (web_controller.html, its scripts in controller_page/: page_source.py)
     GET /manifest.json?k=CODE  for Add to Home Screen: standalone, landscape, starting at the link
+    GET /?k=CODE&host=1        the same page as the layout editor's window on this computer (window.py, #688): it
+                               starts in edit mode, and may edit whatever Allow editing says. Only a page
+                               this computer opens over 127.0.0.1 is taken for it (&host=1 on its /ws too)
     GET /ws?k=CODE&c=PAGE      a WebSocket (RFC 6455; the framing is viewer_feed.py's). PAGE: the page's
                                own id, made once each time it loads: its new socket replaces an old
                                one of its own the host hasn't seen go yet (Wi-Fi dropped, #686)
@@ -36,18 +39,41 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     With "t" (the page's clock at the touch that sent them, at most PROBE_EVERY), a
                     latency probe: answered with {"shown": t, "wait": ms} once the frame they landed
                     in has gone to Output, `wait` ms after they arrived.
-      {"sync": true | [id, ...], "have"?: version, "epoch"?: epoch}   the values the layout listens on again, "full"
+      {"sync": true | [id, ...], "have"?: version, "epoch"?: epoch, "parts"?: true}   the values the layout listens on again, "full"
                     (a page back from the background: the Host's value wins); with ids (a tab row's
                     /lumensynth/sync <id> ...) those at /lumensynth/<id>/... alone. With "have", the
                     layout too unless the page has that version of this run's layouts, "epoch" (a layout is
-                    megabytes; versions count again from 0 when the app starts again).
+                    megabytes; versions count again from 0 when the app starts again). With "parts", the page
+                    takes {"moves"} and {"parts"} while it edits.
       {"ping": t}       answered at once with {"pong": t}, so the page can time the round trip;
       {"rtt": ms, "awake"?: bool}   the round trip it measured, and whether it holds a Screen Wake
                     Lock, shown in File > Settings.
       {"touch": ms}     touch to Output, from a probe's answer: shown in File > Settings (the median
                     of the last TOUCH_KEPT).
+      {"edit": "begin" | "take" | "end" | {"do": ...}}   the builder (layout_builder.py, #688): start
+                    editing the layout, start by taking the turn from the page that has it (#841),
+                    stop, or one edit (layout_builder.edit's, or {"do": "undo" | "redo"}).
+                    Answered with {"editing"}; one page edits at a time.
+                    With "n", a number of the page's own, the answer has it too, and once the page has
+                    the state it is told what changed of it (below).
     host -> page
-      {"hello": {"protocol", "version", "epoch"}}   on connect; the page answers with a sync and "have".
+      {"hello": {"protocol", "version", "epoch", "edit"}}   on connect; the page answers with a sync
+                    and "have". "edit": whether pages may edit the layout (the setting).
+      {"edit": bool}    whether pages may edit the layout now, to every page when the setting
+                    changes (tell_editing, #841): Edit layout comes or goes without a reload.
+      {"editing": state | null, "error"?: text, "held"?: true}   the builder's state
+                    (layout_builder.Builder.state) while this page edits, after the layout as the
+                    edit left it; null once it doesn't; "error" when what it asked was refused or
+                    couldn't be done, or says why its editing ended (the setting switched off,
+                    another page took the turn); "held" when it was refused only because another
+                    page has the turn, which {"edit": "take"} takes.
+      {"editing": {key: value}, "parts": {key: {"set": {id: value}, "gone": [id]}}, "n"?}   to a page that
+                    numbers its edits: what changed of the state it has (changes_of); a page of the
+                    document that is as it was is its id alone.
+      {"moves": {"version", "nodes": [[id, x, y]]}}   nodes standing elsewhere, nothing else changed: to the page
+                    that edits, if its sync said it takes them; the whole layout to any other.
+      {"parts": {"version", "nodes", "scripts"}}   as "moves", when more changed: the groups that hold
+                    all of it, each with its children, in place of the page's of the same id.
       {"layout": {"version", "epoch", "title", "size", "root", "scripts"}}   the whole layout: the root node
                     as touchosc_wire.tree gives it ([id, type, properties, values, messages,
                     children]), each script property's text an index into "scripts" (they repeat
@@ -86,6 +112,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
+from . import page_source
 from . import tcp_port
 from . import touchosc_export
 from . import touchosc_wire
@@ -96,9 +123,12 @@ from .control_feedback import Pace
 from .control_feedback import changed
 from .control_feedback import listing
 from .host import PARAM_ADDRESS
+from .layout_builder import Held
 from .messages import PREFIX
 from .osc import SYNC
 from .osc import address_key
+from .served_layout import Moves
+from .served_layout import Parts
 from .served_layout import ServedLayout
 from .served_layout import Whole
 from .served_layout import pictured
@@ -128,13 +158,14 @@ FAILS, FAIL_WINDOW = 10, 60.0   # wrong pairing codes from one address before it
 CLOSE_GOING, CLOSE_FULL, CLOSE_CODE, CLOSE_REPLACED = 1001, 1013, 4001, 4002
 #                               WebSocket close codes: stopping, too many, new code, the page's new socket
 ROUTE_PROBE = "10.255.255.255"  # an address no packet goes to: asks which network the default route takes
-PAGE = os.path.join(os.path.dirname(__file__), "web_controller.html")
 ICON = os.path.join(os.path.dirname(__file__), "web_controller_icon.png")   # the Home Screen's icon (180 x 180)
 REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'><title>MagicLumenSynth controller</title>"
                 "<body style='font:18px system-ui;background:#101010;color:#eee;padding:2em'><h1>Not paired</h1>"
                 "<p>Open this controller from the QR code in MagicLumenSynth's File &gt; Settings &gt; Web controller. "
                 "Its link carries the pairing code; a link without it, or with an old one, is refused.</p>")
 SCRIPT = "script"
+STATE_PARTS = ("nodes", "names", "pages", "unbound", "forms", "can")    # of the builder's state, by id: told entry by entry
+TAKEN = "Another controller took over editing the layout"   # what the page whose turn was taken is told
 THUMB_QUALITY = 80              # a thumbnail's JPEG quality: 240 x 135 in a few kB, over the venue's Wi-Fi
 THUMB_CACHE = "private, max-age=31536000, immutable"    # a thumbnail's URL changes with its picture (v)
 
@@ -142,6 +173,11 @@ THUMB_CACHE = "private, max-age=31536000, immutable"    # a thumbnail's URL chan
 def controller_url(host, port, code):
     """The link the QR code gives: the page at `host`:`port` with the pairing code."""
     return f"http://{host}:{port}/?k={quote(code)}"
+
+
+def editor_url(port, code):
+    """The layout editor's page: the controller's, opened on this computer to edit (Client.local)."""
+    return f"http://127.0.0.1:{port}/?k={quote(code)}&host=1"
 
 
 def manifest(code):
@@ -251,17 +287,44 @@ def _owner(address):
     return parts[2] if len(parts) > 3 and parts[1] == PREFIX.strip("/") else None
 
 
+def changes_of(old, new):
+    """What of a builder's state `new` (layout_builder.Builder.state) differs from `old`: ({key: its
+    value}, the document's pages that are the same as their ids alone; {key of STATE_PARTS: {"set":
+    {id: value}, "gone": [id]}})."""
+    changed, parts = {}, {}
+    for key, value in new.items():
+        was = old.get(key, old)
+        if was == value:
+            continue
+        if was is old:
+            changed[key] = value
+        elif key == "doc":
+            pages = {p["id"]: p for p in was["pages"]}
+            changed[key] = {**value, "pages": [p["id"] if pages.get(p["id"]) == p else p for p in value["pages"]]}
+        elif key in STATE_PARTS:
+            parts[key] = {"set": {i: v for i, v in value.items() if i not in was or was[i] != v}, "gone": [i for i in was if i not in value]}
+        else:
+            changed[key] = value
+    return changed, parts
+
+
 class Client:
     """One page's WebSocket: what it was last sent, and a lock for writing."""
 
-    def __init__(self, sock, peer, code, page=""):
+    def __init__(self, sock, peer, code, page="", local=False):
         self.sock, self.peer, self.code, self.page = sock, peer, code, page
+        self.local = local              # the layout editor's window, on this computer
         self.last = {}                  # lower-case address -> args last sent
         self.version = None             # the layout version it has
         self.lock = threading.Lock()    # last and version: the feedback thread reads them
         self.wlock = threading.Lock()
+        self.tlock = threading.Lock()   # told: the feedback thread tells it too
+        self.told = None                # the builder's state it was last told, when it takes what changed of it
+        self.parts = False              # it takes {"moves"} and {"parts"}: said in its sync (a page open since an older app doesn't)
+        self.numbered = False           # it numbers its edits ("n"), so it does
         self.llock = threading.Lock()   # its layout: a version and what brings it there, in order
         self.closed = False
+        self.answering = False          # an edit of its page's is being done and answered (WebController._edit)
         self.received = 0               # control messages taken
         self.rtt = None                 # ms: the page's last ping round trip
         self.thumbs = None              # the thumbnails' versions last sent ({id: n})
@@ -271,6 +334,17 @@ class Client:
     def send(self, obj):
         data = json.dumps(obj, separators=(",", ":")).encode()
         self.send_raw(frame_head(OPCODE_TEXT, len(data)) + data)
+
+    def tell(self, state, **more):
+        """Send the builder's state (None: it doesn't edit): what changed of it since the last, to a
+        page that numbers its edits."""
+        with self.tlock:
+            old, self.told = self.told, state if self.numbered else None
+            if state is None or old is None:
+                self.send({"editing": state, **more})
+            else:
+                changed, parts = changes_of(old, state)
+                self.send({"editing": changed, "parts": parts, **more})
 
     def send_raw(self, data):
         with self.wlock:
@@ -297,16 +371,20 @@ class WebController:
     `thumb(id)`: an instance's static thumbnail (thumbs.py), (RGB uint8 array, the frame it is
     from) or None; the frame is its version. `feed`: the ControllerFeed /viewers serves (the frame
     thread draws its pictures), or None. start() returns False with `error` set if the port can't
-    be had; stop() ends it and every page."""
+    be had; stop() ends it and every page. `builder`: the layout's edit mode
+    (layout_builder.Builder, whose served layout is `layout`), or None for pages that never edit."""
 
-    def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None, feed=None):
+    def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None, feed=None,
+                 builder=None):
         self.host, self.osc, self.code, self.title, self.thumb = host, osc, code, title, thumb
+        self.builder = builder
         self.feed = feed                # the Viewer pop-out's pictures (controller_feed.ControllerFeed), or None
         self.layout = layout or ServedLayout(lambda: patch_layout(host, title()))
         self.clients = []
         self.lock = threading.Lock()
         self.server = None
         self.port = None
+        self.alone = False              # serving this computer alone, for the layout editor: the web controller is off
         self.error = ""
         self._stop = threading.Event()
         self._fails = {}                # ip -> [times of wrong codes]
@@ -331,11 +409,12 @@ class WebController:
         self._listener = None
 
     # ------------------------------------------------------------ the server
-    def start(self, port, bind="0.0.0.0"):
+    def start(self, port, bind="0.0.0.0", alone=False):
         """Serve on `port` (0: any free one) on every network (`bind`: tests give 127.0.0.1).
         True if it serves. A port another program has on any of this computer's addresses,
         127.0.0.1 alone included, is refused (tcp_port.py), so every link of urls() is this page's."""
         self.stop()
+        self.alone = alone
         try:
             server = tcp_port.HttpServer((bind, port), _handler(self))
         except OSError as e:
@@ -351,6 +430,16 @@ class WebController:
                          name="web controller feedback").start()
         log.info("web controller on TCP %d", self.port)
         return True
+
+    def start_alone(self, port):
+        """Serve on `port` to this computer alone, for the layout editor while the web controller is
+        off. True if it serves."""
+        return self.start(port, bind="127.0.0.1", alone=True)
+
+    def editor_open(self):
+        """Whether a layout editor's window has its socket open."""
+        with self.lock:
+            return any(c.local and not c.closed for c in self.clients)
 
     def stop(self):
         """Stop serving; every page is told so and closed. Also clears an error a start left."""
@@ -410,8 +499,8 @@ class WebController:
         touch_ms: the median of the page's last touch-to-Output samples, or None."""
         with self.lock:
             clients = [{"peer": c.peer, "rtt_ms": c.rtt, "touch_ms": _median(c.touches), "awake": c.awake,
-                        "messages": c.received} for c in self.clients]
-        running = self.server is not None
+                        "messages": c.received} for c in self.clients if not c.local]
+        running = self.server is not None and not self.alone
         out = {"running": running, "port": self.port if running else None, "error": self.error,
                "urls": self.urls() if running else [], "clients": clients}
         if self.feed is not None:
@@ -457,8 +546,13 @@ class WebController:
         self.follow()
         with self.lock:
             clients = [c for c in self.clients if not c.closed and c.version is not None]
+        builder = self.builder
         for c in clients:
-            self._send_layout(c)
+            if self._send_layout(c) and builder is not None and builder.editor is c and builder.reading is not None and not c.answering:
+                try:                    # the patch changed under the page that edits: what it edits, as it is now
+                    c.tell(builder.state())
+                except ValueError:
+                    pass
 
     def follow(self):
         """The addresses (and the parameters) the layout listens on, as of its version now."""
@@ -466,7 +560,11 @@ class WebController:
             layout = self.layout
             with layout.lock:
                 root, version = layout.root, layout.version
+                still = self.followed is not None and layout.moved_from <= self.followed
             if root is None or version == self.followed:
+                return
+            if still:                           # controls moved, no more: the addresses are the same
+                self.followed = version
                 return
             subs = listened(root)
             thumbs = thumbs_of(root)
@@ -498,40 +596,57 @@ class WebController:
 
     def _send_layout(self, client, have=None):
         """Bring `client` to the layout's version (`have`: the one it says it has, else the one it
-        was last sent): the updates since, if it has the whole layout they follow, else the whole."""
+        was last sent): the updates since, if it has the whole layout they follow, else the whole.
+        Whether anything was sent."""
         with client.llock:              # the socket's thread and the feedback thread both bring it
             with client.lock:
                 has = client.version if have is None else have
-            due = self.layout.since(has)
+            # a page that plays is sent the whole layout, and asks for every value as its scripts start again;
+            # the one that edits asks for them itself when the builder's state comes after (builder.js, remade)
+            due = self.layout.since(has, parts=client.parts and self.builder is not None and self.builder.editor is client)
             if due is None:
                 if self.layout.base is not None:
                     with client.lock:
                         client.version = has        # up to date
-                return
+                return False
             with client.lock:
                 client.version = due.version
             if isinstance(due, Whole):
                 client.send(self.whole(due))
-                return
+                return True
+            if isinstance(due, Moves):
+                client.send({"moves": {"version": due.version, "nodes": due.nodes}})
+                return True
+            if isinstance(due, Parts):
+                nodes, scripts = packed(due.nodes)
+                client.send({"parts": {"version": due.version, "nodes": nodes, "scripts": scripts}})
+                return True
             for v, nodes_changed in due.changes:
                 nodes, scripts = packed(nodes_changed)
                 client.send({"update": {"version": v, "nodes": nodes, "scripts": scripts}})
+            return True
 
     # ------------------------------------------------------------ a page's WebSocket
     def full(self, page=""):
         """Whether another page can't connect (`page`'s own old sockets don't count: it replaces them)."""
         with self.lock:
-            return len([c for c in self.clients if not (page and c.page == page)]) >= MAX_CLIENTS
+            return self._places([c for c in self.clients if not (page and c.page == page)]) >= MAX_CLIENTS
 
-    def attach(self, sock, peer, code, page=""):
+    @staticmethod
+    def _places(clients):
+        """How many of MAX_CLIENTS `clients` take: the layout editor's window takes none."""
+        return sum(not c.local for c in clients)
+
+    def attach(self, sock, peer, code, page="", local=False):
         """Serve one page's WebSocket (after the handshake) until it closes. False: too many. A
         socket of the same `page` before it is closed: the page lost it (its Wi-Fi went, it slept)
-        and the host never heard it go, and it would hold a place for IDLE s."""
-        client = Client(sock, peer, code, page)
+        and the host never heard it go, and it would hold a place for IDLE s. `local`: the layout
+        editor's window, on this computer."""
+        client = Client(sock, peer, code, page, local)
         with self.lock:
             old = [c for c in self.clients if page and c.page == page]
             self.clients = [c for c in self.clients if c not in old]
-            if len(self.clients) >= MAX_CLIENTS or self.server is None:
+            if self.server is None or not local and self._places(self.clients) >= MAX_CLIENTS:
                 self.clients += old
                 client.send_raw(close_frame(CLOSE_FULL))
                 return False
@@ -541,9 +656,12 @@ class WebController:
         log.info("web controller: %s connected", peer)
         try:
             sock.settimeout(SEND_WAIT)
-            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch}})
+            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch,
+                                   "edit": self.builder is not None and self.builder.offers_to(client)}})
             self._serve(client)
         finally:
+            if self.builder is not None:
+                self.builder.end(client)        # its turn at editing, if it had it
             with self.lock:
                 if client in self.clients:
                     self.clients.remove(client)
@@ -606,8 +724,11 @@ class WebController:
             client.awake = msg["awake"]
         if _number(msg.get("touch")) and 0 <= msg["touch"] < 60000:
             client.touches = client.touches[-(TOUCH_KEPT - 1):] + [round(float(msg["touch"]), 1)]
+        if "edit" in msg and self.builder is not None:
+            self._edit(client, msg["edit"], msg["n"] if _number(msg.get("n")) else None)
         sync = msg.get("sync")
         if sync:
+            client.parts = client.parts or msg.get("parts") is True
             if "have" in msg:
                 if self.layout.root is None:
                     self.layout.refresh(force=True)
@@ -629,6 +750,75 @@ class WebController:
             if _number(msg.get("t")):
                 threading.Thread(target=self._probe, args=(client, msg["t"], came), daemon=True,
                                  name="web controller probe").start()
+
+    def _edit(self, client, asked, n=None):
+        """A page's {"edit"} (the module docstring): done by the builder, then the page is brought
+        to the layout as it is now and told the builder's state."""
+        client.answering = True                 # push_layout leaves telling it to this
+        try:
+            told = self._answer(client, asked, n)
+        finally:
+            client.answering = False
+        reading = self.builder.reading
+        if told is not None and reading is not None and reading["nodes"] is not told["nodes"]:    # the patch changed since: as it is now
+            try:
+                client.tell(self.builder.state())
+            except ValueError:                  # its turn is over
+                pass
+
+    def _answer(self, client, asked, n):
+        """Do a page's {"edit"} and answer it (`_edit`): the builder's state it was told, or None
+        when it isn't editing."""
+        builder, error, held = self.builder, None, False
+        if n is not None:
+            client.numbered = True
+        if isinstance(asked, str):
+            client.told = None                  # it starts, or stops: nothing kept
+        try:
+            if asked == "begin":
+                with self.lock:
+                    here = list(self.clients)
+                holder = builder.editor
+                if holder is not None and holder is not client and (holder.closed or holder not in here):
+                    builder.end(holder)         # a page that has gone (this one's old socket, often): its turn is over
+                state = builder.begin(client)
+            elif asked == "take":
+                state, was = builder.take(client)
+                if was is not None:
+                    was.tell(None, error=TAKEN)     # it drops back to playing
+            elif asked == "end":
+                builder.end(client)
+                state = None
+            else:
+                state = builder.edit(client, asked)
+        except ValueError as e:                 # refused, or an edit that can't be done: as it was
+            error, held = str(e), isinstance(e, Held)
+            if not builder.offers_to(client) or builder.on_air():
+                builder.end(client)             # editing went off, or an Output on air, under it: its turn is over
+            state = builder.state() if builder.editor is client and builder.reading is not None else None
+        except Exception:
+            log.exception("web controller: a page's edit")
+            error, state = "The edit failed: the app's log says why", None
+            builder.end(client)
+        self.follow()
+        self._send_layout(client)
+        client.tell(state, **({"error": error} if error else {}), **({"held": True} if held else {}), **({"n": n} if n is not None else {}))
+        return state if builder.editor is client else None
+
+    def tell_editing(self):
+        """Tell every page whether it may edit the layout now: File > Settings > Web controller >
+        Allow editing changed (#841). Switched off under a page that edits, that page is told
+        first that its editing is over, and why."""
+        builder = self.builder
+        if builder is None:
+            return
+        holder = builder.stop()
+        if holder is not None:
+            holder.tell(None, error=builder.refused(holder))
+        with self.lock:
+            clients = [c for c in self.clients if not c.closed]
+        for c in clients:
+            c.send({"edit": builder.offers_to(c)})
 
     def _probe(self, client, t, came):
         """Answer a latency probe once the frame its messages landed in has gone to Output: the next
@@ -773,6 +963,9 @@ def _handler(controller):
             self.wfile.write(body)
 
         def do_GET(self):
+            if controller.alone and self.client_address[0] != "127.0.0.1":     # kept open from before it was switched off
+                self.close_connection = True
+                return self._send(403, REFUSED_PAGE.encode(), "text/html; charset=utf-8")
             url = urlsplit(self.path)
             if url.path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
                 # the Home Screen's icon: Safari asks for it without the code, which must not count
@@ -800,17 +993,19 @@ def _handler(controller):
                 asked = (parse_qs(url.query).get("v") or [""])[0]
                 return self._send(200, data, "image/jpeg", THUMB_CACHE if asked == version else "no-store")
             if url.path == "/":
-                with open(PAGE, "rb") as f:         # its manifest link carries the code (a known-good one)
-                    page = f.read().replace(b"__CODE__", quote(controller.code).encode())
-                return self._send(200, page, "text/html; charset=utf-8")
+                # its manifest link carries the code (a known-good one)
+                page = page_source.controller_text().replace("__CODE__", quote(controller.code))
+                return self._send(200, page.encode(), "text/html; charset=utf-8")
             self._send(200, json.dumps(manifest(controller.code)).encode(), "application/manifest+json")
 
         def _socket(self, code):
             key = self.headers.get("Sec-WebSocket-Key")
             if not key or "websocket" not in (self.headers.get("Upgrade") or "").lower():
                 return self._send(400, b"a WebSocket", "text/plain")
-            page = (parse_qs(urlsplit(self.path).query).get("c") or [""])[0][:32]
-            if controller.full(page):
+            asked = parse_qs(urlsplit(self.path).query)
+            page = (asked.get("c") or [""])[0][:32]
+            local = "host" in asked and self.client_address[0] == "127.0.0.1"
+            if not local and controller.full(page):
                 return self._send(503, b"too many controllers", "text/plain")
             self.send_response(101)
             self.send_header("Upgrade", "websocket")
@@ -824,7 +1019,7 @@ def _handler(controller):
                 self.wfile.write(close_frame(CLOSE_CODE))
                 return
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page)
+            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page, local)
             self.close_connection = True
 
         def _viewers(self, code):

@@ -1,4 +1,5 @@
-"""The page's script files (lumensynth/page/) are served as one script (page_source.py, #725)."""
+"""The pages' script files (lumensynth/page/, lumensynth/controller_page/) are served joined
+(page_source.py, #725, #688)."""
 import os
 import re
 
@@ -24,3 +25,24 @@ def test_the_page_is_served_as_one_script_in_the_files_order():
     assert body == "".join(files)
     assert all(f.endswith("\n") for f in files)          # so one file's last line never runs into the next's
     assert body.startswith('"use strict";\n')
+
+
+def test_every_script_file_of_the_controller_page_is_named_once_in_its_html():
+    named = page_source.controller_scripts()
+    on_disk = sorted("controller_page/" + n for n in os.listdir(page_source.CONTROLLER_DIR) if n.endswith(".js"))
+    assert sorted(named) == on_disk and len(set(named)) == len(named)
+
+
+def test_the_controller_page_is_served_as_two_scripts_each_in_a_block_of_its_own():
+    """The controller and the Viewer pop-out both name a `$` and a `CODE`: each is one strict
+    script inside a block, as the page had them before its scripts were files."""
+    text = page_source.controller_text()
+    assert "<script src=" not in text
+    bodies = re.findall(r"<script>\n(.*?)</script>\n", text, re.S)
+    assert len(bodies) == 2 and len(re.findall(r"<script\b", text)) == 2
+    assert all(b.startswith('"use strict";\n{\n') and b.endswith("}\n") for b in bodies)
+    files = {name: open(os.path.join(page_source.HERE, name), encoding="utf-8").read() for name in page_source.controller_scripts()}
+    assert all(f.endswith("\n") for f in files.values())
+    names = list(files)
+    assert bodies[0] == '"use strict";\n{\n' + "".join(files[n] for n in names[:-1]) + "}\n"
+    assert names[-1] == "controller_page/viewers.js" and files[names[-1]] in bodies[1]

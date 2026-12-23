@@ -4,6 +4,7 @@ playing the page, on 127.0.0.1; its settings (settings.read_controller) and the 
 (qr.py, read back with OpenCV's QR detector); and two controllers at 60 messages a second on the
 Performance instrument holding the frame rate."""
 import base64
+import http.client
 import io
 import json
 import os
@@ -29,8 +30,12 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 import controller_latency  # noqa: E402
 import page_probe  # noqa: E402
+from controller_browser import in_a_browser  # noqa: E402
+from controller_browser import until_true  # noqa: E402
+from controller_browser import wait_for_the_layout  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import page_source  # noqa: E402
 from lumensynth import qr  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
@@ -96,8 +101,9 @@ def test_the_controller_is_off_with_a_pairing_code_made_once_and_kept(tmp_path):
     assert set(first["code"]) <= set(settings.CONTROLLER_CODE_ALPHABET)
     assert settings.read_controller(tmp_path) == first                      # the Home Screen link still works
 
-    assert settings.write_controller(tmp_path, {"on": True}) == {"on": True, "code": first["code"]}
-    assert settings.read_controller(tmp_path) == {"on": True, "code": first["code"]}
+    assert settings.write_controller(tmp_path, {"on": True}) == {"on": True, "code": first["code"], "editing": False}
+    assert settings.read_controller(tmp_path) == {"on": True, "code": first["code"], "editing": False}
+    assert settings.write_controller(tmp_path, {"on": True, "editing": True})["editing"] is True
     assert settings.write_controller(tmp_path, {"on": True, "code": CODE})["code"] == CODE
     assert settings.new_controller_code() != settings.new_controller_code()
 
@@ -172,10 +178,10 @@ def get(wc, path):
 class Page:
     """A WebSocket client, as the controller page: masked JSON text frames out; frames in."""
 
-    def __init__(self, port, code=CODE, page=None):
+    def __init__(self, port, code=CODE, page=None, query=""):
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
         key = base64.b64encode(os.urandom(16)).decode()
-        query = f"k={code}" + (f"&c={page}" if page else "")
+        query = f"k={code}" + (f"&c={page}" if page else "") + query
         self.sock.sendall((f"GET /ws?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
                            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
@@ -287,6 +293,7 @@ def test_the_home_screens_icon_needs_no_code_and_is_no_guess(wc):
 def test_the_builds_bundle_the_home_screens_icon(script, sep):
     text = (Path(web_controller.__file__).parent.parent / script).read_text(encoding="utf-8")
     assert f'--add-data "lumensynth/web_controller_icon.png{sep}lumensynth"' in text
+    assert f'--add-data "lumensynth/controller_page{sep}lumensynth/controller_page"' in text     # the page's scripts
 
 
 def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monkeypatch):
@@ -300,11 +307,11 @@ def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monke
     assert wc.paired("10.0.0.9", CODE)
 
 
-def synced(page, have=None):
+def synced(page, have=None, **more):
     """hello, then the page's sync: the layout and every value it listens on. (layout, values)"""
     hello = page.until(lambda m: "hello" in m)["hello"]
     assert hello["protocol"] == web_controller.PROTOCOL
-    page.send({"sync": True, "have": have, "epoch": hello["epoch"]})
+    page.send({"sync": True, "have": have, "epoch": hello["epoch"], **more})
     lay = page.until(lambda m: "layout" in m) if have is None else None
     full = page.until(lambda m: m.get("full"))
     return (lay["layout"] if lay else None), full["values"]
@@ -526,6 +533,35 @@ def test_the_pictures_buttons_show_are_versioned_in_feedback_and_served_as_jpegs
     finally:
         page.close()
         controller.stop()
+
+
+def test_the_layout_editor_takes_no_tablets_place_and_always_gets_in(wc):
+    pages = [Page(wc.port, query="&host=1")] + [Page(wc.port) for _ in range(web_controller.MAX_CLIENTS)]
+    try:
+        assert all(p.status == 101 for p in pages) and connected(wc, web_controller.MAX_CLIENTS)
+        pages.pop(0).close()
+        pages.append(Page(wc.port, query="&host=1"))
+        assert pages[-1].status == 101 and Page(wc.port).status == 503
+    finally:
+        for p in pages:
+            p.close()
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="a Mac has no 127.0.0.2")
+def test_a_connection_open_from_before_is_refused_once_it_serves_this_computer_alone(wc):
+    wc.start(0)                                         # on every network
+    port = wc.port
+    other = http.client.HTTPConnection("127.0.0.1", port, timeout=5, source_address=("127.0.0.2", 0))       # another computer's
+    try:
+        other.request("GET", f"/?k={CODE}")
+        answer = other.getresponse()
+        assert answer.status == 200 and answer.read()
+        assert wc.start_alone(port), wc.error
+        other.request("GET", f"/?k={CODE}")
+        assert other.getresponse().status == 403
+        assert get(wc, f"/?k={CODE}")[0] == 200 and wc.status()["running"] is False
+    finally:
+        other.close()
 
 
 def test_at_most_max_clients_pages(wc):
@@ -753,7 +789,7 @@ def test_two_controllers_at_60_messages_a_second_hold_the_frame_rate(ctx):
 
 def test_every_lua_script_of_the_touchosc_layout_has_its_port_on_the_page():
 
-    html = (Path(web_controller.__file__).parent / "web_controller.html").read_text(encoding="utf-8")
+    html = page_source.controller_text()
     table = html[html.index("const MARKERS = ["):]
     table = table[:table.index("];")]
     markers = {name: json.loads(f'"{mark}"') for name, mark in re.findall(r'\["(\w+)", "((?:[^"\\]|\\.)*)"\]', table)}
@@ -769,19 +805,6 @@ def test_every_lua_script_of_the_touchosc_layout_has_its_port_on_the_page():
 
 
 
-# The page's browser tests run on Windows, as the app page's do (test_lumensynth_page_redraw.py): on the
-# Linux job's software GL the host behind the page doesn't reliably keep time
-in_a_browser = pytest.mark.skipif(sys.platform != "win32" or page_probe.find_browser() is None,
-                                  reason="the page's browser tests run on Windows, in headless Edge or Chrome")
-
-
-def wait_for_the_layout(b):
-    deadline = time.monotonic() + 30
-    while not b.evaluate("!!(window.__lumen && window.__lumen.root) && document.body.className === 'on'"):
-        assert time.monotonic() < deadline, "the page never drew the layout"
-        time.sleep(0.2)
-
-
 @in_a_browser
 def test_a_touched_control_keeps_the_hands_value_and_settles_on_the_hosts_after_release(wc, host, page):
     """TouchOSC's way: the host's values don't move a control while a finger is on it (a drag
@@ -795,10 +818,7 @@ def test_a_touched_control_keeps_the_hands_value_and_settles_on_the_hosts_after_
                                 n.children.forEach(walk); }};
             if (L && L.root) walk(L.root); return f; }})()"""
         x = f"{fader}.values.x"
-        deadline = time.monotonic() + 30
-        while not b.evaluate(f"!!{fader} && document.body.className === 'on'"):
-            assert time.monotonic() < deadline, "the page never drew the layout"
-            time.sleep(0.2)
+        until_true(b, f"!!{fader} && !!document.body && document.body.className === 'on'", why="the page never drew the layout")
         b.evaluate(f"{fader}.set('touch', true, 'touch')")
         b.evaluate(f"{fader}.set('x', 0.2, 'touch')")
         time.sleep(0.5)
@@ -983,8 +1003,7 @@ def test_a_pickers_matrix_fed_inputs_show_what_their_outputs_route_and_follow_a_
             controller.stop()
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):
     """A fader released in Safari went back, then forward (#686): an echo of an earlier value, held
     back by Wi-Fi, came after the release. Until the host answers the page's sync, no other feedback
@@ -997,10 +1016,7 @@ def test_after_release_a_late_echo_waits_for_the_hosts_answer(wc, host, page):
                                 n.children.forEach(walk); }};
             if (L && L.root) walk(L.root); return f; }})()"""
         x = f"{fader}.values.x"
-        deadline = time.monotonic() + 30
-        while not b.evaluate(f"!!{fader} && document.body.className === 'on'"):
-            assert time.monotonic() < deadline, "the page never drew the layout"
-            time.sleep(0.2)
+        until_true(b, f"!!{fader} && !!document.body && document.body.className === 'on'", why="the page never drew the layout")
         # the page's syncs held back, as a slow network would
         b.evaluate("""(() => { const send = WebSocket.prototype.send; window.__held = [];
             WebSocket.prototype.send = function (d) {
@@ -1114,13 +1130,6 @@ WAKE_LOCK = """(() => {
 })()"""
 
 
-def until_true(b, expression, timeout=5.0, why=""):
-    end = time.monotonic() + timeout
-    while not b.evaluate(expression):
-        assert time.monotonic() < end, why or f"never: {expression}"
-        time.sleep(0.05)
-
-
 @in_a_browser
 def test_the_screen_is_kept_awake_from_the_first_touch_and_again_back_from_the_background(wc, page):
     """#686: Wake Lock wants a touch first, and iPadOS lets it go when the page is hidden. The page asks
@@ -1180,10 +1189,7 @@ def test_a_wifi_drop_that_says_nothing_reconnects_and_takes_the_hosts_values(wc,
 
 def drawn(b):
     """Wait for the page to draw the layout and connect."""
-    deadline = time.monotonic() + 30
-    while not b.evaluate(f"!!{FADER} && document.body.className === 'on'"):
-        assert time.monotonic() < deadline, "the page never drew the layout"
-        time.sleep(0.2)
+    until_true(b, f"!!{FADER} && !!document.body && document.body.className === 'on'", why="the page never drew the layout")
 
 
 def one_client(wc, other=None, timeout=10.0):
@@ -1197,8 +1203,7 @@ def one_client(wc, other=None, timeout=10.0):
     raise AssertionError(f"clients: {wc.status()['clients']}")
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_a_drag_reports_touch_to_output_and_a_touch_screen_keeps_clear_of_the_bottom_edge(wc, host):
     """#686: a drag on the page is timed from the touch to the frame going to Output, shown in
     File > Settings; on a touch screen the layout stops short of the bottom edge's system gesture."""
@@ -1223,8 +1228,7 @@ def test_a_drag_reports_touch_to_output_and_a_touch_screen_keeps_clear_of_the_bo
             time.sleep(0.1)
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_back_from_the_background_the_page_connects_afresh_in_its_own_place(wc, host):
     """#686: iPadOS freezes a page in the background and the socket may die unseen. Back after more
     than AWAY ms, the page connects again at once; the host closes its old socket, so it never holds
@@ -1250,8 +1254,7 @@ def test_back_from_the_background_the_page_connects_afresh_in_its_own_place(wc, 
         assert b.evaluate("window.__loaded === true && document.body.className === 'on'")   # no reload
 
 
-@pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
-@pytest.mark.skipif(sys.platform != "win32", reason="the page's browser tests run on Windows")
+@in_a_browser
 def test_a_socket_gone_silent_is_given_up_and_the_page_reconnects(wc, host, monkeypatch):
     """#686: a Wi-Fi drop leaves the socket open in the browser's eyes, perhaps for minutes. With no
     pong for STALE ms the page gives it up and connects again, in its own place."""

@@ -95,6 +95,8 @@ class WindowApi:
         self._patches = patches
         self._window = None
         self._full = None
+        self._editor = None             # the layout editor's window, and the page it shows
+        self._editor_url = None
         self._panes = {}                # pane window id -> its pywebview window
         self._closing = set()           # pane windows sync_windows is closing
         self._closed, self._stopped = closed, stopped
@@ -188,6 +190,29 @@ class WindowApi:
             if self._full is full:
                 self._full = None
         full.events.closed += closed
+
+    def layout_editor(self, url):
+        """Show the layout editor (`url`: App.layout_editor's, on this computer) in a window of its
+        own, or bring the one open to the front."""
+        import webview
+        if urllib.parse.urlsplit(str(url)).hostname != "127.0.0.1":
+            return
+        with self._lock:
+            open_now, moved, self._editor_url = self._editor, url != self._editor_url, url
+            if open_now is None:
+                made = self._editor = webview.create_window(f"{TITLE} - layout editor", str(url), width=1320, height=900, maximized=True,
+                                                            min_size=(1060, 600), background_color="#101010")     # its bar fits
+        if open_now is not None:
+            if moved:                               # a new pairing code since: the page there is refused
+                open_now.load_url(str(url))
+            open_now.maximize()
+            open_now.show()
+            return
+
+        def closed():
+            with self._lock:
+                self._editor = None
+        made.events.closed += closed
 
     def full_preview_close(self):
         full, self._full = self._full, None

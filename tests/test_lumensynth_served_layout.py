@@ -28,6 +28,22 @@ def served(*labels):
     return ServedLayout(lay.make, lambda: lay.sig), lay
 
 
+def test_the_tree_generated_is_kept_while_what_it_is_made_of_is_the_same_unless_forced():
+    lay, arranged = Layout(layout(label("a", "One"))), [0]
+
+    def arrange(root):
+        root[5][0][3][:] = [[v[0], v[1], v[2], f"{v[3]} {arranged[0]}", *v[4:]] if v[0] == "text" else v for v in root[5][0][3]]
+    s = ServedLayout(lay.make, lambda: (lay.sig, arranged[0]), arrange=arrange, generated=lambda sig: sig[:-1])
+    text = lambda: next(v[3] for v in s.root[5][0][3] if v[0] == "text")        # noqa: E731
+    s.refresh()
+    for arranged[0] in (1, 2):
+        assert s.refresh() and lay.made == 1 and text() == f"One {arranged[0]}"         # a copy each time, not the last arranged
+    lay.set(layout(label("a", "Two")))
+    assert s.refresh() and lay.made == 2 and text() == "Two 2"
+    s.refresh(force=True)               # the editor starts: nothing kept, whatever the signature missed
+    assert lay.made == 3
+
+
 def test_nothing_is_due_before_there_is_a_layout():
     s = ServedLayout(lambda: None)
     assert not s.refresh() and s.since(None) is None and s.root is None
@@ -132,3 +148,22 @@ def test_a_layout_that_fails_is_made_again_only_once_the_patch_changes_or_later(
     lay.set(layout(label("a", "One")))
     s.refresh()
     assert lay.made == 4 and not s.error and s.root is not None
+
+
+def test_the_layout_is_arranged_before_it_is_served_and_one_that_cant_be_is_served_as_generated():
+    """scoobiekw/MagicLumenSynth#688: the patch's Layout document arranges the tree both
+    controllers draw (layout_tree.arrange); its notes are kept, and it never fails the layout."""
+    lay = Layout(layout(label("a", "One"), label("b", "Two")))
+
+    def arrange(root):
+        root[5][:] = [c for c in root[5] if c[0] != "b"]
+        return ["b is gone"]
+    s = ServedLayout(lay.make, lambda: lay.sig, arrange=arrange)
+    assert s.refresh() and [c[0] for c in s.since(None).root[5]] == ["a"] and s.notes == ["b is gone"]
+
+    def broken(root):
+        del root[5][:]
+        raise ValueError("not a Layout document")
+    s = ServedLayout(lay.make, lambda: lay.sig, arrange=broken)
+    assert s.refresh() and [c[0] for c in s.since(None).root[5]] == ["a", "b"]
+    assert s.notes == ["The patch's controller layout can't be shown: not a Layout document"] and s.error == ""

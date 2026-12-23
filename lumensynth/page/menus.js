@@ -868,6 +868,12 @@ const menubar = (() => {
     tr.insertCell().textContent = "Serve";
     tr.insertCell().append(wcOn);
     tr.insertCell().textContent = "a controller page for tablets and phones on this computer's networks, beside TouchOSC";
+    // Allow editing (the builder, #688): the page's edit mode, off by default; kept at once, as Serve is
+    const wcEdit = Object.assign(document.createElement("input"), {type: "checkbox", id: "controllerEditing", checked: !!wcKept.editing});
+    tr = wcTable.insertRow();
+    tr.insertCell().textContent = "Allow editing";
+    tr.insertCell().append(wcEdit);
+    tr.insertCell().textContent = "its pages may move, resize, add and remove the layout's controls (Edit layout), while no Output is on air; one page at a time";
     const sayController = wc => {
       wcBox.textContent = "";
       const line = text => wcBox.append(Object.assign(document.createElement("p"), {textContent: text}));
@@ -890,9 +896,9 @@ const menubar = (() => {
     const wcNew = Object.assign(document.createElement("button"), {textContent: "New code", id: "controllerNewCode",
       title: "Pair with a fresh code: tablets paired with the old one must scan the QR code again"});
     const changeController = async (path, body) => {
-      wcOn.disabled = wcNew.disabled = true;        // one change at a time: an earlier one's answer never lands last
+      wcOn.disabled = wcEdit.disabled = wcNew.disabled = true;      // one change at a time: an earlier one's answer never lands last
       const r = await api(path, body).catch(e => ({ok: false, error: `The app didn't answer: ${e.message}`}));
-      wcOn.disabled = wcNew.disabled = false;
+      wcOn.disabled = wcEdit.disabled = wcNew.disabled = false;
       error.textContent = r.ok ? "" : r.error;
       if (r.ok) {
         Object.assign(wcKept, r.controller);
@@ -902,6 +908,9 @@ const menubar = (() => {
     };
     wcOn.onchange = async () => {
       if (!await changeController("/api/settings", {controller: {on: wcOn.checked}})) wcOn.checked = wcKept.on;
+    };
+    wcEdit.onchange = async () => {
+      if (!await changeController("/api/settings", {controller: {editing: wcEdit.checked}})) wcEdit.checked = !!wcKept.editing;
     };
     wcNew.onclick = () => changeController("/api/controller/code", {});
     section("Web controller", wcTable, wcBox, wcNew, Object.assign(document.createElement("p"), {textContent:
@@ -1245,7 +1254,8 @@ const menubar = (() => {
       const pages = r && r.pages ? r.pages : [];
       if (r && r.ok) dialog("TouchOSC layout saved", `${r.path}\n${r.laid_out} control${r.laid_out === 1 ? "" : "s"}`
         + (pages.length ? ` on ${pages.length} page${pages.length === 1 ? "" : "s"} (${pages.join(", ")}) and the strip` : " on the strip")
-        + (r.left_out.length ? `; left out (colours or text): ${r.left_out.map(x => x.join("/")).join(", ")}` : ""));
+        + (r.left_out.length ? `; left out (colours or text): ${r.left_out.map(x => x.join("/")).join(", ")}` : "")
+        + ((r.notes || []).length ? `\nNot shown yet of the edited layout: ${r.notes.join("; ")}` : ""));   // #838: the builder's edits the file can't show
     },
     quit: () => api("/api/quit", {}),
     delete_selected: () => { if (window.graphRemoveSelected) window.graphRemoveSelected(); },
@@ -1314,6 +1324,12 @@ const menubar = (() => {
     full_preview: a => {
       if (winApi()) return winApi().full_preview(a.output, a.mode, a.screen === undefined ? null : a.screen);
       window.open(`/full?output=${encodeURIComponent(a.output)}`, "lumensynth-full");
+    },
+    layout_editor: async () => {
+      const r = await done(await api("/api/controller/editor", {}));
+      if (!r || !r.ok) return;
+      if (winApi()) return winApi().layout_editor(r.url);
+      window.open(r.url, "lumensynth-layout-editor");
     },
     full_preview_close: () => winApi() && winApi().full_preview_close(),
     projector: a => api("/api/edit", {edits: [{op: "map_screen", id: a.id, screen: a.screen}]}).then(done),

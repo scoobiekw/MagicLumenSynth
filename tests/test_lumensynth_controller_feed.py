@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
+from controller_browser import in_a_browser  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import controller_feed  # noqa: E402
 from lumensynth import web_controller  # noqa: E402
@@ -36,7 +37,6 @@ from lumensynth.viewer_feed import read_frame  # noqa: E402
 from test_lumensynth_viewer_feed import FakeReadback  # noqa: E402
 from test_lumensynth_web_controller import CODE  # noqa: E402
 from test_lumensynth_web_controller import Page  # noqa: E402
-from test_lumensynth_web_controller import in_a_browser  # noqa: E402
 from test_lumensynth_web_controller import page_probe  # noqa: E402
 
 PATCH = {"format": 5, "instances": [

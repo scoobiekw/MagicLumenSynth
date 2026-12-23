@@ -28,6 +28,7 @@ No extra dependencies: MessagePack's few types we use are written and read here 
 """
 import struct
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 VERSION = 5                                         # the document's, after "lx"
 TYPES = {"BOX": 0, "BUTTON": 1, "LABEL": 2, "TEXT": 3, "FADER": 4, "XY": 5, "RADIAL": 6, "ENCODER": 7,
@@ -373,6 +374,105 @@ def tree(xml):
     return _node(top)
 
 
+def copied(n):
+    """Node `n` (`tree`'s) and its children as nodes of their own, with their own values, for a copy to
+    be changed: a property or a message is shared, so it is replaced there, never changed in place."""
+    return [n[0], n[1], n[2][:], [v[:] for v in n[3]], n[4][:], [copied(c) for c in n[5]]]
+
+
+def node_of(xml):
+    """One node's tree, its children with it, from its own XML (touchosc_export.node's): a control
+    made for a layout after it was generated (layout_tree.arrange). Raises ValueError as `tree`."""
+    return _node(ET.fromstring(xml))
+
+
+# ------------------------------------------------------------ the tree, as a .tosc's XML again
+_NAMES = {v: k for k, v in TYPES.items()}
+_CONDITION_NAMES = {v: k for k, v in CONDITIONS.items()}
+_PARTIAL_NAMES = {v: k for k, v in PARTIALS.items()}
+_CONVERSION_NAMES = {v: k for k, v in CONVERSIONS.items()}
+_FEWEST_CONNECTIONS = 5                             # digits of an OSC message's connections as the export writes them
+
+
+def _cdata(s):
+    return "<![CDATA[" + str(s).replace("]]>", "]]]]><![CDATA[>") + "]]>"
+
+
+def _written(v):
+    """A number as XML text: whole where it is, else the shortest that reads back as the same 32 bits."""
+    v = float(v)
+    if v.is_integer():
+        return str(int(v))
+    for digits in range(1, 10):
+        text = f"{v:.{digits}g}"
+        if Float(float(text)) == Float(v):
+            break
+    return text if "e" not in text else f"{float(text):.12f}".rstrip("0")
+
+
+def _property_xml(kind, key, v):
+    if kind == "s":
+        body = _cdata(v)
+    elif kind == "b":
+        body = str(int(bool(v)))
+    elif kind == "i":
+        body = str(int(v))
+    elif kind == "f":
+        body = _written(v)
+    elif kind in ("r", "c"):
+        body = "".join(f"<{k}>{_written(n)}</{k}>" for k, n in zip("xywh" if kind == "r" else "rgba", v))
+    else:
+        raise ValueError(f"a property of kind {kind!r} isn't known here")
+    return f"<property type='{kind}'><key>{_cdata(key)}</key><value>{body}</value></property>"
+
+
+def _partials_xml(partials):
+    out = []
+    for type_, conversion, v, low, high in partials:
+        if type_ not in _PARTIAL_NAMES or conversion not in _CONVERSION_NAMES:
+            raise ValueError(f"a partial {type_}/{conversion} isn't known here")
+        out.append(f"<partial><type>{_PARTIAL_NAMES[type_]}</type><conversion>{_CONVERSION_NAMES[conversion]}</conversion>"
+                   f"<value>{_cdata(v)}</value><scaleMin>{_written(low)}</scaleMin><scaleMax>{_written(high)}</scaleMax></partial>")
+    return "".join(out)
+
+
+def _osc_xml(m):
+    enabled, send, receive, feedback, _, connections, triggers, path, arguments = m
+    for _, condition in triggers:
+        if condition not in _CONDITION_NAMES:
+            raise ValueError(f"a trigger condition {condition!r} isn't known here")
+    fired = "".join(f"<trigger><var>{_cdata(var)}</var><condition>{_CONDITION_NAMES[condition]}</condition></trigger>"
+                    for var, condition in triggers)
+    return (f"<osc><enabled>{int(enabled)}</enabled><send>{int(send)}</send><receive>{int(receive)}</receive>"
+            f"<feedback>{int(feedback)}</feedback><connections>{connections.lstrip('0').zfill(_FEWEST_CONNECTIONS)}</connections>"
+            f"<triggers>{fired}</triggers><path>{_partials_xml(path)}</path><arguments>{_partials_xml(arguments)}</arguments></osc>")
+
+
+def _node_xml(n):
+    ident, number, properties, values, messages, children = n
+    type_ = _NAMES.get(number)
+    if type_ is None:
+        raise ValueError(f"a node of type {number!r} isn't known here")
+    if any(messages[k] for k in (0, 2, 3)):
+        raise ValueError("only OSC messages are written")
+    usual = {key: _prop_value_default(kind, default) for kind, key, default in DEFAULTS.get(type_, ()) if default is not None}
+    props = "".join(_property_xml(kind, key, v) for kind, key, v in properties if key not in usual or usual[key] != v)
+    vals = "".join(f"<value><key>{_cdata(key)}</key><locked>{int(locked)}</locked><lockedDefaultCurrent>{int(current)}"
+                   f"</lockedDefaultCurrent><default>{_cdata(default)}</default><defaultPull>{int(pull)}</defaultPull></value>"
+                   for key, locked, current, default, _, pull in (v for v in values if list(v) != TOUCH))
+    kids = f"<children>{''.join(_node_xml(c) for c in children)}</children>" if children else ""
+    return (f"<node ID={quoteattr(str(ident))} type='{type_}'><properties>{props}</properties><values>{vals}</values>"
+            f"<messages>{''.join(_osc_xml(m) for m in messages[1])}</messages>{kids}</node>")
+
+
+def xml(root):
+    """Tree `root` (`tree`'s, or one changed since) as a .tosc file's XML (text), written as
+    touchosc_export writes one: `tree` reads it back as the same tree. What `tree` filled in is
+    left out again (a property at the editor's default, the "touch" value every control has).
+    Raises ValueError for a node type, message or condition not known here."""
+    return "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + _node_xml(root) + "</lexml>"
+
+
 def document(root):
     """The editor's whole-layout message after its "s": MessagePack of ["lx", 5, root, []]."""
     return pack(["lx", VERSION, root, []])
@@ -402,6 +502,45 @@ def changed(old, new):
         for x, y in zip(a[5], b[5]):
             walk(x, y)
     walk(old, new)
+    return out
+
+
+def moved(old, new):
+    """[(node id, x, y)] when `new` is `old` with nothing but nodes standing elsewhere, none of them
+    one whose script reads where it stands; else None."""
+    out = []
+
+    def walk(a, b):
+        if a[0] != b[0] or a[1] != b[1] or len(a[5]) != len(b[5]) or a[3] != b[3] or a[4] != b[4]:
+            return False
+        if a[2] != b[2]:
+            if len(a[2]) != len(b[2]):
+                return False
+            for p, q in zip(a[2], b[2]):
+                if p != q and (p[1] != "frame" or q[1] != "frame" or list(p[2][2:]) != list(q[2][2:])):
+                    return False
+            if ".frame" in ((_prop(b, "script") or ("", "", ""))[2] or ""):
+                return False
+            out.append((b[0], *_prop(b, "frame")[2][:2]))
+        return all(walk(x, y) for x, y in zip(a[5], b[5]))
+    return out if walk(old, new) else None
+
+
+GROUP = 100             # a node's type: a group
+
+
+def regrouped(old, new):
+    """The ids of the innermost groups of `new` that hold all that differs from `old`, such as the
+    one tab a widget was added to; None when that takes the whole layout."""
+    if old[:5] != new[:5] or [c[0] for c in old[5]] != [c[0] for c in new[5]]:
+        return None
+    out = []
+    for a, b in zip(old[5], new[5]):
+        if a != b:
+            if b[1] != GROUP:
+                return None
+            inner = regrouped(a, b)
+            out += [b[0]] if inner is None else inner
     return out
 
 
@@ -443,7 +582,7 @@ def retext(root, ids):
     def walk(n):
         if n[0] in ids:
             text = next(v for v in n[3] if v[0] == "text")[3]
-            _prop(n, "script")[2] = text_script(text)
+            n[2][:] = [[kind, k, text_script(text)] if k == "script" else [kind, k, v] for kind, k, v in n[2]]
         for c in n[5]:
             walk(c)
     walk(root)

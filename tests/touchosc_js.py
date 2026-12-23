@@ -9,15 +9,15 @@ import subprocess
 
 import pytest
 
+from lumensynth import page_source
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGE = os.path.join(ROOT, "lumensynth", "web_controller.html")
 NODE = shutil.which("node")
 RULE = "// ------------------------------------------------------------ "
 
 
 def page():
-    with open(PAGE, encoding="utf-8") as f:
-        return f.read()
+    return page_source.controller_text()            # as it is served: its script files joined
 
 
 def port_code(html):
@@ -34,7 +34,7 @@ class N {
   constructor(spec, parent) {
     this.parent = parent; this.name = spec.name; this.tag = spec.tag; this.type = spec.type;
     this.visible = spec.visible; this.interactive = spec.interactive; this.steps = spec.steps;
-    this.textSize = spec.textSize; this.props = {script: ""}; this.env = null; this.notified = [];
+    this.textSize = spec.textSize; this.orientation = spec.orientation; this.props = {script: ""}; this.env = null; this.notified = [];
     const c = spec.color, f = spec.frame;
     this.rgb = Color(c[0], c[1], c[2], c[3]);
     this.frame = {x: f[0], y: f[1], w: f[2], h: f[3]};

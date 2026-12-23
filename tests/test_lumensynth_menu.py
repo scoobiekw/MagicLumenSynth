@@ -193,6 +193,7 @@ def test_view_shows_or_hides_the_midi_learn_buttons_in_every_window():
 
 
 def test_a_pane_window_can_hide_itself():
+    assert item(menu_of(menu.build("main", CTX), "Window"), "Layout editor")["action"] == "layout_editor" in menu.ACTIONS
     hide = item(menu_of(menu.build("window2", CTX), "Window"), "Hide this window")
     assert (hide["action"], hide["args"]) == ("hide_window", {"window": "window2"})
     assert "Hide this window" not in [i.get("label") for i in menu_of(menu.build("main", CTX), "Window")]

@@ -148,6 +148,10 @@ _Avoid_: load (what Looks did: it renamed every instance), replace, recall (a Pr
 An input or output on a Group's box, standing for one port of an instance inside it; grouping makes one for each wire crossing the selection's edge, named after the inner port.
 _Avoid_: inlet, outlet, pin, socket
 
+**On controller** (the flag):
+Whether the controller layout shows a control: a Group's Control marked `"on_controller": false`, or a module's parameter its instance marks off (`"on_controller": {"<parameter>": false}`), is left off the layout the generator makes and out of what the Layout document's builder adds with its Group or module whole. It is set in the app's page: right-click a parameter, or a Group's Control in the Group's panel > On the controller. It stays a Control or a parameter everywhere else and still answers over OSC and MIDI. It was a Control's `"touchosc": false` before the Layout document (still read).
+_Avoid_: TouchOSC flag, hidden (a parameter the page hides: `shown_by`), Performance mark (the few an instance offers to play live)
+
 **Control** (of a Group):
 One parameter of an instance inside a Group, shown on the Group and in its Parameters panel under a name of its own (right-click the parameter > Show on Group). It is the inner parameter, not a copy: moving either moves both. Only this is a Control: a module's own setting is a Parameter (whose _Avoid_ lists *control*).
 _Avoid_: promoted parameter, custom parameter, knob, exposed parameter
@@ -433,23 +437,23 @@ The running patch's TouchOSC layout as the app serves it to TouchOSC itself (`to
 _Avoid_: live layout, pushed layout
 
 **Layout document**:
-The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; to be built after the 2026-12-30 show, MagicLumenSynth#688). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder.
+The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; MagicLumenSynth#688: its format and warnings are built, `lumensynth/controller_layout.py`; the layout served to both controllers is arranged by it, `lumensynth/layout_tree.py`; and the builder edits it, `lumensynth/layout_builder.py`: a widget moved, resized, removed, rebound or added for any parameter of the patch, a tab or page regenerated; the rest to come). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder (**Window > Layout editor** on the computer the app runs on, or **Edit layout** on a tablet's page while File > Settings > Web controller > Allow editing is on; never while an Output is on air, which for the builder is one shown on a display or received over NDI or OMT; each edit is a step of the patch's Undo).
 _Avoid_: layout (the window's panes: **Layout**), .tosc (one output compiled from it), template (a **Page template** is one page of it)
 
 **Widget kind**:
-One of the fixed set of controls a Layout document's widgets are made of (fader, XY pad, joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label, Destination panel, Viewer tile, thumbnail button, Group picker), each with its settings. A widget's behaviour comes only from its kind, which the renderers own; the document never holds code. A kind may be web-only: TouchOSC gets a labelled placeholder or nothing.
+One of the fixed set of controls a Layout document's widgets are made of (fader, XY pad, joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label, mark fader, mark XY pad, Destination panel, XY router, Viewer tile, thumbnail button, Group picker, and the container, which holds widgets and is a module's card), each with its settings. A widget's behaviour comes only from its kind, which the renderers own; the document never holds code. A kind may be web-only: TouchOSC gets a labelled placeholder or nothing.
 _Avoid_: control type, component, script
 
 **Generated page**, **edited page**:
-A Layout document's page is generated (rebuilt from the patch whenever what it shows changes, as the TouchOSC export always was) or edited (kept as the user left it). Moving, resizing, binding, adding or removing a widget makes it edited; "regenerate this page" makes it generated again. Its title, menu, order and colour change without either.
+A Layout document's page is generated (rebuilt from the patch whenever what it shows changes, as the TouchOSC export always was) or edited (kept as the user left it). Moving, resizing, binding, adding or removing a widget makes it edited; "regenerate this page" makes it generated again, throwing the edit away (an overwrite, never a merge). Its title, menu, order and colour change without either. On a page with tabs each tab is generated or edited apart, and what shows on every tab (Perform's strip) apart from them: an edit to a widget makes edited the tabs that show it, so the Composition tab edited leaves A1 generated, and a tab can be regenerated alone.
 _Avoid_: auto page, custom page, locked page
 
 **Page template**:
-A Layout document's page that several tabs share: each tab names a Group (Side A, Side B) or a Matrix router output (the Nest page's), and the page's widgets bind to "this tab's" one, so one edit changes every tab.
+A Layout document's page that several tabs share: each tab names a Group (Side A, Side B) or a Matrix router output (the Nest page's), and the page's widgets bind to "this tab's" one, so one edit changes every tab. A widget may also show on some of the page's tabs only, with an address for each (the Perform page, whose tabs each show their own modules' cards).
 _Avoid_: shared page, copy, Group (the tab's context, not the page)
 
 **Destination panel**:
-A Widget kind bound to one Matrix router output, as the Nest page's pickers play: that output's Filter's Sources as a 5x5 grid, the routed one lit, Take and the Feedback hold as the Matrix requires, the Sources after 25 in a row, and the routed input's Performance marks. The generator builds the Nest page from them.
+A Widget kind bound to one Matrix router output, as the Nest page's pickers play: that output's Filter's Sources as a 5x5 grid, the routed one lit, Take and the Feedback hold as the Matrix requires, the Sources after 25 in a row, and the routed input's Performance marks. The Nest page read from today's layout has those as widgets of their own instead (a crosspoint for each place, a mark fader or mark XY pad for each mark), so each can be moved.
 _Avoid_: router panel (the hardware), Nest picker (one use of it), Matrix grid (the pane's)
 
 **Unbound widget**:
@@ -487,7 +491,7 @@ An instance's own choice of the few parameters it offers to play live, kept per 
 _Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favourite
 
 **On air**, **previewed**, **idle**:
-What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router keeping its Preview running (Keep Preview, on by default) has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle, and a Matrix router keeps on air only the inputs its outputs that reach an Output show.
+What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router keeping its Preview running (Keep Preview, on by default) has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle, and a Matrix router keeps on air only the inputs its outputs that reach an Output show. Whether anyone watches an Output is another matter, and its status's `sending` doesn't say: an Output over Spout or Syphon sends every frame, received or not. Where that matters (the builder, ADR 0016) an Output counts when it is shown on a display or an NDI or OMT receiver takes it.
 _Avoid_: active, live, enabled
 
 **Quality**:

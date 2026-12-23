@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import threading
+import types
 
 import pytest
 
@@ -303,6 +304,41 @@ def test_a_viewer_on_a_software_renderer_only_has_to_get_frames():
               "viewers": [viewer]}
     assert window.viewers_covered(report)
     assert window.check(report) == 0
+
+
+def test_the_layout_editor_opens_one_window_and_shows_only_this_computers_page(monkeypatch):
+    done = []
+
+    class Closed(list):
+        def __iadd__(self, fn):
+            self.append(fn)
+            return self
+
+    class Editor:
+        def __init__(self, title, url, **size):
+            done.append(url)
+            assert size["maximized"]                    # else its edit bar can be below a small screen
+            self.events = types.SimpleNamespace(closed=Closed())
+
+        def load_url(self, url):
+            done.append(("load", url))
+
+        def maximize(self):
+            done.append("full")
+
+        def show(self):
+            done.append("front")
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(create_window=Editor))
+    api = window.WindowApi("http://127.0.0.1:1")
+    api.layout_editor("http://example.com/?k=A&host=1")
+    assert done == []
+    first, second = "http://127.0.0.1:9110/?k=A&host=1", "http://127.0.0.1:9110/?k=B&host=1"
+    for url in (first, first, second):                  # the second: a new pairing code since
+        api.layout_editor(url)
+    assert done == [first, "full", "front", ("load", second), "full", "front"]
+    api._editor.events.closed[0]()
+    api.layout_editor(second)
+    assert done[-1] == second
 
 
 def test_a_pane_window_reports_its_frame_where_sync_windows_would_reopen_it():

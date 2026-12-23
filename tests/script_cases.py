@@ -33,8 +33,10 @@ def script(name):
 
 
 def node(name, type="BUTTON", tag="", color=(1, 1, 1), frame=(0, 0, 100, 40), visible=True, interactive=True,
-         steps=1, text_size=15, messages=(True,), children=(), **values):
+         steps=1, text_size=15, messages=(True,), children=(), orientation=None, **values):
+    orientation = orientation if orientation is not None else 1 if type == "RADIO" else 0      # TouchOSC's: 1 and 3 lie across
     return {"name": name, "type": type, "tag": tag, "color": list(color), "frame": list(frame), "visible": visible,
+            "orientation": orientation,
             "interactive": interactive, "steps": steps, "textSize": text_size, "messages": list(messages),
             "children": list(children), "values": {"x": 0, "y": 0, "touch": False, "text": "", **values}}
 
@@ -297,6 +299,55 @@ case("NEST_FADER+JOYSTICK", "a finger on it isn't moved by the routing",
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 3), expect(took=[True], x=0.9, y=0, sent=[])],
      around=[label("pad_name")])
 
+# ------------------------------------------------------------ ROCKER: a zoom rocker's buttons (the builder's swap, #688)
+case("ROCKER", "a press nudges the fader beside it by its step, again while held, and stops at its end",
+     node("fx_up", tag="rocker fx 0.2 100"), [
+         press(), expect({"fx.x": 0.5}, sent=[]), at(399), update(), expect({"fx.x": 0.5}),
+         at(400), update(), expect({"fx.x": 0.7}), at(450), update(), expect({"fx.x": 0.7}),
+         at(500), update(), expect({"fx.x": 0.9}), at(600), update(), at(700), update(), expect({"fx.x": 1}),
+         release(), at(900), update(), expect({"fx.x": 1})],
+     around=[node("fx", "FADER", x=0.3)])
+case("ROCKER", "its down button's step is under 0, and with no repeat a hold nudges once",
+     node("fx_down", tag="rocker fx -0.25 0"), [
+         press(), at(2000), update(), expect({"fx.x": 0.05}), release(), press(), expect({"fx.x": 0})],
+     around=[node("fx", "FADER", x=0.3)])
+case("ROCKER", "on a shared page it takes its tab's colour and hides, with its sign, where the fader isn't",
+     node("fx_up", tag="rocker fx 0.2 100"), [
+         target(2, 2, (0.1, 0.2, 0.3)), expect({"fx_up_label.visible": False}, visible=False, color=[0.1, 0.2, 0.3]),
+         target(1, 2), expect({"fx_up_label.visible": True}, visible=True)],
+     around=[node("fx", "FADER", tag="10 x=/a|- reset:/a|-"), label("fx_up_label")])
+
+# ------------------------------------------------------------ WHEEL: an endless control seen edge-on (#688)
+WHEEL = "wheel fx 0.5 1"
+case("WHEEL", "a drag along it nudges the fader beside it by its distance times its sensitivity; where the finger lands moves nothing",
+     node("fx_wheel", "FADER", tag=WHEEL, x=0.5), [
+         at(1000), touch(True), hand("x", 0.7), expect({"fx.x": 0.3}, sent=[]),
+         hand("x", 0.9), expect({"fx.x": 0.4}), hand("x", 0.5), expect({"fx.x": 0.2}),
+         touch(False), expect({"fx.x": 0.2}, x=0.5)],                   # let go, its handle rests in the middle
+     around=[node("fx", "FADER", x=0.3)])
+case("WHEEL", "it has no end of its own: a stroke goes on from where the value is, which stops at the parameter's ends",
+     node("fx_wheel", "FADER", tag=WHEEL, x=0.5), [
+         at(1000), touch(True), hand("x", 0), hand("x", 1), expect({"fx.x": 0.8}), touch(False),
+         at(2000), touch(True), hand("x", 0), hand("x", 1), expect({"fx.x": 1}), hand("x", 0.9), expect({"fx.x": 0.95}), touch(False)],
+     around=[node("fx", "FADER", x=0.3)])
+case("WHEEL", "a jump that comes before its touch is where the finger landed too",
+     node("fx_wheel", "FADER", tag=WHEEL, x=0.5), [
+         at(1000), hand("x", 0.2), at(1002), touch(True), hand("x", 0.4), expect({"fx.x": 0.4})],
+     around=[node("fx", "FADER", x=0.3)])
+case("WHEEL", "two taps reset the parameter its fader plays now, and a drag is no tap",
+     node("fx_wheel", "FADER", tag=WHEEL, x=0.5), [
+         *tap(1000, 0.8), expect(sent=[]), *tap(1200, 0.8), expect({"fx.x": 0.3}, sent=[["/b/reset", []]]),
+         at(3000), touch(True), hand("x", 0.6), hand("x", 0.9), at(3050), touch(False), *tap(3200, 0.4), expect(sent=[]),
+         *tap(5000, 0.4), *tap(5500, 0.4), expect(sent=[])],             # too far apart
+     around=[node("fx", "FADER", x=0.3, tag="01 x=/a|/b reset:/a|/b", messages=(False, True, True, True))])
+case("WHEEL", "one made without the reset takes no double tap",
+     node("fx_wheel", "FADER", tag="wheel fx 0.5 0", x=0.5), [*tap(1000, 0.8), *tap(1200, 0.8), expect(sent=[])],
+     around=[node("fx", "FADER", x=0.3, tag="reset:/a")])
+case("WHEEL", "on a shared page it takes its tab's colour and hides where the fader isn't",
+     node("fx_wheel", "FADER", tag=WHEEL), [
+         target(2, 2, (0.1, 0.2, 0.3)), expect(visible=False, color=[0.1, 0.2, 0.3]), target(1, 2), expect(visible=True)],
+     around=[node("fx", "FADER", tag="10 x=/a|- reset:/a|-")])
+
 # ------------------------------------------------------------ SPRING, CAMERA: a PTZ camera's focus, its panel
 case("SPRING", "let go, it goes back to its middle and sends 0 to the one the touch began on",
      node("f", "FADER", tag="spring:-|/c/focus_speed", messages=(False, True), x=0.5), [
@@ -304,6 +355,49 @@ case("SPRING", "let go, it goes back to its middle and sends 0 to the one the to
 case("SPRING", "an ordinary parameter's block stays where it was let go",
      node("f", "FADER", tag="spring:-|/c/focus_speed", messages=(True, False), x=0.5), [
          touch(True), hand("x", 0.9), touch(False), expect(x=0.9, sent=[])])
+case("SPRING", "sprung in the builder, a parameter that is no speed is reset as it is let go",
+     node("f", "FADER", tag="spring:/c/hue/reset|-", messages=(True, False), x=0.2), [
+         touch(True), hand("x", 0.9), expect(sent=[]), touch(False), expect(x=0.9, sent=[["/c/hue/reset", []]])])
+HELD = [node("b_ring", "RADIAL")]
+case("HOLD", "a toggle held long enough sends the other of what the host says, let go sooner nothing",
+     node("b", tag="hold:0.5:toggle:/c/on", messages=(True,)), [
+         init(), at(0), touch(True), press(), at(300), update(), expect({"b_ring.x": 0.6}, sent=[]),
+         touch(False), release(), update(), expect({"b_ring.x": 0}, x=0, sent=[]),
+         at(1000), touch(True), press(), at(1500), update(), expect({"b_ring.x": 1}, sent=[["/c/on", [1]]]),
+         at(1600), update(), expect(sent=[]), release(), touch(False), expect({"b_ring.x": 0}, x=1),
+         at(2000), touch(True), press(), at(2500), update(), expect(sent=[["/c/on", [0]]]), touch(False), release(), expect(x=0)],
+     around=HELD)
+case("HOLD", "it is lit while the host says so, and stays so whichever comes first of its release and the touch's end",
+     node("b", tag="hold:1:toggle:/c/on"), [
+         init(), hear("/C/on", 1), expect(took=[True], x=1), touch(True), press(), touch(False), release(), expect(x=1, sent=[]),
+         hear("/c/on", 0), expect(x=0), hear("/c/other", 1), expect(took=[False], x=0)], around=HELD)
+case("TARGET+HOLD", "a press on a shared page sends to the tab's address, and a tab picked under it ends the hold",
+     node("b", tag="11 hold:0.5:press:/a/take|/b/take", messages=(True, False)), [
+         init(), target(2, 2, (0.1, 0.2, 0.3)), expect(enabled=[False, True], color=[0.1, 0.2, 0.3]),
+         at(0), touch(True), press(), at(500), update(), expect(sent=[["/b/take", []]]), touch(False), release(),
+         at(1000), touch(True), press(), target(1, 2), at(1600), update(), expect({"b_ring.x": 0}, sent=[])], around=HELD)
+case("TARGET+COLOUR", "pointed at a tab, a control in a colour of its own keeps it",
+     node("f", "FADER", tag="11", color=BASE, messages=(True, False)), [
+         target(2, 2, (1, 0, 0)), expect(enabled=[False, True], color=BASE)])
+case("COLOUR", "what another script is told besides is told it still",
+     node("f", "FADER", color=BASE), [notify("resync"), target(1, 1, (1, 0, 0)), expect(color=BASE)])
+case("COLOUR_PAD", "a colour picked is sent as its red, green and blue, and drawn: hue across, black to white upwards",
+     node("p", "XY", tag="colour:/c/tint", messages=(True,), x=0, y=0), [
+         touch(True), hand("x", 0.5), hand("y", 0.5), expect(color=[0, 1, 1], sent=[["/c/tint", [0, 0, 0]], ["/c/tint", [0, 1, 1]]]),
+         hand("y", 1), expect(color=WHITE, sent=[["/c/tint", [1, 1, 1]]]), hand("y", 0.25), expect(color=[0, 0.5, 0.5], sent=[["/c/tint", [0, 0.5, 0.5]]]),
+         hand("y", 0), expect(color=[0.2, 0.2, 0.2], sent=[["/c/tint", [0, 0, 0]]])])
+case("COLOUR_PAD", "the host's colour puts it where that is picked, a grey where it was across, and sends nothing back",
+     node("p", "XY", tag="colour:/c/tint", messages=(True,), x=0.3, y=0), [
+         hear("/C/tint", "#ffffff"), expect(took=[True], x=0.3, y=1, color=WHITE),
+         hear("/c/tint", "#0000ff"), expect(took=[True], x=4 / 6, y=0.5, color=[0, 0, 1]),
+         hear("/c/tint", "#ff00ff"), expect(took=[True], x=5 / 6, y=0.5),
+         hear("/c/tint", "none"), hear("/c/other", "#ff0000"), expect(took=[True, False], x=5 / 6, sent=[]),
+         touch(True), hear("/c/tint", "#ff0000"), expect(took=[True], x=5 / 6), touch(False)])
+case("TARGET+COLOUR_PAD", "on a shared page it shows and plays the picked tab's own colour, not the tab's",
+     node("p", "XY", tag="111 colour:/a/tint|/b/tint|-", color=BASE, messages=(True, False, False), x=0, y=0.5), [
+         hear("/b/tint", "#00ffff"), expect(took=[True], x=0, color=BASE), target(2, 3, (1, 0, 0)),
+         expect(x=0.5, y=0.5, color=[0, 1, 1], enabled=[False, True, False]), touch(True), hand("y", 1),
+         expect(sent=[["/b/tint", [1, 1, 1]]])])
 case("NEST_FADER+SPRING", "routed elsewhere while held, it still stops the camera",
      node("f", "FADER", tag=f"{OUT1}=3\n2=Hue\n3=Focus\nspring:-|/c/focus_speed", messages=(False, True, True), x=0.5), [
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 2), touch(False),
@@ -352,6 +446,10 @@ case("TARGET+MEMORY", "keeps each target's value and shows it at a tab change, q
          hear(FX_A, 0.3), expect(took=[False]), hear(FX_B, 0.7), expect(took=[True]),
          target(2, 2), expect(x=0.7, enabled=[False, False, True, True]), update(), expect(enabled=[False, True, True, True]),
          hand("x", 0.5), target(1, 2), expect(x=0.3), update(), target(2, 2), expect(x=0.5)])
+case("TARGET+MEMORY", "one address on every tab: the host's value shows on whichever is picked",      # an added control (#834)
+     node("fx", "FADER", tag=f"11 x={FX_A}|{FX_A}", messages=(True, False, True, True)), [
+         hear(FX_A, 0.3), expect(took=[False]), target(2, 2), expect(x=0.3), update(), hear(FX_A, 0.7), expect(took=[False]),
+         target(1, 2), expect(x=0.7)])
 case("TARGET+MEMORY+DOUBLE_TAP", "a double-tap resets the block the tab plays",
      node("fx", "FADER", tag=f"{MEMO} reset:{FX_A}|{FX_B}", messages=(True, False, True, True)), [
          target(2, 2), update(), at(-5000), hand("x", 0.4), *tap(0, 0.8), *tap(200, 0.8),
@@ -380,6 +478,13 @@ case("CHOICE", "a Router's inputs: the count sizes the row and spreads its label
          hear(INPUT, 2), expect(x=1), hand("x", 0), expect(sent=[[INPUT, [1]]]),
          hear(COUNT, 3), expect(x=1, steps=3, sent=[])],
      around=[label(f"row_{i}") for i in range(1, 5)])
+case("CHOICE", "a Router's inputs turned to a column: the count spreads its labels down it",
+     node("col", "RADIO", tag=f"inputs {INPUT} {COUNT} 1 2", steps=2, frame=(100, 20, 40, 400), orientation=0, messages=(True, True, True)), [
+         init(), hear(COUNT, 4),
+         expect({"col_1.frame": [100, 20, 40, 100], "col_2.frame": [100, 120, 40, 100], "col_4.frame": [100, 320, 40, 100],
+                 "col_4.visible": True}, took=[True], steps=4),
+         hear(COUNT, 2), expect({"col_2.frame": [100, 220, 40, 200], "col_3.visible": False}, steps=2)],
+     around=[label(f"col_{i}", frame=(100, 20, 40, 200)) for i in range(1, 5)])
 case("CHOICE", "on a shared page: follows tab t's address, hidden for a Group without it",
      node("mode", "RADIO", tag="names /a/mode|-|/c/mode add mult", steps=2, messages=(True, False, False)), [
          init(), target(2, 3, (0.1, 0.2, 0.3)),
@@ -445,6 +550,10 @@ case("TAB", "picks a page, points its controls at the tab's Group, asks for its 
                                "tab_memory.text": "tabs_main:2"}, color=hexrgb("d98026"), sent=[]),
          notify("resync"), expect({"tabs.notified": [["resync"]]})],
      elsewhere=TAB_TREE)
+case("TAB", "a page of the user's own with tabs asks its own row, <page>_tabs (#836)",
+     node("tabs_main", "RADIO", tag="tabs own_1:1:1:1a8c99", steps=1), [
+         init(), update(), expect({"own_1.visible": True, "own_1_tabs.notified": [["resync"]]}, sent=[])],
+     elsewhere=[label("tab_memory"), node("own_1", "GROUP", children=[node("own_1_tabs")])])
 case("TAB", "a layout sent whole again: takes the step noted in the root's memory",
      node("tabs_main", "RADIO", tag=TABS, steps=3), [
          init(), update(), expect({"page_a.visible": True, "tab_memory.text": "other:1 tabs_main:1"}, x=1,

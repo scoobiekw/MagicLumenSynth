@@ -20,8 +20,9 @@ the app links to it on GitHub. Its "category", one of CATEGORIES, is the submenu
 patch it is in (scoobiekw/MagicLumenSynth#496). tests/test_lumensynth_patch_guides.py checks every
 file has all three.
 """
-import copy
+import functools
 import json
+import os
 from pathlib import Path
 
 from . import rig
@@ -36,57 +37,59 @@ OTHER = "Other"                              # a file whose "category" isn't one
 GUIDES = "https://github.com/scoobiekw/MagicLumenSynth/blob/main/docs/patches/"
 
 
-def _files():
-    """{name: path} of the patch files that name themselves."""
+def _patches():
+    """{name: (path, its fields)} of the patch files that name themselves. The page asks for its
+    menu, which lists them, after every edit, so the folder is listed once for all of them and a
+    file is read again only once it changes."""
+    try:
+        with os.scandir(PATCHES_DIR) as entries:
+            stamp = tuple(sorted((e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in entries if e.name.endswith(".json")))
+    except OSError:
+        return {}
+    return _read_patches(PATCHES_DIR, stamp)
+
+
+@functools.lru_cache(maxsize=2)
+def _read_patches(folder, stamp):
     found = {}
-    for path in sorted(PATCHES_DIR.glob("*.json")):
+    for file, _, _ in stamp:
         try:
-            name = json.loads(path.read_text(encoding="utf-8")).get("name")
+            patch = json.loads((folder / file).read_text(encoding="utf-8"))
+            fields = {k: patch.get(k) for k in ("name", "description", "category")}
         except (OSError, ValueError, AttributeError):
             continue
-        if isinstance(name, str) and name.strip() and name != STARTER:
-            found.setdefault(name.strip(), path)
+        fields = {k: v.strip() if isinstance(v, str) else "" for k, v in fields.items()}
+        if fields["name"] and fields["name"] != STARTER:
+            found.setdefault(fields["name"], (folder / file, fields))
     return found
 
 
 def names():
-    return [STARTER] + sorted(_files(), key=str.lower)
-
-
-def _field(path, key):
-    try:
-        text = json.loads(path.read_text(encoding="utf-8")).get(key)
-    except (OSError, ValueError, AttributeError):
-        return ""
-    return text.strip() if isinstance(text, str) else ""
-
-
-def _description(path):
-    return _field(path, "description")
+    return [STARTER] + sorted(_patches(), key=str.lower)
 
 
 def about(name):
     if name == STARTER:
         return {"description": STARTER_DESCRIPTION, "guide": None}
-    path = _files()[name]                   # KeyError: not a bundled patch
-    return {"description": _description(path), "guide": GUIDES + path.stem + ".md"}
+    path, fields = _patches()[name]         # KeyError: not a bundled patch
+    return {"description": fields["description"], "guide": GUIDES + path.stem + ".md"}
 
 
 def descriptions():
-    return {STARTER: STARTER_DESCRIPTION, **{name: _description(path) for name, path in _files().items()}}
+    return {STARTER: STARTER_DESCRIPTION, **{name: fields["description"] for name, (_, fields) in _patches().items()}}
 
 
 def read(name):
     if name == STARTER:
         return rig.starter()
-    path = _files()[name]                   # KeyError: not a bundled patch
-    return copy.deepcopy(json.loads(path.read_text(encoding="utf-8")))
+    path, _ = _patches()[name]              # KeyError: not a bundled patch
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def categories():
     grouped = {c: [] for c in (*CATEGORIES, OTHER)}
     grouped[STARTER_CATEGORY].append(STARTER)
-    for name, path in sorted(_files().items(), key=lambda kv: kv[0].lower()):
-        category = _field(path, "category")
+    for name, (_, fields) in sorted(_patches().items(), key=lambda kv: kv[0].lower()):
+        category = fields["category"]
         grouped[category if category in CATEGORIES else OTHER].append(name)
     return [(c, names) for c, names in grouped.items() if names]

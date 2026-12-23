@@ -30,7 +30,10 @@ what the generator does well (a usable instrument from any patch, rebuilt as the
 - **Ownership is per page.** A page is **generated** (rebuilt from the patch as today's export
   does) or **edited** (kept as the user left it). Editing a generated page makes it edited;
   "regenerate this page" makes it generated again. A page's menu, order and colour can change
-  without making it edited.
+  without making it edited. *Amended 2026-12-22:* on a page with tabs each tab is generated or
+  edited apart (and what shows on every tab apart from them), since Perform reads as one page of
+  eleven tabs and one moved fader would otherwise freeze them all. Regenerating a tab or a page
+  overwrites the edit there; it is not merged (`docs/controller-layout-document.md`).
 - **The web controller is the primary renderer.** TouchOSC is compiled from the same document as
   a secondary output and gets what it can express. A widget kind may be web-only (the Viewer
   tile, thumbnails): TouchOSC gets a labelled placeholder or nothing. The compile is one-way:
@@ -38,7 +41,11 @@ what the generator does well (a usable instrument from any patch, rebuilt as the
 - **The builder is an edit mode of the web controller**, on the iPad by touch and in a desktop
   browser alike. Editing is off by default and allowed from File > Settings > Web controller
   ("Allow editing"); it is refused while any Output is on air; one tablet edits at a time, and the
-  others see its edits live.
+  others see its edits live. *Amended 2026-12-22, as built:* "on air" is an Output the app can
+  tell is watched, a Full Screen or projector showing on a display or an NDI or OMT Output with a
+  receiver. An Output over Spout or Syphon always sends, received or not (the Performance
+  instrument's Projector does with no display), so counting it would refuse editing on any patch with an
+  Output; the setting is its guard. The maintainer may tighten this.
 - **Behaviour comes only from a fixed set of widget kinds**, each with settings: fader, XY pad,
   joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label,
   destination panel, Viewer tile, thumbnail button, Group picker (#755), and those added later.

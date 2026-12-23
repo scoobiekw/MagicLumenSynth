@@ -49,6 +49,7 @@ import re
 import uuid
 import zlib
 
+from . import controller_flag
 from . import groups
 from . import matrix
 from . import perform
@@ -151,12 +152,18 @@ local function resize(n)
   quiet = true
   self.steps = n
   quiet = false
+  local down = self.orientation == 0 or self.orientation == 2     -- a column (the builder's Turn): its steps' names down it
+  if Orientation ~= nil then down = down or self.orientation == Orientation.NORTH or self.orientation == Orientation.SOUTH end
   local x, w = self.frame.x, self.frame.w / n
+  if down then x, w = self.frame.y, self.frame.h / n end
   for i = 1, MAX do
     local label = self.parent:findByName(self.name .. "_" .. i)
     if label ~= nil then
       label.visible = i <= n
-      if i <= n then
+      if i <= n and down then
+        label.frame.y = math.floor(x + (i - 1) * w + 0.5)
+        label.frame.h = math.floor(w + 0.5)
+      elseif i <= n then
         label.frame.x = math.floor(x + (i - 1) * w + 0.5)
         label.frame.w = math.floor(w + 0.5)
       end
@@ -395,7 +402,7 @@ MEMORY_SCRIPT = """-- Remembered values (after TARGET_SCRIPT): the tag goes on "
 -- once, before the host's resync answers. Messages are off while they're set, and back on the
 -- next frame, so showing one never sends it to the host. Moving the control keeps its value too.
 local memory = {}                       -- target -> var -> the value last heard or set
-local where = nil                       -- an address in lower case -> {var, target}
+local where = nil                       -- an address in lower case -> {{var, target}, ...}: a control may play one on several tabs
 local listed = 0                        -- the addresses listed: the receive-only messages at the end
 local resume = nil                      -- the messages' enabled flags, restored next frame
 
@@ -408,7 +415,9 @@ local function learn()
       for a in string.gmatch(list, "[^|]+") do
         t = t + 1
         if a ~= "-" then
-          where[string.lower(a)] = {var, t}
+          local at = string.lower(a)
+          if where[at] == nil then where[at] = {} end
+          where[at][#where[at] + 1] = {var, t}
           listed = listed + 1
         end
       end
@@ -428,11 +437,14 @@ end
 
 function onReceiveOSC(message)
   if where == nil then learn() end
-  local w = where[string.lower(message[1])]
-  if w == nil then return false end
-  local arg = message[2][1]
-  if arg ~= nil then keep(w[2], w[1], arg.value) end
-  return w[2] ~= (target or 1)          -- another target's: kept, not shown
+  local places = where[string.lower(message[1])]
+  if places == nil then return false end
+  local arg, shown = message[2][1], false
+  for _, w in ipairs(places) do
+    if arg ~= nil then keep(w[2], w[1], arg.value) end
+    if w[2] == (target or 1) then shown = true end
+  end
+  return not shown                      -- other targets' alone: kept, not shown
 end
 
 function onValueChanged(key)
@@ -668,7 +680,7 @@ function onValueChanged(key)
   end
   local page = root:findByName(tab[1], true)
   if page ~= nil and (page.tag or "") == "" then        -- Perform or Setup: its own tab row asks
-    local inner = page:findByName("tabs") or page:findByName("setup_tabs")
+    local inner = page:findByName("tabs") or page:findByName("setup_tabs") or page:findByName(page.name .. "_tabs")
     if inner ~= nil then
       inner:notify("resync")
       return
@@ -2092,7 +2104,7 @@ def nest_camera(pp, name, inst, port, camera, salvos):
     gid = pp.group_of.get(src)
     if gid is not None and gid != pp.group_of.get(inst.id):
         controls = [(c.get("name") or _readable(c["id"]), pp.resolve(*c["param"]))
-                    for c in pp.controls_on(pp.by_id[gid]) if groups.on_touchosc(c) and c["param"][0] == camera.id]
+                    for c in pp.controls_on(pp.by_id[gid]) if groups.on_controller(c) and c["param"][0] == camera.id]
     else:
         controls = [(p.name or _readable(p.id), (camera, p)) for p in camera.manifest.parameters
                     if p.id in first]
@@ -2243,7 +2255,9 @@ def recall_buttons(name, inst, frame, colour, columns=None):
 
 
 def _marked(inst):
-    return performance_marks.marked(inst.manifest, inst.extra)
+    """The instance's Performance marks that are on the controller (controller_flag.py)."""
+    off = controller_flag.off(inst.manifest, inst.extra)
+    return [pid for pid in performance_marks.marked(inst.manifest, inst.extra) if pid not in off]
 
 
 def frame_line(n, frame):
@@ -2629,6 +2643,8 @@ SPRING_SCRIPT = """\
 -- runs only while the fader is held. Its messages send as any fader's; the tag's word
 -- "spring:<address>|...|-" gives, for each block of them, the speed's address ("-": an ordinary
 -- parameter's). Let go, the fader goes back to its middle and sends 0 to the one the touch began on.
+-- "<address>/reset" is a parameter that is no speed, sprung in the builder (#688): let go, it is
+-- reset to its value in the patch as saved, and the host's feedback moves the fader there.
 local springs, driving = nil, nil
 
 local function spring()
@@ -2653,11 +2669,417 @@ function onValueChanged(key)
   elseif driving ~= nil then
     local address = driving
     driving = nil
+    if string.sub(address, -6) == "/reset" then
+      sendOSC(address)
+      return
+    end
     if spring() == address then self.values.x = 0.5 end
     sendOSC(address, 0)
   end
 end
 """
+
+HOLD_SCRIPT = """\
+-- A button held to act for MagicLumenSynth (#688), after any other script of the control: the
+-- tag's word "hold:<seconds>:<toggle or press>:<address>|...|-" gives how long, and for each block of
+-- its messages (which only receive) the address it plays ("-": none), the first block enabled the
+-- one it plays now (TARGET_SCRIPT's). Held that long, its ring (<button>_ring) fills and it sends:
+-- a toggle the other of 1 and 0, a press the address alone; let go sooner it sends nothing. A
+-- toggle is lit while the host says it is on.
+local wait, toggles, plays = nil, false, {}
+local ring, pressed, sent = nil, nil, false
+local quiet = false
+local states = {}                       -- an address in lower case -> whether the host says it is on
+local hold_init, hold_changed, hold_heard = init, onValueChanged, onReceiveOSC
+local hold_update, hold_retargeted = update, retargeted
+
+local function playing()
+  if wait == nil then
+    local seconds, what, list = string.match(self.tag or "", "hold:([%d%.]+):(%a+):(%S+)")
+    wait, toggles, plays = tonumber(seconds) or 0, what == "toggle", {}
+    for a in string.gmatch(list or "", "[^|]+") do plays[#plays + 1] = a end
+  end
+  local msgs = self.messages.OSC
+  local per = #msgs / math.max(1, #plays)
+  for i, a in ipairs(plays) do
+    local m = msgs[(i - 1) * per + 1]
+    if a ~= "-" and m ~= nil and m.enabled then return a end
+  end
+  return nil
+end
+
+local function fill(v)
+  if ring == nil then ring = self.parent:findByName(self.name .. "_ring") end
+  if ring ~= nil then ring.values.x = v end
+end
+
+local function lit()
+  if pressed ~= nil then return end
+  local a = playing()
+  quiet = true
+  if toggles and a ~= nil and states[string.lower(a)] then self.values.x = 1 else self.values.x = 0 end
+  quiet = false
+end
+
+function init()
+  if hold_init ~= nil then hold_init() end
+  fill(0)
+end
+
+function onValueChanged(key)
+  if quiet then return end
+  if hold_changed ~= nil then hold_changed(key) end
+  if key == "touch" then
+    if self.values.touch then
+      pressed, sent = getMillis(), false
+    else
+      pressed = nil
+      fill(0)
+      lit()
+    end
+  elseif key == "x" then
+    lit()                               -- the button's own release, come after the touch ended
+  end
+end
+
+function onReceiveOSC(message)
+  playing()
+  local path, arg = string.lower(message[1]), message[2][1]
+  for _, a in ipairs(plays) do
+    if string.lower(a) == path then
+      if arg ~= nil then states[path] = (tonumber(arg.value) or 0) > 0.5 end
+      lit()
+      return true
+    end
+  end
+  if hold_heard ~= nil then return hold_heard(message) end
+  return false
+end
+
+function update()
+  if hold_update ~= nil then hold_update() end
+  if pressed == nil or sent then return end
+  local a = playing()
+  local t = 1
+  if wait > 0 then t = (getMillis() - pressed) / (wait * 1000) end
+  if t < 1 then
+    fill(t)
+    return
+  end
+  sent = true
+  fill(1)
+  if a == nil then return end
+  if not toggles then
+    sendOSC(a)
+    return
+  end
+  local on = not states[string.lower(a)]
+  states[string.lower(a)] = on
+  if on then sendOSC(a, 1) else sendOSC(a, 0) end
+end
+
+function retargeted()
+  if hold_retargeted ~= nil then hold_retargeted() end
+  pressed = nil
+  fill(0)
+  lit()
+end
+"""
+
+
+COLOUR_SCRIPT = """\
+-- A control in a colour of its own for MagicLumenSynth (#688), after every other script of the
+-- control: the tab row's notify "target" {t, n, r, g, b} points it at tab t's Group as ever, but
+-- without tab t's colour, so it keeps the one it was given in the builder.
+local coloured = onReceiveNotify
+function onReceiveNotify(key, value)
+  if key == "target" then value = {value[1], value[2]} end
+  if coloured ~= nil then coloured(key, value) end
+end
+"""
+
+
+COLOUR_PAD_SCRIPT = """\
+-- A colour pad for MagicLumenSynth (#688), an XY pad that picks a colour, after any other script of
+-- the control: its hue from left to right, and upwards from black through the full colour, halfway,
+-- to white. The tag's word "colour:<address>|...|-" gives, for each block of its messages (which
+-- only receive), the address it plays ("-": none), the first block enabled the one it plays now
+-- (TARGET_SCRIPT's). Moved, it sends that address the red, green and blue, 0 to 1, and is drawn in
+-- them; the host's colour ("#rrggbb") for each address is kept, and the one it plays shown.
+local plays = nil
+local heard = {}                        -- an address in lower case -> {r, g, b} the host has, or was sent
+local quiet = false
+local pad_heard, pad_notified = onReceiveOSC, onReceiveNotify
+
+local function playing()
+  if plays == nil then
+    plays = {}
+    for a in string.gmatch(string.match(self.tag or "", "colour:(%S+)") or "", "[^|]+") do plays[#plays + 1] = a end
+  end
+  local msgs = self.messages.OSC
+  for i, a in ipairs(plays) do
+    if a ~= "-" and msgs[i] ~= nil and msgs[i].enabled then return a end
+  end
+  return nil
+end
+
+local function within(v) return math.max(0, math.min(1, v)) end
+
+local function mixed(x, y)
+  local h = x * 6
+  local c = {within(math.abs(h - 3) - 1), within(2 - math.abs(h - 2)), within(2 - math.abs(h - 4))}
+  for i = 1, 3 do
+    if y <= 0.5 then c[i] = c[i] * y * 2 else c[i] = c[i] + (1 - c[i]) * (y * 2 - 1) end
+  end
+  return c
+end
+
+local function drawn(c)                 -- a near black still shows where the pad is
+  local low = math.max(0, 0.2 - math.max(c[1], c[2], c[3]))
+  self.color = Color(c[1] + low, c[2] + low, c[3] + low)
+end
+
+local function show()
+  local a = playing()
+  local c = a ~= nil and heard[string.lower(a)] or nil
+  if c == nil or self.values.touch then return end
+  local most, least = math.max(c[1], c[2], c[3]), math.min(c[1], c[2], c[3])
+  local d = most - least
+  quiet = true
+  if d > 0 then                         -- a grey has no hue: it stays where it was across
+    local h
+    if most == c[1] then h = (c[2] - c[3]) / d
+    elseif most == c[2] then h = 2 + (c[3] - c[1]) / d
+    else h = 4 + (c[1] - c[2]) / d end
+    if h < 0 then h = h + 6 end
+    self.values.x = h / 6
+  end
+  self.values.y = (most + least) / 2
+  quiet = false
+  drawn(c)
+end
+
+function onValueChanged(key)
+  if quiet or (key ~= "x" and key ~= "y") then return end
+  local a = playing()
+  if a == nil then return end
+  local c = mixed(self.values.x, self.values.y)
+  heard[string.lower(a)] = c
+  drawn(c)
+  sendOSC(a, c[1], c[2], c[3])
+end
+
+function onReceiveOSC(message)
+  playing()
+  local path, arg = string.lower(message[1]), message[2][1]
+  for _, a in ipairs(plays) do
+    if string.lower(a) == path then
+      local r, g, b = string.match(tostring(arg ~= nil and arg.value or ""), "^#(%x%x)(%x%x)(%x%x)$")
+      if r ~= nil then heard[path] = {tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255} end
+      show()
+      return true
+    end
+  end
+  if pad_heard ~= nil then return pad_heard(message) end
+  return false
+end
+
+function onReceiveNotify(key, value)
+  if pad_notified ~= nil then
+    if key == "target" then pad_notified(key, {value[1], value[2]}) else pad_notified(key, value) end
+  end
+  if key == "target" then show() end
+end
+"""
+
+
+ROCKER_HOLD_MS = 400                    # a zoom rocker's button repeats once held this long
+ROCKER_GAP = 2                          # between its two buttons
+ROCKER_SCRIPT = """\
+-- A zoom rocker's button for MagicLumenSynth (#688), which nudges a value up or down: the tag is
+-- "rocker <fader> <step> <repeat>". A press moves the fader named <fader>, beside it, by <step> of
+-- its range (its sign the way), and again every <repeat> ms (0: never) once held HOLD ms. The
+-- fader, which takes no touch, sends the value and shows it, and stops at its ends. On a page
+-- several Groups share, the tab row's notify "target" {t, n, r, g, b} gives it tab t's colour and
+-- hides it, with its sign, for a Group without the fader (the fader's tag's mask, TARGET_SCRIPT's).
+local HOLD = %(hold)d
+local name, step, every = nil, 0, 0
+local due = nil                         -- when a held button nudges again
+
+local function fader()
+  if name == nil then
+    name, step, every = string.match(self.tag or "", "^rocker (%%S+) (%%S+) (%%S+)")
+    step, every = tonumber(step) or 0, tonumber(every) or 0
+  end
+  if name == nil then return nil end
+  return self.parent:findByName(name)
+end
+
+local function nudge()
+  local f = fader()
+  if f ~= nil then f.values.x = math.max(0, math.min(1, f.values.x + step)) end
+end
+
+function onValueChanged(key)
+  if key ~= "x" then return end
+  if self.values.x > 0.5 then
+    nudge()
+    due = getMillis() + HOLD
+  else
+    due = nil
+  end
+end
+
+function update()
+  if due == nil or every <= 0 then return end
+  local now = getMillis()
+  if now < due then return end
+  nudge()
+  due = now + every
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  local f = fader()
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  local has = f == nil or string.sub(f.tag or "", value[1], value[1]) == "1"
+  self.visible = has
+  local l = self.parent:findByName(self.name .. "_label")
+  if l ~= nil then l.visible = has end
+end
+""" % {"hold": ROCKER_HOLD_MS}
+
+
+def rocker(fader, frame, colour, step, repeat, lying, visible=True):
+    """A zoom rocker's two buttons (ROCKER_SCRIPT) for the fader named `fader`, in `frame`: up
+    (<fader>_up, "+") over down (<fader>_down, "\u2212"), or `lying`, down at the left of up; each
+    nudges by `step` of the fader's range and repeats every `repeat` s while held. Each button,
+    then its sign."""
+    x, y, w, h = frame
+    if lying:
+        half = (w - ROCKER_GAP) // 2
+        places = (("_up", "+", (x + w - half, y, half, h), step), ("_down", "\u2212", (x, y, half, h), -step))
+    else:
+        half = (h - ROCKER_GAP) // 2
+        places = (("_up", "+", (x, y, w, half), step), ("_down", "\u2212", (x, y + h - half, w, half), -step))
+    out = []
+    for suffix, text, place, by in places:
+        name = fader + suffix
+        out += [node("BUTTON", name, place, [prop("color", "c", colour), prop("buttonType", "i", 0), prop("visible", "b", visible),
+                                             prop("tag", "s", f"rocker {fader} {by:g} {round(repeat * 1000)}"),
+                                             prop("script", "s", ROCKER_SCRIPT)],
+                     values=value("x", 0) + value("touch", "false")),
+                label(name + "_label", text, place, 22, visible=visible)]
+    return out
+
+
+WHEEL_LINES = 24                        # the lines across a wheel in TouchOSC (a fader's grid; the page draws its own, turning)
+WHEEL_SCRIPT = """\
+-- A wheel for MagicLumenSynth (#688): an endless control seen edge-on, dragged along its length
+-- as a scroll wheel is. It is a fader whose own value is only where the finger is: the tag is
+-- "wheel <fader> <sensitivity> <1: a double tap resets>", and each move of the finger nudges the
+-- fader named <fader>, beside it, by the distance moved times <sensitivity> (how much of the
+-- value's range a drag from one end of the wheel to the other covers). That fader, which takes no
+-- touch, sends the value and shows it, and stops at its ends: the wheel has no position of its
+-- own and no end, and let go its handle goes back to its middle.
+-- The first value of a touch is where the finger landed, which moves nothing: TouchOSC jumps a
+-- fader there, after the touch begins or just before it (within JUMP ms, as DOUBLE_TAP_SCRIPT finds).
+-- Two taps (each a touch of at most TAP ms that travels no more than STILL, the second starting
+-- within GAP ms of the first's end) reset the parameter the fader plays now: <its address>/reset,
+-- the address from the fader's own tag's "reset:" word for its first enabled block of messages
+-- (DOUBLE_TAP_SCRIPT's). A tap moves no value, so there is nothing to put back first.
+-- On a page several Groups share, the tab row's notify "target" {t, n, r, g, b} gives it tab t's
+-- colour and hides it for a Group without the fader (the fader's tag's mask, TARGET_SCRIPT's).
+local TAP, GAP, STILL, JUMP = %(tap)d, %(gap)d, %(still)s, 40
+local name, sensitivity, resets = nil, 0, false
+local last = nil                        -- where the finger was, once it has landed
+local jumped = -1000                    -- when the wheel's value last changed with no finger on it
+local down, tapped, travelled = nil, nil, 0
+local quiet = false
+
+local function fader()
+  if name == nil then
+    local s, r
+    name, s, r = string.match(self.tag or "", "^wheel (%%S+) (%%S+) (%%S+)")
+    sensitivity, resets = tonumber(s) or 0, r == "1"
+  end
+  if name == nil then return nil end
+  return self.parent:findByName(name)
+end
+
+local function reset()
+  local f = fader()
+  if f == nil or not resets then return end
+  local list = string.match(f.tag or "", "reset:(%%S+)")
+  local i = 0
+  for address in string.gmatch(list or "", "[^|]+") do
+    i = i + 1
+    local m = f.messages.OSC[i]
+    if address ~= "-" and m ~= nil and m.enabled then
+      sendOSC(address .. "/reset")
+      return
+    end
+  end
+end
+
+local function touched(on)
+  local now = getMillis()
+  if on then
+    down, travelled, last = now, 0, nil
+    if now - jumped < JUMP then last = self.values.x end       -- it jumped to the finger before the touch
+    return
+  end
+  local tap = down ~= nil and now - down <= TAP and travelled <= STILL
+  if not tap then
+    tapped = nil
+  elseif tapped ~= nil and down - tapped <= GAP then
+    tapped = nil
+    reset()
+  else
+    tapped = now
+  end
+  down, last = nil, nil
+  quiet = true
+  self.values.x = 0.5
+  quiet = false
+end
+
+function onValueChanged(key)
+  if key == "touch" then
+    touched(self.values.touch)
+  elseif key == "x" and not quiet then
+    local x = self.values.x
+    if not self.values.touch then
+      jumped = getMillis()
+    elseif last == nil then
+      last = x
+    else
+      local f = fader()
+      local by = x - last
+      last, travelled = x, travelled + math.abs(by)
+      if f ~= nil then f.values.x = math.max(0, math.min(1, f.values.x + by * sensitivity)) end
+    end
+  end
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  local f = fader()
+  if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+  self.visible = f == nil or string.sub(f.tag or "", value[1], value[1]) == "1"
+end
+""" % {"tap": TAP_MS, "gap": DOUBLE_TAP_MS, "still": TAP_STILL}
+
+
+def wheel(fader, frame, colour, sensitivity, lying, reset=True, visible=True):
+    """A wheel (WHEEL_SCRIPT) for the fader named `fader`: <fader>_wheel, a fader with no bar whose
+    script nudges that one by `sensitivity` of its range for a drag from end to end; `lying`,
+    across. `reset`: two taps reset what the fader plays."""
+    return node("FADER", fader + "_wheel", frame,
+                [prop("color", "c", colour), prop("orientation", "i", 1 if lying else 0), prop("bar", "b", False),
+                 prop("gridSteps", "i", WHEEL_LINES), prop("visible", "b", visible),
+                 prop("tag", "s", f"wheel {fader} {sensitivity:g} {int(bool(reset))}"), prop("script", "s", WHEEL_SCRIPT)],
+                values=value("x", 0.5) + value("touch", "false"))
 
 
 def is_spring(ip):
@@ -2920,7 +3342,7 @@ def _parts(pp, g, pickers):
     its page takes ("touchosc_page", #654), so a choice among them can be a grid. A Control of one input's port
     (a Compositor's mode3, of layer3) goes with the chain feeding that input (into_<id>), as the
     rig's Layer 2 has its blend mode."""
-    controls = [(c, pp.resolve(*c["param"])) for c in pp.controls_on(g) if groups.on_touchosc(c)]
+    controls = [(c, pp.resolve(*c["param"])) for c in pp.controls_on(g) if groups.on_controller(c)]
     controls = [(c, ip) for c, ip in controls if ip is not None]
     shown = {tuple(c["param"]) for c, _ in controls}
     chains = pp.chains(g, pickers)
@@ -3458,6 +3880,9 @@ def plan(patch, instances):
         fresh = [ip for ip in slot.present if (ip[0].id, ip[1].id) not in seen]
         if not fresh:
             return False
+        if not any(controller_flag.shown(inst.manifest, inst.extra, p.id) for inst, p in slot.present):
+            seen.update((inst.id, p.id) for inst, p in fresh)       # kept off the controller (#688): not left out
+            return False
         if slot.present[0][1].type not in CONTROLS:
             left_out.extend((inst.id, p.id) for inst, p in fresh)
             seen.update((inst.id, p.id) for inst, p in fresh)
@@ -3773,17 +4198,21 @@ def _size_for(text, width, sizes):
     return next((s for s in sizes if len(text) * TEXT_PX[s] <= width), sizes[-1])
 
 
-def _fader_nodes(pp, name, slot, frame, colour, orientation=0):
+def _fader_nodes(pp, name, slot, frame, colour, orientation=0, spring=False):
+    """A fader. `spring`: one that goes back to its parameter's saved value when let go, whatever
+    it plays (the builder's setting; a speed, is_spring, always springs, to 0)."""
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
     remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
     msgs += _remembering(remember)
     springs = [is_spring(ip) for ip in slot.params]
     word = reset_word([None if s else a for s, a in zip(springs, slot.addresses())])
-    if any(springs):
+    if spring:
+        word = "spring:" + "|".join("-" if a is None else a if s else a + "/reset" for s, a in zip(springs, slot.addresses())) + " " + word
+    elif any(springs):
         word = spring_word([ip if s else None for s, ip in zip(springs, slot.params)]) + " " + word
     props = (_shared_props(slot, colour, remember=remember, word=word) + [prop("orientation", "i", orientation)]
-             + _script(slot, (SPRING_SCRIPT if any(springs) else "") + DOUBLE_TAP_SCRIPT, remember=bool(remember)))
+             + _script(slot, (SPRING_SCRIPT if spring or any(springs) else "") + DOUBLE_TAP_SCRIPT, remember=bool(remember)))
     return node("FADER", name, frame, props,
                 values=value("x", pp.saved_norm(slot.present[0])) + value("touch", "false"), messages=msgs)
 
@@ -4677,29 +5106,39 @@ def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
     pager's steps, their colours and kinds ("perform", "setup", "slot", "matrix"). (bar, [menus])."""
     perform = kinds.index("perform")
     setup = kinds.index("setup") if "setup" in kinds else None
-    lines = [f"{perform} perform {_hex(colours[perform])} Perform"]
-    tiles = {item: [] for item, _ in MENU_ITEMS}
-    for k, ((text, _, _, _), colour, kind) in enumerate(zip(steps, colours, kinds)):
-        if kind in MENU_KINDS:
-            tiles[MENU_KINDS[kind]].append((f"master_{k + 1}", text, colour, f"go:{k}"))
-            lines.append(f"{k} {MENU_KINDS[kind]} {_hex(colour)} {text}")
-    for j, ((text, _, _, _), colour) in enumerate(zip(setup_tabs, setup_colours)):
-        go = f"{setup}:setup_tabs:{j}"
-        tiles["setup"].append((f"setup_tabs_{j + 1}", text, colour, f"go:{go}"))
-        lines.append(f"{go} setup {_hex(colour)} {text}")
+    pages = [(str(perform), "perform", colours[perform], "Perform")]
+    pages += [(str(k), MENU_KINDS[kind], colour, text) for k, ((text, _, _, _), colour, kind) in enumerate(zip(steps, colours, kinds))
+              if kind in MENU_KINDS]
+    pages += [(f"{setup}:setup_tabs:{j}", "setup", colour, text) for j, ((text, _, _, _), colour) in enumerate(zip(setup_tabs, setup_colours))]
+    return bar_of(pages, None if setup is None else colours[setup])
+
+
+def tile_name(go):
+    """The name of the menu tile that shows the page at `go` ("<step>", or "<step>:<row>:<its step>"): that step's of its row."""
+    row, step = ("master", go) if ":" not in go else go.split(":")[1:]
+    return f"{row}_{int(step) + 1}"
+
+
+def bar_of(pages, setup_colour):
+    """The top bar of `pages`, [(its "go", the item it is under: "perform" or one of MENU_ITEMS, its
+    colour, its text)] in the order the menus list them: (bar, [menus]). `setup_colour`: the Setup
+    item's own; Inputs and Routing have their first page's."""
+    lines = [f"{go} {item} {_hex(colour)} {text}" for go, item, colour, text in pages]
+    tiles = {item: [(tile_name(go), text, colour, f"go:{go}") for go, i, colour, text in pages if i == item] for item, _ in MENU_ITEMS}
+    go, _, main, called = next(p for p in pages if p[1] == "perform")
     y, h = BAR_Y, BAR_ITEM_H
-    kids = _bar_item("perform", "Perform", (MARGIN, y, BAR_W, h), colours[perform], f"go:{perform}")
+    kids = _bar_item("perform", called, (MARGIN, y, BAR_W, h), main, f"go:{go}")
     menus, x = [], MARGIN + BAR_W + MARGIN
     for item, text in MENU_ITEMS:
         if not tiles[item]:
             continue
         at = SIZE[0] - MARGIN - BAR_W if item == "setup" else x
-        colour = colours[setup] if item == "setup" else tiles[item][0][2]
+        colour = setup_colour if item == "setup" and setup_colour else tiles[item][0][2]
         kids += _bar_item(item, text + " \u25be", (at, y, BAR_W, h), colour, f"open:menu_{item}")
         menus.append(_menu(item, at, tiles[item]))
         if item != "setup":
             x += BAR_W + MARGIN
-    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), colours[perform], "close", visible=False)
+    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), main, "close", visible=False)
     bar = node("GROUP", "bar", (0, 0, SIZE[0], TOP_H), [prop("background", "b", False), prop("interactive", "b", True),
                                                         prop("tag", "s", "\n".join(lines)), prop("script", "s", BAR_SCRIPT)],
                children=kids)
@@ -4716,7 +5155,12 @@ def for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=Non
     opened or saved (Host.saved_patch), whose values are the faders' and XY pads' TouchOSC defaults,
     where a double-tap puts them back (#652); None: `patch`'s."""
     xml, info = xml_for_patch(patch, instances, title, palette, saved)
-    return zlib.compress(xml.encode("utf-8"), 9), info
+    return packed(xml), info
+
+
+def packed(xml):
+    """A layout's XML (text) as a .tosc file's bytes."""
+    return zlib.compress(xml.encode("utf-8"), 9)
 
 
 def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=None, thumbs=False):

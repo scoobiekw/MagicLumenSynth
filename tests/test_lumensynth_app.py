@@ -47,6 +47,7 @@ from lumensynth import window  # noqa: E402
 from lumensynth.osc import build_message  # noqa: E402
 from lumensynth.osc import parse_packet  # noqa: E402
 from test_lumensynth_midi import rtp  # noqa: E402
+from test_lumensynth_web_controller import Page  # noqa: E402
 
 
 def free_tcp_port():
@@ -322,7 +323,7 @@ def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pa
     assert got["controller_serving"]["running"] is False and got["controller_serving"]["qr"] is None
     try:
         saved = app.post("/api/settings", {"controller": {"on": True}})
-        assert saved["ok"] and saved["controller"] == {"on": True, "code": code}
+        assert saved["ok"] and saved["controller"] == {"on": True, "code": code, "editing": False}
         serving = saved["controller_serving"]
         assert serving["running"] and serving["port"] == app.controller_port, serving
         assert serving["urls"][0].endswith(f":{app.controller_port}/?k={code}")
@@ -341,6 +342,36 @@ def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pa
         assert app.json("/api/settings")["controller"] == fresh["controller"]       # kept
     finally:
         off = app.post("/api/settings", {"controller": {"on": False}})
+    assert off["ok"] and off["controller_serving"]["running"] is False
+    # the layout editor (#688) is served to this computer alone while the web controller is off
+    opened = app.post("/api/controller/editor", {})
+    assert opened["ok"] and opened["url"].startswith(f"http://127.0.0.1:{app.controller_port}/?k=") and opened["url"].endswith("&host=1")
+    with urllib.request.urlopen(opened["url"], timeout=5) as r:
+        assert r.status == 200
+    assert app.json("/api/settings")["controller_serving"]["running"] is False          # to the tablets it is off
+    try:
+        serving = app.post("/api/settings", {"controller": {"on": True}})["controller_serving"]     # on: to every network
+        assert serving["running"] and serving["urls"]
+    finally:
+        assert app.post("/api/settings", {"controller": {"on": False}})["controller_serving"]["running"] is False
+
+
+def test_an_open_controller_page_is_told_when_allow_editing_changes(app):
+    # scoobiekw/MagicLumenSynth#841: the page shows or hides Edit layout without a reload
+    code = app.json("/api/settings")["controller"]["code"]
+    try:
+        assert app.post("/api/settings", {"controller": {"on": True}})["controller_serving"]["running"]
+        page = Page(app.controller_port, code=code)
+        try:
+            assert page.until(lambda m: "hello" in m, timeout=10)["hello"]["edit"] is False
+            assert app.post("/api/settings", {"controller": {"editing": True}})["controller"]["editing"] is True
+            assert page.until(lambda m: "edit" in m, timeout=10) == {"edit": True}
+            assert app.post("/api/settings", {"controller": {"editing": False}})["controller"]["editing"] is False
+            assert page.until(lambda m: "edit" in m, timeout=10) == {"edit": False}
+        finally:
+            page.close()
+    finally:
+        off = app.post("/api/settings", {"controller": {"on": False, "editing": False}})
     assert off["ok"] and off["controller_serving"]["running"] is False
 
 
@@ -2012,6 +2043,21 @@ def test_an_instances_performance_marks_are_in_the_state_and_the_page_toggles_th
     page = app.get("/")[0].decode()
     for hook in ('"Mark for performance"', '"mark_for_performance"', "markItem(inst, p.id)"):
         assert hook in page, hook
+
+
+def test_the_page_puts_a_parameter_on_the_controller_or_leaves_it_off(app):
+    # #835: right-click a parameter, or a Group's Control in its panel > On the controller
+    mixer = next(i for i in app.json("/api/state")["instances"] if i["module_id"] == "mixer")
+    assert mixer["off_controller"] == []
+    flag = {"op": "on_controller", "param": [mixer["id"], "crossfade"], "shown": False}
+    assert app.post("/api/edit", {"edits": [flag]})["ok"]
+    try:
+        assert instance(app.json("/api/state"), mixer["id"])["off_controller"] == ["crossfade"]
+    finally:
+        assert app.post("/api/edit", {"edits": [{**flag, "shown": True}]})["ok"]
+    assert instance(app.json("/api/state"), mixer["id"])["off_controller"] == []
+    page = app.get("/")[0].decode()
+    assert page.count("controllerItem({") == 2      # a parameter's menu, and a Group Control's
 
 
 def test_the_clock_pane_shows_the_source_that_leads_and_settings_orders_them(app):
