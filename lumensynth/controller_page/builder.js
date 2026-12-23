@@ -779,7 +779,7 @@ function merged(m) {                    // the state, of which the host says wha
   return s;
 }
 builder.heard = m => {
-  const done = pending.length && pending[0].n === m.n ? pending.shift() : null;
+  const done = pending.length && m.n !== undefined && pending[0].n === m.n ? pending.shift() : null;
   settle();
   if (!done && m.n < since) return;     // an edit asked again has the number it had before the last start
   asking = false;

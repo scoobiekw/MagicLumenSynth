@@ -355,6 +355,24 @@ def test_an_edit_the_app_started_again_since_knows_nothing_of_is_in_doubt_and_ed
     assert controller_layout.FIELD not in host.patch()
 
 
+@in_a_browser
+def test_an_edit_not_sent_yet_is_not_answered_by_a_message_with_no_number(page, monkeypatch):
+    host, builder, b = page
+    begin = builder.begin
+
+    def told_first(who):                        # its editing is over, before it is told it may
+        who.tell(None, error="Video Out is on air")
+        return begin(who)
+    monkeypatch.setattr(builder, "begin", told_first)
+    b.evaluate(f"{BUILDER}.select({FADER_ID})")
+    b.evaluate("window.clicked = false; window.waiting = setInterval(() => { if (document.body.className !== 'off') return;"
+               " clearInterval(window.waiting); document.getElementById('edelete').click(); window.clicked = true; }, 1); 0")
+    builder.editor.drop()
+    until_true(b, f"window.clicked && {TOAST}", why="the page never said anything")
+    said = b.evaluate("document.getElementById('etoast').textContent")
+    assert said == "Video Out is on air. Your last edit may not have been made" and controller_layout.FIELD not in host.patch()
+
+
 BOXES = """(() => { const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
     return {bar: box(document.getElementById('ebar')), library: box(document.getElementById('eadd')), window: [innerWidth, innerHeight],
             buttons: [...document.querySelectorAll('#ebar button')].filter(e => e.offsetWidth).map(e => [e.id, ...box(e)])}; })()"""
