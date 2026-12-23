@@ -277,3 +277,29 @@ def test_a_text_and_a_box_are_added_and_the_text_is_set_from_edit(page):
     b.evaluate("document.getElementById('eedit').click()")
     b.evaluate("(() => { const f = document.getElementById('ename'); f.value = 'Act two'; f.dispatchEvent(new Event('change')); })()")
     until_true(b, "[...document.querySelectorAll('.n')].some(e => e.textContent === 'Act two' && e.getClientRects().length)", why="the text isn't drawn")
+
+
+BOXES = """(() => { const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+    return {bar: box(document.getElementById('ebar')), library: box(document.getElementById('eadd')), window: [innerWidth, innerHeight],
+            buttons: [...document.querySelectorAll('#ebar button')].filter(e => e.offsetWidth).map(e => [e.id, ...box(e)])}; })()"""
+
+
+@in_a_browser
+def test_in_a_narrow_window_every_button_of_the_bar_is_on_screen_and_clear_of_the_library(page):
+    """The user, 2026-12-22: "up arrow to move edit bar draws half off screen on ipad"."""
+    _, _, b = page
+    for width, height in ((1024, 768), (820, 1180), (768, 1024)):
+        b.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+        until_true(b, f"innerWidth === {width}")
+        for top in (False, True):
+            if b.evaluate("document.getElementById('ebar').classList.contains('top')") != top:
+                b.evaluate("document.getElementById('eflip').click()")
+            until_true(b, "document.documentElement.style.getPropertyValue('--ebar') === document.getElementById('ebar').offsetHeight + 'px'",
+                       why="the page never learnt the bar's height")
+            seen = b.evaluate(BOXES)
+            assert seen["window"] == [width, height] and len(seen["buttons"]) >= 14
+            for name, left, over, right, under in seen["buttons"]:
+                assert left >= 0 and over >= 0 and right <= width and under <= height, (name, width, top)
+            bar, library = seen["bar"], seen["library"]
+            assert library[1] >= bar[3] or library[3] <= bar[1], (width, top, bar, library)
+            assert library[0] >= 0 and library[1] >= 0 and library[2] <= width and library[3] <= height

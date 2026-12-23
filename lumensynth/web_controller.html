@@ -88,8 +88,8 @@ html.editing #ebtn,html.editing #vbtn,html.host #edone{display:none}
 #eov .eb.u{border:1px dotted #aaa;background:#8886}
 #eov .eb.s{border:2px solid #2bd67b;background:#2bd67b26;z-index:2}
 #eov .eh{position:absolute;width:14px;height:14px;margin:-8px;background:#2bd67b;border:2px solid #000;border-radius:3px}
-#ebar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(4px,env(safe-area-inset-bottom));z-index:8;display:none;align-items:center;gap:5px;
-  max-width:calc(100vw - 8px);background:#101010f2;border:1px solid #555;border-radius:10px;padding:5px 6px;touch-action:manipulation;white-space:nowrap}
+#ebar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(4px,env(safe-area-inset-bottom));z-index:8;display:none;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;
+  box-sizing:border-box;width:max-content;max-width:calc(100vw - 8px);background:#101010f2;border:1px solid #555;border-radius:10px;padding:5px 6px;touch-action:manipulation;white-space:nowrap}
 #ebar.top{bottom:auto;top:max(4px,env(safe-area-inset-top),var(--bar,0px))}
 html.editing #ebar{display:flex}
 #ebar button,#emenu button,#eadd button{font:600 13px system-ui,-apple-system,sans-serif;background:#262626;color:#eee;border:1px solid #555;border-radius:7px;padding:5px 10px}
@@ -98,24 +98,25 @@ html.editing #ebar{display:flex}
 #ebar .emode{display:flex}
 #ebar .emode button:first-child{border-radius:7px 0 0 7px}
 #ebar .emode button:last-child{border-radius:0 7px 7px 0;border-left:0}
-#ewhat{color:#bbb;font-size:12px;min-width:60px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+#ewhat{color:#bbb;font-size:12px;flex:1 1 60px;min-width:60px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
 #ewarn{color:#ffb020 !important}
 #emenu{position:fixed;z-index:9;display:none;background:#101010f5;border:1px solid #555;border-radius:10px;padding:6px;touch-action:pan-y;
-  left:calc((100vw - var(--shelf,0px))/2);transform:translateX(-50%);bottom:calc(max(4px,env(safe-area-inset-bottom)) + 46px);max-width:calc(100vw - 12px);max-height:60vh;overflow:auto}
-#ebar.top~#emenu{bottom:auto;top:calc(max(4px,env(safe-area-inset-top),var(--bar,0px)) + 46px)}
+  left:calc((100vw - var(--shelf,0px))/2);transform:translateX(-50%);bottom:calc(max(4px,env(safe-area-inset-bottom)) + var(--ebar,40px) + 6px);max-width:calc(100vw - 12px);max-height:60vh;overflow:auto}
+#ebar.top~#emenu{bottom:auto;top:calc(max(4px,env(safe-area-inset-top),var(--bar,0px)) + var(--ebar,40px) + 6px)}
 #emenu.open{display:block}
 #emenu button{display:block;width:100%;text-align:left;margin:3px 0;white-space:normal}
 #emenu p,#eadd p{margin:4px 2px;color:#aaa;font-size:12px}
+/* builder.js's room(): --ebar the bar's height, in one row or two */
 /* the Library: beside the page, which is scaled to the room left; under it on a screen held upright */
 html.shelf{--shelf:clamp(290px,25vw,380px)}
 html.shelf #screen{right:calc(env(safe-area-inset-right) + var(--shelf))}
 #eadd{position:fixed;z-index:8;display:none;flex-direction:column;gap:5px;background:#101010;border:1px solid #555;border-radius:10px;padding:6px;
-  right:max(4px,env(safe-area-inset-right));width:calc(var(--shelf) - 8px);top:max(4px,env(safe-area-inset-top),var(--bar,0px));bottom:calc(max(4px,env(safe-area-inset-bottom)) + 46px)}
-#ebar.top~#eadd{top:calc(max(4px,env(safe-area-inset-top),var(--bar,0px)) + 46px);bottom:max(4px,env(safe-area-inset-bottom))}
+  right:max(4px,env(safe-area-inset-right));width:calc(var(--shelf) - 8px);top:max(4px,env(safe-area-inset-top),var(--bar,0px));bottom:calc(max(4px,env(safe-area-inset-bottom)) + var(--ebar,40px) + 6px)}
+#ebar.top~#eadd{top:calc(max(4px,env(safe-area-inset-top),var(--bar,0px)) + var(--ebar,40px) + 6px);bottom:max(4px,env(safe-area-inset-bottom))}
 #eadd.open{display:flex}
 @media (max-aspect-ratio:1/1){
   html.shelf{--shelf:0px}
-  html.shelf #screen{bottom:calc(38vh + 54px)}
+  html.shelf #screen{bottom:calc(38vh + var(--ebar,40px) + 14px)}
   #eadd{width:auto;left:4px;right:4px;height:38vh;top:auto !important}
 }
 #eadd button{margin:0;padding:5px 8px}

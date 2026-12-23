@@ -269,7 +269,15 @@ function enter() {
   on = true; playing = false; sel = null;
   document.documentElement.classList.add("editing");
   stage.append(ov);
+  room();
 }
+function room() {                       // the bar's height, for the stylesheet: it takes a second row where it doesn't fit
+  const root = document.documentElement.style, to = `${bar.offsetHeight}px`;
+  if (!on || root.getPropertyValue("--ebar") === to) return;
+  root.setProperty("--ebar", to);
+  if (shelf()) fit();
+}
+new ResizeObserver(room).observe(bar);
 function leave() {
   on = false; state = null; sel = null; drag = null; pending = []; wanted = false; listedOf = null;
   settle();
