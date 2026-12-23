@@ -25,6 +25,12 @@ Time: the shader's TIME (iTime) is how far the module's rate parameter (TIME / i
 moved since the instance's first frame: it starts at 0, as in any ISF or Shadertoy host (Life
 seeds itself while TIME < 0.5), and a live edit carries it on; TIMEDELTA (iTimeDelta) is how far it moved since the last run, FRAMEINDEX (iFrame) the
 runs so far, DATE (iDate) the wall clock.
+Half size (graph.py; scoobiekw/MagicLumenSynth#876): all of this is at the size the module's pass
+draws at (Graph.pass_size), which the shader sees as the canvas's: at half size the picture inputs
+are the wires made smaller (Graph.pass_input), the passes and buffers half the canvas's (an ISF
+size expression's $WIDTH and $HEIGHT too; a size given as a number stays) and iMouse in those px.
+A buffer whose size changes is made again, empty: switching Half size clears those, and the frame
+count and time go on.
 A shader that doesn't compile raises once (the graph shows the error on the module, which then
 passes its main input through) and does nothing after.
 """
@@ -119,7 +125,7 @@ class Pass:
     target: str                     # the buffer it writes
     channels: tuple = ()            # Channel, for each sampler it reads besides the shared ones
     float: bool = True              # RGBA32F, else RGBA8 (ISF's FLOAT: false)
-    width: str = None               # expressions ($WIDTH, $HEIGHT, input names), None: the canvas
+    width: str = None               # expressions ($WIDTH, $HEIGHT, input names), None: the module's pass's
     height: str = None
 
 
@@ -359,10 +365,9 @@ class ShaderService:
         fbo.release()
         return tex
 
-    def _convert_inputs(self, inst, unit, shader):
-        """Each wired picture input, as sRGB values with straight alpha (see CONVERT), and each
-        audio input in its layout."""
-        size = self.graph.size
+    def _convert_inputs(self, inst, unit, shader, size):
+        """Each wired picture input, as sRGB values with straight alpha (see CONVERT) at `size`
+        (the module's pass's), and each audio input in its layout."""
         layouts = self._audio_layouts(inst, shader)
         self.audio = {}
         self.sample_rate = 44100.0
@@ -375,12 +380,13 @@ class ShaderService:
                 if tex is not None:
                     self.audio[port.id] = tex
                 continue
-            wire = self.graph.wire_texture(inst, port.id)
+            wire = self.graph.pass_input(inst, port.id)     # at `size`: CONVERT reads it texel for texel
             tex = self.converted.get(port.id)
+            if tex is not None and (wire is None or tex.size != size):     # (Half size was switched)
+                tex.release()
+                del self.converted[port.id]
+                tex = None
             if wire is None:
-                if tex is not None:
-                    tex.release()
-                    self.converted.pop(port.id)
                 continue
             if tex is None:
                 tex = self.converted[port.id] = self.ctx.texture(size, 4, dtype="f2")
@@ -393,8 +399,9 @@ class ShaderService:
             self.convert_vao.render(moderngl.TRIANGLES, vertices=3)
             fbo.release()
 
-    def _sizes(self, shader, params, inputs):
-        w, h = self.graph.size
+    def _sizes(self, shader, size, inputs):
+        """Each pass's (width, height): its expressions' (their WIDTH and HEIGHT are `size`'s), else `size`."""
+        w, h = size
         names = {"WIDTH": w, "HEIGHT": h, **inputs}
         out = []
         for p in shader.passes:
@@ -427,7 +434,8 @@ class ShaderService:
 
     def _run(self, inst, shader, params, unit):
         ctx = self.ctx
-        self._convert_inputs(inst, unit, shader)
+        w, h = canvas = self.graph.pass_size(inst)     # what the shader sees as the canvas: half of it at half size
+        self._convert_inputs(inst, unit, shader, canvas)
         position = float(params.get(shader.time, 0.0))
         if self.origin is None:
             self.origin = position
@@ -435,7 +443,7 @@ class ShaderService:
         delta = 0.0 if self.last_time is None else now - self.last_time
         self.last_time = now
         inputs = self._input_values(shader, params)
-        sizes = self._sizes(shader, params, {k: v for k, v in inputs.items() if isinstance(v, (int, float))})
+        sizes = self._sizes(shader, canvas, {k: v for k, v in inputs.items() if isinstance(v, (int, float))})
         for p, size in zip(shader.passes, sizes):
             dtype = "f4" if p.float else "f1"
             have = self.buffers.get(p.target)
@@ -445,7 +453,6 @@ class ShaderService:
                 self.buffers[p.target] = Buffer(ctx, size, dtype)
         today = datetime.datetime.now()
         seconds = today.hour * 3600 + today.minute * 60 + today.second + today.microsecond / 1e6
-        w, h = self.graph.size
         mouse = None
         if shader.mouse:
             x, y = params[shader.mouse[0]] * w, params[shader.mouse[1]] * h
