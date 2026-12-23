@@ -83,7 +83,7 @@ void main()
 # An audio input's layout: (width, height) of what its shader reads.
 #   spectrum   ISF audioFFT: the spectrum's bins across (audio.SPECTRUM_BINS), one row
 #   wave       ISF audio: the latest samples across (audio.WAVE_SAMPLES), 0.5 silence, a row a
-#              channel (mono: one)
+#              channel (one: the left)
 #   shadertoy  a Shadertoy audio channel: 512 x 2, row 0 the spectrum, row 1 the wave
 AUDIO_LAYOUTS = {"spectrum": (512, 1), "wave": (512, 1), "shadertoy": (512, 2)}
 
