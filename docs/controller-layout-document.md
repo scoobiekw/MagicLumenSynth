@@ -87,7 +87,8 @@ generator never touches it.
   its menu.
 - **New tab** (`{"do": "new_tab"}`): an empty tab after the others, on Perform or on a page of the
   user's own. A page without tabs, the generator's too, gets two: all it showed on the first, and
-  a tab row across the top, which moves, turns and resizes as any widget but isn't deleted while the page has tabs. Not on a Nest
+  a tab row across the top (what stood there moves down with the rest of the page, shrunk where it
+  would leave the canvas), which moves, turns and resizes as any widget but isn't deleted while the page has tabs. Not on a Nest
   page, whose tabs are its Matrix's outputs, nor on a page holding an XY router panel. A tab the user made has an id
   `tab:<n>`.
 - **A tab's name and colour** (`{"do": "tab", "tab", "key", "value"}`): of any tab. The generator's

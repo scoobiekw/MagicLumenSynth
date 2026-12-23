@@ -690,7 +690,11 @@ def _formed(entry, widget, frame, shapes):
                     k = min(int(number), steps) - 1         # those past its steps: hidden, on the last
                     _set(n, "frame", _placed([x, y + k * h / steps, w, h / steps] if column else [x + k * w / steps, y, w / steps, h]))
         return
-    choices = [c for words in tags for c in words[2:]]
+    choices, told = [c for words in tags for c in words[2:]], (widget.get("settings") or {}).get("choices")
+    if touchosc_export.OFF in choices and isinstance(told, list) and touchosc_export.OFF not in told:
+        choices.remove(touchosc_export.OFF)         # a copy of a row with it, for a grid whose Off is a button (_offs)
+        off = {id(n) for n in nodes[1:] if _name(n) in [f"{_name(row)}_{touchosc_export.OFF}" for row in rows]}
+        home[5][:], nodes[:] = [n for n in home[5] if id(n) not in off], [n for n in nodes if id(n) not in off]
     wanted = [len(choices)] if column else controller_layout.lines(len(choices), (widget.get("settings") or {}).get("columns"))
     if wanted == [len(words) - 2 for words in tags] and (tags[0][0] == "grid") == (len(wanted) > 1) and column != _across(first):
         return
@@ -808,6 +812,28 @@ def _copied(entry, widget, frame, page, key, named=None):
     _move((home, (ox, oy), made), [x + ox, y + oy, w, h], frame, widget, to=corner)
     home[5].extend(made)
     return made
+
+
+def _offs(group):
+    """Have each grid's Off button in `group`, and the groups in it, find its grid (OFF_SCRIPT, by
+    the grid's name: <grid>_bypass, and the button's tag): a copy, or one made, is called after its
+    own widget, so it joins the grid beside it that plays the same."""
+    kids = {_name(n): n for n in group[5]}
+    for n in group[5]:
+        _offs(n)
+        words = _words(n) if _TYPES[n[1]] == "BUTTON" else []
+        if words[:1] != [touchosc_export.OFF] or len(words) < 3 or words[2] in kids:
+            continue
+        grid = next((name for name, m in kids.items() if _TYPES[m[1]] == "RADIO" and _words(m)[:2] == ["grid", words[1]]
+                     and not re.search(r"_line\d+$", name) and name + "_bypass" not in kids), None)
+        if grid is None:
+            continue
+        was, now = _name(n), grid + "_bypass"
+        for m in group[5]:                          # with its label, and its card's shade and hatch
+            if _name(m) == was or _name(m).startswith(was + "_"):
+                _set(m, "name", now + _name(m)[len(was):])
+        _set(n, "tag", " ".join([*words[:2], grid, *words[3:]]))
+        kids = {_name(m): m for m in group[5]}
 
 
 def _card_named(card, entry, inside, nodes):
@@ -1161,6 +1187,7 @@ def arrange(root, section, palette=None, reading=None, maker=None, read=None):
             _arranged(unit, page, theirs, scopes, split, rig, stand, notes)
         for unit in copies:
             _apart_copy(root, unit)
+        _offs(nodes[(PAGE, theirs["id"])][0])
         ids.update({wid: [n[0] for n in ns] for wid, ns in stand.items()})
     for group, stood in before.values():
         _roomy(group, stood, doc["canvas"])

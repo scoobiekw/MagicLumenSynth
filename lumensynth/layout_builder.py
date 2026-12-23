@@ -185,19 +185,6 @@ def _called(w):
     return (w["kind"].replace("_", " ") + (f" {last}" if last.isdigit() else "")).capitalize()
 
 
-def _scaled(widgets, sx, sy):
-    """The widgets of a container that was made `sx` as wide and `sy` as high, with it: each
-    one's edges where they were of its width and height, no smaller than a point; a container's
-    own widgets with it."""
-    for w in widgets:
-        x, y, width, height = w["frame"]
-        left, top = int(round(x * sx)), int(round(y * sy))
-        now = [left, top, max(1, int(round((x + width) * sx)) - left), max(1, int(round((y + height) * sy)) - top)]
-        if w["kind"] == controller_layout.CONTAINER:
-            _scaled(w["widgets"], now[2] / width if width else 1, now[3] / height if height else 1)
-        w["frame"] = now
-
-
 def _move(doc, page, op):
     parts = _parts(page, op)
     x, y, width, height = _whole(op.get("frame"), 4)
@@ -210,7 +197,7 @@ def _move(doc, page, op):
     scopes = _edited(page, parts)
     for w, _, (ox, oy), _ in parts:
         if w["kind"] == controller_layout.CONTAINER and resized:        # a card resized: its widgets with it
-            _scaled(w["widgets"], width / w["frame"][2] if w["frame"][2] else 1, height / w["frame"][3] if w["frame"][3] else 1)
+            controller_layout.scaled(w["widgets"], width / w["frame"][2] if w["frame"][2] else 1, height / w["frame"][3] if w["frame"][3] else 1)
         w["frame"] = [x - ox, y - oy, width, height]
         if "moves" in (w.get("settings") or {}):    # a Nest control: one place now, whatever is routed
             w["settings"] = {k: v for k, v in w["settings"].items() if k != "moves"}

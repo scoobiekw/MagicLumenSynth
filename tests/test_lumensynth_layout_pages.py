@@ -355,6 +355,39 @@ def test_a_page_of_the_generators_given_tabs_has_all_it_showed_on_the_first(inst
     assert run(instrument, {"do": "regenerate", "page": theirs["id"], "tab": None}, section=section)[0] is None
 
 
+def overlaps(doc, page):
+    return [w["text"] for w in controller_layout.warnings(doc) if w["page"] == page and w["rule"] == 4]
+
+
+def test_a_new_tab_row_has_what_the_page_showed_move_clear_of_it(instrument, made_up):  # noqa: F811
+    section, _ = run(made_up, {"do": "new_page", "menu": "inputs"}, add(HUE, at=(100, 60)), add(SPIN, at=(300, 300)))
+    before = {w["id"]: w["frame"] for w in page_of(made_up, section)["widgets"]}
+    section, _ = run(made_up, {"do": "new_tab", "page": OWN}, section=section)
+    page = page_of(made_up, section)
+    row = next(w for w in page["widgets"] if w["kind"] == "tab_row")["frame"]
+    downs = {w["frame"][1] - before[w["id"]][1] for w in page["widgets"] if w["id"] in before}
+    assert len(downs) == 1 and downs.pop() > 0 and overlaps(drawn(made_up, section), OWN) == []        # all as far, none resized
+    assert all(w["frame"][2:] == before[w["id"]][2:] and w["frame"][1] >= row[1] + row[3] for w in page["widgets"] if w["id"] in before)
+    # low enough: left alone
+    section, _ = run(made_up, {"do": "new_page", "menu": "inputs"}, add(HUE, at=(100, 400)))
+    was = page_of(made_up, section)["widgets"][0]["frame"]
+    section, _ = run(made_up, {"do": "new_tab", "page": OWN}, section=section)
+    assert page_of(made_up, section)["widgets"][0]["frame"] == was
+    # a page that is full, the generator's: shrunk to fit, and no page is left with more in the way than it had
+    shrunk = 0
+    for theirs in [p for p in instrument.fresh["pages"] if not p.get("tabs")]:
+        if any(w["kind"] == "xy_router" for w, _ in controller_layout.placed(theirs)):
+            continue
+        section, _ = run(instrument, {"do": "new_tab", "page": theirs["id"]})
+        doc = drawn(instrument, section)
+        assert len(overlaps(doc, theirs["id"])) <= len(overlaps(instrument.fresh, theirs["id"])), theirs["id"]
+        page = next(p for p in doc["pages"] if p["id"] == theirs["id"])
+        high = {w["id"]: f[3] for w, f in controller_layout.placed(theirs)}
+        shrunk += any(f[3] < high.get(w["id"], 0) for w, f in controller_layout.placed(page))
+        assert serve(instrument, section)[2] == [], theirs["id"]
+    assert shrunk
+
+
 def test_a_nest_tab_is_an_output_so_none_can_be_added_beside_it(instrument):  # noqa: F811
     nest = next(p for p in instrument.fresh["pages"] if p["id"].startswith("nest:"))
     with pytest.raises(Error, match="its Matrix's outputs"):

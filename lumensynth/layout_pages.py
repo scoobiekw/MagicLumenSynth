@@ -186,6 +186,7 @@ def new_tab(doc, fresh, page, op):
         wid = f"{page['id']}/tab_row/own"
         while wid in used:
             wid += "+"
+        _clear_row(page["widgets"], doc["canvas"][1] - touchosc_export.CLEAR)
         page["widgets"].append({"id": wid, "kind": "tab_row", "frame": list(ROW), "settings": {"tabs": []}})
         _edit_all(page)
     elif page["ownership"] == controller_layout.EDITED:
@@ -194,6 +195,25 @@ def new_tab(doc, fresh, page, op):
         made["ownership"] = controller_layout.EDITED
     _rows(page)
     return f"New tab {made['label']} on {page['title']}"
+
+
+def _clear_row(widgets, bottom):
+    """Have a page's `widgets` stand clear of a new tab row (ROW), where one is in its way: all of
+    them down, and as much lower each as they need to end by `bottom`."""
+    if not widgets:
+        return
+    head = touchosc_export.HEAD_H                   # a choice's name stands over it
+    first = min(w["frame"][1] - (head if w["kind"] == "choice" else 0) for w in widgets)
+    last, top = max(w["frame"][1] + w["frame"][3] for w in widgets), ROW[1] + ROW[3] + touchosc_export.GAP
+    if first >= ROW[1] + ROW[3]:
+        return
+    room = max(bottom, last) - top
+    by = min(1, room / (last - first))
+    for w in widgets:
+        w["frame"][1] -= first
+    controller_layout.scaled(widgets, 1, by)
+    for w in widgets:
+        w["frame"][1] += top
 
 
 def _rows(page):
