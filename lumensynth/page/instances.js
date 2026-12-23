@@ -580,6 +580,24 @@ function settingsItems(inst, done) {
      title: copied ? `${copied.name}'s settings, onto boxes of its module (${copied.module})` : "Copy a box's settings first",
      fn: async () => said(await api("/api/values", {action: "paste", instances: onto}))}];
 }
+// The same pair for one parameter (Host.copy_parameter, paste_parameter): on its row's menu, a
+// Group's Control's (the parameter it plays) and the Perform view's. None for what a copy never carries.
+function parameterItems(inst, p) {
+  if (["trigger", "text"].includes(p.type) || p.id === CFG.bypass) return [];
+  const copied = ((STATE && STATE.copied) || {}).parameter;
+  const post = async action => {
+    const r = await api("/api/values", {action, instance: inst.id, param: p.id});
+    if (r.ok === false || r.note) menubar.dialog(action === "copy" ? "Copy parameter settings" : "Paste parameter settings", r.error || r.note);
+  };
+  return [
+    {label: "Copy parameter settings", title: "Its value, modulator and Min/Max, to paste onto another parameter",
+     fn: () => post("copy")},
+    {label: "Paste parameter settings" + (copied ? ` (${copied.name})` : ""), enabled: !!copied && copied.type === p.type,
+     title: !copied ? "Copy a parameter's settings first"
+       : copied.type === p.type ? `${copied.name}'s value, modulator and Min/Max, kept inside this parameter's own range`
+       : `${copied.name} is a ${copied.type}, this a ${p.type}: settings go only between parameters of the same type`,
+     fn: () => post("paste")}];
+}
 function valuesButton(inst) {
   const b = Object.assign(document.createElement("button"), {className: "small", textContent: "Values…",
     title: "Copy settings, Paste settings, Copy values to, Swap values with or Reset to defaults"});

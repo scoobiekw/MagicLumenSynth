@@ -329,6 +329,14 @@ to carries, onto every selected box of the same module, as one step of Undo; box
 are left alone and named. What is pasted is the box as it was when copied, in this patch or the next
 one opened. Ctrl+C and Ctrl+V still copy whole boxes.
 
+**Copy parameter settings and Paste parameter settings**, on a parameter's right-click menu (a Group's
+Control's and the Perform view's too), do the same for one parameter: its value, its modulator and its
+Range (Min/Max), onto a parameter of the same type in any module, as one step of Undo. The value goes
+over as the number it is. Where the two parameters' ranges differ, a Range is cut to what the target's
+module allows (or left as the target has it, when none of it is), and a value outside goes to the
+nearest end, and the page says so. A parameter with no modulator or no Range of its own clears the target's.
+Its glide time, field depth and a rate's per-beat setting stay as they are.
+
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
 radios driven by a short Lua script: their tag holds the address and the choice for each step.
 `python tools/touchosc_layout.py` rebuilds the file from the rig's modules;

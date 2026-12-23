@@ -18,6 +18,10 @@ with "ranges" and "glide" empty too, so the patch's Ranges and glide times go wi
 
 Copy settings and Paste settings (#866; Host.copy_settings, paste_settings) carry the same state onto
 every selected box of the module at once: the Host keeps the state as it was copied, across patches.
+For one parameter (Host.copy_parameter, paste_parameter) it is the state's part of that parameter,
+"only": its id, with its Range too (Min/Max), and pastes onto any parameter of its type:
+
+    {"only": id, "params": {id: value}, "mods": {id: settings} or {}, "ranges": {id: [min, max]} or {}}
 """
 from .manifest import BYPASS
 
@@ -33,6 +37,14 @@ def carried(manifest, routes=lambda p: False):
     ps = [p for p in manifest.parameters
           if p.type not in ("trigger", "text") and p is not BYPASS and not routes(p)]
     return sorted(ps, key=lambda p: bool(p.absorbs))
+
+
+def check_parameter(inst, p, pid, carried):
+    """Raises ValueError unless p, inst's parameter called `pid`, is one of those `carried`."""
+    if p is None:
+        raise ValueError(f"{inst.name} has no parameter {pid!r}")
+    if p not in carried:
+        raise ValueError(f"{inst.name}'s {p.name or p.id} has no settings to copy or paste")
 
 
 def default(manifest, routes=lambda p: False):
@@ -67,3 +79,8 @@ def menu_label(action, name, other=None):
 def paste_label(source, names):
     """A paste's name in Edit > Undo: "Paste Deck A's settings onto Deck B", "... onto 3 boxes"."""
     return f"Paste {source}'s settings onto {names[0] if len(names) == 1 else f'{len(names)} boxes'}"
+
+
+def parameter_label(source, target):
+    """A parameter's paste in Edit > Undo: "Paste Deck A Zoom onto Deck B Zoom"."""
+    return f"Paste {source} onto {target}"

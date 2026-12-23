@@ -842,6 +842,7 @@ class Host:
         self._scan_cache = {}               # scan file -> (its mtime, scanner.Result, info): the pane reads them often
         self._graph_history = graph_history.History()   # the node graph's Undo and Redo (#247)
         self._copied_settings = None        # Copy settings' (copy_settings, #866), kept across patches
+        self._copied_parameter = None       # and Copy parameter settings' (copy_parameter)
         if self._link_saved():
             self.link.set_enabled(True)
         self.watching = set()               # instance ids the window shows (watch)
@@ -2088,10 +2089,66 @@ class Host:
 
     def copied(self):
         """What Copy settings keeps, for the page's menus: {"settings": {"name", "module"} or None,
-        "parameter": None}."""
+        "parameter": {"name", "type"} or None}."""
         with self.lock:
-            s = self._copied_settings
-            return {"settings": {k: s[k] for k in ("name", "module")} if s else None, "parameter": None}
+            s, p = self._copied_settings, self._copied_parameter
+            return {"settings": {k: s[k] for k in ("name", "module")} if s else None,
+                    "parameter": {k: p[k] for k in ("name", "type")} if p else None}
+
+    def copy_parameter(self, source, param_id):
+        """Copy parameter settings (#866): keep one parameter's value, modulator and Range as they are
+        now, for paste_parameter, as copy_settings does an instance's. Raises ValueError: no such
+        instance or parameter, or one a copy doesn't carry (a Trigger, a text, Bypass, a crosspoint)."""
+        with self.lock:
+            inst, p = self._copyable(source, param_id)
+            value = self._now_value(inst, p)
+            self._copied_parameter = {
+                "name": self._param_name(inst, p), "type": p.type, "follows": p.follows if value is FOLLOWS else None,
+                "value": copy.deepcopy(self.graph.values(inst)[p.id] if value is FOLLOWS else value),
+                "mod": inst.values.mod_settings().get(p.id), "range": inst.values.range_settings().get(p.id)}
+
+    def paste_parameter(self, target, param_id):
+        """Paste parameter settings: a parameter of the copied one's type, of any module, takes its
+        value, modulator (or none) and Range (or none: its module's whole range), in one step of
+        Undo, none when nothing changes. The value is in real units; where the two parameters' ranges
+        differ, Values.fit brings both inside the target's. {"note": how the value differs from the
+        copied one, "" when it doesn't}. Raises ValueError, changing nothing: nothing copied, a
+        parameter copy_parameter refuses, another type, or a choice the target hasn't."""
+        with self.lock:
+            copied = self._copied_parameter
+            if copied is None:
+                raise ValueError("No parameter settings to paste: use Copy parameter settings first")
+            inst, p = self._copyable(target, param_id)
+            name = self._param_name(inst, p)
+            if p.type != copied["type"]:
+                raise ValueError(f"{copied['name']} is a {copied['type']} and {name} a {p.type}: "
+                                 "a parameter's settings go only onto one of its type")
+            value, span, note = copied["value"], None, ""
+            if p.type == "float":
+                value, span = inst.values.fit(p, value, copied["range"])
+            elif inst.values.coerce(p, [value]) is None:
+                raise ValueError(f"{name} has no choice {value!r}")
+            if copied["follows"] and copied["follows"] == p.follows:
+                value = FOLLOWS
+            elif value != copied["value"]:
+                note = f"{name} is set to {value:g}: {copied['value']:g} is outside its range"
+            changed = self._record_states(instance_values.parameter_label(copied["name"], name), {inst.id: {
+                "only": p.id, "params": {p.id: value}, "mods": {p.id: copied["mod"]} if copied["mod"] else {},
+                "ranges": {p.id: span} if span else {}}})
+        if changed:
+            self._changed()
+        return {"note": note}
+
+    def _copyable(self, target, param_id):
+        """(instance, parameter) as a parameter's copy and paste name them (host locked). Raises ValueError."""
+        inst = self._known_instance(str(target))
+        p = inst.manifest.parameter(str(param_id))
+        instance_values.check_parameter(inst, p, param_id, self._carried(inst))
+        return inst, p
+
+    @staticmethod
+    def _param_name(inst, p):
+        return f"{inst.name} {p.name or groups_module.readable(p.id)}"
 
     def _value_pair(self, a, b):
         """The two instances a copy or swap names (host locked). Raises ValueError."""
@@ -2103,6 +2160,13 @@ class Host:
 
     def _carried(self, inst):
         return instance_values.carried(inst.manifest, lambda p: _routes(inst, p))
+
+    def _parameter_state(self, inst, pid):
+        """The part of inst's state that is parameter pid's: its value, modulator and Range (host locked)."""
+        v = inst.values
+        return {"only": pid, "params": {pid: copy.deepcopy(self._now_value(inst, inst.manifest.parameter(pid)))},
+                "mods": {k: m for k, m in v.mod_settings().items() if k == pid},
+                "ranges": {k: r for k, r in v.range_settings().items() if k == pid}}
 
     def _state(self, inst, controls=False):
         """Instance inst's state as instance_values.py has it (host locked): each value where it is
@@ -2120,6 +2184,11 @@ class Host:
         already there and one its module hasn't; the rest as a Preset recall does. Whether
         anything changed."""
         v, changed = inst.values, False
+        only = state.get("only")
+        if only is not None:                            # one parameter's: the rest as it is now
+            state = {"params": state["params"], "depth": {}, "per_beat": v.per_beat,
+                     "mods": {**{k: m for k, m in v.mod_settings().items() if k != only}, **state["mods"]},
+                     "ranges": {**{k: r for k, r in v.range_settings().items() if k != only}, **state["ranges"]}}
         if "ranges" in state and state["ranges"] != v.range_settings():     # before the values it clamps
             for pid in list(v.ranges):
                 v.set_range(pid, [])
@@ -2153,17 +2222,23 @@ class Host:
             v.per_beat, changed = per_beat, True
         mods = {pid: m for pid, m in state["mods"].items()     # those its module has (rows grown apart)
                 if v.modulatable(inst.manifest.parameter(pid))}
-        if mods != v.mod_settings():
-            v.set_mods(mods)
-            changed = True
-        self._stop_fade(inst)                           # as a hand on its values would
+        now = v.mod_settings()
+        for pid in {**now, **mods}:                     # one that stays the same runs on
+            if mods.get(pid) != now.get(pid):
+                v.put_mod(pid, mods.get(pid))
+                changed = True
+        self._stop_fade(inst, only)                     # as a hand on its values would
         return changed
 
     def _record_states(self, label, wanted):
         """Give each instance id of `wanted` its state, as one step of Undo (host locked), each
         state taken before any is put (a swap). The step keeps only those it changed, so its Undo
         leaves the others as they are then. Whether anything changed (no step if not)."""
-        before = {iid: self._state(self.graph.instances[iid], controls="ranges" in wanted[iid]) for iid in wanted}
+        before = {}
+        for iid, state in wanted.items():
+            inst = self.graph.instances[iid]
+            before[iid] = (self._parameter_state(inst, state["only"]) if "only" in state
+                           else self._state(inst, controls="ranges" in state))
         changed = [iid for iid, state in wanted.items() if self._put_state(self.graph.instances[iid], state)]
         if changed:
             self._graph_history.record_states(label, [(iid, before[iid], copy.deepcopy(wanted[iid]))

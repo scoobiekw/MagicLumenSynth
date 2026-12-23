@@ -184,7 +184,9 @@ HTTP API (JSON in and out):
   POST /api/values            Copy settings and Paste settings (instance_values.py, #866): {"action":
                               "copy", "instance"} -> {"ok"}; {"action": "paste", "instances": [ids]} ->
                               {"ok", "pasted", "skipped", "message"} (Host.paste_settings), one undo
-                              step; or {"ok": false, "error"}: nothing changed
+                              step; or {"ok": false, "error"}: nothing changed. With "instance" and
+                              "param", one parameter's: copy -> {"ok"}; paste -> {"ok", "note"}
+                              (Host.paste_parameter)
   POST /api/groups            the Group library (group_library.py: the settings folder's Groups
                               folder; App.groups): {"action": "list" | "save" | "place" | "export"
                               | "import" | "delete", ...}: save a Group ({"group", "name",
@@ -2513,9 +2515,13 @@ class App:
 
     @needs_host
     def values(self, host, body):
-        """Copy settings and Paste settings (POST /api/values; Host.copy_settings, paste_settings)."""
+        """Copy settings and Paste settings (POST /api/values; Host.copy_settings, paste_settings), and
+        with "param" one parameter's (Host.copy_parameter, paste_parameter)."""
         action = body.get("action")
         try:
+            if "param" in body and action in ("copy", "paste"):
+                on = body.get("instance"), body["param"]
+                return {"ok": True, **((host.copy_parameter if action == "copy" else host.paste_parameter)(*on) or {})}
             if action == "copy":
                 host.copy_settings(body.get("instance"))
                 return {"ok": True}

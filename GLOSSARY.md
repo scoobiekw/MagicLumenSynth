@@ -231,7 +231,7 @@ One instance's parameter values, modulators, field depths and per-beat rates giv
 _Avoid_: swap (a Group's), copy alone (Ctrl+C copies boxes), duplicate
 
 **Copy settings** / **Paste settings**:
-The same state as Copy values to carries, copied from one box and pasted onto every selected box of its module, as one undo step. Always said with "settings": Copy and Paste alone (Ctrl+C, Ctrl+V) are for whole boxes. The host keeps what was copied, as it was then, until the next Copy settings, across patches.
+The same state as Copy values to carries, copied from one box and pasted onto every selected box of its module, as one undo step. Always said with "settings": Copy and Paste alone (Ctrl+C, Ctrl+V) are for whole boxes. The host keeps what was copied, as it was then, until the next Copy settings, across patches. **Copy parameter settings** / **Paste parameter settings** are the same for one parameter: its value, modulator and Range (Min/Max), onto any parameter of its type, kept inside that one's own range.
 _Avoid_: paste values, clipboard (the computer's, which holds copied boxes)
 
 **Reset to defaults**:

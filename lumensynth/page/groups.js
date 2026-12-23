@@ -10,7 +10,7 @@ function groupEdit(edits) {
 function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its mark, its OSC address, its Group
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
   e.preventDefault();
-  const items = [performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), controllerItem({param: [inst.id, p.id]}, !(inst.off_controller || []).includes(p.id)), copyAddressItem(inst.id, p.id)];
+  const items = [...parameterItems(inst, p), {separator: true}, performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), controllerItem({param: [inst.id, p.id]}, !(inst.off_controller || []).includes(p.id)), copyAddressItem(inst.id, p.id)];
   if (g) {
     const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
     items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
@@ -117,13 +117,13 @@ const performPane = (() => {
     box.append(list);
     $("parked").append(box);                // a pane: tiles places it
   }
-  function menu(e, entry, i, n) {
+  function menu(e, entry, i, n, inst, p) {
     e.preventDefault();
     const [iid, pid] = entry.param;
     const move = to => performEdit([{op: "move_in_perform", param: entry.param, to}]);
     menubar.popup([...(i > 0 ? [{label: "Move up", fn: () => move(i - 1)}] : []),
                    ...(i < n - 1 ? [{label: "Move down", fn: () => move(i + 1)}] : []),
-                   performItem(iid, pid), copyAddressItem(iid, pid)], e.clientX, e.clientY);
+                   performItem(iid, pid), ...parameterItems(inst, p), copyAddressItem(iid, pid)], e.clientX, e.clientY);
   }
   function rebuild(s) {
     rows = [];
@@ -140,7 +140,7 @@ const performPane = (() => {
         title: `${paramAddress(inst.id, p.id)}: right-click to move or remove`});
       row.append(who, ctl);
       if (CFG.midi_learn.types.includes(p.type)) row.append(midiLearn(paramAddress(inst.id, p.id)));
-      row.addEventListener("contextmenu", e => menu(e, entry, i, entries.length));
+      row.addEventListener("contextmenu", e => menu(e, entry, i, entries.length, inst, p));
       list.append(row);
       rows.push({row, update, param: entry.param});
     });
@@ -220,7 +220,7 @@ function groupPanel(state, g) {
       e.preventDefault();
       menubar.popup([{label: "Remove from Group", fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])},
                      controllerItem({id: g.id, control: c.id}, ((((STATE && STATE.graph && STATE.graph.groups) || []).find(x => x.id === g.id) || g)
-                       .controls.find(x => x.id === c.id) || c).on_controller)],
+                       .controls.find(x => x.id === c.id) || c).on_controller), {separator: true}, ...parameterItems(inst, p)],
                     e.clientX, e.clientY);
     });
     if (CFG.midi_learn.types.includes(p.type)) { row.classList.add("learnable"); row.append(midiLearn(c.address)); }

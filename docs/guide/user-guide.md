@@ -119,6 +119,12 @@ It carries values, modulators and field depths, not wires, names, Min/Max, glide
 another module are left alone, and the message names them. One undo puts them all back. **Values…** has the
 same two commands. **Ctrl+C** and **Ctrl+V** still copy whole boxes.
 
+For one parameter, right-click it and choose **Copy parameter settings**, then right-click another parameter
+and choose **Paste parameter settings**. It carries the value, the modulator and Min/Max. The other parameter can
+be in any module, but must be of the same type: a slider onto a slider, a list onto a list. A value the other
+parameter can't reach goes to the nearest one it can, and a message tells you. It works on a Group's Controls and in the
+Perform view too.
+
 ## Presets
 
 A **Preset** is one module's saved values. Type a name beside **Preset** and press **Save**. Choose one and
