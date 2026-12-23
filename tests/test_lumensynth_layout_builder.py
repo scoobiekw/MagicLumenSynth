@@ -26,10 +26,12 @@ from lumensynth import controller_layout  # noqa: E402
 from lumensynth import layout_builder  # noqa: E402
 from lumensynth import layout_tree  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
+from lumensynth import touchosc_wire  # noqa: E402
 from lumensynth import web_controller  # noqa: E402
 from lumensynth.host import Host  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
 from lumensynth.served_layout import ServedLayout  # noqa: E402
+from lumensynth.touchosc_serve import patch_signature  # noqa: E402
 from test_lumensynth_controller_layout import INSTRUMENT  # noqa: E402
 from test_lumensynth_controller_layout import document  # noqa: E402
 from test_lumensynth_controller_layout import instrument_layout  # noqa: E402
@@ -54,6 +56,13 @@ def instrument(ctx, tmp_path_factory):
     return instrument_layout(ctx, tmp_path_factory.mktemp("instrument"))
 
 
+def signature(h):
+    """App.served_touchosc_signature's of a host: what the layout is generated from, then the Layout document."""
+    patch = h.patch()
+    section = patch.pop(controller_layout.FIELD, None)
+    return patch_signature(patch), json.dumps(section, sort_keys=True)
+
+
 @pytest.fixture
 def running(ctx, tmp_path):
     """The Performance instrument running, its layout served with a Builder: (host, builder)."""
@@ -64,9 +73,32 @@ def running(ctx, tmp_path):
         builder = layout_builder.Builder(h)
         builder.layout = ServedLayout(
             lambda: touchosc_export.xml_for_patch(h.patch(), dict(h.graph.instances), "Performance instrument")[0],
-            lambda: json.dumps(h.patch().get(controller_layout.FIELD), sort_keys=True), arrange=builder.arrange)
+            lambda: signature(h), arrange=builder.arrange, generated=lambda sig: sig[:-1])      # as the app's
         builder.layout.refresh()
         yield h, builder
+
+
+def test_an_edit_arranges_the_layout_kept_and_leaves_it_as_it_was_generated(running):
+    h, builder = running
+    layout, made = builder.layout, []
+    make = layout.make_layout
+    layout.make_layout = lambda: made.append(1) or make()
+    me = object()
+    host_edit = lambda op: builder.edit(me, op)       # noqa: E731
+    state = builder.begin(me)
+    kept, read = copy.deepcopy(layout._kept[1]), copy.deepcopy(builder.kept[1].fresh)
+    page = next(p for p in state["doc"]["pages"] if p["id"] == "perform")
+    fader = placed(state["doc"], "perform")[SATURATION][0]
+    to = {"page": page["id"], "id": SATURATION}
+    host_edit({"do": "label", **to, "label": "Mine"})
+    host_edit({"do": "kind", **to, "kind": "wheel"})
+    host_edit({"do": "move", **to, "frame": [600, 300, *fader["frame"][2:]]})
+    host_edit({"do": "remove", **to})
+    assert not made and builder.kept[0] == layout.generation             # none of them made the layout again
+    assert layout._kept[1] == kept and builder.kept[1].fresh == read
+    for _ in range(4):
+        host_edit({"do": "undo"})
+    assert layout.root == touchosc_wire.tree(make())                     # all taken back: as it is generated
 
 
 def every(tree):

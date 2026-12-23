@@ -540,6 +540,41 @@ def from_tree(root, palette=None, nodes=None):
     return doc
 
 
+class Read:
+    """What from_tree read of a generated tree, kept to be used again on another copy of that tree
+    (touchosc_wire.copied) as generated: `fresh`, the document, which nothing changes, and where
+    each widget's nodes are, by their places in the tree."""
+
+    def __init__(self, root, palette=None):
+        nodes = {}
+        self.fresh = from_tree(root, palette, nodes)
+        at = {id(n): k for k, n in enumerate(_every(root))}
+        self.places = _with(nodes, lambda n: at[id(n)])
+
+    def nodes(self, root):
+        """from_tree's `nodes` for `root`, a copy of the tree read."""
+        return _with(self.places, list(_every(root)).__getitem__)
+
+
+def _with(nodes, of):
+    """from_tree's `nodes` with `of(node)` in each node's place."""
+    out = {}
+    for key, (group, corner, ns) in nodes.items():
+        kind = key[0] if isinstance(key, tuple) else None
+        if kind == GROUPS:
+            group = [(of(g), at, list(tabs)) for g, at, tabs in group]
+        elif kind != GOES:                          # where the bar finds a page: no node
+            group = of(group)
+        out[key] = group, corner, [of(n) for n in ns]
+    return out
+
+
+def _every(n):
+    yield n
+    for c in n[5]:
+        yield from _every(c)
+
+
 # --- a patch's document onto the tree
 def _set(n, key, value):
     n[2][:] = [[kind, k, value if k == key else v] for kind, k, v in n[2]]
@@ -1067,7 +1102,7 @@ def _apart(entry, wid, box, page):
     home[5].extend([shows, own])
 
 
-def arrange(root, section, palette=None, reading=None, maker=None):
+def arrange(root, section, palette=None, reading=None, maker=None, read=None):
     """Change `root`, the generated layout's tree (touchosc_wire.tree's), to show Layout document
     `section` (a patch's "controller_layout", as stored; None for a patch without one). `palette`:
     the colours the layout was generated in. Returns notes, [text], of what the document has that
@@ -1079,12 +1114,13 @@ def arrange(root, section, palette=None, reading=None, maker=None):
     A widget the generator doesn't make is drawn as a copy of the generator's widget of its kind
     that plays the same (of any page), where it makes one. `maker` (layout_controls.Maker, or what
     makes as it does) makes the control of one it doesn't, or that plays something else than the
-    generator's; without it such a widget is noted."""
+    generator's; without it such a widget is noted. `read`: a Read of a tree `root` is a copy of,
+    so it isn't read again."""
     if reading is None and not controller_layout.changes(section):
         return []
     doc = controller_layout.check(section) if section is not None else None
-    nodes = {}
-    fresh = from_tree(root, palette, nodes)
+    read = read or Read(root, palette)
+    fresh, nodes = read.fresh, read.nodes(root)
     made = {p["source"]: p for p in fresh["pages"]}
     drawn = controller_layout.drawn(doc, fresh) if doc is not None else fresh
     ids = {wid: [n[0] for n in ns] for wid, (_, _, ns) in nodes.items() if ns}

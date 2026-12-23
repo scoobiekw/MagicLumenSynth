@@ -106,10 +106,16 @@ class ServedLayout:
     ([text]) of what it couldn't show, and may set `whole` to have that version served as a whole
     layout, never as updates: the patch's Layout document (layout_tree.arrange, #688),
     so both controllers show its edits. One that fails leaves the layout as it was generated.
+    `generated(signature)`, when given, is the part of a signature that make_layout()'s XML depends
+    on: while that stays the same the tree made of it is kept, and an edit of the Layout document
+    only arranges a copy (making and reading it is most of a second on the Performance instrument).
     `listeners` are called with the new version, off the lock, when a layout or an update is made."""
 
-    def __init__(self, make_layout, signature=lambda: None, clock=time.monotonic, arrange=None):
+    def __init__(self, make_layout, signature=lambda: None, clock=time.monotonic, arrange=None, generated=None):
         self.make_layout, self.signature, self.clock, self.arrange = make_layout, signature, clock, arrange
+        self.generated = generated
+        self._kept = (_NONE, None)              # (generated(signature), the tree made of it, as it was before arrange())
+        self.generation = 0                     # counts the trees made: the same one arranged again has the same
         self.notes = []                         # what arrange() couldn't show of the layout as served
         self.whole = False                      # arrange() may set it: the version being made is a whole layout
         self.lock = threading.Lock()            # the state below, read by every client's thread
@@ -139,10 +145,10 @@ class ServedLayout:
                 failed_sig, failed_at = self._failed
                 if sig == failed_sig and self.clock() - failed_at < RETRY:
                     return False            # it failed as it is: again once that changes, or later
-                xml = self.make_layout()
-                if xml is None:
+                fresh = self._fresh(sig)
+                if fresh is None:
                     return False
-                root, notes = self._arranged(xml)
+                root, notes = self._arranged(fresh)
             except Exception as e:
                 # remembered, or every poll (and every client's request) makes the layout again, and
                 # fails: enough to slow the frames (a Feedback crosspoint's ring, 0.3.05-rc.1)
@@ -182,17 +188,30 @@ class ServedLayout:
                 log.exception("a served layout's listener")
         return True
 
-    def _arranged(self, xml):
-        """(the tree of layout `xml`, arranged; arrange's notes): the generated tree, with a note
-        of why, when it can't be arranged."""
-        root = touchosc_wire.tree(xml)
+    def _fresh(self, sig):
+        """What gives the generated layout's tree, a new one each call, at signature `sig`; None
+        while there is no layout. The tree made last is kept while what it depends on is the same."""
+        of = _NONE if self.generated is None else self.generated(sig)
+        if of is _NONE or of != self._kept[0]:
+            xml = self.make_layout()
+            if xml is None:
+                return None
+            self._kept = of, touchosc_wire.tree(xml)
+            self.generation += 1
+        kept = self._kept[1]
+        return lambda: touchosc_wire.copied(kept)
+
+    def _arranged(self, fresh):
+        """(the generated tree `fresh()`, arranged; arrange's notes): as it was generated, with a
+        note of why, when it can't be arranged."""
+        root = fresh()
         if self.arrange is None:
             return root, []
         try:
             return root, list(self.arrange(root) or [])
         except Exception as e:
             log.exception("arranging the served layout")
-            return touchosc_wire.tree(xml), [f"The patch's controller layout can't be shown: {e}"]
+            return fresh(), [f"The patch's controller layout can't be shown: {e}"]
 
     def since(self, have, epoch=None):
         """What a client that has version `have` (None: none) is due: a Whole, Updates, or None when it

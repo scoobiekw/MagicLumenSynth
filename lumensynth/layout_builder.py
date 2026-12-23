@@ -1027,6 +1027,7 @@ class Builder:
         self.reading = None             # what arrange read of the layout it last arranged while someone edits, and "size": its nodes
         self.told = None                # the modules the page that edits was last told of (state)
         self.arranged = None            # the section the served layout was last arranged by
+        self.kept = None                # (the served layout's generation, the Read of it, what the patch offered then: Offered)
 
     def section(self):
         host = self.host
@@ -1045,9 +1046,13 @@ class Builder:
         if self.editor is None and not controller_layout.changes(section):
             return []
         reading = {} if self.editor is not None else None
-        notes = layout_tree.arrange(root, section, self.colours(), reading, Locked(self.host, thumbs=True))
+        generation, colours = self.layout.generation if self.layout is not None else None, self.colours()
+        if self.kept is None or generation is None or self.kept[0] != generation:
+            self.kept = generation, layout_tree.Read(root, colours), self.host.read(self._offered)
+        _, read, offered = self.kept
+        notes = layout_tree.arrange(root, section, colours, reading, Locked(self.host, thumbs=True), read)
         if reading is not None:
-            reading["offered"] = self.host.read(self._offered)
+            reading["offered"] = offered
         if reading is not None and self.editor is not None:    # not one read as the editing ended
             reading["size"] = layout_tree.count(root)          # the layout as arranged: what rule 7's budget counts (#838)
             self.reading = reading

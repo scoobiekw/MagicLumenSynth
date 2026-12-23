@@ -277,6 +277,7 @@ class Client:
         self.wlock = threading.Lock()
         self.llock = threading.Lock()   # its layout: a version and what brings it there, in order
         self.closed = False
+        self.answering = False          # an edit of its page's is being done and answered (WebController._edit)
         self.received = 0               # control messages taken
         self.rtt = None                 # ms: the page's last ping round trip
         self.thumbs = None              # the thumbnails' versions last sent ({id: n})
@@ -477,7 +478,7 @@ class WebController:
             clients = [c for c in self.clients if not c.closed and c.version is not None]
         builder = self.builder
         for c in clients:
-            if self._send_layout(c) and builder is not None and builder.editor is c and builder.reading is not None:
+            if self._send_layout(c) and builder is not None and builder.editor is c and builder.reading is not None and not c.answering:
                 try:                    # the patch changed under the page that edits: what it edits, as it is now
                     c.send({"editing": builder.state()})
                 except ValueError:
@@ -663,6 +664,20 @@ class WebController:
     def _edit(self, client, asked):
         """A page's {"edit"} (the module docstring): done by the builder, then the page is brought
         to the layout as it is now and told the builder's state."""
+        client.answering = True                 # push_layout leaves telling it to this
+        try:
+            told = self._answer(client, asked)
+        finally:
+            client.answering = False
+        if told is not None and told != self.layout.version:    # the patch changed since: what it edits, as it is now
+            try:
+                client.send({"editing": self.builder.state()})
+            except ValueError:                  # its turn is over
+                pass
+
+    def _answer(self, client, asked):
+        """Do a page's {"edit"} and answer it (`_edit`): the layout's version it was told the
+        builder's state at, or None when it isn't editing."""
         builder, error, held = self.builder, None, False
         try:
             if asked == "begin":
@@ -690,9 +705,11 @@ class WebController:
             log.exception("web controller: a page's edit")
             error, state = "The edit failed: the app's log says why", None
             builder.end(client)
+        version = self.layout.version
         self.follow()
         self._send_layout(client)
         client.send({"editing": state, **({"error": error} if error else {}), **({"held": True} if held else {})})
+        return version if state is not None and builder.editor is client else None
 
     def tell_editing(self):
         """Tell every page whether it may edit the layout now: File > Settings > Web controller >

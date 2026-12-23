@@ -1014,7 +1014,7 @@ class App:
         builder = Builder(host, colours=lambda: touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"]),
                           offered=lambda: settings.read_controller(self.folder)["editing"], on_air=self.editing_refused)
         layout = builder.layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature,
-                                               arrange=builder.arrange)
+                                               arrange=builder.arrange, generated=lambda sig: sig and sig[:-1])
         self.touchosc_server = TouchOscServer(layout)
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
@@ -2321,7 +2321,8 @@ class App:
 
     def served_touchosc_signature(self):
         """What the served layout shows, cheaply (touchosc_serve.patch_signature): it is made
-        again when this changes. None without a patch."""
+        again when this changes. Its last part is the patch's Layout document, which arranges the
+        layout but isn't what it is generated from. None without a patch."""
         host = self.host
         if host is None or host.graph is None:
             return None
@@ -2329,8 +2330,9 @@ class App:
             patch = host.patch()
         except RuntimeError:                # the patch went (closed) since
             return None
-        return (patch_signature(patch), self.patch_name, json.dumps(settings.read_touchosc(self.folder)["palette"],
-                                                                     sort_keys=True))
+        section = patch.pop(controller_layout.FIELD, None)      # host.patch()'s own copy
+        return (patch_signature(patch), self.patch_name, json.dumps(settings.read_touchosc(self.folder)["palette"], sort_keys=True),
+                json.dumps(section, sort_keys=True, default=str))
 
     def serve_touchosc(self, setting):
         """Serve the layout to TouchOSC, or stop, as `setting` ({"on", "port"}: settings.

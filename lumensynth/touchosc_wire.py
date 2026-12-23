@@ -374,6 +374,12 @@ def tree(xml):
     return _node(top)
 
 
+def copied(n):
+    """Node `n` (`tree`'s) and its children as nodes of their own, with their own values, for a copy to
+    be changed: a property or a message is shared, so it is replaced there, never changed in place."""
+    return [n[0], n[1], n[2][:], [v[:] for v in n[3]], n[4][:], [copied(c) for c in n[5]]]
+
+
 def node_of(xml):
     """One node's tree, its children with it, from its own XML (touchosc_export.node's): a control
     made for a layout after it was generated (layout_tree.arrange). Raises ValueError as `tree`."""
@@ -537,7 +543,7 @@ def retext(root, ids):
     def walk(n):
         if n[0] in ids:
             text = next(v for v in n[3] if v[0] == "text")[3]
-            _prop(n, "script")[2] = text_script(text)
+            n[2][:] = [[kind, k, text_script(text)] if k == "script" else [kind, k, v] for kind, k, v in n[2]]
         for c in n[5]:
             walk(c)
     walk(root)

@@ -682,6 +682,9 @@ def _together(a, b):
 
 def _meet(a, b):
     """Whether two played widgets (their _stands) ever overlap."""
+    if None in a and None in b:                     # most pairs of a big page, asked of every pair after every edit
+        (ax, ay, aw, ah), (bx, by, bw, bh) = a[None], b[None]
+        return ax + aw > bx and bx + bw > ax and ay + ah > by and by + bh > ay
     return any(not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay) 
                for (ax, ay, aw, ah), (bx, by, bw, bh) in _together(a, b))
 
