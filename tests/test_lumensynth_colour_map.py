@@ -315,10 +315,43 @@ def test_a_black_part_of_the_picture_keeps_the_ramps_first_colour_to_its_rim(ctx
 
 
 def test_a_flat_picture_has_no_line_even_at_a_bands_edge(ctx):
-    """A grey of 0.5 sits exactly on the edge between Bands 2's two steps."""
+    """A grey of 0.5 sits on the edge between Bands 2's two steps, black and blue: it is all one
+    of them (which, a rounding decides), with none of the line's green."""
     got = render(ctx, bands=2.0, lines=0.01, line_colour="#00ff00", **grey(0.5), **PRIMARIES)
     assert np.ptp(got, axis=(0, 1)).max() < 1e-6
-    flat(got, BLUE)
+    assert got[..., :2].max() < 1e-3
+
+
+def test_a_hard_edge_in_the_picture_gets_no_line_and_no_other_bands_colour(ctx):
+    """plate: a rectangle of one brightness, 0.49, on nothing, its left and top edges on odd
+    pixels, where a 2 x 2 block's derivative sees the whole step. With Bands 4 it is all the
+    second band, Custom's red, to its rim."""
+    a = ((0.49 + 0.055) / 1.055) ** 2.4                 # white at this alpha is 0.49 bright over black
+    with make_host(ctx, size=(100, 60), source="plate", source_params={"a": a}, bands=4.0, lines=0.01,
+                   line_colour="#00ff00", **PRIMARIES) as host:
+        got = shown(host)
+        inside = host.read_output("src")[..., 3] > 0
+    assert inside[15:45, 25:50].all() and inside.sum() == 30 * 25
+    flat(got[inside], RED, 1e-3)
+
+
+def test_a_step_of_nearly_a_cycle_in_the_picture_is_still_a_hard_edge(ctx):
+    """plate again, 0.475 bright on nothing, through four smooth cycles of a ramp that is black all
+    the way: its rim steps 1.9 cycles, which is no gentle slope of 0.1 the other way round the
+    ramp, so it has no line."""
+    a = ((0.475 + 0.055) / 1.055) ** 2.4
+    with make_host(ctx, size=(300, 180), source="plate", source_params={"a": a}, cycles=4.0, lines=0.01, **ALL_BLACK) as host:
+        shown(host)
+        assert host.read_output("src")[45, 75, 3] > 0 and host.read_output("src")[44, 74, 3] == 0   # odd edges
+        assert not host.read_output("fx")[..., :3].any()
+
+
+def test_a_whole_cycle_step_in_shifts_field_shows_nothing(ctx):
+    """phase_source's seam of 1: the field is 0 on the left half and a whole cycle on the right,
+    as an unwrapped phase steps. A whole cycle on is the same colour, so the picture is flat."""
+    got = render(ctx, field=("phase_source", "phase", {"seam": 1.0}), bands=4.0, lines=0.01, line_colour="#00ff00",
+                 **grey(0.4), **PRIMARIES)
+    flat(got, RED, 1e-3)
 
 
 # ---------------------------------------------------------------- brightness and alpha
@@ -336,9 +369,15 @@ def test_keep_at_1_leaves_each_pixels_brightness_as_it_was(ctx):
 
 
 def test_keep_holds_brightness_under_a_half_transparent_picture_too(ctx):
-    with make_host(ctx, source_params={"a": 0.5}, ramp="neon", cycles=2.0, keep=1.0) as host:
-        shown(host)
-        np.testing.assert_allclose(brightness(host.read_output("fx")), brightness(host.read_output("src")), atol=2e-3)
+    """And no channel holds more than the alpha's worth, which would add light over another picture:
+    a ramp that is all blue, the darkest primary, has to pale towards grey to be as bright."""
+    all_blue = {"ramp": "custom", **{f"colour_{k}": "#0000ff" for k in "abcd"}}
+    for look in ({"ramp": "neon", "cycles": 2.0}, all_blue):
+        with make_host(ctx, source_params={"a": 0.5}, keep=1.0, **look) as host:
+            shown(host)
+            out, src = host.read_output("fx"), host.read_output("src")
+        np.testing.assert_allclose(brightness(out), brightness(src), atol=2e-3)
+        assert (out[..., :3] <= out[..., 3:] + 1e-4).all()
 
 
 def test_alpha_is_kept(ctx):

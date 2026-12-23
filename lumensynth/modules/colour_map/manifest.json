@@ -28,7 +28,7 @@
     {"id": "bands", "perform": true, "type": "float", "unit": "steps", "whole": true, "range": [0, 16], "default": 0, "group": "Bands",
      "tip": "0 is smooth; otherwise each cycle of the ramp is cut into this many flat steps"},
     {"id": "lines", "type": "float", "range": [0, 0.01], "default": 0, "group": "Bands",
-     "tip": "Draws a contour line along each band's edge (with Bands at 0, where the ramp starts again), this wide in frame heights: 0 none, 0.002 about 2 px at 1080p. A flat part of the picture has no line"},
+     "tip": "Draws a contour line along each band's edge (with Bands at 0, where the ramp starts again), this wide in frame heights: 0 none, 0.002 about 2 px at 1080p. The lines follow the picture's gradients: a flat part has none, nor has a hard edge"},
     {"id": "line_colour", "type": "color", "default": "#ffffff", "group": "Bands",
      "tip": "The contour lines' colour"},
     {"id": "keep", "type": "float", "range": [0, 1], "default": 0, "group": "Brightness",
