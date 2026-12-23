@@ -168,7 +168,7 @@ def test_each_setting_makes_its_call():
     c = started()
     steps = [(dict(focus_mode="manual", focus=0.25), {"focus": ("set_focus", (0.75,))}),     # NDI: 0 is far
              (dict(focus_mode="manual", focus=1.0), {"focus": ("set_focus", (0.0,))}),
-             (dict(focus_mode="manual", focus=1.0, focus_speed=-1.0), {"focus_speed": ("focus", (1.0,))}),  # near
+             (dict(focus_mode="manual", focus=1.0, focus_speed=-1.0), {"focus_speed": ("focus", (0.5,))}),  # near
              (dict(focus_mode="auto", focus=1.0), {"focus": ("autofocus", ())}),
              (dict(exposure="manual", iris=0.2, gain=0.3, shutter=0.4), {"exposure": ("set_exposure_fine", (0.2, 0.3, 0.4))}),
              (dict(exposure="manual", iris=0.2, gain=0.6, shutter=0.4), {"exposure": ("set_exposure_fine", (0.2, 0.6, 0.4))}),
@@ -180,6 +180,100 @@ def test_each_setting_makes_its_call():
     for k, (changes, want) in enumerate(steps):
         m = c.step(params(**changes), FULL, 0.02, k)
         assert {kind: call for kind, call in m.commands.items() if kind != "focus_speed" or "focus_speed" in want} == want, changes
+
+
+def run_until_still(c, at, now, frames=6000):
+    """Step `c` at 60 frames a second with parameters `at` until its zoom and focus rest: ({kind: signed
+    seconds it was driven}, the calls, the time then)."""
+    went, calls, going = {"zoom": 0.0, "focus_speed": 0.0}, [], {}
+    for _ in range(frames):
+        now += 1 / 60
+        for kind, (method, args) in c.step(at, FULL, 1 / 60, now).commands.items():
+            calls.append((method, args))
+            going[kind] = args[0] if kind in went else 0.0
+        for kind in went:
+            went[kind] += (going.get(kind, 0.0) > 0) / 60 - (going.get(kind, 0.0) < 0) / 60
+        if not c.driving and abs(c.runs["zoom"]) < 0.01 and abs(c.runs["focus"]) < 0.0003 and c.refocus is None:
+            break
+    return went, calls, now
+
+
+SPEEDS = {"pan_mode": "speed", "tilt_mode": "speed", "zoom_mode": "speed"}
+
+
+def test_a_zoom_set_in_speed_mode_is_run_for_the_time_the_turn_takes():
+    """scoobiekw/MagicLumenSynth#865: the Tongveo ignores set_zoom_level, so a wheel's zoom is run by
+    speed: at NDI 0.25 its zoom goes 0.093 of the range a second, both ways, and no absolute call goes."""
+    c, at = started(**SPEEDS, zoom=0.2), params(**SPEEDS, zoom=0.5)
+    went, calls, now = run_until_still(c, at, 0.0)
+    assert went["zoom"] == pytest.approx(0.3 / 0.093, abs=0.05)
+    assert set(calls) == {("zoom", (0.25,)), ("zoom", (0.0,))} and calls[-1] == ("zoom", (0.0,))
+    went, calls, now = run_until_still(c, params(**SPEEDS, zoom=0.4), now)
+    assert went["zoom"] == pytest.approx(-0.1 / 0.093, abs=0.05) and calls[0] == ("zoom", (-0.25,))
+
+
+def test_a_run_turned_back_stops_before_it_goes_the_other_way_and_small_turns_add_up():
+    c, now = started(**SPEEDS, zoom=0.5), 0.0
+    for k in range(30):                                                     # half a second towards 0.9
+        now += 1 / 60
+        c.step(params(**SPEEDS, zoom=0.9), FULL, 1 / 60, now)
+    went, calls, now = run_until_still(c, params(**SPEEDS, zoom=0.45), now)
+    assert calls[0] == ("zoom", (0.0,)) and calls[1] == ("zoom", (-0.25,))
+    assert went["zoom"] == pytest.approx(-(0.05 / 0.093 + 0.5), abs=0.08)       # back over what it went, and on
+    moved = 0
+    for k in range(1, 11):                                                  # ten turns, each too short to run alone
+        went, calls, now = run_until_still(c, params(**SPEEDS, zoom=0.45 + 0.005 * k), now, frames=20)
+        moved += went["zoom"]
+    went, _, _ = run_until_still(c, params(**SPEEDS, zoom=0.5), now)
+    assert moved + went["zoom"] == pytest.approx(0.05 / 0.093, abs=0.17)
+
+
+def test_a_focus_set_in_speed_mode_is_run_at_the_one_speed_the_camera_takes():
+    """The Tongveo's focus moves at NDI 0.5 alone, 0.00226 of its range a second; far is NDI's + on it.
+    In auto a turn does nothing, then or later."""
+    c = started(**SPEEDS, focus=0.5)
+    assert run_until_still(c, params(**SPEEDS, focus=0.8), 0.0, 30)[1] == []
+    at = params(**SPEEDS, focus=0.8, focus_mode="manual")
+    went, calls, now = run_until_still(c, at, 1.0)                         # manual: a touch of it holds the focus
+    assert set(calls) == {("focus", (0.5,)), ("focus", (0.0,))} and abs(went["focus_speed"]) < 0.25
+    went, calls, now = run_until_still(c, {**at, "focus": 0.79}, now)
+    assert went["focus_speed"] == pytest.approx(-0.01 / 0.00226, abs=0.3) and calls[-1] == ("focus", (0.0,))   # near
+    went, calls, now = run_until_still(c, {**at, "focus": 0.8, "zoom": 0.1}, now)
+    assert not {"set_focus", "set_zoom_level"} & {method for method, _ in calls}
+    assert went["focus_speed"] == pytest.approx(0.01 / 0.00226, abs=0.5)
+    went, calls, now = run_until_still(c, {**at, "focus": 0.8, "zoom": 0.2}, now)
+    last_zoom = max(k for k, (method, _) in enumerate(calls) if method == "zoom")
+    assert ("focus", (0.5,)) in calls[last_zoom:]                          # a zoom turns autofocus on: held again after
+
+
+def test_a_switch_to_position_mode_after_a_turn_moves_nothing_by_itself():
+    c, at = started(**SPEEDS, focus_mode="manual"), params(**SPEEDS, focus_mode="manual", zoom=0.3, focus=0.51)
+    _, _, now = run_until_still(c, at, 0.0)
+    there = {**at, "zoom_mode": "position"}
+    assert c.step(there, FULL, 0.02, now + 0.02).commands == {}
+    assert c.step({**there, "zoom": 0.4, "focus": 0.6}, FULL, 0.02, now + 0.04).commands == {
+        "zoom": ("set_zoom_level", (0.4,)), "focus": ("set_focus", (0.4,))}
+
+
+def test_stop_auto_a_recall_and_a_sync_end_a_run():
+    for end in ("stop", "auto", "recall", "sync"):
+        c = started(**SPEEDS, focus_mode="manual")
+        at = params(**SPEEDS, focus_mode="manual", zoom=1.0, focus=1.0)
+        for k in range(1, 20):
+            c.step(at, FULL, 1 / 60, k / 60)
+        assert set(c.driving) == {"zoom", "focus_speed"}
+        if end == "stop":
+            c.stop(FULL)
+        elif end == "auto":
+            at = {**at, "focus_mode": "auto"}
+        elif end == "recall":
+            at = {**at, "recall": 1}
+        else:
+            c.sync({"zoom": 0.4})
+            at = {**at, "zoom": 0.4}
+        for k in range(20, 24):
+            c.step(at, FULL, 1 / 60, k / 60)
+        assert "focus_speed" not in c.driving and (end == "auto" or "zoom" not in c.driving), end
 
 
 def test_recall_and_store_take_the_preset_and_a_recall_loses_the_position():
@@ -427,7 +521,7 @@ def test_what_the_source_refuses_shows_as_not_supported(running):
 
 def test_a_live_edit_keeps_the_worker_and_the_warm_up_sends_nothing(running):
     fake = FakePtz()
-    r = running(fake)
+    r = running(fake, zoom_mode="position")
     r.run(0.3)
     r.send("zoom", 0.3)
     r.run(0.3)

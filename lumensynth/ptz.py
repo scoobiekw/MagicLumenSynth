@@ -1000,10 +1000,17 @@ class PtzService:
 
     def _hand_over(self, inst, params):
         """NDI as the fallback (Handover): the NDI In in the head's Group, if any, gets the head's
-        changes while its camera doesn't answer over VISCA."""
+        changes while its camera doesn't answer over VISCA. As that begins NDI In takes the head's zoom and
+        focus as they are, moving nothing: what they are then turned by is how far it runs them (#865)."""
         partner = self._partner(inst)
         answering = self.client is not None and self.client.status()["answering"]
-        for pid, v in self.handover.step(params, partner is not None and not answering).items():
+        handing, began = partner is not None and not answering, self.handover.last is None
+        if partner is not None and handing == began:            # it begins, or it ends
+            now = {k: params[k] for k in ("focus_mode", "zoom", "focus", "max_speed")} if handing else {}
+            partner.ptz_sync = {k: v for k, v in now.items() if partner.values.targets[k] != v}
+            for pid, v in now.items():
+                partner.values.set(pid, [v], now=True)
+        for pid, v in self.handover.step(params, handing).items():
             if partner is not None and partner.manifest.parameter(pid) is not None:
                 partner.values.set(pid, [] if v is Handover.FIRE else [v], now=True)
 

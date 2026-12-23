@@ -13,6 +13,7 @@ import os
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -32,6 +33,7 @@ from lumensynth.ptz import ADOPT_AFTER  # noqa: E402
 from lumensynth.ptz import SONY  # noqa: E402
 from lumensynth.ptz import TONGVEO  # noqa: E402
 from lumensynth.ptz import Drive  # noqa: E402
+from test_lumensynth_ndi_ptz import FakePtz  # noqa: E402
 from visca_fake import FakeCamera  # noqa: E402
 
 PAN_TOP = TONGVEO.drive_table("pan")[-1][1]     # counts/s of the Tongveo's fastest pan drive
@@ -601,6 +603,31 @@ def test_a_head_with_no_camera_answering_moves_it_over_ndi(ctx):
         host.apply_control_message("/lumensynth/ptz1/stop", [])
         _frames(host, 0.1, t0)
         assert host.graph.values(ndi)["stop"] != stops            # Stop goes over too
+    finally:
+        host.release()
+
+
+def test_a_heads_zoom_and_focus_wheels_run_the_camera_over_ndi(ctx):
+    """scoobiekw/MagicLumenSynth#865: handing over moves nothing, though the head's zoom and focus differ
+    from NDI In's; a turn of a wheel then runs the camera that way, and Stop ends it."""
+    fake, (host, t0) = FakePtz(), (_beside_ndi(ctx, "none"), time.monotonic())
+    try:
+        ndi = host.graph.instances["ndi1"]
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        for pid, v in (("zoom", 0.7), ("focus", 0.2), ("focus_mode", "manual")):
+            host.graph.instances["ptz1"].values.set(pid, [v], now=True)
+        host.watch(["ndi1"])
+        _frames(host, 0.6, t0)
+        values = host.graph.values(ndi)
+        assert (values["zoom"], values["focus"], values["focus_mode"]) == (0.7, 0.2, "manual") and fake.calls == []
+        host.apply_control_message("/lumensynth/ptz1/zoom", [0.4])
+        host.apply_control_message("/lumensynth/ptz1/focus", [0.5])
+        _frames(host, 0.5, t0)
+        assert ("zoom", (-0.25,)) in fake.methods() and ("focus", (0.5,)) in fake.methods()       # wide; far
+        host.apply_control_message("/lumensynth/ptz1/stop", [])
+        _frames(host, 0.4, t0)
+        assert dict(fake.methods()[-3:]) == {"pan_and_tilt": (0.0, 0.0), "zoom": (0.0,), "focus": (0.0,)}
     finally:
         host.release()
 
