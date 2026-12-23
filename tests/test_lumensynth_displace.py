@@ -4,7 +4,8 @@ frame heights, +x right and +y down, so an output pixel shows what its source ha
 Amount 0 leaves the picture as it was. With Map as the push a coordinates wire's x and y, weighted
 by its coverage and scaled by Amount, are the push. On slopes (the picture's own, or Map's) the
 push is Amount x the sine of the tilt of a surface whose height is the reading as one number, a
-slope of 64 readings a frame height being 45 degrees, up the slope; Turn turns it clockwise. Split
+slope of 64 readings a frame height being 45 degrees, up the slope (a phase wire's slope taken
+across its seam the short way); Turn turns it clockwise. Split
 scales the push by 1 - Split for red and 1 + Split for blue. Relief lights that surface from the
 top left. Edge says what a push brings in from outside. It holds.
 
@@ -31,7 +32,7 @@ TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 96, 64                           # the frame, px: landscape, so a push measured in widths would show
 COLS, ROWS = np.meshgrid(np.arange(W, dtype=np.float64), np.arange(H, dtype=np.float64))
 PLACES = ("warp", "coordinates", {})    # the picture that says where each pixel was read from
-RAMP = ("phase_source", "phase", {"freq_x": 0.75})      # a reading that rises 0.75 a px to the right: 48 a frame height
+RAMP = ("incline", "picture", {"rise_x": 0.75})         # a grey that rises 0.75 a px to the right: 48 a frame height
 
 
 @pytest.fixture(scope="module")
@@ -124,6 +125,24 @@ def test_turn_turns_the_maps_push_clockwise(ctx):
           turn=90.0)
 
 
+def test_a_pictures_red_and_green_are_a_push_too(ctx):
+    # full red is x = 1: at Amount 0.25, 16 px to the right; half transparent, premultiplied, half that
+    moved(ctx, (16, 0), np.s_[:, 16:], map_=("swatch", "picture", {"r": 1.0}), amount=0.25, push="map_push")
+    moved(ctx, (8, 0), np.s_[:, 8:], map_=("swatch", "picture", {"r": 1.0, "a": 0.5}), amount=0.25, push="map_push")
+    moved(ctx, (0, 16), np.s_[16:, :], map_=("swatch", "picture", {"g": 1.0}), amount=0.25, push="map_push")
+
+
+PHASE = ("phase_source", "phase", {"freq_x": 0.1875})   # a phase that rises 3/16 of a cycle a px: 12 a frame height
+
+
+def test_a_wire_with_no_x_and_y_pushes_by_its_slopes_as_the_push_too(ctx):
+    for wire in (PHASE, ("retarder", "polarization", {"waves": 3.0, "axis": 0.25})):
+        with make_host(ctx, map_=wire, amount=1.0, push="map_slopes") as host:
+            slopes = drawn(host)
+        with make_host(ctx, map_=wire, amount=1.0, push="map_push") as host:
+            np.testing.assert_array_equal(drawn(host), slopes)
+
+
 # ---------------------------------------------------------------- slopes
 
 INSIDE = np.s_[12:-12, 12:-12]          # clear of the frame's edges, where a push reads from outside
@@ -138,6 +157,16 @@ def test_maps_slopes_pushes_along_the_ramp_and_turn_90_across_it(ctx):
     moved(ctx, (0, 9.6), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=90.0)
     moved(ctx, (-9.6, 0), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=180.0)
     moved(ctx, (0, -9.6), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=-90.0)
+
+
+def test_a_phase_wires_seam_is_no_cliff(ctx):
+    """A worked example. The phase rises 12 cycles a frame height to the right: a tangent of 12/64,
+    a sine of 0.1843, so at Amount 1 the picture moves 0.1843 x 64 = 11.79 px to the right. A seam
+    of 3 whole cycles at the middle column, as an unwrapped phase has, changes nothing: the fringes
+    it stands for run on across it."""
+    moved(ctx, (11.794, 0), INSIDE, map_=PHASE, amount=1.0, push="map_slopes")
+    seamed = ("phase_source", "phase", {"freq_x": 0.1875, "seam": 3.0})
+    moved(ctx, (11.794, 0), INSIDE, map_=seamed, amount=1.0, push="map_slopes")
 
 
 def test_own_slopes_pushes_the_picture_up_its_own_slope(ctx):
@@ -234,18 +263,18 @@ def test_relief_lights_the_maps_slopes_from_the_top_left(ctx):
     (0.6 x 1 + 0.8 x 1.5) / 1.5 = 1.2 times a flat surface's light, and where it rises to the
     left (-0.6 x 1 + 0.8 x 1.5) / 1.5 = 0.4 times. A flat map, and Relief 0, change nothing."""
     assert lit(ctx, RAMP, relief=1.0) == pytest.approx(1.2, abs=0.005)
-    assert lit(ctx, ("phase_source", "phase", {"freq_x": -0.75}), relief=1.0) == pytest.approx(0.4, abs=0.005)
+    assert lit(ctx, ("incline", "picture", {"rise_x": -0.75}), relief=1.0) == pytest.approx(0.4, abs=0.005)
     assert lit(ctx, RAMP, relief=0.5) == pytest.approx(1.1, abs=0.005)
     assert lit(ctx, RAMP, relief=0.0) == pytest.approx(1.0, abs=1e-6)
     assert lit(ctx, ("drift", "coordinates", {"x": 0.25}), relief=1.0) == pytest.approx(1.0, abs=1e-6)
 
 
-def highlight(ctx, freq_x, coverage=1.0):
+def highlight(ctx, rise_x, coverage=1.0):
     """What Relief adds to a black picture at `coverage`, at a pixel clear of the frame's edges,
-    over a ramp rising `freq_x` readings a px to the right: black has no light to scale, so this
+    over a ramp rising `rise_x` readings a px to the right: black has no light to scale, so this
     is the highlight alone."""
     with make_host(ctx, picture=("flat", "picture", {"level": 0.0, "coverage": coverage}),
-                   map_=("phase_source", "phase", {"freq_x": freq_x}), push="map_slopes", amount=0.0,
+                   map_=("incline", "picture", {"rise_x": rise_x}), push="map_slopes", amount=0.0,
                    relief=1.0) as host:
         return drawn(host)[H // 2, W // 2]
 

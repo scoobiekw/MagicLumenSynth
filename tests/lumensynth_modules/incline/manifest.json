@@ -1,0 +1,16 @@
+{
+  "id": "incline",
+  "version": "1.0.0",
+  "name": "Incline (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "rise_x", "type": "float", "range": [-4, 4], "default": 0},
+    {"id": "rise_y", "type": "float", "range": [-4, 4], "default": 0}
+  ],
+  "passes": [
+    {"fragment": "incline.frag"}
+  ]
+}

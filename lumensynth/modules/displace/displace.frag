@@ -7,17 +7,24 @@
 // back from it. Push chooses where it comes from:
 //   Own slopes    the slope of the picture's own reading as one number (its brightness). Also
 //                 what every choice gives while Map is unplugged.
-//   Map's slopes  the slope of Map's reading as one number (lumen_scalar: any kind).
+//   Map's slopes  the slope of Map's reading as one number (lumen_scalar): a picture's
+//                 brightness, a phase wire's phase in cycles (a Pattern's rings push along
+//                 their radii, its lines all one way), a coordinates wire's distance from the
+//                 centre.
 //   Map as the push   Map's first two values are the push itself: a coordinates wire's x and y,
 //                 weighted by its coverage (a Flow's `flow`: the picture is dragged the way it
-//                 moves). A picture's red and green read the same way, signed as they are.
+//                 moves). A picture's red and green read the same way, signed as they are. A
+//                 phase or polarization wire has no x and y, so it pushes by its slopes.
 // A slope is a central difference a few px apart (SPAN of the frame's height, a whole number of
 // px and at least one each way), so a camera's noise doesn't jitter it, in readings per frame
-// height. It tilts a surface whose height is the reading: a slope of 1 / STEEP is a tilt of 45
-// degrees. The push is Amount x the sine of that tilt, up the slope, so it follows a gentle
-// slope in proportion and never reaches further than Amount, however hard the edge. Turn turns
-// every push clockwise: at 90 degrees a slope's push runs along its contours. Amount is
-// field-driven, so a field wired into it pushes only where it is bright.
+// height. A phase wire's difference is taken the short way round, within half a cycle, so an
+// unwrapped phase's seam (a jump of whole cycles, as atan-based patterns have) is no cliff, as
+// Interference and Edges read one. The slope tilts a surface whose height is the reading: a
+// slope of 1 / STEEP is a tilt of 45 degrees. The push is Amount x the sine of that tilt, up the
+// slope, so it follows a gentle slope in proportion and never reaches further than Amount,
+// however hard the edge. Turn turns every push clockwise: at 90 degrees a slope's push runs
+// along its contours. Amount is field-driven, so a field wired into it pushes only where it is
+// bright.
 //
 // Split scales the push for each colour: red by 1 - Split, green by 1, blue by 1 + Split, so
 // edges part into colours as light does in glass. The alpha is then the most of the three
@@ -90,6 +97,7 @@ vec2 lean(ivec2 here, ivec2 size, bool own)     // the sine of the surface's til
     int d = max(1, int(floor(resolution.y * SPAN + 0.5)));
     vec2 rise = vec2(reading(here + ivec2(d, 0), size, own) - reading(here - ivec2(d, 0), size, own),
                      reading(here - ivec2(0, d), size, own) - reading(here + ivec2(0, d), size, own));   // GL's y runs up
+    if ((own ? kind_picture : kind_map) == KIND_PHASE) rise -= floor(rise + 0.5);   // across a seam the short way
     vec2 run = rise * resolution.y / float(2 * d) * STEEP;      // the tilt's tangent
     return run / sqrt(1.0 + dot(run, run));
 }
@@ -100,7 +108,7 @@ void main()
     ivec2 size = ivec2(resolution);
     ivec2 here = ivec2(gl_FragCoord.xy);
     bool own = push == 0 || plug_map == 0;
-    bool given = push == 2 && plug_map == 1;
+    bool given = push == 2 && plug_map == 1 && (kind_map == KIND_COORDINATES || kind_map == KIND_PICTURE);
     float reach = drive_amount(amount);
 
     vec2 tilt = vec2(0.0);
@@ -108,7 +116,7 @@ void main()
     vec2 moved = tilt;
     if (given) {
         vec4 m = texelFetch(in_map, here, 0);
-        moved = kind_map == KIND_PICTURE ? m.rg : m.rg * m.a;   // a picture is premultiplied: weighted already
+        moved = kind_map == KIND_COORDINATES ? m.rg * m.a : m.rg;   // a picture is premultiplied: weighted already
     }
     float a = radians(turn);
     float c = cos(a), s = sin(a);
