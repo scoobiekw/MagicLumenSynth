@@ -6,6 +6,7 @@ import os
 import sys
 import threading
 import time
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -92,7 +93,13 @@ class StandIn:
 
     def feed(self, mono, block=HOP):
         """Send these samples (mono, put in every channel), `block` frames a callback."""
-        x = np.repeat(np.asarray(mono, np.float32)[:, None], self.channels, axis=1)
+        self._send(np.repeat(np.asarray(mono, np.float32)[:, None], self.channels, axis=1), block)
+
+    def feed_stereo(self, left, right, block=HOP):
+        """Send these samples, a channel each."""
+        self._send(np.stack([left, right], axis=1).astype(np.float32), block)
+
+    def _send(self, x, block):
         for at in range(0, len(x), block):
             part = np.ascontiguousarray(x[at:at + block])
             self.callback(part, len(part), None, None)
@@ -197,16 +204,61 @@ def test_a_stand_in_stream_feeds_blocks_to_the_analysis_thread(rig):
     assert meters["low"] > 0.95 and rig.audio.meters()["low"] == 0       # the pane's: the peak since it asked
 
 
-def test_stereo_is_mixed_to_mono():
+LEVELS = ("audio/level", "audio/low", "audio/mid", "audio/high")
+
+
+def test_a_sound_only_on_the_left_reads_its_full_level_and_one_only_on_the_right_nothing(rig):
+    tone, silence = sine(1000, n=4 * WINDOW), np.zeros(4 * WINDOW)
+    rig.stream.feed_stereo(silence, tone)
+    rig.settle()
+    snap = rig.store.take()
+    assert [snap.value(name) for name in LEVELS] == [0, 0, 0, 0]
+    assert not snap.samples("audio/wave").any()                # the waveform MilkDrop draws
+    rig.stream.feed_stereo(tone, silence)
+    rig.settle()
+    snap = rig.store.take()
+    assert snap.value("audio/level") == pytest.approx(1, abs=1e-3) and snap.value("audio/mid") > 0.95
+    assert np.allclose(snap.samples("audio/wave"), tone[-WINDOW:])
+
+
+def test_left_and_right_read_back_unmixed_and_in_order_across_the_rings_wrap(rig):
+    n = RING + 5000                                            # the ring's end is inside the last 6000
+    left, right = sine(440, n=n), sine(3000, 0.5, n=n)
+    rig.stream.feed_stereo(left, right, block=1000)            # blocks that don't divide the ring
+    both = rig.audio.read_stereo(6000)
+    assert both.shape == (2, 6000)
+    assert np.allclose(both[0], left[-6000:]) and np.allclose(both[1], right[-6000:])
+    assert np.array_equal(rig.audio.read(6000), both[0])       # the mono tap: left
+    assert rig.audio.read_stereo(10 ** 9).shape == (2, RING - HOP)
+
+
+def test_a_mono_device_gives_the_same_sound_on_both_channels():
     r = Rig()
     try:
-        r.audio.configure({"device": "Voicemeeter Out B1", "api": "Windows WASAPI"})
-        left = sine(1000, n=4 * WINDOW).astype(np.float32)
-        r.stream.callback(np.stack([left, -left], axis=1), len(left), None, None)   # cancels out
-        r.settle()
-        assert r.store.take().value("audio/level") == 0
+        assert r.audio.read_stereo(100).shape == (2, 0)        # nothing open: none
+        r.audio.configure({"device": "Mic", "api": "MME"})
+        assert r.stream.channels == 1
+        tone = sine(440, n=1000)
+        r.stream.feed(tone)
+        left, right = r.audio.read_stereo(1000)
+        assert np.allclose(left, tone) and np.array_equal(left, right)
     finally:
         r.audio.close()
+
+
+def test_the_capture_allocates_no_buffer(rig):
+    """Only NumPy views: far less than the block it is given, even over the ring's wrap."""
+    rig.audio._stop.set()                                      # the analysis thread allocates
+    rig.audio._thread.join()
+    block = np.ones((1 << 16, 2), np.float32)
+    rig.audio._written = RING - 100
+    tracemalloc.start()
+    try:
+        rig.audio._callback(block, len(block), None, None)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 8192 and rig.audio._written == RING - 100 + len(block)
 
 
 def test_the_peak_since_the_last_take_keeps_a_one_block_click(rig):
@@ -281,7 +333,7 @@ class StandInRecorder:
     def record(self, numframes=None):
         if self.card.fail_reading:
             raise RuntimeError("Error 0x88890004")        # AUDCLNT_E_DEVICE_INVALIDATED: unplugged
-        return np.full((480, self.channels), 0.5, np.float32)
+        return np.tile(np.float32([0.5, -0.25])[:self.channels], (480, 1))       # left, right
 
 
 class StandInMic:
@@ -361,6 +413,22 @@ def test_an_output_device_that_goes_away_finishes_its_stream_and_audio_in_says_i
             time.sleep(0.005)
         assert "Speakers stopped" in a.error and a.status()["capturing"] is None
         assert "audio/level" not in store.take()
+    finally:
+        a.close()
+
+
+def test_what_an_output_plays_reaches_audio_in_as_left_and_right():
+    store = Measurements()
+    card = StandInSoundcard()
+    a = AudioIn(store, stream_factory=lambda *args: audio.LoopbackStream(*args, module=card),
+                query=QUERY, outputs=lambda: OUTPUTS)
+    try:
+        a.configure({"device": "Speakers", "api": "Windows WASAPI", "kind": "output"})
+        end = time.monotonic() + 3
+        while a._written < WINDOW and time.monotonic() < end:
+            time.sleep(0.005)
+        left, right = a.read_stereo(WINDOW)
+        assert len(left) == WINDOW and np.all(left == 0.5) and np.all(right == -0.25)
     finally:
         a.close()
 

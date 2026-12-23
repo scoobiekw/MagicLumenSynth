@@ -14,13 +14,16 @@ last frame: a one-block click between two frames still moves a Follower.
 
     analyse(window, samplerate, edges, trim_db) -> {"level", "low", "mid", "high"}
 
-is the analysis, a pure function of one window of WINDOW mono samples. Each window is also
+is the analysis, a pure function of one window of WINDOW samples of one channel. The input is
+captured in stereo, and the left channel is the one analysed: a sound only on the right leaves the
+Measurements, the pictures and the waveform silent (scoobiekw/MagicLumenSynth#853). Each window is also
 published as it is (audio/wave, Measurements.publish_samples): the waveform MilkDrop presets draw
 (milkdrop_host.py). AudioIn runs it:
 
-- **Capture.** The stream's callback runs on PortAudio's thread and never blocks: it mixes each
-  block to mono straight into a preallocated ring buffer, moves the count of samples written on
-  and sets an event. No lock, no allocation beyond NumPy views.
+- **Capture.** The stream's callback runs on PortAudio's thread and never blocks: it copies
+  each block's left and right straight into a preallocated ring buffer (a mono device's one channel
+  into both), moves the count of samples written on and sets an event. No lock, no allocation
+  beyond NumPy views.
 - **Analysis.** A thread of its own waits on that event and analyses a window of WINDOW samples
   each HOP samples written (about 94 times a second at 48 kHz), publishing each result; a hop it
   fell behind on is still analysed, unless the ring has lapped it.
@@ -37,10 +40,11 @@ fixed scale (the window's first bins: 0 .. about 12 kHz at 48 kHz, as Shadertoy'
 peak since the last take, and the latest WAVE_SAMPLES samples as 0..1 (0.5 silence). An FFGL
 plugin's FFT buffer gets all the window's bins (FULL_BINS: 0 Hz to half the rate) on that scale.
 
-**The raw sample tap**: the ring keeps the last RING samples (about 5 s at 48 kHz), mono, at the
-device's rate (`samplerate`). read(n) gives the latest n of them, oldest first; subscribe(fn)
-calls fn(samples, samplerate) on the analysis thread with each HOP of new samples (a copy) until
-the function it returns is called. Nothing in the graph reads it yet: it is there for features
+**The raw sample tap**: the ring keeps the last RING samples (about 5 s at 48 kHz) of each channel, at
+the device's rate (`samplerate`). read(n) gives the left channel's latest n, oldest first;
+read_stereo(n) the left's and the right's together, from the same moments; subscribe(fn) calls
+fn(samples, samplerate) on the analysis thread with each HOP of the left's new samples (a copy)
+until the function it returns is called. Nothing in the graph reads it yet: it is there for features
 such as audio embeddings (docs/modulation-sources.md, section 3).
 
 `stream_factory`, `query` and `outputs` stand in for sounddevice and soundcard in tests (no audio
@@ -99,8 +103,8 @@ def _db(power):
 
 
 def analyse(window, samplerate, edges=DEFAULT_EDGES, trim_db=0.0):
-    """One window of mono samples (float, full scale ±1) -> {"level", "low", "mid", "high"}, each
-    0..1 (to_unit) after adding the input trim (dB).
+    """One window of one channel's samples (float, full scale ±1) -> {"level", "low", "mid", "high"},
+    each 0..1 (to_unit) after adding the input trim (dB).
 
     level: the window's RMS. Each band: the power in its bins of the Hann-windowed rfft, from its
     lower edge up to (not including) its upper one, scaled by Parseval so a sine inside the band
@@ -400,7 +404,7 @@ class AudioIn:
         self.device = None                       # the device captured from: a devices() entry
         self.samplerate = None
         self._stream = None
-        self._ring = np.zeros(RING, np.float32)
+        self._ring = np.zeros((2, RING), np.float32)     # the left channel, the right
         self._written = 0                        # samples the callback has written (ever)
         self.analysed = 0                        # where the last window analysed ends (tests wait on it)
         self._ready = threading.Event()
@@ -486,16 +490,15 @@ class AudioIn:
 
     # the capture: PortAudio's thread
     def _callback(self, indata, frames, time, status):
-        """A block in: mixed to mono straight into the ring. Never blocks, never allocates a buffer."""
+        """A block in: its left and right straight into the ring (one channel into both). Never blocks,
+        never allocates a buffer."""
         at = self._written % RING
-        ring = self._ring
+        left, right = self._ring
         while frames:
             n = min(frames, RING - at)
             block = indata[:n]
-            if block.shape[1] == 1:
-                ring[at:at + n] = block[:, 0]
-            else:
-                np.mean(block, axis=1, out=ring[at:at + n])
+            left[at:at + n] = block[:, 0]
+            right[at:at + n] = block[:, 1 if block.shape[1] > 1 else 0]
             indata, frames, at = indata[n:], frames - n, (at + n) % RING
             self._written += n
         self._ready.set()
@@ -519,6 +522,7 @@ class AudioIn:
 
     def _run(self, stop, rate):
         done = 0                                     # the end of the last window analysed
+        left = self._ring[0]                         # the channel analysed
         window = np.empty(WINDOW, np.float32)        # (the ring starts silent: the first is padded)
         while not stop.is_set():
             if not self._ready.wait(0.2):
@@ -531,8 +535,8 @@ class AudioIn:
                 done += HOP
                 start = (done - WINDOW) % RING
                 n = min(WINDOW, RING - start)
-                window[:n] = self._ring[start:start + n]
-                window[n:] = self._ring[:WINDOW - n]
+                window[:n] = left[start:start + n]
+                window[n:] = left[:WINDOW - n]
                 edges, trim = self._params
                 try:
                     got, spectrum = _analyse(window, rate, edges, trim, FULL_BINS)
@@ -577,19 +581,28 @@ class AudioIn:
         return self._stream is not None and not self._stopped
 
     def read(self, n):
-        """The raw tap: the latest n samples captured (mono, float, full scale ±1, at `samplerate`),
+        """The raw tap: the left channel's latest n samples (float, full scale ±1, at `samplerate`),
         oldest first; fewer when fewer have come since the device opened (none without one). At
         most RING - HOP: the callback may be writing the rest."""
+        return self._latest(self._ring[0], n)
+
+    def read_stereo(self, n):
+        """The raw tap in stereo: as read(n), a (2, n) array, the left channel's samples then the
+        right's, each column one moment (a mono device's: the same twice)."""
+        return self._latest(self._ring, n)
+
+    def _latest(self, ring, n):
+        """The latest n samples (the last axis) of `ring`, a copy, oldest first (read's limits)."""
         written = self._written
         n = max(0, min(int(n), written, RING - HOP))
         start = (written - n) % RING
         first = min(n, RING - start)
-        return np.concatenate((self._ring[start:start + first], self._ring[:n - first]))
+        return np.concatenate((ring[..., start:start + first], ring[..., :n - first]), axis=-1)
 
     def subscribe(self, fn):
-        """The raw tap: fn(samples, samplerate) on the analysis thread with each HOP samples that
-        come (a copy, oldest first; a hop the analysis skipped, lapped, isn't given). Returns the
-        function that unsubscribes it."""
+        """The raw tap: fn(samples, samplerate) on the analysis thread with each HOP samples of the
+        left channel that come (a copy, oldest first; a hop the analysis skipped, lapped, isn't
+        given). Returns the function that unsubscribes it."""
         self._subscribers.append(fn)
 
         def unsubscribe():

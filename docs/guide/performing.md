@@ -69,7 +69,8 @@ A **rate** such as Spin is a speed. Changing it never makes the picture jump.
 
 Choose the device in the **Audio** pane. Then set a Follower's source to `audio/low`, `audio/mid`, `audio/high` or
 `audio/level`. The **Audio In** module listens to a device of its own, and can draw the sound as a picture. The
-[Audio In patch](../patches/audio_in.md) shows both.
+[Audio In patch](../patches/audio_in.md) shows both. Each hears a stereo device's left channel: a sound only on
+the right moves nothing.
 
 ## What runs, and what doesn't
 

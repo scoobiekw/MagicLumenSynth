@@ -52,7 +52,10 @@ class StandIn:
         self.finished()
 
     def feed(self, mono):
-        x = np.repeat(np.asarray(mono, np.float32)[:, None], self.channels, axis=1)
+        self.send(np.repeat(np.asarray(mono, np.float32)[:, None], self.channels, axis=1))
+
+    def send(self, x):
+        """Samples a channel each: (frames, channels)."""
         for at in range(0, len(x), HOP):
             part = np.ascontiguousarray(x[at:at + HOP])
             self.callback(part, len(part), None, None)
@@ -146,6 +149,29 @@ def test_spectrum_and_wave_draw_the_bins_and_samples_across(ctx, streams):
         assert np.allclose(picture[..., 0], expected[None, :], atol=1e-6) and np.allclose(picture[..., 3], 1)
         native = service(host, "a1").native("shadertoy")
         assert native.size == (SPECTRUM_BINS, 2)
+
+
+def test_its_pictures_and_what_shaders_and_plugins_read_are_the_left_channels(ctx, streams):
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
+        host.load_patch(patch(audio_in("a1", "Line")))
+        host.run_frame()
+        tone, silence = sine(6000, WINDOW * 2).astype(np.float32), np.zeros(WINDOW * 2, np.float32)
+
+        def heard(left, right, t):
+            """(the Bands' level, the loudest bin, the wave's swing) an FFGL buffer and a shader get."""
+            streams["Line"].send(np.stack([left, right], axis=1))
+            settle(host, "a1")
+            host.set_time(t)
+            host.run_frame()
+            level = host.read_output("a1", "bands")[0, 0, 3]
+            s = service(host, "a1")
+            spectrum, wave = s.buffer("spectrum")[0], s.buffer("wave")[0]
+            native = np.frombuffer(s.native("shadertoy").read(), np.float32).reshape(2, -1)
+            assert np.allclose(native[0], spectrum[:SPECTRUM_BINS]) and np.isclose(np.ptp(native[1]), np.ptp(wave))
+            return level, spectrum.max(), np.ptp(wave)
+        assert heard(silence, tone, 0.1) == (0, 0, 0)               # only on the right: nothing
+        level, loudest, swing = heard(tone, silence, 0.2)           # only on the left: all of it
+        assert level > 0.95 and loudest > 0.95 and swing > 0.95
 
 
 def test_two_audio_ins_on_two_devices_run_at_once_each_with_its_own_measurements(ctx, streams):
