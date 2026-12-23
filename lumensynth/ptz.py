@@ -96,6 +96,7 @@ FEATURES = {"pan_tilt": ("pan", "tilt", "pan_mode", "tilt_mode", "pan_speed", "t
 FOCUSED = {"focus", "focus_position"}   # with either, the focus is read with the position
 SETTINGS = ("focus_mode", "exposure", "white_balance", "gain", "shutter", "iris", "red_gain", "blue_gain")
 EXPOSURE = ("exposure", "gain", "shutter", "iris")
+BALANCE = ("white_balance", "red_gain", "blue_gain")
 MODES = {"focus_mode": visca.FOCUS_MODES, "exposure": visca.EXPOSURE_MODES,
          "white_balance": visca.WHITE_BALANCE_MODES}
 TAKE_SETTINGS = 1.5     # seconds to wait for the camera's settings before going on without them
@@ -856,15 +857,15 @@ class Handover:
     step() says what to set on the partner."""
     MIRRORED = ("pan_mode", "tilt_mode", "zoom_mode", "pan", "tilt", "zoom", "pan_speed", "tilt_speed",
                 "zoom_speed", "max_speed", "focus_mode", "focus", "focus_speed", "preset",
-                *EXPOSURE)
-    TAKEN = ("focus_mode", "zoom", "focus", "max_speed", *EXPOSURE)   # as it begins
-    TRIGGERS = ("recall", "store", "stop", "focus_one_push")
+                *EXPOSURE, *BALANCE)
+    TAKEN = ("focus_mode", "zoom", "focus", "max_speed", *EXPOSURE, *BALANCE)   # as it begins
+    TRIGGERS = ("recall", "store", "stop", "focus_one_push", "white_balance_one_push")
     SPEEDS = ("pan_speed", "tilt_speed", "zoom_speed", "focus_speed")
     FIRE = object()                         # step()'s value for a Trigger to fire
 
     def __init__(self):
         self.last = None                    # the head's values as last seen while handing over
-        self.exposed = False                # whether an exposure setting went over NDI since VISCA last answered
+        self.owed = set()                   # the settings to send again once VISCA answers: NDI may not have given them all
 
     @staticmethod
     def for_ndi(pid, v):
@@ -1011,7 +1012,8 @@ class PtzService:
         """NDI as the fallback (Handover): the NDI In in the head's Group, if any, gets the head's
         changes while its camera doesn't answer over VISCA. As that begins NDI In takes the head's zoom and
         focus as they are, moving nothing: what they are then turned by is how far it runs them (#865); and
-        the exposure settings, which NDI sends together. NDI has no priority modes: they go as auto."""
+        the exposure and white balance settings, which NDI sends together. NDI has no priority modes: they go
+        as auto."""
         partner = self._partner(inst)
         answering = self.client is not None and self.client.status()["answering"]
         handing, began = partner is not None and not answering, self.handover.last is None
@@ -1024,16 +1026,20 @@ class PtzService:
             partner.ptz_sync = {k: v for k, v in took.items() if v != had[k]}
         for pid, v in self.handover.step(params, handing).items():
             if partner is not None and partner.manifest.parameter(pid) is not None:
+                if pid == "white_balance_one_push" and params["white_balance"] != "one_push":
+                    continue                    # over VISCA it does nothing then; NDI's would change the mode
                 v = Handover.for_ndi(pid, v)
                 if pid in EXPOSURE:
-                    self.handover.exposed = True
+                    self.handover.owed.update(EXPOSURE)
                     if pid == "exposure" and partner.values.targets[pid] == v:      # from one priority to another, or auto
                         partner.ptz_again = True
+                if pid == "white_balance":       # NDI sends nothing for one_push
+                    self.handover.owed.add(pid)
                 partner.values.set(pid, [] if v is Handover.FIRE else [v], now=True)
-        if answering and self.handover.exposed:     # VISCA is back: the camera gets what NDI couldn't give it
-            self.handover.exposed = False
+        if answering and self.handover.owed:     # VISCA is back: the camera gets what NDI couldn't give it
             if self.settings.last is not None:      # else a new client, about to take the camera's own
-                self.settings.last.update(dict.fromkeys(EXPOSURE))
+                self.settings.last.update(dict.fromkeys(self.handover.owed))
+            self.handover.owed = set()
 
     # ---------------------------------------------------------------- profiles
     def _store(self):

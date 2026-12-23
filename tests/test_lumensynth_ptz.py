@@ -659,6 +659,36 @@ def test_a_heads_exposure_reaches_the_camera_over_ndi(ctx):
         host.release()
 
 
+def test_a_heads_white_balance_reaches_the_camera_over_ndi(ctx):
+    """Handing over sends nothing; then the head's mode, red and blue gain go over. Its one push goes
+    only in that mode, as over VISCA: NDI's would leave another mode for it."""
+    fake, (host, t0) = FakePtz(), (_beside_ndi(ctx, "none"), time.monotonic())
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        for pid, v in (("white_balance", "manual"), ("red_gain", 0.25), ("blue_gain", 0.75)):
+            host.graph.instances["ptz1"].values.set(pid, [v], now=True)
+        host.watch(["ndi1"])
+        _frames(host, 0.6, t0)
+        assert fake.calls == []
+        for pid, v, call in (("red_gain", [0.5], ("set_white_balance", (0.5, 0.75))),
+                             ("blue_gain", [0.25], ("set_white_balance", (0.5, 0.25))),
+                             ("white_balance", ["indoor"], ("white_balance_indoor", ())),
+                             ("white_balance_one_push", [], None),
+                             ("white_balance", ["outdoor"], ("white_balance_outdoor", ())),
+                             ("white_balance", ["one_push"], None),                     # waits for the button
+                             ("white_balance_one_push", [], ("white_balance_oneshot", ())),
+                             ("white_balance_one_push", [], ("white_balance_oneshot", ())),
+                             ("white_balance", ["manual"], ("set_white_balance", (0.5, 0.25))),
+                             ("white_balance", ["auto"], ("white_balance_auto", ()))):
+            sent = len(fake.calls)
+            host.apply_control_message(f"/lumensynth/ptz1/{pid}", v)
+            got = _frames(host, 1.0 if call else 0.3, t0, until=lambda sent=sent: len(fake.calls) > sent)
+            assert fake.methods()[sent:] == ([call] if call else []), (pid, v, got)
+    finally:
+        host.release()
+
+
 class Quiet:
     """A visca.Client that can be made to look as if its camera had stopped answering."""
     def __init__(self, client):
@@ -697,10 +727,13 @@ def test_exposure_set_over_ndi_while_visca_is_away_ends_as_the_head_shows(ctx):
         assert _frames(host, 1.0, t0, until=lambda: ("exposure_auto", ()) in fake.methods())
         host.apply_control_message("/lumensynth/ptz1/exposure", ["shutter_priority"])
         _frames(host, 0.3, t0)
+        host.apply_control_message("/lumensynth/ptz1/white_balance", ["one_push"])      # NDI sends nothing for it
+        _frames(host, 0.3, t0)
         head.client.quiet, head.client.kinds = False, []
         _frames(host, 0.3, t0)
         sent = dict(head.client.kinds)
         assert sent["exposure"] == visca.exposure_mode("shutter_priority") and {"iris", "gain", "shutter"} <= set(sent)
+        assert sent["white_balance"] == visca.white_balance_mode("one_push")        # or its button would do nothing
         head.client.kinds = []
         _frames(host, 0.2, t0)
         assert "exposure" not in dict(head.client.kinds)                # once

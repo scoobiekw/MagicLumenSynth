@@ -46,7 +46,7 @@
     {"id": "iris", "type": "float", "range": [0, 1], "default": 0.5, "glide": 0, "group": "Exposure",
      "shown_by": {"parameter": "exposure", "in": ["manual"]}, "tip": "Closed (0) to open (1)"},
     {"id": "white_balance", "type": "choice", "choices": ["auto", "indoor", "outdoor", "one_push", "manual"], "default": "auto", "group": "White balance",
-     "tip": "one_push: white balance once, now and on white_balance_one_push. manual: red and blue gain"},
+     "tip": "one_push: white balance once on white_balance_one_push; until then the camera keeps the balance it had (auto, if it was on auto). manual: red and blue gain"},
     {"id": "white_balance_one_push", "type": "trigger", "group": "White balance",
      "shown_by": {"parameter": "white_balance", "in": ["one_push"]}, "tip": "Take the white balance now, from the middle of the picture"},
     {"id": "red_gain", "type": "float", "range": [0, 1], "default": 0.5, "glide": 0, "group": "White balance",

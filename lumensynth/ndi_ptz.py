@@ -45,7 +45,9 @@ Its zoom runs at the rates in RUN_RATES both ways. Its focus moves at a speed of
 units. Both go the other way than NDI says: +0.5 is far, as its VISCA counts far (measured 2026-12-23).
 Exposure works, auto and set_exposure_fine: gain 0..99, iris 0..13 (VISCA reaches 15), shutter the other way
 than NDI says, 0 its fastest (raw 27) and 1 its slowest (7) (measured 2026-12-23). So in zoom's speed mode, its
-way, focus and shutter are turned round.
+way, focus and shutter are turned round. White balance works as NDI says: auto, indoor, outdoor, one push
+and red and blue gain 0..99, as over VISCA. NDI has no one push mode, only the taking of it: choosing it sends
+nothing, and the camera keeps the balance it had until white_balance_one_push.
 A TouchOSC layout drives pan and tilt as a joystick (touchosc_export.JOYSTICK_SCRIPT), setting speed
 mode itself. A PTZ head in NDI In's Group (the performance instrument's NDI PTZ) has priority
 over VISCA; while its camera doesn't answer, it hands its moves to NDI In (ptz.Handover, #676).
@@ -101,8 +103,9 @@ KIND_FEATURE = {"pan_tilt": "pan_tilt", "zoom": "zoom", "focus": "focus", "focus
 TRIGGERS = ("white_balance_one_push", "recall", "store")
 SETTINGS = ("focus_mode", "focus", "exposure", "gain", "shutter", "iris", "white_balance", "red_gain", "blue_gain")
 EXPOSURE = ("exposure", "gain", "shutter", "iris")
+BALANCE = ("white_balance", "red_gain", "blue_gain")
 WHITE_BALANCE = {"auto": "white_balance_auto", "indoor": "white_balance_indoor",
-                 "outdoor": "white_balance_outdoor", "one_push": "white_balance_oneshot"}
+                 "outdoor": "white_balance_outdoor"}      # one_push: nothing until its button
 STOPS = (("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,)))
 DRIVES = {(kind, method) for kind, method, _ in STOPS}
 
@@ -273,7 +276,7 @@ class Control:
 
     def _settings(self, m, params, now, since, by_speed):
         manual = params["focus_mode"] == "manual"
-        for n in ("focus_mode", *EXPOSURE):     # taken from a head that hands over: nothing to send
+        for n in ("focus_mode", *EXPOSURE, *BALANCE):   # taken from a head that hands over: nothing to send
             if n in self.synced and params[n] != self.last[n] and self.synced.pop(n) == params[n]:
                 self.last[n] = params[n]
         s = float(params["focus_speed"]) if manual else 0.0
@@ -307,8 +310,8 @@ class Control:
         elif mode:
             m.commands["exposure"] = ("exposure_auto", ())
         wb = params["white_balance"]
-        mode = self._changed(params, ("white_balance",))
-        gains = self._changed(params, ("red_gain", "blue_gain"))
+        mode = self._changed(params, BALANCE[:1])
+        gains = self._changed(params, BALANCE[1:])
         if wb == "manual" and (mode or gains):
             m.commands["white_balance"] = ("set_white_balance", (_unit(params["red_gain"]), _unit(params["blue_gain"])))
         elif mode and wb in WHITE_BALANCE:
