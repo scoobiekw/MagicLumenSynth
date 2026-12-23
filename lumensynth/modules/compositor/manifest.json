@@ -15,7 +15,6 @@
      "tip": "How this layer blends onto the layers beneath it (the Mixer's modes). Add, Difference and Difference inverted are Resolume's: opacity 0 the layers beneath, 0.5 the full blend, 1 the layer alone over them. Their 50 modes are Resolume's 50 blends: the full blend at opacity 1. Multiply, Screen, Subtract, Divide, Overlay, Lighten and Darken blend each channel with the layers beneath (Multiply: light through two screens), the full blend at opacity 1. Reveal: the layer arrives brightest parts first as its opacity rises"}
   ],
   "passes": [
-    {"fragment": "brightness.frag", "include": ["LumenMask.glsl", "LumenReveal.glsl"], "target": "brightness", "scale": 8, "format": "rgba32f"},
     {"fragment": "compositor.frag", "include": ["MoireField.glsl", "LumenMask.glsl", "LumenBlend.glsl", "LumenReveal.glsl"]}
   ],
   "services": ["compositor"]

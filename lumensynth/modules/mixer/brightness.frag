@@ -8,5 +8,5 @@ layout(location = 0) out vec4 brightness;
 void main()
 {
     bool first = plug_b == 1 && all(lessThan(gl_FragCoord.xy, vec2(1.0)));
-    brightness = first ? reveal_measure(in_b, kind_b) : vec4(0.0);
+    brightness = first ? reveal_measure(in_b, kind_b, REVEAL_FINE) : vec4(0.0);
 }

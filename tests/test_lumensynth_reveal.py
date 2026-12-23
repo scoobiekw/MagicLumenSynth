@@ -141,11 +141,19 @@ def composited(host, layers, order=None):
 @pytest.mark.parametrize("opacity", FADES)
 def test_a_layer_arrives_over_the_one_beneath_by_its_opacity(host, opacity):
     got, a, b = composited(host, [(flat("a", 0.2), "alpha", 1.0), (CARD, "reveal", opacity)])
-    np.testing.assert_allclose(got, masks.reveal_np(a, b, opacity), atol=TOL)
+    np.testing.assert_allclose(got, masks.reveal_np(a, b, opacity, masks.REVEAL_COARSE), atol=TOL)
 
 
 def test_each_layer_is_measured_by_itself_and_in_z_order(host):
     """Two Reveal layers, wired top first, over a flat one: each arrives by its own brightness."""
     top, middle, bottom = (flat("t", 0.9), "reveal", 0.3), (CARD, "reveal", 0.6), (flat("a", 0.1), "alpha", 1.0)
     got, t, m, b = composited(host, [top, middle, bottom], order=["layer3", "layer2", "layer1"])
-    np.testing.assert_allclose(got, masks.reveal_np(masks.reveal_np(b, m, 0.6), t, 0.3), atol=TOL)
+    want = masks.reveal_np(masks.reveal_np(b, m, 0.6, masks.REVEAL_COARSE), t, 0.3, masks.REVEAL_COARSE)
+    np.testing.assert_allclose(got, want, atol=TOL)
+
+
+def test_the_compositor_reads_no_more_textures_than_a_mac_allows(host):
+    """macOS gives a fragment shader 16 samplers and no more, and the layers take them all."""
+    host.load_patch({"format": 3, "instances": [{"id": "comp", "module": "compositor"}], "wires": []})
+    program = host.graph.instances["comp"].program
+    assert sum(getattr(program[name], "gl_type", None) == 0x8B5E for name in program) == 16      # GL_SAMPLER_2D
