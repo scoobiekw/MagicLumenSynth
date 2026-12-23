@@ -11,6 +11,7 @@ let state = null, on = false, playing = false, sel = null, drag = null, items = 
 // The edits asked whose answers haven't come, oldest first; one is with the host at a time ("n" set: its number), the rest
 // wait. One with `id` shows at once: `from`, `to` the frames a move or resize is from and to, `gone` a removal.
 let pending = [], numbers = 0, since = 0;       // since: the number of the last start or stop; an answer to one before it is nothing to this page now
+let doubt = false;                      // an edit was given up with no answer: the page says it may not have been made
 let kept = [];                          // the layout an answer brings, held until the state that goes with it comes
 let remade = false;                     // a layout or an update drew controls again since the last answer
 let has = {modules: [], wholes: [], follows: {}};   // what the patch has to bind and to add whole: sent as it changes, not with every state
@@ -24,7 +25,7 @@ let asking = false;                     // it asked to edit, and no answer has c
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
 function ask(edit, shows) {
-  if (typeof edit === "string") { wanted = asking = edit !== "end"; pending = []; since = ++numbers; wsSend({edit, n: since}); return; }
+  if (typeof edit === "string") { pending = []; turnTo(edit); return; }
   const last = pending[pending.length - 1];
   if (last && !last.n && shows && shows.to && last.to && last.id === shows.id && last.edit.only === edit.only) {   // still waiting: where it ends up
     last.to = shows.to; last.edit = edit;
@@ -33,10 +34,16 @@ function ask(edit, shows) {
   next();
   render();
 }
+function turnTo(edit) { wanted = asking = edit !== "end"; since = ++numbers; wsSend({edit, n: since}); }     // begin, take or end
+// The oldest edit, to the host, once this page has the turn on this socket. One whose answer went with its socket (`lost`)
+// goes again with the number it had, by which the host knows whether it made it (WebController._once)
 function next() {
   const p = pending[0];
-  if (p && !p.n) { p.n = ++numbers; wsSend({edit: p.edit, n: p.n}); }
+  if (!p || p.n && !p.lost || asking || !online) return;
+  p.n = p.n || ++numbers; p.lost = false;
+  wsSend({edit: p.edit, n: p.n});
 }
+const DOUBT = "Your last edit may not have been made";
 // where a canvas point of the layout as served shows, for a widget: through each edit pending (and the drag) of it or a card it is in
 function shownBy(it) {
   let map = null;
@@ -699,7 +706,7 @@ addPane.addEventListener("pointerup", e => put(e, false));
 addPane.addEventListener("pointercancel", e => put(e, true));
 addPane.addEventListener("lostpointercapture", e => put(e, true));
 ebtn.addEventListener("click", () => ask("begin"));
-$("edone").addEventListener("click", () => { ask("end"); leave(); });
+$("edone").addEventListener("click", () => { if (!online && pending.length) say(DOUBT); ask("end"); leave(); });
 $("earrange").addEventListener("click", () => { playing = false; render(); });
 $("eplay").addEventListener("click", () => { playing = true; sel = null; closePanes(); render(); });
 $("eundo").addEventListener("click", () => ask({do: "undo"}));
@@ -746,9 +753,13 @@ builder.offered = may => {              // whether pages may edit: on connect, a
 };
 builder.hello = h => {
   const back = on && (HOST || mouse.matches);   // editing, on a new socket: the turn went with the old one. If it may not now, the answer says why
+  const unanswered = pending.length > 0;
   builder.offered(h.edit);
   kept = [];
-  if (back || asking || HOST && !wanted) ask("begin");    // the editor's window starts editing by itself; asking: the answer went with the old socket
+  if (unanswered && !(on && h.epoch === epoch)) { pending = []; doubt = true; }     // it may not edit now, or the app started again and knows nothing of it
+  if (pending.length && pending[0].n) pending[0].lost = true;      // asked again once the turn is back (next)
+  if (back || asking || HOST && !wanted) turnTo("begin");    // the editor's window starts editing by itself; asking: the answer went with the old socket
+  else if (doubt) { doubt = false; say(DOUBT); }
 };
 function settle() {                      // the layout held for the answer
   const drew = kept.some(m => m.layout || m.parts);
@@ -770,9 +781,12 @@ function merged(m) {                    // the state, of which the host says wha
 builder.heard = m => {
   const done = pending.length && pending[0].n === m.n ? pending.shift() : null;
   settle();
-  if (m.n < since) return;
+  if (!done && m.n < since) return;     // an edit asked again has the number it had before the last start
   asking = false;
-  if (m.error) { say(m.error, m.held); if (done && done.visits) visit = null; }
+  const errors = [...m.error ? [m.error] : [], ...doubt || !m.editing && pending.length ? [DOUBT] : []];
+  doubt = false;
+  if (errors.length) say(errors.join(". "), m.held);
+  if (m.error && done && done.visits) visit = null;
   if (!m.editing) { wanted = false; if (on) leave(); return; }     // refused, or its turn is over: a state still on its way is nothing to it
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.parts && state ? merged(m) : m.editing;

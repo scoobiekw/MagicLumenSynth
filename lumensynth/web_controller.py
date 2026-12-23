@@ -55,7 +55,9 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     stop, or one edit (layout_builder.edit's, or {"do": "undo" | "redo"}).
                     Answered with {"editing"}; one page edits at a time.
                     With "n", a number of the page's own, the answer has it too, and once the page has
-                    the state it is told what changed of it (below).
+                    the state it is told what changed of it (below). An edit whose answer went with
+                    its socket is asked again on the page's next one, after "begin", with the "n" it
+                    had: made if it wasn't, else only answered (_once).
     host -> page
       {"hello": {"protocol", "version", "epoch", "edit"}}   on connect; the page answers with a sync
                     and "have". "edit": whether this page may edit the layout now (Builder.barred:
@@ -167,6 +169,8 @@ REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'
                 "Its link carries the pairing code; a link without it, or with an old one, is refused.</p>")
 SCRIPT = "script"
 STATE_PARTS = ("nodes", "names", "pages", "unbound", "forms", "can")    # of the builder's state, by id: told entry by entry
+FAILED = "The edit failed: the app's log says why"
+ASKED_KEPT = 16                 # pages whose last edit's number is kept (WebController._once)
 TAKEN = "Another controller took over editing the layout"   # what the page whose turn was taken is told
 THUMB_QUALITY = 80              # a thumbnail's JPEG quality: 240 x 135 in a few kB, over the venue's Wi-Fi
 THUMB_CACHE = "private, max-age=31536000, immutable"    # a thumbnail's URL changes with its picture (v)
@@ -381,6 +385,7 @@ class WebController:
                  builder=None):
         self.host, self.osc, self.code, self.title, self.thumb = host, osc, code, title, thumb
         self.builder = builder
+        self.asked = {}                 # page id -> (the number of the last edit it asked, what went wrong or None): _once
         self.feed = feed                # the Viewer pop-out's pictures (controller_feed.ControllerFeed), or None
         self.layout = layout or ServedLayout(lambda: patch_layout(host, title()))
         self.clients = []
@@ -794,7 +799,7 @@ class WebController:
                 builder.end(client)
                 state = None
             else:
-                state = builder.edit(client, asked)
+                state, error = self._once(client, asked, n)
         except ValueError as e:                 # refused, or an edit that can't be done: as it was
             error, held = str(e), isinstance(e, Held)
             if builder.barred(client):
@@ -802,12 +807,36 @@ class WebController:
             state = builder.state() if builder.editor is client and builder.reading is not None else None
         except Exception:
             log.exception("web controller: a page's edit")
-            error, state = "The edit failed: the app's log says why", None
+            error, state = FAILED, None
             builder.end(client)
         self.follow()
         self._send_layout(client)
         client.tell(state, **({"error": error} if error else {}), **({"held": True} if held else {}), **({"n": n} if n is not None else {}))
         return state if builder.editor is client else None
+
+    def _once(self, client, asked, n):
+        """Make a page's edit, or, when it is the one the page asked last (its number `n` again: the
+        answer went with its old socket), only say how that went: (the builder's state, what went
+        wrong or None). Looked up and made in one hold of the builder's lock, which "begin" on the
+        new socket waits for too: an edit still being made on the old one is known by then."""
+        builder, page = self.builder, client.page
+        with builder.lock:
+            if not page or n is None or builder.editor is not client:       # (not its turn: refused, and not made)
+                return builder.edit(client, asked), None
+            last, error = self.asked.pop(page, (None, None))
+            if last == n:
+                self.asked[page] = n, error
+                return builder.state(), error
+            self.asked[page] = n, FAILED        # unless it says otherwise
+            while len(self.asked) > ASKED_KEPT:
+                del self.asked[next(iter(self.asked))]
+            try:
+                state = builder.edit(client, asked)
+            except ValueError as e:
+                self.asked[page] = n, str(e)
+                raise
+            self.asked[page] = n, None
+            return state, None
 
     def tell_editing(self):
         """Tell each page whether it may edit the layout now, if that isn't what it was last told:
