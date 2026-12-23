@@ -623,3 +623,12 @@ def test_a_side_isnt_run_while_the_fade_has_landed_on_the_other(host):
         host.load_patch(patch)
         host.run_frame()
         assert set(on_air.reads(host.graph, host.graph.instances["mixer"])) == on
+
+
+def test_the_fade_is_where_the_fader_is_on_the_next_frame(host):
+    # no Glide: one restarted by each move of a held fader trails it (the maintainer, 2026-12-23)
+    host.load_patch(mixer_patch("alpha", 0.0))
+    for x in (0.2, 0.5, 0.9):
+        host.apply_control_message("/lumensynth/mixer/crossfade", [x])
+        host.run_frame()
+        assert crossfade(host) == pytest.approx(x)
