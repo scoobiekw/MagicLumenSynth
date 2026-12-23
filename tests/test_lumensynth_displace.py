@@ -4,8 +4,9 @@ frame heights, +x right and +y down, so an output pixel shows what its source ha
 Amount 0 leaves the picture as it was. With Map as the push a coordinates wire's x and y, weighted
 by its coverage and scaled by Amount, are the push. On slopes (the picture's own, or Map's) the
 push is Amount x the sine of the tilt of a surface whose height is the reading as one number, a
-slope of 64 readings a frame height being 45 degrees, up the slope (a phase wire's slope taken
-across its seam the short way); Turn turns it clockwise. Split
+slope of 64 readings a frame height being 45 degrees, down the slope, as a drop of glass moves
+what is under it (a phase wire's slope taken across its seam the short way); Turn turns it
+clockwise. Split
 scales the push by 1 - Split for red and 1 + Split for blue. Relief lights that surface from the
 top left. Edge says what a push brings in from outside. It holds.
 
@@ -151,37 +152,50 @@ INSIDE = np.s_[12:-12, 12:-12]          # clear of the frame's edges, where a pu
 def test_maps_slopes_pushes_along_the_ramp_and_turn_90_across_it(ctx):
     """A worked example. The ramp rises 48 readings a frame height to the right: a tilt whose
     tangent is 48/64 = 3/4, so its sine is 3/5, and at Amount 0.25 the push is 0.15 of the frame's
-    height, 9.6 px: up the slope, to the right. Turned 90 degrees clockwise it is 9.6 px down,
-    along the ramp's contours; at 180, 9.6 px to the left."""
-    moved(ctx, (9.6, 0), INSIDE, map_=RAMP, amount=0.25, push="map_slopes")
-    moved(ctx, (0, 9.6), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=90.0)
-    moved(ctx, (-9.6, 0), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=180.0)
-    moved(ctx, (0, -9.6), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=-90.0)
+    height, 9.6 px: down the slope, to the left. Turned 90 degrees clockwise it is 9.6 px up,
+    along the ramp's contours; at 180, 9.6 px to the right, up the slope."""
+    moved(ctx, (-9.6, 0), INSIDE, map_=RAMP, amount=0.25, push="map_slopes")
+    moved(ctx, (0, -9.6), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=90.0)
+    moved(ctx, (9.6, 0), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=180.0)
+    moved(ctx, (0, 9.6), INSIDE, map_=RAMP, amount=0.25, push="map_slopes", turn=-90.0)
 
 
 def test_a_phase_wires_seam_is_no_cliff(ctx):
     """A worked example. The phase rises 12 cycles a frame height to the right: a tangent of 12/64,
-    a sine of 0.1843, so at Amount 1 the picture moves 0.1843 x 64 = 11.79 px to the right. A seam
+    a sine of 0.1843, so at Amount 1 the picture moves 0.1843 x 64 = 11.79 px to the left. A seam
     of 3 whole cycles at the middle column, as an unwrapped phase has, changes nothing: the fringes
     it stands for run on across it."""
-    moved(ctx, (11.794, 0), INSIDE, map_=PHASE, amount=1.0, push="map_slopes")
+    moved(ctx, (-11.794, 0), INSIDE, map_=PHASE, amount=1.0, push="map_slopes")
     seamed = ("phase_source", "phase", {"freq_x": 0.1875, "seam": 3.0})
-    moved(ctx, (11.794, 0), INSIDE, map_=seamed, amount=1.0, push="map_slopes")
+    moved(ctx, (-11.794, 0), INSIDE, map_=seamed, amount=1.0, push="map_slopes")
 
 
-def test_own_slopes_pushes_the_picture_up_its_own_slope(ctx):
+def test_own_slopes_pushes_the_picture_down_its_own_slope(ctx):
     """A worked example. Warp at scale 9.6 reads, as one number, as a cone: 0 at the frame's centre
     and rising 0.1 a px, 6.4 a frame height, every way out. That tilt's tangent is 6.4/64 = 0.1,
-    its sine 0.0995, so at Amount 1 the picture moves 0.0995 x 64 = 6.37 px up the slope: outwards,
-    and every pixel shows what was 6.37 px nearer the centre."""
+    its sine 0.0995, so at Amount 1 the picture moves 0.0995 x 64 = 6.37 px down the slope:
+    inwards, and every pixel shows what was 6.37 px further from the centre, up the slope."""
     with make_host(ctx, picture=("warp", "coordinates", {"scale": 9.6}), amount=1.0, push="own_slopes") as host:
         cols, rows = read_from(drawn(host), scale=9.6)
     out = np.stack([COLS - (W / 2 - 0.5), ROWS - (H / 2 - 0.5)], axis=-1)
     far = np.linalg.norm(out, axis=-1, keepdims=True)
-    want = np.stack([COLS, ROWS], axis=-1) - 6.368 * out / far
+    want = np.stack([COLS, ROWS], axis=-1) + 6.368 * out / far
     clear = (far[..., 0] > 20)                      # the cone's tip is no even slope
-    clear[[0, -1], :] = clear[:, [0, -1]] = False   # nor is the frame's edge
+    clear[:8, :] = clear[-8:, :] = clear[:, :8] = clear[:, -8:] = False     # and near the frame's edge the push reads from outside
     np.testing.assert_allclose(np.stack([cols, rows], axis=-1)[clear], want[clear], atol=0.05)
+
+
+def test_a_bright_blob_magnifies_what_is_in_it_and_turn_180_shrinks_it(ctx):
+    """The plate is a white rectangle on nothing, columns 24 to 47 and rows 16 to 47, and its own
+    slopes are its edges: there the picture moves down the slope, outwards, so the rectangle
+    grows, as under a drop of glass. Turned 180 degrees it moves inwards and shrinks."""
+    def lit_px(**params):
+        with make_host(ctx, picture=("plate", "picture", {}), **params) as host:
+            return int((drawn(host)[..., 3] > 0.5).sum())
+    plain = lit_px(amount=0.0)
+    assert plain == 24 * 32
+    assert lit_px(amount=0.1) > plain + 100
+    assert lit_px(amount=0.1, turn=180.0) < plain - 100
 
 
 def test_an_unplugged_map_gives_own_slopes_whatever_push_says(ctx):
@@ -315,12 +329,12 @@ def test_unplugged_it_is_transparent_black(ctx):
 
 
 def test_at_half_size_the_push_is_as_far(ctx):
-    """Frame heights, not px: the same 16 px and 9.6 px of the canvas as at full size, though
-    Displace draws 48 x 32. Measured against the picture at Half size with no push, which the
-    host has made smaller and larger again on the way."""
+    """Frame heights, not px: the same 16 px right and 9.6 px left of the canvas as at full size,
+    though Displace draws 48 x 32. Measured against the picture at Half size with no push, which
+    the host has made smaller and larger again on the way."""
     for amount, by, inside, setup in (
             (1.0, 16, np.s_[2:-2, 18:-2], dict(map_=("drift", "coordinates", {"x": 0.25}), push="map_push")),
-            (0.25, 9.6, INSIDE, dict(map_=RAMP, push="map_slopes"))):
+            (0.25, -9.6, INSIDE, dict(map_=RAMP, push="map_slopes"))):
         with make_host(ctx, amount=0.0, half_size=True, **setup) as host:
             still_cols, still_rows = read_from(drawn(host))
             assert host.graph.instances["fx"].half.size == (W // 2, H // 2)
@@ -338,7 +352,7 @@ def test_a_transparent_picture_is_pushed_with_its_alpha(ctx):
         out = drawn(host)
     np.testing.assert_allclose(out[..., 3], 0.5, atol=1e-6)
     np.testing.assert_allclose(read_from(out)[1][INSIDE], ROWS[INSIDE], atol=0.02)
-    np.testing.assert_allclose(read_from(out)[0][INSIDE], (COLS - 9.6 * 0.5)[INSIDE], atol=0.02)    # red: 1 - Split
+    np.testing.assert_allclose(read_from(out)[0][INSIDE], (COLS + 9.6 * 0.5)[INSIDE], atol=0.02)    # red: 1 - Split
     # transparent where there is no picture: the half-white's empty half stays empty under Relief
     with make_host(ctx, picture=HALF_WHITE, map_=RAMP, amount=0.0, push="map_slopes", relief=1.0) as host:
         out = drawn(host)

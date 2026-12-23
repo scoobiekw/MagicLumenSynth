@@ -20,10 +20,13 @@
 // height. A phase wire's difference is taken the short way round, within half a cycle, so an
 // unwrapped phase's seam (a jump of whole cycles, as atan-based patterns have) is no cliff, as
 // Interference and Edges read one. The slope tilts a surface whose height is the reading: a
-// slope of 1 / STEEP is a tilt of 45 degrees. The push is Amount x the sine of that tilt, up the
-// slope, so it follows a gentle slope in proportion and never reaches further than Amount,
-// however hard the edge. Turn turns every push clockwise: at 90 degrees a slope's push runs
-// along its contours. Amount is field-driven, so a field wired into it pushes only where it is
+// slope of 1 / STEEP is a tilt of 45 degrees. The push is Amount x the sine of that tilt, down
+// the slope, so it follows a gentle slope in proportion and never reaches further than Amount,
+// however hard the edge. Down the slope is the way a drop of glass moves what is under it: each
+// pixel shows the picture from up the slope, nearer the bright part, so a bright blob magnifies
+// what is in it. Turn turns every push clockwise: at 90 degrees a slope's push runs along its
+// contours, clockwise round a bright blob, and at 180 it goes up the slope, so the blob shrinks
+// what is in it. Amount is field-driven, so a field wired into it pushes only where it is
 // bright.
 //
 // Split scales the push for each colour: red by 1 - Split, green by 1, blue by 1 + Split, so
@@ -113,7 +116,7 @@ void main()
 
     vec2 tilt = vec2(0.0);
     if ((reach != 0.0 && !given) || relief > 0.0) tilt = lean(here, size, own);
-    vec2 moved = tilt;
+    vec2 moved = -tilt;                 // down the slope, as glass moves what is under it
     if (given) {
         vec4 m = texelFetch(in_map, here, 0);
         moved = kind_map == KIND_COORDINATES ? m.rg * m.a : m.rg;   // a picture is premultiplied: weighted already
