@@ -526,6 +526,24 @@ def moved(old, new):
     return out if walk(old, new) else None
 
 
+GROUP = 100             # a node's type: a group
+
+
+def regrouped(old, new):
+    """The ids of the innermost groups of `new` that hold all that differs from `old`, such as the
+    one tab a widget was added to; None when that takes the whole layout."""
+    if old[:5] != new[:5] or [c[0] for c in old[5]] != [c[0] for c in new[5]]:
+        return None
+    out = []
+    for a, b in zip(old[5], new[5]):
+        if a != b:
+            if b[1] != GROUP:
+                return None
+            inner = regrouped(a, b)
+            out += [b[0]] if inner is None else inner
+    return out
+
+
 # ------------------------------------------------------------ a label's text
 # TouchOSC keeps a control's values by its id, over a "u" of it, a whole layout and a connection
 # made again (checked with TouchOSC for Windows, 2026-12-18, #659): a label's "text" sent in a
