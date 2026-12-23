@@ -461,8 +461,12 @@ A widget of an edited page whose instance, parameter or Group is gone: it stays 
 _Avoid_: broken widget, orphan
 
 **Unplaced tray**:
-The builder's list of parameters the generator would have put on an edited page (the Layout document's `"unplaced"`): nothing lands on an edited page by itself; drag one from the tray to place it.
+The parameters the generator would have put on an edited page (the Layout document's `"unplaced"`): nothing lands on an edited page by itself; the **Library**'s "Not on a page yet" lists them to drag on.
 _Avoid_: inbox, new controls
+
+**Library** (the layout editor's):
+The panel beside the page that holds every control a Layout document's page can have, browsed by where it sits in the patch (a Group, its modules, their controls), filtered by type, searched, and added by dragging or tapping: a Group whole, a module whole, or one control (scoobiekw/MagicLumenSynth#845). Not the Group library or the Patches library, which are always named in full.
+_Avoid_: palette (the colours), Add… list, toolbox
 
 **OSC monitor**:
 The pane (View > OSC monitor) listing the latest control messages from outside the page: OSC messages, and MIDI and game controller controls through their mappings, each marked applied or ignored with the host's reason (`messages.ControlMonitor`, MagicLumenSynth#145). The page's own edits aren't listed. A stream to one address is one line with a count, and the host keeps them only while the pane is open.

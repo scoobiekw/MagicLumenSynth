@@ -100,16 +100,45 @@ html.editing #ebar{display:flex}
 #ebar .emode button:last-child{border-radius:0 7px 7px 0;border-left:0}
 #ewhat{color:#bbb;font-size:12px;min-width:60px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
 #ewarn{color:#ffb020 !important}
-#emenu,#eadd{position:fixed;z-index:9;display:none;background:#101010f5;border:1px solid #555;border-radius:10px;padding:6px;touch-action:pan-y;
-  left:50%;transform:translateX(-50%);bottom:calc(max(4px,env(safe-area-inset-bottom)) + 46px);max-width:calc(100vw - 12px);max-height:60vh;overflow:auto}
-#ebar.top~#emenu,#ebar.top~#eadd{bottom:auto;top:calc(max(4px,env(safe-area-inset-top),var(--bar,0px)) + 46px)}
-#emenu.open,#eadd.open{display:block}
-#emenu button,#eadd button{display:block;width:100%;text-align:left;margin:3px 0;white-space:normal}
+#emenu{position:fixed;z-index:9;display:none;background:#101010f5;border:1px solid #555;border-radius:10px;padding:6px;touch-action:pan-y;
+  left:calc((100vw - var(--shelf,0px))/2);transform:translateX(-50%);bottom:calc(max(4px,env(safe-area-inset-bottom)) + 46px);max-width:calc(100vw - 12px);max-height:60vh;overflow:auto}
+#ebar.top~#emenu{bottom:auto;top:calc(max(4px,env(safe-area-inset-top),var(--bar,0px)) + 46px)}
+#emenu.open{display:block}
+#emenu button{display:block;width:100%;text-align:left;margin:3px 0;white-space:normal}
 #emenu p,#eadd p{margin:4px 2px;color:#aaa;font-size:12px}
-#eadd{width:min(420px,calc(100vw - 12px))}
-#eadd input{width:100%;font:14px system-ui,-apple-system,sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:7px;padding:6px 8px;
+/* the Library: beside the page, which is scaled to the room left; under it on a screen held upright */
+html.shelf{--shelf:clamp(290px,25vw,380px)}
+html.shelf #screen{right:calc(env(safe-area-inset-right) + var(--shelf))}
+#eadd{position:fixed;z-index:8;display:none;flex-direction:column;gap:5px;background:#101010;border:1px solid #555;border-radius:10px;padding:6px;
+  right:max(4px,env(safe-area-inset-right));width:calc(var(--shelf) - 8px);top:max(4px,env(safe-area-inset-top),var(--bar,0px));bottom:calc(max(4px,env(safe-area-inset-bottom)) + 46px)}
+#ebar.top~#eadd{top:calc(max(4px,env(safe-area-inset-top),var(--bar,0px)) + 46px);bottom:max(4px,env(safe-area-inset-bottom))}
+#eadd.open{display:flex}
+@media (max-aspect-ratio:1/1){
+  html.shelf{--shelf:0px}
+  html.shelf #screen{bottom:calc(38vh + 54px)}
+  #eadd{width:auto;left:4px;right:4px;height:38vh;top:auto !important}
+}
+#eadd button{margin:0;padding:5px 8px}
+#eadd .elhead,#eadd label{display:flex;align-items:center;gap:6px;color:#aaa;font-size:12px}
+#elname{flex:1;color:#eee;font-weight:600}
+#etypes{display:flex;flex-wrap:wrap;gap:4px}
+#etypes button{font-size:12px;padding:4px 8px}
+#etypes button.on{background:#2bd67b;color:#000;border-color:#2bd67b}
+#etrail{color:#777;font-size:12px}
+#eadd #etrail button{border:0;background:none;color:#2bd67b;padding:4px 2px}
+#eadd #etrail button:disabled{color:#eee}
+#eadd #etrail #ewiden{border:1px solid #555;padding:3px 8px;margin-left:8px}
+#elist{flex:1;min-height:0;overflow:auto;color-scheme:dark;touch-action:pan-y}
+#elist .erow{display:flex;gap:3px;margin:3px 0}
+#elist button{width:100%;min-height:34px;text-align:left;white-space:normal}
+#elist .eplace{display:block;margin:3px 0}
+#elist .eplace::after{content:"›";float:right;color:#999}
+#elist button.emark{width:36px;flex:none;text-align:center;color:#2bd67b}
+#elist small{display:block}
+#elist .epic{float:left;width:20px;height:20px;margin:-1px 8px 0 0}
+#elist .epic svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.4;fill:none}
+#eadd input[type=search]{width:100%;font:14px system-ui,-apple-system,sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:7px;padding:6px 8px;
   -webkit-user-select:text;user-select:text}
-#eadd.away{opacity:0}
 #eghost{position:fixed;z-index:10;transform:translate(-50%,-50%);pointer-events:none;background:#2bd67be0;color:#000;border-radius:7px;padding:8px 12px;
   font:600 13px system-ui,-apple-system,sans-serif;max-width:240px}
 #eadd button:disabled{color:#777;border-color:#333}
@@ -145,10 +174,13 @@ html.editing #ebar{display:flex}
   <button id="eundo" type="button">Undo</button><button id="eredo" type="button">Redo</button>
   <span id="ewhat"></span>
   <button id="eonly" type="button" title="Whether an edit is to every tab that shares the control, or to the tab shown alone">All tabs</button>
-  <button id="eturn" type="button">Turn</button><button id="ekind" type="button">Kind…</button><button id="eedit" type="button">Edit…</button><button id="ecopy" type="button">Copy</button><button id="edelete" type="button">Delete</button><button id="eaddb" type="button">Add…</button><button id="epages" type="button">Pages…</button><button id="eregen" type="button">Regenerate…</button>
+  <button id="eturn" type="button">Turn</button><button id="ekind" type="button">Kind…</button><button id="eedit" type="button">Edit…</button><button id="ecopy" type="button">Copy</button><button id="edelete" type="button">Delete</button><button id="eaddb" type="button">Library</button><button id="epages" type="button">Pages…</button><button id="eregen" type="button">Regenerate…</button>
   <button id="ewarn" type="button"></button><button id="eflip" type="button" aria-label="Move this bar to the other edge">⇅</button></div>
 <div id="emenu"></div>
-<div id="eadd"><input id="efind" type="search" placeholder="Find a control" autocomplete="off"><div id="elist"></div></div>
+<div id="eadd" role="region" aria-label="Library"><div class="elhead"><span id="elname">Library</span><button id="elclose" type="button" aria-label="Close">✕</button></div>
+  <input id="efind" type="search" placeholder="Search" autocomplete="off"><div id="etypes" role="group" aria-label="Type"></div>
+  <label><input id="eunplaced" type="checkbox">Not on a page yet</label><div id="etrail"></div><div id="elist"></div>
+  <svg width="0" height="0" style="position:absolute"><linearGradient id="ehues"><stop offset="0" stop-color="#f33"/><stop offset=".33" stop-color="#ee3"/><stop offset=".6" stop-color="#3c6"/><stop offset="1" stop-color="#36f"/></linearGradient></svg></div>
 <div id="etoast"></div>
 <script src="controller_page/base.js"></script>
 <script src="controller_page/lua.js"></script>

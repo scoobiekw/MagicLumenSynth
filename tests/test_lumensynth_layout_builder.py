@@ -1338,9 +1338,9 @@ def test_the_page_adds_a_modules_card_whole_from_add(served):
         b.evaluate("(() => { const f = document.getElementById('efind'); f.value = 'whole card'; f.dispatchEvent(new Event('input')); })()")
         name = source["id"].rsplit("/", 1)[1].replace("_", " ") + " · the whole card"
         offered = "[...document.querySelectorAll('#elist button')]"
-        assert name in b.evaluate(f"{offered}.map(e => e.textContent)")                 # its name alone: no "(container)" after it
+        assert any(t.startswith(name) and "(container)" not in t for t in b.evaluate(f"{offered}.map(e => e.textContent)"))
         assert b.evaluate(f"{offered}.some(e => e.disabled)")                           # a Nest card's controls belong to their own page
-        b.evaluate(f"{offered}.find(e => e.textContent === {json.dumps(name)}).click()")
+        b.evaluate(f"{offered}.find(e => e.textContent.startsWith({json.dumps(name)})).click()")
         until_true(b, f"({BUILDER}.selected || '').startsWith('added/container/')", why="the added card never came back selected")
         card = b.evaluate(f"{BUILDER}.selected")
         inner = [w["id"] for w in placed(builder.reading["doc"], "perform")[card][0]["widgets"]]
@@ -1364,8 +1364,6 @@ def test_a_parameter_dragged_from_add_onto_the_page_is_a_control_that_plays_it_a
         until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
         b.evaluate("document.getElementById('eaddb').click()")
         rows = "[...document.querySelectorAll('#elist button')]"
-        modules = b.evaluate(f"{BUILDER}.state.modules.length") if b.evaluate(f"!!{BUILDER}.state.modules") else len(builder.reading["offered"].modules)
-        assert b.evaluate(f"{rows}.length") > modules                                   # a line for each, and what follows the tabs
         b.evaluate("(() => { const f = document.getElementById('efind'); f.value = 'uvc1_color hue'; f.dispatchEvent(new Event('input')); })()")
 
         def drag_out(x, y, steps=6):                                                    # a point of the canvas
@@ -1393,13 +1391,11 @@ def test_a_parameter_dragged_from_add_onto_the_page_is_a_control_that_plays_it_a
         until_true(b, f"!{BUILDER}.items.some(i => i.id === '{wid}')", why="Undo left the control")
         assert controller_layout.FIELD not in host.patch()                              # the one step it was
         b.evaluate("document.getElementById('eonly').click()")
-        b.evaluate("document.getElementById('eaddb').click()")
         drag_out(304, 304, steps=1)                                                     # so quick its first move is outside the list
         until_true(b, f"({BUILDER}.state.undo || '').endsWith(' alone')", why="the control never came back added to the tab alone")
         until_true(b, f"({BUILDER}.selected || '').startsWith('added/fader/')", why="another control was selected than the one added")
         tab = b.evaluate(f"{BUILDER}.here.tab.id")
         assert [w["tabs"] for i, (w, _) in placed(builder.reading["doc"], "perform").items() if i.startswith("added/")] == [[tab]]
-        b.evaluate("document.getElementById('eaddb').click()")
         b.evaluate(f"{rows}[0].click()")                                                # by keyboard, after a drag: with no pointer down before it
         until_true(b, f"{BUILDER}.items.filter(i => i.id.startsWith('added/')).length === 2", why="a row activated after a drag added nothing")
 
@@ -1419,9 +1415,9 @@ def test_the_page_binds_names_and_colours_a_control_from_edit(served):
         b.evaluate("document.getElementById('eedit').click()")
         b.evaluate("document.querySelector('#emenu [data-field=address]').click()")
         listed = "[...document.querySelectorAll('#elist button')]"
-        assert b.evaluate(f"{listed}.length") > 20 and "follows the tabs" in b.evaluate(f"{listed}[0].textContent")     # shut: a line a module
+        assert b.evaluate(f"{listed}.length") > 20 and "Follows the tabs" in b.evaluate(f"{listed}[0].textContent")     # the Library's places
         b.evaluate("(() => { const f = document.getElementById('efind'); f.value = 'contrast'; f.dispatchEvent(new Event('input')); })()")
-        assert b.evaluate(f"{listed}.map(e => e.textContent)")[0] == "Contrast"         # the one that follows the tabs first
+        assert b.evaluate(f"{listed}.map(e => e.textContent)")[0].startswith("Contrast")    # the one that follows the tabs first
         b.evaluate(f"{listed}[0].click()")
         until_true(b, f"({BUILDER}.state.undo || '').startsWith('Bind ')", why="the binding never came back from the host")
         node = f"[...document.querySelectorAll('.n')].map(e => e.__node).find(n => n.id === '{builder.reading['nodes'][SATURATION][0]}')"

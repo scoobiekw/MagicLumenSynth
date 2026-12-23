@@ -278,7 +278,8 @@ Built (scoobiekw/MagicLumenSynth#839). The tray is worked out as the document is
 (`controller_layout.drawn`) and not stored: it is what the generator would put on a page, or a tab,
 that is edited, and that neither that page nor one of the user's own plays (`bind`: what a control
 of it is bound by; `from`: the generator's widget to copy instead, for one that is no module's parameter, as Tap). So a control deleted from an edited page is in its tray too, and whatever is put
-back leaves it. What follows a Matrix's routing is not listed. **Add…** counts it, and lists it first, as "Not on this page".
+back leaves it. What follows a Matrix's routing is not listed. The **Library** button counts it, and the
+Library's "Not on a page yet" lists it, with what is on no page at all (below).
 
 ## When the patch changes under an edited page
 
@@ -471,7 +472,7 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
 - **Turn** (a fader's or a tab row's direction) and **Kind…** (another kind that plays the
   same: Changing a control, below),
   **Copy** (another of the control or the card selected, beside it: below),
-  **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Add…** (a control of any
+  **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Library** (a control of any
   parameter of the patch, or a copy of any control or card the generator makes: below), **Regenerate…**
   (this tab, what every tab shows, or the whole page, back to what the generator makes: an
   overwrite), **Pages…** (pages and tabs of your own, and any page's title, menu, place and colour:
@@ -515,13 +516,30 @@ Not built yet:
 
 ## Adding a control
 
-**Add…** lists the Groups to add whole (below), then, a line a module (itself whole the first in it), every parameter of the patch, whether the generator placed it or
-not and whatever `on_controller` says of it, and the pairs of numbers a pad plays; first what
-follows the tabs of the page shown, one parameter of each tab's own module; and last what the
-generator makes, page by page, to copy. A name typed finds in them all. A row is **dragged onto the
-page**, its control's middle where it is dropped (by touch it is lifted with a drag sideways, as a
-drag up or down scrolls the list), or touched, which puts it in the middle of the page. Each is one
-Undo step ("Add Hue shift").
+The **Library** (scoobiekw/MagicLumenSynth#845) is a panel that stays open beside the page, which is scaled
+to the room left (on a screen held upright, under it). It is browsed by where a control sits in the
+patch, one level at a time, with a trail across the top to go back up:
+
+- **What follows the tabs** of the page shown, one parameter of each tab's own module, where the page has any;
+- **the Groups**, each opening to its modules, and a module to its controls: every parameter, whether the
+  generator placed it or not and whatever `on_controller` says of it, and the pairs of numbers a pad plays;
+- **the modules in no Group**;
+- **what is not in the patch**: a text (a heading, its words set in Edit…) and a box (an empty card),
+  `{"do": "add", "blank": "text" | "box"}`, and what the generator makes, page by page, to copy.
+
+A **type** picked (Faders, Buttons, Choices, Colours, XY pads) stays on from level to level: a level lists
+only what has a control of it, with how many. A **search** is of the level shown and all below it, or, with
+one tap, of the whole patch, and says where each result sits. **Not on a page yet** leaves what no page
+plays, and what the generator would have put on this page (the unplaced tray, above); it goes with both.
+Each control is drawn as the kind it would be added as, in the colour it would have. One that is on a page
+has a ✓: tapping it shows that page and tab, and selects the control there. All of it is worked out in the
+page, from what the builder's state says the patch has: nothing is asked of the host until something is added.
+
+A row is **dragged onto the page**, its control's middle where it is dropped (by touch it is lifted with a
+drag sideways, as a drag up or down scrolls the list), or tapped, which puts it in the middle of the page. A
+Group or a module is dragged the same way, whole, or tapped open, its first row then all of it. Each is one
+Undo step ("Add Hue shift"), and the panel stays where it was. **Edit…**'s "Plays" picks from the same
+panel, with only what the control can play in it.
 
 - A parameter (`{"do": "add", "bind": ...}`, bound as `"bind"` binds) becomes a control of the
   kind that plays its type, a size to touch: a float a `fader`, a choice or a Router's inputs a
@@ -636,7 +654,7 @@ out:
   such a parameter off its pages, the strip and a Nest page's marks; it is not counted as left
   out, and it still answers over OSC and MIDI.
 
-Built: **a module's card whole** (Add…, "uvc1 geo · the whole card"; `{"do": "add", "from": the
+Built: **a module's card whole** (the Library's "Copy from Setup" places, "uvc1 geo · the whole card"; `{"do": "add", "from": the
 card's id}`). Every card the generator makes is offered, and added as big as it is, kept on the
 canvas: a container called what the card was (its `label`), its `"of"` setting naming the
 generator's card it is a copy of, with a widget of its own for each control and heading, at the
@@ -646,7 +664,7 @@ card: moving it takes them as they are). Their text keeps its size, so a card ma
 crowds its names. A card with a control that plays a different parameter on each tab (a Perform
 side's) is added to its own page alone.
 
-Built too: **any Group or module whole** (`{"do": "add", "whole": its id}`, Add…'s "Deck, whole: a
+Built too: **any Group or module whole** (`{"do": "add", "whole": its id}`, the Library's "Deck, whole: a
 card of 5 controls"), whether the generator made it a card or not, on any page, on every tab or on
 This tab alone. It is one card (a `container`, called what the Group or the module is), headed with
 its short label, which follows a rename; a module's Bypass is in its head and dims the card, as on
