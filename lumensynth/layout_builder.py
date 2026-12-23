@@ -765,7 +765,7 @@ def _copy_of(doc, fresh, page, op):
     return w
 
 
-SIZES = {"fader": (48, 200), "button": (96, 44), "xy": (200, 200), "joystick": (200, 200), "colour_pad": (160, 120), "text": (200, 40)}   # an added control's
+SIZES = {"fader": (48, 200), "button": (96, 44), "xy": (200, 200), "joystick": (200, 200), "colour_pad": (200, 260), "text": (200, 40)}   # an added control's
 STEP = (80, 44)                                 # and a choice's step's: its name and rule 5's 44 points
 INPUT = 44                                      # a Router's input's, a number
 ROW_MOST = 5                                    # the most choices that are a row, not a grid
@@ -798,7 +798,7 @@ def _new(page, op, offered):
         kind = layout_controls.KIND_OF[entry["type"]]
         w = {"kind": kind, "bind": bind}
         _entry(w, bind["address"], page, offered)
-        w["settings"] = dict(controller_layout.MADE[kind]) if kind in controller_layout.FLOATS else bound(kind, entry, {})
+        w["settings"] = dict(controller_layout.MADE[kind]) if kind in controller_layout.MADE else bound(kind, entry, {})
     else:
         raise Error('a control to add is bound by its "address", or a pad by its "x" and "y"')
     w = copy.deepcopy(w)

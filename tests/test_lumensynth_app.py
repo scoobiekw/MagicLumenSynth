@@ -340,14 +340,14 @@ def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pa
     got = app.json("/api/settings")
     code = got["controller"]["code"]
     assert got["controller"]["on"] is False and len(code) == 6
-    assert got["controller_serving"]["running"] is False and got["controller_serving"]["qr"] is None
+    assert got["controller_serving"]["running"] is False and got["controller_serving"]["qrs"] == []
     try:
         saved = app.post("/api/settings", {"controller": {"on": True}})
         assert saved["ok"] and saved["controller"] == {"on": True, "code": code, "editing": False}
         serving = saved["controller_serving"]
         assert serving["running"] and serving["port"] == app.controller_port, serving
         assert serving["urls"][0].endswith(f":{app.controller_port}/?k={code}")
-        assert serving["qr"].startswith("<svg")
+        assert len(serving["qrs"]) == len(serving["urls"]) and serving["qrs"][0].startswith("<svg")
         page = f"http://127.0.0.1:{app.controller_port}/"
         with urllib.request.urlopen(page + f"?k={code}", timeout=5) as r:
             assert r.status == 200 and b"MagicLumenSynth controller" in r.read()

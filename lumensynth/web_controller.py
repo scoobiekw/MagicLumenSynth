@@ -126,6 +126,7 @@ from .control_feedback import Noted
 from .control_feedback import Pace
 from .control_feedback import changed
 from .control_feedback import listing
+from .ethernet import wired
 from .host import PARAM_ADDRESS
 from .layout_builder import Held
 from .messages import PREFIX
@@ -495,10 +496,9 @@ class WebController:
         """The page's link on each of this computer's networks (the first is the QR code's)."""
         if not self.port:
             return []
-        ips = lan_addresses()
-        first = route_to(ROUTE_PROBE)       # the network the default route leaves by: a virtual
-        if first in ips:                    # adapter's (Hyper-V, WSL) is rarely the tablet's
-            ips = [first] + [ip for ip in ips if ip != first]
+        ips, first, cabled = lan_addresses(), route_to(ROUTE_PROBE), wired()
+        # Ethernet, then the network the default route leaves by: a virtual adapter's (Hyper-V, WSL) is rarely the tablet's
+        ips.sort(key=lambda ip: (ip not in cabled, ip != first))
         return [controller_url(ip, self.port, self.code) for ip in ips or ["127.0.0.1"]]
 
     def status(self):

@@ -172,7 +172,7 @@ def test_file_settings_says_which_ports_the_app_could_not_serve_on(tmp_path):
         app = App(tmp_path, None, "--controller-port", str(held[0].port), "--oscquery-port", str(held[1].port))
         saved = app.post("/api/settings", {"controller": {"on": True}})
         serving = saved["controller_serving"]
-        assert saved["ok"] and not serving["running"] and serving["urls"] == [] and serving["qr"] is None
+        assert saved["ok"] and not serving["running"] and serving["urls"] == [] and serving["qrs"] == []
         assert f"TCP port {held[0].port}" in serving["error"] and "another program on this computer" in serving["error"]
         got = app.json("/api/settings")
         assert set(got["not_serving"]) == {"controller", "oscquery"}, json.dumps(got["not_serving"])

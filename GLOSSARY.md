@@ -228,7 +228,11 @@ _Avoid_: look (a whole chain), patch, scene
 
 **Copy values to** / **Swap values with**:
 One instance's parameter values, modulators, field depths and per-beat rates given to another instance of the same module, or traded with it, as one undo step (`/lumensynth/<instance>/copy_to <other>`, `.../swap_with <other>`). Never wires, names, Ranges, glide times or Bypass. Named apart from a Group's **Swap**, which replaces the Group's inside with a library Group.
-_Avoid_: swap (a Group's), copy (Ctrl+C copies boxes), duplicate, paste values
+_Avoid_: swap (a Group's), copy alone (Ctrl+C copies boxes), duplicate
+
+**Copy settings** / **Paste settings**:
+The same state as Copy values to carries, copied from one box and pasted onto every selected box of its module, as one undo step. Always said with "settings": Copy and Paste alone (Ctrl+C, Ctrl+V) are for whole boxes. The host keeps what was copied, as it was then, until the next Copy settings, across patches. **Copy parameter settings** / **Paste parameter settings** are the same for one parameter: its value, modulator and Range (Min/Max), onto any parameter of its type, kept inside that one's own range.
+_Avoid_: paste values, clipboard (the computer's, which holds copied boxes)
 
 **Reset to defaults**:
 An instance made as a new one of its module starts: every parameter its default, modulators and field depths removed, and its Ranges and glide times back to its module's, as one undo step (`/lumensynth/<instance>/defaults`). Not a reset (`/lumensynth/<instance>/reset`, #652), which puts it back to the patch as saved, the show's home; that address was there first, so this one has its own word and address.
@@ -624,6 +628,18 @@ _Avoid_: source name, input name
 **Nest page**:
 The page of an exported TouchOSC layout that plays a Matrix router feeding the sides' source pickers, as the maintainer's rig's NestDrop pages did (scoobiekw/MagicLumenSynth#548): one tab on the master row per output it feeds (its Output label), all sharing the page; the output's Crosspoint as a 5x5 grid of the Matrix's first 25 inputs, a row of the inputs after them, and faders for the Performance marks of whatever the output routes, which follow the routing.
 _Avoid_: deck page, queue
+
+**Colours page**:
+A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Nest page's Matrix, a card per source, which the Nest page has no room for. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
+_Avoid_: palette page
+
+**Colour picker**:
+A controller's control for one colour: a pad (hue across, black to white upwards), a Saturation fader beside it and the patch's Saved colours under it. A colour pad added in the layout editor before there was one is the pad alone.
+_Avoid_: colour wheel
+
+**Saved colours**:
+Eight colours kept in the patch, so each look has its own set, offered under every Colour picker: a tap picks one, a hold stores the colour shown now in its place. OSC: `/lumensynth/saved_colour/<1-8>` (`lumensynth/saved_colours.py`).
+_Avoid_: palette (the controllers' own tab colours), swatches
 
 **Router page**:
 A page of its own, in the controller's Routing ▾ menu, for each Router outside the Groups that isn't a Nest page's Matrix, holding what is played with it during a show: a Matrix's Salvos and its outputs in use as a modal XY router panel (pick a destination, then a source), a Bus router's Program and Preview; and its Take, a Matrix's only where Use take was on when the layout was made. Spare outputs (nothing wired from them, no Output label) are left off. Its tile is the Router's short label (the Destinations' page is "Dest").

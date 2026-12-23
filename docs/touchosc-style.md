@@ -25,7 +25,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    the rig's master pager along the bottom (research of 2026-12-20, "Choice C"): there its tabs sat
    10 px under the crossfader, in the iPad's bottom gesture area (#686). The bar, as iPadOS puts its
    own tab bar, holds four labelled items 44 high: **Perform** at the left, one tap; **Inputs ▾**
-   (the Nest page's slot tabs), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
+   (the Nest page's slot tabs, and the Colours page), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
    at the far right (Setup's tabs), each a menu of colour tiles (at least 44 either way) that
    closes when a page is picked or the screen under the bar is pressed. While a menu's page shows,
    its own tab shows in the bar too, and stays there after, so going back is one tap (the
@@ -37,7 +37,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    steps equal.
 2. **A colour per tab.** A tab, the level under it and every control on its page share one colour
    (the rig colours a layer's tab, fader and panel alike, its Bypass too). An unpicked tab shows its
-   colour at about half strength (`TAB_OFF`, the rig's `tabColorOff`), the picked one at full. A
+   colour at 50% (`TAB_OFF`, about the rig's `tabColorOff`), the picked one at full. A
    page several tabs share (A1, A2, B1, B2) takes the colour of the tab picked: the tab row tells
    its controls (notify `"target" {t, n, r, g, b}`).
    - Perform's tabs take the rig's Resolume tab colours in order: red, green, teal, orange, blue,
@@ -49,11 +49,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    - A tab that continues another's page ("Logo 2" after "Logo") keeps its colour.
    - File > Settings > TouchOSC replaces any of these (`lumensynth/touchosc_palette.py`, kept in the
      settings folder's `touchosc.json`): the rules hold for any palette, the rig's is the default.
-   - Labels stay white, but for a picked tab's on a colour too light for white (#736): there it is
-     near-black, whichever of the two reads better by the colour's luminance (over 0.179), so the
-     light palette entries (yellow, light green, light blue, the rig's teal) stay legible for any
-     palette (TAB_SCRIPT); unpicked tabs keep white on their dim colour. The strip's own controls
-     (crossfader, its rows) keep their orange.
+   - Labels stay white, on a picked tab too, whatever its colour (the maintainer's choice, over the
+     dark ink #736 gave light colours). The strip's own controls (crossfader, its rows) keep their
+     orange.
    - What lights over a tab's colour (the input an output shows, a waiting Take's blink, a hold's
      ring) is white, so it stands apart from every colour a palette has.
    - **Module cards** (#727): on Perform and Setup pages each instance's controls, its name and its
@@ -150,6 +148,13 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     per Router outside the Groups, its short label, its Quantize in one column of Now, Beat, Bar, a
     Matrix's Use take beside it. Perform, top left, takes the Master's tab's colour (Composition's
     magenta), so the way back to the show matches the tab it plays; with no Master, Perform's teal.
+12. **A colour is a picker** (#867): a pad (hue across, black to white upwards), a Saturation fader 44
+    wide at its right and the patch's eight Saved colours (GLOSSARY.md) in two lines of four under
+    both, each 44 px either way on a full-height page, always full in their own colour. A tap picks
+    one; a hold (0.6 s) turns it into the colour shown and stores that. The pad and the fader are
+    drawn in the colour picked, not the tab's. A picker is 194 to 300 wide, wider with the page's
+    columns. The colours of what feeds the Nest page are on a page of their own, **Colours** in
+    Inputs ▾: the Nest page's one set of controls has no room for them.
 
 ## Not yet
 

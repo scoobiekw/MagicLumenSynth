@@ -224,7 +224,7 @@ the builder and inert on stage, and binds again if the address comes back.
 | `zoom_rocker` | a float nudged up and down | `step` (how much of the value's range a press moves it, 0.05), `repeat` (seconds between nudges while it is held, 0.1; 0: a hold nudges once) | two buttons with the rocker script, + over − (taller than wide) or − left of + (wider), and a fader that takes no touch: it sends the value and shows it, a bar along their side |
 | `choice` | a choice parameter, as a row, a column or a grid | `choices` (the steps, in order), `columns` (how many across: 1 a column, none a row), `labels` (`names`, `numbers`, `inputs`: a Router's, as many as `steps`), `preview` (a Preview row, 2/3 high), `off_as_bypass` | radio with the choice script |
 | `button` | a toggle or a Trigger | `mode` (`toggle`, `momentary`), `hold` (s), `role` (`bypass`: its module's Bypass, which shades its card; with `off`, a choice's Off, where the layout draws that apart from the row; `auto`: the routed camera's `param`, an auto setting, its two `labels`), `armed` (a Take: it blinks while it waits), `readout` (an address whose value it shows: Tap's BPM) | button |
-| `colour_pad` | a colour | | XY pad with the colour pad script: the hue across, black through the full colour to white upwards; it is drawn in the colour it shows |
+| `colour_pad` | a colour | `picker` (`true`: a Colour picker, with a Saturation fader at its right and the patch's eight Saved colours under both, all inside its frame; without it, as pads made before there was one, the pad alone) | XY pad with the colour pad script: the hue across, black through the full colour to white upwards; it is drawn in the colour it shows; a picker's fader and eight buttons beside it, each with a script of its own |
 | `text` | a text, shown and not typed | | label showing the host's feedback |
 | `preset` | recalls a Preset, or the routed PTZ camera's preset (`bind.matrix`, `bind.output`) | `slot`, `store_on_hold` | button with the preset script |
 | `crosspoint` | one Crosspoint of a Matrix | `matrix`, `output`, and `input` (that input, as a Re-entry's button) or `place` (the output's Filter's Source in that place, 1 on, as a Nest grid's button); the Feedback hold comes from the Matrix | button with the crosspoint script |
@@ -398,7 +398,10 @@ it is and whether it is there:
   untouched;
 - a fader made a wheel keeps the generator's fader the same way, as the bar that shows the
   value; the wheel, made beside it, moves that value by each move of the finger
-  (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset;
+  (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset. The generator makes two
+  wheels itself, a PTZ camera's zoom and focus positions (#865), the same way; an edited page's
+  fader for one is still that widget (a float's id says `fader` whichever kind it is) and is
+  drawn as a fader;
 - a choice made a grid or a row has its rows of steps made again from the generator's: a line's
   row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step; made a column
   it is one row with TouchOSC's orientation turned (read back as `columns` 1), its steps'

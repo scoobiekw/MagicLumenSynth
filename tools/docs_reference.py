@@ -33,7 +33,7 @@ from lumensynth.manifest import Registry
 
 EVERY_MODULE = ("bypass", "half_size")       # the host's own, on every module that draws: said once, not in each table
 OSC_SECTIONS = [                             # the first whose pattern an address starts with
-    ("Whole app", r"/lumensynth/(sync|blackout|canvas|frame_rate|stage_white|fullscreen|undo|patch)\b"),
+    ("Whole app", r"/lumensynth/(sync|blackout|canvas|frame_rate|stage_white|saved_colour|fullscreen|undo|patch)\b"),
     ("Clock and transport", r"/lumensynth/(tap|halve_tempo|resync|beats_per_bar|restart_on_bar|clock_priority|link"
                             r"|resolume_\w+|transport)\b|/(beat|composition)\b"),
     ("Measurements", r"/lumensynth/measure/"),

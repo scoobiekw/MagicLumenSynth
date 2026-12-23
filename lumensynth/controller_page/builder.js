@@ -97,7 +97,16 @@ function onCanvas(el) {
   return [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k].map(Math.round);
 }
 // where a widget stands now: the document's frame, but for a Nest control, which stands where its output's routing puts it
-const frameOf = it => (it.w.settings && it.w.settings.inputs && drawn(it)[0]) ? onCanvas(drawn(it)[0].el) : it.frame;
+// (all its controls: a wheel and the bar beside it)
+const PLAYED = new Set(["FADER", "XY", "RADIO", "BUTTON"]);
+function frameOf(it) {
+  const parts = it.w.settings && it.w.settings.inputs ? drawn(it) : [];
+  if (!parts.length) return it.frame;
+  const controls = parts.filter(n => PLAYED.has(n.type));
+  const at = (controls.length ? controls : parts.slice(0, 1)).map(n => onCanvas(n.el));
+  const x = Math.min(...at.map(f => f[0])), y = Math.min(...at.map(f => f[1]));
+  return [x, y, Math.max(...at.map(f => f[0] + f[2])) - x, Math.max(...at.map(f => f[1] + f[3])) - y];
+}
 function barTab(tabs) {                 // of a page whose tabs are the top bar's tiles (a Nest page): the one its hidden row, "master", has picked
   const master = root && root.children.find(n => n.name === "master");
   const [, t, n] = master ? ((master.tag || "").split(" ")[Math.round(master.vals.x) + 1] || "").split(":") : [];

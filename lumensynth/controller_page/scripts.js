@@ -357,15 +357,6 @@ B.TAB = (self, env) => {
     }
   }
   env.init = () => { parse(); reshow = true; };
-  // the picked step's label dark where its colour is too light for white (#736), the others white
-  const luminance = c => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) =>
-    sum + w * (c[i] <= 0.04045 ? c[i] / 12.92 : ((c[i] + 0.055) / 1.055) ** 2.4), 0);
-  function inks(picked) {
-    tabs.forEach((t, i) => {
-      const l = self.parent.findByName(self.name + "_" + (i + 1));
-      if (l) l.textColor = i + 1 === picked && luminance(t[3]) > 0.179 ? Color(0.08, 0.08, 0.08) : Color(1, 1, 1);
-    });
-  }
   function noted() {
     const mem = root.findByName(MEMORY);
     if (!mem) return null;
@@ -397,7 +388,6 @@ B.TAB = (self, env) => {
     if (!reshow) note(Math.floor(self.values.x));
     const c = tab[3];
     self.color = Color(c[0], c[1], c[2]);
-    inks(Math.floor(self.values.x) + 1);
     const shown = new Map();
     for (const t of tabs) shown.set(t[0], false);
     shown.set(tab[0], true);
@@ -468,7 +458,7 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
 };
 
 B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose page shows, and that page's own tab
-  const DIM = +param(text, /local DIM = (\S+)/, 0.45);
+  const DIM = +param(text, /local DIM = (\S+)/, 0.5);
   let pages = [], master = null, shown = null;
   function parse() {
     pages = [];
@@ -1079,53 +1069,63 @@ B.COLOUR = (self, env) => {        // a control in a colour of its own (#688): p
   env.onReceiveNotify = (key, value) => { if (coloured) coloured(key, key === "target" ? value.slice(0, 2) : value); };
 };
 
-B.COLOUR_PAD = (self, env) => {    // an XY pad that picks a colour (#688): hue across, black to white upwards
-  let plays = null, quiet = false;
-  const heard = {}, was = {...env}, within = v => Math.max(0, Math.min(1, v));
+B.COLOUR_PAD = (self, env) => {    // an XY pad that picks a colour (#688): hue across, black to white upwards; a picker's saturation and saved colours (#867)
+  let plays = null, quiet = false, sat = null;
+  const heard = {}, was = {...env}, within = v => Math.max(0, Math.min(1, v));      // heard: what is picked, [hue, saturation, lightness]
   function playing() {
     if (plays === null) plays = split((/colour:(\S+)/.exec(self.tag || "") || ["", ""])[1]);
     const msgs = self.messages.OSC;
     for (let i = 0; i < plays.length; i++) if (plays[i] !== "-" && msgs[i] !== undefined && msgs[i].enabled) return plays[i];
     return null;
   }
-  function mixed(x, y) {
-    const h = x * 6;
+  function saturation() {
+    if (sat === null) sat = self.parent.findByName(self.name + "_sat") || false;
+    return sat;
+  }
+  function mixed([hue, s, l]) {
+    const h = hue * 6;
     return [within(Math.abs(h - 3) - 1), within(2 - Math.abs(h - 2)), within(2 - Math.abs(h - 4))]
-      .map(c => y <= 0.5 ? c * y * 2 : c + (1 - c) * (y * 2 - 1));
+      .map(c => l <= 0.5 ? c * l * 2 : c + (1 - c) * (l * 2 - 1)).map(c => within(l + s * (c - l)));
   }
-  function drawn(c) {
-    const low = Math.max(0, 0.2 - Math.max(...c));
-    self.color = Color(c[0] + low, c[1] + low, c[2] + low);
+  function picked(c, before) {
+    const now = mixed(before);
+    if (Math.max(...c.map((v, i) => Math.abs(v - now[i]))) < 0.003) return before;      // the same, as the host rounds it
+    const most = Math.max(...c), least = Math.min(...c), d = most - least, l = (most + least) / 2;
+    if (d === 0) return [before[0], l === 0 || l === 1 ? before[1] : 0, l];
+    let h = most === c[0] ? (c[1] - c[2]) / d : most === c[1] ? 2 + (c[2] - c[0]) / d : 4 + (c[0] - c[1]) / d;
+    if (h < 0) h += 6;
+    return [h / 6, within(d / (1 - Math.abs(2 * l - 1))), l];
   }
+  function drawn(p) {
+    const c = mixed(p), low = Math.max(0, 0.2 - Math.max(...c)), lit = c.map(v => v + low);
+    self.color = Color(...lit);
+    if (saturation()) sat.notify("shown", [p[1], ...lit]);
+  }
+  const at = a => heard[lower(a)] || [self.values.x, 1, self.values.y];
   function show() {
-    const a = playing(), c = a !== null ? heard[lower(a)] : undefined;
-    if (!c || self.values.touch) return;
-    const most = Math.max(...c), least = Math.min(...c), d = most - least;
+    const a = playing(), p = a !== null ? heard[lower(a)] : undefined;
+    if (!p || self.values.touch || (saturation() && sat.values.touch)) return;
     quiet = true;
-    if (d > 0) {
-      let h = most === c[0] ? (c[1] - c[2]) / d : most === c[1] ? 2 + (c[2] - c[0]) / d : 4 + (c[0] - c[1]) / d;
-      if (h < 0) h += 6;
-      self.values.x = h / 6;
-    }
-    self.values.y = (most + least) / 2;
+    self.values.x = p[0]; self.values.y = p[2];
     quiet = false;
-    drawn(c);
+    drawn(p);
+  }
+  function send(a, p) {
+    heard[lower(a)] = p;
+    drawn(p);
+    sendOSC(a, ...mixed(p));
   }
   env.onValueChanged = key => {
     if (quiet || (key !== "x" && key !== "y")) return;
     const a = playing();
-    if (a === null) return;
-    const c = mixed(self.values.x, self.values.y);
-    heard[lower(a)] = c;
-    drawn(c);
-    sendOSC(a, ...c);
+    if (a !== null) send(a, [self.values.x, saturation() ? at(a)[1] : 1, self.values.y]);
   };
   env.onReceiveOSC = message => {
     playing();
     const path = lower(message[0]), arg = message[1][0];
     if (plays.some(a => lower(a) === path)) {
-      const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(arg !== undefined ? arg.value : ""));
-      if (m) heard[path] = [1, 2, 3].map(i => parseInt(m[i], 16) / 255);
+      const c = unhex(arg);
+      if (c) heard[path] = picked(c, at(path));
       show();
       return true;
     }
@@ -1133,7 +1133,77 @@ B.COLOUR_PAD = (self, env) => {    // an XY pad that picks a colour (#688): hue 
   };
   env.onReceiveNotify = (key, value) => {
     if (was.onReceiveNotify) was.onReceiveNotify(key, key === "target" ? value.slice(0, 2) : value);
-    if (key === "target") show();
+    if (key === "target") { show(); return; }
+    const a = playing();
+    if (a === null) return;
+    const p = at(a);
+    if (key === "saturation") send(a, [p[0], value, p[2]]);
+    else if (key === "pick") { send(a, picked(value, p)); show(); }
+    else if (key === "store") sendOSC(value, ...mixed(p));
+  };
+};
+function unhex(arg) {              // the host's colour, "#rrggbb", as [r, g, b]; null for anything else
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(arg !== undefined ? arg.value : ""));
+  return m && [1, 2, 3].map(i => parseInt(m[i], 16) / 255);
+}
+
+B.SATURATION = (self, env) => {    // a colour pad's saturation (#867), the fader beside it: moved, it tells the pad
+  let quiet = false;
+  const pad = () => plays(self, self.parent.findByName(self.name.replace(/_sat$/, "")));
+  env.onValueChanged = key => {
+    const p = pad();
+    if (!quiet && key === "x" && p) p.notify("saturation", self.values.x);
+  };
+  env.onReceiveNotify = (key, value) => {
+    if (key === "shown") {
+      self.color = Color(value[1], value[2], value[3]);
+      if (self.values.touch) return;
+      quiet = true; self.values.x = value[0]; quiet = false;
+    } else if (key === "target") {
+      const p = pad();
+      self.visible = !p || (p.tag || "").charAt(value[0] - 1) === "1";
+    }
+  };
+};
+
+B.SAVED_COLOUR = (self, env, text) => {    // one of the patch's saved colours (#867), under a colour pad: tapped it is picked, held it is stored
+  const HOLD = +param(text, /local HOLD = (\S+)/, 0.6);
+  let saved = null, pressed = null, stored = false, quiet = false;
+  const pad = () => plays(self, self.parent.findByName(self.name.replace(/_colour\d$/, "")));
+  const drawn = () => { if (saved) self.color = Color(...saved); };
+  env.onValueChanged = key => {
+    if (key === "x") {                    // filled, whether it is pressed or not
+      if (quiet) return;
+      quiet = true; self.values.x = 1; quiet = false;
+    } else if (key === "touch") {
+      const p = pad();
+      if (self.values.touch) { pressed = getMillis(); stored = false; return; }
+      if (pressed !== null && !stored && saved && p) p.notify("pick", saved);
+      pressed = null;
+      drawn();
+    }
+  };
+  env.update = () => {
+    const p = pad();
+    if (pressed === null || stored || !p) return;
+    const t = Math.min(1, (getMillis() - pressed) / (HOLD * 1000)), to = [p.color.r, p.color.g, p.color.b];
+    if (t < 1) { if (saved) self.color = Color(...saved.map((v, i) => v + (to[i] - v) * t)); return; }
+    stored = true; saved = to;
+    drawn();
+    p.notify("store", self.tag);
+  };
+  env.onReceiveOSC = message => {
+    if (lower(message[0]) !== lower(self.tag || "")) return false;
+    saved = unhex(message[1][0]) || saved;
+    if (pressed === null || stored) drawn();
+    return true;
+  };
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    pressed = null;
+    drawn();
+    const p = pad();
+    self.visible = !p || (p.tag || "").charAt(value[0] - 1) === "1";
   };
 };
 
@@ -1241,6 +1311,42 @@ B.WHEEL = (self, env, text) => {   // a wheel (#688): a drag along it nudges the
   };
 };
 
+B.AUTO = (self, env) => {          // the shade over a camera's focus while its autofocus is on (#865)
+  let modes = null, active = 1;
+  const autos = {};
+  function parse() {
+    modes = split(param(self.tag || "", /auto:(\S+)/, "")).map((entry, i) => {
+      const m = /^(.*?)=(\d)$/.exec(entry);
+      autos[i + 1] = !!m && m[2] === "1";
+      return lower(m ? m[1] : "-");
+    });
+  }
+  function show() {
+    self.visible = autos[active] === true;
+    const l = self.parent.findByName(self.name + "_label");
+    if (l) l.visible = self.visible;
+  }
+  env.init = () => { parse(); show(); };
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    if (modes === null) parse();
+    active = value[0];
+    show();
+  };
+  env.onReceiveOSC = message => {
+    if (modes === null) parse();
+    const path = lower(message[0]), arg = message[1][0];
+    let ours = false;
+    modes.forEach((address, i) => {
+      if (path !== address) return;
+      ours = true;
+      if (arg !== undefined) autos[i + 1] = lower(String(arg.value)) === "auto";
+    });
+    if (ours) show();
+    return ours;
+  };
+};
+
 B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while the tab's output routes its input
   let crosspoints = [], routed = {}, active = 1, input = null;
   function parse() {
@@ -1260,7 +1366,7 @@ B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while
     active = value[0];
     const p = panel();
     if (p && value[2] !== undefined) {
-      for (const c of p.children) if (c.interactive || c.name.includes("_card")) c.color = Color(value[2], value[3], value[4], c.color.a);
+      for (const c of p.children) if (c.interactive || c.name.includes("_card") || p.findByName(c.name + "_wheel")) c.color = Color(value[2], value[3], value[4], c.color.a);
     }
     show();
   };
@@ -1368,8 +1474,11 @@ const MARKERS = [
   ["HOLD", "-- A button held to act for MagicLumenSynth"],
   ["COLOUR", "-- A control in a colour of its own for MagicLumenSynth"],
   ["COLOUR_PAD", "-- A colour pad for MagicLumenSynth"],
+  ["SATURATION", "-- A colour pad's saturation for MagicLumenSynth"],
+  ["SAVED_COLOUR", "-- One of the patch's saved colours for MagicLumenSynth"],
   ["ROCKER", "-- A zoom rocker's button for MagicLumenSynth"],
   ["WHEEL", "-- A wheel for MagicLumenSynth"],
+  ["AUTO", "-- A camera's focus while its autofocus is on, for MagicLumenSynth"],
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],
