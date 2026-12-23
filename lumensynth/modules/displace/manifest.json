@@ -1,0 +1,30 @@
+{
+  "id": "displace",
+  "version": "0.1.0",
+  "name": "Displace",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "map", "kind": "coordinates", "name": "Map"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "amount", "perform": true, "type": "float", "range": [0, 1], "default": 0.1, "group": "Displace", "field": true,
+     "tip": "How far the push reaches, in frame heights: a hard edge in the map pushes the picture this far, a gentle slope less. In Map as the push it scales the wire's x and y (1: as they are). 0 leaves the picture where it is. A field wired in here pushes only where it is bright"},
+    {"id": "push", "type": "choice", "choices": ["own_slopes", "map_slopes", "map_push"], "default": "own_slopes", "group": "Displace",
+     "tip": "What pushes the picture. Own slopes: its own brightness, so bright shapes lens what is in them (also what you get while Map is unplugged). Map's slopes: the brightness of whatever is wired into Map, so that picture becomes glass this one is seen through. Map as the push: a coordinates wire's x and y are the push itself (+x right, +y down), as a Flow's flow"},
+    {"id": "turn", "perform": true, "type": "float", "unit": "°", "range": [-180, 180], "default": 0, "group": "Displace",
+     "tip": "Turns every push, clockwise. On slopes, 0 pushes the picture up the slope, towards the bright parts; 90 pushes it along the contours, a swirl; 180 down the slope, so a bright shape magnifies what is in it"},
+    {"id": "split", "perform": true, "type": "float", "range": [0, 1], "default": 0, "group": "Displace",
+     "tip": "A different push for each colour, so edges part into colours: red is pushed less and blue more (at 1 red stays where it is and blue goes twice as far). 0 keeps them together"},
+    {"id": "relief", "perform": true, "type": "float", "range": [0, 1], "default": 0, "group": "Displace",
+     "tip": "A light from the top left across the map's slopes, with a highlight, so the picture looks like a wet or metal surface. 0 is off"},
+    {"id": "edge", "type": "choice", "choices": ["clamp", "mirror", "repeat", "black"], "default": "clamp", "group": "Displace",
+     "tip": "What a push brings in from outside the frame: the edge pixels stretched, a reflection, the opposite side, or nothing"}
+  ],
+  "mix": true,
+  "passes": [
+    {"fragment": "displace.frag"}
+  ]
+}

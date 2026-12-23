@@ -1,0 +1,17 @@
+{
+  "id": "drift",
+  "version": "1.0.0",
+  "name": "Drift (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "coordinates", "kind": "coordinates"}
+  ],
+  "parameters": [
+    {"id": "x", "type": "float", "range": [-2, 2], "default": 0},
+    {"id": "y", "type": "float", "range": [-2, 2], "default": 0},
+    {"id": "coverage", "type": "float", "range": [0, 1], "default": 1}
+  ],
+  "passes": [
+    {"fragment": "drift.frag"}
+  ]
+}
