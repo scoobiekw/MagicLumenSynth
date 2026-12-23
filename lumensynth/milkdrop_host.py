@@ -438,7 +438,8 @@ def _smoothing(s):
 
 def wave_data(measures, scale=1.0, smoothing=0.0):
     """The waveform as two channels (left, right: the right is the left read 24 samples later, as
-    the audio input's waveform is its left channel alone), WAVE_POINTS + 64 samples each, scaled and smoothed; zeros with no audio."""
+    the audio input's waveform is its left channel alone), WAVE_POINTS + 64 samples each, scaled and
+    smoothed; zeros with no audio."""
     samples = measures.samples(AUDIO_WAVE) if hasattr(measures, "samples") else None
     n = WAVE_POINTS + 64
     if samples is None or len(samples) < n + 24:

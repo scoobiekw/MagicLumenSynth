@@ -22,7 +22,8 @@ published as it is (audio/wave, Measurements.publish_samples): the waveform Milk
 
 - **Capture.** The stream's callback runs on PortAudio's thread and never blocks: it copies
   each block's left and right straight into a preallocated ring buffer (a mono device's one channel
-  into both), moves the count of samples written on and sets an event. No lock, no allocation beyond NumPy views.
+  into both), moves the count of samples written on and sets an event. No lock, no allocation
+  beyond NumPy views.
 - **Analysis.** A thread of its own waits on that event and analyses a window of WINDOW samples
   each HOP samples written (about 94 times a second at 48 kHz), publishing each result; a hop it
   fell behind on is still analysed, unless the ring has lapped it.

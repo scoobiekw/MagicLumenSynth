@@ -179,8 +179,8 @@ class AudioInService:
     def native(self, layout):
         """The texture a hosted shader's audio input reads (shader_host.py), as this frame's
         pictures: "spectrum" (ISF audioFFT: SPECTRUM_BINS x 1), "wave" (ISF audio: WAVE_SAMPLES x 1,
-        one row: the left channel) or "shadertoy" (512 x 2: row 0 the spectrum, row 1 the wave); None before
-        its first frame. R32F: a shader reads its red."""
+        one row: the left channel) or "shadertoy" (512 x 2: row 0 the spectrum, row 1 the wave);
+        None before its first frame. R32F: a shader reads its red."""
         return self.textures.get(layout)
 
     def buffer(self, layout):
