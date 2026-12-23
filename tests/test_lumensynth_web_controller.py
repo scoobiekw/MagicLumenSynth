@@ -4,6 +4,7 @@ playing the page, on 127.0.0.1; its settings (settings.read_controller) and the 
 (qr.py, read back with OpenCV's QR detector); and two controllers at 60 messages a second on the
 Performance instrument holding the frame rate."""
 import base64
+import ctypes
 import http.client
 import io
 import json
@@ -35,6 +36,7 @@ from controller_browser import until_true  # noqa: E402
 from controller_browser import wait_for_the_layout  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
+from lumensynth import ethernet  # noqa: E402
 from lumensynth import page_source  # noqa: E402
 from lumensynth import qr  # noqa: E402
 from lumensynth import settings  # noqa: E402
@@ -1271,3 +1273,21 @@ def test_a_socket_gone_silent_is_given_up_and_the_page_reconnects(wc, host, monk
         while b.evaluate("document.body.className") != "on":
             assert time.monotonic() < end, "the page never came back on"
             time.sleep(0.05)
+
+
+@pytest.mark.parametrize("cabled, first", [({"172.16.0.5"}, "172.16.0.5"), (set(), "10.1.0.7"),
+                                           ({"172.16.0.5", "10.1.0.7"}, "10.1.0.7")])
+def test_the_qr_codes_link_is_ethernets_then_the_default_routes(wc, monkeypatch, cabled, first):
+    monkeypatch.setattr(web_controller, "lan_addresses", lambda: ["10.1.0.7", "172.16.0.5", "192.168.9.1"])
+    monkeypatch.setattr(web_controller, "route_to", lambda ip: "10.1.0.7")
+    monkeypatch.setattr(web_controller, "wired", lambda: cabled)
+    urls = wc.urls()
+    assert urls[0] == web_controller.controller_url(first, wc.port, CODE) and len(urls) == 3
+
+
+def test_a_virtual_adapter_or_an_unplugged_cable_is_not_ethernet():
+    assert ethernet.is_wired(6, 1, 1)
+    assert not ethernet.is_wired(6, 0, 1)            # Hyper-V's, Bluetooth's
+    assert not ethernet.is_wired(6, 1, 2)            # no cable
+    assert not ethernet.is_wired(71, 1, 1)           # Wi-Fi
+    assert ethernet.wired() <= {ip for ip, _ in ethernet._addresses(ctypes.WinDLL("iphlpapi"))} if sys.platform == "win32" else ethernet.wired() == set()

@@ -40,6 +40,8 @@ uniform float offset_x;
 uniform float offset_y;
 uniform vec3 color;         // linear
 uniform float opacity;
+uniform vec3 background;    // linear: behind the lines, at its own opacity
+uniform float background_opacity;
 
 layout(location = 0) out vec4 o_picture;    // linear, premultiplied
 layout(location = 1) out vec4 o_phase;
@@ -68,7 +70,8 @@ void main()
     }
     Field f = patternField(pattern, q / zoom, P, n, ref, bend);
     float cover = shade(fieldSD(f, weight, P * zoom, flow), 0, 0.0) * opacity;   // dots: edges in output px
-    o_picture = vec4(color * cover, cover);
+    float behind = background_opacity * (1.0 - cover);
+    o_picture = vec4(color * cover + background * behind, cover + behind);
     vec3 ph = f.ph - flow;
     o_phase = vec4(ph.x, f.sets > 1 ? ph.y : 0.0, opacity, 1.0);
     o_coordinates = vec4(cn, 0.0, 1.0);
