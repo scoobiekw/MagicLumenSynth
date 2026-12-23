@@ -19,11 +19,19 @@ in_a_browser = pytest.mark.skipif(sys.platform != "win32" or page_probe.find_bro
 WAIT = 30.0                 # s: for the page to hear back from a host that shares the machine with the whole suite
 
 
+# what a failed wait says of the page: a dropped socket (more than one opened) and an edit never answered look the same from outside
+STATE = """(() => { const l = window.__lumen || {}, e = l.builder, text = id => (document.getElementById(id) || {}).textContent, toast = document.getElementById('etoast');
+  return JSON.stringify({connected: !!document.body && document.body.className === 'on', connection: text('conn'), sockets: l.sockets && l.sockets(),
+    editing: e && e.on, pending: e && e.pending, selected: e && e.selected, items: e && e.items.length, undo: e && e.state && e.state.undo,
+    toast: toast && toast.textContent, toast_shows: !!toast && toast.classList.contains('on')}); })()"""
+
+
 def until_true(b, expression, timeout=WAIT, why=""):
-    """Wait until JavaScript `expression` is true in the page; the test fails with `why` if it never is."""
+    """Wait until JavaScript `expression` is true in the page; the test fails with `why`, and the page's state, if it never is."""
     end = time.monotonic() + timeout
     while not b.evaluate(expression):
-        assert time.monotonic() < end, why or f"never: {expression}"
+        if time.monotonic() >= end:
+            pytest.fail(f"{why or f'never: {expression}'}; the page: {b.evaluate(STATE)}")
         time.sleep(0.05)
 
 
