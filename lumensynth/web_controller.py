@@ -44,7 +44,7 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     /lumensynth/sync <id> ...) those at /lumensynth/<id>/... alone. With "have", the
                     layout too unless the page has that version of this run's layouts, "epoch" (a layout is
                     megabytes; versions count again from 0 when the app starts again). With "parts", the page
-                    takes {"moves"} and {"parts"} from now on.
+                    takes {"moves"} and {"parts"} while it edits.
       {"ping": t}       answered at once with {"pong": t}, so the page can time the round trip;
       {"rtt": ms, "awake"?: bool}   the round trip it measured, and whether it holds a Screen Wake
                     Lock, shown in File > Settings.
@@ -70,8 +70,8 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
       {"editing": {key: value}, "parts": {key: {"set": {id: value}, "gone": [id]}}, "n"?}   to a page that
                     numbers its edits: what changed of the state it has (changes_of); a page of the
                     document that is as it was is its id alone.
-      {"moves": {"version", "nodes": [[id, x, y]]}}   nodes standing elsewhere, nothing else changed: to a page
-                    whose sync said it takes them; the whole layout to any other.
+      {"moves": {"version", "nodes": [[id, x, y]]}}   nodes standing elsewhere, nothing else changed: to the page
+                    that edits, if its sync said it takes them; the whole layout to any other.
       {"parts": {"version", "nodes", "scripts"}}   as "moves", when more changed: the groups that hold
                     all of it, each with its children, in place of the page's of the same id.
       {"layout": {"version", "epoch", "title", "size", "root", "scripts"}}   the whole layout: the root node
@@ -601,7 +601,9 @@ class WebController:
         with client.llock:              # the socket's thread and the feedback thread both bring it
             with client.lock:
                 has = client.version if have is None else have
-            due = self.layout.since(has, parts=client.parts)
+            # a page that plays is sent the whole layout, and asks for every value as its scripts start again;
+            # the one that edits asks for them itself when the builder's state comes after (builder.js, remade)
+            due = self.layout.since(has, parts=client.parts and self.builder is not None and self.builder.editor is client)
             if due is None:
                 if self.layout.base is not None:
                     with client.lock:

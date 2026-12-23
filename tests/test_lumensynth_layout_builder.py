@@ -889,7 +889,7 @@ def test_a_page_edits_over_its_socket_and_every_page_is_sent_the_layout_as_it_le
     tablet, phone = Page(controller.port), Page(controller.port)
     try:
         synced(tablet, parts=True)
-        synced(phone)                               # a page open since an older app
+        synced(phone, parts=True)                   # it only plays: always the whole layout, its values asked for again
         tablet.send({"edit": "begin"})
         state = tablet.until(lambda m: "editing" in m, timeout=10)["editing"]
         fader = state["nodes"][SATURATION][0]
