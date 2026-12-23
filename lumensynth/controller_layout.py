@@ -280,6 +280,19 @@ def placed(page):
 
 # --- the style rules, as warnings (docs/touchosc-style.md)
 
+def scaled(widgets, sx, sy):
+    """The widgets of a container that was made `sx` as wide and `sy` as high, with it: each
+    one's edges where they were of its width and height, no smaller than a point; a container's
+    own widgets with it."""
+    for w in widgets:
+        x, y, width, height = w["frame"]
+        left, top = int(round(x * sx)), int(round(y * sy))
+        now = [left, top, max(1, int(round((x + width) * sx)) - left), max(1, int(round((y + height) * sy)) - top)]
+        if w["kind"] == CONTAINER:
+            scaled(w["widgets"], now[2] / width if width else 1, now[3] / height if height else 1)
+        w["frame"] = now
+
+
 def showing(page):
     """{widget id: the tabs of `page` it shows on} (a container's widgets on its tabs at most); every
     widget on the one "tab" None of a page without tabs."""

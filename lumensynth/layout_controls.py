@@ -7,6 +7,7 @@ the generator laid out: any parameter of any module, as a widget of a kind that 
   made none for it, or one that plays something else: with touchosc_export's own code, so it
   looks, sends, follows the host and follows its page's tabs as the generator's do.
 """
+import re
 import uuid
 
 from . import controller_flag
@@ -313,15 +314,35 @@ def card(name, frame, colour, key="", follows=False):
     return nodes
 
 
+def _lines(text, width, height):
+    """(The text size, its lines) `text`, an address, reads best at in `width` x `height`: broken
+    after a "/" or a "_" where it is too long for one line, each line a label of its own."""
+    e, sizes = touchosc_export, (11, 9, 8, 7)
+    parts = re.findall(r"[^/_]*[/_]|[^/_]+", text)
+    for size in sizes:
+        lines = [""]
+        for part in [text] if len(text) * e.TEXT_PX[size] <= width else parts:
+            if lines[-1] and len(lines[-1] + part) * e.TEXT_PX[size] > width:
+                lines.append("")
+            lines[-1] += part
+        if all(len(line) * e.TEXT_PX[size] <= width for line in lines) and (len(lines) == 1 or len(lines) * (size + 3) <= height):
+            return size, lines
+    return sizes[-1], [text]
+
+
 def unbound(name, frame, key="", address=""):
     """What stands where a widget is whose binding is gone: a grey box that plays nothing, the
     `address` it played in it, there until that comes back."""
     e, frame = touchosc_export, tuple(int(round(v)) for v in frame)
-    text = str(address).removeprefix("/lumensynth/") or "Unbound"
+    x, y, w, h = frame
+    size, lines = _lines(str(address).removeprefix("/lumensynth/") or "Unbound", w, h)
+    high = size + 3
+    top = y + (h - high * len(lines)) // 2
+    at = [frame] if len(lines) == 1 else [(x, top + k * high, w, high) for k in range(len(lines))]
     nodes = [touchosc_wire.node_of(n) for n in (
         e.node("BOX", name, frame, [e.prop("color", "c", (0.45, 0.45, 0.5, 0.3)), e.prop("background", "b", True),
                                     e.prop("outline", "b", True), e.prop("interactive", "b", False)]),
-        e.label(name + "_label", text, frame, e._size_for(text, frame[2], (11, 9, 8, 7))))]
+        *(e.label(name + "_label" + (str(k + 1) if k else ""), text, f, size) for k, (text, f) in enumerate(zip(lines, at))))]
     for n in nodes:
         n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}|unbound"))
     return nodes

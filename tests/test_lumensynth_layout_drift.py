@@ -120,14 +120,14 @@ def test_a_module_removed_leaves_its_widgets_grey_where_they_stand_and_undo_bind
     for w in theirs:
         nodes = made_up.nodes(w["id"])
         assert grey(nodes) and layout_tree._rect(nodes[0]) == stands[w["id"]], w["id"]
-        assert layout_tree._label_text(nodes[1]) == controller_layout.addresses(w)[0].removeprefix("/lumensynth/")
+        assert "".join(layout_tree._label_text(n) for n in nodes[1:]) == controller_layout.addresses(w)[0].removeprefix("/lumensynth/")
     assert not grey(made_up.nodes(kept[0]["id"]))
     # and so has the file File > Export writes
     patch, instances = made_up.host.patch(), dict(made_up.host.graph.instances)
     xml, info = touchosc_export.xml_for_patch(patch, instances)
     data, info = layout_tree.exported(xml, info, patch[controller_layout.FIELD], None, layout_controls.Maker(patch, instances))
     text = zlib.decompress(data).decode()
-    assert info["notes"] == [] and all(a.removeprefix("/lumensynth/") in text for a in state["unbound"].values())
+    assert info["notes"] == [] and all(a.split("/")[-1].split("_")[-1] in text for a in state["unbound"].values())
     assert not any(f">{a}<" in text or f"[{a}" in text for a in state["unbound"].values())
     assert layout_builder.can(theirs[1], made_up.builder.reading["offered"])          # to rebind
     state = made_up.app({"op": "undo"})
@@ -150,6 +150,17 @@ def test_a_generated_page_edited_keeps_the_widgets_of_a_module_removed_and_one_c
     gone = next(i for i in mine if i != w["id"])
     state = made_up.edit(do="remove", page=page["id"], id=gone)
     assert gone not in state["unbound"] and gone not in state["names"]
+
+
+def test_the_address_on_an_unbound_box_is_broken_over_lines_where_it_is_too_long():
+    for width, height, most in ((45, 190, 9), (300, 40, 11), (75, 44, 11), (152, 114, 11)):
+        nodes = layout_controls.unbound("w", [10, 20, width, height], "k", "/lumensynth/uvc1_color/saturation")
+        size, texts = layout_tree._prop(nodes[1], "textSize"), [layout_tree._label_text(n) for n in nodes[1:]]
+        assert "".join(texts) == "uvc1_color/saturation" and 8 <= size <= most
+        assert all(len(t) * touchosc_export.TEXT_PX[size] <= width for t in texts)
+        tops = [layout_tree._rect(n) for n in nodes[1:]]
+        assert all(20 <= y and y + h <= 20 + height for _, y, _, h in tops) and len({n[0] for n in nodes}) == len(nodes)
+    assert len(layout_controls.unbound("w", [0, 0, 20, 10], "k", "/lumensynth/uvc1_color/saturation")) == 2     # no room for lines
 
 
 # --- the unplaced tray
@@ -237,6 +248,20 @@ def test_a_side_that_loses_a_module_shows_it_unbound_on_its_tab_and_the_others_p
     boxes = [n for n in nodes if layout_tree._TYPES[n[1]] == "BOX" and not sends(n) and not hears(n)]
     played = {a.removesuffix("/norm") for n in nodes for a in sends(n)}
     assert boxes and address not in played and played >= set(w["bind"]["address"].values()) - {address}
+    # each Mirror grid's Off, a copy or made, finds the grid beside it and that finds it (OFF_SCRIPT, CHOICE_SCRIPT)
+    offs, todo = [], [rig.builder.layout.root]
+    while todo:
+        group = todo.pop()
+        todo.extend(group[5])
+        kids = {layout_tree._name(n): n for n in group[5]}
+        for n in group[5]:
+            tag = (layout_tree._prop(n, "tag") or "").split()
+            if tag[:1] == ["off"]:
+                lines = [layout_tree._prop(kids[k], "tag").split() for k in (tag[2], tag[2] + "_line2", tag[2] + "_line3")]
+                assert layout_tree._name(n) == tag[2] + "_bypass" and tag[2] + "_bypass_label" in kids
+                assert all(line[:2] == ["grid", tag[1]] and len(line) == 4 and "off" not in line for line in lines)
+                offs.append(tag[1])
+    assert len(offs) > 4 and set(offs) == {f"/lumensynth/side_{side}_s{n}_geo/mirror" for side in "ab" for n in (1, 2)}
 
 
 def test_an_edited_page_whose_module_is_gone_is_still_in_its_menu_all_of_it_unbound(running):  # noqa: F811
