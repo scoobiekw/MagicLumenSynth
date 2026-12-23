@@ -121,11 +121,11 @@ scaled up into its wires (a picture bilinear, other kinds nearest) for whatever 
 output only its own history keeps isn't scaled up. Its pass targets and histories are at that
 size too, and its histories keep what it drew before scaling up. So everything downstream (the
 next module, Viewers, thumbnails, Outputs) reads canvas-size wires as ever. A service that draws
-textures of its own (an imported shader's passes and buffers, shader_host.py; #876) asks what its
-instance's pass draws at and reads (pass_size, pass_input), so it works at half size too. A module
-that can't (half_refusal: a Router or per-port pass, an FFGL plugin, a service that works at the
-canvas's size) draws at full size, saying why in `errors`. Switching it starts its targets and
-histories again.
+textures of its own (an imported shader's passes and buffers, shader_host.py, and a MilkDrop
+preset's frames, milkdrop_host.py; #876) asks what its instance's pass draws at and reads
+(pass_size, pass_input), so it works at half size too. A module that can't (half_refusal: a
+Router or per-port pass, an FFGL plugin, a service that works at the canvas's size) draws at full
+size, saying why in `errors`. Switching it starts its targets and histories again.
 
 A module's histories are rings of textures on its instance (Instance.histories, history.Ring),
 made on its first frame that isn't the warm-up and counted against history_budget (bytes, the
@@ -372,9 +372,9 @@ class Half:
 
 
 # The services a module may have and still draw at half size: what they set doesn't depend on the
-# canvas's size, nor do they read or draw textures at it; or (shader, #876) the textures they draw
-# and read are at the size their instance's pass draws at (Graph.pass_size, Graph.pass_input).
-HALF_SIZE_SERVICES = frozenset({"feedback", "frame_step", "delay", "light", "strobe", "shader"})
+# canvas's size, nor do they read or draw textures at it; or (shader and milkdrop, #876) the textures
+# they draw and read are at the size their instance's pass draws at (Graph.pass_size, Graph.pass_input).
+HALF_SIZE_SERVICES = frozenset({"feedback", "frame_step", "delay", "light", "strobe", "shader", "milkdrop"})
 
 # Scales a texture to the framebuffer's size (`to`, px): a picture bilinear (to half size, the mean
 # of each 2 x 2), another kind nearest, so a phase is never averaged across its wrap.
