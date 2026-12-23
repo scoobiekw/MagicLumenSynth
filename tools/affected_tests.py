@@ -1,11 +1,12 @@
 """The test files that name what a branch changes, to run before the full suite does.
 
-    python -m pytest -n 8 $(python tools/affected_tests.py)
+    python -m pytest -n 8 -m "not timing" $(python tools/affected_tests.py)
     python tools/affected_tests.py --base origin/main       (the default), committed or not
 
 A test file counts when it is changed itself, or names a changed module (`window` for
 lumensynth/window.py), a script's page (`controller_page` or `page`), or a changed file. It is a
-quick first look, not a proof: CI still runs everything.
+quick first look, not a proof: CI still runs everything. When no test names the change it prints
+nothing, and pytest, given no files, runs them all.
 """
 import argparse
 import re
@@ -22,7 +23,7 @@ def words(path):
     """What a test would name `path` by."""
     path = Path(path)
     if path.suffix in (".js", ".html"):
-        return PAGES.get(path.parent.name, (path.name,))
+        return (path.name, *PAGES.get({"page.html": "page", "web_controller.html": "controller_page"}.get(path.name, path.parent.name), ()))
     if path.stem in SAYS_NOTHING:
         return (f"{path.parent.name}/{path.name}", path.parent.name) if path.stem == "manifest" else ()
     return (path.stem,)

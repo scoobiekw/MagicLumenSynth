@@ -14,6 +14,8 @@ def test_a_changed_module_brings_the_tests_that_name_it():
     assert affected_tests.affected({"lumensynth/window.py"}, TESTS) == ["tests/test_window.py"]
     assert affected_tests.affected({"lumensynth/controller_page/layout.js"}, TESTS) == ["tests/test_builder.py"]
     assert affected_tests.affected({"lumensynth/page/menus.js"}, TESTS) == ["tests/test_page.py"]
+    assert affected_tests.affected({"lumensynth/page.html"}, TESTS) == ["tests/test_page.py"]
+    assert affected_tests.affected({"lumensynth/web_controller.html"}, TESTS) == ["tests/test_builder.py"]
 
 
 def test_a_changed_test_brings_itself_and_nothing_brings_nothing():

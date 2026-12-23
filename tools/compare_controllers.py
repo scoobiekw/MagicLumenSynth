@@ -29,6 +29,8 @@ import time
 INSTRUMENT = "performance_instrument.json"
 CODE = "QNDRVR"
 SIZE = (1024, 768)
+PLAYED = [("touch", "true"), ("x", "c.type === 'RADIO' ? 1 : 0.3"), ("y", "0.7"), ("x", "c.type === 'RADIO' ? 0 : 0.8"),
+          ("touch", "false"), ("x", "0")]
 ROWS = r"/(^|_)tabs$/"          # a tab row's name, in the page
 QUIET = "#conn,#vbtn,#ebtn,#note{visibility:hidden!important}*{transition:none!important;animation:none!important}"
 
@@ -126,13 +128,12 @@ def _play(page, out):
                 with open(os.path.join(out, name + ".png"), "wb") as f:
                     f.write(base64.b64decode(page.call("Page.captureScreenshot", format="png")["data"]))
                 page.evaluate("sent.length = 0")
-                count = page.evaluate("""(() => { let count = 0; for (const c of all) {
-                    if (!c.interactive || !c.el.getBoundingClientRect().width || /^bar|tabs$|^master$|^menu_/.test(c.name)) continue;
-                    count++;
-                    for (const [k, v] of [['touch', true], ['x', c.type === 'RADIO' ? 1 : 0.3], ['y', 0.7], ['touch', false], ['x', 0]])
-                        if (k in c.vals) c.set(k, v, 'touch');
-                  } return count; })()""")
-                time.sleep(0.35)                                # a frame or two: they go out together
+                count = page.evaluate("""(() => { window.shown = all.filter(c => c.interactive && c.el.getBoundingClientRect().width
+                    && !/^bar|tabs$|^master$|^menu_/.test(c.name)); return shown.length; })()""")
+                for key, value in PLAYED:                       # each sent before the next: of two values in one frame, the page sends the last
+                    page.evaluate(f"(() => {{ for (const c of shown) if ({json.dumps(key)} in c.vals) c.set({json.dumps(key)}, {value}, 'touch'); return 0; }})()")
+                    time.sleep(0.12)
+                time.sleep(0.2)
                 played[name] = [count, json.loads(page.evaluate("JSON.stringify(sent)"))]
     return played
 
@@ -206,7 +207,7 @@ def compare_play(was, now):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--base", default="origin/main")
-    p.add_argument("--out", help="keep the pictures and messages here")
+    p.add_argument("--out", help="keep the pictures and messages here, a new or empty folder")
     p.add_argument("--dump", nargs=3, metavar=("WHAT", "PATCHES", "OUT"), help=argparse.SUPPRESS)      # itself, in a checkout
     args = p.parse_args()
     if args.dump:
@@ -214,7 +215,9 @@ def main():
         {"layouts": dump_layouts, "play": dump_play}[args.dump[0]](*args.dump[1:])
         return 0
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with tempfile.TemporaryDirectory(prefix="compare-controllers-") as temp:
+    if args.out and os.path.isdir(args.out) and os.listdir(args.out):
+        p.error(f"{args.out} isn't empty: pictures of an earlier run would be compared too")
+    with tempfile.TemporaryDirectory(prefix="compare-controllers-", ignore_cleanup_errors=True) as temp:
         base, out = os.path.join(temp, "base"), os.path.abspath(args.out or os.path.join(temp, "out"))
         subprocess.run(["git", "-C", here, "worktree", "add", "-q", "--detach", base, args.base], check=True)
         try:
