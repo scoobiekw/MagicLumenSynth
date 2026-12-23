@@ -177,6 +177,11 @@ feedback
                                    `auto_gain` is on in Trails): steer's, from the loop's mean
                                    luminance as the GPU reduced it (mips) and read back without
                                    waiting after a frame, so a frame late
+          int feedback_second      1 on a frame whose step takes the loop past a whole second of
+                                   its running (the feedback_dt's since its first frame or its
+                                   Reset, none while frozen): when Trails turn negative, which a
+                                   frame's fraction of a repeat can't (scoobiekw/MagicLumenSynth#873),
+                                   so they turn at the same moments at any frame rate
 
 frame_step
         The seconds a module's frame steps on (scoobiekw/MagicLumenSynth#259: an Edges' Steady
@@ -1735,6 +1740,7 @@ class FeedbackService(Service):
         self.resets = self.freezes = None   # the Triggers' counts then
         self.slot = None        # the beat (or bar) it was in
         self.frozen = False
+        self.ran = 0.0          # seconds the loop has run (feedback_second)
         self.frame, self.set = None, {}
         self.gain, self.integral = 1.0, 0.0     # Auto gain's (steer)
         self.pending, self.measured = False, None   # a read under way; the frame it measured
@@ -1742,6 +1748,7 @@ class FeedbackService(Service):
     def take_over(self, old):
         self.time, self.resets, self.freezes = old.time, old.resets, old.freezes
         self.slot, self.frozen, self.frame, self.set = old.slot, old.frozen, old.frame, old.set
+        self.ran = old.ran
         self.gain, self.integral = old.gain, old.integral
 
     def steer(self, mean, target, response, dt):
@@ -1829,8 +1836,11 @@ class FeedbackService(Service):
             self.gain, self.integral = 1.0, 0.0
         elif mean is not None and not self.frozen:
             self.steer(mean, float(params["target"]), float(params["response"]), dt)
+        ran = 0.0 if reset else self.ran if self.frozen else self.ran + dt
+        second = int(ran) != int(self.ran)
+        self.ran = ran
         self.set = {"feedback_dt": float(dt), "feedback_reset": int(reset), "feedback_gain": float(self.gain),
-                    "feedback_frozen": int(self.frozen),
+                    "feedback_frozen": int(self.frozen), "feedback_second": int(second and not reset),
                     "feedback_capture": int(first or not params["on_beat"] or slot != self.slot)}
         self.time, self.resets, self.freezes, self.slot, self.frame = g.frame_time, resets, freezes, slot, g.frame
         return self.set
