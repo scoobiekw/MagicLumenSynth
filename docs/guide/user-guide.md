@@ -109,6 +109,22 @@ Right-click a parameter to show it in the Perform view, put it on its Group, or 
 **Values…** beside a module's Preset has **Copy values to**, **Swap values with** and **Reset to defaults**.
 The first two list the other instances of the same module. Each is one step of undo.
 
+To give several boxes the same settings:
+
+1. Right-click a box in the node graph and choose **Copy settings**.
+2. Select the boxes to change (**Shift**-click adds one).
+3. Right-click one of them and choose **Paste settings onto … selected boxes**.
+
+It carries values, modulators and field depths, not wires, names, Min/Max, glide times or Bypass. Boxes of
+another module are left alone, and the message names them. One undo puts them all back. **Values…** has the
+same two commands. **Ctrl+C** and **Ctrl+V** still copy whole boxes.
+
+For one parameter, right-click it and choose **Copy parameter settings**, then right-click another parameter
+and choose **Paste parameter settings**. It carries the value, the modulator and Min/Max. The other parameter can
+be in any module, but must be of the same type: a slider onto a slider, a list onto a list. A value the other
+parameter can't reach goes to the nearest one it can, and a message tells you. It works on a Group's Controls and in the
+Perform view too.
+
 ## Presets
 
 A **Preset** is one module's saved values. Type a name beside **Preset** and press **Save**. Choose one and
