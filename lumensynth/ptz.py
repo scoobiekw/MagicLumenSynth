@@ -1007,9 +1007,11 @@ class PtzService:
         handing, began = partner is not None and not answering, self.handover.last is None
         if partner is not None and handing == began:            # it begins, or it ends
             now = {k: params[k] for k in ("focus_mode", "zoom", "focus", "max_speed")} if handing else {}
-            partner.ptz_sync = {k: v for k, v in now.items() if partner.values.targets[k] != v}
+            had = {k: partner.values.targets[k] for k in now}
             for pid, v in now.items():
                 partner.values.set(pid, [v], now=True)
+            took = {k: partner.values.targets[k] for k in now}      # within its own Range
+            partner.ptz_sync = {k: v for k, v in took.items() if v != had[k]}
         for pid, v in self.handover.step(params, handing).items():
             if partner is not None and partner.manifest.parameter(pid) is not None:
                 partner.values.set(pid, [] if v is Handover.FIRE else [v], now=True)

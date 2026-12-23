@@ -70,6 +70,7 @@ log = logging.getLogger("lumensynth.ndi_ptz")
 TOP = {"pan": 1.0, "tilt": 1.0, "zoom": 0.5}    # nominal top speed, module units a second
 SLOWEST = 0.02          # NDI pan/tilt speed: the least that moves the Tongveo's head (0.01 doesn't, #676)
 REPEAT = 0.25           # seconds: a speed command is sent again this often while it lasts
+LEFT = 1.0              # seconds after which a speed drive no frame has sent again is stopped (Worker)
 RATE = 20.0             # calls a second, at most (command_rate)
 ASK_EVERY = 0.5         # seconds between asking the receiver whether its source takes PTZ
 PRESETS = 99            # NDI's presets are 0..99
@@ -99,6 +100,7 @@ SETTINGS = ("focus_mode", "focus", "exposure", "gain", "shutter", "iris", "white
 WHITE_BALANCE = {"auto": "white_balance_auto", "indoor": "white_balance_indoor",
                  "outdoor": "white_balance_outdoor", "one_push": "white_balance_oneshot"}
 STOPS = (("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,)))
+DRIVES = {(kind, method) for kind, method, _ in STOPS}
 
 
 def _unit(v, lo=0.0):
@@ -190,8 +192,9 @@ class Control:
             self.fired = {t: params[t] for t in TRIGGERS}
             self.ran = {a: float(params[a]) for a in RUN_RATES}
             self.time = now
+            self.synced = {}
             return m
-        since, self.time = max(now - self.time, 0.0), now
+        since, self.time = min(max(now - self.time, 0.0), LEFT), now    # the Worker stops a drive after LEFT
         limit = _unit(params["max_speed"])
         dt = min(max(dt, 0.0), MAX_STEP)
         speeds, pushed = dict.fromkeys(AXES, 0.0), set()
@@ -269,7 +272,7 @@ class Control:
         if self.synced.get("focus_mode") == params["focus_mode"]:
             self.last["focus_mode"] = self.synced.pop("focus_mode")
         s = float(params["focus_speed"]) if manual else 0.0
-        s = 0.0 if abs(s) < DEADZONE else math.copysign(FOCUS_SPEED, s)
+        s = 0.0 if abs(s) < DEADZONE else math.copysign(FOCUS_SPEED, s) if by_speed else max(-1.0, min(s, 1.0))
         run = self._run("focus", params, by_speed and manual and not s, FOCUS_SPEED, now, since)
         if by_speed:                            # as zoom's: a switch to position mode sends nothing by itself
             self.last["focus"] = params["focus"]
@@ -337,7 +340,8 @@ class Control:
 class Worker:
     """Sends PTZ calls to a receiver's PTZ (cyndilib's Receiver.ptz, or a stand-in) on a thread of
     its own: one slot per kind, the newest wins, sent in the order first set, at most `rate` a
-    second; urgent calls (Stop) go first, ahead of the rate. A call answered false marks its kind
+    second; urgent calls (Stop) go first, ahead of the rate. A speed drive that isn't sent again within LEFT
+    s (the frames hang, or no longer reach NDI In) is stopped. A call answered false marks its kind
     refused (the source doesn't do it); one answered true clears that."""
     SENT_KEPT = 200
 
@@ -351,6 +355,7 @@ class Worker:
         self.error = None
         self.sent = []                      # (clock(), kind, method, args), the last SENT_KEPT
         self._urgent = []                   # (ptz, kind, method, args)
+        self._live = {}                     # kind -> when a drive of it going on was last asked for
         self._last_send = -1e9
         self._closed = False
         self._wake = threading.Event()
@@ -367,11 +372,16 @@ class Worker:
             if self.ptz is not None:
                 self._urgent += [(self.ptz, *s) for s in STOPS]
             self.ptz, self.slots, self.refused, self.error = ptz, {}, set(), None
+            self._live = {}
         self._wake.set()
 
     def send(self, kind, method, args=()):
         with self.lock:
             self.slots[kind] = (method, tuple(args))
+            if (kind, method) in DRIVES and any(args):
+                self._live[kind] = self.clock()
+            else:
+                self._live.pop(kind, None)
         self._wake.set()
 
     def urgent(self, calls, clear=()):
@@ -379,6 +389,7 @@ class Worker:
         with self.lock:
             for kind in clear:
                 self.slots.pop(kind, None)
+                self._live.pop(kind, None)
             self._urgent += [(self.ptz, *c) for c in calls]
         self._wake.set()
 
@@ -412,7 +423,12 @@ class Worker:
     def _step(self):
         """Send what is due; returns how long to wait before stepping again."""
         with self.lock:
-            urgent, self._urgent = self._urgent, []
+            left = [k for k, asked in self._live.items() if self.clock() - asked >= LEFT]
+            for kind in left:
+                self._live.pop(kind)
+                self.slots.pop(kind, None)
+            urgent = self._urgent + [(self.ptz, *s) for s in STOPS if s[0] in left]
+            self._urgent = []
         for ptz, kind, method, args in urgent:
             self._call(ptz, kind, method, args)
         if self._closed:
@@ -500,7 +516,10 @@ class NdiPtz:
             self.control.sync(synced)
         move = self.control.step(params, rng, dt, now)
         for kind, (method, args) in move.commands.items():
-            self.worker.send(kind, method, args)
+            if (kind, method) in DRIVES and not any(args):      # a drive's stop: at once, ahead of the rate
+                self.worker.urgent(((kind, method, args),), clear=(kind,))
+            else:
+                self.worker.send(kind, method, args)
         self._adopt(inst, move.adopt)
 
     @staticmethod

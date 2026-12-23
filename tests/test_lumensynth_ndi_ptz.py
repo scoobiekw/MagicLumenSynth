@@ -168,7 +168,7 @@ def test_each_setting_makes_its_call():
     c = started()
     steps = [(dict(focus_mode="manual", focus=0.25), {"focus": ("set_focus", (0.75,))}),     # NDI: 0 is far
              (dict(focus_mode="manual", focus=1.0), {"focus": ("set_focus", (0.0,))}),
-             (dict(focus_mode="manual", focus=1.0, focus_speed=-1.0), {"focus_speed": ("focus", (0.5,))}),  # near
+             (dict(focus_mode="manual", focus=1.0, focus_speed=-1.0), {"focus_speed": ("focus", (1.0,))}),  # near
              (dict(focus_mode="auto", focus=1.0), {"focus": ("autofocus", ())}),
              (dict(exposure="manual", iris=0.2, gain=0.3, shutter=0.4), {"exposure": ("set_exposure_fine", (0.2, 0.3, 0.4))}),
              (dict(exposure="manual", iris=0.2, gain=0.6, shutter=0.4), {"exposure": ("set_exposure_fine", (0.2, 0.6, 0.4))}),
@@ -253,6 +253,22 @@ def test_a_switch_to_position_mode_after_a_turn_moves_nothing_by_itself():
     assert c.step(there, FULL, 0.02, now + 0.02).commands == {}
     assert c.step({**there, "zoom": 0.4, "focus": 0.6}, FULL, 0.02, now + 0.04).commands == {
         "zoom": ("set_zoom_level", (0.4,)), "focus": ("set_focus", (0.4,))}
+
+
+def test_a_hang_in_a_run_counts_only_until_the_worker_stops_the_lens():
+    c, at = started(**SPEEDS), params(**SPEEDS, zoom=0.5)
+    c.step(at, FULL, 1 / 60, 1 / 60)
+    left = c.runs["zoom"]
+    c.step(at, FULL, 0.05, 5.0)
+    assert left - c.runs["zoom"] == pytest.approx(0.093 * ndi_ptz.LEFT)
+
+
+def test_a_hand_over_before_the_source_connects_leaves_nothing_behind():
+    c, at = Control(), params(**SPEEDS, focus_mode="manual")
+    c.sync({"focus_mode": "manual"})
+    c.step(at, FULL, 1 / 60, 0.0)
+    c.step({**at, "focus_mode": "auto"}, FULL, 1 / 60, 0.1)
+    assert run_until_still(c, at, 0.2)[1][0] == ("focus", (0.5,))           # Manual holds the focus
 
 
 def test_stop_auto_a_recall_and_a_sync_end_a_run():
@@ -363,6 +379,25 @@ def test_stop_goes_ahead_of_what_waits_and_closing_stops_the_camera():
         w.close(last=ndi_ptz.STOPS)
     assert fake.methods()[-3:] == [("pan_and_tilt", (0.0, 0.0)), ("zoom", (0.0,)), ("focus", (0.0,))]
     assert ("pan_and_tilt", (0.5, 0.0)) not in fake.methods()              # dropped by the Stop
+
+
+def test_a_drive_no_frame_asks_for_any_more_is_stopped():
+    """scoobiekw/MagicLumenSynth#865: a speed drive goes on until a stop, and the frames send it: should
+    they hang, or no longer reach NDI In, the Worker stops it itself. A position is left alone."""
+    fake, w = FakePtz(), Worker(rate=50)
+    try:
+        w.target(fake)
+        w.send("pan_tilt", "set_pan_and_tilt_values", (0.5, 0.5))
+        for _ in range(6):                                                 # kept up: it goes on
+            w.send("focus_speed", "focus", (0.5,))
+            time.sleep(REPEAT)
+        assert ("focus", (0.0,)) not in fake.methods()
+        assert wait_for(lambda: fake.methods()[-1] == ("focus", (0.0,)), ndi_ptz.LEFT + 0.5)
+        sent = len(fake.calls)
+        time.sleep(0.3)
+        assert len(fake.calls) == sent                                     # once
+    finally:
+        w.close()
 
 
 def test_a_refused_call_marks_its_kind():
@@ -508,6 +543,40 @@ def test_removing_the_module_mid_drive_stops_the_source(running):
     r.host.apply_control_message("/lumensynth/instance/remove", ["in1"])
     r.run(0.3)
     assert fake.methods()[-2] == ("zoom", (0.0,))
+
+
+@pytest.mark.parametrize("end", ["source lost", "patch", "close", "frames"])
+def test_a_wheels_run_ends_with_whatever_it_ran_for(running, end):
+    fake = FakePtz()
+    r = running(fake, focus_mode="manual")
+    r.run(0.3)
+    r.send("zoom", 1.0)                                                     # some 11 s of zoom, 220 of focus
+    r.send("focus", 1.0)
+    assert r.run(2.0, until=lambda: {("zoom", (0.25,)), ("focus", (0.5,))} <= set(fake.methods()))
+    if end == "source lost":
+        r.feed.ptz = r.feed.source = None
+        r.run(1.0)
+    elif end == "patch":
+        r.host.load_patch({"format": 3, "instances": [], "wires": []})
+        r.run(0.2)
+    elif end == "close":
+        r.host.release()
+    else:
+        time.sleep(ndi_ptz.LEFT + 0.5)
+    last = dict(fake.methods())
+    assert (last["zoom"], last["focus"]) == ((0.0,), (0.0,))
+
+
+def test_the_stop_that_ends_a_run_goes_at_once_and_before_autofocus(running):
+    fake = FakePtz()
+    r = running(fake, focus_mode="manual", command_rate=1)
+    r.run(0.3)
+    r.send("focus", 1.0)
+    assert r.run(2.0, until=lambda: ("focus", (0.5,)) in fake.methods())
+    r.send("focus_mode", "auto")
+    assert r.run(0.4, until=lambda: ("focus", (0.0,)) in fake.methods())    # not the up to 1 s the rate asks
+    r.run(2.5)
+    assert fake.methods()[-1] == ("autofocus", ())
 
 
 def test_what_the_source_refuses_shows_as_not_supported(running):

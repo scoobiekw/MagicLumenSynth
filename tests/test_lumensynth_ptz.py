@@ -615,12 +615,13 @@ def test_a_heads_zoom_and_focus_wheels_run_the_camera_over_ndi(ctx):
         ndi = host.graph.instances["ndi1"]
         host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
             inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        ndi.values.set_range("zoom", [0.0, 0.5])                # narrower than the head's: still nothing moves
         for pid, v in (("zoom", 0.7), ("focus", 0.2), ("focus_mode", "manual")):
             host.graph.instances["ptz1"].values.set(pid, [v], now=True)
         host.watch(["ndi1"])
         _frames(host, 0.6, t0)
         values = host.graph.values(ndi)
-        assert (values["zoom"], values["focus"], values["focus_mode"]) == (0.7, 0.2, "manual") and fake.calls == []
+        assert (values["zoom"], values["focus"], values["focus_mode"]) == (0.5, 0.2, "manual") and fake.calls == []
         host.apply_control_message("/lumensynth/ptz1/zoom", [0.4])
         host.apply_control_message("/lumensynth/ptz1/focus", [0.5])
         _frames(host, 0.5, t0)
@@ -630,6 +631,29 @@ def test_a_heads_zoom_and_focus_wheels_run_the_camera_over_ndi(ctx):
         assert dict(fake.methods()[-3:]) == {"pan_and_tilt": (0.0, 0.0), "zoom": (0.0,), "focus": (0.0,)}
     finally:
         host.release()
+
+
+def test_a_run_over_ndi_stops_when_visca_comes_back(ctx):
+    fake, cam, host, t0 = FakePtz(), FakeCamera(), _beside_ndi(ctx, "none"), time.monotonic()
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        host.graph.instances["ptz1"].values.set("focus_mode", ["manual"], now=True)
+        host.watch(["ndi1"])
+        _frames(host, 0.3, t0)
+        host.apply_control_message("/lumensynth/ptz1/zoom", [1.0])
+        host.apply_control_message("/lumensynth/ptz1/focus", [1.0])
+        assert _frames(host, 1.0, t0, until=lambda: {"zoom", "focus"} <= {m for m, _ in fake.methods()})
+        host.apply_control_message("/lumensynth/ptz1/address", [cam.address])
+        assert _frames(host, WAIT, t0, until=lambda: host.service("ptz1", "ptz").report().get("answering"))
+        _frames(host, 0.4, t0)
+        last, sent = dict(fake.methods()), len(fake.calls)
+        assert (last["zoom"], last["focus"]) == ((0.0,), (0.0,))
+        _frames(host, 0.5, t0)
+        assert len(fake.calls) == sent                          # and NDI is left alone from then on
+    finally:
+        host.release()
+        cam.close()
 
 
 def test_a_head_whose_camera_answers_keeps_ndi_out_of_it(ctx):
