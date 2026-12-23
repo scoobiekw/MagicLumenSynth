@@ -1,0 +1,16 @@
+{
+  "id": "grey_ramp",
+  "version": "1.0.0",
+  "name": "Grey ramp (tests only)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture"}
+  ],
+  "parameters": [
+    {"id": "a", "type": "float", "range": [0, 1], "default": 1},
+    {"id": "down", "type": "toggle", "default": false}
+  ],
+  "passes": [
+    {"fragment": "grey_ramp.frag"}
+  ]
+}
