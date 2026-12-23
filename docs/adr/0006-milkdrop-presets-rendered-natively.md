@@ -84,8 +84,8 @@ Option 3, with option 1 noted in the docs as the way to use NestDrop itself.
 - No preset blending or queues: that is the patch's job (a Mixer, Looks, Take and Auto).
   No NestDrop sprites as such: wire a picture to Picture in instead.
 - A `.milk2` double preset is offered as its first preset; the two are not yet blended.
-- The audio input is mixed to mono, so the left and right channels a wave reads are the same
-  signal (the right read a little later, as MilkDrop's own modes do).
+- A preset hears the audio input's left channel only (#853), so the left and right channels a wave
+  reads are the same signal (the right read a little later, as MilkDrop's own modes do).
 - `megabuf` and `loop` run in per-frame and per-point equations, not in per-pixel ones (those
   run on the GPU): a per-pixel equation using them is left out, and the about says so.
 - MilkDrop's blur textures are blurred, not scaled by `blur1_min`/`blur1_max`; per-pixel code sees

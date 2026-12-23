@@ -456,12 +456,16 @@ Then, on any parameter, `~` → **Audio · Low**.
   as devices come and go.
 - **The list** has each input once per host API that offers it, best first: WASAPI (full names,
   the device's own rate), then DirectSound, MME and WDM-KS on Windows, and Core Audio on macOS.
-  The stream opens at the device's own rate, on its first two channels, mixed to mono.
+  The stream opens at the device's own rate, on its first two channels, kept apart as left
+  and right.
+- **The left channel is the one heard** (#853): the Measurements, the pictures, MilkDrop presets,
+  FFGL plugins and hosted shaders all read it, so a sound only on the right moves nothing. A mono
+  device's one channel is both. (Before #853 the two were mixed to mono.)
 - **Output devices** (Windows; scoobiekw/MagicLumenSynth#124) follow the inputs in a group of their own, each marked
   "(what it plays)", and are kept with `"kind": "output"` in `audio.json` (an older file without
   it reads as an input). What one plays is read through WASAPI loopback at the device's own rate
-  (48 kHz where PortAudio doesn't list it; WASAPI converts), its first two channels mixed to
-  mono, so it reads the sound after Windows' volume for that device. An output another program
+  (48 kHz where PortAudio doesn't list it; WASAPI converts), its first two channels as left and
+  right, so it reads the sound after Windows' volume for that device. An output another program
   holds in exclusive mode won't open ("can't open ...: Error 0x8889000a"): VoiceMeeter can hold its
   A1 device that way (it did on the show PC), so free it there, or choose a VoiceMeeter bus
   input (B1, B2) instead.
@@ -499,12 +503,14 @@ Then, on any parameter, `~` → **Audio · Low**.
   open as they did.
 
 **The raw sample tap.** Each Audio In's `AudioIn` (`audio_host.AudioInService.audio`) keeps the
-last 2^18 mono samples (about 5.5 s at 48 kHz) at its device's rate, for features such as audio
+last 2^18 samples of each channel (about 5.5 s at 48 kHz) at its device's rate, for features such as audio
 embeddings that need the sound itself (nothing in the graph reads it yet):
 - `samplerate`: the device's rate (None while it captures nothing);
-- `read(n)`: the latest `n` samples, oldest first, float, full scale ±1;
-- `subscribe(fn)`: `fn(samples, samplerate)` on the analysis thread with each 512 new samples (a
-  copy); it returns the function that unsubscribes. Keep `fn` short: it holds up the analysis.
+- `read(n)`: the left channel's latest `n` samples, oldest first, float, full scale ±1;
+- `read_stereo(n)`: the left's and the right's latest `n` together, a (2, n) array, for a host
+  service that needs both;
+- `subscribe(fn)`: `fn(samples, samplerate)` on the analysis thread with each 512 new samples of the
+  left channel (a copy); it returns the function that unsubscribes. Keep `fn` short: it holds up the analysis.
 
 ### Dependencies and packaging
 

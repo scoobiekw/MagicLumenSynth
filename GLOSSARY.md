@@ -297,11 +297,11 @@ A source module that counts down to a local time as text over a transparent canv
 _Avoid_: timer, clock (the master clock), text module
 
 **Audio In**:
-A source module that listens to one audio device of its own, an input or what an output device plays (scoobiekw/MagicLumenSynth#384). It publishes `<name>/level`, `low`, `mid` and `high` as Measurements, its three bands set by four edges, and draws them as pictures: Bands (red low, green mid, blue high, alpha level), Spectrum and Wave, in the layouts ISF and Shadertoy shaders read their audio in; an FFGL plugin's FFT buffer wired from it gets its whole spectrum. "settings" listens to the device chosen in the Audio settings, the host-wide audio input whose `audio/*` Measurements MilkDrop presets read when no Audio In is chosen.
+A source module that listens to one audio device of its own, an input or what an output device plays (scoobiekw/MagicLumenSynth#384). It captures in stereo, and what it publishes and draws is the left channel's. It publishes `<name>/level`, `low`, `mid` and `high` as Measurements, its three bands set by four edges, and draws them as pictures: Bands (red low, green mid, blue high, alpha level), Spectrum and Wave, in the layouts ISF and Shadertoy shaders read their audio in; an FFGL plugin's FFT buffer wired from it gets its whole spectrum. "settings" listens to the device chosen in the Audio settings, the host-wide audio input whose `audio/*` Measurements MilkDrop presets read when no Audio In is chosen.
 _Avoid_: microphone, audio module, audio source
 
 **Raw sample tap**:
-An Audio In's last few seconds of mono samples at its device's rate, kept in Python for features that need the sound itself, such as audio embeddings; nothing in the graph reads it.
+An Audio In's last few seconds of samples, left and right, at its device's rate, kept in Python for features that need the sound itself, such as audio embeddings; nothing in the graph reads it.
 _Avoid_: audio buffer, recording
 
 **Output**:
