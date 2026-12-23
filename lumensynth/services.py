@@ -177,11 +177,14 @@ feedback
                                    `auto_gain` is on in Trails): steer's, from the loop's mean
                                    luminance as the GPU reduced it (mips) and read back without
                                    waiting after a frame, so a frame late
-          int feedback_second      1 on a frame whose step takes the loop past a whole second of
-                                   its running (the feedback_dt's since its first frame or its
-                                   Reset, none while frozen): when Trails turn negative, which a
-                                   frame's fraction of a repeat can't (scoobiekw/MagicLumenSynth#873),
-                                   so they turn at the same moments at any frame rate
+          float feedback_beats     beats of the master clock since its last frame: what Invert
+                                   counts a Trails' repeat by (scoobiekw/MagicLumenSynth#873). 0 on
+                                   its first frame, while frozen and while the clock stands still
+                                   or goes back; at most 1, and cut by as much as feedback_dt was
+          int feedback_beat        1 on a frame that takes the master clock on into another
+                                   whole beat (never its first or a frozen one): when Trails
+                                   turn negative, which a frame's fraction of a repeat can't, so
+                                   they turn on the same beats at any frame rate
 
 frame_step
         The seconds a module's frame steps on (scoobiekw/MagicLumenSynth#259: an Edges' Steady
@@ -1740,7 +1743,7 @@ class FeedbackService(Service):
         self.resets = self.freezes = None   # the Triggers' counts then
         self.slot = None        # the beat (or bar) it was in
         self.frozen = False
-        self.ran = 0.0          # seconds the loop has run (feedback_second)
+        self.beat = None        # the master clock's beat then (feedback_beat, feedback_beats)
         self.frame, self.set = None, {}
         self.gain, self.integral = 1.0, 0.0     # Auto gain's (steer)
         self.pending, self.measured = False, None   # a read under way; the frame it measured
@@ -1748,7 +1751,7 @@ class FeedbackService(Service):
     def take_over(self, old):
         self.time, self.resets, self.freezes = old.time, old.resets, old.freezes
         self.slot, self.frozen, self.frame, self.set = old.slot, old.frozen, old.frame, old.set
-        self.ran = old.ran
+        self.beat = old.beat
         self.gain, self.integral = old.gain, old.integral
 
     def steer(self, mean, target, response, dt):
@@ -1836,12 +1839,15 @@ class FeedbackService(Service):
             self.gain, self.integral = 1.0, 0.0
         elif mean is not None and not self.frozen:
             self.steer(mean, float(params["target"]), float(params["response"]), dt)
-        ran = 0.0 if reset else self.ran if self.frozen else self.ran + dt
-        second = int(ran) != int(self.ran)
-        self.ran = ran
+        beat, beats, turns = float(g.clock.beat), 0.0, False
+        if not first and not self.frozen:
+            gap = g.frame_time - self.time      # a long frame moves the loop on MOST_DT, and Invert as much of its beats
+            beats = min(max(beat - self.beat, 0.0), 1.0) * (dt / gap if gap > dt else 1.0)
+            turns = math.floor(beat) > math.floor(self.beat)
         self.set = {"feedback_dt": float(dt), "feedback_reset": int(reset), "feedback_gain": float(self.gain),
-                    "feedback_frozen": int(self.frozen), "feedback_second": int(second and not reset),
+                    "feedback_frozen": int(self.frozen), "feedback_beats": float(beats), "feedback_beat": int(turns),
                     "feedback_capture": int(first or not params["on_beat"] or slot != self.slot)}
+        self.beat = beat
         self.time, self.resets, self.freezes, self.slot, self.frame = g.frame_time, resets, freezes, slot, g.frame
         return self.set
 

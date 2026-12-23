@@ -3,7 +3,8 @@ two controls of a real video feedback loop (Crutchfield 1984, Table I), taken wi
 OKLCH lightness about mid-grey (L = 0.5), hue, chroma and alpha kept.
 
   Invert    a repeat's distance from mid-grey times 1 - 2 invert: at 1 every odd copy is the
-            negative; in Trails, where a repeat is a second, the loop turns over once a second
+            negative; in Trails its repeat is a beat of the master clock, and the loop turns over
+            on each (the default 120 BPM puts beat b at b / 2 seconds)
   Contrast  the slope at mid-grey, contrast per repeat (per copy in Copies, per second in Trails):
             over 1, lightness's odds, l / (1 - l), to that power; under 1, the distance from
             mid-grey times it
@@ -36,6 +37,7 @@ from test_lumensynth_feedback_effect import Rig  # noqa: E402
 from test_lumensynth_feedback_effect import W  # noqa: E402
 from test_lumensynth_feedback_effect import decode  # noqa: E402
 from test_lumensynth_feedback_effect import flat  # noqa: E402
+from test_lumensynth_feedback_effect import halves  # noqa: E402
 from test_lumensynth_feedback_effect import oklch  # noqa: E402
 from test_lumensynth_feedback_effect import square  # noqa: E402
 
@@ -97,6 +99,11 @@ def on(r, seconds, fps):
     for _ in range(round(seconds * fps)):
         r.frame(flat(BLACK), 1 / fps)
     return lightness(r.loop()[H // 2, W // 2])
+
+
+def tempo(r, bpm):
+    """Set the master clock's tempo from here on: the beat carries on from where it is."""
+    assert r.host.clock.tap.set_tempo(r.host.time, bpm)
 
 
 # -- the module ---------------------------------------------------------------------------------
@@ -204,26 +211,79 @@ def test_the_most_contrast_on_the_most_copies_stays_in_range(ctx):
         assert np.isfinite(shown).all() and shown.min() >= 0 and shown.max() < 33      # 32 copies of at most white
 
 
-# -- in Trails: per second, at any frame rate -------------------------------------------------------
+# -- Invert in Trails: per beat of the master clock, at any frame rate -------------------------------
 
 @pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("bpm", [120, 90])
 @pytest.mark.parametrize("space", ["plane", "log_polar"])
-def test_trails_turn_negative_and_back_once_a_second_at_any_frame_rate(ctx, fps, space):
+def test_trails_turn_negative_and_back_beat_by_beat_at_any_tempo_and_frame_rate(ctx, fps, bpm, space):
+    beat = 60 / bpm
     with Rig(ctx, decay=0, invert=1, space=space) as r:
-        assert trail(r, flat(GREY), 0.5, fps) == pytest.approx(GREY_L, abs=0.004)      # half a second: as it entered
-        assert on(r, 1, fps) == pytest.approx(1 - GREY_L, abs=0.004)                   # 1.5 s: the negative
+        tempo(r, bpm)
+        assert trail(r, flat(GREY), beat / 2, fps) == pytest.approx(GREY_L, abs=0.004)     # half a beat: as it entered
+        assert on(r, beat, fps) == pytest.approx(1 - GREY_L, abs=0.004)                    # past beat 1: the negative
         shown = r.picture()[H // 2 + 9, W // 2 + 14]    # off the pivot: in Log-polar, through its spiral
-        assert lightness(shown) == pytest.approx(1 - GREY_L, abs=0.004)                # what is shown turns with the loop
-        assert on(r, 1, fps) == pytest.approx(GREY_L, abs=0.004)                       # 2.5 s: the picture again
+        assert lightness(shown) == pytest.approx(1 - GREY_L, abs=0.004)                    # what is shown turns with the loop
+        assert on(r, beat, fps) == pytest.approx(GREY_L, abs=0.004)                        # past beat 2: the picture again
+
+
+def test_the_turns_follow_a_change_of_tempo(ctx):
+    with Rig(ctx, decay=0, invert=1) as r:              # 120 BPM: beat 1 would come at 0.5 s
+        assert trail(r, flat(GREY), 0.2, 30) == pytest.approx(GREY_L, abs=0.004)
+        tempo(r, 60)                                    # at 0.233 s, beat 0.47: beat 1 now comes at 0.767 s
+        assert on(r, 0.4, 30) == pytest.approx(GREY_L, abs=0.004)           # 0.633 s: not yet
+        assert on(r, 0.3, 30) == pytest.approx(1 - GREY_L, abs=0.004)       # 0.933 s
 
 
 @pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("bpm", [120, 90])
 @pytest.mark.parametrize("invert, share", [(0.25, 0.5 ** 1.5), (0.75, -0.5 ** 1.5)], ids=["a quarter", "three quarters"])
-def test_a_part_negative_takes_as_much_in_a_second_at_any_frame_rate(ctx, fps, invert, share):
-    # |1 - 2 invert| = 0.5 of the distance from mid-grey is left after each second; past a half it has turned
+def test_a_part_negative_takes_as_much_in_a_beat_at_any_tempo_and_frame_rate(ctx, fps, bpm, invert, share):
+    # |1 - 2 invert| = 0.5 of the distance from mid-grey is left after each beat; past a half it has turned
     with Rig(ctx, decay=0, invert=invert) as r:
-        assert trail(r, flat(GREY), 1.5, fps) == pytest.approx(0.5 + (GREY_L - 0.5) * share, abs=0.004)
+        tempo(r, bpm)
+        assert trail(r, flat(GREY), 1.5 * 60 / bpm, fps) == pytest.approx(0.5 + (GREY_L - 0.5) * share, abs=0.004)
 
+
+def test_nothing_turns_or_greys_while_the_clock_stands_still(ctx):
+    with Rig(ctx, decay=0, invert=0.75) as r:
+        level = trail(r, flat(GREY), 0.2, 30)           # 0.4 of a beat
+        assert level == pytest.approx(0.5 + (GREY_L - 0.5) * 0.5 ** 0.4, abs=0.004)
+        r.host.clock.held = True
+        assert on(r, 2, 30) == pytest.approx(level, abs=1e-4)               # four beats' time: the loop as it was
+        r.host.clock.held = False                       # it carries on from the beat it was held at
+        assert on(r, 0.4, 30) == pytest.approx(0.5 - (GREY_L - 0.5) * 0.5 ** 1.2, abs=0.004)   # 1.2 beats in all, one turn
+
+
+def test_a_frozen_loop_doesnt_turn_nor_for_the_beats_it_missed(ctx):
+    with Rig(ctx, decay=0, invert=1) as r:              # 120 BPM: a beat every half second
+        assert trail(r, flat(GREY), 0.2, 30) == pytest.approx(GREY_L, abs=0.004)
+        r.set(freeze=1)
+        assert on(r, 1.5, 30) == pytest.approx(GREY_L, abs=0.004)           # three beats held: not a turn
+        r.set(freeze=1)
+        assert on(r, 0.1, 30) == pytest.approx(GREY_L, abs=0.004)           # let go at beat 3.67: none made up
+        assert on(r, 0.2, 30) == pytest.approx(1 - GREY_L, abs=0.004)       # beat 4 turns it
+        r.set(reset=1)
+        r.frame(flat(GREY), 1 / 30)                     # cleared, and the picture let in again
+        assert on(r, 0.2, 30) == pytest.approx(GREY_L, abs=0.004)           # beat 4.53
+        assert on(r, 0.3, 30) == pytest.approx(1 - GREY_L, abs=0.004)       # beat 5 turns what Reset let in
+
+
+def test_with_on_the_beat_the_picture_enters_as_it_is_over_echoes_that_have_just_turned(ctx):
+    # the entry key lets in only the grey half; Over: it lies on the loop
+    with Rig(ctx, decay=0, invert=1, on_beat=True, entry_threshold=0.1, combine="over") as r:
+        r.frame(halves(GREY, BLACK), 1 / 30)            # the first frame lets the left half in
+        for _ in range(20):                             # to 0.7 s: beat 1 turned it, and let the right half in
+            r.frame(halves(BLACK, GREY), 1 / 30)
+        loop = r.loop()
+        assert lightness(loop[LEFT]) == pytest.approx(1 - GREY_L, abs=0.004)    # the echo, a beat old: negative
+        assert lightness(loop[RIGHT]) == pytest.approx(GREY_L, abs=0.004)       # what the beat let in: as it is
+        for _ in range(15):                             # to 1.2 s: beat 2
+            r.frame(halves(BLACK, GREY), 1 / 30)
+        assert lightness(r.loop()[LEFT]) == pytest.approx(GREY_L, abs=0.004)    # two beats old: itself again
+
+
+# -- Contrast in Trails: per second, at any frame rate ----------------------------------------------
 
 @pytest.mark.parametrize("fps", [30, 60])
 def test_contrast_curves_trails_as_much_in_a_second_at_any_frame_rate(ctx, fps):
@@ -234,25 +294,11 @@ def test_contrast_curves_trails_as_much_in_a_second_at_any_frame_rate(ctx, fps):
         assert on(r, 1, fps) == pytest.approx(curved(GREY_L, 4), abs=0.02)
 
 
-def test_a_frozen_loop_doesnt_turn_and_reset_starts_the_second_again(ctx):
-    with Rig(ctx, decay=0, invert=1) as r:
-        assert trail(r, flat(GREY), 0.5, 30) == pytest.approx(GREY_L, abs=0.004)
-        r.set(freeze=1)
-        assert on(r, 2, 30) == pytest.approx(GREY_L, abs=0.004)             # two seconds held: not a turn
-        r.set(freeze=1)
-        assert on(r, 0.3, 30) == pytest.approx(GREY_L, abs=0.004)           # 0.8 s of running
-        assert on(r, 0.4, 30) == pytest.approx(1 - GREY_L, abs=0.004)       # 1.2 s
-        r.set(reset=1)
-        r.frame(flat(GREY), 1 / 30)                     # cleared, and the picture let in again
-        assert on(r, 0.6, 30) == pytest.approx(GREY_L, abs=0.004)           # 1.8 s by the old count, 0.6 by the new
-        assert on(r, 0.6, 30) == pytest.approx(1 - GREY_L, abs=0.004)
-
-
 # -- with Auto gain -------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fps", [30, 60])
 def test_a_loop_with_invert_contrast_and_auto_gain_stays_bounded(ctx, fps):
-    with Rig(ctx, auto_gain=True, invert=1, contrast=2, zoom=1.05, blur=0.005) as r:
+    with Rig(ctx, auto_gain=True, invert=1, contrast=2, zoom=1.05, blur=0.005) as r:    # 120 BPM: two turns a second
         service = next(s for s in r.host.graph.instances["fb1"].services if isinstance(s, FeedbackService))
         means, gains = [], []
         for _ in range(20 * fps):
