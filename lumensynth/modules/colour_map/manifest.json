@@ -1,0 +1,41 @@
+{
+  "id": "colour_map",
+  "version": "0.1.0",
+  "name": "Colour map",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "ramp", "type": "choice", "choices": ["spectrum", "fire", "thermal", "ocean", "neon", "sunset", "custom"], "default": "spectrum", "group": "Colours",
+     "tip": "Which colours the picture's brightness is turned into, from black to white. Spectrum goes round the hue circle and has no seam; Fire, Thermal, Ocean, Neon and Sunset run from a dark colour to a light one; Custom runs through the four colours below"},
+    {"id": "colour_a", "type": "color", "default": "#000000", "group": "Colours", "shown_by": {"parameter": "ramp", "in": ["custom"]},
+     "tip": "Custom: the ramp's first colour, where a cycle starts (black, at Shift 0)"},
+    {"id": "colour_b", "type": "color", "default": "#0050ff", "group": "Colours", "shown_by": {"parameter": "ramp", "in": ["custom"]},
+     "tip": "Custom: the colour a third of the way through a cycle"},
+    {"id": "colour_c", "type": "color", "default": "#ff2a6d", "group": "Colours", "shown_by": {"parameter": "ramp", "in": ["custom"]},
+     "tip": "Custom: the colour two thirds of the way through a cycle"},
+    {"id": "colour_d", "type": "color", "default": "#ffffff", "group": "Colours", "shown_by": {"parameter": "ramp", "in": ["custom"]},
+     "tip": "Custom: the ramp's last colour, where a cycle ends (white, at 1 cycle and Shift 0)"},
+    {"id": "cycles", "perform": true, "type": "float", "unit": "cycles", "range": [0.25, 16], "curve": "log", "default": 1, "group": "Map",
+     "tip": "How many times the ramp repeats from black to white. At 1 it runs once; above 1 the colours start again partway up, which solarises the picture; under 1 only the start of the ramp is used"},
+    {"id": "shift", "perform": true, "type": "float", "unit": "cycles", "range": [0, 1], "default": 0, "field": true, "group": "Map",
+     "tip": "Where in the ramp black starts: 0.5 moves every colour half a cycle on, 1 is all the way round. A field wired in here shifts the colours more where it is bright"},
+    {"id": "cycle", "perform": true, "type": "float", "unit": "cycles/bar", "rate": "per_bar", "range": [-4, 4], "default": 0, "group": "Map",
+     "tip": "Walks the colours through the picture, this many cycles of the ramp a bar of the master clock: positive from bright parts towards dark, negative the other way, 0 still"},
+    {"id": "bands", "perform": true, "type": "float", "unit": "steps", "whole": true, "range": [0, 16], "default": 0, "group": "Bands",
+     "tip": "0 is smooth; otherwise each cycle of the ramp is cut into this many flat steps"},
+    {"id": "lines", "type": "float", "range": [0, 0.01], "default": 0, "group": "Bands",
+     "tip": "Draws a contour line along each band's edge (with Bands at 0, where the ramp starts again), this wide in frame heights: 0 none, 0.002 about 2 px at 1080p. A flat part of the picture has no line"},
+    {"id": "line_colour", "type": "color", "default": "#ffffff", "group": "Bands",
+     "tip": "The contour lines' colour"},
+    {"id": "keep", "type": "float", "range": [0, 1], "default": 0, "group": "Brightness",
+     "tip": "How much of the picture's own brightness stays under the ramp's colour: 0 the ramp's colours as they are, 1 every part as bright as it was, so the picture keeps its shading and takes only the colour"}
+  ],
+  "mix": true,
+  "passes": [
+    {"fragment": "colour_map.frag", "include": ["LumenKey.glsl"]}
+  ]
+}

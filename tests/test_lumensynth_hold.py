@@ -85,7 +85,7 @@ CHAIN = {"format": 2,
 def test_only_modules_that_move_with_their_parameters_and_inputs_alone_may_hold():
     registry = Registry((MODULES_DIR,))
     holding = {m for m in registry.ids() if may_hold(registry.get(m))}
-    assert holding == {"blur", "color", "compositor", "drop_shadow", "geometry", "interference", "kaleidoscope",
+    assert holding == {"blur", "color", "colour_map", "compositor", "drop_shadow", "geometry", "interference", "kaleidoscope",
                        "luma_key", "matrix", "mixer", "pattern", "polarizer", "rgb_shift", "router", "solid", "strobe", "thin_film", "twirl",
                        # receivers that say when no new frame came (#702)
                        "camera_in", "ndi_in", "omt_in", "texture_in", "media"}

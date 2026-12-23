@@ -9,6 +9,9 @@
   "color": {
     "channel_swap": ["rgb", "rbg", "grb", "gbr", "brg", "bgr"]
   },
+  "colour_map": {
+    "ramp": ["spectrum", "fire", "thermal", "ocean", "neon", "sunset", "custom"]
+  },
   "combine": {
     "tiling": ["grid", "custom"]
   },

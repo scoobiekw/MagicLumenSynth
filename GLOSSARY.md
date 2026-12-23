@@ -518,7 +518,7 @@ View > Interface size, 100, 125 or 150 %: the page's text and controls in every 
 _Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Delay, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Strobe, Twirl). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Colour map, Delay, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Strobe, Twirl). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:
@@ -564,6 +564,10 @@ _Avoid_: glow (a shadow is under the picture, not lit), outline (Edges', or a Ma
 **Blur**:
 An Effect that softens its picture by a Gaussian blur, cheap enough to leave in a chain: it runs at half size, and at **Amount** 0 it is at rest, so it costs nothing (scoobiekw/MagicLumenSynth#589). Amount 1 reaches about 4% of the frame's height, most of the change near the top, as Resolume's Kaleido FX Fast Blur, which it stands in for after the performance instrument's Kaleidoscopes.
 _Avoid_: soften, defocus, Fast Blur (Resolume's)
+
+**Colour map**:
+An Effect that gives each part of its picture a colour by its brightness, taken from a **Ramp** (scoobiekw/MagicLumenSynth#871): Spectrum, which goes round the hue circle, a built-in ramp from a dark colour to a light one (Fire, Thermal, Ocean, Neon, Sunset), or Custom's four colours. **Cycles** is how many times the ramp repeats from black to white: above 1 the colours start again partway up, which solarises the picture. **Shift** (a Field-driven parameter) is where in the ramp black starts, and **Cycle** (a Rate parameter, in cycles a bar of the master clock) walks the colours through the picture. **Bands** cuts each cycle into flat steps, **Lines** draws a contour line along each band's edge, as wide on any canvas, and **Keep** brings back the picture's own brightness under the ramp's colour. It reads brightness as the Key does.
+_Avoid_: palette (the controllers' own tab colours: the control is Ramp), gradient map, false colour, solarize (what Cycles above 1 does), posterize (Color's, which steps each channel)
 
 **Strobe**:
 An Effect that cuts its picture to opaque black in time with the master clock (scoobiekw/MagicLumenSynth#754): lit for the first **Pulse width** (a share, 0 to 1) of each **Speed** beats, counted from the clock's beat 0, so it stays on the beat through a change of tempo. A new one is off, since flashing light can trigger seizures. Its Mix is how deep the dark is.
