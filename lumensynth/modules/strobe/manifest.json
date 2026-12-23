@@ -1,0 +1,24 @@
+{
+  "id": "strobe",
+  "version": "0.1.0",
+  "name": "Strobe",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "on", "perform": true, "type": "toggle", "default": false, "group": "Strobe",
+     "tip": "Cut the picture to black in time with the master clock; off, it passes unchanged. Flashing light can trigger seizures in people with photosensitive epilepsy"},
+    {"id": "speed", "perform": true, "type": "float", "unit": "beats", "range": [0.125, 8], "curve": "log", "default": 1, "glide": 0, "group": "Strobe",
+     "tip": "How many beats one flash and its dark take: 1 is a flash on every beat, 0.125 eight a beat (the fastest), 8 one every eight beats. Counted from the clock's first beat, so a change lands in time"},
+    {"id": "pulse_width", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Strobe",
+     "tip": "How much of each flash is lit, from its start: 0 always black, 0.5 half lit and half dark, 1 never dark"}
+  ],
+  "mix": true,
+  "services": ["strobe"],
+  "passes": [
+    {"fragment": "strobe.frag"}
+  ]
+}

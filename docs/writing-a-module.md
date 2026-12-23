@@ -730,7 +730,7 @@ width and height, and `resolution` and `gl_FragCoord` are in that smaller size. 
 heights come out right. Lengths in px come out twice as large.
 
 A module can't draw at Half size if it is a Router, has a growing output, or uses a service other than
-`light`, `feedback`, `frame_step` or `delay` (`graph.py:369`). It then draws at full size and says why.
+`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:369`). It then draws at full size and says why.
 
 ### Versions and old patches
 
