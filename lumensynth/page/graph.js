@@ -695,7 +695,8 @@ const graphPane = (() => {
       const inst = (state && state.instances || []).find(i => i.id === b.id);   // a pasted shader's Edit code… (#404)
       if (!inst) return;
       e.preventDefault(); e.stopPropagation();
-      menubar.popup([...valuesItems(inst, r => say(r && r.ok === false ? r.error : "")),
+      const told = r => say(r && r.ok === false ? r.error : (r && r.message) || "");
+      menubar.popup([...settingsItems(inst, told), {separator: true}, ...valuesItems(inst, told),
                      ...(inst.pasted ? [{separator: true}, {label: "Edit code…", title: "Open its code in the Paste Shadertoy shader dialog",
                                          fn: () => menubar.editShaderCode(b.id)}] : [])], e.clientX, e.clientY);
     });

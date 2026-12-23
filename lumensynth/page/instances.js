@@ -561,13 +561,32 @@ function valuesItems(inst, done) {
        + "(not the patch as saved)",
      fn: async () => said(await send(fill("defaults")))}];
 }
+// Copy settings, and Paste settings onto every selected box when this one is among them, else onto
+// it alone (#866; Host.copy_settings, paste_settings). The host keeps what was copied, so every
+// window pastes the same. done(r): the answer, else a dialog says what needs saying.
+function settingsItems(inst, done) {
+  const said = done || (r => {
+    if (r.ok === false || (r.skipped || []).length) menubar.dialog("Paste settings", r.error || r.message);
+  });
+  const copied = ((STATE && STATE.copied) || {}).settings;
+  const picked = window.graphSelected ? window.graphSelected() : [];
+  const onto = picked.includes(inst.id) ? picked : [inst.id];
+  return [
+    {label: "Copy settings", title: "Its values, modulators and field depths, to paste onto other boxes of its module "
+       + "(not its wires, name, Min/Max or glide times)",
+     fn: async () => { const r = await api("/api/values", {action: "copy", instance: inst.id});
+                       said(r.ok ? {...r, message: `Copied ${inst.name}'s settings`} : r); }},
+    {label: onto.length > 1 ? `Paste settings onto ${onto.length} selected boxes` : "Paste settings", enabled: !!copied,
+     title: copied ? `${copied.name}'s settings, onto boxes of its module (${copied.module})` : "Copy a box's settings first",
+     fn: async () => said(await api("/api/values", {action: "paste", instances: onto}))}];
+}
 function valuesButton(inst) {
   const b = Object.assign(document.createElement("button"), {className: "small", textContent: "Values…",
-    title: "Copy values to, Swap values with or Reset to defaults"});
+    title: "Copy settings, Paste settings, Copy values to, Swap values with or Reset to defaults"});
   b.onclick = () => {
     const now = ((STATE && STATE.instances) || []).find(i => i.id === inst.id) || inst;
     const r = b.getBoundingClientRect();
-    menubar.popup(valuesItems(now), r.left, r.bottom);
+    menubar.popup([...settingsItems(now), {separator: true}, ...valuesItems(now)], r.left, r.bottom);
   };
   return b;
 }

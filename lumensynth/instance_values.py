@@ -15,6 +15,9 @@ or what routes a Matrix (its crosspoints and use_take, which a reset of #652 lea
 Reset to defaults puts the instance back as a new one of its module starts (default below): its state
 with "ranges" and "glide" empty too, so the patch's Ranges and glide times go with it. It is not
 /lumensynth/<instance>/reset (Host.reset, #652), which puts it back to the patch as saved.
+
+Copy settings and Paste settings (#866; Host.copy_settings, paste_settings) carry the same state onto
+every selected box of the module at once: the Host keeps the state as it was copied, across patches.
 """
 from .manifest import BYPASS
 
@@ -59,3 +62,8 @@ def menu_label(action, name, other=None):
     if action == SWAP_WITH:
         return f"Swap {name} with {other}"
     return f"Reset {name} to defaults"
+
+
+def paste_label(source, names):
+    """A paste's name in Edit > Undo: "Paste Deck A's settings onto Deck B", "... onto 3 boxes"."""
+    return f"Paste {source}'s settings onto {names[0] if len(names) == 1 else f'{len(names)} boxes'}"

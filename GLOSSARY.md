@@ -228,7 +228,11 @@ _Avoid_: look (a whole chain), patch, scene
 
 **Copy values to** / **Swap values with**:
 One instance's parameter values, modulators, field depths and per-beat rates given to another instance of the same module, or traded with it, as one undo step (`/lumensynth/<instance>/copy_to <other>`, `.../swap_with <other>`). Never wires, names, Ranges, glide times or Bypass. Named apart from a Group's **Swap**, which replaces the Group's inside with a library Group.
-_Avoid_: swap (a Group's), copy (Ctrl+C copies boxes), duplicate, paste values
+_Avoid_: swap (a Group's), copy alone (Ctrl+C copies boxes), duplicate
+
+**Copy settings** / **Paste settings**:
+The same state as Copy values to carries, copied from one box and pasted onto every selected box of its module, as one undo step. Always said with "settings": Copy and Paste alone (Ctrl+C, Ctrl+V) are for whole boxes. The host keeps what was copied, as it was then, until the next Copy settings, across patches.
+_Avoid_: paste values, clipboard (the computer's, which holds copied boxes)
 
 **Reset to defaults**:
 An instance made as a new one of its module starts: every parameter its default, modulators and field depths removed, and its Ranges and glide times back to its module's, as one undo step (`/lumensynth/<instance>/defaults`). Not a reset (`/lumensynth/<instance>/reset`, #652), which puts it back to the patch as saved, the show's home; that address was there first, so this one has its own word and address.

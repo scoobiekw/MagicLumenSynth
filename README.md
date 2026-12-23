@@ -323,6 +323,12 @@ hand move's do. Over OSC: `/lumensynth/<instance>/copy_to <other>`, `/lumensynth
 <other>` and `/lumensynth/<instance>/defaults` (a 0, a button's release, does nothing). Reset to
 defaults is not `/reset` above, which goes back to the patch as saved.
 
+**Copy settings and Paste settings**, in the same two menus, give one box's settings to many: copy
+them from one box, select the others, right-click one of them and paste. It carries what Copy values
+to carries, onto every selected box of the same module, as one step of Undo; boxes of another module
+are left alone and named. What is pasted is the box as it was when copied, in this patch or the next
+one opened. Ctrl+C and Ctrl+V still copy whole boxes.
+
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are
 radios driven by a short Lua script: their tag holds the address and the choice for each step.
 `python tools/touchosc_layout.py` rebuilds the file from the rig's modules;

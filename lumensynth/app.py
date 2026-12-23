@@ -85,7 +85,8 @@ HTTP API (JSON in and out):
                               switches ("input_switches": {"midi", "osc", "dmx"}, View > MIDI input,
                               OSC input and DMX input, #580, #596; also while there is no Host), the box last selected ("selection"), the node graph ("graph": node_graph.describe: boxes,
                               ports by kind, wires, feedback wires, the modules a new box can be),
-                              what its Undo and Redo would take ("history": Host.history), the
+                              what its Undo and Redo would take ("history": Host.history), what
+                              Copy settings keeps ("copied": Host.copied, #866), the
                               modules' histories' GPU memory ("history_memory": {"used", "budget"
                               (bytes), "kept_by", "text": the status line's, empty while no module
                               keeps history}; a history precision parameter carries "memory", what
@@ -180,6 +181,10 @@ HTTP API (JSON in and out):
                               "error"}: nothing changed (text that isn't boxes, say)
   POST /api/graph/duplicate   {"ids", "group"?}: Duplicate those boxes (node_graph.duplicate) as one live edit;
                               {"ok", "frame", "ids"} or {"ok": false, "error"}
+  POST /api/values            Copy settings and Paste settings (instance_values.py, #866): {"action":
+                              "copy", "instance"} -> {"ok"}; {"action": "paste", "instances": [ids]} ->
+                              {"ok", "pasted", "skipped", "message"} (Host.paste_settings), one undo
+                              step; or {"ok": false, "error"}: nothing changed
   POST /api/groups            the Group library (group_library.py: the settings folder's Groups
                               folder; App.groups): {"action": "list" | "save" | "place" | "export"
                               | "import" | "delete", ...}: save a Group ({"group", "name",
@@ -1556,7 +1561,7 @@ class App:
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "thumbs_paused": self.thumbs_paused,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
-                "history": host.history(), "perform": kept.slow("perform", host.perform),
+                "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
                         "oscquery": self.oscquery.status() if self.oscquery else None,
@@ -2507,6 +2512,21 @@ class App:
         return self._pasted(lambda: node_graph.duplicate(self.host, ids, group))
 
     @needs_host
+    def values(self, host, body):
+        """Copy settings and Paste settings (POST /api/values; Host.copy_settings, paste_settings)."""
+        action = body.get("action")
+        try:
+            if action == "copy":
+                host.copy_settings(body.get("instance"))
+                return {"ok": True}
+            if action == "paste":
+                ids = body.get("instances")
+                return {"ok": True, **host.paste_settings(ids if isinstance(ids, list) else [])}
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": f"unknown action {action!r}"}
+
+    @needs_host
     def groups(self, host, body):
         """The Group library (POST /api/groups, group_library.py): {"action": "list"} -> {"ok",
         "groups"}; "save" {"group", "name", "description"?, "replace"?} -> {"ok", "name", "revision"}
@@ -2899,6 +2919,8 @@ def _handler(app):
                 return self._json(app.graph_paste(body.get("text"), body.get("at"), body.get("inputs"), body.get("group")))
             if path == "/api/graph/duplicate":
                 return self._json(app.graph_duplicate(body.get("ids"), body.get("group")))
+            if path == "/api/values":
+                return self._json(app.values(body))
             if path == "/api/groups":
                 return self._json(app.groups(body))
             if path == "/api/presets":
