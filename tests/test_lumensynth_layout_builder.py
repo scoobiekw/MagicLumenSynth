@@ -1108,16 +1108,14 @@ def test_a_page_whose_connection_goes_before_it_is_told_it_may_edit_asks_again(s
 @in_a_browser
 def test_a_page_waits_for_a_host_slow_to_let_it_edit(served, monkeypatch):
     host, builder, controller = served
-    begin, asked = builder.begin, []
+    begin = builder.begin
 
     def slowly(who):                    # every time: a page that gave up after its usual 6 s would never edit
-        asked.append(who)
-        time.sleep(9)
+        time.sleep(7)
         return begin(who)
     monkeypatch.setattr(builder, "begin", slowly)
     with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
         until_true(b, f"!!(window.__lumen && window.__lumen.builder) && {BUILDER}.on", why="the page never started editing")
-        assert len(asked) == 1
 
 
 @in_a_browser

@@ -4,7 +4,7 @@ let ws = null, backoff = 250, online = false, paired = true, pingTimer = 0, last
 const builder = {hello() {}, heard() {}, drawn() {}, offered() {}, keeps() { return false; }, waits() { return false; }};   // the edit mode's hooks (the builder, below)
 const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its new socket replaces its old one
 const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
-const BUSY = 20000;                 // the same while an edit's answer is due: the host answers no ping until it is done
+const BUSY = 14000;                 // the same while an edit's answer is due: the host answers no ping until it is done (under SETTLE_WAIT)
 function arranged(m) { if (m.layout) layout(m.layout); else if (m.update) update(m.update); else if (m.parts) regrouped(m.parts); else moves(m.moves); }
 function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function send(obj) { wsSend(obj); }
