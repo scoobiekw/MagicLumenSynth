@@ -342,7 +342,7 @@ def test_a_trigger_text_or_bypass_has_no_pair():
 
 def test_a_groups_control_the_perform_view_and_a_parameters_row_offer_the_pair():
     text = page()
-    for where in ("function controlMenu(", "function menu(e, entry, i, n, inst, p)", 'menubar.popup([{label: "Remove from Group"'):
+    for where in ("function controlMenu(", "function menu(e, entry, i, n, inst, p)", "double-click to rename`;\n    label.ondblclick"):
         assert "parameterItems(" in text.split(where, 1)[1][:700], where
 
 

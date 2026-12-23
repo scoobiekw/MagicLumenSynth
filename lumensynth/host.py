@@ -2074,7 +2074,7 @@ class Host:
                     fits.append(inst)
                 else:
                     skipped.append(inst.name if inst is not None else group.get("name") or group["id"])
-            left = f"not a {copied['module']}: {', '.join(skipped)}"
+            left = f"not {copied['module']}: {', '.join(skipped)}"
             if not fits:
                 raise ValueError(f"Nothing pasted, {left}" if skipped else "Nothing pasted: select a box first")
             changed = self._record_states(instance_values.paste_label(copied["name"], [i.name for i in fits]),
@@ -2131,7 +2131,7 @@ class Host:
             if copied["follows"] and copied["follows"] == p.follows:
                 value = FOLLOWS
             elif value != copied["value"]:
-                note = f"{name} is set to {value:g}: {copied['value']:g} is outside its range"
+                note = f"{name} is set to {value:g}, the nearest it takes to {copied['value']:g}"
             changed = self._record_states(instance_values.parameter_label(copied["name"], name), {inst.id: {
                 "only": p.id, "params": {p.id: value}, "mods": {p.id: copied["mod"]} if copied["mod"] else {},
                 "ranges": {p.id: span} if span else {}}})

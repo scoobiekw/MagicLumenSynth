@@ -10,7 +10,8 @@ function groupEdit(edits) {
 function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its mark, its OSC address, its Group
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
   e.preventDefault();
-  const items = [...parameterItems(inst, p), {separator: true}, performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), controllerItem({param: [inst.id, p.id]}, !(inst.off_controller || []).includes(p.id)), copyAddressItem(inst.id, p.id)];
+  const pair = parameterItems(inst, p);
+  const items = [...pair, ...(pair.length ? [{separator: true}] : []), performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), controllerItem({param: [inst.id, p.id]}, !(inst.off_controller || []).includes(p.id)), copyAddressItem(inst.id, p.id)];
   if (g) {
     const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
     items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
@@ -218,9 +219,10 @@ function groupPanel(state, g) {
     label.ondblclick = () => renameControl(label, g.id, c.id);
     row.addEventListener("contextmenu", e => {
       e.preventDefault();
+      const pair = parameterItems(inst, p);
       menubar.popup([{label: "Remove from Group", fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])},
                      controllerItem({id: g.id, control: c.id}, ((((STATE && STATE.graph && STATE.graph.groups) || []).find(x => x.id === g.id) || g)
-                       .controls.find(x => x.id === c.id) || c).on_controller), {separator: true}, ...parameterItems(inst, p)],
+                       .controls.find(x => x.id === c.id) || c).on_controller), ...(pair.length ? [{separator: true}] : []), ...pair],
                     e.clientX, e.clientY);
     });
     if (CFG.midi_learn.types.includes(p.type)) { row.classList.add("learnable"); row.append(midiLearn(c.address)); }
