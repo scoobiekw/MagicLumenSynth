@@ -294,11 +294,11 @@ def test_a_smooth_isf_generator_at_half_size_looks_as_at_full_size_only_softer(c
 
 
 SIZES = """/*{"INPUTS": [], "PASSES": [{"TARGET": "quarter", "WIDTH": "$WIDTH / 4", "HEIGHT": "floor($HEIGHT / 4)"},
- {"TARGET": "fixed", "WIDTH": "6", "HEIGHT": 4}, {}]}*/
+ {"TARGET": "given", "WIDTH": "6", "HEIGHT": 4}, {}]}*/
 void main()
 {
     if (PASSINDEX < 2) gl_FragColor = vec4(RENDERSIZE / 100.0, 0.0, 1.0);
-    else gl_FragColor = vec4(RENDERSIZE / 100.0, IMG_NORM_PIXEL(quarter, vec2(0.5)).r + IMG_NORM_PIXEL(fixed, vec2(0.5)).g, 1.0);
+    else gl_FragColor = vec4(RENDERSIZE / 100.0, IMG_NORM_PIXEL(quarter, vec2(0.5)).r + IMG_NORM_PIXEL(given, vec2(0.5)).g, 1.0);
 }
 """
 
@@ -309,12 +309,12 @@ def test_an_isf_shader_sees_the_smaller_size_and_a_pass_with_a_size_of_its_own_f
         host.load_patch(shader_patch("isf_sizes", half=True))
         frames(host, 1)
         # $WIDTH and $HEIGHT are the smaller size's; a size given as a number stays
-        assert buffer_sizes(host) == {"quarter": (16, 9), "fixed": (6, 4), "lumen_pass2": BIG_HALF}
+        assert buffer_sizes(host) == {"quarter": (16, 9), "given": (6, 4), "lumen_pass2": BIG_HALF}
         seen = shader_value(host.read_output("fx")[5, 5, :3])       # RENDERSIZE, and the two passes' (0.16 + 0.04)
         assert seen == pytest.approx([0.64, 0.36, 0.20], abs=0.01)
         host.apply_control_message("/lumensynth/fx/half_size", [0])
         frames(host, 1, start=1.0)
-        assert buffer_sizes(host) == {"quarter": (32, 18), "fixed": (6, 4), "lumen_pass2": BIG}
+        assert buffer_sizes(host) == {"quarter": (32, 18), "given": (6, 4), "lumen_pass2": BIG}
         assert shader_value(host.read_output("fx")[5, 5, :3]) == pytest.approx([1.0, 0.72, 0.36], abs=0.01)
 
 
