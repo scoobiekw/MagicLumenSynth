@@ -24,6 +24,7 @@ if os.environ.get("LUMENSYNTH_COMPILED"):
 
 from lumensynth import quality  # noqa: E402
 from lumensynth import settings  # noqa: E402
+from parts import in_part  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -32,3 +33,12 @@ def exact_quality(monkeypatch):
     tests' pictures are the numbers the modules give; a test of the default itself asks for it
     (settings.DEFAULT_QUALITY)."""
     monkeypatch.setattr(settings, "DEFAULT_QUALITY", {"level": quality.EXACT})
+
+
+def pytest_collection_modifyitems(config, items):
+    """CI's Linux jobs each run a part of the suite, TESTS_PART="2/3" (parts.py)."""
+    part = os.environ.get("TESTS_PART")
+    if part:
+        mine = in_part({item.path.name for item in items}, part)
+        config.hook.pytest_deselected(items=[item for item in items if item.path.name not in mine])
+        items[:] = [item for item in items if item.path.name in mine]
