@@ -325,7 +325,8 @@ class _Reader:
     def routed(self, n, ox, oy):
         """The widget of a Nest page's control, which plays whatever its tab's Matrix output routes:
         a place of the grid or the Re-entries' row (a crosspoint), or one of the routed input's
-        Performance marks (a fader, an XY pad), or camera presets. Those show for the
+        Performance marks (a fader, an XY pad), or camera presets, or the button of the popout with
+        the rest of them (its panels are the renderers' and aren't read). Those show for the
         inputs that have them ("inputs"), and stand where that input's own faders leave room ("moves")."""
         e = touchosc_export
         script, lines = _prop(n, "script") or "", (_prop(n, "tag") or "").split("\n")
@@ -339,6 +340,10 @@ class _Reader:
         number = int(re.search(r"(\d+)$", _name(n)).group(1)) if re.search(r"(\d+)$", _name(n)) else 0
         if e.PRESET_SCRIPT in script:
             kind, key, settings = "preset", last[1], {"slot": int(last[1]), "store_on_hold": True}
+        elif script == e.POPOUT_SCRIPT:
+            kind, key, settings = "popout", "more", {"inputs": [int(line.split()[0]) for line in lines[2:]]}
+            w.update(kind=kind, bind={"matrix": "{matrix}", "output": "{output}"}, settings=settings)
+            return self.made(w, key, self.tabs)
         else:
             kind = "mark_fader" if _TYPES[n[1]] == "FADER" else "mark_xy"
             key, settings = str(number), {"mark": number}
@@ -369,7 +374,7 @@ class _Reader:
             if home is group and tabs:
                 self.nodes.setdefault((GROUPS, self.page_id), ([], None, []))[0].append((home, at, list(tabs)))
         script_of = {id(n): _prop(n, "script") or "" for n in nodes}
-        nest = (e.NEST_BUTTON_SCRIPT, e.NEST_FADER_SCRIPT, e.PRESET_SCRIPT)
+        nest = (e.NEST_BUTTON_SCRIPT, e.NEST_FADER_SCRIPT, e.PRESET_SCRIPT, e.POPOUT_SCRIPT)
         beside = {}                                 # a fader's name -> the controls a swapped kind stands beside it (_as_kind)
         for n in nodes:
             if e.ROCKER_SCRIPT in script_of[id(n)] or e.WHEEL_SCRIPT in script_of[id(n)]:

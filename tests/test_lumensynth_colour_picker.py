@@ -120,6 +120,16 @@ def test_more_colours_than_a_page_holds_go_on_a_second_that_is_edited_on_its_own
     assert len({p["id"] for p in pages}) == len({p["source"] for p in pages}) == 2
 
 
+def test_a_pattern_that_reaches_no_nest_page_has_its_pickers_on_the_colours_page_after_those_that_do(host):
+    patch = bundled.read(INSTRUMENT)
+    patch["instances"].insert(0, {"id": "loose", "module": "pattern", "name": "Loose"})
+    root, info, doc, _ = generated(run(host, patch))
+    assert {"/lumensynth/loose/color", "/lumensynth/loose/background"} <= set(pickers(doc)) and info["left_out"] == []
+    order = list(pickers(doc))
+    assert order.index("/lumensynth/loose/color") > max(order.index(f"/lumensynth/{i}/color") for i in PATTERNS)
+    assert "/lumensynth/loose/color" not in addresses(popout(root)[1].popitem()[1])
+
+
 def test_a_background_picked_on_another_page_leaves_no_opacity_alone_on_the_colours_page(host):
     patch = bundled.read(INSTRUMENT)
     patch["perform"].append({"param": ["gen_spiral", "background"]})
@@ -174,6 +184,84 @@ def test_a_colour_on_the_perform_view_has_a_page_there(host):
 def test_a_patch_with_no_marked_colour_has_no_colours_page(host):
     _, info, doc, _ = generated(run(host, two_patterns()))
     assert not pickers(doc) and "Colours" not in info["master"]
+
+
+# --- the Nest page's popout
+
+def many_patterns(more=5):
+    """The Performance instrument with `more` patterns besides its three, on its Sources' free inputs."""
+    patch = bundled.read(INSTRUMENT)
+    used = {w["to"][1] for w in patch["wires"] if w["to"][0] == "sources"}
+    free = [f"input{n}" for n in range(1, 60) if f"input{n}" not in used]
+    names = [f"more{k}" for k in range(1, more + 1)]
+    patch["instances"] += [{"id": i, "module": "pattern", "name": f"Pattern {k}"} for k, i in enumerate(names, 1)]
+    patch["wires"] += [{"from": [i, "picture"], "to": ["sources", port]} for i, port in zip(names, free)]
+    return patch, names
+
+
+def popout(root):
+    """(the Nest page's popout's button, {panel's name: its GROUP}) of a layout's tree."""
+    nodes = list(every(root))
+    button = next(n for n in nodes if prop(n, "script") == touchosc_export.POPOUT_SCRIPT)
+    panels = {line.split()[1] for line in prop(button, "tag").split("\n")[2:]}
+    return button, {prop(n, "name"): n for n in nodes if prop(n, "name") in panels}
+
+
+def addresses(n):
+    return {a for c in every(n) for a, _, _ in layout_tree._messages(c)}
+
+
+def test_the_nest_page_has_a_popout_with_the_colours_of_whatever_pattern_is_routed(instrument):
+    root, info, doc, _ = generated(instrument)
+    button, panels = popout(root)
+    assert len(panels) == 1 and info["left_out"] == []
+    (panel,) = panels.values()
+    assert {f"/lumensynth/{i}/{p}" for i in PATTERNS for p in ("color", "background", "background_opacity/norm")} <= addresses(panel)
+    inputs = {w["to"][1]: w["from"][0] for w in instrument.patch()["wires"] if w["to"][0] == "sources"}
+    told = {f"input{line.split()[0]}": line.split()[4] for line in prop(button, "tag").split("\n")[2:]}
+    assert told == {k: i for k, i in inputs.items() if i in PATTERNS}
+    widget = next(w for p in doc["pages"] for w, _ in controller_layout.placed(p) if w["kind"] == "popout")
+    assert sorted(f"input{n}" for n in widget["settings"]["inputs"]) == sorted(told)
+    assert not controller_layout.warnings(doc)
+    texts = {layout_tree._label_text(n) for n in every(panel) if n[1] == touchosc_wire.TYPES["LABEL"]}
+    assert len(texts & {"Spiral", "Circles", "Zone plate"}) == 1            # the heading alone says whose, as it changes
+
+
+def test_more_patterns_take_no_more_controls_in_the_popout(host):
+    few = sum(1 for _ in every(popout(generated(run(host, many_patterns(0)[0]))[0])[1].popitem()[1]))
+    patch, names = many_patterns()
+    root, info, _, _ = generated(run(host, patch))
+    (panel,) = popout(root)[1].values()
+    assert sum(1 for _ in every(panel)) == few and info["left_out"] == []
+    assert {f"/lumensynth/{i}/color" for i in names} <= addresses(panel)
+
+
+def test_the_popout_covers_the_sources_and_leaves_the_faders_and_its_button_free(instrument):
+    root, _, _, _ = generated(instrument)
+    button, panels = popout(root)
+    page = next(n for n in every(root) if any(c is button for c in n[5]))
+    (panel,) = panels.values()
+    x, y, w, h = prop(panel, "frame")
+    order = [prop(n, "name") for n in page[5]]
+    for n in page[5]:
+        script, (a, b, c, d) = prop(n, "script") or "", prop(n, "frame")
+        if script.startswith(touchosc_export.NEST_BUTTON_SCRIPT):
+            assert y <= b and b + d <= y + h and order.index(prop(n, "name")) < order.index(prop(panel, "name"))
+        elif n is button or script.startswith(touchosc_export.NEST_FADER_SCRIPT):
+            assert b >= y + h
+    inside = [c for c in panel[5] if prop(c, "interactive") is not False]
+    for c in inside:
+        a, b, cw, ch = prop(c, "frame")
+        assert a >= 0 and b >= 0 and a + cw <= w and b + ch <= h, prop(c, "name")
+
+
+def test_a_patch_with_nothing_more_to_play_has_no_popout(host):
+    patch = bundled.read(INSTRUMENT)
+    for i in patch["instances"]:
+        if i["id"] in PATTERNS:
+            i["performance"] = {"color": False, "background": False}
+    root, _, _, _ = generated(run(host, patch))
+    assert not [n for n in every(root) if prop(n, "script") == touchosc_export.POPOUT_SCRIPT]
 
 
 # --- the builder

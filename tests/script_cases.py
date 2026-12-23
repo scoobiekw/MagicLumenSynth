@@ -163,6 +163,39 @@ case("XY_PANEL", "a pick points the sources, names the heading and asks; back hi
      around=[node("xy_dests", "GROUP", children=[label("xy_dest1_label", text="Cam A")])])
 
 OUT1, OUT2 = "/lumensynth/m/output1", "/lumensynth/m/output2"
+
+POP_TAG = f"{OUT1}=2 {OUT2}=5\nlabels {LABELS}\n2 pop1 1 2 spiral Spiral\n3 pop1 2 2 rings Rings\n4 pop2 1 1 clip Clip"
+
+
+def panels():
+    return [label("pop_label"), node("pop1", "GROUP", visible=False, children=[label("pop1_heading"), node("c1")]),
+            node("pop2", "GROUP", visible=False, children=[label("pop2_heading"), node("c2"), node("c2_card", "BOX", color=(1, 1, 1, 0.5))])]
+
+
+case("POPOUT", "a press opens the panel of what is routed, pointed at it, and another closes it",
+     node("pop", tag=POP_TAG, color=BASE), [
+         init(), expect({"pop1.visible": False}, visible=True, sent=[]), press(), release(),
+         expect({"pop1.visible": True, "pop2.visible": False, "pop1_heading.text": "Spiral",
+                 "c1.notified": [["target", [1, 2, *BASE]]]}, sent=[[SYNC, ["spiral"]]]),
+         press(), release(), expect({"pop1.visible": False, "c1.notified": []}, sent=[])], around=panels())
+case("POPOUT", "open, it follows the routing, by the inputs' names, and closes on something without one",
+     node("pop", tag=POP_TAG, color=BASE), [
+         init(), press(), release(), expect(sent=[[SYNC, ["spiral"]]]), hear(LABELS, "Cam", "Spiral", "Circles", "Clip"),
+         hear(OUT1, 3), expect({"pop1_heading.text": "Circles", "pop1.visible": True}, took=[True, True], sent=[[SYNC, ["rings"]]]),
+         hear(OUT1, 3), expect(sent=[]), hear(OUT1, 4),
+         expect({"pop1.visible": False, "pop2.visible": True, "c2.notified": [], "c2_card.color": BASE, "c2_card.alpha": 0.5},
+                sent=[[SYNC, ["clip"]]]),
+         hear(OUT1, 1), expect({"pop2.visible": False, "pop_label.visible": False}, visible=False, sent=[]),
+         hear(OUT1, 2), expect({"pop1.visible": False, "pop_label.visible": True}, visible=True, sent=[])], around=panels())
+case("POPOUT", "a tab picked shows its own output's, in its colour; Close closes it",
+     node("pop", tag=POP_TAG, color=BASE), [
+         init(), hear(OUT2, 3), press(), release(), expect(sent=[[SYNC, ["spiral"]]]), target(2, 2, (1, 0, 0)),
+         expect({"c1.notified": [["target", [2, 2, 1, 0, 0]]]}, color=[1, 0, 0], sent=[[SYNC, ["rings"]]]),
+         notify("close"), expect({"pop1.visible": False}, visible=True, sent=[]),
+         hear("/lumensynth/other", 1), expect(took=[False])], around=panels())
+case("POPOUT_CLOSE", "a press tells the popout's button", node("ctl", tag="pop"), [
+    press(), expect({"pop.notified": [["close"]]}), release(), expect({"pop.notified": []})], elsewhere=[node("pop")])
+
 case("XY_SOURCE", "a punch routes its input and goes back to the destinations", node("ctl", tag=f"{OUT2} 3 0"), [
     init(), press(), expect({"group.notified": [["back"]]}, sent=[[OUT2, [3]]])])
 case("XY_SOURCE", "held, it confirms and goes back", node("ctl", tag=f"{OUT2} 3 0.6"), [

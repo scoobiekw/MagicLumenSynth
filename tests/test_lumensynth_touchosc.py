@@ -1957,6 +1957,8 @@ def frames_at(n):
 
 def blocks_of(n):
     """The inputs a Nest fader or pad plays, from its tag's "<input>=<name>" lines."""
+    if prop(n, "script") == touchosc_export.POPOUT_SCRIPT:      # its lines are "<input> <panel> ..."
+        return [int(m[1]) for m in re.finditer(r"^(\d+) ", prop(n, "tag") or "", re.M)]
     return [int(m[1]) for m in re.finditer(r"^(\d+)=", prop(n, "tag") or "", re.M)]
 
 
@@ -1977,9 +1979,9 @@ def parents(blob):
 
 
 def per_input(n):
-    """A Nest fader, pad or preset: shown, and placed (frames_at), per input routed."""
+    """A Nest fader, pad or preset, or the popout's button: shown, and placed (frames_at), per input routed."""
     script = prop(n, "script") or ""
-    return script.startswith(touchosc_export.NEST_FADER_SCRIPT) or script == touchosc_export.PRESET_SCRIPT
+    return script.startswith(touchosc_export.NEST_FADER_SCRIPT) or script in (touchosc_export.PRESET_SCRIPT, touchosc_export.POPOUT_SCRIPT)
 
 
 def test_no_control_overlaps_another_or_leaves_its_page(instrument):
@@ -1989,7 +1991,7 @@ def test_no_control_overlaps_another_or_leaves_its_page(instrument):
     seen = 0
     for parent, (pw, ph) in parents(blob):
         kids = [n for n in parent.findall("children/node") if n.get("type") in TOUCHED
-                and not (prop(n, "name") or "").endswith("_close")]           # a menu's shade under its tiles
+                and not re.search(r"^menu_.*_close$|_shield$", prop(n, "name") or "")]    # a menu's shade under its tiles, a popout's
         fixed = [frame(n) for n in kids if not per_input(n)]
         moving = [n for n in kids if per_input(n)]
         inputs = sorted({k for n in moving for k in blocks_of(n)})

@@ -629,8 +629,12 @@ _Avoid_: source name, input name
 The page of an exported TouchOSC layout that plays a Matrix router feeding the sides' source pickers, as the maintainer's rig's NestDrop pages did (scoobiekw/MagicLumenSynth#548): one tab on the master row per output it feeds (its Output label), all sharing the page; the output's Crosspoint as a 5x5 grid of the Matrix's first 25 inputs, a row of the inputs after them, and faders for the Performance marks of whatever the output routes, which follow the routing.
 _Avoid_: deck page, queue
 
+**Popout**:
+The panel the Nest page's Colours (or More) button opens over its sources: the controls marked for performance of what the tab's output routes that the page's faders can't play (its colours, each with its opacity, choices, buttons). It follows the routing and the tab, and closes on something that has none; the faders stay in reach under it. All inputs of one kind (every Pattern) share one panel's controls.
+_Avoid_: dialog, overlay
+
 **Colours page**:
-A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Nest page's Matrix, a card per source, which the Nest page has no room for. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
+A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Nest page's Matrix, a card per source, which the Nest page has no room for, then of every other module in no Group (a pattern wired to nothing yet). It is for setting up a source before it is routed; the one routed has its colours on the Nest page's Popout too. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
 _Avoid_: palette page
 
 **Colour picker**:

@@ -104,7 +104,7 @@ SETTINGS = {                                    # {kind: [(the setting, what the
     "button": [("mode", "Pressed", [("toggle", "Switches it"), ("momentary", "On while pressed")]),
                ("hold", "Acts", [(None, "At once")] + [(v, f"Held {v:g} s") for v in (0.3, 0.6, 1, 2)])],
 }
-ROUTED = ("mark_fader", "mark_xy", "preset", "crosspoint", "salvo", "xy_router", "destination_panel")    # kinds that play what their page's Matrix routes: not bound to a parameter
+ROUTED = ("mark_fader", "mark_xy", "preset", "crosspoint", "salvo", "xy_router", "destination_panel", "popout")    # kinds that play what their page's Matrix routes: not bound to a parameter
 
 
 def _whole(frame, n):

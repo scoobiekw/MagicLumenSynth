@@ -1488,6 +1488,7 @@ NEST_NAME_Y, NEST_NAME_H = 540, 25                  # a fader's name under it, t
 NEST_PAGE_W = 800                                   # the rig's page width, which NEST_SCALE fits to the iPad
 NEST_PITCH_MIN = 43                                 # the rig's layer pages' fader pitch: the closest the faders go
 NEST_PAD_GAP = 5                                    # between XY pads (rig units)
+NEST_POPOUT_W = 62                                  # the popout's button, at the faders' right (rig units)
 NEST_EMPTY = (0.22, 0.22, 0.24)
 NEST_SALVO_COLOUR = (0.45, 0.45, 0.5)               # its Salvos': the whole Matrix's, no slot tab's (Setup's grey)
 NEST_FILTER_COLOUR = (0.25, 0.42, 0.3)              # its Filter sets' (#640), the page's Filter mode's green
@@ -2021,6 +2022,139 @@ end
 """
 
 
+POPOUT_SCRIPT = """\
+-- A Nest page's popout button for MagicLumenSynth: shows, over the page's sources, the panel of what
+-- the output of the tab picked routes: those of its controls the page's faders can't play (its
+-- colours, ...). Its tag: "<crosspoint address>=<input> ...", a tab each; "labels <address>", the
+-- Matrix's inputs' names; then a line per input that has any, "<input> <panel> <t> <n> <id> <name>":
+-- inputs of one kind share a panel, which this points at the t-th of its n (notify "target" {t, n,
+-- r, g, b}, as a tab row does), so many patterns take no more controls than one. A press opens the
+-- panel or closes it; open, it follows the routing and the tab picked, and closes on something with
+-- no panel, where this button is hidden too. The panel's Close (POPOUT_CLOSE_SCRIPT) notifies "close".
+local crosspoints, routed, panels, names = {}, {}, {}, {}
+local labels, active, open, pointed = nil, 1, false, nil
+
+local function parse()
+  crosspoints = {}
+  for line in string.gmatch(self.tag, "[^\\n]+") do
+    local n, panel, t, count, id, name = string.match(line, "^(%d+) (%S+) (%d+) (%d+) (%S+) (.*)$")
+    if n ~= nil then
+      panels[tonumber(n)] = {panel, tonumber(t), tonumber(count), id}
+      names[tonumber(n)] = name
+    elseif string.sub(line, 1, 7) == "labels " then
+      labels = string.lower(string.sub(line, 8))
+    else
+      for w in string.gmatch(line, "%S+") do
+        local a, at = string.match(w, "^(.-)=(%d+)$")
+        if a ~= nil then
+          crosspoints[#crosspoints + 1] = a
+          routed[#crosspoints] = tonumber(at)
+        end
+      end
+    end
+  end
+end
+
+local function find(name)
+  return self.parent:findByName(name) or root:findByName(name, true)
+end
+
+local function show()
+  local n = routed[active]
+  local mine = panels[n]
+  if mine == nil then open = false end
+  self.visible = mine ~= nil
+  local l = self.parent:findByName(self.name .. "_label")
+  if l ~= nil then l.visible = mine ~= nil end
+  for _, other in pairs(panels) do
+    if not open or other[1] ~= mine[1] then
+      local p = find(other[1])
+      if p ~= nil then p.visible = false end
+    end
+  end
+  if not open then
+    pointed = nil
+    return
+  end
+  local p = find(mine[1])
+  if p == nil then return end
+  local heading = p:findByName(mine[1] .. "_heading")
+  if heading ~= nil then heading.values.text = names[n] or "" end
+  if pointed ~= n then
+    pointed = n
+    local c = self.color
+    for i = 1, #p.children do
+      local k = p.children[i]
+      if mine[3] > 1 then
+        k:notify("target", {mine[2], mine[3], c.r, c.g, c.b})
+      elseif string.find(k.name, "_card") ~= nil then
+        k.color = Color(c.r, c.g, c.b, k.color.a)
+      end
+    end
+    sendOSC("/lumensynth/sync", mine[4])
+  end
+  p.visible = true
+end
+
+function init()
+  parse()
+  show()
+end
+
+function onValueChanged(key)
+  if key ~= "x" or self.values.x < 0.5 then return end
+  if #crosspoints == 0 then parse() end
+  open = not open
+  show()
+end
+
+function onReceiveNotify(key, value)
+  if #crosspoints == 0 then parse() end
+  if key == "close" then
+    open = false
+  elseif key == "target" then
+    active = value[1]
+    if value[3] ~= nil then self.color = Color(value[3], value[4], value[5]) end
+    pointed = nil
+  else
+    return
+  end
+  show()
+end
+
+function onReceiveOSC(message)
+  if #crosspoints == 0 then parse() end
+  local path = string.lower(message[1])
+  if path == labels then
+    for i, arg in ipairs(message[2]) do
+      if names[i] ~= nil then names[i] = tostring(arg.value) end
+    end
+    if open then show() end
+    return true
+  end
+  for t, address in ipairs(crosspoints) do
+    if path == string.lower(address) then
+      local arg = message[2][1]
+      if arg ~= nil then
+        routed[t] = math.floor(tonumber(arg.value) + 0.5)
+        if t == active then show() end
+      end
+      return true
+    end
+  end
+  return false
+end
+"""
+POPOUT_CLOSE_SCRIPT = """\
+-- A Nest page's popout's Close for MagicLumenSynth: its tag names the popout's button (POPOUT_SCRIPT).
+function onValueChanged(key)
+  if key ~= "x" or self.values.x < 0.5 then return end
+  local b = self.parent.parent:findByName(self.tag) or root:findByName(self.tag, true)
+  if b ~= nil then b:notify("close") end
+end
+"""
+
+
 def preset_camera(pads):
     """The PTZ camera an input's XY pads play (nest_items' pads): the instance of its first pan
     and tilt pad whose module recalls and stores presets taking a preset number, else None."""
@@ -2051,7 +2185,7 @@ def nest_salvo_row():
     return (_nest(x0), _nest(y0 + NEST_GRID * dy + h) + GAP, _nest((NEST_GRID - 1) * dx + w), BUTTON)
 
 
-def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, shapes=None):
+def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, shapes=None, popout=False):
     """The Nest page's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
     row], [`re_entries` buttons on the row under them, across the grid's width], [`faders` faders],
     [their names], [XY pads], [their names]), the last two one list per shape. `shapes`
@@ -2061,7 +2195,8 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
     tall as the faders, square where they fit: the faders close up from the rig's pitch, as far as
     its layer pages' (NEST_PITCH_MIN), for the input that needs it most, then that input's pads
     narrow. With `salvos` the faders and pads start under the Salvos' row (nest_salvo_row), their
-    bottoms where they were."""
+    bottoms where they were. With a `popout` they leave its button's column free at the right
+    (nest_popout_button)."""
     x0, y0, w, h, dx, dy = NEST_BUTTON
     grid = [(_nest(x0 + c * dx), _nest(y0 + r * dy), _nest(w), _nest(h)) for r in range(NEST_GRID) for c in range(NEST_GRID)]
     if re_entries <= NEST_GRID:                         # in the grid's columns
@@ -2077,6 +2212,11 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
         fy, fh = top, fy + fh - top
     shapes = [(faders, pads)] if shapes is None else shapes
     right = NEST_PAGE_W - fx                            # the row's right end, the rig's margin
+    if popout:
+        right -= NEST_POPOUT_W + NEST_PAD_GAP
+        most = max(f for f, _ in shapes)
+        if most and fx + most * pitch > right:          # its faders end before it too
+            pitch = max(NEST_PITCH_MIN, (right - fx) / most)
 
     def tail(f, at):                                    # where a shape's pads start
         return fx + f * at if f else fx
@@ -2095,6 +2235,100 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
         pad_frames.append([(_nest(x), _nest(fy), _nest(side), _nest(fh)) for x in xs])
         pad_names.append([(_nest(x), _nest(NEST_NAME_Y), _nest(side), _nest(NEST_NAME_H)) for x in xs])
     return grid, row, fader_frames, names, pad_frames, pad_names
+
+
+def nest_popout_button(salvos):
+    """The frame of the Nest page's popout's button: the last column of the faders' row, at its top."""
+    return (_nest(NEST_PAGE_W - NEST_FADER[0] - NEST_POPOUT_W), _nest_faders_top(salvos), _nest(NEST_POPOUT_W), 2 * BUTTON)
+
+
+def _nest_faders_top(salvos):
+    if not salvos:
+        return _nest(NEST_FADER[1])
+    _, y, _, h = nest_salvo_row()
+    return y + h + GAP
+
+
+def _nest_more(pp, inst, port):
+    """What a Matrix input's popout plays: [(key, name, (instance, parameter))], what is marked for
+    performance of what _played plays and the page's faders can't: a colour, with its opacity's fader
+    (<colour>_opacity) after it, a choice, a button, and the faders over NEST_FADERS (not a Group's:
+    its own page has them)."""
+    src = inst.wires.get(port)
+    if src is None or src[0] not in pp.instances:
+        return []
+    gid = pp.group_of.get(src[0])
+    if gid is not None and gid != pp.group_of.get(inst.id):
+        every = [(c["id"], c.get("name") or _readable(c["id"]), pp.resolve(*c["param"]))
+                 for c in pp.by_id[gid].get("controls", []) if groups.on_controller(c)]
+        every = [(k, text, ip) for k, text, ip in every if ip is not None and ip[1].type != "float" and ip[1].id in _marked(ip[0])]
+    else:
+        fed = pp.instances[src[0]]
+        every = [(p.id, p.name or _readable(p.id), (fed, p)) for p in map(fed.manifest.parameter, _marked(fed)) if p is not None]
+    faders, pads = nest_items(_played(pp, inst, port))
+    done = {(ip[0].id, ip[1].id) for _, ip in [*faders, *(axis for pad in pads for axis in pad)]}
+    out = []
+    for key, text, ip in every:
+        if (ip[0].id, ip[1].id) in done or ip[1].type not in CONTROLS:
+            continue
+        done.add((ip[0].id, ip[1].id))
+        out.append((key, text, ip))
+        opacity = ip[0].manifest.parameter(f"{ip[1].id}_opacity") if ip[1].type == "color" else None
+        if opacity is not None and (ip[0].id, opacity.id) not in done:
+            done.add((ip[0].id, opacity.id))
+            out.append((f"{key}_opacity", "Opacity", (ip[0], opacity)))
+    return out
+
+
+def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
+    """The Nest page's popout: its button, <page>_popout (POPOUT_SCRIPT), and a panel over the sources for
+    each kind of input in `more` {input number: _nest_more's}, hidden, the inputs of a kind (the same
+    keys: many patterns) sharing one's controls, a target each, as a page shares its tabs'."""
+    kinds = {}
+    for n, items in more.items():
+        kinds.setdefault(tuple((key, _kind(*ip)) for key, _, ip in items), []).append(n)
+    button = f"{name}_popout"
+    inputs = {p.number: p for p in inst.manifest.inputs}
+    top = _nest(NEST_BUTTON[1]) - MARGIN
+    w, h = SIZE[0], _nest_faders_top(salvos) - GAP - top
+    panels, lines = [], {}
+    for k, ns in enumerate(kinds.values(), 1):
+        panel = f"{button}{k}"
+        slots = [Slot(f"{panel}_{key}", text, [more[n][i][2] for n in ns], [pp.named(more[n][i][2]) for n in ns])
+                 for i, (key, text, _) in enumerate(more[ns[0]])]
+        body = h - BUTTON - GAP - 2 * MARGIN
+        one = all(len({ip[0].id for _, _, ip in more[n]}) == 1 for n in ns)     # one module's: the heading names it, not
+        placed, _ = _arrange(slots, body + HEAD_H * one)                        # its card, whose name is the first's
+        if one and not any(it[0] in ("bypass", "name_bar", "bypass_grid") for it, _ in placed):
+            own = [(it, (x, y - HEAD_H, iw, ih)) for it, (x, y, iw, ih) in placed if it[0] not in ("card", "head")]
+            placed = [_card([(("head", own[0][0][1]), own[0][1])] + own, None)] + own if own else []
+        shown = routers.shown_input_label(inst, inputs[ns[0]].id, pp.instances, pp.groups, pp.patch.get("name"))
+        kids = [node("BUTTON", f"{panel}_shield", (0, 0, w, h),             # the sources under it take no touch
+                     [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False),
+                      prop("outline", "b", False)], values=value("x", 0) + value("touch", "false")),
+                node("BOX", f"{panel}_back", (0, 0, w, h), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
+                                                            prop("background", "b", True), prop("outline", "b", False)]),
+                label(f"{panel}_heading", shown, (MARGIN, GAP, w - 2 * MARGIN - TAKE_W - GAP, BUTTON), 16)]
+        kids += [node("BUTTON", f"{panel}_close", (w - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON),
+                      [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", button),
+                       prop("script", "s", POPOUT_CLOSE_SCRIPT)], values=value("x", 0) + value("touch", "false")),
+                 label(f"{panel}_close_label", "Close", (w - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON), 16)]
+        kids += [c for item, (x, y, iw, ih) in placed for c in _item_nodes(pp, name, item, (x, y + BUTTON + GAP, iw, ih), colour)]
+        panels.append(node("GROUP", panel, (0, top, w, h), [prop("background", "b", False), prop("interactive", "b", True),
+                                                            prop("visible", "b", False)], children=kids))
+        for t, n in enumerate(ns, 1):
+            ids = more[n][0][2][0].id
+            text = routers.shown_input_label(inst, inputs[n].id, pp.instances, pp.groups, pp.patch.get("name"))
+            lines[n] = f"{n} {panel} {t} {len(ns)} {ids} {text}"
+    labels = ROUTER_INPUTS.format(instance=inst.id) + LABELS
+    tag = "\n".join([" ".join(f"{a}={r}" for a, r in zip(crosspoints, routed)), f"labels {labels}"] + [lines[n] for n in sorted(lines)])
+    frame, on = nest_popout_button(salvos), bool(routed) and routed[0] in more
+    plain = all(ip[1].type == "color" or key.endswith("_opacity") for items in more.values() for key, _, ip in items)
+    return [node("BUTTON", button, frame, [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", tag),
+                                           prop("script", "s", POPOUT_SCRIPT), prop("visible", "b", on)],
+                 values=value("x", 0) + value("touch", "false"),
+                 messages="".join(osc(a, "ANY", receive=True, send=False) for a in [*crosspoints, labels])),
+            label(f"{button}_label", "Colours" if plain else "More", frame, 15, visible=on), *panels]
 
 
 def nest_camera(pp, name, inst, port, camera, salvos):
@@ -2290,11 +2524,12 @@ def _nest_nodes(pp, name, inst, ports, colour):
     played = {n: nest_items(_played(pp, inst, p.id)) for n, p in sorted(inputs.items()) if p.id in inst.wires}
     cameras = {n: cam for n, (_, x) in played.items() if (cam := preset_camera(x)) is not None}
     played.update({n: ([], []) for n in cameras})                   # a panel of its own instead (nest_camera)
+    more = {n: items for n, p in sorted(inputs.items()) if n in played and n not in cameras and (items := _nest_more(pp, inst, p.id))}
     n_faders = max((len(f) for f, _ in played.values()), default=0)
     n_pads = max((len(x) for _, x in played.values()), default=0)
     salvos = bool(matrix.salvos(inst) or matrix.filter_sets(inst))     # the row of Salvos and Filter sets
     shapes = [(len(f), len(x)) for f, x in played.values()]
-    grid, row, faders, under, pad_at, pad_names_at = nest_frames(len(re_entries), n_faders, n_pads, salvos, shapes or None)
+    grid, row, faders, under, pad_at, pad_names_at = nest_frames(len(re_entries), n_faders, n_pads, salvos, shapes or None, bool(more))
     pad_at = dict(zip(played, pad_at)) if shapes else {}                # each input's own: after its faders
     pad_names_at = dict(zip(played, pad_names_at)) if shapes else {}
     panels = {n: nest_camera(pp, name, inst, inputs[n].id, cam, salvos) for n, cam in cameras.items()}
@@ -2426,6 +2661,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
                          prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", shows)],
                         values=value("x", 0)))
         out.append(label(bname + "_label", str(k), frame, 18, visible=shows))
+    if more:                                        # last: its panel is drawn over the sources
+        out += _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour)
     return out
 
 
@@ -4390,7 +4627,10 @@ def plan(patch, instances):
     colours = []                                    # Inputs ▾'s Colours page (GLOSSARY.md): the Nest page has no room for them
     picked = [s for colour, *opacity in _input_colours(pp, nests) if usable(colour)     # laid out elsewhere: its opacity isn't here alone
               for s in (colour, *filter(usable, opacity))]
-    for k, n in enumerate(add(picked, 1, True) if picked else []):
+    order = {}                                      # its cards in _input_colours' order, not along the signal
+    for s in picked:
+        order.setdefault(s.present[0][0].id, len(order))
+    for k, n in enumerate(add(picked, 1, True, {**dict.fromkeys(rank, len(order)), **order}) if picked else []):
         pages[n]["colours"] = True
         colours.append((COLOURS_TAB + (f" {k + 1}" if k else ""), n, "colours", 1))
     slots = []
@@ -4404,22 +4644,22 @@ def plan(patch, instances):
 
 def _input_colours(pp, nests):
     """[[Slot, its opacity's (<colour>_opacity) where it has one]] for the colours marked for
-    performance of what feeds the Matrices `nests`, in their inputs' order."""
-    out, done = [], set()
-    for mid in nests:
-        inst = pp.instances[mid]
-        for port in inst.manifest.inputs:
-            src = inst.wires.get(port.id)
-            fed = pp.instances.get(src[0]) if src is not None else None
-            if fed is None or fed.id in done:
-                continue
-            done.add(fed.id)
-            marked = [p for p in map(fed.manifest.parameter, _marked(fed)) if p is not None and p.type == "color"]
-            for p in marked:
-                ip, opacity = (fed, p), fed.manifest.parameter(f"{p.id}_opacity")
-                out.append([Slot(f"{fed.id}_{p.id}", pp.control_names.get((fed.id, p.id)) or p.name or _readable(p.id), [ip], [pp.named(ip)])])
-                if opacity is not None:             # beside the picker it belongs to: no need to say whose
-                    out[-1].append(Slot(f"{fed.id}_{opacity.id}", "Opacity", [(fed, opacity)]))
+    performance of what feeds the Matrices `nests`, in their inputs' order, then of every other
+    module in no Group, which has no page of its own (a pattern wired past them, or to nothing yet)."""
+    out = []
+    feeding = [src[0] for mid in nests for port in pp.instances[mid].manifest.inputs
+               if (src := pp.instances[mid].wires.get(port.id)) is not None]
+    others = [i["id"] for i in pp.patch["instances"] if i["id"] not in pp.group_of] if nests else []
+    for iid in dict.fromkeys([*feeding, *others]):
+        fed = pp.instances.get(iid)
+        if fed is None:
+            continue
+        marked = [p for p in map(fed.manifest.parameter, _marked(fed)) if p is not None and p.type == "color"]
+        for p in marked:
+            ip, opacity = (fed, p), fed.manifest.parameter(f"{p.id}_opacity")
+            out.append([Slot(f"{fed.id}_{p.id}", pp.control_names.get((fed.id, p.id)) or p.name or _readable(p.id), [ip], [pp.named(ip)])])
+            if opacity is not None:                 # beside the picker it belongs to: no need to say whose
+                out[-1].append(Slot(f"{fed.id}_{opacity.id}", "Opacity", [(fed, opacity)]))
     return out
 
 

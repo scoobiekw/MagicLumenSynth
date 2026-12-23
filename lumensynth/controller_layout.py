@@ -38,14 +38,14 @@ WITHOUT = "without"                     # an edited tab's: the ids of its page's
 CONTAINER = "container"                 # the kind that holds widgets
 KINDS = ("fader", "wheel", "xy", "joystick", "zoom_rocker", "choice", "button", "preset", "crosspoint", "salvo",
          "tab_row", "label", "mark_fader", "mark_xy", "destination_panel", "xy_router", "viewer_tile",
-         "thumbnail_button", "group_picker", "colour_pad", "text", CONTAINER)
+         "thumbnail_button", "group_picker", "colour_pad", "text", "popout", CONTAINER)
 FLOATS = ("fader", "wheel", "zoom_rocker")      # the kinds that play one float: a control of one may become another (the builder's swap)
 MADE = {"fader": {"double_tap": "reset"}, "wheel": {"double_tap": "reset", "sensitivity": 0.5},
         "zoom_rocker": {"step": 0.05, "repeat": 0.1}, "colour_pad": {"picker": True}}   # each one's settings, as it is made
 GRID_GAP = 2                            # between the lines of a choice drawn as a grid
 UNTOUCHED = ("label", "text", CONTAINER)            # kinds nothing is played on: they may lie under or over others
 BUTTONS = ("button", "preset", "crosspoint", "salvo", "thumbnail_button", "choice", "tab_row", "zoom_rocker",
-           "group_picker")              # rule 5's 44 points
+           "group_picker", "popout")    # rule 5's 44 points
 ROLES = ("tab", "layer", "master", "slot", "strip", "setup")
 INDEXED = ("layer", "slot")             # roles that are a list: which of it, "index"
 ADDRESSES = ("address", "x", "y")       # a binding's fields that are OSC addresses
