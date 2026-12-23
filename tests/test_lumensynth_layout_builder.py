@@ -987,6 +987,27 @@ def test_open_pages_are_told_when_allow_editing_changes_and_the_one_that_edits_s
         phone.close()
 
 
+def test_the_layout_editors_window_edits_on_this_computer_whatever_allow_editing_says(served):
+    host, builder, controller = served
+    builder.offered = lambda: False
+    tablet, editor = Page(controller.port), Page(controller.port, query="&host=1")
+    try:
+        assert tablet.until(lambda m: "hello" in m)["hello"]["edit"] is False
+        assert editor.until(lambda m: "hello" in m)["hello"]["edit"] is True
+        editor.send({"edit": "begin"})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]
+        controller.tell_editing()                       # the setting changed: this one edits on
+        assert editor.until(lambda m: "edit" in m)["edit"] is True and tablet.until(lambda m: "edit" in m)["edit"] is False
+        editor.send({"edit": {"do": "remove", "page": "perform", "id": SATURATION}})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]["undo"] == "Remove Saturation"
+        tablet.send({"edit": "take"})
+        assert "Allow editing" in tablet.until(lambda m: "editing" in m, timeout=10)["error"]
+        assert controller.editor_open() and len(controller.status()["clients"]) == 1      # the tablets'
+    finally:
+        tablet.close()
+        editor.close()
+
+
 # --- the page's edit mode, in a browser
 
 BUILDER = "window.__lumen.builder"
@@ -996,6 +1017,16 @@ HUE = "perform/fader/side_a_s1_color/hue_shift"
 def snapped(v):
     """`v` on the 8 px grid, as the page snaps it (Math.round: a half goes up)."""
     return int((v / 8 + 0.5) // 1) * 8
+
+
+@in_a_browser
+def test_the_layout_editors_page_starts_in_edit_mode_by_itself(served):
+    host, builder, controller = served
+    builder.offered = lambda: False
+    with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1320, 1060), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the editor's window never started editing")
+        assert b.evaluate("getComputedStyle(document.getElementById('edone')).display") == "none"
 
 
 @in_a_browser

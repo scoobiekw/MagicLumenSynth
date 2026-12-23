@@ -438,6 +438,14 @@ TouchOSC is served the same layout. Switching the setting tells every open page 
 (`{"edit": true | false}`): Edit layout comes or goes without a reload, and a page in edit mode
 leaves it, told why.
 
+**Window > Layout editor** opens the same page in a window on the computer the app runs on, already in
+edit mode, to edit with the mouse. It edits whatever Allow editing says, which is for the tablets, and
+with the web controller off the page is served to this computer alone. The turn, and the rule below
+on an Output on air, are the same for it.
+
+An edit doesn't generate the layout again: what the generator made is kept while the rest of the patch
+is the same, and a copy of it is arranged (`served_layout.ServedLayout`'s `generated`, `layout_tree.Read`).
+
 A page left in edit mode keeps the turn, so a page refused because another has it is offered
 **Take over** (`{"edit": "take"}`): it starts editing, and the page that had the turn is told and
 drops back to playing. Nothing is lost by it: every edit is the patch's as it is made.

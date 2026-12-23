@@ -13,6 +13,9 @@ for a while (FAILS within FAIL_WINDOW s).
 
     GET /?k=CODE               the controller page (web_controller.html, its scripts in controller_page/: page_source.py)
     GET /manifest.json?k=CODE  for Add to Home Screen: standalone, landscape, starting at the link
+    GET /?k=CODE&host=1        the same page as the layout editor's window on this computer (window.py, #688): it
+                               starts in edit mode, and may edit whatever Allow editing says. Only a page
+                               this computer opens over 127.0.0.1 is taken for it (&host=1 on its /ws too)
     GET /ws?k=CODE&c=PAGE      a WebSocket (RFC 6455; the framing is viewer_feed.py's). PAGE: the page's
                                own id, made once each time it loads: its new socket replaces an old
                                one of its own the host hasn't seen go yet (Wi-Fi dropped, #686)
@@ -159,6 +162,11 @@ def controller_url(host, port, code):
     return f"http://{host}:{port}/?k={quote(code)}"
 
 
+def editor_url(port, code):
+    """The layout editor's page: the controller's, opened on this computer to edit (Client.local)."""
+    return f"http://127.0.0.1:{port}/?k={quote(code)}&host=1"
+
+
 def manifest(code):
     """The Home Screen manifest: it starts at the link, code and all (a Home Screen app has
     storage of its own, so the code can't come from the browser's)."""
@@ -269,8 +277,9 @@ def _owner(address):
 class Client:
     """One page's WebSocket: what it was last sent, and a lock for writing."""
 
-    def __init__(self, sock, peer, code, page=""):
+    def __init__(self, sock, peer, code, page="", local=False):
         self.sock, self.peer, self.code, self.page = sock, peer, code, page
+        self.local = local              # the layout editor's window, on this computer
         self.last = {}                  # lower-case address -> args last sent
         self.version = None             # the layout version it has
         self.lock = threading.Lock()    # last and version: the feedback thread reads them
@@ -326,6 +335,7 @@ class WebController:
         self.lock = threading.Lock()
         self.server = None
         self.port = None
+        self.alone = False              # serving this computer alone, for the layout editor: the web controller is off
         self.error = ""
         self._stop = threading.Event()
         self._fails = {}                # ip -> [times of wrong codes]
@@ -355,6 +365,7 @@ class WebController:
         True if it serves. A port another program has on any of this computer's addresses,
         127.0.0.1 alone included, is refused (tcp_port.py), so every link of urls() is this page's."""
         self.stop()
+        self.alone = False
         try:
             server = tcp_port.HttpServer((bind, port), _handler(self))
         except OSError as e:
@@ -370,6 +381,17 @@ class WebController:
                          name="web controller feedback").start()
         log.info("web controller on TCP %d", self.port)
         return True
+
+    def start_alone(self, port):
+        """Serve on `port` to this computer alone, for the layout editor while the web controller is
+        off. True if it serves."""
+        self.alone = self.start(port, bind="127.0.0.1")
+        return self.alone
+
+    def editor_open(self):
+        """Whether a layout editor's window has its socket open."""
+        with self.lock:
+            return any(c.local and not c.closed for c in self.clients)
 
     def stop(self):
         """Stop serving; every page is told so and closed. Also clears an error a start left."""
@@ -429,8 +451,8 @@ class WebController:
         touch_ms: the median of the page's last touch-to-Output samples, or None."""
         with self.lock:
             clients = [{"peer": c.peer, "rtt_ms": c.rtt, "touch_ms": _median(c.touches), "awake": c.awake,
-                        "messages": c.received} for c in self.clients]
-        running = self.server is not None
+                        "messages": c.received} for c in self.clients if not c.local]
+        running = self.server is not None and not self.alone
         out = {"running": running, "port": self.port if running else None, "error": self.error,
                "urls": self.urls() if running else [], "clients": clients}
         if self.feed is not None:
@@ -549,11 +571,12 @@ class WebController:
         with self.lock:
             return len([c for c in self.clients if not (page and c.page == page)]) >= MAX_CLIENTS
 
-    def attach(self, sock, peer, code, page=""):
+    def attach(self, sock, peer, code, page="", local=False):
         """Serve one page's WebSocket (after the handshake) until it closes. False: too many. A
         socket of the same `page` before it is closed: the page lost it (its Wi-Fi went, it slept)
-        and the host never heard it go, and it would hold a place for IDLE s."""
-        client = Client(sock, peer, code, page)
+        and the host never heard it go, and it would hold a place for IDLE s. `local`: the layout
+        editor's window, on this computer."""
+        client = Client(sock, peer, code, page, local)
         with self.lock:
             old = [c for c in self.clients if page and c.page == page]
             self.clients = [c for c in self.clients if c not in old]
@@ -568,7 +591,7 @@ class WebController:
         try:
             sock.settimeout(SEND_WAIT)
             client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch,
-                                   "edit": self.builder is not None and bool(self.builder.offered())}})
+                                   "edit": self.builder is not None and self.builder.offers_to(client)}})
             self._serve(client)
         finally:
             if self.builder is not None:
@@ -698,7 +721,7 @@ class WebController:
                 state = builder.edit(client, asked)
         except ValueError as e:                 # refused, or an edit that can't be done: as it was
             error, held = str(e), isinstance(e, Held)
-            if not builder.offered() or builder.on_air():
+            if not builder.offers_to(client) or builder.on_air():
                 builder.end(client)             # editing went off, or an Output on air, under it: its turn is over
             state = builder.state() if builder.editor is client and builder.reading is not None else None
         except Exception:
@@ -718,15 +741,13 @@ class WebController:
         builder = self.builder
         if builder is None:
             return
-        offered = bool(builder.offered())
-        if not offered:
-            holder = builder.stop()
-            if holder is not None:
-                holder.send({"editing": None, "error": builder.refused(holder)})
+        holder = builder.stop()
+        if holder is not None:
+            holder.send({"editing": None, "error": builder.refused(holder)})
         with self.lock:
             clients = [c for c in self.clients if not c.closed]
         for c in clients:
-            c.send({"edit": offered})
+            c.send({"edit": builder.offers_to(c)})
 
     def _probe(self, client, t, came):
         """Answer a latency probe once the frame its messages landed in has gone to Output: the next
@@ -907,7 +928,9 @@ def _handler(controller):
             key = self.headers.get("Sec-WebSocket-Key")
             if not key or "websocket" not in (self.headers.get("Upgrade") or "").lower():
                 return self._send(400, b"a WebSocket", "text/plain")
-            page = (parse_qs(urlsplit(self.path).query).get("c") or [""])[0][:32]
+            asked = parse_qs(urlsplit(self.path).query)
+            page = (asked.get("c") or [""])[0][:32]
+            local = "host" in asked and self.client_address[0] == "127.0.0.1"
             if controller.full(page):
                 return self._send(503, b"too many controllers", "text/plain")
             self.send_response(101)
@@ -922,7 +945,7 @@ def _handler(controller):
                 self.wfile.write(close_frame(CLOSE_CODE))
                 return
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page)
+            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page, local)
             self.close_connection = True
 
         def _viewers(self, code):

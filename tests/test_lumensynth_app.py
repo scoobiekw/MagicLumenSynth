@@ -343,6 +343,17 @@ def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pa
     finally:
         off = app.post("/api/settings", {"controller": {"on": False}})
     assert off["ok"] and off["controller_serving"]["running"] is False
+    # the layout editor (#688) is served to this computer alone while the web controller is off
+    opened = app.post("/api/controller/editor", {})
+    assert opened["ok"] and opened["url"].startswith(f"http://127.0.0.1:{app.controller_port}/?k=") and opened["url"].endswith("&host=1")
+    with urllib.request.urlopen(opened["url"], timeout=5) as r:
+        assert r.status == 200
+    assert app.json("/api/settings")["controller_serving"]["running"] is False          # to the tablets it is off
+    try:
+        serving = app.post("/api/settings", {"controller": {"on": True}})["controller_serving"]     # on: to every network
+        assert serving["running"] and serving["urls"]
+    finally:
+        assert app.post("/api/settings", {"controller": {"on": False}})["controller_serving"]["running"] is False
 
 
 def test_an_open_controller_page_is_told_when_allow_editing_changes(app):

@@ -522,7 +522,7 @@ builder.offered = may => {              // whether pages may edit: on connect, a
 };
 builder.hello = h => {
   builder.offered(h.edit);
-  if (on) ask("begin");                 // back on a new socket: the turn at editing went with the old one
+  if (on || HOST && !wanted) ask("begin");      // the editor's window starts editing by itself; or back on a new socket: the turn at editing went with the old one
 };
 builder.heard = m => {
   if (m.error) { say(m.error, m.held); visit = null; }

@@ -1325,6 +1325,12 @@ const menubar = (() => {
       if (winApi()) return winApi().full_preview(a.output, a.mode, a.screen === undefined ? null : a.screen);
       window.open(`/full?output=${encodeURIComponent(a.output)}`, "lumensynth-full");
     },
+    layout_editor: async () => {
+      const r = await done(await api("/api/controller/editor", {}));
+      if (!r || !r.ok) return;
+      if (winApi()) return winApi().layout_editor(r.url);
+      window.open(r.url, "lumensynth-layout-editor");
+    },
     full_preview_close: () => winApi() && winApi().full_preview_close(),
     projector: a => api("/api/edit", {edits: [{op: "map_screen", id: a.id, screen: a.screen}]}).then(done),
     projector_identify: () => api("/api/mapping", {action: "identify"}).then(done),

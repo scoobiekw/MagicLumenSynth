@@ -1066,9 +1066,14 @@ class Builder:
             return Offered()
         return offers(self.host.patch(), dict(self.host.graph.instances))
 
+    def offers_to(self, who):
+        """Whether `who` may edit at all: the layout editor's window on this computer (a `who` whose
+        `local` is true) always, a tablet's page while `offered()`."""
+        return bool(getattr(who, "local", False) or self.offered())
+
     def refused(self, who, taking=False):
         """Why `who` can't edit now, or ""; `taking`: nor take the turn from whoever has it."""
-        if not self.offered():
+        if not self.offers_to(who):
             return "Editing is off: File > Settings > Web controller > Allow editing switches it on"
         if not taking and self.editor is not None and self.editor is not who:
             return HELD
@@ -1109,8 +1114,11 @@ class Builder:
                 self.editor, self.reading = None, None
 
     def stop(self):
-        """End the turn of whoever edits (editing was switched off): who it was, or None."""
+        """End the turn of whoever edits, if they no longer may (editing was switched off): who it
+        was, or None."""
         with self.lock:
+            if self.editor is None or self.offers_to(self.editor):
+                return None
             who, self.editor, self.reading = self.editor, None, None
             return who
 

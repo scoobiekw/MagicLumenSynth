@@ -339,8 +339,9 @@ and presets for each PTZ camera. It is served on TCP 9110 on every network, apar
 page, and serves the controller alone; its link carries a pairing code, and a page without it is
 refused (New code there closes the old link). At most four pages at once.
 
-**Allow editing** there lets a page rearrange the layout (scoobiekw/MagicLumenSynth#688): tap **Edit
-layout**, then drag a control to move it or a corner to resize it, on an 8 px grid; Delete, Add… (a
+**Window > Layout editor** rearranges the layout in a window on this computer, with the mouse, whether or
+not the web controller is on. **Allow editing** in its settings lets a tablet's page do it too
+(scoobiekw/MagicLumenSynth#688): tap **Edit layout**. Then drag a control to move it or a corner to resize it, on an 8 px grid; Delete, Add… (a
 control of any parameter in the patch, dragged onto the page, or a copy of a control or a module's card), Regenerate… (back to the generated layout), Undo and Redo. Play lets
 touches through to change page or tab. One page edits at a time, never while an Output is shown on
 a display or received over NDI or OMT, and TouchOSC shows the same edits. They are saved with the

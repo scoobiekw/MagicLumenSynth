@@ -325,6 +325,8 @@ HTTP API (JSON in and out):
                               "left", "shaders_folder"} or {"ok": false, "error"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
+  POST /api/controller/editor {}: the layout editor's page, for its window on this computer (layout_editor):
+                              {"ok", "url"}
   POST /api/controller/code   {}: the web controller pairs with a fresh code, kept, and closes the
                               pages paired with the old one; {"ok", "controller", "controller_serving"}
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery", "controller"}, "frame_rate": {"rate",
@@ -548,6 +550,7 @@ from .viewers import FOLLOWS_LABELS
 from .viewers import is_viewer
 from .web_controller import PORT as CONTROLLER_PORT
 from .web_controller import WebController
+from .web_controller import editor_url
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -2360,16 +2363,30 @@ class App:
             return None
         if setting["code"] != wc.code:
             wc.set_code(setting["code"])
-        if setting["on"] and wc.server is None:
+        if setting["on"] and (wc.server is None or wc.alone):
             if wc.start(self.ports["controller"]):
                 print(f"Web controller: on TCP port {wc.port} (File > Settings > Web controller has its QR code)",
                       flush=True)                # never the link: it carries the pairing code, and logs get shared
             else:
                 print(wc.error, flush=True)
-        elif not setting["on"]:
-            wc.stop()
+        elif not setting["on"] and not wc.alone:
+            if wc.editor_open():            # the layout editor stays, on this computer alone
+                wc.start_alone(self.ports["controller"])
+            else:
+                wc.stop()
         wc.tell_editing()
         return self.controller_status()
+
+    def layout_editor(self):
+        """Window > Layout editor (POST /api/controller/editor): {"ok", "url"}, the page the window
+        shows, which edits the controller layout on this computer (#688). With the web controller
+        off it is served to this computer alone."""
+        wc = self.web_controller
+        if wc is None:
+            return {"ok": False, "error": "the app is still starting"}
+        if wc.server is None and not wc.start_alone(self.ports["controller"]):
+            return {"ok": False, "error": wc.error}
+        return {"ok": True, "url": editor_url(wc.port, wc.code)}
 
     def controller_status(self):
         """File > Settings > Web controller: the server's status (WebController.status) with "qr",
@@ -2852,6 +2869,8 @@ def _handler(app):
                 return self._json(app.shader_delete(body))
             if path == "/api/shaders_folder":
                 return self._json(app.shaders_folder(body))
+            if path == "/api/controller/editor":
+                return self._json(app.layout_editor())
             if path == "/api/controller/code":
                 return self._json(app.new_controller_code())
             if path == "/api/ffgl":

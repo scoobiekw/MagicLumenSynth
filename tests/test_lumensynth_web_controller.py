@@ -177,10 +177,10 @@ def get(wc, path):
 class Page:
     """A WebSocket client, as the controller page: masked JSON text frames out; frames in."""
 
-    def __init__(self, port, code=CODE, page=None):
+    def __init__(self, port, code=CODE, page=None, query=""):
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
         key = base64.b64encode(os.urandom(16)).decode()
-        query = f"k={code}" + (f"&c={page}" if page else "")
+        query = f"k={code}" + (f"&c={page}" if page else "") + query
         self.sock.sendall((f"GET /ws?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
                            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
