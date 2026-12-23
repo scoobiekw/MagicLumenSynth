@@ -102,7 +102,7 @@ def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
     assert all(shape == shapes[0] for shape in shapes)
     head = {c["id"]: c["param"] for c in groups(patch)["ndi_ptz"]["controls"] if c["param"][0] == "ndi_ptz_head"}
     assert {k: p for k, (_, p) in head.items()} == {
-        "pan": "pan", "tilt": "tilt", "ptz_zoom": "zoom", "focus_mode": "focus_mode", "focus": "focus_speed",
+        "pan": "pan", "tilt": "tilt", "ptz_zoom": "zoom", "focus_mode": "focus_mode", "focus": "focus",
         "exposure_mode": "exposure", "iris": "iris", "shutter": "shutter",
         "gain": "gain", "max_speed": "max_speed", "preset": "preset", "recall": "recall"}
 
@@ -118,7 +118,7 @@ def test_the_ptz_inputs_nest_page_plays_the_camera_only(ctx):
         head = h.graph.instances["ndi_ptz_head"]
         played = [(pid, (head, head.manifest.parameter(pid))) for _, pid in plays["ndi_ptz"]]
         faders, pads = touchosc_export.nest_items(played)
-        assert {f[0] for f in faders} == {"zoom", "focus_speed", "iris", "shutter", "gain", "max_speed"}
+        assert {f[0] for f in faders} == {"zoom", "focus", "iris", "shutter", "gain", "max_speed"}
         assert [(a[0], b[0]) for a, b in pads] == [("pan", "tilt")]
 
 

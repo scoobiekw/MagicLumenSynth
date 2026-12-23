@@ -357,15 +357,6 @@ B.TAB = (self, env) => {
     }
   }
   env.init = () => { parse(); reshow = true; };
-  // the picked step's label dark where its colour is too light for white (#736), the others white
-  const luminance = c => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) =>
-    sum + w * (c[i] <= 0.04045 ? c[i] / 12.92 : ((c[i] + 0.055) / 1.055) ** 2.4), 0);
-  function inks(picked) {
-    tabs.forEach((t, i) => {
-      const l = self.parent.findByName(self.name + "_" + (i + 1));
-      if (l) l.textColor = i + 1 === picked && luminance(t[3]) > 0.179 ? Color(0.08, 0.08, 0.08) : Color(1, 1, 1);
-    });
-  }
   function noted() {
     const mem = root.findByName(MEMORY);
     if (!mem) return null;
@@ -397,7 +388,6 @@ B.TAB = (self, env) => {
     if (!reshow) note(Math.floor(self.values.x));
     const c = tab[3];
     self.color = Color(c[0], c[1], c[2]);
-    inks(Math.floor(self.values.x) + 1);
     const shown = new Map();
     for (const t of tabs) shown.set(t[0], false);
     shown.set(tab[0], true);
@@ -468,7 +458,7 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
 };
 
 B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose page shows, and that page's own tab
-  const DIM = +param(text, /local DIM = (\S+)/, 0.45);
+  const DIM = +param(text, /local DIM = (\S+)/, 0.5);
   let pages = [], master = null, shown = null;
   function parse() {
     pages = [];
@@ -1241,6 +1231,42 @@ B.WHEEL = (self, env, text) => {   // a wheel (#688): a drag along it nudges the
   };
 };
 
+B.AUTO = (self, env) => {          // the shade over a camera's focus while its autofocus is on (#865)
+  let modes = null, active = 1;
+  const autos = {};
+  function parse() {
+    modes = split(param(self.tag || "", /auto:(\S+)/, "")).map((entry, i) => {
+      const m = /^(.*?)=(\d)$/.exec(entry);
+      autos[i + 1] = !!m && m[2] === "1";
+      return lower(m ? m[1] : "-");
+    });
+  }
+  function show() {
+    self.visible = autos[active] === true;
+    const l = self.parent.findByName(self.name + "_label");
+    if (l) l.visible = self.visible;
+  }
+  env.init = () => { parse(); show(); };
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    if (modes === null) parse();
+    active = value[0];
+    show();
+  };
+  env.onReceiveOSC = message => {
+    if (modes === null) parse();
+    const path = lower(message[0]), arg = message[1][0];
+    let ours = false;
+    modes.forEach((address, i) => {
+      if (path !== address) return;
+      ours = true;
+      if (arg !== undefined) autos[i + 1] = lower(String(arg.value)) === "auto";
+    });
+    if (ours) show();
+    return ours;
+  };
+};
+
 B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while the tab's output routes its input
   let crosspoints = [], routed = {}, active = 1, input = null;
   function parse() {
@@ -1260,7 +1286,7 @@ B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while
     active = value[0];
     const p = panel();
     if (p && value[2] !== undefined) {
-      for (const c of p.children) if (c.interactive || c.name.includes("_card")) c.color = Color(value[2], value[3], value[4], c.color.a);
+      for (const c of p.children) if (c.interactive || c.name.includes("_card") || p.findByName(c.name + "_wheel")) c.color = Color(value[2], value[3], value[4], c.color.a);
     }
     show();
   };
@@ -1370,6 +1396,7 @@ const MARKERS = [
   ["COLOUR_PAD", "-- A colour pad for MagicLumenSynth"],
   ["ROCKER", "-- A zoom rocker's button for MagicLumenSynth"],
   ["WHEEL", "-- A wheel for MagicLumenSynth"],
+  ["AUTO", "-- A camera's focus while its autofocus is on, for MagicLumenSynth"],
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],

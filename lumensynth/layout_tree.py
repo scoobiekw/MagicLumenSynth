@@ -76,6 +76,18 @@ def _across(n):
     return _prop(n, "orientation") in (1, 3)
 
 
+def _wheel_of(nodes):
+    """The wheel among `nodes`, those drawn with a fader; None for none."""
+    return next((n for n in nodes if touchosc_export.WHEEL_SCRIPT in (_prop(n, "script") or "")), None)
+
+
+def _ids(nodes):
+    """The ids of a widget's `nodes`, the control played first: a wheel, then the fader it nudges."""
+    wheel = _wheel_of(nodes)
+    first = [wheel] if wheel is not None and _name(wheel) == _name(nodes[0]) + "_wheel" else []
+    return [n[0] for n in first + [n for n in nodes if n is not wheel or not first]]
+
+
 def _label_text(n):
     return next((v[3] for v in n[3] if v[0] == "text"), "")
 
@@ -147,7 +159,9 @@ class _Reader:
         self.inputs = None                          # the Matrix inputs the widgets read now show for (a PTZ camera's panel)
 
     def id_for(self, kind, key):
-        base = f"{self.page_id}/{kind}/{key}"
+        """A widget's id. A float's says "fader" whichever of those kinds it is: one the generator
+        now makes a wheel (#865) is still the widget an edited page has."""
+        base = f"{self.page_id}/{'fader' if kind in controller_layout.FLOATS else kind}/{key}"
         out, n = base, 1
         while out in self.ids:
             n += 1
@@ -236,7 +250,7 @@ class _Reader:
             rocker = next((_words(d) for d in decor if e.ROCKER_SCRIPT in (_prop(d, "script") or "")), None)
             if rocker:                              # a fader made a zoom rocker: its buttons' step and repeat
                 w["kind"], settings = "zoom_rocker", {"step": abs(float(rocker[2])), "repeat": float(rocker[3]) / 1000}
-            wheel = next((d for d in decor if e.WHEEL_SCRIPT in (_prop(d, "script") or "")), None)
+            wheel = _wheel_of(decor)
             if wheel is not None:                   # a fader made a wheel: the wheel's own direction, sensitivity and reset
                 w["kind"], settings = "wheel", {"sensitivity": float(_words(wheel)[2])}
                 settings.update({"orientation": "horizontal"} if _across(wheel) else {})
@@ -624,9 +638,6 @@ def _move(entry, was, now, widget, to=None):
         _set(first, "tag", "\n".join(lines))
 
 
-BAR = 6                                 # how thick the bar is that shows a wheel's or a zoom rocker's value beside it
-
-
 def _lies(widget, frame):
     """Whether `widget`, standing at `frame`, lies across: as its settings say (a fader's, a wheel's, a tab row's), a zoom rocker by its shape."""
     if widget["kind"] == "zoom_rocker":
@@ -757,6 +768,21 @@ def _setting(widget, key):
     return float(v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else controller_layout.MADE[widget["kind"]][key])
 
 
+def _as_fader(entry):
+    """Put a control the generator makes a wheel (a PTZ camera's zoom, #865) back to a fader over
+    the whole of its frame, as it makes any other, for `entry` to be made what the document has."""
+    home, _, nodes = entry
+    wheel = _wheel_of(nodes)
+    if wheel is None:
+        return
+    nodes[:] = [n for n in nodes if n is not wheel]
+    home[5][:] = [n for n in home[5] if n is not wheel]
+    fader = nodes[0]
+    _set(fader, "frame", _placed(_union([_rect(fader), _rect(wheel)])))
+    for key in ("interactive", "cursor", "grid", "outline"):
+        _set(fader, key, True)
+
+
 def _as_kind(entry, was, widget, frame):
     """Make the nodes of one widget (`entry`: the generator's of kind `was`, standing at `frame`
     on the canvas and turned already) those of the kind `widget` is now, where that is another.
@@ -771,7 +797,7 @@ def _as_kind(entry, was, widget, frame):
         return f"a {was.replace('_', ' ')} as a {kind.replace('_', ' ')} can't be shown yet"
     x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
     lying = _lies(widget, frame)
-    bar, room = ([x, y + h - BAR, w, BAR], (x, y, w, h - BAR - 1)) if lying else ([x + w - BAR, y, BAR, h], (x, y, w - BAR - 1, h))
+    bar, room = touchosc_export.wheel_frames((x, y, w, h), lying)
     for key, value in (("frame", _placed(bar)), ("orientation", 1 if lying else 0), ("interactive", False), ("cursor", False),
                        ("grid", False), ("outline", False)):
         _set(first, key, value)
@@ -786,6 +812,9 @@ def _as_kind(entry, was, widget, frame):
             _name(first), room, colour, _setting(widget, "step"), max(0.0, _setting(widget, "repeat")), lying, shown)]
         nodes[:0] = [made[0], made[2]]              # its controls first: up, down, then the fader
         nodes[3:3] = [made[1], made[3]]
+    if first[0] != touchosc_export.ident(_name(first)):     # a copy's: named as its original's on a copied page, so ids from its fader's
+        for n in made:
+            n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{first[0]}|{_name(n)}"))
     home[5][at + 1:at + 1] = made                   # over the fader, under its name
     return ""
 
@@ -962,7 +991,8 @@ def _remakes(w, theirs):
     if not _plays_as(w, theirs):
         return True
     mine, others = (v.get("settings") or {} for v in (w, theirs))
-    return w["kind"] == theirs["kind"] and any(mine.get(k) != others.get(k) for k in REMADE)
+    alike = w["kind"] == theirs["kind"] or w["kind"] == "fader" and theirs["kind"] == "wheel"      # (#865)
+    return alike and any(mine.get(k) != others.get(k) for k in REMADE)
 
 
 def _rgb(colour, page, palette, tabs):
@@ -1179,7 +1209,7 @@ def arrange(root, section, palette=None, reading=None, maker=None, read=None):
     fresh, nodes = read.fresh, read.nodes(root)
     made = {p["source"]: p for p in fresh["pages"]}
     drawn = controller_layout.drawn(doc, fresh) if doc is not None else fresh
-    ids = {wid: [n[0] for n in ns] for wid, (_, _, ns) in nodes.items() if ns}
+    ids = {wid: _ids(ns) for wid, (_, _, ns) in nodes.items() if ns}
     if reading is not None:
         reading.update(fresh=fresh, doc=drawn, nodes=ids, pages=_shows(drawn, made, nodes), unbound={})
     if doc is None or not controller_layout.editable(doc) or not controller_layout.changes(doc):
@@ -1221,7 +1251,7 @@ def arrange(root, section, palette=None, reading=None, maker=None, read=None):
             _apart_copy(root, unit)
         _offs(nodes[(PAGE, theirs["id"])][0])
         _bypasses(nodes[(PAGE, theirs["id"])][0])
-        ids.update({wid: [n[0] for n in ns] for wid, ns in stand.items()})
+        ids.update({wid: _ids(ns) for wid, ns in stand.items()})
     for group, stood in before.values():
         _roomy(group, stood, doc["canvas"])
     for plan in plans.values():
@@ -1729,7 +1759,7 @@ def _sources(drawn, made, kinds, alike, nodes, plans):
                 same = alike.get(_plays(there))
                 if same is not None and nodes[same][2] and not _remakes(there, kinds[same]):
                     home, corner, ns = nodes[same]
-                    out[(w["id"], tab)] = same, (home, corner, copy.deepcopy(ns)), None
+                    out[(w["id"], tab)] = same, _plain(home, corner, ns), None
             if w["id"].rstrip("~") in plan.known and not (plan.extra and (follows or set(scopes[w["id"]]) & plan.extra)):
                 continue
             found = like(w)
@@ -1739,8 +1769,20 @@ def _sources(drawn, made, kinds, alike, nodes, plans):
             named = None
             if w["kind"] == controller_layout.CONTAINER:
                 named = _card_named(w, nodes[found], [(inner, like(inner)) for inner in w["widgets"]], nodes)
-            out[w["id"]] = found, (home, corner, copy.deepcopy(ns)), named
+            out[w["id"]] = found, _plain(home, corner, ns), named
     return out
+
+
+def _plain(home, corner, nodes):
+    """A copy of a widget's entry of `nodes`, its nodes as generated but a wheel a fader (_as_fader)."""
+    entry = (home, corner, copy.deepcopy(nodes))
+    _as_fader(entry)
+    return entry
+
+
+def _made_as(kind):
+    """The kind a control of `kind` is made as, before _as_kind: any that plays a float, a fader."""
+    return "fader" if kind in controller_layout.FLOATS else kind
 
 
 def _within(group):
@@ -1963,7 +2005,7 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
         if len(tabs) == 1 and (wid, tabs[0]) in rig.sources:
             of, entry, _ = rig.sources[(wid, tabs[0])]
             made = _copied(entry, w, frame, (home, corner, []), f"{wid}|{_name(home)}")
-            why = _shaped((home, corner, made), rig.kinds[of]["kind"], w, frame, {id(c): _rect(n) for c, n in zip(made, entry[2])})
+            why = _shaped((home, corner, made), _made_as(rig.kinds[of]["kind"]), w, frame, {id(c): _rect(n) for c, n in zip(made, entry[2])})
             _finished((home, corner, made), w, rig.kinds[of], page, colours, tabs, rig.paints(page, tabs))
             if why:
                 notes.append(f"{what}: {why}")
@@ -2008,10 +2050,10 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
                 notes.append(f"{what}: {e}")
                 continue
             home[5].extend(made)
-            was, shapes = "fader" if w["kind"] in controller_layout.FLOATS else w["kind"], {id(n): _rect(n) for n in made}
+            was, shapes = _made_as(w["kind"]), {id(n): _rect(n) for n in made}
         else:
             made = _copied(source, w, frame, (home, corner, []), f"{wid}|{_name(home)}", named)
-            was, shapes = rig.kinds[like]["kind"], {id(c): _rect(n) for c, n in zip(made, source[2])}
+            was, shapes = _made_as(rig.kinds[like]["kind"]), {id(c): _rect(n) for c, n in zip(made, source[2])}
         why = _shaped((home, corner, made), was, w, frame, shapes)
         _finished((home, corner, made), w, None if makes else rig.kinds[like], page, colours, tabs, rig.paints(page, tabs))
         if why:
@@ -2045,6 +2087,7 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
         notes.append(f"{what} plays something else than the generator's")
     if not all(math.isfinite(v) for v in mine[1]):
         return None
+    _as_fader(nodes[wid])
     shapes = {id(n): _rect(n) for n in nodes[wid][2]}
     if _stands(*mine) != _stands(w, frame):
         _move(nodes[wid], frame, mine[1], mine[0])
@@ -2064,7 +2107,7 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
         home[5][:] = [n for n in home[5][:at]] + new + [n for n in home[5][at:] if id(n) not in gone]
         entry = (home, corner, new)
         shapes = {id(n): _rect(n) for n in new}
-    why = _shaped(entry, w["kind"], mine[0], mine[1], shapes)
+    why = _shaped(entry, _made_as(w["kind"]), mine[0], mine[1], shapes)
     _finished(entry, mine[0], None if remade else w, page, rig.colours, tabs, rig.paints(page, tabs))
     if why:
         notes.append(f"{what}: {why}")

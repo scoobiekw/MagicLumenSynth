@@ -230,7 +230,7 @@
         "address": "auto"
       },
       "performance": {
-        "focus_speed": true,
+        "focus": true,
         "gain": true,
         "shutter": true,
         "iris": true,
@@ -3177,7 +3177,7 @@
           "name": "Focus",
           "param": [
             "ndi_ptz_head",
-            "focus_speed"
+            "focus"
           ]
         },
         {

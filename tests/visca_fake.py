@@ -33,8 +33,8 @@ ZOOM_DRIVE = (117.0, 135.0, 152.0, 177.0, 210.0, 260.0, 370.0, 570.0)     # and 
 PAN_DRIVE = ((1, 532.0), (4, 1913.0), (8, 2758.0), (12, 3399.0), (16, 3899.0), (24, 5363.0))  # (speed byte,
 TILT_DRIVE = ((1, 213.0), (8, 958.0), (20, 2228.0), (23, 2230.0))     # counts/s) of a drive, as measured on #676
 STEP = 2
-FOCUS_RANGE = (-3178, -1973)    # its focus, signed, far end to near end, as its drive reaches them
-FOCUS_RATE = 47.0               # focus units/s at drive speed 7 (about 25.7 s end to end)
+FOCUS_RANGE = (-4152, 724)      # its focus, signed, far end to near end, as its drive reaches them
+FOCUS_RATE = 47.0               # focus units/s at drive speed 7 (about 100 s end to end; twice as fast at tele)
 
 
 def _nib(v, n=4):

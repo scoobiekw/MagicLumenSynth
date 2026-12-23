@@ -398,7 +398,10 @@ it is and whether it is there:
   untouched;
 - a fader made a wheel keeps the generator's fader the same way, as the bar that shows the
   value; the wheel, made beside it, moves that value by each move of the finger
-  (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset;
+  (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset. The generator makes two
+  wheels itself, a PTZ camera's zoom and focus positions (#865), the same way; an edited page's
+  fader for one is still that widget (a float's id says `fader` whichever kind it is) and is
+  drawn as a fader;
 - a choice made a grid or a row has its rows of steps made again from the generator's: a line's
   row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step; made a column
   it is one row with TouchOSC's orientation turned (read back as `columns` 1), its steps'

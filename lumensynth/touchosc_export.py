@@ -58,6 +58,7 @@ from . import performance_marks
 from . import routers
 from . import short_labels
 from .bus_router import is_bus_router
+from .controller_layout import MADE
 from .host import BPM_ADDRESS
 from .host import DOUBLE_TEMPO
 from .host import FILTER_SET_ADDRESS
@@ -593,6 +594,8 @@ def reset_word(entries):
     return "reset:" + "|".join(",".join(e) if isinstance(e, (list, tuple)) else (e or "-") for e in entries)
 
 
+TAB_OFF = 0.5                           # a tab not picked: its colour, this opaque (picked: full)
+
 TAB_SCRIPT = """\
 -- A tab row (MagicLumenSynth#534), as on a rig's pager: the tag is "tabs <page>:<t>:<n>:<rrggbb>
 -- ...", one per step, the last its colour (#568). Picking a step shows that page, hides the others,
@@ -604,31 +607,9 @@ TAB_SCRIPT = """\
 -- every script again; TouchOSC keeps the values of the root's own controls, not a row's inside a
 -- page. So each row notes its step in the root's MEMORY label's text ("<row>:<step> ..."), and once
 -- started takes the step noted there, if any, and shows its page, as when it was picked.
--- The picked step's label (<row>_<k>) is dark where its colour is too light for white (#736:
--- whichever of the two reads better, by its luminance), the others white on their dim colour.
 local MEMORY = "tab_memory"
 local tabs = {}
 local reshow = false
-
-local function luminance(c)
-  local sum = 0
-  for i, w in ipairs({0.2126, 0.7152, 0.0722}) do
-    local v = c[i]
-    if v <= 0.04045 then v = v / 12.92 else v = ((v + 0.055) / 1.055) ^ 2.4 end
-    sum = sum + w * v
-  end
-  return sum
-end
-
-local function inks(picked)
-  for i = 1, #tabs do
-    local l = self.parent:findByName(self.name .. "_" .. i)
-    if l ~= nil then
-      if i == picked and luminance(tabs[i][4]) > 0.179 then l.textColor = Color(0.08, 0.08, 0.08)
-      else l.textColor = Color(1, 1, 1) end
-    end
-  end
-end
 
 local function parse()
   tabs = {}
@@ -691,7 +672,6 @@ function onValueChanged(key)
   if not reshow then note(math.floor(self.values.x)) end   -- not a step reset by a whole layout, before update() reads the note
   local c = tab[4]
   self.color = Color(c[1], c[2], c[3])
-  inks(math.floor(self.values.x) + 1)
   local shown = {}
   for i = 1, #tabs do shown[tabs[i][1]] = false end
   shown[tab[1]] = true
@@ -880,7 +860,7 @@ function update()
   button.tag = "go:" .. page[1]
   box.visible, button.visible, label.visible = true, true, true
 end
-""" % {"dim": 0.45}
+""" % {"dim": TAB_OFF}
 
 SHADE = (0.0, 0.0, 0.0, 0.55)           # a bypassed card's shade over its controls (#727)
 HATCH = (1.0, 1.0, 1.0, 0.22)           # a bypassed card's hatch: faint white slashes (#736)
@@ -1070,11 +1050,15 @@ def osc(address, condition, args="", receive=False, send=True, enabled=True, var
             f"<path>{partial('CONSTANT', 'STRING', address)}</path><arguments>{args}</arguments></osc>")
 
 
+def ident(name):
+    """The id of the node `name`: the same each time the layout is made."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "magiclumensynth-touchosc/" + name))
+
+
 def node(type_, name, frame, props=(), values="", messages="", children=()):
-    ident = uuid.uuid5(uuid.NAMESPACE_URL, "magiclumensynth-touchosc/" + name)
     body = prop("name", "s", name) + prop("frame", "r", frame) + "".join(props)
     kids = f"<children>{''.join(children)}</children>" if children else ""
-    return (f"<node ID='{ident}' type='{type_}'><properties>{body}</properties><values>{values}</values>"
+    return (f"<node ID='{ident(name)}' type='{type_}'><properties>{body}</properties><values>{values}</values>"
             f"<messages>{messages}</messages>{kids}</node>")
 
 
@@ -2007,9 +1991,9 @@ function onReceiveNotify(key, value)
   active = value[1]
   local p = panel()
   if p ~= nil and value[3] ~= nil then
-    for i = 1, #p.children do           -- its controls and its card (as opaque as it was), not their names
+    for i = 1, #p.children do           -- its controls, a wheel's bar and its card (as opaque as it was), not their names
       local c = p.children[i]
-      if c.interactive or string.find(c.name, "_card") ~= nil then
+      if c.interactive or string.find(c.name, "_card") ~= nil or p:findByName(c.name .. "_wheel") ~= nil then
         c.color = Color(value[3], value[4], value[5], c.color.a)
       end
     end
@@ -2497,7 +2481,6 @@ CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter 
 # Settings > TouchOSC changed them. A tab continuing another's page ("Logo 2") keeps its colour.
 MASTER_KINDS = ("slot", "matrix")      # plan's master tabs on the master row: the others go under Setup
 STRIP_COLOUR = (0.85, 0.50, 0.15)      # the strip's own controls (the crossfader, its rows): no tab's
-TAB_OFF = 0.45                          # a tab not picked: its colour, this opaque (the rig's tabColorOff, about half)
 
 MARGIN, GAP = 8, 6
 TOP_H = 56                              # the top bar (#727): Perform, Inputs ▾, Routing ▾, Setup ▾, its items
@@ -2995,6 +2978,9 @@ def rocker(fader, frame, colour, step, repeat, lying, visible=True):
     return out
 
 
+WHEEL_SENSITIVITY = MADE["wheel"]["sensitivity"]     # how much of the range a drag from end to end covers: two for all of it
+WHEEL_BAR = 6                           # how thick the bar is that shows a wheel's or a zoom rocker's value beside it
+CAMERA_WHEELS = ("zoom", "focus")       # a PTZ camera's positions the generator makes wheels (is_camera_wheel)
 WHEEL_LINES = 24                        # the lines across a wheel in TouchOSC (a fader's grid; the page draws its own, turning)
 WHEEL_SCRIPT = """\
 -- A wheel for MagicLumenSynth (#688): an endless control seen edge-on, dragged along its length
@@ -3102,6 +3088,97 @@ def wheel(fader, frame, colour, sensitivity, lying, reset=True, visible=True):
                  prop("gridSteps", "i", WHEEL_LINES), prop("visible", "b", visible),
                  prop("tag", "s", f"wheel {fader} {sensitivity:g} {int(bool(reset))}"), prop("script", "s", WHEEL_SCRIPT)],
                 values=value("x", 0.5) + value("touch", "false"))
+
+
+AUTO_SCRIPT = """\
+-- A camera's focus while its autofocus is on, for MagicLumenSynth (#865): a shade over the focus
+-- control, <control>_auto, with the word AUTO on it, <control>_auto_label, shown while the camera
+-- focuses for itself, so that turning the control does nothing. Touches pass through it. The tag
+-- "auto:<address>=<1 or 0>|...|-" gives, for each tab its page plays, the focus mode's address and
+-- whether it was auto as the layout was made ("-": no such control on that tab). Its messages, one
+-- for each address, only receive; the tab row's "target" {t, ...} switches tabs.
+local modes, autos, active = nil, {}, 1
+
+local function parse()
+  modes = {}
+  local list = string.match(self.tag or "", "auto:(%S+)")
+  for entry in string.gmatch(list or "", "[^|]+") do
+    local address, on = string.match(entry, "^(.-)=(%d)$")
+    modes[#modes + 1] = string.lower(address or "-")
+    autos[#modes] = on == "1"
+  end
+end
+
+local function show()
+  local on = autos[active] == true
+  self.visible = on
+  local l = self.parent:findByName(self.name .. "_label")
+  if l ~= nil then l.visible = on end
+end
+
+function init()
+  parse()
+  show()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  if modes == nil then parse() end
+  active = value[1]
+  show()
+end
+
+function onReceiveOSC(message)
+  if modes == nil then parse() end
+  local path, arg = string.lower(message[1]), message[2][1]
+  local ours = false
+  for t, address in ipairs(modes) do
+    if path == address then
+      ours = true
+      if arg ~= nil then autos[t] = string.lower(tostring(arg.value)) == "auto" end
+    end
+  end
+  if ours then show() end
+  return ours
+end
+"""
+
+
+def auto_shade(name, slot, frame):
+    """What says that a camera focuses for itself, over the control `name` of `slot` at `frame`
+    (AUTO_SCRIPT), clear of its name in its foot; [] for a control that plays no camera's focus."""
+    modes = [ip[0].manifest.parameter(f"{ip[1].id}_mode") if is_camera_wheel(ip) else None for ip in slot.params]
+    modes = [p if p is not None and "auto" in (p.choices or ()) else None for p in modes]
+    if not any(modes):
+        return []
+    entries = [None if p is None else (PARAM_ADDRESS.format(instance=ip[0].id, param=p.id), ip[0].values.targets[p.id] == "auto")
+               for p, ip in zip(modes, slot.params)]
+    word = "auto:" + "|".join("-" if e is None else f"{e[0]}={int(e[1])}" for e in entries)
+    shown = entries[0] is not None and entries[0][1]
+    x, y, w, h = frame
+    room = (x, y, w, h - LABEL_H)
+    return [node("BOX", name + "_auto", room, [prop("color", "c", SHADE), prop("background", "b", True), prop("outline", "b", False),
+                                               prop("interactive", "b", False), prop("visible", "b", shown),
+                                               prop("tag", "s", word), prop("script", "s", AUTO_SCRIPT)],
+                 messages="".join(osc(a, "ANY", receive=True, send=False) for a in dict.fromkeys(e[0] for e in entries if e))),
+            label(name + "_auto_label", "AUTO", room, 12, visible=shown)]
+
+
+def is_camera_wheel(ip):
+    """Whether `ip`, an (instance, parameter), is a PTZ camera's zoom or focus position (the PTZ
+    module's, NDI In's): one with a speed and a mode beside it. The generator makes it a wheel (#865)."""
+    if ip is None or ip[1].id not in CAMERA_WHEELS or ip[1].type != "float":
+        return False
+    return all(ip[0].manifest.parameter(f"{ip[1].id}_{part}") is not None for part in ("speed", "mode"))
+
+
+def wheel_frames(frame, lying):
+    """Where a wheel or a zoom rocker standing at `frame` has its parts: (the value's bar along its
+    side, the room left for what is touched), a wheel `lying` across having the bar under it."""
+    x, y, w, h = frame
+    if lying:
+        return (x, y + h - WHEEL_BAR, w, WHEEL_BAR), (x, y, w, h - WHEEL_BAR - 1)
+    return (x + w - WHEEL_BAR, y, WHEEL_BAR, h), (x, y, w - WHEEL_BAR - 1, h)
 
 
 def is_spring(ip):
@@ -4231,9 +4308,10 @@ def _size_for(text, width, sizes):
     return next((s for s in sizes if len(text) * TEXT_PX[s] <= width), sizes[-1])
 
 
-def _fader_nodes(pp, name, slot, frame, colour, orientation=0, spring=False):
+def _fader_nodes(pp, name, slot, frame, colour, orientation=0, spring=False, bar=False):
     """A fader. `spring`: one that goes back to its parameter's saved value when let go, whatever
-    it plays (the builder's setting; a speed, is_spring, always springs, to 0)."""
+    it plays (the builder's setting; a speed, is_spring, always springs, to 0). `bar`: one that
+    takes no touch, showing the value a wheel beside it plays."""
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
     remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
@@ -4246,6 +4324,8 @@ def _fader_nodes(pp, name, slot, frame, colour, orientation=0, spring=False):
         word = spring_word([ip if s else None for s, ip in zip(springs, slot.params)]) + " " + word
     props = (_shared_props(slot, colour, remember=remember, word=word) + [prop("orientation", "i", orientation)]
              + _script(slot, (SPRING_SCRIPT if spring or any(springs) else "") + DOUBLE_TAP_SCRIPT, remember=bool(remember)))
+    if bar:
+        props += [prop(key, "b", False) for key in ("interactive", "cursor", "grid", "outline")]
     return node("FADER", name, frame, props,
                 values=value("x", pp.saved_norm(slot.present[0])) + value("touch", "false"), messages=msgs)
 
@@ -4506,9 +4586,14 @@ def _drawn(pp, page, item, frame, colour):
     if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')
         fw = min(PAGE_FADER_MAX, round(w / 2))
         fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
-        return [_fader_nodes(pp, name, slot, (fx, y, fw, h), colour),                       # NAME_OVER at most (the
-                _under(name, text, (fx - NAME_OVER, y + h - LABEL_H, fw + 2 * NAME_OVER, LABEL_H),  # maintainer's
-                       _follow([slot], [text]))]    # choice over the rig's name under it)
+        under = _under(name, text, (fx - NAME_OVER, y + h - LABEL_H, fw + 2 * NAME_OVER, LABEL_H),  # NAME_OVER at most (the
+                       _follow([slot], [text]))     # maintainer's choice over the rig's name under it)
+        if not all(is_camera_wheel(ip) for ip in slot.present):
+            return [_fader_nodes(pp, name, slot, (fx, y, fw, h), colour), under]
+        bar, room = wheel_frames((fx, y, fw, h), False)     # a PTZ camera's zoom or focus: a wheel (#865)
+        return [_fader_nodes(pp, name, slot, bar, colour, bar=True),
+                wheel(name, room, colour, WHEEL_SENSITIVITY, False, visible=slot.params[0] is not None),
+                under, *auto_shade(name, slot, (fx, y, fw, h))]
     if kind == "xy":
         ys = item[2]
         texts = [text, _in_group(ys.text, head, ys.present[0][1])]
