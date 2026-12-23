@@ -345,7 +345,8 @@ def test_a_modules_card_is_added_whole_with_a_widget_for_each_of_its_controls(in
     assert did == f"Remove {name}"
     assert not [i for i in placed(controller_layout.drawn(controller_layout.check(section), fresh), "perform") if i.startswith("added/")]
     offered = {w["id"]: w for p in layout_builder.palette(fresh) for w in p["widgets"]}
-    assert offered[source["id"]] == {"id": source["id"], "label": f"{name.lower()} · the whole card", "kind": "container", "why": ""}
+    assert offered[source["id"]] == {"id": source["id"], "label": f"{name.lower()} · the whole card", "kind": "container", "why": "",
+                                     "plays": [], "colour": source["colour"]}
 
 
 def test_a_made_up_card_is_added_with_its_heading_and_one_whose_control_cant_be_says_which():
