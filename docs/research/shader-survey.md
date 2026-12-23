@@ -585,7 +585,7 @@ Watercolour's wash.
 >   **3**: Watercolour has both washes as a choice, and Edges' Paint passes move to `shaders/`.
 >   **4**: the names are Colour map and Flow. **5**: native generators only where they send a
 >   field (#879). **6**: yes, now (#876). **8**: all in one bundle. **9**: the folder was filled
->   from the maintainer's own NestDrop favourites.
+>   with the maintainer's own favourites among NestDrop's Spout Jamming presets.
 > - **7** (one sprite pass for #806 and for particles) is still open.
 
 1. **Import the ISF pack now?** It is MIT. Importing it on the show PC costs nothing; bundling any
