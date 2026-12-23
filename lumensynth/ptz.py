@@ -865,7 +865,7 @@ class Handover:
 
     def __init__(self):
         self.last = None                    # the head's values as last seen while handing over
-        self.exposed = False                # whether an exposure setting went over NDI since VISCA last answered
+        self.owed = set()                   # the settings to send again once VISCA answers: NDI may not have given them all
 
     @staticmethod
     def for_ndi(pid, v):
@@ -1030,14 +1030,16 @@ class PtzService:
                     continue                    # over VISCA it does nothing then; NDI's would change the mode
                 v = Handover.for_ndi(pid, v)
                 if pid in EXPOSURE:
-                    self.handover.exposed = True
+                    self.handover.owed.update(EXPOSURE)
                     if pid == "exposure" and partner.values.targets[pid] == v:      # from one priority to another, or auto
                         partner.ptz_again = True
+                if pid == "white_balance":       # NDI sends nothing for one_push
+                    self.handover.owed.add(pid)
                 partner.values.set(pid, [] if v is Handover.FIRE else [v], now=True)
-        if answering and self.handover.exposed:     # VISCA is back: the camera gets what NDI couldn't give it
-            self.handover.exposed = False
+        if answering and self.handover.owed:     # VISCA is back: the camera gets what NDI couldn't give it
             if self.settings.last is not None:      # else a new client, about to take the camera's own
-                self.settings.last.update(dict.fromkeys(EXPOSURE))
+                self.settings.last.update(dict.fromkeys(self.handover.owed))
+            self.handover.owed = set()
 
     # ---------------------------------------------------------------- profiles
     def _store(self):

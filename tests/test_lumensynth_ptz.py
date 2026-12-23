@@ -676,7 +676,8 @@ def test_a_heads_white_balance_reaches_the_camera_over_ndi(ctx):
                              ("white_balance", ["indoor"], ("white_balance_indoor", ())),
                              ("white_balance_one_push", [], None),
                              ("white_balance", ["outdoor"], ("white_balance_outdoor", ())),
-                             ("white_balance", ["one_push"], ("white_balance_oneshot", ())),
+                             ("white_balance", ["one_push"], None),                     # waits for the button
+                             ("white_balance_one_push", [], ("white_balance_oneshot", ())),
                              ("white_balance_one_push", [], ("white_balance_oneshot", ())),
                              ("white_balance", ["manual"], ("set_white_balance", (0.5, 0.25))),
                              ("white_balance", ["auto"], ("white_balance_auto", ()))):
@@ -726,10 +727,13 @@ def test_exposure_set_over_ndi_while_visca_is_away_ends_as_the_head_shows(ctx):
         assert _frames(host, 1.0, t0, until=lambda: ("exposure_auto", ()) in fake.methods())
         host.apply_control_message("/lumensynth/ptz1/exposure", ["shutter_priority"])
         _frames(host, 0.3, t0)
+        host.apply_control_message("/lumensynth/ptz1/white_balance", ["one_push"])      # NDI sends nothing for it
+        _frames(host, 0.3, t0)
         head.client.quiet, head.client.kinds = False, []
         _frames(host, 0.3, t0)
         sent = dict(head.client.kinds)
         assert sent["exposure"] == visca.exposure_mode("shutter_priority") and {"iris", "gain", "shutter"} <= set(sent)
+        assert sent["white_balance"] == visca.white_balance_mode("one_push")        # or its button would do nothing
         head.client.kinds = []
         _frames(host, 0.2, t0)
         assert "exposure" not in dict(head.client.kinds)                # once

@@ -46,7 +46,8 @@ units. Both go the other way than NDI says: +0.5 is far, as its VISCA counts far
 Exposure works, auto and set_exposure_fine: gain 0..99, iris 0..13 (VISCA reaches 15), shutter the other way
 than NDI says, 0 its fastest (raw 27) and 1 its slowest (7) (measured 2026-12-23). So in zoom's speed mode, its
 way, focus and shutter are turned round. White balance works as NDI says: auto, indoor, outdoor, one push
-(which takes it at once) and red and blue gain 0..99, as over VISCA.
+and red and blue gain 0..99, as over VISCA. NDI has no one push mode, only the taking of it: choosing it sends
+nothing, and the camera keeps the balance it had until white_balance_one_push.
 A TouchOSC layout drives pan and tilt as a joystick (touchosc_export.JOYSTICK_SCRIPT), setting speed
 mode itself. A PTZ head in NDI In's Group (the performance instrument's NDI PTZ) has priority
 over VISCA; while its camera doesn't answer, it hands its moves to NDI In (ptz.Handover, #676).
@@ -104,7 +105,7 @@ SETTINGS = ("focus_mode", "focus", "exposure", "gain", "shutter", "iris", "white
 EXPOSURE = ("exposure", "gain", "shutter", "iris")
 BALANCE = ("white_balance", "red_gain", "blue_gain")
 WHITE_BALANCE = {"auto": "white_balance_auto", "indoor": "white_balance_indoor",
-                 "outdoor": "white_balance_outdoor", "one_push": "white_balance_oneshot"}
+                 "outdoor": "white_balance_outdoor"}      # one_push: nothing until its button
 STOPS = (("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,)))
 DRIVES = {(kind, method) for kind, method, _ in STOPS}
 

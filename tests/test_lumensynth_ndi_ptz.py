@@ -175,7 +175,7 @@ def test_each_setting_makes_its_call():
              (dict(exposure="auto"), {"exposure": ("exposure_auto", ())}),
              (dict(white_balance="outdoor"), {"white_balance": ("white_balance_outdoor", ())}),
              (dict(white_balance="manual", red_gain=0.7), {"white_balance": ("set_white_balance", (0.7, 0.5))}),
-             (dict(white_balance="one_push"), {"white_balance": ("white_balance_oneshot", ())}),
+             (dict(white_balance="one_push"), {}),                                          # waits for its button
              (dict(white_balance="one_push", white_balance_one_push=1), {"white_balance_one_push": ("white_balance_oneshot", ())})]
     for k, (changes, want) in enumerate(steps):
         m = c.step(params(**changes), FULL, 0.02, k)
