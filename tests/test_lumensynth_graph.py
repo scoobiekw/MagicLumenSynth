@@ -80,6 +80,31 @@ def test_a_picture_reads_as_itself_and_as_its_luminance(ctx):
     assert np.allclose(scalar[..., 0], raw[..., :3] @ LUMA, atol=1e-6)
 
 
+def test_a_patterns_background_fills_its_gaps_at_its_own_opacity(ctx):
+    look = {"spacing": 0.2, "color": "#ff0000", "opacity": 0.5}
+    lines, *_ = probe(ctx, {"module": "pattern", "params": look}, "picture")
+    filled, *_ = probe(ctx, {"module": "pattern", "params": {**look, "background": "#0000ff", "background_opacity": 0.8}}, "picture")
+    gaps = 1.0 - lines[..., 3]
+    assert lines[..., 3].min() == 0.0 and gaps.min() < 0.51                         # as made, the gaps are transparent
+    assert np.allclose(filled, lines + np.stack([0 * gaps, 0 * gaps, 0.8 * gaps, 0.8 * gaps], -1), atol=1e-3)
+
+
+def test_inverting_a_pattern_on_a_solid_background_turns_its_gaps_over_too(ctx):
+    def inverted(**params):
+        with host(ctx) as h:
+            h.load_patch(patch({"pattern1": {"module": "pattern", "params": {"spacing": 0.2, **params}},
+                                "color1": {"module": "color", "params": {"invert": True}}},
+                               [(("pattern1", "picture"), ("color1", "picture"))]))
+            h.run_frame()
+            return h.read_output("pattern1", "picture"), h.read_output("color1", "picture")
+    _, black = inverted()
+    assert np.allclose(black[..., :3], 0.0, atol=1e-3)                              # white lines, nothing behind: nothing to add
+    was, now = inverted(background_opacity=1.0)
+    line, gap = was[..., 0] > 0.999, was[..., 0] < 0.001
+    assert line.any() and gap.any() and np.allclose(now[..., 3], 1.0, atol=1e-3)
+    assert np.allclose(now[line][:, :3], 0.0, atol=2e-3) and np.allclose(now[gap][:, :3], 1.0, atol=2e-3)
+
+
 def frames(h, n, *reads):
     """Run n frames; each frame's values of the given (instance, port) outputs, at one pixel."""
     out = []
