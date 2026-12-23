@@ -525,14 +525,14 @@ def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
     wide = made_up(widget("mode", kind="choice", frame=(900, 700, 120, 60), bind={"address": "/lumensynth/made/mode"},
                           settings={**modes, "choices": modes["choices"] + ["glow"], "columns": 2}))
     row = placed(layout_builder.edit(None, wide, {"do": "kind", "page": "p", "id": "mode", "kind": "choice"})[0], "p")["mode"]
-    assert row[1] == [604, 700, 420, 19]                                # three lines (2, 2, and the odd one with the last 2): kept on the canvas
+    assert row[1] == [604, 700, 420, 14]                                # four lines (2, 2, 2 and the odd one): kept on the canvas
     with pytest.raises(controller_layout.LayoutDocumentError, match="Input's steps are a Router's inputs, as many as it offers: it is a row or a column"):
         layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "input", "kind": "choice", "columns": 2})
     assert layout_builder.forms(placed(fresh, "p")["input"][0]) == [{"kind": "choice", "label": "Column", "columns": 1}]
-    for columns in (0, -1, 2.5, "3", 9, True, 5):                         # 6 choices 5 across: the odd one joins them, one line
+    for columns in (0, -1, 2.5, "3", 9, True, 6):                         # 6 across is one line: a row
         with pytest.raises(controller_layout.LayoutDocumentError, match="columns"):
             layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": columns})
-    # a grid is more than one line: 4 choices are 2 across or a row, 3 only a row, and steps that aren't names or a list stay a row
+    # a grid is more than one line, offered at the fewest columns that hold its steps; steps that aren't names or a list stay a row
     few = made_up(widget("four", kind="choice", frame=(8, 300, 400, 44), bind={"address": "/lumensynth/made/four"}, settings={"labels": "names", "choices": list("abcd")}),
                   widget("three", kind="choice", frame=(8, 400, 300, 44), bind={"address": "/lumensynth/made/three"}, label="Three",
                          settings={"labels": "names", "choices": list("abc")}),
@@ -540,8 +540,8 @@ def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
                          settings={"labels": "numbers", "choices": list("1234567")}),
                   widget("bare", kind="choice", frame=(8, 600, 300, 44), bind={"address": "/lumensynth/made/bare"}, settings={"labels": "names", "steps": 6}))
     offered = {wid: [f.get("columns") for f in layout_builder.forms(w)] for wid, (w, _) in placed(few, "p").items()}
-    assert offered == {"four": [2, 1], "three": [1], "count": [1], "bare": [1]}             # a column whatever its steps are
-    for wid, columns, why in (("four", 3, "columns"), ("three", 2, "columns"), ("count", 3, "Count's steps aren't names: it is a row or a column"), ("bare", 2, "columns")):
+    assert offered == {"four": [2, 1], "three": [2, 1], "count": [1], "bare": [1]}             # a column whatever its steps are
+    for wid, columns, why in (("four", 4, "columns"), ("three", 3, "columns"), ("count", 3, "Count's steps aren't names: it is a row or a column"), ("bare", 2, "columns")):
         with pytest.raises(controller_layout.LayoutDocumentError, match=why):
             layout_builder.edit(None, few, {"do": "kind", "page": "p", "id": wid, "kind": "choice", "columns": columns})
 
@@ -557,7 +557,7 @@ def test_a_row_of_buttons_turns_to_a_column_and_fits_the_grids_that_hold_its_ste
     assert "choice" in layout_builder.TURNS
     pick = placed(fresh, "p")["pick"][0]
     assert [(f["label"], f.get("columns")) for f in layout_builder.forms(pick)] == \
-           [("Fit in 5 × 2", 5), ("Fit in 4 × 3", 4), ("Fit in 2 × 5", 2), ("Column, 1 × 10", 1)]       # 10 × 1 is what it is
+           [("Fit in 5 × 2", 5), ("Fit in 4 × 3", 4), ("Fit in 3 × 4", 3), ("Fit in 2 × 5", 2), ("Column, 1 × 10", 1)]       # 10 × 1 is what it is
     turn = {"do": "turn", "page": "p", "id": "pick"}
     section, did = layout_builder.edit(None, fresh, turn)
     column, frame = placed(section, "p")["pick"]
@@ -574,6 +574,12 @@ def test_a_row_of_buttons_turns_to_a_column_and_fits_the_grids_that_hold_its_ste
     assert turned["settings"]["columns"] == 2 and frame == [312, 248, 98, 320]
     section, did = layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "pick", "kind": "choice", "columns": 1})
     assert did == "Make Pick a column" and placed(section, "p")["pick"][0]["settings"]["columns"] == 1
+    # 17 steps, 9 × 2 turned: 9 lines of 2, the last cell empty (the user, 2026-12-22)
+    many = made_up(widget("pick", kind="choice", frame=(8, 64, 850, 40), bind={"address": "/lumensynth/made/pick"},
+                          settings={"labels": "names", "choices": [f"c{i}" for i in range(17)]}))
+    section, _ = layout_builder.edit(None, many, {"do": "kind", "page": "p", "id": "pick", "kind": "choice", "columns": 9})
+    section, _ = layout_builder.edit(section, many, turn)
+    assert placed(section, "p")["pick"][0]["settings"]["columns"] == 2 and controller_layout.lines(17, 2) == [2] * 8 + [1]
     # a Router's inputs, as many as it offers: a row or a column
     section, did = layout_builder.edit(None, fresh, {"do": "turn", "page": "p", "id": "input"})
     assert did == "Turn Input" and placed(section, "p")["input"][0]["settings"] == {"labels": "inputs", "steps": 7, "columns": 1}

@@ -155,6 +155,19 @@ B.CHOICE = (self, env, text) => {
   };
 };
 
+B.SPARE = (self, env) => {            // the empty cell after a grid's last choice: picked, the line shows again what it did
+  const pick = env.onValueChanged;
+  let shown = self.values.x, back = false;                // a layout sent again keeps each control's value
+  env.onValueChanged = key => {
+    if (key === "x") {
+      if (back) return;
+      if (self.values.x >= 1) { back = true; self.values.x = shown; back = false; return; }
+      shown = self.values.x;
+    }
+    pick(key);
+  };
+};
+
 B.OFF = (self, env) => {
   let addresses = [], active = 1, address = null, row = null, first = null, quiet = false;
   const last = {};
@@ -1331,6 +1344,7 @@ B.TEXT = (self, env, text) => {      // touchosc_wire.text_script: a label renam
 // touchosc_export.py's *_SCRIPT, and that each has a port above).
 const MARKERS = [
   ["CHOICE", "-- A row of choices for MagicLumenSynth."],
+  ["SPARE", "-- A grid's last line of one choice for MagicLumenSynth"],
   ["OFF", "-- A grid's Bypass for MagicLumenSynth:"],
   ["TARGET", "-- A control on a page shared by several Groups"],
   ["MEMORY", "-- Remembered values (after TARGET_SCRIPT)"],

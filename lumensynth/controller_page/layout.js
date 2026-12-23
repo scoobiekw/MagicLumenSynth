@@ -23,7 +23,8 @@ function renewed(raw, parent, old) {        // the node `raw` is, with the value
   const fresh = new Node(raw, parent);
   each(fresh, n => {
     const was = kept.get(n.id);
-    if (was) for (const k in n.vals) if (k in was && k !== "touch") n.vals[k] = was[k];
+    if (was) for (const k in n.vals)            // but a row's step it no longer has (its page was taken back)
+      if (k in was && k !== "touch" && !(k === "x" && n.type === "RADIO" && was.x >= n.steps)) n.vals[k] = was[k];
   });
   return fresh;
 }

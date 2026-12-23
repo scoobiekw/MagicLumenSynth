@@ -36,8 +36,9 @@ To move the controls, or add others, use the [layout editor](#the-layout-editor)
 The app lays out the controls for you. The layout editor changes that layout. The web controller and TouchOSC both show
 the result, and it is saved with the patch.
 
-Open it with **Window > Layout editor**. It works whether or not the web controller is on. To edit on a tablet instead,
-turn on **Allow editing** in **File > Settings > Web controller** and tap **Edit layout** on the tablet.
+Open it with **Window > Layout editor**. It works whether or not the web controller is on. To edit in a browser on
+another computer, turn on **Allow editing** in **File > Settings > Web controller** and click **Edit layout** there. Editing
+needs a mouse or a trackpad: a tablet or a phone only plays the layout.
 
 The editor is for setting up, not for the show. One page edits at a time. You can't edit while an Output is shown on a
 display or received over NDI or OMT.
@@ -60,6 +61,13 @@ Group or module too. A tick means the control is on a page already: tap the tick
 
 **Make your own pages.** **Pages…** makes a new page or tab, copies a page, and changes a page's name, colour and place in the
 menus.
+
+**Start from blank.** **Pages… > Start from blank** hides every page and gives you one empty page to fill from the Library. It
+takes Perform's place at the top left. The hidden pages are listed at the bottom of **Pages…**: tap one to show it again. What
+you add to the patch later doesn't appear on a page by itself; find it in the Library under **Not on a page yet**.
+
+**Clear or hide one page.** **Pages… > Clear page** takes everything off the page, or off one tab when the bar says **This tab**.
+**Hide page** leaves the page out of the menus and keeps what is on it. **Undo** takes back any of these in one step.
 
 **Go back to the app's layout.** Once you edit a page, the app stops changing it when the patch changes. **Regenerate…** makes the
 page, or one tab, the way the app lays it out now, and throws your changes to it away. **Undo** brings them back.

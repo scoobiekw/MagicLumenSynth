@@ -31,6 +31,8 @@ control is a widget of its own, to move, resize and bind singly, the Nest page's
 
 `"ordered": true` says the user has put the pages in order, and they stand in the section's; without
 it they are in the generator's, as the patch has it now, with the user's own after them.
+`"blank": true` says the user started from blank: a page the generator makes later is hidden, until
+no page is hidden any more.
 
 | Field | What it is |
 |---|---|
@@ -66,6 +68,7 @@ patch; a later version may hold a list of named layouts, each this shape.
 | `colour` | A palette role (below): the page's tile and, unless a tab or widget says otherwise, its widgets' colour. |
 | `ownership` | `generated`: rebuilt from the patch whenever what it shows changes, its widgets not stored (a generated page in the section is a stub keeping its id, menu, order and colour). `edited`: kept as the user left it, widgets and all. Moving, resizing, binding, adding or removing a widget makes a page edited; changing its title, menu, order or colour does not. "Regenerate this page" sets it back to generated. |
 | `set` | On a page of the generator's: which of `title`, `menu` and `colour` the user gave it. The rest follow the patch, so a slot renamed there renames its page; given back, a field leaves the list. |
+| `hidden` | `true`: neither controller shows the page, and it keeps all it holds. At least one page is shown. |
 | `copy_of` | On a page the user made as a copy: the `source` of the generator's page it was, whose controls it is drawn from. |
 | `source` | Which page of the generator's this is (`perform`, `setup:<tab>`, `routing:<matrix>`, `nest:<matrix>`), so a page can be regenerated; absent for a page the user made. |
 | `tabs` | Present on a **page template** only: its tabs, each giving the context its widgets bind to, or showing widgets of its own (a widget's `tabs`). A tab may carry its own `ownership` (below). |
@@ -98,7 +101,28 @@ generator never touches it.
   On a tab it had no address for it plays what it plays on its first. On Perform a widget put on
   others than it had becomes a copy of its own, so one of the strip can be shown on some tabs alone.
 
-How both controllers draw them (`layout_tree.py`): each such page is a group of its own in the tree,
+### Clearing and hiding pages
+
+Built (scoobiekw/MagicLumenSynth#846; `lumensynth/layout_pages.py`), from **Pages…** too, each one
+Undo step.
+
+- **Clear page** (`{"do": "clear", "page"}`): everything on it goes, but the row its tabs are picked
+  by. On This tab (`"only"`), what that tab shows, but Perform's strip, which every tab shows.
+- **Start from blank** (`{"do": "blank"}`): every page is hidden, the user's own too, and an empty
+  one of the user's own is made and shown. What the patch gains later is on no page; the Library
+  has it, under "Not on a page yet".
+- **Hide page** (`"hide"`) and **Show** (`"show"`): any page, but the only one shown. Pages… lists the
+  hidden ones. "Regenerate this page" shows one again too, as the generator makes it.
+
+With Perform hidden, another page has its place: first on the bar, under its own name, and the page
+the layout opens on. It is the first of the user's own, else the first shown. The master row keeps
+the steps of hidden pages, so the others stay where they were, and each such step shows a page that
+is shown: a controller standing on a page as it is hidden, or remembering it, never goes dark
+(`layout_tree._passed_on`).
+
+### How both controllers draw them
+
+How both controllers draw the user's own pages (`layout_tree.py`): each such page is a group of its own in the tree,
 a step of the master row and a tile in its menu. A copy's group is a copy of the generator's, its
 tabs sharing controls as the original's do; any other is an empty group, with a group in it for each
 tab, holding a copy of the generator's control or one made for each widget. What every tab of such a page shows
@@ -435,13 +459,14 @@ numbers are written as 32 bits hold them.
 
 The web controller's edit mode (`lumensynth/layout_builder.py`, and the page's
 `lumensynth/controller_page/builder.js`). **File > Settings > Web controller > Allow editing** offers it, off by default: the page
-then shows **Edit layout**. One page edits at a time, the others see each edit as it lands, and
+then shows **Edit layout** where its main pointer is a mouse or a trackpad. A page on a tablet or a phone
+only plays: editing is for a mouse and a keyboard. One page edits at a time, the others see each edit as it lands, and
 TouchOSC is served the same layout. Switching the setting tells every open page at once
 (`{"edit": true | false}`): Edit layout comes or goes without a reload, and a page in edit mode
 leaves it, told why.
 
 **Window > Layout editor** opens the same page in a window on the computer the app runs on, already in
-edit mode, to edit with the mouse. It edits whatever Allow editing says, which is for the tablets, and
+edit mode, to edit with the mouse. It edits whatever Allow editing says, which is for browsers on other computers, and
 with the web controller off the page is served to this computer alone. The turn, and the rule below
 on an Output on air, are the same for it.
 
@@ -475,8 +500,8 @@ In edit mode a box stands over each widget the layout shows now, and a bar offer
   **Edit…** (what it plays, its name, its colour and its kind's settings: below), **Delete** (a card goes with its widgets), **Library** (a control of any
   parameter of the patch, or a copy of any control or card the generator makes: below), **Regenerate…**
   (this tab, what every tab shows, or the whole page, back to what the generator makes: an
-  overwrite), **Pages…** (pages and tabs of your own, and any page's title, menu, place and colour:
-  above);
+  overwrite), **Pages…** (pages and tabs of your own, any page's title, menu, place and colour,
+  and clearing, hiding and starting from blank: above);
 - **All tabs / This tab**: whether an edit is one to every tab that shares the control, or to the
   tab shown alone (`"only"`: the tab's id, on any edit to a widget); on This tab an edit to
   Perform's strip is refused, and says why;
@@ -591,10 +616,10 @@ inside 5x2 matrix'".
   One Undo step ("Make Hue shift a zoom rocker", "Make Blend a row"). Both controllers are
   served it (Drawn by both controllers, above).
   - *Fit in a grid*: for a choice **Kind…** lists the shapes it fits, columns × lines: "Row,
-    10 × 1", "Fit in 5 × 2", "Fit in 4 × 3", "Fit in 2 × 5", "Column, 1 × 10" (but the one it
+    10 × 1", "Fit in 5 × 2", "Fit in 4 × 3", "Fit in 3 × 4", "Fit in 2 × 5", "Column, 1 × 10" (but the one it
     is). The grids offered are, for each number of lines, the fewest columns that hold its
-    steps, where its lines come out that many (an odd last step joins the line before it: 7
-    steps 3 across are 2 lines, so only 4 × 2 is offered). The edit takes any `columns` that
+    steps. Its cells fill line by line and those left over stay empty: 17 steps 2 across are 9
+    lines, the last with one step and an empty cell. The edit takes any `columns` that
     makes more than one line.
 - **The wheel**: built (the kind `wheel`; **Kind…** offers it for any float that doesn't
   spring back). An endless control seen edge-on, turned by dragging along it as a scroll wheel

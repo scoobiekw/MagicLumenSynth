@@ -11,8 +11,10 @@ It checks the base out into a temporary worktree, has each of the two do the sam
   - the Performance instrument on the web controller, in headless Edge or Chrome: a picture of every
     page and tab, and the messages every control shown sends when it is played.
 
-About a minute. Exit status 1 when anything differs: a difference may be meant (a script that does
-more), so read it. The host answers nothing that is played, so both start each control alike.
+About a minute. The page runs on a clock of the script's own, and each step waits until the host has
+answered and nothing more is sent or drawn, but it still wants an otherwise quiet PC: loaded, main has
+differed from itself. Exit status 1 when anything differs: a difference may be meant (a script that
+does more), so read it. The host answers nothing that is played, so both start each control alike.
 """
 import argparse
 import base64
@@ -32,6 +34,17 @@ SIZE = (1024, 768)
 PLAYED = [("touch", "true"), ("x", "c.type === 'RADIO' ? 1 : 0.3"), ("y", "0.7"), ("x", "c.type === 'RADIO' ? 0 : 0.8"),
           ("touch", "false"), ("x", "0")]
 ROWS = r"/(^|_)tabs$/"          # a tab row's name, in the page
+HELD = 120                      # ms each value of PLAYED is held, by the page's own clock (CLOCK): a preset held 600 stores
+PICTURES = 8                    # seconds a page has to be drawn the same twice in a row
+CLOCK = """(() => { let at = performance.now(); performance.now = () => at; window.pass = ms => { at += ms; };
+    const frame = () => new Promise(done => requestAnimationFrame(done)), rest = ms => new Promise(done => setTimeout(done, ms));
+    window.settled = async () => {       // all a frame sends is sent, and the host has answered all the page asked it for
+        for (let k = 0, was = -1, left = 200; k < 2 && left; left--) {
+            await frame(); await frame();
+            k = was === sent.length && !__lumen.sent().length && !unanswered ? k + 1 : 0;
+            was = sent.length; await rest(20);
+        }
+        return __lumen.sent().length + unanswered; }; return 0; })()"""      # the page's time passes only as it is told, so a press lasts as long on a busy computer
 QUIET = "#conn,#vbtn,#ebtn,#note{visibility:hidden!important}*{transition:none!important;animation:none!important}"
 
 
@@ -107,14 +120,43 @@ def _play(page, out):
             raise SystemExit("the web controller's page never drew the layout")
         time.sleep(0.1)
     time.sleep(1.5)                                             # its first values, and thumbnails
-    page.evaluate("""(() => { window.sent = []; const send = WebSocket.prototype.send;
-        WebSocket.prototype.send = function (d) { const m = JSON.parse(d); if (m.osc) sent.push(...m.osc); return send.call(this, d); };
+    page.evaluate("""(() => { window.sent = []; window.unanswered = 0; const send = WebSocket.prototype.send, heard = new Set();
+        WebSocket.prototype.send = function (d) {
+            const m = JSON.parse(d);
+            if (m.osc) sent.push(...m.osc);
+            if (m.sync !== undefined) {                 // the host answers each with one "full"
+                unanswered++;
+                if (!heard.has(this)) { heard.add(this); this.addEventListener("message", e => { if (JSON.parse(e.data).full) unanswered--; }); }
+            }
+            return send.call(this, d); };
         const style = document.createElement('style'); style.textContent = %s; document.head.append(style);
         window.all = []; const each = n => { all.push(n); n.children.forEach(each); }; each(__lumen.root); return all.length; })()""" % json.dumps(QUIET))
 
+    page.evaluate(CLOCK)
+    unsettled = []
+
+    def settled(ms):
+        """`ms` of the page's time gone by, and what came of it sent and answered."""
+        if page.evaluate(f"pass({ms}), settled()"):
+            raise SystemExit("the host never answered the page")
+
+    def picture(name):
+        """The page as `name`.png, once it is drawn the same twice in a row."""
+        end, was = time.monotonic() + PICTURES, None
+        while True:
+            now = base64.b64decode(page.call("Page.captureScreenshot", format="png")["data"])
+            if now == was or time.monotonic() > end:
+                break
+            was = now
+            time.sleep(0.15)
+        if now != was:
+            unsettled.append(name)
+        with open(os.path.join(out, name + ".png"), "wb") as f:
+            f.write(now)
+
     def pick(row, step):
         page.evaluate(f"(() => {{ all.find(n => n.name === {json.dumps(row)}).set('x', {step}, 'script'); return 0; }})()")
-        time.sleep(0.3)
+        settled(1000)
     played = {}
     for step in range(page.evaluate("all.find(n => n.name === 'master').steps")):
         pick("master", step)
@@ -125,16 +167,16 @@ def _play(page, out):
                 if row:
                     pick(row, tab)
                 name = f"page{step + 1}" + (f"_{row}{tab + 1}" if row else "")
-                with open(os.path.join(out, name + ".png"), "wb") as f:
-                    f.write(base64.b64decode(page.call("Page.captureScreenshot", format="png")["data"]))
+                picture(name)
                 page.evaluate("sent.length = 0")
                 count = page.evaluate("""(() => { window.shown = all.filter(c => c.interactive && c.el.getBoundingClientRect().width
                     && !/^bar|tabs$|^master$|^menu_/.test(c.name)); return shown.length; })()""")
                 for key, value in PLAYED:                       # each sent before the next: of two values in one frame, the page sends the last
                     page.evaluate(f"(() => {{ for (const c of shown) if ({json.dumps(key)} in c.vals) c.set({json.dumps(key)}, {value}, 'touch'); return 0; }})()")
-                    time.sleep(0.12)
-                time.sleep(0.2)
+                    settled(HELD)
                 played[name] = [count, json.loads(page.evaluate("JSON.stringify(sent)"))]
+    if unsettled:
+        print(f"never drawn the same twice in {PICTURES} s, so their pictures may differ: {', '.join(unsettled)}")
     return played
 
 

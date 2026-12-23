@@ -40,6 +40,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--base", default="origin/main")
     args = p.parse_args()
+    sys.stdout.reconfigure(newline="\n")            # Git Bash's $(...) would keep the "\r" of each name
 
     def git(*rest):
         return subprocess.run(["git", "-C", str(ROOT), *rest], check=True, capture_output=True, encoding="utf-8").stdout

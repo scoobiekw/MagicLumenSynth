@@ -502,6 +502,19 @@ case("CHOICE", "a grid's line: none while the choice is on another line; a pick 
          notify("clear"), expect(x=-1, sent=[]), notify("pick", "multiply"), expect(x=1, sent=[])],
      around=[node("blend_line2", "RADIO"), node("blend_bypass")])
 
+case("CHOICE+SPARE", "a grid's last line of one choice: its second cell is empty, sends nothing and leaves the line as it was",
+     node("blend_line2", "RADIO", tag="grid /a/blend add", steps=2, x=-1), [
+         init(), hear("/a/blend", "screen"), expect(x=-1), hand("x", 1), expect({"blend.notified": []}, x=-1, sent=[]),
+         hand("x", 0), expect({"blend.notified": [["clear"]]}, x=0, sent=[["/a/blend", ["add"]]]),
+         hand("x", 1), expect(x=0, sent=[]), notify("clear"), expect(x=-1), hand("x", 1), expect(x=-1, sent=[]),
+         hear("/a/blend", "add"), expect(x=0, sent=[]), hand("x", 1), expect(x=0, sent=[])],
+     around=[node("blend", "RADIO")])
+
+case("CHOICE+SPARE", "a grid's last line of one choice, picked as its script starts: the empty cell leaves it picked",
+     node("blend_line2", "RADIO", tag="grid /a/blend add", steps=2, x=0), [
+         init(), hear("/a/blend", "add"), hand("x", 1), expect(x=0, sent=[])],
+     around=[node("blend", "RADIO")])
+
 case("OFF", "lit while the host's choice is off; pressed, off; let go, the choice last heard",
      node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror horizontal", messages=(True, False)), [
          init(), hear("/a/mirror", "off"), expect(took=[True], x=1, sent=[]),

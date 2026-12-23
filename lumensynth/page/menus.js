@@ -873,7 +873,7 @@ const menubar = (() => {
     tr = wcTable.insertRow();
     tr.insertCell().textContent = "Allow editing";
     tr.insertCell().append(wcEdit);
-    tr.insertCell().textContent = "its pages may move, resize, add and remove the layout's controls (Edit layout), while no Output is on air; one page at a time";
+    tr.insertCell().textContent = "its pages may move, resize, add and remove the layout's controls (Edit layout) on a computer with a mouse, not on a tablet, while no Output is on air; one page at a time";
     const sayController = wc => {
       wcBox.textContent = "";
       const line = text => wcBox.append(Object.assign(document.createElement("p"), {textContent: text}));

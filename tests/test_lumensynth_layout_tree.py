@@ -353,16 +353,16 @@ def test_a_row_of_choices_made_a_grid_is_served_as_its_lines_and_a_grid_made_a_r
     assert read[grid]["settings"] == {k: v for k, v in was[grid]["settings"].items() if k != "columns"}
     after = names(tree)
     first = nodes[row][0]
-    lines = [after[n] for n in (first, first + "_line2")]
-    assert first + "_line3" not in after                                 # 7 choices, 3 across: its odd last one joins the line before
+    lines = [after[n] for n in (first, first + "_line2", first + "_line3")]
+    assert first + "_line4" not in after                                 # 7 choices, 3 across: its odd last one on a line of its own
     address = "/lumensynth/mirror1/mirror"
     assert [layout_tree._prop(n, "tag") for n in lines] == [f"grid {address} off left_to_right right_to_left",
-                                                            f"grid {address} top_to_bottom bottom_to_top quad quad_flipped"]
-    assert [layout_tree._prop(n, "steps") for n in lines] == [3, 4] and lines[0][4] == lines[1][4] == names(root)[first][4]
+                                                            f"grid {address} top_to_bottom bottom_to_top quad", f"grid {address} quad_flipped"]
+    assert [layout_tree._prop(n, "steps") for n in lines] == [3, 3, 2] and lines[0][4] == lines[1][4] == names(root)[first][4]
     assert all(v[3] == "-1" for n in lines for v in n[3] if v[0] == "x")  # none picked till the host says which line has it
     x, y, w, h = layout_tree._prop(lines[1], "frame")
     named = layout_tree._prop(after[first + "_line2_quad"], "frame")         # each step's name on its step, to the point
-    assert all(abs(a - b) <= 1 for a, b in zip(named, [x + w / 2, y, w / 4, h]))
+    assert all(abs(a - b) <= 1 for a, b in zip(named, [x + 2 * w / 3, y, w / 3, h]))
     assert after[first + "_line2_quad"][0] == names(root)[first + "_quad"][0]
     one = nodes[grid][0]
     assert layout_tree._prop(after[one], "steps") == 6 and layout_tree._prop(after[one], "tag").startswith("names ")
@@ -407,6 +407,17 @@ def test_a_row_of_buttons_turned_is_served_as_a_column_and_a_grid_fitted_as_its_
     after = names(tree)
     lines = [after[n] for n in (nodes[row][0], nodes[row][0] + "_line2")]
     assert [layout_tree._prop(n, "steps") for n in lines] == [4, 3] and all(layout_tree._prop(n, "orientation") == 1 for n in lines)
+    # an odd last step: on a line of its own, an empty cell after it that sends nothing (the user, 2026-12-22)
+    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "kind", "page": "perform", "id": row, "kind": "choice", "columns": 2})
+    assert notes == [] and frames(shown) == frames(doc)
+    after = names(tree)
+    lines = [after[nodes[row][0] + end] for end in ("", "_line2", "_line3", "_line4")]
+    boxes = [layout_tree._prop(n, "frame") for n in lines]
+    assert [layout_tree._prop(n, "steps") for n in lines] == [2] * 4 and len({b[2] for b in boxes}) == 1
+    assert [len(layout_tree._words(n)) - 2 for n in lines] == [2, 2, 2, 1]
+    assert [touchosc_export.SPARE_SCRIPT in layout_tree._prop(n, "script") for n in lines] == [False] * 3 + [True]
+    last = layout_tree._prop(after[f"{nodes[row][0]}_line4_{layout_tree._words(lines[3])[2]}"], "frame")
+    assert abs(last[0] - boxes[3][0]) <= 1 and abs(last[2] - boxes[3][2] / 2) <= 1      # its name on the first cell
 
 
 def test_what_the_tree_cant_show_yet_is_noted_and_left_as_the_generator_made_it(instrument):

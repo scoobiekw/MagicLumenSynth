@@ -4,6 +4,7 @@ on the Performance instrument in a browser."""
 import json
 import os
 import sys
+import time
 
 import pytest
 
@@ -13,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import page_probe  # noqa: E402
+from controller_browser import WAIT  # noqa: E402
 from controller_browser import in_a_browser  # noqa: E402
 from controller_browser import until_true  # noqa: E402
 from controller_browser import wait_for_the_layout  # noqa: E402
@@ -277,3 +279,53 @@ def test_a_text_and_a_box_are_added_and_the_text_is_set_from_edit(page):
     b.evaluate("document.getElementById('eedit').click()")
     b.evaluate("(() => { const f = document.getElementById('ename'); f.value = 'Act two'; f.dispatchEvent(new Event('change')); })()")
     until_true(b, "[...document.querySelectorAll('.n')].some(e => e.textContent === 'Act two' && e.getClientRects().length)", why="the text isn't drawn")
+
+
+BOXES = """(() => { const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+    return {bar: box(document.getElementById('ebar')), library: box(document.getElementById('eadd')), window: [innerWidth, innerHeight],
+            buttons: [...document.querySelectorAll('#ebar button')].filter(e => e.offsetWidth).map(e => [e.id, ...box(e)])}; })()"""
+
+
+@in_a_browser
+def test_in_a_narrow_window_every_button_of_the_bar_is_on_screen_and_clear_of_the_library(page):
+    """The user, 2026-12-22: "up arrow to move edit bar draws half off screen on ipad"."""
+    _, _, b = page
+    for width, height in ((1024, 768), (820, 1180), (768, 1024)):
+        b.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+        until_true(b, f"innerWidth === {width}")
+        for top in (False, True):
+            if b.evaluate("document.getElementById('ebar').classList.contains('top')") != top:
+                b.evaluate("document.getElementById('eflip').click()")
+            until_true(b, "document.documentElement.style.getPropertyValue('--ebar') === document.getElementById('ebar').offsetHeight + 'px'",
+                       why="the page never learnt the bar's height")
+            seen = b.evaluate(BOXES)
+            assert seen["window"] == [width, height] and len(seen["buttons"]) >= 14
+            for name, left, over, right, under in seen["buttons"]:
+                assert left >= 0 and over >= 0 and right <= width and under <= height, (name, width, top)
+            bar, library = seen["bar"], seen["library"]
+            assert library[1] >= bar[3] or library[3] <= bar[1], (width, top, bar, library)
+            assert library[0] >= 0 and library[1] >= 0 and library[2] <= width and library[3] <= height
+
+
+@in_a_browser
+def test_a_tablet_only_plays_and_a_page_with_a_mouse_is_offered_the_editor(served):  # noqa: F811
+    """The user, 2026-12-22: "let's remove editor control from iPad. The editor to be useful is a keyboard and mouse tool"."""
+    _, builder, controller = served
+    offered = "getComputedStyle(document.getElementById('ebtn')).display !== 'none'"
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1060, 600), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, offered, why="a page with a mouse isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        b.call("Emulation.setDeviceMetricsOverride", width=1024, height=768, deviceScaleFactor=2, mobile=True)
+        b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+        until_true(b, "matchMedia('(pointer: coarse)').matches", why="the browser never passed for a tablet")
+        until_true(b, f"!({offered}) && !{BUILDER}.on", why="a tablet is still offered the editor")
+        end = time.monotonic() + WAIT
+        while builder.editor is not None:                               # another page may edit now
+            assert time.monotonic() < end, "the page kept the turn at editing"
+            time.sleep(0.05)
+        b.call("Page.reload")
+        wait_for_the_layout(b)
+        until_true(b, "document.body.className === 'on'")
+        assert not b.evaluate(offered)

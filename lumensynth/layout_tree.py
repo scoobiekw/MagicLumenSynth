@@ -712,7 +712,7 @@ def _formed(entry, widget, frame, shapes):
     gap, grid, base = controller_layout.GRID_GAP, len(wanted) > 1, _name(first)
     pitch, across = (h + gap) / len(wanted), max(wanted[:-1] or wanted)
     at = next(k for k, n in enumerate(home[5]) if n is first)
-    done = 0
+    done, script = 0, _prop(first, "script").replace(touchosc_export.SPARE_SCRIPT, "")
     for k, count in enumerate(wanted):
         part = choices[done:done + count]
         done += count
@@ -725,8 +725,10 @@ def _formed(entry, widget, frame, shapes):
             home[5].insert(at + k, row)
             nodes.insert(k, row)
         top, bottom = round(y + k * pitch), round(y + (k + 1) * pitch) - gap
-        width = w * min(count, across) / across
-        for key, value in (("name", name), ("frame", _placed([x, top, width, bottom - top])), ("steps", count),
+        cells = 2 if grid and count == 1 else count         # a lone last choice: an empty cell after it (SPARE_SCRIPT)
+        width = w * min(cells, across) / across
+        for key, value in (("name", name), ("frame", _placed([x, top, width, bottom - top])), ("steps", cells),
+                           ("script", script + (touchosc_export.SPARE_SCRIPT if cells > count else "")),
                            ("orientation", 0 if column else 1),
                            ("tag", " ".join(["grid" if grid else "names", tags[0][1], *part]))):
             _set(row, key, value)
@@ -737,8 +739,8 @@ def _formed(entry, widget, frame, shapes):
             label = labels.get((line_of[c], c))
             if label is not None:
                 _set(label, "name", f"{name}_{c}")
-                high = (bottom - top) / count
-                _set(label, "frame", _placed([x, top + i * high, width, high] if column else [x + i * width / count, top, width / count, bottom - top]))
+                high = (bottom - top) / cells
+                _set(label, "frame", _placed([x, top + i * high, width, high] if column else [x + i * width / cells, top, width / cells, bottom - top]))
     for row in rows[len(wanted):]:                  # a line too many
         home[5][:] = [n for n in home[5] if n is not row]
         nodes[:] = [n for n in nodes if n is not row]
@@ -1189,9 +1191,11 @@ def arrange(root, section, palette=None, reading=None, maker=None, read=None):
             if (w.get("bind") or w["kind"] in (controller_layout.CONTAINER, "label")) and not uncopied(w):
                 alike.setdefault(_plays(w), w["id"])
     notes = []
+    hidden = [p for p in drawn["pages"] if p.get(controller_layout.HIDDEN)]
+    drawn = {**drawn, "pages": controller_layout.shown(drawn)}
     plans = {page["id"]: _Plan(page, made, nodes) for page in drawn["pages"]}
     rig = _Rig(colours, kinds, _sources(drawn, made, kinds, alike, nodes, plans), maker, plans)
-    _paged(root, drawn, made, nodes, plans, colours, notes)
+    _paged(root, drawn, made, nodes, plans, colours, notes, hidden)
     if reading is not None:
         reading["pages"] = _shows(drawn, made, nodes)
     before = {}                                     # {the id of a page's group: where its children stood as generated} (_roomy)
@@ -1221,6 +1225,7 @@ def arrange(root, section, palette=None, reading=None, maker=None, read=None):
         _roomy(group, stood, doc["canvas"])
     for plan in plans.values():
         plan.asks()
+    _taken_out(root, hidden, made, nodes)
     if reading is not None:
         reading["unbound"] = rig.gone
     return notes
@@ -1344,9 +1349,9 @@ def _pager(group):
     return next((n for n in group[5] if _TYPES[n[1]] == "RADIO" and touchosc_export.TAB_SCRIPT in (_prop(n, "script") or "")), None)
 
 
-def _paged(root, drawn, made, nodes, plans, colours, notes):
+def _paged(root, drawn, made, nodes, plans, colours, notes, hidden=()):
     """Give each page of `drawn` that needs one its group in tree `root`, its tabs' groups and its
-    steps, `nodes` its entries as from_tree's, and have the top bar list them all."""
+    steps, `nodes` its entries as from_tree's, and have the top bar list them all, and none of `hidden`."""
     pages = [(page, plans[page["id"]]) for page in drawn["pages"]]
     for page, plan in pages:                        # the copies first: the page one is of may be emptied below
         if plan.own and not plan.apart:
@@ -1356,7 +1361,7 @@ def _paged(root, drawn, made, nodes, plans, colours, notes):
             _emptied(root, page, plan, nodes, colours)
         elif page.get("tabs"):
             _retabbed(page, plan, nodes, colours, notes)
-    _barred(root, pages, made, nodes, colours)
+    _barred(root, pages, made, nodes, colours, hidden)
 
 
 def _beside(root, group):
@@ -1503,15 +1508,17 @@ def _retabbed(page, plan, nodes, colours, notes):
             _put(n, "visible", "b", _name(n) == steps[0][1])
 
 
-def _barred(root, pages, made, nodes, colours):
+def _barred(root, pages, made, nodes, colours, hidden=()):
     """Have the master row show every page that has a group of its own, and the top bar and its menus
     list `pages` [(the document's, its _Plan)] in their order, each by its title and its colour. A
-    bar that would list what the generator's does is left alone."""
+    bar that would list what the generator's does is left alone. With Perform among the `hidden`
+    pages, another has its place, first on the bar, and is what the layout opens on (#846): the
+    first of the user's own, else the first there is."""
     e, kids = touchosc_export, {_name(n): n for n in root[5]}
     master, bar = kids["master"], kids["bar"]
     lines = [line.split(" ", 3) for line in (_prop(bar, "tag") or "").split("\n")]
     tiles = {go: (menu, touchosc_palette.from_hex(rgb), text) for go, menu, rgb, text in lines}
-    words, listed = (_prop(master, "tag") or "").split(" "), []
+    words, listed, first = (_prop(master, "tag") or "").split(" "), [], {}
     for page, plan in pages:
         of, tabs, name = plan.of or {}, page.get("tabs", []), _name(nodes[(PAGE, plan.theirs["id"])][0])
         colour = page.get("colour") or {"role": "setup"}
@@ -1542,6 +1549,7 @@ def _barred(root, pages, made, nodes, colours):
                 if tab in plan.painted:             # its controls take the step's colour
                     words[int(go) + 1] = f"{words[int(go) + 1].rsplit(':', 1)[0]}:{e._hex(_rgb(c, page, colours, None))}"
         nodes[(GOES, page["id"])] = (goes, None, [])
+        first[page["id"]] = len(listed)
         for go, (tab, text, c) in zip(goes, shown):
             menu, rgb, called = tiles.get(go, (None, None, None))
             before = was.get(tab, of) if tab is not None else of
@@ -1552,6 +1560,15 @@ def _barred(root, pages, made, nodes, colours):
             elif text != (before.get("label") or tab if tab is not None else before.get("title")):
                 called = text
             listed.append((go, page["menu"], rgb, called))
+    if not listed:                                  # nothing the bar could show
+        return
+    aliases = []
+    if hidden:
+        if not any(menu == "perform" for _, menu, _, _ in listed):
+            at = min(next((first[p["id"]] for p, _ in pages if "source" not in p), 0), len(listed) - 1)
+            listed[at] = (listed[at][0], "perform", *listed[at][2:])
+            _opens_on(root, master, words, listed[at][0])
+        aliases = _passed_on(root, hidden, made, nodes, words, listed)
     if len(words) - 1 != len((_prop(master, "tag") or "").split(" ")) - 1:
         _set(master, "steps", len(words) - 1)
     _set(master, "tag", " ".join(words))
@@ -1564,6 +1581,8 @@ def _barred(root, pages, made, nodes, colours):
     old = {_name(n): n for m in root[5] if _name(m).startswith("menu_") for n in m[5] if _TYPES[n[1]] == "LABEL"}
     new, menus = e.bar_of(listed, tuple(_prop(setup, "color")[:3]) if setup is not None else tuple(colours["setup"][:3]))
     new, menus = touchosc_wire.node_of(new), [touchosc_wire.node_of(m) for m in menus]
+    if aliases:
+        _set(new, "tag", "\n".join([_prop(new, "tag"), *(f"{go} {m} {e._hex(rgb)} {text}" for go, m, rgb, text in aliases)]))
     for m in menus:                                 # a tile's name that follows the host's still does
         for n in m[5]:
             was = old.get(_name(n))
@@ -1575,6 +1594,66 @@ def _barred(root, pages, made, nodes, colours):
     at = next(k for k, n in enumerate(root[5]) if n is bar)
     rest = [n for n in root[5] if n is not bar and not _name(n).startswith("menu_")]
     root[5][:] = rest[:at] + [new, *menus] + rest[at:]
+
+
+def _opens_on(root, master, words, go):
+    """Have the layout open on the page at `go`, the master row's `words` its tag's: its row picks
+    that step, and the row in it the page's, as they start."""
+    def start(row, step, word):
+        for v in row[3]:
+            if v[0] == "x":
+                v[3] = v[4] = str(step)
+        _set(row, "color", [*touchosc_palette.from_hex(word.split(":")[3])[:3], 1.0])
+    step, *inner = go.split(":")
+    start(master, int(step), words[int(step) + 1])
+    name = words[int(step) + 1].split(":")[0]
+    for n in root[5]:
+        if _name(n) in {w.split(":")[0] for w in words[1:]}:
+            _put(n, "visible", "b", _name(n) == name)
+    row = next((n for n in _every(root) if inner and _name(n) == inner[0]), None)
+    if row is not None:
+        start(row, int(inner[1]), _prop(row, "tag").split(" ")[int(inner[1]) + 1])
+
+
+def _passed_on(root, hidden, made, nodes, words, listed):
+    """Have each step of the master row (`words`, its tag's) and of Setup's that showed one of the
+    `hidden` pages show one that is not: a controller may stand on it, or come back to it (TAB_SCRIPT's
+    memory). The steps keep their numbers, so a page shown again is where it was. Returns what the
+    bar needs to light the right item there, lines like `listed`'s."""
+    home = next(line for line in listed if line[1] == "perform")
+    gone = [go for p in hidden if p.get("source") in made for go in nodes[(GOES, made[p["source"]]["id"])][0]]
+    inner = [go.split(":") for go in gone if ":" in go]
+    out = [(go, *home[1:]) for go in gone if ":" not in go]
+    for step, name in dict.fromkeys((step, name) for step, name, _ in inner):
+        left = next((line for line in listed if line[0].startswith(f"{step}:{name}:")), None)
+        if left is None:
+            out.append((step, *home[1:]))
+            continue
+        row = next(n for n in _every(root) if _name(n) == name)
+        its = _prop(row, "tag").split(" ")
+        for s, n, at in inner:
+            if (s, n) == (step, name):
+                its[int(at) + 1] = its[int(left[0].split(":")[2]) + 1]
+                out.append((f"{s}:{n}:{at}", *left[1:]))
+        _set(row, "tag", " ".join(its))
+    for go, *_ in out:
+        if ":" not in go:
+            words[int(go) + 1] = words[int(home[0].split(":")[0]) + 1]
+    return out
+
+
+def _taken_out(root, hidden, made, nodes):
+    """Take the groups of the `hidden` pages the generator makes out of the tree, and the group that
+    held them (Setup's) once it holds no page."""
+    gone = {id(nodes[(PAGE, made[p["source"]]["id"])][0]) for p in hidden if p.get("source") in made}
+    if not gone:
+        return
+    for n in root[5]:
+        if any(id(c) in gone for c in n[5]):
+            n[5][:] = [c for c in n[5] if id(c) not in gone]
+            if not any(_TYPES[c[1]] == "GROUP" for c in n[5]):
+                gone.add(id(n))
+    root[5][:] = [n for n in root[5] if id(n) not in gone]
 
 
 def _shows(drawn, made, nodes):
@@ -1827,6 +1906,9 @@ def _arranged(unit, page, theirs, scopes, split, rig, stand, notes):
             continue
         for wid in held:                        # none of it here: a page edited before the panel was read (#840)
             del was[wid]
+        if not any(i.rstrip("~") in known for i in now):    # nor anything else of the generator's: cleared (#846)
+            here[0][5][:] = [c for c in here[0][5] if c is not group and c is not box]
+            continue
         notes.append(f'the PTZ camera\'s panel for input {n} on page "{page["id"]}" is not in the page\'s layout: '
                      "it is as the generator made it until the page is regenerated")
     _carried(routed, here, was, now, nodes)
@@ -2005,7 +2087,7 @@ def exported(xml, info, section, palette=None, maker=None):
     generator's, byte for byte (touchosc_export.for_patch's); and so it is, with a note of why,
     when the layout can't be arranged or written. `maker` as `arrange`'s. Needs nothing else of
     the Host: the app runs it off the Host's lock, as the served layout is arranged."""
-    if not controller_layout.edited(section):
+    if not controller_layout.changes(section):
         return touchosc_export.packed(xml), {**info, "notes": []}
     try:
         root = touchosc_wire.tree(xml)
