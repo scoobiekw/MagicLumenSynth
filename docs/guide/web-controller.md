@@ -41,7 +41,8 @@ another computer, turn on **Allow editing** in **File > Settings > Web controlle
 needs a mouse or a trackpad: a tablet or a phone only plays the layout.
 
 The editor is for setting up, not for the show. One page edits at a time. You can't edit while an Output is shown on a
-display or received over NDI or OMT.
+display or received over NDI or OMT: when one starts, editing stops at once, and **Edit layout** comes back after it ends.
+**Allow editing** switches itself off after 30 minutes with no edit, and is off each time the app starts.
 
 | To | Do this |
 |---|---|

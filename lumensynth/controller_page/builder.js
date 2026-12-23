@@ -736,7 +736,7 @@ window.addEventListener("keydown", e => {
 const mouse = matchMedia("(hover: hover) and (pointer: fine)");
 let allowed = false;
 mouse.onchange = () => builder.offered(allowed);      // a mouse came or went (not addEventListener: Safari has it from 14)
-builder.offered = may => {              // whether pages may edit: on connect, and whenever the setting changes
+builder.offered = may => {              // whether pages may edit: on connect, and whenever it changes (the setting, an Output on air)
   allowed = may;
   may = may && (HOST || mouse.matches);
   document.documentElement.classList.toggle("can-edit", !!may);
@@ -744,9 +744,10 @@ builder.offered = may => {              // whether pages may edit: on connect, a
   if (!may && on) leave();
 };
 builder.hello = h => {
+  const back = on && (HOST || mouse.matches);   // editing, on a new socket: the turn went with the old one. If it may not now, the answer says why
   builder.offered(h.edit);
   kept = [];
-  if (on || HOST && !wanted) ask("begin");      // the editor's window starts editing by itself; or back on a new socket: the turn at editing went with the old one
+  if (back || HOST && !wanted) ask("begin");    // the editor's window starts editing by itself
 };
 function settle() {                      // the layout held for the answer
   const drew = kept.some(m => m.layout || m.parts);
@@ -769,7 +770,7 @@ builder.heard = m => {
   settle();
   if (m.n < since) return;
   if (m.error) { say(m.error, m.held); if (done && done.visits) visit = null; }
-  if (!m.editing) { if (on) leave(); return; }
+  if (!m.editing) { wanted = false; if (on) leave(); return; }     // refused, or its turn is over: a state still on its way is nothing to it
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
   state = m.parts && state ? merged(m) : m.editing;
   if (state.modules) has = {modules: state.modules, wholes: state.wholes, follows: state.follows};

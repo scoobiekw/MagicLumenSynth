@@ -343,8 +343,9 @@ refused (New code there closes the old link). At most four pages at once.
 not the web controller is on. **Allow editing** in its settings lets a browser on another computer do it too
 (scoobiekw/MagicLumenSynth#688): click **Edit layout**. It takes a mouse: a tablet's page only plays. Then drag a control to move it or a corner to resize it, on an 8 px grid; Delete, Library (every
 control the patch has, by Group and module, filtered by type or searched, dragged onto the page; a Group or a module whole too), Regenerate… (back to the generated layout), Undo and Redo. Play lets
-touches through to change page or tab. One page edits at a time, never while an Output is shown on
-a display or received over NDI or OMT, and TouchOSC shows the same edits. They are saved with the
+touches through to change page or tab. Allow editing is for setting up: it goes off after 30 minutes with no
+edit, and is off whenever the app starts. One page edits at a time, never while an Output is shown on
+a display or received over NDI or OMT (one that goes on air ends the editing at once), and TouchOSC shows the same edits. They are saved with the
 patch.
 
 The camera opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work

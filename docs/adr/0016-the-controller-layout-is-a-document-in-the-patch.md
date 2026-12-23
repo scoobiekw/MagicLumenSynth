@@ -45,7 +45,12 @@ what the generator does well (a usable instrument from any patch, rebuilt as the
   tell is watched, a Full Screen or projector showing on a display or an NDI or OMT Output with a
   receiver. An Output over Spout or Syphon always sends, received or not (the Performance
   instrument's Projector does with no display), so counting it would refuse editing on any patch with an
-  Output; the setting is its guard. The maintainer may tighten this.
+  Output; the setting is its guard. *Amended again 2026-12-22 (MagicLumenSynth#844):* the builder is a
+  setup-time tool, so the guards are stronger, and what counts as on air is the same. "Allow editing"
+  is no longer kept: it is off whenever the app starts, and goes off by itself after 30 minutes with no
+  edit. An Output going on air ends editing at once on every open page, rather than at the next edit; it
+  is offered again once nothing is on air. A show lock, and counting any sending Output as on air, were
+  considered and not built.
 - **Behaviour comes only from a fixed set of widget kinds**, each with settings: fader, XY pad,
   joystick, zoom rocker, choice row or grid, button, preset, crosspoint, Salvo, tab row, label,
   destination panel, Viewer tile, thumbnail button, Group picker (#755), and those added later.
