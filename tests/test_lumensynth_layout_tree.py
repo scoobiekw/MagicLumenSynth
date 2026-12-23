@@ -692,6 +692,7 @@ def test_a_ptz_panels_control_moved_off_its_card_is_still_shown_only_for_its_inp
     assert box[0] not in (after[PANEL + "_routes"][0], own[0]) and own[0] != after[PANEL][0]
     for key in ("visible", "interactive", "background"):
         assert layout_tree._prop(own, key) == layout_tree._prop(after[PANEL], key)
+    assert layout_tree._prop(own, "outline") is False                  # else TouchOSC draws a black frame round the control
     gx, gy, gw, gh = layout_tree._prop(own, "frame")
     px, py = layout_tree._prop(page, "frame")[:2]
     inside = [layout_tree._prop(n, "frame") for n in own[5]]
