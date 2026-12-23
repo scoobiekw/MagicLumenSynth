@@ -101,9 +101,9 @@ def test_the_controller_is_off_with_a_pairing_code_made_once_and_kept(tmp_path):
     assert set(first["code"]) <= set(settings.CONTROLLER_CODE_ALPHABET)
     assert settings.read_controller(tmp_path) == first                      # the Home Screen link still works
 
-    assert settings.write_controller(tmp_path, {"on": True}) == {"on": True, "code": first["code"], "editing": False}
-    assert settings.read_controller(tmp_path) == {"on": True, "code": first["code"], "editing": False}
-    assert settings.write_controller(tmp_path, {"on": True, "editing": True})["editing"] is True
+    assert settings.write_controller(tmp_path, {"on": True}) == {"on": True, "code": first["code"]}
+    assert settings.read_controller(tmp_path) == {"on": True, "code": first["code"]}
+    assert settings.write_controller(tmp_path, {"on": True, "editing": True}) == {"on": True, "code": first["code"]}   # Allow editing isn't kept
     assert settings.write_controller(tmp_path, {"on": True, "code": CODE})["code"] == CODE
     assert settings.new_controller_code() != settings.new_controller_code()
 

@@ -166,6 +166,9 @@ class App:
             self.proc.wait()
 
 
+KEPT_CODE = "ABC234"            # the web controller's pairing code in `app`'s settings as it starts
+
+
 def thumbnails_on_air(folder):
     """File > Settings > Thumbnails on, so a patch with an Output on air still updates them: the
     tests that read thumbnails (the starter rig has an Output)."""
@@ -178,6 +181,8 @@ def app(tmp_path_factory):
     needs_gl()
     folder = tmp_path_factory.mktemp("settings")
     thumbnails_on_air(folder)
+    # Allow editing left on by a version that kept it (scoobiekw/MagicLumenSynth#844)
+    (folder / settings.CONTROLLER).write_text(json.dumps({"on": False, "code": KEPT_CODE, "editing": True}), encoding="utf-8")
     a = App(folder)
     yield a
     a.close()
@@ -312,6 +317,21 @@ def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_com
         assert app.json("/api/settings")["running"]["osc"] == app.osc_port           # until the next start
     finally:
         app.post("/api/settings", {"ports": got["defaults"]})
+
+
+def test_allow_editing_is_off_as_the_app_starts_whatever_was_kept_and_is_kept_no_more(app):
+    # scoobiekw/MagicLumenSynth#844: it can't be left on into a show
+    assert app.json("/api/settings")["controller"] == {"on": False, "code": KEPT_CODE, "editing": False}
+    folder = app.json("/api/config")["settings_folder"]
+    try:
+        assert app.post("/api/settings", {"controller": {"editing": True}})["controller"]["editing"] is True
+        assert app.json("/api/settings")["controller"]["editing"] is True
+        assert app.post("/api/settings", {"controller": {"on": False}})["controller"]["editing"] is True     # left out: as it is
+        with open(os.path.join(folder, settings.CONTROLLER), encoding="utf-8") as f:
+            assert json.load(f) == {"on": False, "code": KEPT_CODE}
+        assert "allows editing" in app.post("/api/settings", {"controller": {"editing": "yes"}})["error"]
+    finally:
+        assert app.post("/api/settings", {"controller": {"editing": False}})["controller"]["editing"] is False
 
 
 def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pairing_code(app):

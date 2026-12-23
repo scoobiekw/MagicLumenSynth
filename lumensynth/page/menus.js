@@ -868,12 +868,27 @@ const menubar = (() => {
     tr.insertCell().textContent = "Serve";
     tr.insertCell().append(wcOn);
     tr.insertCell().textContent = "a controller page for tablets and phones on this computer's networks, beside TouchOSC";
-    // Allow editing (the builder, #688): the page's edit mode, off by default; kept at once, as Serve is
+    // Allow editing (the builder, #688): the page's edit mode; in use at once, as Serve is. Off whenever the app starts,
+    // and by itself after 30 minutes with no edit (scoobiekw/MagicLumenSynth#844): asked again while it shows ticked
     const wcEdit = Object.assign(document.createElement("input"), {type: "checkbox", id: "controllerEditing", checked: !!wcKept.editing});
     tr = wcTable.insertRow();
     tr.insertCell().textContent = "Allow editing";
     tr.insertCell().append(wcEdit);
-    tr.insertCell().textContent = "its pages may move, resize, add and remove the layout's controls (Edit layout) on a computer with a mouse, not on a tablet, while no Output is on air; one page at a time";
+    tr.insertCell().textContent = "its pages may move, resize, add and remove the layout's controls (Edit layout) on a computer with a mouse, not on a tablet, while no Output is on air; one page at a time. "
+      + "For setting up, not for a show: it goes off after 30 minutes with no edit, and is off whenever the app starts";
+    let wcWatch = 0;
+    const watchEditing = () => {
+      clearInterval(wcWatch);
+      if (!wcEdit.checked) return;
+      wcWatch = setInterval(async () => {
+        if (!wcEdit.closest("dialog[open]")) return clearInterval(wcWatch);
+        const now = wcEdit.disabled ? null : await api("/api/settings").catch(() => null);
+        if (!now || wcEdit.disabled || now.controller.editing) return;       // disabled: a change of the user's is on its way
+        wcEdit.checked = wcKept.editing = false;
+        clearInterval(wcWatch);
+      }, 5000);
+    };
+    watchEditing();
     const sayController = wc => {
       wcBox.textContent = "";
       const line = text => wcBox.append(Object.assign(document.createElement("p"), {textContent: text}));
@@ -911,6 +926,7 @@ const menubar = (() => {
     };
     wcEdit.onchange = async () => {
       if (!await changeController("/api/settings", {controller: {editing: wcEdit.checked}})) wcEdit.checked = !!wcKept.editing;
+      watchEditing();
     };
     wcNew.onclick = () => changeController("/api/controller/code", {});
     section("Web controller", wcTable, wcBox, wcNew, Object.assign(document.createElement("p"), {textContent:
