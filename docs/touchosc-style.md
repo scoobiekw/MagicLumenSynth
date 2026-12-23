@@ -37,7 +37,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    steps equal.
 2. **A colour per tab.** A tab, the level under it and every control on its page share one colour
    (the rig colours a layer's tab, fader and panel alike, its Bypass too). An unpicked tab shows its
-   colour at 70% (`TAB_OFF`; the rig's `tabColorOff` is about half), the picked one at full. A
+   colour at 50% (`TAB_OFF`, about the rig's `tabColorOff`), the picked one at full. A
    page several tabs share (A1, A2, B1, B2) takes the colour of the tab picked: the tab row tells
    its controls (notify `"target" {t, n, r, g, b}`).
    - Perform's tabs take the rig's Resolume tab colours in order: red, green, teal, orange, blue,

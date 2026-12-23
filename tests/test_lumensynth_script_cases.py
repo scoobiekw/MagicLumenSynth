@@ -83,7 +83,7 @@ LUA_DRIFTS = [
     ("CARD", "value[5], self.color.a)", "value[5], 1)"),
     ("BYPASS", 'l.values.text = "Bypassed"', 'l.values.text = "Off"'),
     ("MENU", "m.visible = not m.visible", "m.visible = true"),
-    ("BAR", "local DIM = 0.7", "local DIM = 0.5"),
+    ("BAR", "local DIM = 0.5", "local DIM = 0.7"),
 ]
 JS_DRIFTS = [
     ("LIT", "Color(0.85, 0.12, 0.12)", "Color(0.85, 0.12, 0.2)"),

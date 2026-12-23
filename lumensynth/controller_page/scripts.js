@@ -458,7 +458,7 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
 };
 
 B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose page shows, and that page's own tab
-  const DIM = +param(text, /local DIM = (\S+)/, 0.7);
+  const DIM = +param(text, /local DIM = (\S+)/, 0.5);
   let pages = [], master = null, shown = null;
   function parse() {
     pages = [];

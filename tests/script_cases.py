@@ -625,17 +625,17 @@ def bar(master, setup=0):
 
 control, around = bar(0)
 case("BAR", "on Perform: its box lit, the others dim, the page tab kept dim", control, [
-    init(), update(), expect({"bar_perform_box.alpha": 1, "bar_inputs_box.alpha": 0.7, "bar_tab_box.alpha": 0.7,
+    init(), update(), expect({"bar_perform_box.alpha": 1, "bar_inputs_box.alpha": 0.5, "bar_tab_box.alpha": 0.5,
                               "bar_tab_box.visible": False})], elsewhere=around)
 control, around = bar(2)
 case("BAR", "a menu's page: its item lit, its own tab in the bar", control, [
-    init(), update(), expect({"bar_perform_box.alpha": 0.7, "bar_inputs_box.alpha": 1, "bar_tab_box.color": [0, 1, 0],
+    init(), update(), expect({"bar_perform_box.alpha": 0.5, "bar_inputs_box.alpha": 1, "bar_tab_box.color": [0, 1, 0],
                               "bar_tab_box.alpha": 1, "bar_tab_label.text": "Cam 1", "bar_tab.tag": "go:2",
                               "bar_tab_box.visible": True, "bar_tab.visible": True, "bar_tab_label.visible": True})],
      elsewhere=around)
 control, around = bar(5, 1)
 case("BAR", "a page of a tab row inside the master's step", control, [
-    init(), update(), expect({"bar_inputs_box.alpha": 0.7, "bar_tab_box.color": [0, 0, 1], "bar_tab_label.text": "Dest",
+    init(), update(), expect({"bar_inputs_box.alpha": 0.5, "bar_tab_box.color": [0, 0, 1], "bar_tab_label.text": "Dest",
                               "bar_tab.tag": "go:5:setup_tabs:1"})], elsewhere=around)
 control, around = bar(5, 0)
 case("BAR", "a step none of its pages is: nothing changes", control, [

@@ -594,7 +594,7 @@ def reset_word(entries):
     return "reset:" + "|".join(",".join(e) if isinstance(e, (list, tuple)) else (e or "-") for e in entries)
 
 
-TAB_OFF = 0.7                           # a tab not picked: its colour, this opaque (picked: full)
+TAB_OFF = 0.5                           # a tab not picked: its colour, this opaque (picked: full)
 
 TAB_SCRIPT = """\
 -- A tab row (MagicLumenSynth#534), as on a rig's pager: the tag is "tabs <page>:<t>:<n>:<rrggbb>
