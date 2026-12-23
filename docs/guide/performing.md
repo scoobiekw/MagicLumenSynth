@@ -21,7 +21,7 @@ changes wait until you press **Take**, then land together. A **Salvo** is a save
 ## Mix pictures
 
 - The **Mixer** crossfades two pictures, A and B. Its **mode** says how they combine: alpha, add,
-  difference, multiply, screen, overlay and more. **Auto** makes the crossfade by itself, over a number of beats.
+  difference, multiply, screen, overlay and more. Alpha is a plain crossfade, half of each in the middle. **Auto** makes the crossfade by itself, over a number of beats.
 - The **Compositor** stacks many pictures as **layers**. Each has its own opacity and blend mode, and you can
   change their order.
 - **Key** and **Luma key** make part of a picture transparent, so another shows through.

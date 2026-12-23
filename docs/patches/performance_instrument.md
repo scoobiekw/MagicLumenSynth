@@ -28,7 +28,8 @@ It teaches five ideas:
   Resolume's), **Linear**, **S-curve** (slow off each end, quick through the middle), **Equal
   power** (about 0.71 each in the middle, so the brightness holds) or **Ease at centre** (quick
   off each end, slow through the middle, to hold the blend). S-curve and Ease at centre ease Full
-  middle's levels, so the blend held in the middle is both sides at full. Auto moves the position
+  middle's levels, so the blend held in the middle is both sides at full. **Alpha** is the plain
+  crossfade: half of each side in the middle, on every curve. Auto moves the position
   evenly, so it follows the curve too.
 - **A loop through another effect.** The Matrix's **FX send** output goes into a MilkDrop preset's
   Picture in, and the result comes back into the Matrix as **FX return**, as the SpoutJam deck
