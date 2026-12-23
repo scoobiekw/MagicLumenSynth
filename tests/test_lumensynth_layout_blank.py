@@ -291,6 +291,7 @@ def test_the_page_starts_from_blank_shows_a_hidden_page_and_undoes(served):  # n
             until_true(b, f"{BUILDER}.pending === 0", why="the undo was never answered")
         until_true(b, f"!{BUILDER}.state.undo && {here} === 'perform' && {BUILDER}.items.length > 20", why="Undo never brought the layout back")
         assert controller_layout.of(host.patch()) is None
+        until_true(b, "window.__lumen.root.findByName('bar_perform_box', true).color.a === 1", why="the bar doesn't light Perform again")
         # one that only plays, standing on a page hidden under it, shows the one the bar's first item is
         b.evaluate("document.getElementById('edone').click()")
         until_true(b, f"!{BUILDER}.on", why="the editing never ended")

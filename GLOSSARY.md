@@ -464,6 +464,9 @@ _Avoid_: broken widget, orphan
 The parameters the generator would have put on an edited page (the Layout document's `"unplaced"`): nothing lands on an edited page by itself; the **Library**'s "Not on a page yet" lists them to drag on.
 _Avoid_: inbox, new controls
 
+**Hidden page**:
+A Layout document's page that neither controller shows, and that keeps what is on it: hidden alone, or with every other by Start from blank, which leaves one empty page of the user's own (scoobiekw/MagicLumenSynth#846). Shown again from Pages…, by Undo, or as it is regenerated. Not deleted, and not cleared (which empties a page that stays shown).
+
 **Library** (the layout editor's):
 The panel beside the page that holds every control a Layout document's page can have, browsed by where it sits in the patch (a Group, its modules, their controls), filtered by type, searched, and added by dragging or tapping: a Group whole, a module whole, or one control (scoobiekw/MagicLumenSynth#845). Not the Group library or the Patches library, which are always named in full.
 _Avoid_: palette (the colours), Add… list, toolbox
