@@ -446,6 +446,10 @@ case("TARGET+MEMORY", "keeps each target's value and shows it at a tab change, q
          hear(FX_A, 0.3), expect(took=[False]), hear(FX_B, 0.7), expect(took=[True]),
          target(2, 2), expect(x=0.7, enabled=[False, False, True, True]), update(), expect(enabled=[False, True, True, True]),
          hand("x", 0.5), target(1, 2), expect(x=0.3), update(), target(2, 2), expect(x=0.5)])
+case("TARGET+MEMORY", "one address on every tab: the host's value shows on whichever is picked",      # an added control (#834)
+     node("fx", "FADER", tag=f"11 x={FX_A}|{FX_A}", messages=(True, False, True, True)), [
+         hear(FX_A, 0.3), expect(took=[False]), target(2, 2), expect(x=0.3), update(), hear(FX_A, 0.7), expect(took=[False]),
+         target(1, 2), expect(x=0.7)])
 case("TARGET+MEMORY+DOUBLE_TAP", "a double-tap resets the block the tab plays",
      node("fx", "FADER", tag=f"{MEMO} reset:{FX_A}|{FX_B}", messages=(True, False, True, True)), [
          target(2, 2), update(), at(-5000), hand("x", 0.4), *tap(0, 0.8), *tap(200, 0.8),

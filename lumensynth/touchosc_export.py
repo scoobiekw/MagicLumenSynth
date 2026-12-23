@@ -402,7 +402,7 @@ MEMORY_SCRIPT = """-- Remembered values (after TARGET_SCRIPT): the tag goes on "
 -- once, before the host's resync answers. Messages are off while they're set, and back on the
 -- next frame, so showing one never sends it to the host. Moving the control keeps its value too.
 local memory = {}                       -- target -> var -> the value last heard or set
-local where = nil                       -- an address in lower case -> {var, target}
+local where = nil                       -- an address in lower case -> {{var, target}, ...}: a control may play one on several tabs
 local listed = 0                        -- the addresses listed: the receive-only messages at the end
 local resume = nil                      -- the messages' enabled flags, restored next frame
 
@@ -415,7 +415,9 @@ local function learn()
       for a in string.gmatch(list, "[^|]+") do
         t = t + 1
         if a ~= "-" then
-          where[string.lower(a)] = {var, t}
+          local at = string.lower(a)
+          if where[at] == nil then where[at] = {} end
+          where[at][#where[at] + 1] = {var, t}
           listed = listed + 1
         end
       end
@@ -435,11 +437,14 @@ end
 
 function onReceiveOSC(message)
   if where == nil then learn() end
-  local w = where[string.lower(message[1])]
-  if w == nil then return false end
-  local arg = message[2][1]
-  if arg ~= nil then keep(w[2], w[1], arg.value) end
-  return w[2] ~= (target or 1)          -- another target's: kept, not shown
+  local places = where[string.lower(message[1])]
+  if places == nil then return false end
+  local arg, shown = message[2][1], false
+  for _, w in ipairs(places) do
+    if arg ~= nil then keep(w[2], w[1], arg.value) end
+    if w[2] == (target or 1) then shown = true end
+  end
+  return not shown                      -- other targets' alone: kept, not shown
 end
 
 function onValueChanged(key)
