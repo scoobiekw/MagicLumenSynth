@@ -332,8 +332,9 @@ def test_the_page_says_what_an_unbound_widget_played_and_lists_the_tray_to_add_f
         address, wid = b.evaluate(f"(() => {{ const i = {BUILDER}.items.find(i => i.w.kind === 'fader' && !i.tabs && !i.parent);"
                                   " return [i.w.bind.address, i.id]; })()")
         b.evaluate(f"{BUILDER}.select({json.dumps(wid)}); document.getElementById('edelete').click()")
-        until_true(b, "document.getElementById('eaddb').textContent.startsWith('Add… (')", why="the tray is never counted")
-        b.evaluate("document.getElementById('eaddb').click()")
+        until_true(b, "document.getElementById('eaddb').textContent.startsWith('Library (')", why="the tray is never counted")
+        b.evaluate("document.getElementById('eaddb').click(); document.getElementById('eunplaced').click()")
+        b.evaluate(f"(() => {{ const f = document.getElementById('efind'); f.value = {json.dumps(address.split('/')[2])}; f.dispatchEvent(new Event('input')); }})()")
         rows = b.evaluate("[...document.querySelectorAll('#elist button')].filter(e => e.row).map(e => JSON.stringify(e.row.bind))")
         assert json.dumps({"address": address}, separators=(",", ":")) in rows
         b.evaluate(f"[...document.querySelectorAll('#elist button')].find(e => e.row && e.row.bind.address === {json.dumps(address)}).click()")

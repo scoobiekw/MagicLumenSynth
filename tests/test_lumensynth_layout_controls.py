@@ -471,7 +471,8 @@ def test_every_crosspoint_and_salvo_is_offered_and_a_salvos_button_goes_on_any_p
     mine = [w for p in rig.fresh["pages"] for w, _ in controller_layout.placed(p) if w["kind"] in ("crosspoint", "salvo")]
     assert len(mine) > 30 and all(w["id"] in offered for w in mine)
     source = next(w for w in mine if w["kind"] == "salvo")
-    assert offered[source["id"]] == {"id": source["id"], "label": f"destinations · {source['settings']['salvo']}", "kind": "salvo", "why": ""}
+    assert offered[source["id"]] == {"id": source["id"], "label": f"destinations · {source['settings']['salvo']}", "kind": "salvo", "why": "",
+                                         "plays": [], "colour": source["colour"]}
     section, _ = do(rig, None, do="add", **{"from": source["id"]}, at=[400, 300])
     (w, _), = added(rig, section)
     _, nodes, notes = serve(rig, section)

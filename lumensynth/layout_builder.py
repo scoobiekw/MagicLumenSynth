@@ -20,6 +20,8 @@ store, and what it did, for Undo.
     {"do": "add", "page": id, "whole": a Group's or a module's id, "at" or "centre": [x, y]}
         all of it, as a card holding a widget for each of its controls that on_controller leaves on
         (layout_controls.wholes), then edited singly
+    {"do": "add", "page": id, "blank": "text" or "box", "at" or "centre": [x, y]}
+        a heading, its text set with "label", or an empty card: they play nothing
     {"do": "copy", "page": id, "id": widget id}
         another of a widget, a card with what it holds, beside it, on the tabs it shows on
     {"do": "tabs", "page": id, "id": widget id, "tabs": [tab ids]}
@@ -573,7 +575,7 @@ def _add(doc, fresh, page, op, offered):
     only = op.get("only")
     if only is not None and only not in [t["id"] for t in page.get("tabs", [])]:
         raise Error(f'page "{page["id"]}" has no tab "{only}"')
-    w = _new(page, op, offered) if "bind" in op else _whole_of(page, op, offered) if "whole" in op else _copy_of(doc, fresh, page, op)
+    w = _new(page, op, offered) if "bind" in op else _whole_of(page, op, offered) if "whole" in op else _blank(op) if "blank" in op else _copy_of(doc, fresh, page, op)
     if only is not None:                            # that tab's alone, playing what it does there
         mine = controller_layout.on_tabs(w, [only])
         if mine is None:
@@ -591,6 +593,15 @@ def _add(doc, fresh, page, op, offered):
     w = _put_on(doc, page, w, at)
     controller_layout.mark_edited(page, controller_layout.scopes(page)[w["id"]])
     return f"Add {_called(w)}"
+
+
+def _blank(op):
+    """The widget {"do": "add", "blank"} adds."""
+    if op["blank"] == "text":
+        return {"id": "", "kind": "label", "frame": [0, 0, 200, 24], "settings": {"text": "Text", "size": 14}}
+    if op["blank"] == "box":
+        return {"id": "", "kind": controller_layout.CONTAINER, "frame": [0, 0, 240, 160], "label": "Box", "settings": {"card": True}, "widgets": []}
+    raise Error(f"a blank control is a text or a box, not {op['blank']!r}")
 
 
 def _new_ids(doc, w):
@@ -943,20 +954,24 @@ def _named(w):
 
 def palette(fresh):
     """What the builder offers to add: [{"page": a page's title, "widgets": [{"id", "label",
-    "kind", "why": why it can't be added yet, or ""}]}] of the generator's document `fresh`: every
+    "kind", "why": why it can't be added yet, or "", "plays": the addresses it plays, "colour": its
+    own, or None}]}] of the generator's document `fresh`: every
     widget that plays something, named with the instance it plays ("side a s1 color · Saturation"),
     and before a card's its card whole."""
+    def entry(w, label):
+        return {"id": w["id"], "label": label, "kind": w["kind"], "why": layout_tree.uncopied(w),
+                "plays": controller_layout.addresses(w), "colour": w.get("colour")}
+
     def offered(widgets):
         for w in widgets:
             if w["kind"] == controller_layout.CONTAINER:
-                yield {"id": w["id"], "label": f"{_called(w).lower()} · the whole card", "kind": w["kind"], "why": layout_tree.uncopied(w)}
+                yield entry(w, f"{_called(w).lower()} · the whole card")
                 yield from offered(w["widgets"])
             elif w["kind"] in layout_tree.NAMING:
-                yield {"id": w["id"], "label": _named(w), "kind": w["kind"], "why": layout_tree.uncopied(w)}
+                yield entry(w, _named(w))
             elif w["kind"] != "label" and w.get("bind"):
                 of = _plays(w)[:-1]             # the instance, or the Matrix and its output
-                yield {"id": w["id"], "label": " · ".join([" ".join(of).replace("_", " "), _called(w)] if of else [_called(w)]),
-                       "kind": w["kind"], "why": layout_tree.uncopied(w)}
+                yield entry(w, " · ".join([" ".join(of).replace("_", " "), _called(w)] if of else [_called(w)]))
     pages = [{"page": p["title"], "source": p["source"], "widgets": list(offered(p.get("widgets", [])))} for p in fresh["pages"]]
     return [p for p in pages if p["widgets"]]
 

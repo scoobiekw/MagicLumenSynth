@@ -48,6 +48,7 @@ def _split(address):
 
 def catalogue(patch, instances):
     """What the patch offers: [{"id": the instance's, "label": its Group's name and its short label,
+    "short": its short label alone, "group": its Group's {"id", "name"}, or None,
     "params": [{"address", "name", "type": float, choice, inputs (a Router's), toggle, trigger,
     color or text, "choices": a choice's, in the order its row has them, or "steps" (inputs)}],
     "pads": [{"kind": xy or joystick, "name", "x", "y": addresses}]}], every module of the patch in
@@ -78,7 +79,7 @@ def catalogue(patch, instances):
         label = pp.short(inst.id)
         name = str((group or {}).get("name") or "")
         out.append({"id": inst.id, "label": f"{name} · {label}" if name and not label.lower().startswith(name.lower()) else label,
-                    "params": params, "pads": pads})
+                    "short": label, "group": {"id": group["id"], "name": name or group["id"]} if group else None, "params": params, "pads": pads})
     return out
 
 
