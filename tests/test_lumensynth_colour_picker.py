@@ -120,6 +120,16 @@ def test_more_colours_than_a_page_holds_go_on_a_second_that_is_edited_on_its_own
     assert len({p["id"] for p in pages}) == len({p["source"] for p in pages}) == 2
 
 
+def test_a_background_picked_on_another_page_leaves_no_opacity_alone_on_the_colours_page(host):
+    patch = bundled.read(INSTRUMENT)
+    patch["perform"].append({"param": ["gen_spiral", "background"]})
+    _, info, doc, _ = generated(run(host, patch))
+    assert pickers(doc)["/lumensynth/gen_spiral/background"][2] == "perform" and info["left_out"] == []
+    page = next(p for p in doc["pages"] if p["id"] == "colours:inputs")
+    there = {w["bind"]["address"] for w, _ in controller_layout.placed(page) if "bind" in w}
+    assert there == {f"/lumensynth/{i}/{p}" for i in PATTERNS[1:] for p in ("color", "background", "background_opacity")} | {"/lumensynth/gen_spiral/color"}
+
+
 def test_a_pickers_parts_are_touch_targets_in_its_frame_clear_of_each_other(instrument):
     root, _, doc, _ = generated(instrument)
     nodes = {prop(n, "name"): n for n in every(root)}
@@ -179,6 +189,17 @@ def test_the_library_adds_a_picker_and_a_pad_added_before_there_was_one_stays_a_
     assert names == ["t", "sat", *(f"colour{k}" for k in range(1, 9)), "name"]
     bare = {k: v for k, v in added.items() if k != "settings"}
     assert [prop(n, "name") for n in maker.make("t", bare, [bare["bind"]], [0, 0, 160, 120], (1, 1, 1))] == ["t", "t_name"]
+
+
+def test_a_picker_added_to_a_generated_page_has_the_page_ask_for_the_saved_colours(instrument):
+    root, _, fresh, offered = generated(instrument)
+    page = next(p for p in fresh["pages"] if p["source"] == "setup:uvc1_color")
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": page["id"], "at": [600, 100],
+                                                   "bind": {"address": "/lumensynth/side_a_black/color"}}, offered)
+    maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
+    assert layout_tree.arrange(root, section, maker=maker) == []
+    home = next(n for n in every(root) if any(prop(c, "script") == touchosc_export.SAVED_COLOUR_SCRIPT and "made~" in prop(c, "name") for c in n[5]))
+    assert {"side_a_black", "saved_colour"} <= set(prop(home, "tag").split())
 
 
 def test_a_picker_moved_and_resized_takes_its_parts_along(instrument):

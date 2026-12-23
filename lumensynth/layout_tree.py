@@ -1060,14 +1060,15 @@ def _captioned(n, text):
         _set(n, "textSize", touchosc_export._size_for(text, width, sizes))
 
 
-def _syncs(home, binds):
+def _syncs(home, binds, more=()):
     """Have the tab row ask the host for the values of what a made control plays, with the rest of
-    its tab's (the group's tag: the ids each tab shows, "|" between them, TAB_SCRIPT)."""
+    its tab's (the group's tag: the ids each tab shows, "|" between them, TAB_SCRIPT), and with those
+    of the addresses `more`, which it hears whatever it plays."""
     parts = (_prop(home, "tag") or "").split("|")
     if len(parts) != len(binds) or not parts[0]:
         return
     for k, bind in enumerate(binds):
-        for address in (bind or {}).values():
+        for address in (*bind.values(), *more) if bind else ():
             iid = str(address).split("/")[2:3]
             if iid and iid[0] not in parts[k].split():
                 parts[k] += " " + iid[0]
@@ -1094,7 +1095,7 @@ def _made(rig, group, page, parts, shown, frame, name, key, like=None):
     own = _name_node(nodes)
     if own is not None and old is not None:
         _set(own, "frame", _prop(old, "frame"))
-    _syncs(home, binds)
+    _syncs(home, binds, [_prop(n, "tag") for n in nodes if _prop(n, "script") == touchosc_export.SAVED_COLOUR_SCRIPT])
     return nodes
 
 

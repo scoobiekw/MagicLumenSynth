@@ -4388,7 +4388,8 @@ def plan(patch, instances):
         pages.append({"targets": 1, "top": True, "items": [], "settings": settings})
         top.append((SETTINGS_TAB, len(pages) - 1, "routing", 1))
     colours = []                                    # Inputs ▾'s Colours page (GLOSSARY.md): the Nest page has no room for them
-    picked = [s for s in _input_colours(pp, nests) if usable(s)]
+    picked = [s for colour, *opacity in _input_colours(pp, nests) if usable(colour)     # laid out elsewhere: its opacity isn't here alone
+              for s in (colour, *filter(usable, opacity))]
     for k, n in enumerate(add(picked, 1, True) if picked else []):
         pages[n]["colours"] = True
         colours.append((COLOURS_TAB + (f" {k + 1}" if k else ""), n, "colours", 1))
@@ -4402,8 +4403,8 @@ def plan(patch, instances):
 
 
 def _input_colours(pp, nests):
-    """Slots for the colours marked for performance of what feeds the Matrices `nests`, in their
-    inputs' order: each instance's, one its opacity (<colour>_opacity) follows with that beside it."""
+    """[[Slot, its opacity's (<colour>_opacity) where it has one]] for the colours marked for
+    performance of what feeds the Matrices `nests`, in their inputs' order."""
     out, done = [], set()
     for mid in nests:
         inst = pp.instances[mid]
@@ -4416,9 +4417,9 @@ def _input_colours(pp, nests):
             marked = [p for p in map(fed.manifest.parameter, _marked(fed)) if p is not None and p.type == "color"]
             for p in marked:
                 ip, opacity = (fed, p), fed.manifest.parameter(f"{p.id}_opacity")
-                out.append(Slot(f"{fed.id}_{p.id}", pp.control_names.get((fed.id, p.id)) or p.name or _readable(p.id), [ip], [pp.named(ip)]))
+                out.append([Slot(f"{fed.id}_{p.id}", pp.control_names.get((fed.id, p.id)) or p.name or _readable(p.id), [ip], [pp.named(ip)])])
                 if opacity is not None:             # beside the picker it belongs to: no need to say whose
-                    out.append(Slot(f"{fed.id}_{opacity.id}", "Opacity", [(fed, opacity)]))
+                    out[-1].append(Slot(f"{fed.id}_{opacity.id}", "Opacity", [(fed, opacity)]))
     return out
 
 
