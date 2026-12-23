@@ -371,7 +371,7 @@ class Half:
 
 # The services a module may have and still draw at half size: what they set doesn't depend on the
 # canvas's size, nor do they read or draw textures at it.
-HALF_SIZE_SERVICES = frozenset({"feedback", "frame_step", "delay", "light"})
+HALF_SIZE_SERVICES = frozenset({"feedback", "frame_step", "delay", "light", "strobe"})
 
 # Scales a texture to the framebuffer's size (`to`, px): a picture bilinear (to half size, the mean
 # of each 2 x 2), another kind nearest, so a phase is never averaged across its wrap.

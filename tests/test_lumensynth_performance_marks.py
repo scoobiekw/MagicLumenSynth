@@ -58,7 +58,7 @@ def test_every_bundled_generator_and_effect_that_plays_live_marks_a_few_and_rout
         m = load_manifest(os.path.join(MODULES_DIR, folder))
         marks[m.id] = [p.id for p in m.parameters if p.perform]
     for mid in ("pattern", "interference", "polarizer", "solid", "color", "feedback", "geometry", "twirl",
-                "rgb_shift", "media", "mixer"):
+                "rgb_shift", "media", "mixer", "strobe"):
         assert 0 < len(marks[mid]) <= 14, mid              # the rig's 14 faders
     for mid in ("matrix", "router", "video_out", "mapping", "viewer"):
         assert marks[mid] == [], mid

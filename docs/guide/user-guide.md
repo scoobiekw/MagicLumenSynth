@@ -48,7 +48,7 @@ A box is an **instance** of a **module**. Right-click the background, or press <
 Type to search. The menu has these headings:
 
 - **Sources** make a picture: patterns, light, cameras, clips.
-- **Process** changes one picture: color, blur, edges, kaleidoscope.
+- **Process** changes one picture: color, blur, edges, kaleidoscope, strobe.
 - **Mix and route** combines pictures or chooses between them.
 - **Shaders** has your own shaders, plugins and MilkDrop presets.
 - **Outputs** sends the picture somewhere.
