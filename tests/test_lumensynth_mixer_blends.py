@@ -119,7 +119,7 @@ def test_an_unknown_mode_is_refused():
 # --- the Mixer ------------------------------------------------------------------------------------
 
 def test_the_mixer_and_the_compositor_share_one_list_of_modes_with_the_blends_at_its_end(host):
-    assert blends.SHARED == blend.MODES + masks.MODES + blends.FIFTY + blends.MODES
+    assert blends.SHARED == blend.MODES + masks.MODES + blends.FIFTY + blends.MODES + [masks.REVEAL]
     host.load_patch(patch("alpha"))
     assert list(host.resolve("/lumensynth/mixer/mode")[1].choices) == blends.SHARED
     host.load_patch({"format": 1, "instances": [{"id": "comp", "module": "compositor"}], "wires": []})
@@ -155,7 +155,8 @@ def test_every_curve_reaches_the_full_blend_in_the_middle(host, mode, curve):
 def test_part_way_the_blend_is_b_at_its_level_over_a(host):
     # multiply at 0.75 on Full middle: A's level 0.5, B's 1. A 0.6 at 50 %, B 0.4 opaque: alpha 1,
     # colour 0.5 x 0.24 + 0.5 x 0.4 = 0.32 (B over A, blended where A is)
-    host.load_patch(patch("multiply", 0.75))
+    # (the crossfade 0.725, by the Mixer's landing zones: 0.05 of it at each end)
+    host.load_patch(patch("multiply", 0.725))
     assert mixed(host) == pytest.approx((0.32, 1.0), abs=1e-4)
 
 

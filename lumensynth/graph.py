@@ -250,6 +250,11 @@ def pass_sources(m, rendered):
     return PRELUDE + drives + fragment, passes
 
 
+def vertex_source(m):
+    """The vertex shader of a module `m`'s own pass (whole text): its manifest's, else the host's."""
+    return PRELUDE + m.vertex if m.vertex else VERTEX
+
+
 def _uniform(p, v):
     """A parameter's value as the shader sees it (not for text parameters)."""
     if p.type == "choice":
@@ -437,7 +442,7 @@ def may_hold(manifest):
     frame before left in it), and each of its services is still (Service.still)."""
     m = manifest
     return (bool(m.outputs) and not m.hosted and m.missing is None and not m.history
-            and not _clocked(m.fragment)
+            and not _clocked(m.fragment) and not _clocked(m.vertex)
             and not any(_clocked(p.fragment) or re.search(rf"\bpass_{p.target}\b", _code(p.fragment))
                         for p in m.prepasses)
             and all(getattr(SERVICES.get(name), "still", False) for name in m.services))
@@ -605,7 +610,7 @@ class Graph:
         if inst.error is None and inst.refused is None:
             try:
                 fragment, passes = pass_sources(m, rendered)
-                inst.program = self._program(fragment)
+                inst.program = self._program(fragment, vertex_source(m))
                 for n, (p, text) in enumerate(zip(m.prepasses, passes), 1):
                     try:
                         prog = self._program(text)
@@ -660,9 +665,9 @@ class Graph:
             if program is not None:
                 self.programs.give_back(self, program)
 
-    def _program(self, fragment):
-        """A program of a pass with `fragment` (its whole text)."""
-        return self.program(vertex_shader=VERTEX, fragment_shader=fragment)
+    def _program(self, fragment, vertex=VERTEX):
+        """A program of a pass with `fragment` and `vertex` (their whole texts)."""
+        return self.program(vertex_shader=vertex, fragment_shader=fragment)
 
     def _release_pass(self, inst):
         for fbo in (inst.fbo, *inst.port_fbos.values()):

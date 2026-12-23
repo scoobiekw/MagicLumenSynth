@@ -247,3 +247,22 @@ def test_a_pass_that_wont_compile_fails_the_module_which_passes_its_input_throug
         frames(h)
         assert "bad1" in h.status()["errors"]
         assert np.allclose(pixel(h, "bad1"), pixel(h, "flat1"))
+
+
+# --- a vertex stage of its own (the Mixer's and the Compositor's Reveal) ---
+
+def test_the_last_pass_may_have_a_vertex_stage_of_its_own(tmp_path):
+    (tmp_path / "m.vert").write_text("// mine\n")
+    m = manifest(tmp_path, [{"fragment": "m.frag", "vertex": {"file": "m.vert", "include": ["LumenMask.glsl"]}}])
+    assert m.vertex.endswith("// mine\n") and "LUMEN_MASK_LUMA" in m.vertex
+    assert manifest(tmp_path, [{"fragment": "m.frag"}]).vertex == ""
+
+
+@pytest.mark.parametrize("passes", [
+    [{"fragment": "m.frag", "vertex": "m.vert"}],
+    [{"fragment": "m.frag", "vertex": {"file": "missing.vert"}}],
+    [{"fragment": "a.frag", "target": "t", "vertex": {"file": "m.vert"}}, {"fragment": "m.frag"}]])
+def test_a_vertex_stage_that_cant_be_is_refused(tmp_path, passes):
+    (tmp_path / "m.vert").write_text("")
+    with pytest.raises(ManifestError):
+        manifest(tmp_path, passes)

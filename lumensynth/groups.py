@@ -26,7 +26,9 @@ patch's "groups" field (format 5; a build that predates Groups keeps it untouche
   document (MagicLumenSynth#688) says "touchosc": false, which is still read. One with
   "touchosc_page": <another Group's id> is laid out on that Group's page instead (the performance
   instrument's Logo blend, a Compositor layer's blend on the Logo page, MagicLumenSynth#654); the
-  rest of the app ignores it, and an id that isn't a Group's leaves it on its own page.
+  rest of the app ignores it, and an id that isn't a Group's leaves it on its own page. A blend
+  mode's with "reveal": true shows Reveal on its row where the others show Mask, for pictures that
+  are opaque, whose alpha has nothing to mask by (the performance instrument's crossfader, A2, B2).
 - id: from the same pool as instance ids (edits.free_id: group<n>), so no Group shadows an
   instance's address. name: what the page shows ("Group 1"). position: where its collapsed box
   is drawn (the members' top-left when grouped; absent, the page puts it there).
@@ -59,6 +61,7 @@ PREFIX = "group"                    # a new Group's id: group<n> (edits.free_id)
 ON_CONTROLLER = controller_flag.FIELD    # a Control's: false leaves it off its Group's page of the controller layout
 TOUCHOSC = "touchosc"               # that flag's name before #688: read, never written
 TOUCHOSC_PAGE = "touchosc_page"     # a Control's: the Group whose page the TouchOSC export puts it on
+REVEAL = "reveal"                  # a blend mode's Control: its row has Reveal where others have Mask
 IN, OUT = "in", "out"
 GROUP, UNGROUP, SHOW, HIDE, RENAME_CONTROL = (
     "group", "ungroup", "show_on_group", "remove_from_group", "rename_control")
@@ -233,7 +236,7 @@ def make(patch, edit, free_id, find_instance):
     for c in _list(edit.get("controls") or [], "controls"):
         if not (isinstance(c, dict) and _pair(c.get("param")) and c["param"][0] in members):
             raise ManifestError(f"a Control is {{id, name, param: [member, parameter]}}, not {c!r}")
-        _show(group, c["param"], c.get("name"), c.get("id"), on_controller(c), c.get(TOUCHOSC_PAGE))
+        _show(group, c["param"], c.get("name"), c.get("id"), on_controller(c), c.get(TOUCHOSC_PAGE), reveals(c))
     if short_labels.own(edit):                  # its own short label (#581), from a library or a paste
         group[short_labels.FIELD] = short_labels.own(edit)
     patch.setdefault(FIELD, []).append(group)
@@ -256,14 +259,15 @@ def _shown(gid):
     return f"{words} {m.group(2)}".strip() if words else gid
 
 
-def _show(group, param, name=None, cid=None, shown=True, page=None):
+def _show(group, param, name=None, cid=None, shown=True, page=None, reveal=False):
     controls = group.setdefault("controls", [])
     if any(list(c["param"]) == list(param) for c in controls):
         raise ManifestError(f"{param[0]}/{param[1]} is already a Control of {group.get('name')}")
     cid = _unique(str(cid or param[1]), [c["id"] for c in controls])
     controls.append({"id": cid, "name": name.strip() if isinstance(name, str) and name.strip() else readable(param[1]),
                      "param": list(param), **({} if shown else {ON_CONTROLLER: False}),
-                     **({TOUCHOSC_PAGE: page} if isinstance(page, str) and page else {})})
+                     **({TOUCHOSC_PAGE: page} if isinstance(page, str) and page else {}),
+                     **({REVEAL: True} if reveal else {})})
 
 
 def on_controller(control):
@@ -287,6 +291,11 @@ def touchosc_page(control):
     ("touchosc_page", MagicLumenSynth#654), or None."""
     page = control.get(TOUCHOSC_PAGE)
     return page if isinstance(page, str) and page else None
+
+
+def reveals(control):
+    """Whether a blend mode's Control has Reveal on its row in Mask's place ("reveal": true)."""
+    return control.get(REVEAL) is True
 
 
 def _known(patch, gid):

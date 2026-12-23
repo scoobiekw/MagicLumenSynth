@@ -248,8 +248,10 @@ def test_unread_names_a_float_of_the_module(tmp_path):
             "passes": [{"fragment": "m.frag"}]}))
         return load_manifest(folder)
 
-    assert manifest({"parameter": "level", "at": 0}).unread == (("a", "level", 0.0),)
-    for bad in ({"parameter": "on", "at": 0}, {"parameter": "nope", "at": 0}, {"parameter": "level"}, "level"):
+    assert manifest({"parameter": "level", "at": 0}).unread == (("a", "level", 0.0, 0.0),)
+    assert manifest({"parameter": "level", "at": [0.95, 1]}).unread == (("a", "level", 0.95, 1.0),)
+    for bad in ({"parameter": "on", "at": 0}, {"parameter": "nope", "at": 0}, {"parameter": "level"}, "level",
+                {"parameter": "level", "at": [1, 0]}, {"parameter": "level", "at": [0]}, {"parameter": "level", "at": [0, "1"]}):
         with pytest.raises(ManifestError, match="unread"):
             manifest(bad)
 

@@ -44,7 +44,9 @@ lines are the same share of the picture at any canvas size.
   Studio (a test compares them), so it doubles as the map from the Studio to MagicLumenSynth.
   `patches/README.md` has the table from each Studio setting to its parameter here.
 - **The Mixer's Crossfade at 0.5.** The Mixer's crossfade follows Resolume's curve: 0 is A
-  alone, 1 is B alone, and the middle shows both at full. Moire needs both at full.
+  alone, 1 is B alone, and the middle shows both at full. Moire needs both at full. Both Mixers are
+  pinned to 0.3.0, which lays B over A in Alpha as the Studio does; since 0.4.0 Alpha is a crossfade,
+  half of each in the middle where both cover.
 - **Spins in opposite directions** (4 and −6°/s): the angle between the layers changes all the
   time, so the moire never stands still. Spin is a rate parameter: the host adds it up into a
   position, so changing it never makes the picture jump.

@@ -62,7 +62,7 @@ def catalogue(patch, instances):
             type_ = touchosc_export._kind(inst, p)
             entry = {"address": _address(inst, p), "name": _name(pp, (inst, p)), "type": type_}
             if type_ in ("choice", "inputs"):
-                steps = [c for c, _ in touchosc_export._steps(touchosc_export.Slot(p.id, "", [(inst, p)]))]
+                steps = [c for c, _ in touchosc_export._steps(pp.marked(touchosc_export.Slot(p.id, "", [(inst, p)])))]
                 entry.update({"choices": steps} if type_ == "choice" else {"steps": len(steps)})
             params.append(entry)
         if not params:
@@ -237,8 +237,8 @@ class Maker:
         own = str(widget.get("label") or "")
         names = [self.pp.named(ip) for ip in params]
         followed = not own and all(n is not None for n, ip in zip(names, params) if ip is not None)
-        return touchosc_export.Slot(name, own or touchosc_export._common([_name(self.pp, ip) for ip in params if ip is not None]),
-                                    params, names if followed else None)
+        text = own or touchosc_export._common([_name(self.pp, ip) for ip in params if ip is not None])
+        return self.pp.marked(touchosc_export.Slot(name, text, params, names if followed else None))
 
     def _button(self, name, slot, frame, colour, settings, text, follow, inside):
         """A toggle's or a Trigger's button and its name: in it where it fits (or `inside`), else

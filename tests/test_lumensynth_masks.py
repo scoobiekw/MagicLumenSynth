@@ -129,7 +129,8 @@ def test_the_mixers_crossfade_runs_from_the_card_through_the_mask_to_the_png(hos
     host.load_patch(mixer(path, mode, 0.5))
     opened(host)
     card, png, _ = pictures(host, "mix")
-    host.apply_control_message("/lumensynth/mix/crossfade/now", [crossfade])
+    host.apply_control_message("/lumensynth/mix/crossfade/now",
+                               [crossfade if crossfade in (0, 1) else 0.05 + 0.9 * crossfade])   # between its landing zones
     host.run_frame()
     got = host.read_output("mix")
     masked = masks.mask_np(card, png, mode)

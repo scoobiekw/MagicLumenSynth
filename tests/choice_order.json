@@ -13,7 +13,7 @@
     "tiling": ["grid", "custom"]
   },
   "compositor": {
-    "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken"]
+    "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken", "reveal"]
   },
   "countdown": {
     "align": ["left", "center", "right"]
@@ -73,7 +73,7 @@
     "fit": ["fit", "fill", "stretch", "native"]
   },
   "mixer": {
-    "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken"],
+    "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken", "reveal"],
     "curve": ["full_middle", "linear", "s_curve", "equal_power", "ease_centre"],
     "auto_length": ["1", "2", "4", "8", "16"],
     "quantize": ["immediate", "next_beat", "next_bar"]

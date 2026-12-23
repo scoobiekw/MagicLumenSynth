@@ -51,6 +51,7 @@ import zlib
 
 from . import controller_flag
 from . import groups
+from . import masks
 from . import matrix
 from . import perform
 from . import performance_marks
@@ -2482,7 +2483,8 @@ SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_ri
 # A blend mode (the Mixer's and the Compositor's mode) shows these, in this order, at most 8, so its
 # grid stays 4 lines of 2 (the maintainer's choice): Alpha | Mask, then each Resolume mode with
 # its 50 to its right. The app keeps every mode; a patch on another lights no step. A choice list
-# is a blend mode's if it holds luma_mask.
+# is a blend mode's if it holds luma_mask. A Control with "reveal" (groups.reveals)
+# has Reveal in Mask's place.
 BLEND_STEPS = ("alpha", "mask", "add", "add_50", "difference", "difference_50",
                "difference_inverted", "difference_inverted_50")
 BLEND_ROOM = 10                         # the steps a blend mode's row is as wide as (its ten modes before)
@@ -3182,7 +3184,10 @@ class Slot:
     (None for one without it; a single entry on a page that plays one). `names`: for each, where
     its text comes from a name feedback sends (#526), (that label's address, the name, the text
     before it in `text`), else None; None when no text of it does (the Perform view's own names).
-    `member`: the instance whose card it is on, if not its first target's (_aligned)."""
+    `member`: the instance whose card it is on, if not its first target's (_aligned).
+    `reveal`: whether its Control has Reveal in Mask's place (_Patch.marked)."""
+
+    reveal = False
 
     def __init__(self, key, text, params, names=None, member=None):
         self.key, self.text, self.params, self.names, self.member = key, text, params, names, member
@@ -3246,6 +3251,7 @@ class _Patch:
         self.group_of = {m: g["id"] for g in self.groups for m in g.get("members", [])}
         self.by_id = {g["id"]: g for g in self.groups}
         self.wires = patch.get("wires", [])
+        self.reveals = {tuple(c["param"]) for g in self.groups for c in g.get("controls", []) if groups.reveals(c)}
         self.control_names = {tuple(c["param"]): str(c.get("name") or groups.readable(c["id"]))
                               for g in self.groups for c in g.get("controls", [])}
         self.short_of = short_labels.labels(short_labels.of_patch(patch), self.groups, patch.get("name"))
@@ -3262,6 +3268,11 @@ class _Patch:
         own = [c for c in g.get("controls", []) if page(c) in (None, g["id"])]
         return own + [{**c, "id": f"{o['id']}_{c['id']}"} for o in self.groups if o is not g
                       for c in o.get("controls", []) if page(c) == g["id"]]
+
+    def marked(self, slot):
+        """`slot`, told whether its Control has Reveal in Mask's place."""
+        slot.reveal = any((ip[0].id, ip[1].id) in self.reveals for ip in slot.present)
+        return slot
 
     def named(self, ip):
         """A Control's parameter (instance, parameter)'s label as feedback sends it (Host._labels):
@@ -3494,7 +3505,8 @@ def _steps(slot, bypassed=False):
     choices = [c for c in p.choices if c not in p.retired_choices and not (bypassed and c == OFF)]
     if "luma_mask" in choices:                      # a blend mode: BLEND_STEPS, in their order
         # the Mixer's crossfader keeps its five: its 50 modes (#811) differ only on Linear and Equal power
-        choices = [c for c in BLEND_STEPS if c in choices and not (inst.manifest.id == "mixer" and c.endswith("_50"))]
+        steps = [masks.REVEAL if c == "mask" and slot.reveal and masks.REVEAL in choices else c for c in BLEND_STEPS]
+        choices = [c for c in steps if c in choices and not (inst.manifest.id == "mixer" and c.endswith("_50"))]
     return [(c, SHORT.get(c, _readable(c))) for c in choices]
 
 
@@ -3897,6 +3909,7 @@ def plan(patch, instances):
     rank = chain_rank(patch)
 
     def usable(slot):
+        pp.marked(slot)
         fresh = [ip for ip in slot.present if (ip[0].id, ip[1].id) not in seen]
         if not fresh:
             return False

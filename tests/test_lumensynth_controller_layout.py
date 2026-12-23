@@ -539,7 +539,7 @@ def test_a_page_templates_control_binds_an_address_for_each_tab_on_its_modules_c
     assert bypass["bind"]["address"]["side_b_src2"] == "/lumensynth/side_b_s2_color/bypass"
     blend = widgets["perform/choice/side_a_blend/mode3"][0]                     # only A2 and B2 blend into the side
     assert blend["bind"] == {"address": {"side_a_src2": "/lumensynth/side_a_blend/mode3", "side_b_src2": "/lumensynth/side_b_blend/mode3"}}
-    assert blend["settings"]["columns"] == 2 and blend["settings"]["choices"][:4] == ["alpha", "mask", "add", "add_50"]
+    assert blend["settings"]["columns"] == 2 and blend["settings"]["choices"][:4] == ["alpha", "reveal", "add", "add_50"]
     pad = widgets["perform/xy/side_a_s1_geo/position_x"][0]
     assert pad["bind"]["y"]["side_a_src1"] == "/lumensynth/side_a_s1_geo/position_y"
 

@@ -28,6 +28,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
 from lumensynth import blends  # noqa: E402
 from lumensynth import masks  # noqa: E402
+from lumensynth import on_air  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import load_manifest  # noqa: E402
@@ -46,13 +47,21 @@ def ctx():
     ctx.release()
 
 
+LANDING = 0.05                                  # mixer.frag's: A alone, and B alone, over this much of each end
+
+
+def fader(x):
+    """The crossfade that puts the fade at x (0 A alone .. 1 B alone), between its landing zones."""
+    return x if x in (0.0, 1.0) else LANDING + x * (1 - 2 * LANDING)
+
+
 def mixer_patch(mode="alpha", crossfade=0.0, wired=("a", "b"), **mixer):
-    """flat_a into the Mixer's A and flat_b into its B (those of `wired`)."""
+    """flat_a into the Mixer's A and flat_b into its B (those of `wired`), the fade at `crossfade`."""
     return {"format": 1,
             "instances": [{"id": "flat_a", "module": "flat", "params": A},
                           {"id": "flat_b", "module": "flat", "params": B},
                           {"id": "mixer", "module": "mixer",
-                           "params": {"mode": mode, "crossfade": crossfade, **mixer}}],
+                           "params": {"mode": mode, "crossfade": fader(crossfade), **mixer}}],
             "wires": [{"from": [f"flat_{side}", "picture"], "to": ["mixer", side]} for side in wired]}
 
 
@@ -82,7 +91,7 @@ def straight(prem):
 
 def reference(mode, crossfade, wired=("a", "b")):
     """blend_np's blend of the two greys at the crossfade's levels: straight colour and alpha.
-    Intersect is the exception: A alone at 0, B alone at 1, blend_np's intersect of both at full
+    Alpha is `dissolved`'s. Intersect is the other exception: A alone at 0, B alone at 1, blend_np's intersect of both at full
     in the middle, and between them a straight (premultiplied) mix of the two either side."""
     if mode == "intersect":
         a_only, b_only = premultiplied(blended("alpha", 0.0, wired)), premultiplied(blended("alpha", 1.0, wired))
@@ -90,6 +99,10 @@ def reference(mode, crossfade, wired=("a", "b")):
         if crossfade <= 0.5:
             return straight(a_only + (both - a_only) * 2 * crossfade)
         return straight(both + (b_only - both) * (2 * crossfade - 1))
+    if mode == "alpha":
+        a = premultiplied(np.array([A["level"]] * 3 + [A["coverage"]])) * ("a" in wired)
+        b = premultiplied(np.array([B["level"]] * 3 + [B["coverage"]])) * ("b" in wired)
+        return straight(dissolved(a, b, "full_middle", crossfade))
     return blended(mode, crossfade, wired)
 
 
@@ -111,7 +124,7 @@ def test_the_mixers_modes_are_blend_pys_in_its_order_then_lumensynths_own_masks(
     (blends.py, test_lumensynth_mixer_blends.py)."""
     host.load_patch(mixer_patch())
     mode = host.resolve("/lumensynth/mixer/mode")[1]
-    assert list(mode.choices) == blend.MODES + masks.MODES + blends.FIFTY + blends.MODES
+    assert list(mode.choices) == blend.MODES + masks.MODES + blends.FIFTY + blends.MODES + [masks.REVEAL]
     assert masks.FIRST == len(blend.MODES)
 
 
@@ -297,7 +310,7 @@ def test_recalling_a_preset_during_auto_stops_it_at_the_presets_crossfade(ctx, t
         host.recall_preset("mixer", "low")
         mixed(host, 3.0)
         mixed(host, 6.0)
-        assert crossfade(host) == pytest.approx(0.3)
+        assert crossfade(host) == pytest.approx(fader(0.3))
 
 
 def test_a_live_edit_during_auto_doesnt_stop_it(host):
@@ -393,6 +406,15 @@ def levels(curve, x):
     return min(1.0, 2 * (1 - x)), min(1.0, 2 * x)
 
 
+def dissolved(a, b, curve, x):
+    """Alpha (Mixer 0.4.0) of two premultiplied sides: each at its level where it covers alone, and
+    where both cover a dissolve, B's share the eased position (sin^2 for Equal power)."""
+    level_a, level_b = levels(curve, x)
+    share = level_b ** 2 if curve == "equal_power" else eased(curve, x)
+    return (a * (1 - b[3]) * level_a + b * (1 - a[3]) * level_b
+            + a * b[3] * (1 - share) + b * a[3] * share)
+
+
 def level_patch(side, curve, fade):
     patch = mixer_patch("alpha", fade, (side,), curve=curve)
     patch["instances"][0 if side == "a" else 1]["params"] = {"level": 1.0, "coverage": 1.0}
@@ -467,7 +489,8 @@ def test_auto_moves_the_position_linearly_and_the_curve_shapes_it(host, curve):
     mixed(host, 0.0)
     got = mixed(host, 1.0)                              # a quarter of the way
     assert crossfade(host) == pytest.approx(0.25)
-    assert got[3] == pytest.approx(levels(curve, 0.25)[1], abs=LEVEL)
+    faded = (0.25 - LANDING) / (1 - 2 * LANDING)         # past the landing zone
+    assert got[3] == pytest.approx(levels(curve, faded)[1], abs=LEVEL)
 
 
 def test_the_curve_is_set_over_osc(host):
@@ -492,7 +515,7 @@ def test_the_full_difference_of_two_opaque_greys_is_at_the_middle(host):
     for inst, level in zip(patch["instances"][:2], (0.8, 0.2)):
         inst["params"] = {"level": level, "coverage": 1.0}
     for fade, want in ((0.0, 0.8), (0.25, 0.7), (0.5, 0.6), (0.75, 0.4), (1.0, 0.2)):
-        patch["instances"][2]["params"]["crossfade"] = fade
+        patch["instances"][2]["params"]["crossfade"] = fader(fade)
         host.load_patch(patch)
         assert mixed(host)[0] == pytest.approx(want, abs=1e-3), fade
 
@@ -512,3 +535,100 @@ def test_mixer_0_2_0_stays_for_patches_pinned_to_it_and_0_3_0_differs_only_where
             host.run_frame()
             pictures.append(host.read_output("mixer"))
         assert (not np.array_equal(pictures[0], pictures[1])) == changed, f"{fade}"
+
+
+def sides(patch, a, b, version=None):
+    """`patch` with its flats at (level, coverage) `a` and `b`, its Mixer pinned to `version`."""
+    for inst, (level, coverage) in zip(patch["instances"][:2], (a, b)):
+        inst["params"] = {"level": level, "coverage": coverage}
+    if version:
+        patch["instances"][2]["version"] = version
+    return patch
+
+
+@pytest.mark.parametrize("curve", CURVES)
+def test_alpha_is_centred_for_opaque_sides_on_every_curve(host, curve):
+    """White into black: half of each in the middle, the same either side of it, moving over the
+    whole fader (0.3.0 was B alone from the middle on), and opaque all the way."""
+    shown = {}
+    for fade in (0.0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0):
+        host.load_patch(sides(mixer_patch("alpha", fade, curve=curve), (1.0, 1.0), (0.0, 1.0)))
+        shown[fade], _, _, alpha = mixed(host)
+        assert alpha == pytest.approx(1.0, abs=LEVEL), fade
+    assert shown[0.0] == 1.0 and shown[1.0] == 0.0
+    assert shown[0.5] == pytest.approx(0.5, abs=LEVEL)
+    for fade in (0.1, 0.25, 0.4):
+        assert shown[fade] + shown[round(1 - fade, 2)] == pytest.approx(1.0, abs=2 * LEVEL), fade
+    assert all(x > y for x, y in zip(list(shown.values()), list(shown.values())[1:]))
+
+
+@pytest.mark.parametrize("fade", [0.0, 0.2, 0.5, 0.7, 1.0])
+@pytest.mark.parametrize("curve", CURVES)
+def test_alpha_shows_each_side_at_its_level_alone_and_dissolves_where_both_cover(host, curve, fade):
+    host.load_patch(mixer_patch("alpha", fade, curve=curve))
+    a = premultiplied(np.array([A["level"]] * 3 + [A["coverage"]]))
+    b = premultiplied(np.array([B["level"]] * 3 + [B["coverage"]]))
+    np.testing.assert_allclose(premultiplied(mixed(host)), dissolved(a, b, curve, fade), atol=LEVEL)
+
+
+def test_two_see_through_layers_of_one_colour_are_as_in_0_3_0_in_the_middle(host):
+    """A moire's two sets of lines: both at full in the middle, nothing lost where they cross."""
+    pictures = []
+    for version in ("0.3.0", "0.4.0"):
+        host.load_patch(sides(mixer_patch("alpha", 0.5), (1.0, 0.75), (1.0, 0.5), version))
+        pictures.append(mixed(host))
+    np.testing.assert_allclose(pictures[0], pictures[1], atol=1e-4)
+
+
+@pytest.mark.parametrize("curve", CURVES)
+@pytest.mark.parametrize("mode", blend.MODES + masks.MODES + blends.FIFTY + blends.MODES)
+def test_mixer_0_3_0_stays_for_patches_pinned_to_it_and_0_4_0_changes_alpha_alone(host, mode, curve):
+    for fade in (0.0, 0.25, 0.5, 1.0):
+        pictures = []
+        for version, crossfade in (("0.3.0", fade), ("0.4.0", fader(fade))):       # which has landing zones
+            patch = mixer_patch(mode, curve=curve)
+            patch["instances"][2]["version"] = version
+            patch["instances"][2]["params"]["crossfade"] = crossfade
+            host.load_patch(patch)
+            host.run_frame()
+            pictures.append(host.read_output("mixer"))
+        if mode != "alpha":
+            np.testing.assert_allclose(pictures[0], pictures[1], atol=1e-3, err_msg=str(fade))
+        elif fade in (0.0, 1.0):
+            np.testing.assert_allclose(pictures[0], pictures[1], atol=1e-3, err_msg=str(fade))
+        else:
+            assert not np.allclose(pictures[0], pictures[1], atol=1e-3), fade
+
+
+# --- the landing zones at the crossfade's ends (the maintainer, 2026-12-22) ---
+
+@pytest.mark.parametrize("mode", blends.SHARED)
+def test_the_first_and_last_of_its_travel_are_one_side_alone(host, mode):
+    def at(crossfade):
+        patch = mixer_patch(mode)
+        patch["instances"][2]["params"]["crossfade"] = crossfade
+        host.load_patch(patch)
+        host.run_frame()
+        return np.array(host.read_output("mixer"))
+    for end, near in ((0.0, (0.02, LANDING)), (1.0, (1 - LANDING, 0.98))):
+        for crossfade in near:
+            np.testing.assert_allclose(at(crossfade), at(end), atol=1e-6, err_msg=f"{mode} at {crossfade}")
+    assert not np.allclose(at(0.2), at(0.0), atol=1e-3) or not np.allclose(at(0.8), at(1.0), atol=1e-3)
+
+
+def test_a_side_isnt_run_while_the_fade_has_landed_on_the_other(host):
+    for crossfade, on in ((0.04, {"flat_a"}), (0.06, {"flat_a", "flat_b"}), (0.94, {"flat_a", "flat_b"}), (0.96, {"flat_b"})):
+        patch = mixer_patch("alpha")
+        patch["instances"][2]["params"]["crossfade"] = crossfade
+        host.load_patch(patch)
+        host.run_frame()
+        assert set(on_air.reads(host.graph, host.graph.instances["mixer"])) == on
+
+
+def test_the_fade_is_where_the_fader_is_on_the_next_frame(host):
+    # no Glide: one restarted by each move of a held fader trails it (the maintainer, 2026-12-23)
+    host.load_patch(mixer_patch("alpha", 0.0))
+    for x in (0.2, 0.5, 0.9):
+        host.apply_control_message("/lumensynth/mixer/crossfade", [x])
+        host.run_frame()
+        assert crossfade(host) == pytest.approx(x)

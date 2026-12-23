@@ -530,7 +530,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 | `pair` | On a phase output: `true` if it carries two phases, or `{"parameter": "<choice id>", "in": [...]}` if that depends on a choice. |
 | `grows` | `true` on a picture port: a row of ports, `<id>1`, `<id>2` and so on, that always has one spare. |
 | `most` | The most ports a growing row can have. |
-| `unread` | On an input: `{"parameter": "<float id>", "at": n}`. While that float is exactly `n`, the input isn't in the picture, so what feeds it needn't run (the Mixer's B at crossfade 0). |
+| `unread` | On an input: `{"parameter": "<float id>", "at": n}`. While that float is exactly `n` (or, with `"at": [low, high]`, anywhere from low to high), the input isn't in the picture, so what feeds it needn't run (the Mixer's B over the first twentieth of the crossfade). |
 
 #### Parameters
 
@@ -609,6 +609,7 @@ Most modules have one pass. A blur, say, needs more: each pass before the last d
 |---|---|
 | `fragment` | The GLSL file, in the module's folder. |
 | `include` | Files put in front of it, looked for in the module's folder and then in `shaders/` (`manifest.py:982`). |
+| `vertex` | The last pass only: `{"file", "include"}`, a vertex stage of its own, for what is the same over the whole frame (the Mixer's `reveal.vert` measures a picture once). It has 16 textures of its own. |
 | `target` | The name it draws into. Every pass but the last has one, and the last never does. |
 | `format` | `"rgba16f"` (without it) or `"rgba32f"`, for positions and the like. |
 | `scale` | A whole number from 1 to 8: the target is the canvas's size divided by it. |
@@ -689,7 +690,7 @@ What each kind holds:
 | `polarization` | retardance, in waves | fast axis, in turns | | coverage |
 
 Shared code in `shaders/`: `MoireField.glsl` (patterns and blending), `LumenMask.glsl` and
-`LumenBlend.glsl` (blend modes), `LumenLight.glsl` (light, with the `light` service),
+`LumenBlend.glsl` and `LumenReveal.glsl` (blend modes), `LumenLight.glsl` (light, with the `light` service),
 `LumenKey.glsl` (keying) and `LumenSource.glsl` (received video).
 
 ### Coordinates and units
