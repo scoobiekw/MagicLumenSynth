@@ -530,7 +530,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 | `pair` | On a phase output: `true` if it carries two phases, or `{"parameter": "<choice id>", "in": [...]}` if that depends on a choice. |
 | `grows` | `true` on a picture port: a row of ports, `<id>1`, `<id>2` and so on, that always has one spare. |
 | `most` | The most ports a growing row can have. |
-| `unread` | On an input: `{"parameter": "<float id>", "at": n}`. While that float is exactly `n`, the input isn't in the picture, so what feeds it needn't run (the Mixer's B at crossfade 0). |
+| `unread` | On an input: `{"parameter": "<float id>", "at": n}`. While that float is exactly `n` (or, with `"at": [low, high]`, anywhere from low to high), the input isn't in the picture, so what feeds it needn't run (the Mixer's B over the first twentieth of the crossfade). |
 
 #### Parameters
 

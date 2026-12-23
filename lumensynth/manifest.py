@@ -21,7 +21,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     layout(location = 0), and runs once for each port, seeing int port_index
                     (1 for <id>1) and each per-port parameter as port_<id> (graph.py).
                     An input with "unread": {"parameter": "<float id>", "at": n} isn't in the
-                    module's picture while that float is exactly n (the Mixer's B at crossfade 0,
+                    module's picture while that float is exactly n, or with "at": [low, high] while it is
+                    from low to high (the Mixer's B over the first twentieth of the crossfade,
                     a Compositor's layer at opacity 0; on a growing row the float is one of its
                     per-port parameters): what feeds only that input then needn't run
                     (on_air.py), and the input holds the last frame it was given.
@@ -261,7 +262,7 @@ class Port:
     grows: bool = False         # a row of ports <id>1, <id>2, ... keeping one spare (manifests only)
     most: int = None            # a growing row's most ports (manifest "most"), None: no cap
     row: str = None             # a grown port's row (the growing port's id), its number after it
-    unread: tuple = None        # inputs: (float parameter id, n): not in the picture while that is n
+    unread: tuple = None        # inputs: (float parameter id, low, high): not in the picture while that is low .. high
 
     def carries_pair(self, params):
         """Whether this output's wire carries a phase pair, for an instance's parameters."""
@@ -394,8 +395,8 @@ class Manifest:
 
     @cached_property
     def unread(self):
-        """((input port id, float parameter id, n), ...): the inputs not in the picture while their
-        float is n (a port's "unread")."""
+        """((input port id, float parameter id, low, high), ...): the inputs not in the picture while
+        their float is low .. high (a port's "unread")."""
         return tuple((p.id, *p.unread) for p in self.inputs if p.unread and not p.grows)
 
     @cached_property
@@ -518,7 +519,7 @@ def _grow_row(ports, wired):
         n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
         n = n if p.most is None else min(n, p.most)
         out += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}", row=p.id,
-                     unread=p.unread and (f"{p.unread[0]}{i}", p.unread[1])) for i in range(1, n + 1)]
+                     unread=p.unread and (f"{p.unread[0]}{i}", *p.unread[1:])) for i in range(1, n + 1)]
     return tuple(out)
 
 
@@ -545,9 +546,12 @@ def _ports(raw, where):
         unread = p.get("unread")
         if unread is not None:
             at = unread.get("at") if isinstance(unread, dict) else None
-            if isinstance(at, bool) or not isinstance(at, (int, float)) or not isinstance(unread.get("parameter"), str):
-                raise ManifestError(f"{where}: port {p['id']}'s unread is {{parameter: a float's id, at: a number}}")
-            unread = (unread["parameter"], float(at))
+            ends = at if isinstance(at, list) and len(at) == 2 else [at, at]
+            if (any(isinstance(n, bool) or not isinstance(n, (int, float)) for n in ends) or ends[0] > ends[1]
+                    or not isinstance(unread.get("parameter"), str)):
+                raise ManifestError(f"{where}: port {p['id']}'s unread is {{parameter: a float's id, at: a number "
+                                    "or [lowest, highest]}")
+            unread = (unread["parameter"], float(ends[0]), float(ends[1]))
         ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most, unread=unread))
     return tuple(ports)
 

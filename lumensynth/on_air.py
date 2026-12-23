@@ -87,7 +87,7 @@ def _read_wires(graph, inst, port=None):
     unread = inst.manifest.unread
     if unread:
         values = graph.values(inst)
-        out = {port for port, pid, n in unread if values[pid] == n}
+        out = {port for port, pid, low, high in unread if low <= values[pid] <= high}
         return [tuple(w) for port, w in inst.wires.items() if port not in out]
     return [tuple(w) for w in inst.wires.values()]
 
@@ -169,7 +169,7 @@ def _feeds(graph, inst, port):
     out = set()
     if unread:
         values = graph.values(inst)
-        out = {p for p, pid, n in unread if values[pid] == n}
+        out = {p for p, pid, low, high in unread if low <= values[pid] <= high}
     return [tuple(w) for p, w in inst.wires.items() if p not in out]
 
 

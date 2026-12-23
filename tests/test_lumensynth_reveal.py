@@ -41,11 +41,16 @@ def host(ctx):
         yield h
 
 
+def fader(x):
+    """The crossfade that puts the fade at x, between the Mixer's landing zones (its first and last 0.05)."""
+    return x if x in (0.0, 1.0) else 0.05 + 0.9 * x
+
+
 def run(host, b, fade, a=None, curve="full_middle"):
     """(Side A's picture, Side B's, the Mixer's) at `fade`."""
     a = a or flat("a", 0.2)
     host.load_patch({"format": 3, "instances": [a, b, {"id": "mix", "module": "mixer", "params": {
-        "mode": "reveal", "crossfade": fade, "curve": curve}}],
+        "mode": "reveal", "crossfade": fader(fade), "curve": curve}}],
         "wires": [{"from": [side, "picture"], "to": ["mix", side]} for side in "ab"]})
     host.watch(["a", "b"])
     host.run_frame()
