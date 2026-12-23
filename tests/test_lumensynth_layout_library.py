@@ -303,3 +303,23 @@ def test_in_a_narrow_window_every_button_of_the_bar_is_on_screen_and_clear_of_th
             bar, library = seen["bar"], seen["library"]
             assert library[1] >= bar[3] or library[3] <= bar[1], (width, top, bar, library)
             assert library[0] >= 0 and library[1] >= 0 and library[2] <= width and library[3] <= height
+
+
+@in_a_browser
+def test_a_tablet_only_plays_and_a_page_with_a_mouse_is_offered_the_editor(served):  # noqa: F811
+    """The user, 2026-12-22: "let's remove editor control from iPad. The editor to be useful is a keyboard and mouse tool"."""
+    _, _, controller = served
+    offered = "getComputedStyle(document.getElementById('ebtn')).display !== 'none'"
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1060, 600), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, offered, why="a page with a mouse isn't offered Edit layout")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        b.call("Emulation.setDeviceMetricsOverride", width=1024, height=768, deviceScaleFactor=2, mobile=True)
+        b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+        until_true(b, "matchMedia('(pointer: coarse)').matches", why="the browser never passed for a tablet")
+        until_true(b, f"!({offered}) && !{BUILDER}.on", why="a tablet is still offered the editor")
+        b.call("Page.reload")
+        wait_for_the_layout(b)
+        until_true(b, "document.body.className === 'on'")
+        assert not b.evaluate(offered)

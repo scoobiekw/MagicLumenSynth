@@ -731,7 +731,14 @@ window.addEventListener("keydown", e => {
   e.preventDefault();
 });
 // ---- what the host says
+// Editing is for a mouse and a keyboard (the user, 2026-12-22): a page whose main pointer is a finger, a tablet's or a
+// phone's, only plays, whatever the setting says. The editor's own window always edits
+const mouse = matchMedia("(hover: hover) and (pointer: fine)");
+let allowed = false;
+mouse.addEventListener("change", () => builder.offered(allowed));     // a mouse came or went
 builder.offered = may => {              // whether pages may edit: on connect, and whenever the setting changes
+  allowed = may;
+  may = may && (HOST || mouse.matches);
   document.documentElement.classList.toggle("can-edit", !!may);
   if (!may && on) leave();
 };

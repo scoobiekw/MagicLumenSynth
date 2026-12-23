@@ -459,13 +459,14 @@ numbers are written as 32 bits hold them.
 
 The web controller's edit mode (`lumensynth/layout_builder.py`, and the page's
 `lumensynth/controller_page/builder.js`). **File > Settings > Web controller > Allow editing** offers it, off by default: the page
-then shows **Edit layout**. One page edits at a time, the others see each edit as it lands, and
+then shows **Edit layout** where its main pointer is a mouse or a trackpad. A page on a tablet or a phone
+only plays: editing is for a mouse and a keyboard. One page edits at a time, the others see each edit as it lands, and
 TouchOSC is served the same layout. Switching the setting tells every open page at once
 (`{"edit": true | false}`): Edit layout comes or goes without a reload, and a page in edit mode
 leaves it, told why.
 
 **Window > Layout editor** opens the same page in a window on the computer the app runs on, already in
-edit mode, to edit with the mouse. It edits whatever Allow editing says, which is for the tablets, and
+edit mode, to edit with the mouse. It edits whatever Allow editing says, which is for browsers on other computers, and
 with the web controller off the page is served to this computer alone. The turn, and the rule below
 on an Output on air, are the same for it.
 
