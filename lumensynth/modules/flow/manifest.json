@@ -1,0 +1,38 @@
+{
+  "id": "flow",
+  "version": "0.1.0",
+  "name": "Flow",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "x", "kind": "picture", "name": "X"},
+    {"id": "y", "kind": "picture", "name": "Y"},
+    {"id": "speed", "kind": "picture", "name": "Speed"},
+    {"id": "flow", "kind": "coordinates", "name": "Flow"}
+  ],
+  "parameters": [
+    {"id": "view", "type": "choice", "choices": ["input", "flow"], "default": "input", "group": "View",
+     "tip": "What the picture output shows. Input: the picture as it came in. Flow: the motion as colour, to tune against: the hue is the direction (right red, down yellow-green, left cyan, up violet) and the brightness the speed"},
+    {"id": "gain", "perform": true, "type": "float", "unit": "x", "range": [0.1, 20], "curve": "log", "default": 1, "group": "Flow",
+     "tip": "Multiplies every output's motion. At 1, x, y and speed are in frame heights a second (a picture crossing the frame's height in a second reads 1). To drag a Feedback's trails the way the picture moves, wire x into its Offset X at a depth of the canvas's height over its width (0.5625 at 16:9) and y into its Offset Y at a depth of -1"},
+    {"id": "noise_floor", "perform": true, "type": "float", "range": [0, 0.2], "default": 0.01, "group": "Flow",
+     "tip": "Motion slower than this, in frame heights a second (before Gain), reads 0, and motion comes in fully by twice this, so camera noise sends nothing. Raise it until a still picture is black in View: Flow"},
+    {"id": "smoothing", "type": "float", "range": [0, 0.1], "default": 0.03, "group": "Flow",
+     "tip": "How far round each point the picture is taken as moving together, in frame heights. Wider is calmer and reads plain areas inside what moves, but blurs the edge between what moves and what is still; 0 reads each small patch on its own, across its edges only"},
+    {"id": "steady", "type": "float", "range": [0, 1], "default": 0.5, "group": "Flow",
+     "tip": "Eases the motion in and out over time (up to a fifth of a second, the same at any frame rate), so noise averages away and a jerk becomes a glide. 0 is off: each frame on its own"}
+  ],
+  "passes": [
+    {"fragment": "brightness.frag", "include": ["FlowCommon.glsl"], "target": "brightness", "format": "rgba32f", "scale": 4, "repeat": 3},
+    {"fragment": "luma.frag", "include": ["FlowCommon.glsl"], "target": "luma", "format": "rgba32f", "scale": 4},
+    {"fragment": "tensor.frag", "include": ["FlowCommon.glsl"], "target": "tensor", "format": "rgba32f", "scale": 4},
+    {"fragment": "change.frag", "include": ["FlowCommon.glsl"], "target": "change", "format": "rgba32f", "scale": 4},
+    {"fragment": "tensor_window.frag", "include": ["FlowCommon.glsl", "FlowWindow.glsl"], "target": "tensor_window", "format": "rgba32f", "scale": 8, "repeat": 2},
+    {"fragment": "change_window.frag", "include": ["FlowCommon.glsl", "FlowWindow.glsl"], "target": "change_window", "format": "rgba32f", "scale": 8, "repeat": 2},
+    {"fragment": "motion.frag", "include": ["FlowCommon.glsl"], "target": "motion", "format": "rgba32f", "scale": 8},
+    {"fragment": "flow.frag", "include": ["FlowCommon.glsl"]}
+  ],
+  "services": ["frame_step"]
+}
