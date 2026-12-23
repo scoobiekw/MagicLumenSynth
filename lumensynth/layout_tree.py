@@ -1149,6 +1149,7 @@ def _apart(entry, wid, box, page):
         n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{wid}"))      # the same each time the layout is made
         _set(n, "name", called)
         _set(n, "frame", _placed([x + ox - px, y + oy - py, *size]))
+    _set(own, "outline", False)                     # a group's own, black: a frame round the control over the grid
     for n in ns:
         nx, ny, nw, nh = _rect(n)
         _set(n, "frame", _placed([nx - x, ny - y, nw, nh]))
