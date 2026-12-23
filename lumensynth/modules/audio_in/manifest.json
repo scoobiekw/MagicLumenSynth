@@ -10,7 +10,7 @@
   ],
   "parameters": [
     {"id": "device", "type": "text", "default": "settings", "group": "Source",
-     "tip": "The device it listens to: settings takes the one in the Audio settings; an output device (what it plays) is marked so"},
+     "tip": "The device it listens to: settings takes the one in the Audio settings; an output device (what it plays) is marked so. It hears the left channel"},
     {"id": "trim", "perform": true, "type": "float", "unit": "dB", "range": [-24, 24], "default": 0, "group": "Source",
      "tip": "Added before the fixed -60..0 dBFS scale: no automatic gain"},
     {"id": "edge_1", "type": "float", "unit": "Hz", "range": [20, 20000], "curve": "log", "default": 20, "group": "Bands",

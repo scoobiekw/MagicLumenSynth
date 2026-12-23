@@ -5,6 +5,8 @@ audio device of its own, analysed by an AudioIn (audio.py), as Measurements and 
   input by its name, an output device (what it plays) by its name and OUTPUT_MARK. SETTINGS, as
   it comes, takes the device chosen in the Audio settings (Graph.audio_settings, the app's), so a
   new Audio In hears what the host does; "" is none. Two Audio Ins may listen to two devices.
+- **Channels**: it captures in stereo, and all below is the left channel's (audio.py). A host
+  service that needs both reads them from its AudioIn, `audio.read_stereo(n)`.
 - **Measurements**: "<instance name>/level", "low", "mid" and "high", 0..1 on audio.py's fixed
   -60..0 dBFS scale with no automatic gain, peak since the last take, offered under the
   instance's name (again under a new one when it is renamed) while it captures, and its
@@ -14,7 +16,7 @@ audio device of its own, analysed by an AudioIn (audio.py), as Measurements and 
 - **Pictures**: each frame it runs, the pass draws (audio_in.frag) Bands (red low, green mid,
   blue high, alpha level, the peak since its last frame), Spectrum (audio.SPECTRUM_BINS
   magnitudes across, every row the same) and Wave (the latest audio.WAVE_SAMPLES samples across,
-  0.5 silence; mono, so one channel: every row the same), each as the canvas's size, from the
+  0.5 silence; one channel, the left: every row the same), each as the canvas's size, from the
   textures it uploads once a frame (run again in the same frame, graph.read, it binds what it
   uploaded). Sets
     sampler2D audio_spectrum   SPECTRUM_BINS x 1, R32F
@@ -177,7 +179,7 @@ class AudioInService:
     def native(self, layout):
         """The texture a hosted shader's audio input reads (shader_host.py), as this frame's
         pictures: "spectrum" (ISF audioFFT: SPECTRUM_BINS x 1), "wave" (ISF audio: WAVE_SAMPLES x 1,
-        one row: mono) or "shadertoy" (512 x 2: row 0 the spectrum, row 1 the wave); None before
+        one row: the left channel) or "shadertoy" (512 x 2: row 0 the spectrum, row 1 the wave); None before
         its first frame. R32F: a shader reads its red."""
         return self.textures.get(layout)
 

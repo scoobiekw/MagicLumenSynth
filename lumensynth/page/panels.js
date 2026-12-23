@@ -321,7 +321,7 @@ const audioPanel = (() => {
   function build() {
     box = el("div", {className: "box", id: "audio"});
     box.append(el("h2", {textContent: "Audio"}));
-    device = field("Device", el("select"), "Where the audio Measurements come from: an input, or what an output device plays");
+    device = field("Device", el("select"), "Where the audio Measurements come from: the left channel of an input, or of what an output device plays");
     device.onblur = () => { wantList = true; };     // listed again once closed: never while it's open
     trim = field("Input trim dB", el("input", {type: "number", step: 0.5, size: 5}),
                  "Added to every reading: raise a quiet input, lower a hot one (the scale stays -60..0 dBFS)");

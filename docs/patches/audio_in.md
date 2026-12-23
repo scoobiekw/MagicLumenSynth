@@ -42,6 +42,8 @@ Audio In ──► (Measurements: Audio In/level, low, mid, high)
 - **A device of its own.** Audio In listens to its own device, so two of them can listen to two
   (a band's mix and a microphone, say). `settings` follows the device in the Audio settings, so
   the patch hears something as soon as one is chosen there.
+- **The left channel.** Of a stereo device it hears the left channel, not a mix of both, so a sound
+  only on the right moves nothing. A mono device sounds the same on both.
 - **Three bands, four edges.** The bands' edges are Audio In's parameters, kept in order: move
   edge 2 down to 120 Hz and only the kick drum moves **Grid**'s zoom.
 - **A fixed scale, no automatic gain.** Each Measurement is 0..1 from -60 to 0 dBFS, so quiet
