@@ -64,10 +64,14 @@ def read_frame(recv, most=MAX_MESSAGE):
         n = struct.unpack(">H", recv(2))[0]
     elif n == 127:
         n = struct.unpack(">Q", recv(8))[0]
-    mask = recv(4) if b1 & 0x80 else b"\0\0\0\0"
+    mask = recv(4) if b1 & 0x80 else None
     if n > most:                        # never read (or buffer) a payload that long
         return None, None
-    return b0 & 0x0F, bytes(c ^ mask[i % 4] for i, c in enumerate(recv(n)))
+    payload = bytes(recv(n))
+    if mask is not None:                # as two whole numbers: a byte at a time, a megabyte takes half a second
+        key = (mask * (n // 4 + 1))[:n]
+        payload = (int.from_bytes(payload, "little") ^ int.from_bytes(key, "little")).to_bytes(n, "little")
+    return b0 & 0x0F, payload
 
 
 def close_frame(code):

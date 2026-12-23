@@ -2,8 +2,14 @@
 (page_source.py, #725, #688)."""
 import os
 import re
+import shutil
+import subprocess
+
+import pytest
 
 from lumensynth import page_source
+
+NODE = shutil.which("node")
 
 
 def test_every_script_file_is_named_once_in_page_html():
@@ -46,3 +52,14 @@ def test_the_controller_page_is_served_as_two_scripts_each_in_a_block_of_its_own
     names = list(files)
     assert bodies[0] == '"use strict";\n{\n' + "".join(files[n] for n in names[:-1]) + "}\n"
     assert names[-1] == "controller_page/viewers.js" and files[names[-1]] in bodies[1]
+
+
+@pytest.mark.skipif(NODE is None, reason="node parses the scripts")
+@pytest.mark.parametrize("served", [page_source.page_text, page_source.controller_text])
+def test_each_joined_script_parses(served, tmp_path):
+    # one scope: a name declared in two of its files keeps the whole script from running, and the page stays empty
+    for k, script in enumerate(re.findall(r"<script>\n(.*?)</script>", served(), re.S)):
+        path = tmp_path / f"script{k}.js"
+        path.write_text(script, encoding="utf-8")
+        ran = subprocess.run([NODE, "--check", str(path)], capture_output=True, encoding="utf-8")
+        assert ran.returncode == 0, ran.stderr

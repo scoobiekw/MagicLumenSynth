@@ -24,6 +24,10 @@ A browser test of the web controller's page takes its skip mark, its waits and i
 
 Patches, module presets, Looks and OSC addresses outlive releases. A renamed module or setting still loads in its old form (a patch's `spout_out` or `syphon_out` opens as Video Out: `RENAMED` in `lumensynth/manifest.py`), and TouchOSC layouts built for an older version keep working.
 
+## Setting up never changes playing
+
+What makes setting up quicker or richer (the layout editor, a dialog, a preview) is kept to whoever is setting up. A controller that only plays, an Output and the frame loop get what they got before, unless the change is meant for them and says so. (A partial redraw made for the layout editor also went to tablets that were playing, where a new fader then showed its saved value, not the live one: #828.)
+
 ## Issue references name their repo
 
 Issues here were renumbered when they moved from scoobiekw/MagicMoireStudio (2026-12-08; `docs/ISSUE_MAP.md`). In code comments, docs and commit messages, a bare `#N` means an issue or PR in this repo; one in Magic Moire Studio is written `scoobiekw/MagicMoireStudio#N`. Older bare `#N` from before the split are Magic Moire Studio's: rewrite one to its new number when you touch the line.
