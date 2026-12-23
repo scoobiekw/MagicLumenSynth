@@ -291,6 +291,14 @@ def test_a_hand_over_takes_the_exposure_without_sending_it():
     assert "exposure" in c.step({**at, "gain": 0.8}, FULL, 0.02, 0.10).commands
 
 
+def test_a_hand_over_takes_the_white_balance_without_sending_it():
+    c, at = started(**SPEEDS), params(**SPEEDS, white_balance="manual", red_gain=0.2, blue_gain=0.8)
+    c.sync({n: at[n] for n in ("white_balance", "red_gain", "blue_gain")})
+    assert c.step(at, FULL, 0.02, 0.02).commands == {}
+    assert c.step({**at, "red_gain": 0.3}, FULL, 0.02, 0.04).commands == {
+        "white_balance": ("set_white_balance", (0.3, 0.8))}
+
+
 def test_stop_auto_a_recall_and_a_sync_end_a_run():
     for end in ("stop", "auto", "recall", "sync"):
         c = started(**SPEEDS, focus_mode="manual")
