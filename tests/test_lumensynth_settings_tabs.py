@@ -288,16 +288,16 @@ const now = () => ({qr: (el("controllerQr") || {}).innerHTML || null, url: (el("
 const tick = async on => { el("controllerNow").children = []; el("controllerOn").checked = on; await el("controllerOn").onchange(); };
 await settingsDialog("Web controller");
 answer = {ok: true, controller: {on: true, code: "ABCD"}, controller_serving:
-  {running: true, port: 9110, error: "", urls: ["http://10.0.0.2:9110/?k=ABCD"], clients: [], qr: "<svg>QR</svg>"}};
+  {running: true, port: 9110, error: "", urls: ["http://10.0.0.2:9110/?k=ABCD"], clients: [], qrs: ["<svg>QR</svg>"]}};
 await tick(true); out.push(now());
 answer = {ok: true, controller: {on: false, code: "ABCD"}, controller_serving:
-  {running: false, port: null, error: "", urls: [], clients: [], qr: null}};
+  {running: false, port: null, error: "", urls: [], clients: [], qrs: []}};
 await tick(false); out.push(now());
 answer = {ok: false, error: "couldn't keep the settings: disk full"};
 await tick(true); out.push(now());
 answer = new Error("Failed to fetch");
 await tick(true); out.push(now());
-answer = {ok: true, controller: {on: false, code: "WXYZ"}, controller_serving: {running: false, error: "", urls: [], clients: [], qr: null}};
+answer = {ok: true, controller: {on: false, code: "WXYZ"}, controller_serving: {running: false, error: "", urls: [], clients: [], qrs: []}};
 el("controllerNow").children = [];
 const pending = el("controllerNewCode").onclick(), locked = el("controllerOn").disabled && el("controllerNewCode").disabled;
 await pending; out.push({...now(), locked, says: el("controllerNow").children[0].textContent});""", None)
@@ -307,3 +307,19 @@ await pending; out.push({...now(), locked, says: el("controllerNow").children[0]
     assert refused["error"] == "couldn't keep the settings: disk full" and refused["on"] is False   # as it still is
     assert "Failed to fetch" in lost["error"] and lost["on"] is False and not lost["busy"]          # never left greyed out
     assert new["locked"] and not new["busy"] and new["error"] == "" and "WXYZ" in new["says"]        # one change at a time
+
+
+def test_a_link_or_its_button_clicked_shows_its_own_qr_code(tmp_path):
+    first, clicked, back = serve_run(tmp_path, """
+ST.controller_serving = {running: true, port: 9110, error: "", clients: [], urls: ["http://172.16.0.5", "http://10.0.0.2"],
+                         qrs: ["<svg>wired</svg>", "<svg>wifi</svg>"]};
+await settingsDialog("Web controller");
+const links = el("controllerNow").all().filter(e => e.className === "selectable");
+const marks = () => el("controllerNow").children.filter(c => c.tagName === "P" && c.children.length).map(p => p.children[2].textContent);
+const now = () => ({qr: el("controllerQr").innerHTML, marks: marks()});
+out.push(now());
+links[1].onclick(); out.push(now());
+el("controllerNow").all().filter(e => e.tagName === "BUTTON")[0].onclick(); out.push(now());""", None)
+    assert first == {"qr": "<svg>wired</svg>", "marks": ["QR code shown", "Show QR code"]}
+    assert clicked == {"qr": "<svg>wifi</svg>", "marks": ["Show QR code", "QR code shown"]}
+    assert back == first

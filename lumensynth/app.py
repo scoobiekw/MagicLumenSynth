@@ -312,7 +312,7 @@ HTTP API (JSON in and out):
                               and whether its pages may edit the layout, #688, which isn't kept:
                               layout_builder.AllowEditing),
                               "controller_serving": {"running", "port", "error", "urls", "clients",
-                              "qr": an SVG of the first URL's QR code} (App.controller_status) or
+                              "qrs": an SVG of each URL's QR code} (App.controller_status) or
                               null before frames run; "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes";
@@ -2405,13 +2405,13 @@ class App:
         return {"ok": True, "url": editor_url(wc.port, wc.code)}
 
     def controller_status(self):
-        """File > Settings > Web controller: the server's status (WebController.status) with "qr",
-        an SVG of the first link's QR code (qr.py), or None before frames run."""
+        """File > Settings > Web controller: the server's status (WebController.status) with "qrs",
+        an SVG of each link's QR code (qr.py), or None before frames run."""
         wc = self.web_controller
         if wc is None:
             return None
         out = wc.status()
-        out["qr"] = qr.svg(out["urls"][0]) if out["urls"] else None
+        out["qrs"] = [qr.svg(url) for url in out["urls"]]
         return out
 
     def new_controller_code(self):

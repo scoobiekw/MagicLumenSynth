@@ -10,7 +10,8 @@ A tablet or phone can play the patch from its browser. There is no app to buy. I
 3. Scan the QR code there with the tablet's camera.
 
 On Windows, the QR code is for the computer's Ethernet connection when it has one, and otherwise for its Wi-Fi. The links for
-its other networks are listed under it: if the tablet can't open the page, type the link of the network the tablet is on.
+its other networks are listed under it: if the tablet can't open the page, click the link of the network the tablet is on, and
+scan the QR code again.
 
 Up to four pages can be open at once.
 
