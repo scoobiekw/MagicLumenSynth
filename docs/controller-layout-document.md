@@ -238,6 +238,7 @@ the builder and inert on stage, and binds again if the address comes back.
 | `container` | nothing itself: it holds widgets (`widgets`), each still its own, which move, copy and hide with it; a container may hold containers | `card` (drawn as a module's card, `touchosc-style.md` rule 2: tinted, edged, shaded while its Bypass is on) | boxes under its widgets |
 | `viewer_tile` | a Viewer's picture (#767) | `viewer` (`side_a`, `side_b`, `selected`) | web only: a labelled placeholder |
 | `thumbnail_button` | a button with a picture (#768) | what it shows; else a button's | button, no picture |
+| `popout` | opens the panel of what the tab's output routes that the Nest page's faders can't play | `inputs`, those that have one | button with the popout script, its panels |
 | `group_picker` | swaps a Group from a library folder (#755) | `folder`, `columns` | buttons, no pictures |
 
 New kinds are added to this list; a kind TouchOSC can't express gets a labelled placeholder or
@@ -372,6 +373,8 @@ it is and whether it is there:
 
 - a widget moved or resized is drawn so, with its name, ring and box, and a card with its
   controls; a Nest control moved in the builder stands in that one place whatever is routed;
+- the panel a Nest page's Popout opens is generated: its button (kind `popout`) moves and is
+  deleted as any widget, what the panel holds isn't listed;
 - a PTZ camera's panel on a Nest page is one group in the generated layout, shown while its
   input is routed: it goes where its card goes, and a control moved off the card gets a group of
   its own, no bigger than the control and its name, shown for the same input (TouchOSC draws a
@@ -549,6 +552,7 @@ Not built yet:
   Salvo, a Preset), or one control to a parameter of a different type;
 - a copy of what follows its page's tabs or routing (a Perform side's cards, a Nest control) on
   another page than its own;
+- what a Nest page's Popout opens: its controls aren't listed, moved or taken away one by one;
 - typing a text on the controller (a text is shown);
 - one tab alone of what Perform shows on every tab (its strip).
 

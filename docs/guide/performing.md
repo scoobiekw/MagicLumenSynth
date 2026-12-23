@@ -26,6 +26,18 @@ changes wait until you press **Take**, then land together. A **Salvo** is a save
   change their order.
 - **Key** and **Luma key** make part of a picture transparent, so another shows through.
 
+## Strobe
+
+A **Strobe** cuts its picture to black in time with the master clock. **Flashing light can trigger seizures in
+people with photosensitive epilepsy**, so a new Strobe is off until you turn **on** on.
+
+- **speed** is how many beats one flash and its dark take: 1 flashes on every beat, 0.125 eight times a beat.
+- **pulse width** is how much of that is lit: 0 is always black, 1 never dark.
+- **mix** is how deep the dark is: at 0.5 the picture dims by half and doesn't go black.
+
+Set the speed while the Strobe is off. Dragging it while it runs can flicker as fast as the frames, off the beat,
+until you let go.
+
 ## Go to black
 
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> is the **Blackout**. It fades every Output to black, and back.

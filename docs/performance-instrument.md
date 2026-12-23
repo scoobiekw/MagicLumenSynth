@@ -315,7 +315,7 @@ controls (speeds for zoom, rotation and warp, strobe on, speed and pulse width, 
 belong on the Preset module either way: built (#535, `lumensynth/milkdrop_controls.py`): speeds for
 zoom, rotation, warp, horizontal and vertical motion and stretch, per-band gains and a wave mode
 override, the controls that only work inside a preset's per-frame variables. The strobe is a generic
-effect for any chain, not the preset's. Picking presets is the Group library's Swap: each preset saved
+effect for any chain, not the preset's: the **Strobe** module (#754), not yet in the instrument. Picking presets is the Group library's Swap: each preset saved
 as a library Group, swapped into a deck Group (decided on #535, which supersedes the deck design
 question, #536). The user will point to the SpoutJam presets they play, as
 the test set for the FX loop.

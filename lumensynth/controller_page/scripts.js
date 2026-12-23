@@ -1382,6 +1382,90 @@ B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while
   };
 };
 
+B.POPOUT = (self, env) => {        // a Nest page's button for the panel of what its tab's output routes (its colours, ...)
+  let crosspoints = [], routed = {}, panels = {}, names = {}, labels = null, active = 1, open = false, pointed = null;
+  function parse() {
+    crosspoints = [];
+    for (const line of lines(self.tag)) {
+      const m = /^(\d+) (\S+) (\d+) (\d+) (\S+) (.*)$/.exec(line);
+      if (m) { panels[+m[1]] = [m[2], +m[3], +m[4], m[5]]; names[+m[1]] = m[6]; }
+      else if (line.startsWith("labels ")) labels = lower(line.slice(7));
+      else for (const w of words(line)) {
+        const c = /^(.*?)=(\d+)$/.exec(w);
+        if (c) { crosspoints.push(c[1]); routed[crosspoints.length] = +c[2]; }
+      }
+    }
+  }
+  const find = name => self.parent.findByName(name) || root.findByName(name, true);
+  function show() {
+    const n = routed[active], mine = panels[n];
+    if (!mine) open = false;
+    self.visible = !!mine;
+    const l = self.parent.findByName(self.name + "_label");
+    if (l) l.visible = !!mine;
+    for (const other of Object.values(panels)) {
+      if (open && other[0] === mine[0]) continue;
+      const p = find(other[0]);
+      if (p) p.visible = false;
+    }
+    if (!open) { pointed = null; return; }
+    const p = find(mine[0]);
+    if (!p) return;
+    const heading = p.findByName(mine[0] + "_heading");
+    if (heading) heading.values.text = names[n] || "";
+    if (pointed !== n) {
+      pointed = n;
+      const c = self.color;
+      for (const k of p.children) {
+        if (mine[2] > 1) k.notify("target", [mine[1], mine[2], c.r, c.g, c.b]);
+        else if (k.name.includes("_card")) k.color = Color(c.r, c.g, c.b, k.color.a);
+      }
+      sendOSC("/lumensynth/sync", ...mine[3].split(","));
+    }
+    p.visible = true;
+  }
+  env.init = () => { parse(); show(); };
+  env.onValueChanged = key => {
+    if (key !== "x" || self.values.x < 0.5) return;
+    if (!crosspoints.length) parse();
+    open = !open;
+    show();
+  };
+  env.onReceiveNotify = (key, value) => {
+    if (!crosspoints.length) parse();
+    if (key === "close") open = false;
+    else if (key === "target") {
+      active = value[0];
+      if (value[2] !== undefined) self.color = Color(value[2], value[3], value[4]);
+      pointed = null;
+    } else return;
+    show();
+  };
+  env.onReceiveOSC = message => {
+    if (!crosspoints.length) parse();
+    const path = lower(message[0]), arg = message[1][0];
+    if (path === labels) {
+      message[1].forEach((a, i) => { if (names[i + 1] !== undefined) names[i + 1] = String(a.value); });
+      if (open) show();
+      return true;
+    }
+    for (let t = 1; t <= crosspoints.length; t++) {
+      if (path !== lower(crosspoints[t - 1])) continue;
+      if (arg !== undefined && tonum(arg.value) !== null) { routed[t] = round(tonum(arg.value)); if (t === active) show(); }
+      return true;
+    }
+    return false;
+  };
+};
+
+B.POPOUT_CLOSE = (self, env) => {
+  env.onValueChanged = key => {
+    if (key !== "x" || self.values.x < 0.5) return;
+    const b = self.parent.parent.findByName(self.tag) || root.findByName(self.tag, true);
+    if (b) b.notify("close");
+  };
+};
+
 B.XY_PANEL = (self, env) => {
   let id = null, dests = null, names = [];
   function parse() {
@@ -1480,6 +1564,8 @@ const MARKERS = [
   ["WHEEL", "-- A wheel for MagicLumenSynth"],
   ["AUTO", "-- A camera's focus while its autofocus is on, for MagicLumenSynth"],
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],
+  ["POPOUT", "-- A Nest page's popout button for MagicLumenSynth"],
+  ["POPOUT_CLOSE", "-- A Nest page's popout's Close for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],
   ["XY_BACK", "-- A modal XY router panel's Back"],

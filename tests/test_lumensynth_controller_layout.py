@@ -463,7 +463,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (11, 409)
+    assert (len(doc["pages"]), len(by_id(doc))) == (11, 410)
 
 
 def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
@@ -551,7 +551,7 @@ def test_the_nest_pages_places_and_marks_are_widgets_of_their_own(instrument):
     nest = doc["pages"][1]
     kinds = [w["kind"] for w in nest["widgets"]]
     assert {k: kinds.count(k) for k in dict.fromkeys(kinds)} == {
-        "crosspoint": 30, "mark_fader": 12, "mark_xy": 2, "preset": 8, "container": 1}     # the last: the PTZ camera's panel
+        "crosspoint": 30, "mark_fader": 12, "mark_xy": 2, "preset": 8, "container": 1, "popout": 1}     # the last: the PTZ camera's panel
     widgets = {w["id"]: w for w in nest["widgets"]}
     here = {"matrix": "{matrix}", "output": "{output}"}
     first = widgets["nest:sources/crosspoint/place1"]
@@ -578,7 +578,7 @@ def panels(page):
     out = {}
     for w, _ in controller_layout.placed(page):
         shown = w.get("settings", {}).get("inputs")
-        if w["kind"] not in ("mark_fader", "mark_xy", "preset") and shown:
+        if w["kind"] not in ("mark_fader", "mark_xy", "preset", "popout") and shown:
             assert len(shown) == 1
             out.setdefault(shown[0], []).append(w)
     return out
@@ -656,7 +656,7 @@ def test_a_camera_two_inputs_play_has_a_panel_for_each_of_them(ctx, tmp_path):
     presets = [w for w in doc["pages"][1]["widgets"] if w["kind"] == "preset"]
     assert len(presets) == 8 and all(w["settings"]["inputs"] == [3, 5] for w in presets)
     left = unread(root)
-    assert left["lost"] == [] and left["not read yet"] == []
+    assert left["lost"] == [] and all("_popout" in name for name in left["not read yet"])
 
 
 def test_a_router_page_is_its_salvos_and_an_xy_router(instrument):
@@ -714,7 +714,8 @@ def test_every_parameter_the_layout_plays_is_bound_by_a_widget_and_no_other(inst
 
 
 PLAYED = ("FADER", "XY", "RADIO", "BUTTON", "RADIAL", "ENCODER")     # the node types a hand plays
-NOT_READ_YET = ()       # patterns of the names of the groups the reader doesn't read yet (docs/controller-layout-document.md, "Not built yet"): none
+NOT_READ_YET = (re.compile(r"_popout\d+$"),)          # the names of the groups the reader doesn't read yet (docs/controller-layout-document.md,
+                                                        # "Not built yet"): what a Nest page's popout opens
 
 
 def unread(root):
@@ -751,9 +752,9 @@ def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(i
     without a word: the builder can't select it, and nothing fails. (A PTZ camera's panel went so
     when the generator gained it, 2026-12-22, until scoobiekw/MagicLumenSynth#840 read it.) So
     every control a hand plays is held by a widget, but for the navigation and what NOT_READ_YET
-    names, which is nothing now."""
+    names: what a Nest page's popout opens."""
     found = unread(instrument[0])
-    assert found["lost"] == [] and found["not read yet"] == []
+    assert found["lost"] == [] and all("_popout" in name for name in found["not read yet"])
     assert found["navigation"]
     # a made-up layout: a panel the reader doesn't know (the box that shows it has another script) is lost, and said to be
     odd = copy.deepcopy(instrument[0])

@@ -198,6 +198,11 @@ delay
                                    frame doesn't move what it shows
           int delay_frozen         1 while frozen: its `freeze` Trigger turns that on and off
 
+strobe  A Strobe's light (scoobiekw/MagicLumenSynth#754): whether it is lit, from its `on`, `speed`
+        and `pulse_width` and the master clock's beat, in double precision (the `beat` uniform is a
+        32-bit float: after some hours too coarse for eight flashes a beat). Sets:
+          int strobe_lit           1 lit (or off), 0 dark
+
 kaleidoscope
         A Kaleidoscope's per-frame constants (kaleidoscope.py; scoobiekw/MagicLumenSynth#586): what
         is the same for every pixel (the centre in px, the cos and sin of both turns over their
@@ -271,7 +276,8 @@ class Service:
     watched = False         # True: the instance runs every frame, on air or not (on_air.py)
     still = False           # True: what it gives the pass follows from the instance's parameters, the
                             # canvas's size, the wires into it and its hold_key alone; it keeps
-                            # nothing else from frame to frame and reads no clock, so its instance may
+                            # nothing else from frame to frame and reads no clock (but one its hold_key
+                            # tells the outcome of: a Strobe's), so its instance may
                             # keep last frame's picture while none of those changed (graph.may_hold)
 
     def hold_key(self, inst):
@@ -1899,6 +1905,26 @@ class DelayService(Service):
         return self.frozen
 
 
+class StrobeService(Service):
+    still = True                # it reads the clock, but gives the pass only lit or dark: its hold_key
+
+    def __init__(self, graph):
+        self.graph = graph
+
+    def lit(self, params):
+        """Whether it is in the first `pulse_width` of its `speed` beats, counted from beat 0; always when off."""
+        width = params["pulse_width"]
+        if not params["on"] or width >= 1:      # (a hair below beat 0, % 1.0 rounds up to 1.0)
+            return True
+        return (self.graph.clock.beat / params["speed"]) % 1.0 < width
+
+    def hold_key(self, inst):
+        return self.lit(self.graph.values(inst))
+
+    def uniforms(self, params, unit):
+        return {"strobe_lit": int(self.lit(params))}
+
+
 class KaleidoscopeService(Service):
     """Before the pass: the constants, and the edge mode's sampler (linear) bound to the input's
     unit, over the wire's own (nearest) filtering; after it, unbound again, so nothing else that
@@ -1977,5 +2003,5 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "viewer": ViewerService, "texture_in": TextureInService, "ndi": NdiService, "omt": OmtService, "camera": CameraService,
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
-            "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService, "kaleidoscope": KaleidoscopeService,
+            "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService, "strobe": StrobeService, "kaleidoscope": KaleidoscopeService,
             "ptz": PtzService, "audio_in": AudioInService, "countdown": CountdownService}

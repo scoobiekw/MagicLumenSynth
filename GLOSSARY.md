@@ -518,7 +518,7 @@ View > Interface size, 100, 125 or 150 %: the page's text and controls in every 
 _Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Delay, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Twirl). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Delay, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Strobe, Twirl). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **Key**:
@@ -564,6 +564,10 @@ _Avoid_: glow (a shadow is under the picture, not lit), outline (Edges', or a Ma
 **Blur**:
 An Effect that softens its picture by a Gaussian blur, cheap enough to leave in a chain: it runs at half size, and at **Amount** 0 it is at rest, so it costs nothing (scoobiekw/MagicLumenSynth#589). Amount 1 reaches about 4% of the frame's height, most of the change near the top, as Resolume's Kaleido FX Fast Blur, which it stands in for after the performance instrument's Kaleidoscopes.
 _Avoid_: soften, defocus, Fast Blur (Resolume's)
+
+**Strobe**:
+An Effect that cuts its picture to opaque black in time with the master clock (scoobiekw/MagicLumenSynth#754): lit for the first **Pulse width** (a share, 0 to 1) of each **Speed** beats, counted from the clock's beat 0, so it stays on the beat through a change of tempo. A new one is off, since flashing light can trigger seizures. Its Mix is how deep the dark is.
+_Avoid_: flash (one lit part), blackout (every Output's fade to black), gate, blink
 
 **Spike**:
 A Kaleidoscope's Spike X and Spike Y (radial shape): they bend the rings round its centre into straight-sided shapes, a star (X) or a polygon (Y), a point or a side to each segment; 0 is round. They stand in for Resolume's Kaleido FX Spike X and Y (scoobiekw/MagicLumenSynth#589).
@@ -629,8 +633,12 @@ _Avoid_: source name, input name
 The page of an exported TouchOSC layout that plays a Matrix router feeding the sides' source pickers, as the maintainer's rig's NestDrop pages did (scoobiekw/MagicLumenSynth#548): one tab on the master row per output it feeds (its Output label), all sharing the page; the output's Crosspoint as a 5x5 grid of the Matrix's first 25 inputs, a row of the inputs after them, and faders for the Performance marks of whatever the output routes, which follow the routing.
 _Avoid_: deck page, queue
 
+**Popout**:
+The panel the Nest page's Colours (or More) button opens over its sources: the controls marked for performance of what the tab's output routes that the page's faders can't play (its colours, each with its opacity, choices, buttons). It follows the routing and the tab, and closes on something that has none; the faders stay in reach under it. All inputs of one kind (every Pattern) share one panel's controls.
+_Avoid_: dialog, overlay
+
 **Colours page**:
-A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Nest page's Matrix, a card per source, which the Nest page has no room for. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
+A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Nest page's Matrix, a card per source, which the Nest page has no room for, then of every other module in no Group (a pattern wired to nothing yet). It is for setting up a source before it is routed; the one routed has its colours on the Nest page's Popout too. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
 _Avoid_: palette page
 
 **Colour picker**:

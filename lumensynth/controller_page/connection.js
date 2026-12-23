@@ -1,6 +1,7 @@
 // ------------------------------------------------------------ the connection: reconnect with backoff, the layout
 // (only when it changed) and every value on each connect; a ping every 2 s (and to notice a silent drop)
-let ws = null, backoff = 250, online = false, paired = true, pingTimer = 0, lastPong = 0, retry = 0;
+let ws = null, backoff = 250, online = false, paired = true, pingTimer = 0, aliveAt = 0, retry = 0;
+let sockets = 0;                    // how many this page has opened: a test that waited in vain says it
 const builder = {hello() {}, heard() {}, drawn() {}, offered() {}, keeps() { return false; }, waits() { return false; }};   // the edit mode's hooks (the builder, below)
 const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its new socket replaces its old one
 const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
@@ -39,16 +40,20 @@ function connect() {
   badge("Connecting…");
   ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(CODE)}&c=${PAGE}${HOST ? "&host=1" : ""}`);
   const me = ws;
+  sockets++;
   me.onopen = () => {
-    backoff = 250; lastPong = performance.now();
+    backoff = 250; aliveAt = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => { if (me.readyState !== 1) return;
-      if (performance.now() - lastPong > (builder.waits() ? BUSY : STALE)) { abandon(); backoff = 250; lost("Offline, reconnecting…"); return; }
+      if (performance.now() - aliveAt > (builder.waits() ? BUSY : STALE)) { abandon(); backoff = 250; lost("Offline, reconnecting…"); return; }
       wsSend({ping: performance.now()}); }, 2000);
   };
   me.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.pong !== undefined) { lastPong = performance.now(); const rtt = lastPong - m.pong;
+    // an edit's answer counts as a pong: those it held up come after it, and it ends the longer wait (BUSY). Values don't:
+    // another thread of the host sends them, whether or not it still reads this socket
+    if (m.pong !== undefined || m.editing !== undefined) aliveAt = performance.now();
+    if (m.pong !== undefined) { const rtt = aliveAt - m.pong;
       badge(`${Math.round(rtt)} ms`); wsSend({rtt, awake: !!lock && !lock.released}); return; }
     if (m.shown !== undefined) { shown(m); return; }
     if (m.editing !== undefined) { builder.heard(m); return; }

@@ -1192,6 +1192,35 @@ def test_a_page_that_numbers_its_edits_is_told_what_changed_of_the_state(served)
         page.close()
 
 
+def test_an_edit_asked_again_on_a_pages_next_socket_is_made_once(served):
+    host, builder, controller = served
+    first, again, other = Page(controller.port, page="mine"), None, None
+    undo, remove = {"do": "undo"}, {"do": "remove", "page": "perform", "id": SATURATION}
+    try:
+        def answer(p, edit, n):
+            p.send({"edit": edit, "n": n})
+            return p.until(lambda m: "editing" in m and m.get("n") == n, timeout=10)
+        answer(first, "begin", 1)
+        assert answer(first, remove, 2)["editing"]["undo"] == "Remove Saturation"
+        answer(first, {**remove, "id": HUE}, 3)
+        assert answer(first, undo, 4)["editing"]["undo"] == "Remove Saturation"
+        again = Page(controller.port, page="mine")
+        answer(again, "begin", 5)
+        assert "error" not in answer(again, undo, 4) and builder.state()["undo"] == "Remove Saturation"     # not undone twice
+        refused = answer(again, {**remove, "id": "nothing"}, 6)["error"]
+        assert answer(again, {**remove, "id": "nothing"}, 6)["error"] == refused        # what went wrong is told again
+        assert answer(again, undo, 7)["editing"]["undo"] is None                        # a new one is made
+        other = Page(controller.port, page="other")                                     # another page's numbers are its own
+        again.send({"edit": "end", "n": 8})
+        again.until(lambda m: m.get("n") == 8, timeout=10)
+        answer(other, "begin", 1)
+        assert answer(other, remove, 7)["editing"]["undo"] == "Remove Saturation"
+    finally:
+        for p in (first, again, other):
+            if p is not None:
+                p.close()
+
+
 # --- the page's edit mode, in a browser
 
 BUILDER = "window.__lumen.builder"
@@ -1242,6 +1271,29 @@ def test_a_page_waits_for_a_host_slow_to_let_it_edit(served, monkeypatch):
     monkeypatch.setattr(builder, "begin", slowly)
     with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
         until_true(b, f"!!(window.__lumen && window.__lumen.builder) && {BUILDER}.on", why="the page never started editing")
+
+
+@in_a_browser
+def test_a_page_keeps_its_socket_when_a_slow_answer_comes_before_the_pongs_it_held_up(served, monkeypatch):
+    host, builder, controller = served
+    begin, handle, answered = builder.begin, controller.handle, []
+
+    def slowly(who):                    # longer than a page waits with nothing asked (6 s)
+        time.sleep(7)
+        state = begin(who)
+        answered.append(time.monotonic())
+        return state
+
+    def late(client, msg):              # and the pongs past the page's next look at it (every 2 s)
+        if "ping" in msg and answered:
+            time.sleep(max(0, answered[0] + 3 - time.monotonic()))
+        handle(client, msg)
+    monkeypatch.setattr(builder, "begin", slowly)
+    monkeypatch.setattr(controller, "handle", late)
+    with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
+        until_true(b, f"!!(window.__lumen && window.__lumen.builder) && {BUILDER}.on", why="the page never started editing")
+        time.sleep(3.5)
+        assert b.evaluate("window.__lumen.sockets()") == 1
 
 
 @in_a_browser

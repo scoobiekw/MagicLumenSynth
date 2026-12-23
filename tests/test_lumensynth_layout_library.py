@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import time
+import types
 
 import pytest
 
@@ -40,6 +41,14 @@ WALK = """(() => { const rows = [], wrong = [], find = s => [...document.querySe
       const up = find('#etrail button:not(#ewiden)'); up[up.length - 2].click(); }
     return count; };
   walk(); return {rows, wrong}; })()"""
+
+TOAST = "document.getElementById('etoast').classList.contains('on')"
+FADER_ID = f"{BUILDER}.items.find(i => i.w.kind === 'fader' && !i.tabs && !i.parent).id"
+# the first {"do": ...} the page sends ends its socket: `%s` says how
+DROPPED = """(() => { const send = WebSocket.prototype.send; window.drops = 0;
+  WebSocket.prototype.send = function (text) { const me = this;
+    if (window.drops || !text.includes('"do":')) return send.call(me, text);
+    window.drops++; %s }; })()"""
 
 
 @pytest.fixture
@@ -279,6 +288,89 @@ def test_a_text_and_a_box_are_added_and_the_text_is_set_from_edit(page):
     b.evaluate("document.getElementById('eedit').click()")
     b.evaluate("(() => { const f = document.getElementById('ename'); f.value = 'Act two'; f.dispatchEvent(new Event('change')); })()")
     until_true(b, "[...document.querySelectorAll('.n')].some(e => e.textContent === 'Act two' && e.getClientRects().length)", why="the text isn't drawn")
+
+
+@in_a_browser
+def test_an_edit_whose_socket_goes_as_it_is_sent_is_made_on_the_next_one(page):
+    host, _, b = page
+    wid = b.evaluate(FADER_ID)
+    b.evaluate(DROPPED % "me.close();")
+    b.evaluate(f"{BUILDER}.select({json.dumps(wid)}); document.getElementById('edelete').click()")
+    until_true(b, "window.drops === 1 && document.body.className === 'on' && "
+               f"{BUILDER}.pending === 0", why="the edit was never answered")
+    assert controller_layout.FIELD in host.patch(), "the edit was lost"
+    assert not b.evaluate(f"{BUILDER}.items.some(i => i.id === {json.dumps(wid)})")
+    b.evaluate("document.getElementById('eundo').click()")
+    until_true(b, f"{BUILDER}.pending === 0 && {BUILDER}.items.some(i => i.id === {json.dumps(wid)})", why="Undo didn't bring it back")
+    assert controller_layout.FIELD not in host.patch()                  # one step: it was made once
+
+
+@in_a_browser
+def test_an_edit_made_whose_answer_goes_with_its_socket_is_not_made_again(page, monkeypatch):
+    host, builder, b = page
+    edit, made = builder.edit, []
+
+    def lost_the_first_time(who, op):
+        state = edit(who, op)
+        made.append(op["do"])
+        if len(made) == 1:
+            who.drop()
+        return state
+    monkeypatch.setattr(builder, "edit", lost_the_first_time)
+    b.evaluate(f"{BUILDER}.select({FADER_ID}); document.getElementById('ecopy').click()")
+    copy = added(b, "the copy never came back selected")
+    b.evaluate("document.getElementById('eundo').click()")
+    until_true(b, f"{BUILDER}.pending === 0 && !{BUILDER}.items.some(i => i.id === '{copy}')", why="Undo left it")
+    assert made == ["copy", "undo"] and controller_layout.FIELD not in host.patch()
+    assert not b.evaluate(TOAST)
+
+
+@in_a_browser
+def test_an_edit_that_cannot_be_asked_again_is_said_to_be_in_doubt(page, monkeypatch):
+    host, builder, b = page
+    end = builder.end
+
+    def someone_else_has_it(who):               # another page takes the turn as this one's socket goes
+        end(who)
+        builder.editor = builder.editor or types.SimpleNamespace(closed=False, local=False)
+    monkeypatch.setattr(builder, "end", someone_else_has_it)
+    monkeypatch.setattr(builder, "begin", lambda who: builder._allowed(who))
+    b.evaluate(DROPPED % "me.close();")
+    b.evaluate(f"{BUILDER}.select({FADER_ID}); document.getElementById('edelete').click()")
+    until_true(b, TOAST, why="the page never said anything")
+    said = b.evaluate("document.getElementById('etoast').textContent")
+    assert "Another controller is editing" in said and "may not have been made" in said
+    assert not b.evaluate(f"{BUILDER}.on") and controller_layout.FIELD not in host.patch()
+
+
+@in_a_browser
+def test_an_edit_the_app_started_again_since_knows_nothing_of_is_in_doubt_and_editing_goes_on(page):
+    host, builder, b = page
+    b.evaluate(DROPPED % "me.close();")
+    builder.layout.epoch = "the next run's"
+    b.evaluate(f"{BUILDER}.select({FADER_ID}); document.getElementById('edelete').click()")
+    until_true(b, TOAST, why="the page never said anything")
+    assert "may not have been made" in b.evaluate("document.getElementById('etoast').textContent")
+    until_true(b, f"{BUILDER}.on && {BUILDER}.pending === 0 && {BUILDER}.items.length > 20", why="it never edits again")
+    assert controller_layout.FIELD not in host.patch()
+
+
+@in_a_browser
+def test_an_edit_not_sent_yet_is_not_answered_by_a_message_with_no_number(page, monkeypatch):
+    host, builder, b = page
+    begin = builder.begin
+
+    def told_first(who):                        # its editing is over, before it is told it may
+        who.tell(None, error="Video Out is on air")
+        return begin(who)
+    monkeypatch.setattr(builder, "begin", told_first)
+    b.evaluate(f"{BUILDER}.select({FADER_ID})")
+    b.evaluate("window.clicked = false; window.waiting = setInterval(() => { if (document.body.className !== 'off') return;"
+               " clearInterval(window.waiting); document.getElementById('edelete').click(); window.clicked = true; }, 1); 0")
+    builder.editor.drop()
+    until_true(b, f"window.clicked && {TOAST}", why="the page never said anything")
+    said = b.evaluate("document.getElementById('etoast').textContent")
+    assert said == "Video Out is on air. Your last edit may not have been made" and controller_layout.FIELD not in host.patch()
 
 
 BOXES = """(() => { const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
