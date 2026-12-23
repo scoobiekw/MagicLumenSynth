@@ -263,6 +263,20 @@ def test_a_widget_bound_to_what_the_patch_no_longer_has_is_a_grey_box_that_plays
     assert not hears(box) and not sends(box)
 
 
+def test_a_copy_of_any_grid_is_as_large_as_the_grid(rig):
+    page = rig.fresh["pages"][0]
+    grids = [(w, f) for w, f in controller_layout.placed(page) if w["kind"] == "choice" and (w.get("settings") or {}).get("columns", 1) > 1]
+    assert grids
+    for w, (_, _, width, height) in grids:
+        section, _ = do(rig, None, do="copy", id=w["id"])
+        copied = next(i for i in {v["id"] for v, _ in controller_layout.placed(controller_layout.drawn(section, rig.fresh)["pages"][0])} if i.startswith("added/"))
+        _, nodes, notes = serve(rig, section)
+        lines = [layout_tree._rect(n) for n in nodes[copied] if layout_tree._TYPES[n[1]] == "RADIO"]
+        groups = max(1, len(nodes[copied]) // len(nodes[w["id"]]))
+        _, _, w1, h1 = layout_tree._union(lines[:len(lines) // groups])
+        assert notes == [] and len(lines) > 1 and abs(w1 - width) <= 2 and abs(h1 - height) <= 2, (w["id"], [w1, h1], [width, height])
+
+
 def test_a_label_and_a_colour_are_served_and_the_tab_picked_leaves_them(rig):
     section, _ = do(rig, None, do="label", id=SATURATION, label="Drive")
     section, _ = do(rig, section, do="colour", id=SATURATION, colour={"rgb": "#ff8800"})

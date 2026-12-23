@@ -604,6 +604,14 @@ def _move(entry, was, now, widget, to=None):
     for n in nodes:
         x, y, w, h = _rect(n)
         _set(n, "frame", _placed([now[0] + (x + ox - was[0]) * sx - tx, now[1] + (y + oy - was[1]) * sy - ty, w * sx, h * sy]))
+        if _name(n).endswith("_card_hatch") and (sx, sy) != (1, 1):         # its rows with it (touchosc_export._hatch)
+            for row in n[5]:
+                x, y, w, h = _rect(row)
+                _set(row, "frame", _placed([x * sx, y * sy, w * sx, h * sy]))
+                text, steps = _label_text(row), int(w * sx // touchosc_export.HATCH_PITCH) + 2
+                for v in row[3]:
+                    if v[0] == "text":
+                        v[3] = v[4] = ("/ " * (steps + 1))[0 if text.startswith("/") else 1:][:2 * steps]
     if follows:
         moves = (widget.get("settings") or {}).get("moves") or {}
         lines = []
@@ -808,10 +816,29 @@ def _copied(entry, widget, frame, page, key, named=None):
     base, own = named or (_name(nodes[0]), _own(_name(nodes[0]), widget["id"]))
     for n in made:
         _renewed(n, key, base, own)
-    x, y, w, h = _rect(nodes[0])
+    rows = [_rect(n) for n in nodes if _TYPES[n[1]] == "RADIO" and _words(n)[:1] == ["grid"]]
+    x, y, w, h = _union(rows) if rows else _rect(nodes[0])          # a grid's frame is all its lines'
     _move((home, (ox, oy), made), [x + ox, y + oy, w, h], frame, widget, to=corner)
     home[5].extend(made)
     return made
+
+
+def _bypasses(group):
+    """Have each card in `group`, and the groups in it, be called after the Bypass on it
+    (<its Bypass>_card: BYPASS_SCRIPT finds the card so, and dims it): on a tab drawn in a group of its
+    own a card is a copy of one tab's, and its Bypass of another's."""
+    kids = {_name(n) for n in group[5]}
+    for n in group[5]:
+        _bypasses(n)
+        if (_TYPES[n[1]] != "BUTTON" or touchosc_export.BYPASS_SCRIPT not in (_prop(n, "script") or "")
+                or _words(n)[:1] == [touchosc_export.OFF] or _name(n) + "_card" in kids):
+            continue
+        card = next((_name(m) for m in group[5] if _TYPES[m[1]] == "BOX" and _name(m).endswith("_card")
+                     and _name(m).removesuffix("_card") not in kids and _inside(_rect(n), _rect(m))), None)
+        for m in group[5] if card is not None else ():
+            if _name(m) == card or _name(m).startswith(card + "_"):         # its edge, its shade and its hatch
+                _set(m, "name", _name(n) + "_card" + _name(m)[len(card):])
+        kids = {_name(m) for m in group[5]}
 
 
 def _offs(group):
@@ -1188,6 +1215,7 @@ def arrange(root, section, palette=None, reading=None, maker=None, read=None):
         for unit in copies:
             _apart_copy(root, unit)
         _offs(nodes[(PAGE, theirs["id"])][0])
+        _bypasses(nodes[(PAGE, theirs["id"])][0])
         ids.update({wid: [n[0] for n in ns] for wid, ns in stand.items()})
     for group, stood in before.values():
         _roomy(group, stood, doc["canvas"])
