@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -134,6 +135,17 @@ def setup_fader(fresh):
     """A fader of a Setup page that plays one control: (its page's id, the widget)."""
     return next((p["id"], w) for p in fresh["pages"] if p["menu"] == "setup" and "tabs" not in p
                 for w, _ in controller_layout.placed(p) if w["kind"] == "fader" and not layout_tree.uncopied(w))
+
+
+def test_a_page_that_has_gone_is_not_given_the_turn(running):
+    h, builder = running
+    gone, back = types.SimpleNamespace(closed=True), types.SimpleNamespace(closed=False)
+    for start in (builder.begin, builder.take):         # it waited behind a slow start, and its socket closed
+        with pytest.raises(ValueError, match="gone"):
+            start(gone)
+        assert builder.editor is None
+    builder.begin(back)
+    assert builder.editor is back
 
 
 # --- an edit, done to the document
@@ -1199,6 +1211,37 @@ def test_the_layout_editors_page_starts_in_edit_mode_by_itself(served):
         wait_for_the_layout(b)
         until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the editor's window never started editing")
         assert b.evaluate("getComputedStyle(document.getElementById('edone')).display") == "none"
+
+
+@in_a_browser
+def test_a_page_whose_connection_goes_before_it_is_told_it_may_edit_asks_again(served, monkeypatch):
+    host, builder, controller = served
+    begin, asked = builder.begin, []
+
+    def lost_the_first_time(who):
+        asked.append(who)
+        state = begin(who)
+        if len(asked) == 1:
+            who.drop()
+        return state
+    monkeypatch.setattr(builder, "begin", lost_the_first_time)
+    with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never asked to edit again")
+        assert len(asked) == 2 and builder.editor is asked[1]
+
+
+@in_a_browser
+def test_a_page_waits_for_a_host_slow_to_let_it_edit(served, monkeypatch):
+    host, builder, controller = served
+    begin = builder.begin
+
+    def slowly(who):                    # every time: a page that gave up after its usual 6 s would never edit
+        time.sleep(7)
+        return begin(who)
+    monkeypatch.setattr(builder, "begin", slowly)
+    with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
+        until_true(b, f"!!(window.__lumen && window.__lumen.builder) && {BUILDER}.on", why="the page never started editing")
 
 
 @in_a_browser

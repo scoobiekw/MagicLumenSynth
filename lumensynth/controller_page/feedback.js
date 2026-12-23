@@ -11,7 +11,7 @@ function touched(k) { const l = listeners.get(k); return !!l && l.some(held); }
 // Going offline forgets the wait, and a reconnect's full sync settles every control.
 const settling = new Map();         // owner id -> when the host's answer stops being waited for
 const asking = new Set();           // owner ids to ask for after the next send
-const SETTLE_WAIT = 15000;          // ms: a last resort; a silent socket is given up after STALE ms first
+const SETTLE_WAIT = 15000;          // ms: a last resort; a silent socket is given up after STALE or BUSY ms first
 function owner(k) { const parts = k.split("/"); return parts.length >= 4 && parts[1] === "lumensynth" ? parts[2] : null; }
 function settle(node) {
   for (const m of node.messages.OSC) {

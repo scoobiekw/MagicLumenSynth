@@ -1140,6 +1140,8 @@ class Builder:
 
     def _start(self, who, taking):
         with self.lock:
+            if getattr(who, "closed", False):      # gone while it waited for the lock: its page asks again on a new socket
+                raise ValueError("The page has gone")
             self._allowed(who, taking)
             was = self.editor if self.editor is not who else None
             self.editor, self.reading, self.told = who, None, None
