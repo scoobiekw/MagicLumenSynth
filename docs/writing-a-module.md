@@ -759,10 +759,11 @@ The host reads the id and version from the manifest. The folder's name is only f
 
 **No new version is needed** for a faster shader that draws the same, a better tip, or a performance
 mark. Additions that change nothing until they are used have been done both ways. Pattern's follow
-spin and the Mixer's later blend modes were added in place, and Interference's Reflected got 0.3.0. A
-new version is safer for a module people already have. An older copy of the app then refuses the
-patch and says to update (`manifest.py:1157`). Without one, it opens the patch, puts the setting it
-doesn't know back to its default, and loses it on the next save (`lumensynth/params.py:255`).
+spin, the Mixer's later blend modes and Feedback's Invert and Contrast were added in place, and
+Interference's Reflected got 0.3.0. A new version is safer for a module people already have. An older
+copy of the app then refuses the patch and says to update (`manifest.py:1157`). Without one, it opens
+the patch, puts the setting it doesn't know back to its default, and loses it on the next save
+(`lumensynth/params.py:255`).
 
 Two more things keep old patches working:
 
