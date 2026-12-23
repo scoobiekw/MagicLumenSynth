@@ -236,7 +236,7 @@ B.MEMORY = (self, env) => {
       let t = 0;
       for (const a of split(m[2])) {
         t++;
-        if (a !== "-") { where[lower(a)] = [m[1], t]; listed++; }
+        if (a !== "-") { (where[lower(a)] = where[lower(a)] || []).push([m[1], t]); listed++; }
       }
     }
   }
@@ -244,11 +244,11 @@ B.MEMORY = (self, env) => {
   const keep = (t, v, value) => { (memory[t] = memory[t] || {})[v] = value; };
   env.onReceiveOSC = message => {
     if (where === null) learn();
-    const w = where[lower(message[0])];
-    if (w === undefined) return false;
+    const places = where[lower(message[0])];
+    if (places === undefined) return false;
     const arg = message[1][0];
-    if (arg !== undefined) keep(w[1], w[0], arg.value);
-    return w[1] !== (env.target || 1);
+    if (arg !== undefined) for (const [v, t] of places) keep(t, v, arg.value);
+    return !places.some(([, t]) => t === (env.target || 1));
   };
   env.onValueChanged = key => {
     if (resume === null && (key === "x" || key === "y")) keep(env.target || 1, key, self.values[key]);
