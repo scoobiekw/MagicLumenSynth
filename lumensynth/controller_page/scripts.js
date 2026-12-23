@@ -357,15 +357,6 @@ B.TAB = (self, env) => {
     }
   }
   env.init = () => { parse(); reshow = true; };
-  // the picked step's label dark where its colour is too light for white (#736), the others white
-  const luminance = c => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) =>
-    sum + w * (c[i] <= 0.04045 ? c[i] / 12.92 : ((c[i] + 0.055) / 1.055) ** 2.4), 0);
-  function inks(picked) {
-    tabs.forEach((t, i) => {
-      const l = self.parent.findByName(self.name + "_" + (i + 1));
-      if (l) l.textColor = i + 1 === picked && luminance(t[3]) > 0.179 ? Color(0.08, 0.08, 0.08) : Color(1, 1, 1);
-    });
-  }
   function noted() {
     const mem = root.findByName(MEMORY);
     if (!mem) return null;
@@ -397,7 +388,6 @@ B.TAB = (self, env) => {
     if (!reshow) note(Math.floor(self.values.x));
     const c = tab[3];
     self.color = Color(c[0], c[1], c[2]);
-    inks(Math.floor(self.values.x) + 1);
     const shown = new Map();
     for (const t of tabs) shown.set(t[0], false);
     shown.set(tab[0], true);
@@ -468,7 +458,7 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
 };
 
 B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose page shows, and that page's own tab
-  const DIM = +param(text, /local DIM = (\S+)/, 0.45);
+  const DIM = +param(text, /local DIM = (\S+)/, 0.7);
   let pages = [], master = null, shown = null;
   function parse() {
     pages = [];

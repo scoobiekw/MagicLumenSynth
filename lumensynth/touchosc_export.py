@@ -594,6 +594,8 @@ def reset_word(entries):
     return "reset:" + "|".join(",".join(e) if isinstance(e, (list, tuple)) else (e or "-") for e in entries)
 
 
+TAB_OFF = 0.7                           # a tab not picked: its colour, this opaque (picked: full)
+
 TAB_SCRIPT = """\
 -- A tab row (MagicLumenSynth#534), as on a rig's pager: the tag is "tabs <page>:<t>:<n>:<rrggbb>
 -- ...", one per step, the last its colour (#568). Picking a step shows that page, hides the others,
@@ -605,31 +607,9 @@ TAB_SCRIPT = """\
 -- every script again; TouchOSC keeps the values of the root's own controls, not a row's inside a
 -- page. So each row notes its step in the root's MEMORY label's text ("<row>:<step> ..."), and once
 -- started takes the step noted there, if any, and shows its page, as when it was picked.
--- The picked step's label (<row>_<k>) is dark where its colour is too light for white (#736:
--- whichever of the two reads better, by its luminance), the others white on their dim colour.
 local MEMORY = "tab_memory"
 local tabs = {}
 local reshow = false
-
-local function luminance(c)
-  local sum = 0
-  for i, w in ipairs({0.2126, 0.7152, 0.0722}) do
-    local v = c[i]
-    if v <= 0.04045 then v = v / 12.92 else v = ((v + 0.055) / 1.055) ^ 2.4 end
-    sum = sum + w * v
-  end
-  return sum
-end
-
-local function inks(picked)
-  for i = 1, #tabs do
-    local l = self.parent:findByName(self.name .. "_" .. i)
-    if l ~= nil then
-      if i == picked and luminance(tabs[i][4]) > 0.179 then l.textColor = Color(0.08, 0.08, 0.08)
-      else l.textColor = Color(1, 1, 1) end
-    end
-  end
-end
 
 local function parse()
   tabs = {}
@@ -692,7 +672,6 @@ function onValueChanged(key)
   if not reshow then note(math.floor(self.values.x)) end   -- not a step reset by a whole layout, before update() reads the note
   local c = tab[4]
   self.color = Color(c[1], c[2], c[3])
-  inks(math.floor(self.values.x) + 1)
   local shown = {}
   for i = 1, #tabs do shown[tabs[i][1]] = false end
   shown[tab[1]] = true
@@ -881,7 +860,7 @@ function update()
   button.tag = "go:" .. page[1]
   box.visible, button.visible, label.visible = true, true, true
 end
-""" % {"dim": 0.45}
+""" % {"dim": TAB_OFF}
 
 SHADE = (0.0, 0.0, 0.0, 0.55)           # a bypassed card's shade over its controls (#727)
 HATCH = (1.0, 1.0, 1.0, 0.22)           # a bypassed card's hatch: faint white slashes (#736)
@@ -2502,7 +2481,6 @@ CONTROLS = ("float", "choice", "toggle", "trigger")             # the parameter 
 # Settings > TouchOSC changed them. A tab continuing another's page ("Logo 2") keeps its colour.
 MASTER_KINDS = ("slot", "matrix")      # plan's master tabs on the master row: the others go under Setup
 STRIP_COLOUR = (0.85, 0.50, 0.15)      # the strip's own controls (the crossfader, its rows): no tab's
-TAB_OFF = 0.45                          # a tab not picked: its colour, this opaque (the rig's tabColorOff, about half)
 
 MARGIN, GAP = 8, 6
 TOP_H = 56                              # the top bar (#727): Perform, Inputs ▾, Routing ▾, Setup ▾, its items

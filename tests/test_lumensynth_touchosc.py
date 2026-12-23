@@ -3105,7 +3105,7 @@ def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
     bar_env = lua.eval("run")(bar, g.bar)
     g.master["values"]["x"] = 2
     bar_env.update()
-    assert g.bar.children[1].color.a == 1 and g.bar.children[3].color.a == 0.45      # Perform lit, Setup dim
+    assert g.bar.children[1].color.a == 1 and g.bar.children[3].color.a == touchosc_export.TAB_OFF      # Perform lit, Setup dim
     g.setupm.visible = True
     g.opener["values"]["x"] = 1
     opener.onValueChanged("x")
@@ -3117,11 +3117,11 @@ def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
     tile.onValueChanged("x")
     assert (g.master["values"]["x"], g.setup_tabs["values"]["x"], g.inputs.visible) == (0, 2, False)
     bar_env.update()
-    assert g.bar.children[3].color.a == 1 and g.bar.children[1].color.a == 0.45
+    assert g.bar.children[3].color.a == 1 and g.bar.children[1].color.a == touchosc_export.TAB_OFF
     assert (g.tab.visible, g.tab.tag, g.tab_label["values"]["text"]) == (True, "go:0:setup_tabs:2", "NDI PTZ")
     g.master["values"]["x"] = 2
     bar_env.update()
-    assert g.tab.visible and g.bar.children[4].color.a == 0.45      # kept, dim
+    assert g.tab.visible and g.bar.children[4].color.a == touchosc_export.TAB_OFF      # kept, dim
 
 
 def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
@@ -3197,31 +3197,22 @@ def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(ins
     assert prop(kids[row + "_label"], "outlineStyle") == "0"
 
 
-def test_a_picked_tab_s_label_is_dark_on_a_light_colour_in_lua():
-    """#736: white fails on the light palette entries (yellow, light green, light blue). TAB_SCRIPT
-    makes the picked step's label dark where that reads better (luminance over 0.179), white on a
-    dark colour, and every unpicked step's white on its dim colour, for any palette."""
+def test_every_tabs_label_stays_white_on_any_colour_in_lua():
+    """The maintainer's choice (2026-12-23, over #736's dark ink on light colours): a picked tab stands
+    out by its full colour, the others at TAB_OFF, and TAB_SCRIPT leaves every label as made, white."""
     te = touchosc_export
     lua = lua_tree()
     lua.execute("""
       root = make("root"); make("tab_memory", root, {values = {text = ""}})
       bar = make("bar", root)
-      p1 = make("p1", root); p2 = make("p2", root); p3 = make("p3", root)
-      row = make("tabs", bar, {tag = "tabs p1:1:1:ffff00 p2:1:1:0000ff p3:1:1:00a8ad"})
-      for k = 1, 3 do make("tabs_" .. k, bar, {values = {text = "T" .. k}}) end
+      p1 = make("p1", root); p2 = make("p2", root)
+      row = make("tabs", bar, {tag = "tabs p1:1:1:ffff00 p2:1:1:0000ff"})
+      for k = 1, 2 do make("tabs_" .. k, bar, {values = {text = "T" .. k}, textColor = "as made"}) end
       function sendOSC() end
     """)
     g = lua.globals()
     env = lua.eval("run")(te.TAB_SCRIPT, g.row)
-
-    def ink(k):                                                          # tabs_k's text colour
-        return round(g.bar.children[k + 1].textColor.r, 2)
-
-    env.onValueChanged("x")                                              # yellow picked: dark
-    assert [ink(k) for k in (1, 2, 3)] == [0.08, 1, 1]
-    g.row["values"]["x"] = 1
-    env.onValueChanged("x")                                              # blue picked: white
-    assert [ink(k) for k in (1, 2, 3)] == [1, 1, 1]
-    g.row["values"]["x"] = 2
-    env.onValueChanged("x")                                              # the rig's teal: dark
-    assert [ink(k) for k in (1, 2, 3)] == [1, 1, 0.08]
+    for step in (0, 1):                                                  # yellow picked, then blue
+        g.row["values"]["x"] = step
+        env.onValueChanged("x")
+        assert [g.bar.children[k + 1].textColor for k in (1, 2)] == ["as made"] * 2
