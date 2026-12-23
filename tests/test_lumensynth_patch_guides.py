@@ -100,6 +100,8 @@ def test_a_patch_file_without_a_known_category_still_opens_from_the_menu(tmp_pat
     grouped = dict(bundled.categories())
     assert grouped[bundled.CATEGORIES[0]] == ["Kept"]
     assert grouped[bundled.OTHER] == ["Odd", "Plain"]
+    (tmp_path / "a.json").write_text(json.dumps({"name": "Plain, renamed"}), encoding="utf-8")      # read again as it changes
+    assert dict(bundled.categories())[bundled.OTHER] == ["Odd", "Plain, renamed"]
 
 
 @pytest.mark.parametrize("stem, doc", patch_files(), ids=[s for s, _ in patch_files()])
