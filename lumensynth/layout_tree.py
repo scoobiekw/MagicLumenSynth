@@ -1811,8 +1811,9 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
             home[5].extend(made)
             stands(wid, made)
         return
-    if like is None and not makes and maker is not None and maker.gone(w):          # of any kind: what it plays is gone
-        rig.gone[wid] = maker.gone(w)
+    gone = maker.gone(w, page.get("tabs", [])) if like is None and not makes and maker is not None else None
+    if gone:                                        # of any kind: what it plays is gone
+        rig.gone[wid] = gone
         for home, corner, _ in homes:
             made = layout_controls.unbound(_own("made", wid), [frame[0] - corner[0], frame[1] - corner[1], *frame[2:]],
                                            f"{wid}|{_name(home)}", rig.gone[wid])

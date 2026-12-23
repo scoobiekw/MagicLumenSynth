@@ -992,8 +992,8 @@ class Locked:
     def make(self, *args):
         return self.host.read(lambda: self._maker().make(*args))
 
-    def gone(self, widget):
-        return self.host.read(lambda: self._maker().gone(widget))
+    def gone(self, widget, tabs=()):
+        return self.host.read(lambda: self._maker().gone(widget, tabs))
 
 
 HELD = "Another controller is editing the layout"     # why a page is refused while another has the turn

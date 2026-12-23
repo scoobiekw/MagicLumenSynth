@@ -444,7 +444,7 @@ function fillAdd() {                    // every control the patch can have, the
   const modules = patchGroups(page, () => true);
   for (const m of modules) if (m.id && whole.has(m.id)) m.rows.unshift(whole.get(m.id));
   listed(`Drag one onto the page${alone().only ? ", for this tab alone" : ""}, or touch it to add it in the middle`,
-         [{key: "tray", label: "Not on this page", rows: tray(page).map(u => ({name: called(u.address), bind: u.bind, tab: u.tab}))}, groups, ...modules, ...made], p => { if (!lifted) add(p, [W / 2, H / 2]); }, fillAdd);
+         [{key: "tray", label: "Not on this page", rows: tray(page).map(u => ({name: called(u.address), bind: u.bind, from: u.from, tab: u.tab}))}, groups, ...modules, ...made], p => { if (!lifted) add(p, [W / 2, H / 2]); }, fillAdd);
 }
 function add(row, centre) {
   addedFrom = new Set(widgets().map(i => i.id));

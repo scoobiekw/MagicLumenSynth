@@ -254,6 +254,34 @@ def test_an_edited_page_whose_module_is_gone_is_still_in_its_menu_all_of_it_unbo
     assert state["unbound"] == {} and not grey(rig.nodes(w["id"]))
 
 
+def test_a_nest_page_whose_matrix_is_gone_is_all_unbound_and_comes_back_with_it(running):  # noqa: F811
+    rig = Rig(*running)
+    page = page_of(rig.builder.state(), "nest:sources")
+    rig.edit(**moved(page, next(w for w, _ in controller_layout.placed(page) if w["kind"] == "crosspoint")))
+    state = rig.app({"op": "remove_instance", "id": page["tabs"][0]["matrix"]})
+    follow = [w["id"] for w, _ in controller_layout.placed(page) if w["kind"] in ("crosspoint", "mark_fader", "mark_xy", "preset")]
+    assert follow and state["notes"] == [] and set(follow) <= set(state["unbound"])
+    assert all(grey(rig.nodes(wid)) for wid in follow)
+    state = rig.app({"op": "undo"})
+    assert state["unbound"] == {} and state["notes"] == []
+
+
+def test_everything_in_the_tray_can_be_added(running):  # noqa: F811
+    rig = Rig(*running)
+    fresh, offered = rig.builder.reading["fresh"], rig.builder.reading["offered"]
+    doc = copy.deepcopy(fresh)
+    for page in doc["pages"]:
+        controller_layout.mark_edited(page, [None] + [t["id"] for t in page.get("tabs", [])])
+        page["widgets"] = [w for w in page["widgets"] if w["kind"] == "tab_row"]
+    section = controller_layout.stored(doc)
+    tray = controller_layout.drawn(section, fresh)["unplaced"]
+    assert "/lumensynth/tap" in [u["address"] for u in tray]
+    for u in tray:
+        how = {"from": u["from"]} if "from" in u else {"bind": u["bind"]}
+        now, _ = layout_builder.edit(section, fresh, {"do": "add", "page": u["page"], "centre": [500, 400], **how, **({"only": u["tab"]} if "tab" in u else {})}, offered)
+        assert not [v for v in controller_layout.drawn(now, fresh)["unplaced"] if (v["address"], v["page"]) == (u["address"], u["page"])], u
+
+
 @in_a_browser
 def test_the_page_says_what_an_unbound_widget_played_and_lists_the_tray_to_add_from(served):  # noqa: F811
     host, builder, controller = served

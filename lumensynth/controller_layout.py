@@ -556,7 +556,8 @@ def addresses(w):
 
 def _unplaced(doc, fresh):
     """The unplaced tray of `doc` as drawn: [{"address", "page", "tab": where it is one tab's, "bind":
-    what a control of it is bound by}] of what the generator puts on a page of `fresh` where that
+    what a control of it is bound by, "from": the generator's widget to copy, for what is no module's
+    parameter (Tap)}] of what the generator puts on a page of `fresh` where that
     page, or that tab, is edited in `doc`, and neither the page nor one of the user's own plays."""
     pages = {p["source"]: p for p in doc["pages"] if "source" in p}
     own = {a for p in doc["pages"] if "source" not in p for w, _ in placed(p) for a in addresses(w)}
@@ -568,10 +569,11 @@ def _unplaced(doc, fresh):
         owned, scoped = _owned(page), scopes(theirs)
         has = own | {a for w, _ in placed(page) for a in addresses(w)}
 
-        def tell(address, bind, tab=None, page=page):
+        def tell(address, bind, tab=None, page=page, w=None):
             if (page["id"], address) not in told:
                 told.add((page["id"], address))
-                out.append({"address": address, "page": page["id"], **({"tab": tab} if tab is not None else {}), "bind": bind})
+                out.append({"address": address, "page": page["id"], **({"tab": tab} if tab is not None else {}), "bind": bind,
+                            **({"from": w["id"]} if address.count("/") < 3 else {})})
         for w, _ in placed(theirs):
             bind = {k: v for k, v in (w.get("bind") or {}).items() if k in ADDRESSES}
             missing = [a for a in addresses({"bind": bind}) if a not in has]
@@ -583,18 +585,18 @@ def _unplaced(doc, fresh):
             if on == [None] and len(missing) == len(addresses({"bind": bind})):         # all of it, as the generator has it
                 tabs = {t["id"] for t in page.get("tabs", [])}
                 bind = {k: {t: a for t, a in v.items() if t in tabs} or first(v) if isinstance(v, dict) else v for k, v in bind.items()}
-                tell(missing[0], bind)
+                tell(missing[0], bind, w=w)
                 told.update((page["id"], a) for a in missing)
                 continue
             for tab in on:
                 each = {k: v.get(tab) if isinstance(v, dict) and tab is not None else first(v) for k, v in bind.items()}
                 lacks = {k: a for k, a in each.items() if a in missing}
                 if lacks and len(lacks) == len(each):
-                    tell(next(iter(lacks.values())), each, tab)
+                    tell(next(iter(lacks.values())), each, tab, w=w)
                     told.update((page["id"], a) for a in lacks.values())
                 elif w["kind"] == "xy":             # a pad's other axis has a control already
                     for a in lacks.values():
-                        tell(a, {"address": a}, tab)
+                        tell(a, {"address": a}, tab, w=w)
     return out
 
 

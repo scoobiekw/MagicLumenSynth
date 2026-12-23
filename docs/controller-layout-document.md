@@ -276,7 +276,7 @@ as ever. A tray entry whose address goes is dropped.
 Built (scoobiekw/MagicLumenSynth#839). The tray is worked out as the document is drawn
 (`controller_layout.drawn`) and not stored: it is what the generator would put on a page, or a tab,
 that is edited, and that neither that page nor one of the user's own plays (`bind`: what a control
-of it is bound by). So a control deleted from an edited page is in its tray too, and whatever is put
+of it is bound by; `from`: the generator's widget to copy instead, for one that is no module's parameter, as Tap). So a control deleted from an edited page is in its tray too, and whatever is put
 back leaves it. What follows a Matrix's routing is not listed. **Add…** counts it, and lists it first, as "Not on this page".
 
 ## When the patch changes under an edited page

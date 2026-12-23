@@ -142,12 +142,13 @@ class Maker:
     def __init__(self, patch, instances, saved=None, thumbs=False):
         self.pp = touchosc_export._Patch(patch, instances, saved, thumbs)
 
-    def gone(self, widget):
-        """The address, or the Matrix, that `widget` plays when nothing it plays is in the patch, else None."""
-        named = (widget.get("settings") or {}).get("matrix"), (widget.get("bind") or {}).get("matrix")
-        ids = [m for m in named if isinstance(m, str) and not m.startswith("{")]
+    def gone(self, widget, tabs=()):
+        """The address, or the Matrix, that `widget` plays when nothing it plays is in the patch,
+        else None. `tabs`: its page's: a Nest control ("{matrix}") plays their Matrix's outputs."""
+        named = [m for m in ((widget.get("settings") or {}).get("matrix"), (widget.get("bind") or {}).get("matrix")) if isinstance(m, str)]
+        ids = [m for m in named if not m.startswith("{")] or [t["matrix"] for t in tabs if named and t.get("matrix")]
         if ids:
-            return None if ids[0] in self.pp.instances else ids[0]
+            return None if any(i in self.pp.instances for i in ids) else ids[0]
         played = controller_layout.addresses(widget)
         if not played or any(self.pp.resolve(*where) for where in map(_split, played) if where):
             return None
