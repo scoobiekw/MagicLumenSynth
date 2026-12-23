@@ -317,13 +317,14 @@ def test_the_layout_editor_opens_one_window_and_shows_only_this_computers_page(m
     class Editor:
         def __init__(self, title, url, **size):
             done.append(url)
+            assert size["maximized"]                    # else its edit bar can be below a small screen
             self.events = types.SimpleNamespace(closed=Closed())
 
         def load_url(self, url):
             done.append(("load", url))
 
-        def restore(self):
-            pass
+        def maximize(self):
+            done.append("full")
 
         def show(self):
             done.append("front")
@@ -334,7 +335,7 @@ def test_the_layout_editor_opens_one_window_and_shows_only_this_computers_page(m
     first, second = "http://127.0.0.1:9110/?k=A&host=1", "http://127.0.0.1:9110/?k=B&host=1"
     for url in (first, first, second):                  # the second: a new pairing code since
         api.layout_editor(url)
-    assert done == [first, "front", ("load", second), "front"]
+    assert done == [first, "full", "front", ("load", second), "full", "front"]
     api._editor.events.closed[0]()
     api.layout_editor(second)
     assert done[-1] == second
