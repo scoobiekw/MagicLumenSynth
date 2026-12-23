@@ -10,7 +10,7 @@ MODES = ["mask", "mask_inverted", "luma_mask", "luma_mask_inverted"]
 FIRST = 6                               # len(blend.MODES): the first mask mode's index
 LUMA = np.array([0.2126, 0.7152, 0.0722])  # Rec.709
 REVEAL = "reveal"                       # the last of blends.SHARED: the top arrives brightest first
-REVEAL_SOFT, REVEAL_FINE, REVEAL_COARSE, REVEAL_POWER = 0.15, 24, 8, 16.0        # shaders/LumenReveal.glsl
+REVEAL_SOFT, REVEAL_GRID, REVEAL_POWER = 0.15, 24, 16.0        # shaders/LumenReveal.glsl
 
 
 def keep(top, mode):
@@ -29,14 +29,14 @@ def mask_np(below, top, mode, strength=1.0):
     return below * (1.0 - strength * (1.0 - keep(top, mode)))[..., None]
 
 
-def reveal_share(top, x, grid=REVEAL_FINE):
+def reveal_share(top, x):
     """How much of `top` shows at each pixel with the crossfade at x: its brightest parts first,
     spread over the whole fader by the picture's own dark end, bright end and mean. A flat picture
-    dissolves. `grid`: the pixels measured, across and down (the Compositor's: REVEAL_COARSE)."""
+    dissolves."""
     k = np.clip(np.asarray(top, dtype=np.float64)[..., :3] @ LUMA, 0.0, 1.0) ** (1 / 2.2)
     if x <= 0.0 or x >= 1.0:
         return np.full_like(k, x)
-    rows, cols = (((np.arange(grid) + 0.5) / grid * n).astype(int) for n in k.shape)
+    rows, cols = (((np.arange(REVEAL_GRID) + 0.5) / REVEAL_GRID * n).astype(int) for n in k.shape)
     seen = k[::-1][np.ix_(rows, cols)]                  # the shader counts rows from the bottom
     dark = 1.0 - ((1.0 - seen) ** REVEAL_POWER).mean() ** (1 / REVEAL_POWER)
     bright = (seen ** REVEAL_POWER).mean() ** (1 / REVEAL_POWER)
@@ -49,7 +49,7 @@ def reveal_share(top, x, grid=REVEAL_FINE):
     return x + (share - x) * contrast
 
 
-def reveal_np(below, top, x, grid=REVEAL_FINE):
+def reveal_np(below, top, x):
     """`top` arriving over `below` with the crossfade at x: 0 is `below` alone, 1 `top` alone."""
-    share = reveal_share(top, x, grid)[..., None]
+    share = reveal_share(top, x)[..., None]
     return np.asarray(below, dtype=np.float64) * (1.0 - share) + np.asarray(top, dtype=np.float64) * share

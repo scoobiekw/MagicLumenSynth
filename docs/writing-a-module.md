@@ -609,6 +609,7 @@ Most modules have one pass. A blur, say, needs more: each pass before the last d
 |---|---|
 | `fragment` | The GLSL file, in the module's folder. |
 | `include` | Files put in front of it, looked for in the module's folder and then in `shaders/` (`manifest.py:982`). |
+| `vertex` | The last pass only: `{"file", "include"}`, a vertex stage of its own, for what is the same over the whole frame (the Mixer's `reveal.vert` measures a picture once). It has 16 textures of its own. |
 | `target` | The name it draws into. Every pass but the last has one, and the last never does. |
 | `format` | `"rgba16f"` (without it) or `"rgba32f"`, for positions and the like. |
 | `scale` | A whole number from 1 to 8: the target is the canvas's size divided by it. |

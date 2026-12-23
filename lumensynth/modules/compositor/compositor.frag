@@ -23,7 +23,7 @@
 // full blend comes at 1, as a layer stack's multiply does. The earlier modes draw as they did.
 //
 // Reveal (LumenReveal.glsl) brings the layer in over what is beneath brightest parts first as its
-// opacity rises: 0 the layers beneath, 1 the layer over them (Alpha). At either end it isn't measured.
+// opacity rises: 0 the layers beneath, 1 the layer over them (Alpha). reveal.vert measures it.
 //
 // The host's compositor service (services.py) binds the wired layers in z order, bottom first, to
 // layer_1 .. layer_<layer_count>, with each one's wire kind, opacity and mode at the same index
@@ -57,6 +57,10 @@ uniform int layer_kind[MOST];
 uniform float layer_opacity[MOST];
 uniform int layer_mode[MOST];
 
+flat in vec4 layer_dark[4];         // reveal.vert's
+flat in vec4 layer_bright[4];
+flat in vec4 layer_mean[4];
+
 layout(location = 0) out vec4 picture;
 
 vec4 fetch(sampler2D s)
@@ -86,22 +90,7 @@ vec4 layer(int i)                   // the i-th layer up (0-based), as its wire 
 
 vec4 measured(int i)                // the i-th layer up, for Reveal
 {
-    if (i == 0) return reveal_measure(layer_1, layer_kind[i], REVEAL_COARSE);
-    if (i == 1) return reveal_measure(layer_2, layer_kind[i], REVEAL_COARSE);
-    if (i == 2) return reveal_measure(layer_3, layer_kind[i], REVEAL_COARSE);
-    if (i == 3) return reveal_measure(layer_4, layer_kind[i], REVEAL_COARSE);
-    if (i == 4) return reveal_measure(layer_5, layer_kind[i], REVEAL_COARSE);
-    if (i == 5) return reveal_measure(layer_6, layer_kind[i], REVEAL_COARSE);
-    if (i == 6) return reveal_measure(layer_7, layer_kind[i], REVEAL_COARSE);
-    if (i == 7) return reveal_measure(layer_8, layer_kind[i], REVEAL_COARSE);
-    if (i == 8) return reveal_measure(layer_9, layer_kind[i], REVEAL_COARSE);
-    if (i == 9) return reveal_measure(layer_10, layer_kind[i], REVEAL_COARSE);
-    if (i == 10) return reveal_measure(layer_11, layer_kind[i], REVEAL_COARSE);
-    if (i == 11) return reveal_measure(layer_12, layer_kind[i], REVEAL_COARSE);
-    if (i == 12) return reveal_measure(layer_13, layer_kind[i], REVEAL_COARSE);
-    if (i == 13) return reveal_measure(layer_14, layer_kind[i], REVEAL_COARSE);
-    if (i == 14) return reveal_measure(layer_15, layer_kind[i], REVEAL_COARSE);
-    return reveal_measure(layer_16, layer_kind[15], REVEAL_COARSE);
+    return vec4(layer_dark[i / 4][i % 4], layer_bright[i / 4][i % 4], layer_mean[i / 4][i % 4], 1.0);
 }
 
 vec3 straight(vec4 v)
@@ -120,8 +109,7 @@ void main()
         if (lumen_is_mask(m))
             below = lumen_mask(below, v, o, m);
         else if (m == LUMEN_REVEAL)
-            below = mix(below, blendLayers(straight(below), below.a, straight(v), v.a, 0),
-                        o <= 0.0 || o >= 1.0 ? o : reveal_share(v, measured(i), o));
+            below = mix(below, blendLayers(straight(below), below.a, straight(v), v.a, 0), reveal_share(v, measured(i), o));
         else if (lumen_is_blend(m))                 // the layer's coverage x its opacity
             below = lumen_blend(straight(below), below.a, straight(v), v.a * o, m);
         else if (m == XOR || m == INTERSECT)

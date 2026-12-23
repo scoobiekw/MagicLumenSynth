@@ -148,6 +148,11 @@ the host reads the manifest and runs the passes. A manifest says:
                     fragment, not in the includes passes share); a repeated pass
                     sees int pass_index (0 ..) and pass_count, so no parameter of such a module may
                     be named pass_<anything>. A per-port pass runs alone (graph.py).
+                    The last may say "vertex": {"file": "x.vert", "include": [...]}, its vertex stage in
+                    place of the host's: what is the same for the whole frame, worked out once a corner
+                    and handed on as `flat out`. It sees what the fragment sees (its uniforms and
+                    samplers, 16 of its own), writes gl_Position over the canvas from gl_VertexID (0 .. 2,
+                    readback.VERTEX), and includes nothing that takes derivatives (MoireField.glsl).
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
                     and the host reads its input itself (the Viewer: viewers.py).
   services          host services the module needs, by name (services.py), e.g. ["light"].
@@ -374,6 +379,7 @@ class Manifest:
     file: str = field(default=None, compare=False)          # the file a shader's or plugin's module was read from
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
+    vertex: str = ""            # its own pass's vertex stage, includes resolved (none: the host's)
     rests: str = None           # a mixed module's float parameter: at rest also while it is at its range's low end
     missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
 
@@ -887,6 +893,16 @@ def _pass_source(raw, folder, where):
     return "\n".join(src), src[-1]
 
 
+def _vertex_source(raw, folder, where):
+    """A pass's own vertex stage (its includes, then its file), "" for one that has none."""
+    v = raw.get("vertex")
+    if v is None:
+        return ""
+    if not isinstance(v, dict):
+        raise ManifestError(f"{where}: a pass's vertex is {{\"file\", \"include\"}}, not {v!r}")
+    return _pass_source({"fragment": v.get("file"), "include": v.get("include", [])}, folder, where)[0]
+
+
 def _reads(src):
     """The targets a pass's GLSL reads (the pass_<target> it names)."""
     return set(_READS.findall(src)) - {"index", "count"}
@@ -1033,6 +1049,9 @@ def load_manifest(folder):
     if passes and "target" in passes[-1]:
         raise ManifestError(f"{where}: the last pass is the module's own: it draws its outputs, not a target")
     src, own = _pass_source(passes[-1], folder, where) if passes else ("", "")
+    vertex = _vertex_source(passes[-1], folder, where) if passes else ""
+    if any("vertex" in p for p in passes[:-1]):
+        raise ManifestError(f"{where}: only the last pass has a vertex stage of its own")
     prepasses = _prepasses(passes[:-1], own, folder, outputs, params, where) if passes else ()
     if prepasses and any(p.grows for p in outputs):
         raise ManifestError(f"{where}: a per-port pass (a growing output row) runs alone: no passes before it")
@@ -1041,7 +1060,7 @@ def load_manifest(folder):
     if unknown:
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
-                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses,
+                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex,
                     rests=_rests(raw, mix, params, where))
 
 

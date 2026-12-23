@@ -21,8 +21,7 @@
      "tip": "When Auto starts its fade: at once, or on the master clock's next beat or bar"}
   ],
   "passes": [
-    {"fragment": "brightness.frag", "include": ["LumenMask.glsl", "LumenReveal.glsl"], "target": "brightness", "scale": 8, "format": "rgba32f",
-     "when": {"parameter": "mode", "in": ["reveal"]}},
-    {"fragment": "mixer.frag", "include": ["MoireField.glsl", "LumenMask.glsl", "LumenBlend.glsl", "LumenReveal.glsl"]}
+    {"fragment": "mixer.frag", "include": ["MoireField.glsl", "LumenMask.glsl", "LumenBlend.glsl", "LumenReveal.glsl"],
+     "vertex": {"file": "reveal.vert", "include": ["LumenMask.glsl", "LumenReveal.glsl"]}}
   ]
 }
