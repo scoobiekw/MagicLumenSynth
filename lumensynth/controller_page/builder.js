@@ -735,11 +735,12 @@ window.addEventListener("keydown", e => {
 // phone's, only plays, whatever the setting says. The editor's own window always edits
 const mouse = matchMedia("(hover: hover) and (pointer: fine)");
 let allowed = false;
-mouse.addEventListener("change", () => builder.offered(allowed));     // a mouse came or went
+mouse.onchange = () => builder.offered(allowed);      // a mouse came or went (not addEventListener: Safari has it from 14)
 builder.offered = may => {              // whether pages may edit: on connect, and whenever the setting changes
   allowed = may;
   may = may && (HOST || mouse.matches);
   document.documentElement.classList.toggle("can-edit", !!may);
+  if (!may && allowed && (on || wanted)) ask("end");      // its mouse went: the turn is free for another page
   if (!may && on) leave();
 };
 builder.hello = h => {

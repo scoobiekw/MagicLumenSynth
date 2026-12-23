@@ -510,6 +510,11 @@ case("CHOICE+SPARE", "a grid's last line of one choice: its second cell is empty
          hear("/a/blend", "add"), expect(x=0, sent=[]), hand("x", 1), expect(x=0, sent=[])],
      around=[node("blend", "RADIO")])
 
+case("CHOICE+SPARE", "a grid's last line of one choice, picked as its script starts: the empty cell leaves it picked",
+     node("blend_line2", "RADIO", tag="grid /a/blend add", steps=2, x=0), [
+         init(), hear("/a/blend", "add"), hand("x", 1), expect(x=0, sent=[])],
+     around=[node("blend", "RADIO")])
+
 case("OFF", "lit while the host's choice is off; pressed, off; let go, the choice last heard",
      node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror horizontal", messages=(True, False)), [
          init(), hear("/a/mirror", "off"), expect(took=[True], x=1, sent=[]),

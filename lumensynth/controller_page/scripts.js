@@ -157,7 +157,7 @@ B.CHOICE = (self, env, text) => {
 
 B.SPARE = (self, env) => {            // the empty cell after a grid's last choice: picked, the line shows again what it did
   const pick = env.onValueChanged;
-  let shown = -1, back = false;
+  let shown = self.values.x, back = false;                // a layout sent again keeps each control's value
   env.onValueChanged = key => {
     if (key === "x") {
       if (back) return;

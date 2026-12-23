@@ -4,6 +4,7 @@ on the Performance instrument in a browser."""
 import json
 import os
 import sys
+import time
 
 import pytest
 
@@ -13,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import page_probe  # noqa: E402
+from controller_browser import WAIT  # noqa: E402
 from controller_browser import in_a_browser  # noqa: E402
 from controller_browser import until_true  # noqa: E402
 from controller_browser import wait_for_the_layout  # noqa: E402
@@ -308,7 +310,7 @@ def test_in_a_narrow_window_every_button_of_the_bar_is_on_screen_and_clear_of_th
 @in_a_browser
 def test_a_tablet_only_plays_and_a_page_with_a_mouse_is_offered_the_editor(served):  # noqa: F811
     """The user, 2026-12-22: "let's remove editor control from iPad. The editor to be useful is a keyboard and mouse tool"."""
-    _, _, controller = served
+    _, builder, controller = served
     offered = "getComputedStyle(document.getElementById('ebtn')).display !== 'none'"
     with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1060, 600), gpu=False) as b:
         wait_for_the_layout(b)
@@ -319,6 +321,10 @@ def test_a_tablet_only_plays_and_a_page_with_a_mouse_is_offered_the_editor(serve
         b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
         until_true(b, "matchMedia('(pointer: coarse)').matches", why="the browser never passed for a tablet")
         until_true(b, f"!({offered}) && !{BUILDER}.on", why="a tablet is still offered the editor")
+        end = time.monotonic() + WAIT
+        while builder.editor is not None:                               # another page may edit now
+            assert time.monotonic() < end, "the page kept the turn at editing"
+            time.sleep(0.05)
         b.call("Page.reload")
         wait_for_the_layout(b)
         until_true(b, "document.body.className === 'on'")

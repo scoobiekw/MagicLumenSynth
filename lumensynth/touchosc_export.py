@@ -281,7 +281,7 @@ SPARE_SCRIPT = """\
 -- A grid's last line of one choice for MagicLumenSynth (after CHOICE_SCRIPT): drawn as two steps,
 -- since TouchOSC draws a row of one as two, the second an empty cell. Picked, it sends nothing and
 -- the line shows again what it did.
-local pick, shown, back = onValueChanged, -1, false
+local pick, shown, back = onValueChanged, self.values.x, false
 function onValueChanged(key)
   if key == "x" then
     if back then return end
