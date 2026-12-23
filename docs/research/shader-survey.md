@@ -575,6 +575,19 @@ Watercolour's wash.
 
 ## 10. Decisions for the maintainer
 
+> **Decided on 2026-12-23**, after this page was written:
+>
+> - **Tickets filed**: Colour map (#871), Displace (#872), Feedback's Invert and Contrast (#873),
+>   Flow (#874), Watercolour (#875) and Half size for imported shaders (#876) are being built and
+>   land as one bundle. For later: field-driven Color, RGB shift and Twirl (#877), Complex map
+>   (#878), Noise field (#879), library Groups (#880).
+> - **1**: the ISF pack was imported on the show PC. **2**: Feedback's two controls go in place.
+>   **3**: Watercolour has both washes as a choice, and Edges' Paint passes move to `shaders/`.
+>   **4**: the names are Colour map and Flow. **5**: native generators only where they send a
+>   field (#879). **6**: yes, now (#876). **8**: all in one bundle. **9**: the folder was filled
+>   from the maintainer's own NestDrop favourites.
+> - **7** (one sprite pass for #806 and for particles) is still open.
+
 1. **Import the ISF pack now?** It is MIT. Importing it on the show PC costs nothing; bundling any
    of it with the app would need its notice in THIRD_PARTY_NOTICES.md.
 2. **Changes to released modules: in place, or new versions?** Feedback's Invert and Contrast
