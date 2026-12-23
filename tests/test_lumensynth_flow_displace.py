@@ -6,7 +6,12 @@ way it moves. Each module's own tests use a stand-in for the other; this one wir
 import numpy as np
 import pytest
 
-from test_lumensynth_flow import EDGE, H, SPEED, W, Rig, ctx  # noqa: F401  (ctx: the GL fixture)
+from test_lumensynth_flow import EDGE
+from test_lumensynth_flow import SPEED
+from test_lumensynth_flow import H
+from test_lumensynth_flow import Rig
+from test_lumensynth_flow import W
+from test_lumensynth_flow import ctx  # noqa: F401  (the GL fixture)
 
 COLS, ROWS = np.meshgrid(np.arange(W, dtype=np.float64), np.arange(H, dtype=np.float64))
 
