@@ -325,6 +325,9 @@ def _lines(text, width, height):
             if lines[-1] and len(lines[-1] + part) * e.TEXT_PX[size] > width:
                 lines.append("")
             lines[-1] += part
+        if size == sizes[-1]:                       # narrower than a word: broken anywhere
+            most = max(1, int(width // e.TEXT_PX[size]))
+            lines = [line[k:k + most] for line in lines for k in range(0, len(line), most)]
         if all(len(line) * e.TEXT_PX[size] <= width for line in lines) and (len(lines) == 1 or len(lines) * (size + 3) <= height):
             return size, lines
     return sizes[-1], [text]

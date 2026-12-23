@@ -160,6 +160,8 @@ def test_the_address_on_an_unbound_box_is_broken_over_lines_where_it_is_too_long
         assert all(len(t) * touchosc_export.TEXT_PX[size] <= width for t in texts)
         tops = [layout_tree._rect(n) for n in nodes[1:]]
         assert all(20 <= y and y + h <= 20 + height for _, y, _, h in tops) and len({n[0] for n in nodes}) == len(nodes)
+    narrow = [layout_tree._label_text(n) for n in layout_controls.unbound("w", [0, 0, 26, 168], "k", "/lumensynth/uvc1_color/saturation")[1:]]
+    assert "".join(narrow) == "uvc1_color/saturation" and max(map(len, narrow)) * touchosc_export.TEXT_PX[7] <= 26
     assert len(layout_controls.unbound("w", [0, 0, 20, 10], "k", "/lumensynth/uvc1_color/saturation")) == 2     # no room for lines
 
 
@@ -248,19 +250,30 @@ def test_a_side_that_loses_a_module_shows_it_unbound_on_its_tab_and_the_others_p
     boxes = [n for n in nodes if layout_tree._TYPES[n[1]] == "BOX" and not sends(n) and not hears(n)]
     played = {a.removesuffix("/norm") for n in nodes for a in sends(n)}
     assert boxes and address not in played and played >= set(w["bind"]["address"].values()) - {address}
+    for v, (x, y, width, height) in controller_layout.placed(now):       # a grid's lines fill its frame, and no more
+        lines = [n for n in rig.nodes(v["id"]) if (layout_tree._prop(n, "tag") or "").startswith("grid ")]
+        for k in range(0, len(lines), 3) if len(lines) % 3 == 0 and (v.get("settings") or {}).get("columns") == 2 else ():
+            _, _, w1, h1 = layout_tree._union([layout_tree._rect(n) for n in lines[k:k + 3]])
+            assert abs(w1 - width) <= 2 and abs(h1 - height) <= 2, v["id"]
     # each Mirror grid's Off, a copy or made, finds the grid beside it and that finds it (OFF_SCRIPT, CHOICE_SCRIPT)
-    offs, todo = [], [rig.builder.layout.root]
+    offs, cards, todo = [], [], [rig.builder.layout.root]
     while todo:
         group = todo.pop()
         todo.extend(group[5])
         kids = {layout_tree._name(n): n for n in group[5]}
         for n in group[5]:
-            tag = (layout_tree._prop(n, "tag") or "").split()
+            tag, name = (layout_tree._prop(n, "tag") or "").split(), layout_tree._name(n)
+            if name.endswith("_card_hatch"):        # inside its card, whatever that was scaled to
+                _, _, width, height = layout_tree._rect(n)
+                assert all(x >= 0 and y >= 0 and x + w1 <= width + 1 and y + h1 <= height + 1 for x, y, w1, h1 in map(layout_tree._rect, n[5])), name
+            if name.endswith("_card") and layout_tree._name(group).startswith("perform_side_"):
+                cards.append(name.removesuffix("_card") in kids)            # its Bypass dims it
             if tag[:1] == ["off"]:
                 lines = [layout_tree._prop(kids[k], "tag").split() for k in (tag[2], tag[2] + "_line2", tag[2] + "_line3")]
                 assert layout_tree._name(n) == tag[2] + "_bypass" and tag[2] + "_bypass_label" in kids
                 assert all(line[:2] == ["grid", tag[1]] and len(line) == 4 and "off" not in line for line in lines)
                 offs.append(tag[1])
+    assert len(cards) == 12 and cards.count(False) == 1        # four tabs' Colour, Luma key and Geometry; one's Colour is gone
     assert len(offs) > 4 and set(offs) == {f"/lumensynth/side_{side}_s{n}_geo/mirror" for side in "ab" for n in (1, 2)}
 
 
