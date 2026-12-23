@@ -691,7 +691,8 @@ What each kind holds:
 
 Shared code in `shaders/`: `MoireField.glsl` (patterns and blending), `LumenMask.glsl` and
 `LumenBlend.glsl` and `LumenReveal.glsl` (blend modes), `LumenLight.glsl` (light, with the `light` service),
-`LumenKey.glsl` (keying) and `LumenSource.glsl` (received video).
+`LumenKey.glsl` (keying), `LumenSource.glsl` (received video) and `LumenPaint.glsl` (Edges' Paint and Watercolour's
+Painted wash: a shared file takes what differs between its modules from a function each defines before it).
 
 ### Coordinates and units
 
@@ -730,7 +731,7 @@ width and height, and `resolution` and `gl_FragCoord` are in that smaller size. 
 heights come out right. Lengths in px come out twice as large.
 
 A module can't draw at Half size if it is a Router, has a growing output, or uses a service other than
-`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:369`). It then draws at full size and says why.
+`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:377`). It then draws at full size and says why.
 
 ### Versions and old patches
 
@@ -759,10 +760,11 @@ The host reads the id and version from the manifest. The folder's name is only f
 
 **No new version is needed** for a faster shader that draws the same, a better tip, or a performance
 mark. Additions that change nothing until they are used have been done both ways. Pattern's follow
-spin and the Mixer's later blend modes were added in place, and Interference's Reflected got 0.3.0. A
-new version is safer for a module people already have. An older copy of the app then refuses the
-patch and says to update (`manifest.py:1157`). Without one, it opens the patch, puts the setting it
-doesn't know back to its default, and loses it on the next save (`lumensynth/params.py:255`).
+spin, the Mixer's later blend modes and Feedback's Invert and Contrast were added in place, and
+Interference's Reflected got 0.3.0. A new version is safer for a module people already have. An older
+copy of the app then refuses the patch and says to update (`manifest.py:1157`). Without one, it opens
+the patch, puts the setting it doesn't know back to its default, and loses it on the next save
+(`lumensynth/params.py:255`).
 
 Two more things keep old patches working:
 
@@ -795,7 +797,8 @@ They get ports, parameters, OSC and TouchOSC like any other, and **File > Shader
 | In a patch | named, with its version | carried whole, so it opens anywhere |
 | Colour | linear light | sRGB, as those shaders expect |
 | Fields | any kind in or out, and field-driven parameters | pictures only |
-| Holds still, Half size | yes, by the rules above | no |
+| Holds still | yes, by the rules above | no |
+| Half size | yes, by the rules above | yes: its passes and buffers are half size too, and it sees that size as its resolution |
 
 Start with an ISF shader to try an idea, or for a look of your own. Write a module when it should ship
 with the app, work with fields, or be as cheap as it can. `lumensynth/shader_sources.py:1` says how a

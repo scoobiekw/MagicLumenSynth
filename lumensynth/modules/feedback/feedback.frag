@@ -5,7 +5,8 @@
 //   entry key   which parts of the picture go into the loop
 //   reveal key  where the repeats show through the picture
 // Its service (services.py, "feedback") says what a shader can't remember: the seconds since the
-// last frame, and whether Reset fired, Freeze holds or the picture enters this frame (On the beat);
+// last frame, and whether Reset fired, Freeze holds, the picture enters this frame (On the beat)
+// or the frame takes the master clock into another beat, and by how much of one (Invert, below);
 // and, with Auto gain (Trails), the gain per second it steers the loop by from its mean brightness
 // (feedback_gain: 1 with it off).
 //
@@ -33,6 +34,37 @@
 // away, and what is shown is brought back into it by lowering chroma at the same hue and
 // lightness (values over 1 are kept: they aren't out of gamut). NaN and Inf read as transparent
 // black and values are clamped to +-LIMIT, so a bad frame can't stick in the loop.
+//
+// Invert and Contrast (scoobiekw/MagicLumenSynth#873) are the two controls of a real video
+// feedback loop it lacked: the camera's luminance inversion and the monitor's contrast (J. P.
+// Crutchfield, "Space-time dynamics in video feedback", Physica D 10 (1984) 229-245, Table I; he
+// models the loop as a reaction-diffusion equation, blur the diffusion and the contrast curve the
+// reaction, which is why a loop with them grows rings and fronts where a fading trail doesn't).
+// Both are taken with the walks, on OKLCH lightness about mid-grey (L = 0.5: 12.5% linear
+// luminance), hue and chroma kept as the lightness walk keeps them, so a negative is the
+// same colour, as light as it was dark (video's luminance inversion, not RGB's complement), and a
+// second one gives the colour back; alpha is kept, so what is transparent stays so. Out-of-range
+// colours they leave (a dark one with chroma) are the loop's to keep and in_gamut()'s to show.
+// Neither cuts the loop off at white: a hair off its default, each leaves a lightness over 1
+// (Add's, Auto gain's) all but where it was, so a fader leaving the default changes nothing at once.
+//   invert    a repeat's distance from mid-grey times 1 - 2 invert: its negative mixed in by
+//             invert. Its repeat is a copy in Copies and, in Trails, a beat of the master clock
+//             (not a second, as the walks': the loop turns in time with the music, and stands
+//             while the clock does). `turns` repeats on that is |1 - 2 invert| ^ turns, with the
+//             sign turned on each whole repeat when invert is past 0.5: on every odd copy, and
+//             in Trails, where a frame is a fraction of a beat (feedback_beats), on the frames
+//             feedback_beat marks. A negative has no half-way that composes (no real t has
+//             t * t = -1), so the loop turns over all at once, on the beat, at any frame rate.
+//             It turns before the picture enters: with On the beat, what a beat lets in goes in
+//             as it is, over echoes that have just turned, so they alternate by their age.
+//   contrast  the slope at mid-grey, contrast ^ steps. Over 1 it is lightness's odds,
+//             l / (1 - l), to that power: an S-curve through 0, mid-grey and 1 that can't leave
+//             0 .. 1, and what is over 1 comes toward 1, its distance divided by the slope, as
+//             a monitor saturates. Under 1 it is the distance from mid-grey times it, as Color's
+//             contrast: the odds' curve is endlessly steep at black and white there, and would
+//             lift a camera's noise off a black that stayed put. Either way one of contrast a
+//             then one of b is one of a b, so a second of frames is the same curve at any frame
+//             rate.
 uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;
@@ -46,6 +78,7 @@ uniform float scale, spiral;
 uniform float blur;
 uniform int combine;                // 0 over, 1 add, 2 screen, 3 max
 uniform float hue_walk, chroma_walk, lightness_walk;
+uniform float invert, contrast;
 uniform float entry_threshold, entry_softness;
 uniform int entry_invert;
 uniform float reveal_threshold, reveal_softness;
@@ -53,6 +86,8 @@ uniform int reveal_invert;
 uniform float feedback_dt;
 uniform float feedback_gain;        // Auto gain's, per second (1: off)
 uniform int feedback_reset, feedback_frozen, feedback_capture;
+uniform float feedback_beats;       // beats of the master clock since the last frame
+uniform int feedback_beat;          // 1 on a frame that takes the master clock into another beat
 
 layout(location = 0) out vec4 picture;
 layout(location = 1) out vec4 loop;
@@ -60,6 +95,7 @@ layout(location = 1) out vec4 loop;
 const float LIMIT = 1024.0;         // the most a channel holds in the loop
 const int MOST_COPIES = 32;         // the manifest's copies range
 const float MOST_CHROMA = 0.5;      // chroma_walk grows chroma no further (sRGB's most is ~0.32)
+const float LEAST_TURN = 0.001;     // the least of a repeat's distance from mid-grey Invert leaves (at 0.5)
 
 vec4 safe(vec4 v)
 {
@@ -228,15 +264,49 @@ vec3 linear_srgb(vec3 lab)
                 0.2309699292, -0.3413193965, 1.7076147010) * (lms * lms * lms);
 }
 
-vec4 walk(vec4 v, float steps)      // the hue walk, `steps` repeats on
+bool inverts(float turns, bool odd)  // whether Invert changes a repeat `turns` of its own repeats on
 {
-    if (v.a <= 1e-6 || steps <= 0.0 || (hue_walk == 0.0 && chroma_walk == 0.0 && lightness_walk == 0.0)) return v;
+    return invert != 0.0 && turns > 0.0 && (odd || invert < 1.0);     // at 1 nothing is lost: only the turn
+}
+
+// Invert, `turns` of its repeats on, and Contrast, `steps` repeats on, on a lightness.
+float toned(float l, float steps, float turns, bool odd)
+{
+    if (inverts(turns, odd)) {
+        // no less than LEAST_TURN is left, so a fader crossing 0.5 greys Trails by what its frames
+        // there take, not wholly on the one frame that lands on it
+        float turn = 1.0 - 2.0 * invert;
+        l = 0.5 + (l - 0.5) * pow(max(abs(turn), LEAST_TURN), turns) * (turn < 0.0 && odd ? -1.0 : 1.0);
+        l = max(l, 0.0);            // the negative of a lightness over 1
+    }
+    float slope = pow(max(contrast, 0.01), steps);
+    if (contrast < 1.0) l = 0.5 + (l - 0.5) * slope;
+    else if (contrast > 1.0 && l >= 1.0) l = 1.0 + (l - 1.0) / slope;
+    else if (contrast > 1.0) {
+        // by the lesser odds, which are 0 .. 1 whichever side of mid-grey: no power overflows
+        float d = l - 0.5, r = pow((0.5 - abs(d)) / (0.5 + abs(d)), slope);
+        l = 0.5 + sign(d) * 0.5 * (1.0 - r) / (1.0 + r);
+    }
+    return l;
+}
+
+// The hue walk, `steps` repeats on, then Invert, `turns` of its repeats on (copies, or in Trails
+// beats), and Contrast; `odd`: this is an odd repeat (Copies), or the frame of a beat (Trails).
+// What changes nothing is left out, so a loop it doesn't touch isn't worn by a trip through OKLab:
+// Trails between beats at Invert 1, or with the clock standing still.
+vec4 walk(vec4 v, float steps, float turns, bool odd)
+{
+    bool tones = inverts(turns, odd) || contrast != 1.0;
+    if (v.a <= 1e-6 || steps <= 0.0 || (hue_walk == 0.0 && chroma_walk == 0.0 && lightness_walk == 0.0 && !tones)) return v;
     vec3 lab = oklab(v.rgb / v.a);
     float c = length(lab.yz), h = atan(lab.z, lab.y) + radians(hue_walk) * steps;
     float grown = max(c + chroma_walk * steps, 0.0);
     c = chroma_walk > 0.0 ? min(grown, max(c, MOST_CHROMA)) : grown;
     float l = max(lab.x + lightness_walk * steps, 0.0);
-    return vec4(linear_srgb(vec3(l, c * cos(h), c * sin(h))) * v.a, v.a);
+    if (tones) l = toned(l, steps, turns, odd);
+    // a grey has no hue (atan(0, 0) is undefined), and a black turned white must stay a grey
+    vec2 ab = c > 0.0 ? c * vec2(cos(h), sin(h)) : vec2(0.0);
+    return vec4(linear_srgb(vec3(l, ab)) * v.a, v.a);
 }
 
 vec4 in_gamut(vec4 v)               // negative channels: less chroma, same hue and lightness
@@ -286,10 +356,11 @@ void main()
         } else {
             float s = feedback_dt;
             float gained = feedback_gain == 1.0 ? 1.0 : pow(feedback_gain, s);
-            trail = walk(blurred(back(p, s), blur * resolution.y * sqrt(s), false, true), s) * (kept(s) * gained);
+            bool beat = feedback_beat == 1;
+            trail = walk(blurred(back(p, s), blur * resolution.y * sqrt(s), false, true), s, feedback_beats, beat) * (kept(s) * gained);
             loop = safe(combined(live ? entry_at(p) : vec4(0.0), trail));
             if (shown != p)
-                trail = walk(blurred(back(shown, s), blur * resolution.y * sqrt(s), false, true), s) * (kept(s) * gained);
+                trail = walk(blurred(back(shown, s), blur * resolution.y * sqrt(s), false, true), s, feedback_beats, beat) * (kept(s) * gained);
         }
         repeats = in_gamut(trail);
     } else {
@@ -300,7 +371,7 @@ void main()
             if (k > n) break;
             float s = float(k);
             q = back(q, 1.0);
-            repeats = combined(repeats, in_gamut(walk(blurred(q, blur * resolution.y * sqrt(s), live, false), s) * kept(s)));
+            repeats = combined(repeats, in_gamut(walk(blurred(q, blur * resolution.y * sqrt(s), live, false), s, s, k % 2 == 1) * kept(s)));
         }
     }
     picture = safe(combined(here, repeats * reveal));
