@@ -351,9 +351,9 @@ BYPASS = Parameter("bypass", "toggle", False, group="Bypass",
                        "untouched (a source gives nothing)")
 # Half size (graph.py, scoobiekw/MagicLumenSynth#705): the host adds it, before Bypass, to every module that
 # has the host's Bypass. While on, the instance draws at half the canvas's width and height (its pass
-# targets and histories too), and its outputs are scaled up to the canvas for what reads them; a
-# module that can't is refused (graph.half_refusal) and draws at full size. A module with a
-# parameter of its own called half_size keeps that one.
+# targets and histories too, and an imported shader's own passes: #876), and its outputs are scaled
+# up to the canvas for what reads them; a module that can't is refused (graph.half_refusal) and
+# draws at full size. A module with a parameter of its own called half_size keeps that one.
 HALF_SIZE = Parameter("half_size", "toggle", False, group="Bypass",
                       tip="Half size: draws at half the canvas's width and height, about a quarter of the "
                           "GPU's time, and is scaled up for what reads it: softer, and its sizes in px are "

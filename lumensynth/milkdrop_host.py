@@ -22,6 +22,11 @@ a wave's and a shape's y up from the bottom. The frames the preset keeps are sto
 first, so its shaders read them with their own coordinates; only the result is turned over.
 Its frames are 8 bits a channel, as MilkDrop's: a decay below 1 settles on a floor, as it does.
 Time is as a shader's (shader_host.py): the `speed` rate parameter's position since the first frame.
+Half size is as a shader's too (scoobiekw/MagicLumenSynth#876): the frames, the result and the blurs
+are at the size the module's pass draws at (Graph.pass_size), which the preset sees as its
+texsize and pixelsx, pixelsy, so its 1 px lines and dots are of that smaller frame; Picture in is
+the wire made smaller. Switching it makes the frames again, black: the feedback starts again, and
+the code's variables, the frame count and time go on.
 A preset whose code can't run raises once (the graph shows the error) and does nothing after; a
 warp or composite shader that doesn't compile is replaced by MilkDrop's fixed one (logged).
 """
@@ -540,8 +545,9 @@ class MilkService:
         self.programs = {}
         self.textures = {}              # name -> texture (noise, images)
         self.samplers = {}
+        self.size = None                # what the frames, result and blurs are made for: its pass's size
         self.frames = []                # the two frames, [front, back]: (texture, fbo)
-        self.result = None
+        self.result = self.result_fbo = None
         self.blurs = []                 # [(texture, fbo, temp texture, temp fbo)] x3
         self.converted = self.converted_fbo = None
         self.fallbacks = []             # what fell back to MilkDrop's fixed shaders, and why
@@ -596,19 +602,6 @@ class MilkService:
                             milkdrop_eel.vector(s.per_frame, ("instance",), tuple(s.values),
                                                 resets={*s.values, *READ_ONLY, *QS, *TS, "num_inst"}))
                            for s in preset.shapes]
-        size = self.graph.size
-        for _ in range(2):
-            tex = ctx.texture(size, 4, dtype="f1")
-            fbo = ctx.framebuffer(color_attachments=[tex])
-            fbo.clear(0.0, 0.0, 0.0, 1.0)
-            self.frames.append((tex, fbo))
-        self.result = ctx.texture(size, 4, dtype="f1")
-        self.result_fbo = ctx.framebuffer(color_attachments=[self.result])
-        w, h = size
-        for k in (2, 4, 8):
-            bs = (max(1, w // k), max(1, h // k))
-            t1, t2 = ctx.texture(bs, 4, dtype="f1"), ctx.texture(bs, 4, dtype="f1")
-            self.blurs.append((t1, ctx.framebuffer(color_attachments=[t1]), t2, ctx.framebuffer(color_attachments=[t2])))
         self.black = ctx.texture((1, 1), 4, dtype="f1", data=bytes(4))
         self.black3d = ctx.texture3d((1, 1, 1), 4, dtype="f1", data=bytes(4))
         p = self.programs
@@ -634,6 +627,29 @@ class MilkService:
         self.comp_vao = ctx.vertex_array(p["comp"], [])
         self.uses_blur = any("GetBlur" in c or "sampler_blur" in c for c in (self.warp_code, self.comp_code))
         self.ready = True
+
+    def _targets(self, size):
+        """The frames (black), the result and the blurs at `size`, in place of any it had (and of
+        Picture in's converted copy, which _source makes again)."""
+        ctx = self.ctx
+        had = [obj for tex, fbo in self.frames for obj in (fbo, tex)] + [obj for b in self.blurs for obj in b]
+        for obj in (*had, self.result_fbo, self.result, self.converted_fbo, self.converted):
+            if obj is not None:
+                obj.release()
+        self.frames, self.blurs, self.converted, self.converted_fbo = [], [], None, None
+        for _ in range(2):
+            tex = ctx.texture(size, 4, dtype="f1")
+            fbo = ctx.framebuffer(color_attachments=[tex])
+            fbo.clear(0.0, 0.0, 0.0, 1.0)
+            self.frames.append((tex, fbo))
+        self.result = ctx.texture(size, 4, dtype="f1")
+        self.result_fbo = ctx.framebuffer(color_attachments=[self.result])
+        w, h = size
+        for k in (2, 4, 8):
+            bs = (max(1, w // k), max(1, h // k))
+            t1, t2 = ctx.texture(bs, 4, dtype="f1"), ctx.texture(bs, 4, dtype="f1")
+            self.blurs.append((t1, ctx.framebuffer(color_attachments=[t1]), t2, ctx.framebuffer(color_attachments=[t2])))
+        self.size = tuple(size)
 
     def _program(self, key, hlsl, default, main, vertex):
         """Compile the warp or composite: the preset's shader translated, else MilkDrop's fixed one.
@@ -720,7 +736,9 @@ class MilkService:
 
     def _frame(self, inst, params, unit):
         preset = inst.manifest.shader.preset
-        size = self.graph.size
+        size = self.graph.pass_size(inst)           # half the canvas's at half size: what the preset sees as its frame
+        if size != self.size:
+            self._targets(size)
         position = float(params.get("speed", 0.0))
         if self.origin is None:
             self.origin = position
@@ -906,7 +924,7 @@ class MilkService:
             self._sampler("linear", "repeat").use(self.bound)
             prog["lumen_texture"].value = self.bound
             self.bound += 1
-        w, h = self.graph.size
+        w, h = self.size
         offsets = [(0.0, 0.0)]
         if thick:
             offsets += [(2.0 / w, 0.0), (0.0, 2.0 / h), (2.0 / w, 2.0 / h)]
@@ -989,7 +1007,7 @@ class MilkService:
                 self._draw(self._strip(pts, colours), moderngl.LINES, bool(w.values["additive"]), thick)
 
     def _shapes(self, fv, qs, ro, prev, unit):
-        ax, ay = aspect(self.graph.size)
+        ax, ay = aspect(self.size)
         for s, _, per_frame, vector in self.run_shapes:
             v = self.shape_vars[s.index]
             count = int(min(max(s.values["num_inst"], 1), SHAPE_INSTANCES))
@@ -1111,7 +1129,7 @@ class MilkService:
     def _source(self, inst, params, unit):
         """The picture wired to Picture in: converted (sRGB, straight, top row first), and drawn
         into the frame by source_mix."""
-        wire = self.graph.wire_texture(inst, "source")
+        wire = self.graph.pass_input(inst, "source")       # at the frames' size: CONVERT reads it texel for texel
         if wire is None:
             if self.converted is not None:
                 self.converted_fbo.release()
@@ -1119,7 +1137,7 @@ class MilkService:
                 self.converted = self.converted_fbo = None
             return
         if self.converted is None:
-            self.converted = self.ctx.texture(self.graph.size, 4, dtype="f1")
+            self.converted = self.ctx.texture(self.size, 4, dtype="f1")
             self.converted_fbo = self.ctx.framebuffer(color_attachments=[self.converted])
         prog = self.programs["convert"]
         wire[0].use(unit)
@@ -1168,10 +1186,12 @@ class MilkService:
 
     def take_over(self, old):
         """A live edit: keep `old`'s frames (the feedback), its code's variables, time and audio."""
-        if old.failed is None and old.ready and self.graph.size == old.graph.size:
+        if old.failed is None and old.ready and old.size is not None and self.graph.size == old.graph.size:
             self._find_instance()
             if not self.ready:
                 self._setup(self.instance)
+            if self.size != old.size:           # (it hasn't drawn yet: its frames are made on its first frame)
+                self._targets(old.size)
             self.frames, old.frames = old.frames, self.frames
             for k in ("frame", "origin", "last_time", "frame_vars", "q_init", "wave_vars", "wave_t", "shape_vars",
                       "shape_t", "megabuf", "gmegabuf", "audio"):

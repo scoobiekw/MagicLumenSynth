@@ -102,7 +102,8 @@ Right-click a parameter to show it in the Perform view, put it on its Group, or 
   nothing.
 - **Bypass** switches a module off. An effect passes its input through, and a source gives nothing.
 - **Half size** draws a module at half the width and height and scales it back up. Use it when a heavy effect
-  makes frames late, above all at 4K. Where it can't work, the switch says why.
+  makes frames late, above all at 4K. It works on imported shaders and MilkDrop presets too: a
+  ray-marched generator is often the heaviest module in a patch. Where it can't work, the switch says why.
 
 ### Copy, swap and reset
 

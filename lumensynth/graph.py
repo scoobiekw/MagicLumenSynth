@@ -120,10 +120,12 @@ gl_FragCoord at that size, reads each input made smaller first (a picture as the
 scaled up into its wires (a picture bilinear, other kinds nearest) for whatever reads them; an
 output only its own history keeps isn't scaled up. Its pass targets and histories are at that
 size too, and its histories keep what it drew before scaling up. So everything downstream (the
-next module, Viewers, thumbnails, Outputs) reads canvas-size wires as ever. A module that can't
-(half_refusal: a Router or per-port pass, an FFGL plugin, a service that works at the canvas's
-size) draws at full size, saying why in `errors`. Switching it starts its targets and histories
-again.
+next module, Viewers, thumbnails, Outputs) reads canvas-size wires as ever. A service that draws
+textures of its own (an imported shader's passes and buffers, shader_host.py, and a MilkDrop
+preset's frames, milkdrop_host.py; #876) asks what its instance's pass draws at and reads
+(pass_size, pass_input), so it works at half size too. A module that can't (half_refusal: a
+Router or per-port pass, an FFGL plugin, a service that works at the canvas's size) draws at full
+size, saying why in `errors`. Switching it starts its targets and histories again.
 
 A module's histories are rings of textures on its instance (Instance.histories, history.Ring),
 made on its first frame that isn't the warm-up and counted against history_budget (bytes, the
@@ -370,8 +372,9 @@ class Half:
 
 
 # The services a module may have and still draw at half size: what they set doesn't depend on the
-# canvas's size, nor do they read or draw textures at it.
-HALF_SIZE_SERVICES = frozenset({"feedback", "frame_step", "delay", "light", "strobe"})
+# canvas's size, nor do they read or draw textures at it; or (shader and milkdrop, #876) the textures
+# they draw and read are at the size their instance's pass draws at (Graph.pass_size, Graph.pass_input).
+HALF_SIZE_SERVICES = frozenset({"feedback", "frame_step", "delay", "light", "strobe", "shader", "milkdrop"})
 
 # Scales a texture to the framebuffer's size (`to`, px): a picture bilinear (to half size, the mean
 # of each 2 x 2), another kind nearest, so a phase is never averaged across its wrap.
@@ -1224,6 +1227,22 @@ class Graph:
         (before it is scaled up), else its wire's."""
         half = self._active_half(inst)
         return half.outputs[port] if half is not None and port in half.outputs else inst.outputs[port].texture
+
+    def pass_size(self, inst):
+        """(width, height) inst's pass draws at this frame: half the canvas's at half size (its
+        Half's), else the canvas's. For a service that draws textures of its own for that pass."""
+        half = self._active_half(inst)
+        return half.size if half is not None else self.size
+
+    def pass_input(self, inst, port):
+        """wire_texture(inst, port) at the size inst's pass draws at (pass_size): at half size the
+        wire made smaller, as its pass reads it (_halve_inputs has run by the time a service's
+        uniforms() is asked)."""
+        found = self.wire_texture(inst, port)
+        half = self._active_half(inst)
+        if found is None or half is None:
+            return found
+        return half.by_port[port], found[1]
 
     def wire_texture(self, inst, port):
         """(texture, kind) of the wire into inst's input `port` as inst's pass reads it this

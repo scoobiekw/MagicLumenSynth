@@ -546,6 +546,72 @@ def test_picture_in_is_drawn_into_the_feedback(ctx, tmp_path):
         assert np.abs(got[..., :3] - card[..., :3] / np.maximum(card[..., 3:], 1e-6)).mean() < 0.02   # the right way up
 
 
+# ---------------------------------------------------------------------------- Half size
+HALF = (SIZE[0] // 2, SIZE[1] // 2)
+
+
+def frame_sizes(service):
+    """The sizes of what a preset draws into: its two frames, its result and its largest blur's."""
+    return {tuple(t.size) for t in (*(tex for tex, _ in service.frames), service.result)} | {
+        (service.blurs[0][0].size[0] * 2, service.blurs[0][0].size[1] * 2)}
+
+
+def test_at_half_size_a_preset_draws_its_frames_at_half_size_and_lands_where_it_did(ctx, tmp_path):
+    """Half size (scoobiekw/MagicLumenSynth#876): BORDERS, worked out by hand as above, at half size."""
+    write(tmp_path / "Borders.milk", BORDERS)
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch(one("milkdrop_borders", params={"half_size": True}))
+        run(host, 3)
+        assert not host.graph.errors
+        service = host.service("md", "milkdrop")
+        assert host.graph.instances["md"].half.size == HALF and frame_sizes(service) == {HALF}
+        assert service.frame_vars["pixelsx"] == HALF[0] and service.frame_vars["pixelsy"] == HALF[1]
+        frame = shader_value(host.read_output("md")[..., :3])                  # the canvas's size, top row first
+        h, w = frame.shape[:2]
+        assert (w, h) == SIZE
+        for y, x in ((h // 2, 2), (2, w // 2), (h - 3, w // 2), (h // 2, w - 3)):          # the outer border
+            assert frame[y, x] == pytest.approx([0.5, 0, 0], abs=0.01)
+        assert frame[h // 2, int(w * 0.125)] == pytest.approx([0, 0, 1], abs=0.01)         # the inner one inside it
+        assert frame[h // 2, w // 2] == pytest.approx([0, 0, 0], abs=0.01)
+        assert frame[int(h * 0.25), int(w * 0.25)] == pytest.approx([0, 1, 0], abs=0.01)   # the shape, at the top left
+        assert host.read_output("md")[..., 3].min() == 1.0
+
+
+def test_switching_half_size_starts_the_feedback_again_and_the_presets_code_carries_on(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(one("milkdrop_lumensynth_spiral_bloom"))
+        run(host, 20)
+        service = host.service("md", "milkdrop")
+        assert frame_sizes(service) == {SIZE} and host.graph.instances["md"].half is None
+        variables = service.frame_vars
+        host.apply_control_message("/lumensynth/md/half_size", [1])
+        run(host, 1, start=1.0)
+        assert frame_sizes(service) == {HALF}                                   # made again at half size
+        assert service.frame == 21 and service.frame_vars is variables          # its frame count and variables went on
+        assert host.read_output("md").shape == (SIZE[1], SIZE[0], 4)
+        run(host, 20, start=1.0 + 1 / 30)
+        assert not host.graph.errors and host.read_output("md")[..., :3].max() > 0.1    # and it draws
+        host.apply_control_message("/lumensynth/md/half_size", [0])
+        run(host, 1, start=2.0)
+        assert frame_sizes(service) == {SIZE} and service.frame == 42
+
+
+def test_picture_in_at_half_size_is_the_picture_made_smaller_the_right_way_up(ctx, tmp_path):
+    write(tmp_path / "Plain.milk", "[preset00]\nfDecay=0\nfGammaAdj=1\nfWaveAlpha=0\nzoom=1\nwarp=0\n")
+    with make_host(ctx, [tmp_path]) as host:
+        host.load_patch({"instances": [{"id": "card", "module": "markers"},
+                                       {"id": "md", "module": "milkdrop_plain", "seed": 1,
+                                        "params": {"source_mix": 1.0, "half_size": True}}],
+                         "wires": [{"from": ["card", "picture"], "to": ["md", "source"]}]})
+        run(host, 2)
+        assert tuple(host.service("md", "milkdrop").converted.size) == HALF
+        out = host.read_output("md")                                            # top row first
+        assert out.shape == (SIZE[1], SIZE[0], 4)
+        assert out[2, 2, 0] > 0.9 and out[2, 2, 1] < 0.1                        # red at the top-left
+        assert out[2, -3, 1] > 0.9 and out[2, -3, 0] < 0.1                      # green at the top-right
+        assert out[-3, -3, 2] > 0.9 and out[-3, -3, 0] < 0.1                    # blue at the bottom-right
+
+
 # ---------------------------------------------------------------------------- importing
 def test_import_finds_nestdrop_winamp_and_presets_in_downloads(ctx, tmp_path, monkeypatch):
     home, programs = tmp_path / "home", tmp_path / "Program Files"
