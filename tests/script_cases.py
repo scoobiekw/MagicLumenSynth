@@ -358,6 +358,20 @@ case("SPRING", "an ordinary parameter's block stays where it was let go",
 case("SPRING", "sprung in the builder, a parameter that is no speed is reset as it is let go",
      node("f", "FADER", tag="spring:/c/hue/reset|-", messages=(True, False), x=0.2), [
          touch(True), hand("x", 0.9), expect(sent=[]), touch(False), expect(x=0.9, sent=[["/c/hue/reset", []]])])
+MODE = "/lumensynth/ptz/focus_mode"
+case("AUTO", "the shade over a camera's focus shows while its focus mode is auto, with its word",
+     node("f_auto", "BOX", tag=f"auto:{MODE}=0", visible=False), [
+         init(), expect({"f_auto_label.visible": False}, visible=False, sent=[]),
+         hear(MODE, "auto"), expect({"f_auto_label.visible": True}, took=[True], visible=True, sent=[]),
+         hear("/lumensynth/ptz/exposure", "manual"), expect(took=[False], visible=True),
+         hear(MODE, "manual"), expect({"f_auto_label.visible": False}, took=[True], visible=False)],
+     around=[label("f_auto_label", visible=False)])
+case("AUTO", "on a shared page it shows for the tab picked, and never on one without the control",
+     node("f_auto", "BOX", tag=f"auto:{MODE}=1|/lumensynth/b/focus_mode=0|-"), [
+         init(), expect(visible=True), target(2, 3), expect({"f_auto_label.visible": False}, visible=False),
+         hear("/lumensynth/b/focus_mode", "auto"), expect(visible=True), target(3, 3), expect(visible=False),
+         hear(MODE, "manual"), target(1, 3), expect(visible=False)],
+     around=[label("f_auto_label")])
 HELD = [node("b_ring", "RADIAL")]
 case("HOLD", "a toggle held long enough sends the other of what the host says, let go sooner nothing",
      node("b", tag="hold:0.5:toggle:/c/on", messages=(True,)), [

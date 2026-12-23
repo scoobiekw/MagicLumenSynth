@@ -504,8 +504,9 @@ def own_messages(n):
 
 
 def played(page):
+    """A page's controls, but a wheel: the bar beside it plays its value."""
     return [n for n in page.findall("children/node")
-            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] != ["targets"]]
+            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] not in (["targets"], ["wheel"])]
 
 
 def paths(n):
@@ -1108,21 +1109,48 @@ def route(c, crosspoint, n):
     c.g.onReceiveOSC(c.lua.eval(f"{{'{crosspoint}', {{{{value = {n}}}}}}}"))
 
 
-def test_the_ptz_cameras_focus_springs_back(instrument):
-    """On the Nest page and the Setup page the PTZ head's focus is a fader that drives while it is
-    held (SPRING_SCRIPT): let go, it goes back to its middle and sends 0."""
+def test_a_ptz_cameras_zoom_and_focus_are_wheels_two_drags_long(instrument):
+    """scoobiekw/MagicLumenSynth#865: on the Nest page's panel and the Setup page the PTZ head's zoom
+    and focus positions are wheels (WHEEL_SCRIPT): two drags from end to end take each from one
+    end of its range to the other. No other control of the layout is one."""
     pytest.importorskip("lupa.lua51")
     blob, _ = instrument_layout(instrument)
-    head = "/lumensynth/ndi_ptz_head"
-    faders = [n for n in tree(blob).iter("node") if n.get("type") == "FADER" and f"{head}/focus_speed/norm" in paths(n)]
-    assert len(faders) == 2
-    for fader in faders:
-        c = Control(prop(fader, "script"), prop(fader, "tag"), [True])
-        c.self["values"]["x"] = 0.5
-        c.at(0).touch(True).move(x=0.9)
-        c.sent.clear()
-        c.at(500).touch(False)
-        assert c.self["values"]["x"] == 0.5 and c.sent == [(f"{head}/focus_speed", [0])]
+    head, xml = "/lumensynth/ndi_ptz_head", tree(blob)
+    wheels = [n for n in xml.iter("node") if touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or "")]
+    beside = {id(n): group for group in xml.iter("children") for n in group}
+    plays = []
+    for wheel in wheels:
+        name = prop(wheel, "name").removesuffix("_wheel")
+        value = next(n for n in beside[id(wheel)] if prop(n, "name") == name)
+        assert prop(wheel, "tag") == f"wheel {name} 0.5 1" and not wheel.findall("messages/osc")     # a drag: half the range
+        assert prop(value, "interactive") == "0" and all(m.findtext("send") == "1" for m in value.findall("messages/osc"))
+        (x, y, w, h), (bx, by, _, bh) = frame(wheel), frame(value)
+        assert w >= 25 and x + w < bx and (by, bh) == (y, h) and h >= touchosc_export.MIN_BODY      # its value's bar at its side
+        plays += paths(value)
+    assert sorted(plays) == [f"{head}/focus/norm"] * 2 + [f"{head}/zoom/norm"] * 2
+    assert not any("focus_speed" in a for n in xml.iter("node") for a in paths(n))
+
+
+def test_a_ptz_cameras_focus_wheel_says_auto_while_the_camera_focuses(instrument):
+    """scoobiekw/MagicLumenSynth#865: focus is set by hand in manual alone, so in auto a shade with
+    AUTO on it lies over the wheel, clear of its name; it lets touches through."""
+    def shades():
+        xml = tree(instrument_layout(instrument)[0])
+        return [n for n in xml.iter("node") if touchosc_export.AUTO_SCRIPT in (prop(n, "script") or "")], xml
+    found, xml = shades()
+    mode = "/lumensynth/ndi_ptz_head/focus_mode"
+    assert [prop(n, "tag") for n in found] == [f"auto:{mode}=1"] * 2 and all(paths(n) == [mode] for n in found)
+    assert all(prop(n, "visible") == "1" and prop(n, "interactive") == "0" for n in found)
+    names = {prop(n, "name"): n for n in xml.iter("node")}
+    for n in found:
+        base = prop(n, "name").removesuffix("_auto")
+        assert text_of(names[base + "_auto_label"]) == "AUTO" and not overlap(frame(n), frame(names[base + "_name"]))
+        x, y, w, h = frame(names[base + "_wheel"])
+        assert frame(n)[:2] == (x, y) and frame(n)[2] > w
+    instrument.apply_control_message(mode, ["manual"])
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    assert [prop(n, "visible") for n in shades()[0]] == ["0", "0"]
 
 
 def test_the_nest_pads_and_presets_move_to_the_place_of_the_input_routed(instrument):
@@ -2876,8 +2904,8 @@ def test_every_fader_and_xy_pad_double_taps_to_its_parameters_reset(instrument):
     blob, _ = instrument_layout(instrument)
     kinds, sent = set(), set()
     for n in tree(blob).iter("node"):
-        if n.get("type") not in ("FADER", "XY"):
-            continue
+        if n.get("type") not in ("FADER", "XY") or touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or ""):
+            continue                                # a wheel's two taps are its own script's (script_cases.py)
         kinds.add(n.get("type"))
         script, per = prop(n, "script"), 2 if n.get("type") == "XY" else 1
         assert script.endswith(touchosc_export.DOUBLE_TAP_SCRIPT)

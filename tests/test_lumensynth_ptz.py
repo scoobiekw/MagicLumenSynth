@@ -74,8 +74,8 @@ def test_profiles_map_module_units_onto_the_cameras_range():
     assert TONGVEO.from_raw("pan", 12550) == pytest.approx(0.0)
     assert SONY.from_raw("pan", 0xF725) == pytest.approx(-1.0)  # Sony's are signed
     assert SONY.to_raw("tilt", -1) == -400
-    assert TONGVEO.from_raw("focus", 0xF84B) == pytest.approx(0.0)             # the Tongveo's focus is signed:
-    assert TONGVEO.from_raw("focus", -3178 & 0xFFFF) == pytest.approx(1.0)     # near -1973 .. far -3178
+    assert TONGVEO.from_raw("focus", 724) == pytest.approx(0.0)                # the Tongveo's focus is signed:
+    assert TONGVEO.from_raw("focus", -4152 & 0xFFFF) == pytest.approx(1.0)     # near 724 .. far -4152
 
 
 # ---------------------------------------------------------------- the moving, without I/O
@@ -940,7 +940,6 @@ def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongve
     r = running()
     assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.send("focus_mode", "manual")
-    r.send("focus", 0.75)                                               # no direct focus on it
     r.send("focus_speed", 1.0)                                          # far
     assert r.run(WAIT, until=lambda: visca.signed16(r.cam.focus) < visca.signed16(0xF830) - 10)
     r.send("focus_speed", 0.0)
@@ -953,7 +952,66 @@ def test_focus_speed_drives_the_focus_and_a_position_is_never_sent_to_the_tongve
     assert focus < visca.signed16(0xF830) - 10                          # it went towards far
     r.run(0.3)
     assert visca.signed16(r.cam.focus) == focus                         # and stopped
-    assert "focus" in r.host.service("ptz1", "ptz").report()["unsupported"]
+    assert "focus" not in r.report()["unsupported"]                     # it is driven to a position instead
+
+
+def _focused(r):
+    """Where the fake's focus is, near (0) to far (1)."""
+    return TONGVEO.from_raw("focus", r.cam.focus)
+
+
+def test_a_focus_position_is_driven_to_by_readback_on_a_camera_that_takes_none(running):
+    """scoobiekw/MagicLumenSynth#865: the Focus wheel plays `focus`, and the Tongveo ignores a direct
+    position, so its focus is driven there, slowly once it is near, and stops. The parameter keeps
+    what was asked. In auto the parameter follows the camera, and turning it moves nothing."""
+    r = running()
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    assert r.run(WAIT, until=lambda: abs(r.value("focus") - _focused(r)) < 0.003)       # taken from the camera
+    start = _focused(r)
+    r.send("focus", start + 0.3)                                        # in auto: it goes back to the camera's
+    assert r.run(WAIT, until=lambda: abs(r.value("focus") - start) < 0.003)
+    assert not commands_of(r.cam, 0x08)
+    r.send("focus_mode", "manual")
+    for by in (0.05, -0.05):                                              # far, then near again
+        target = start + max(by, 0.0)
+        r.send("focus", target)
+        assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+        assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
+        r.run(1.0)
+        assert abs(_focused(r) - target) < 0.01 and not r.cam.focus_axis.moving
+        assert r.value("focus") == pytest.approx(target)
+    sent = commands_of(r.cam, 0x08)
+    assert visca.focus_drive(1, 7) in sent and visca.focus_drive(-1, 7) in sent and sent[-1] == visca.focus_drive(0)
+    assert not commands_of(r.cam, 0x48)
+    assert sent.count(visca.focus_drive(1, 7)) > 2                      # sent again on the way: one may be missed
+
+
+def test_a_focus_the_lens_cant_reach_is_given_up_and_the_parameter_says_where_it_is(running):
+    """A drive that gets no nearer stops, not to run on."""
+    r = running(FakeCamera(focus_range=(-2200, -1973), focus=-2150 & 0xFFFF))
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.send("focus", 0.9)
+    assert r.run(WAIT, until=lambda: commands_of(r.cam, 0x08)[-1:] == [visca.focus_drive(1, 7)])
+    assert r.run(WAIT, until=lambda: commands_of(r.cam, 0x08)[-1:] == [visca.focus_drive(0)])
+    assert r.run(WAIT, until=lambda: abs(r.value("focus") - _focused(r)) < 0.003)
+    before = len(commands_of(r.cam, 0x08))
+    r.run(0.5)
+    assert len(commands_of(r.cam, 0x08)) == before                      # and it stays there
+
+
+def test_stop_autofocus_and_a_lost_camera_end_a_focus_on_its_way(running):
+    r = running()
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    for end in (("stop",), ("focus_mode", "auto"), ("address", "none")):
+        r.send("focus_mode", "manual")
+        r.run(0.3)
+        r.send("focus", 1.0)
+        assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+        r.send(*end)
+        assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving), end
+        r.run(0.5)
+        assert not r.cam.focus_axis.moving, end
 
 
 def test_manual_focus_stays_manual_through_a_zoom(running):

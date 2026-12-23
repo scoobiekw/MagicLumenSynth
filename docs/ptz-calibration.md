@@ -142,7 +142,7 @@ Post the table on the camera's issue (or the PTZ module's, #274) and add the pro
 | Pan sign | + right | |
 | Tilt sign | + up | |
 | Zoom range (raw) | 0 – 1437 | |
-| Focus (raw) | signed 16-bit around 0; a direct position is acknowledged and ignored; at top speed it drives ~50 units/s at wide, ~100 at tele, over a range that moves with the zoom | |
+| Focus (raw) | signed 16-bit around 0; a direct position is acknowledged and ignored, so the app drives to `focus` by readback (#865); at top speed it drives ~50 units/s at wide, ~100 at tele, near 724 to far -4152 at any zoom (2026-12-23), so end to end takes 100 s and 50 s | |
 | Focus mode | any zoom turns autofocus on and leaves it on; a focus drive turns it off (2026-12-22). In manual the app asks for manual again after each zoom | |
 | Zoom drive speeds 0 – 7 | 117, 135, 152, 177, 210, 260, 370, 570 units/s; about 0.45 s to start and 0.4 s to stop; a drive the other way is ignored unless a stop goes first; small absolute moves stop and start the lens (2026-12-22) | |
 | Gain | 0 – 99 (2026-12-21), little change above 90 | |
