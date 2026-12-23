@@ -27,6 +27,43 @@ rocker and its presets. The dot at the top right is green while it is connected,
 To choose what appears, change the [Perform view](performing.md#the-perform-view) and the
 [Groups' Controls](user-guide.md#groups) in the app.
 
+To move the controls, or add others, use the [layout editor](#the-layout-editor).
+
+## The layout editor
+
+![The layout editor: the controller's Perform page on the left, with a box round each control, and on the right the Library, open at Side A, S1 colour, listing only its faders](images/layout-editor.webp)
+
+The app lays out the controls for you. The layout editor changes that layout. The web controller and TouchOSC both show
+the result, and it is saved with the patch.
+
+Open it with **Window > Layout editor**. It works whether or not the web controller is on. To edit on a tablet instead,
+turn on **Allow editing** in **File > Settings > Web controller** and tap **Edit layout** on the tablet.
+
+The editor is for setting up, not for the show. One page edits at a time. You can't edit while an Output is shown on a
+display or received over NDI or OMT.
+
+| To | Do this |
+|---|---|
+| Move a control | Drag it. The arrow keys nudge it |
+| Resize it | Select it, then drag a corner |
+| Turn a fader or a row of buttons | **Turn** |
+| Make a fader a wheel, or a row of buttons a grid | **Kind…** |
+| Change what it plays, its name or its colour | **Edit…** |
+| Change one tab and leave the others | Press **All tabs**, so it says **This tab** |
+| Go to another page or tab | **Play**, tap the page or tab, then **Arrange** |
+| Take back a step | **Undo** |
+
+**Add controls from the Library.** Press **Library**. It lists every control in the patch by where it is: open a Group, then a
+module. The buttons at the top show one type, such as **Faders**. The search looks in the place you have open. **Not on a page
+yet** shows what you haven't used. Drag a control onto the page, or tap it to put it in the middle. You can drag a whole
+Group or module too. A tick means the control is on a page already: tap the tick to go to it.
+
+**Make your own pages.** **Pages…** makes a new page or tab, copies a page, and changes a page's name, colour and place in the
+menus.
+
+**Go back to the app's layout.** Once you edit a page, the app stops changing it when the patch changes. **Regenerate…** makes the
+page, or one tab, the way the app lays it out now, and throws your changes to it away. **Undo** brings them back.
+
 ## Viewers on the tablet
 
 Press **Viewers** at the top right to see live pictures. **3 × 1** shows three side by side, and **1 large** shows one.
