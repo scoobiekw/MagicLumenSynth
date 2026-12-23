@@ -6,6 +6,7 @@ import copy
 import json
 import os
 import sys
+import threading
 import time
 
 import pytest
@@ -901,12 +902,18 @@ def test_a_page_edits_over_its_socket_and_every_page_is_sent_the_layout_as_it_le
         seen = []
         after = tablet.until(lambda m: seen.append(m) or "editing" in m, timeout=10)
         assert "error" not in after and after["editing"]["undo"] == "Move Saturation"
-        # a whole layout, so every control's script starts again as its tab row tells it (a colour, a name's fit)
-        sent = [m["layout"] for m in seen if "layout" in m]
+        # a move is sent as where its controls stand now, not as the whole layout again
+        assert not [m for m in seen if "layout" in m]
+        sent = [m["moves"] for m in seen if "moves" in m]
         assert sent, "the page wasn't sent the layout as the edit left it before the builder's state"
-        assert layout_tree._prop(every(sent[-1]["root"])[fader], "frame")[0] == before[0] + 40
-        again = phone.until(lambda m: "update" in m or "layout" in m, timeout=10)
-        assert layout_tree._prop(every(again["layout"]["root"])[fader], "frame")[0] == before[0] + 40
+        assert [fader, before[0] + 40, before[1]] in sent[-1]["nodes"]
+        again = phone.until(lambda m: "moves" in m or "layout" in m, timeout=10)
+        assert [fader, before[0] + 40, before[1]] in again["moves"]["nodes"]
+        # anything more is a whole layout, so every control's script starts again as its tab row tells it (a colour, a name's fit)
+        tablet.send({"edit": {"do": "move", "page": "perform", "id": SATURATION, "frame": [was[0] + 40, was[1], was[2] + 8, was[3]]}})
+        assert "layout" in tablet.until(lambda m: "layout" in m or "editing" in m, timeout=10)
+        tablet.send({"edit": {"do": "undo"}})
+        tablet.until(lambda m: "editing" in m and m["editing"]["undo"] == "Move Saturation", timeout=10)
         tablet.send({"edit": {"do": "move", "page": "perform", "id": "nothing", "frame": [0, 0, 8, 8]}})
         failed = tablet.until(lambda m: "error" in m, timeout=10)
         assert 'no widget "nothing"' in failed["error"] and failed["editing"]["undo"] == "Move Saturation"
@@ -1010,6 +1017,34 @@ def test_the_layout_editors_window_edits_on_this_computer_whatever_allow_editing
         editor.close()
 
 
+def test_a_page_that_numbers_its_edits_is_told_what_changed_of_the_state(served):
+    host, builder, controller = served
+    page = Page(controller.port)
+    try:
+        page.send({"edit": "begin", "n": 1})
+        first = page.until(lambda m: "editing" in m, timeout=10)
+        assert first["n"] == 1 and "parts" not in first and len(first["editing"]["doc"]["pages"]) > 5
+        page.send({"edit": {"do": "remove", "page": "perform", "id": SATURATION}, "n": 2})
+        told = page.until(lambda m: "editing" in m, timeout=10)
+        assert told["n"] == 2 and "palette" not in told["editing"]
+        assert [p["id"] for p in told["editing"]["doc"]["pages"] if isinstance(p, dict)] == ["perform"]     # the others as they were
+        assert SATURATION in told["parts"]["names"]["gone"]
+        had = first["editing"]          # and put together it is the whole state
+        for key, part in told["parts"].items():
+            had[key] = {**{i: v for i, v in had[key].items() if i not in part["gone"]}, **part["set"]}
+        was = {p["id"]: p for p in had["doc"]["pages"]}
+        told["editing"]["doc"]["pages"] = [was[p] if isinstance(p, str) else p for p in told["editing"]["doc"]["pages"]]
+        had.update(told["editing"])
+        now = json.loads(json.dumps(builder.state()))
+        assert {k: had[k] for k in now} == now
+        page.send({"edit": "end", "n": 3})
+        page.send({"edit": "begin", "n": 4})
+        page.until(lambda m: m.get("n") == 3, timeout=10)
+        assert "parts" not in page.until(lambda m: m.get("n") == 4, timeout=10)         # started again: all of it
+    finally:
+        page.close()
+
+
 # --- the page's edit mode, in a browser
 
 BUILDER = "window.__lumen.builder"
@@ -1029,6 +1064,40 @@ def test_the_layout_editors_page_starts_in_edit_mode_by_itself(served):
         wait_for_the_layout(b)
         until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the editor's window never started editing")
         assert b.evaluate("getComputedStyle(document.getElementById('edone')).display") == "none"
+
+
+@in_a_browser
+def test_edits_show_at_once_and_one_made_before_the_last_is_answered_starts_from_it(served, monkeypatch):
+    host, builder, controller = served
+    edit_, go = builder.edit, threading.Event()
+    monkeypatch.setattr(builder, "edit", lambda who, op: go.wait(20) and edit_(who, op))          # a slow host
+    frame = f"(() => {{ const it = {BUILDER}.items.find(i => i.id === '{HUE}'); return it ? {BUILDER}.frameOf(it) : null; }})()"
+    with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        x, y, w, h = b.evaluate(frame)
+        node = json.dumps(builder.reading["nodes"][HUE][0])
+        stands = (f"(() => {{ const s = document.getElementById('stage').getBoundingClientRect(), k = s.width / 1024;"
+                  f" let n; const find = m => {{ if (m.id === {node}) n = m; m.children.forEach(find); }}; find(window.__lumen.root);"
+                  " const r = n.el.getBoundingClientRect(); return [r.left - s.left, r.top - s.top, r.width, r.height].map(v => Math.round(v / k)); })()")
+        at = b.evaluate(stands)
+        canvas_drag(b, [x + w / 2, y + h / 2], [x + w / 2 + 40, y + h / 2])
+        first = b.evaluate(frame)
+        canvas_drag(b, [first[0] + w / 2, y + h / 2], [first[0] + w / 2 + 40, y + h / 2])       # again, from where it shows
+        second = b.evaluate(frame)
+        canvas_drag(b, [second[0] + w, y + h], [second[0] + w + 16, y + h + 24])                # and a resize
+        last = b.evaluate(frame)
+        assert first[0] > x and second[0] > first[0] and last[2] > w and last[3] > h
+        assert b.evaluate(f"{BUILDER}.pending") >= 2 and controller_layout.FIELD not in host.patch()
+        assert b.evaluate(stands)[0] == at[0] + last[0] - x and b.evaluate(stands)[3] > at[3]   # the control itself, too
+        go.set()
+        until_true(b, f"{BUILDER}.pending === 0", why="the edits were never all answered")
+        assert b.evaluate(frame) == last
+        assert placed(builder.state()["doc"], "perform")[HUE][1] == last
+        go.clear()
+        b.evaluate("document.getElementById('edelete').click()")
+        assert b.evaluate(frame) is None and b.evaluate(f"{BUILDER}.pending") == 1              # gone at once
+        go.set()
 
 
 @in_a_browser

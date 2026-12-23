@@ -2,13 +2,17 @@
 // (layout_builder.py, scoobiekw/MagicLumenSynth#688). The host does every edit: this draws a box over each widget of the
 // patch's Layout document that the layout shows now, takes a drag as a move or a resize on the document's grid, and
 // asks ({"edit"}); the layout as the edit left it comes back as any layout change does, then the builder's state
-// ({"editing"}). Arrange: touches select and move widgets. Play: they play the layout, to change page or tab.
+// ({"editing"}). What an edit does to where widgets stand is shown at once, over the layout as served (pending). Arrange: touches select and move widgets. Play: they play the layout, to change page or tab.
 {
 const bar = $("ebar"), ebtn = $("ebtn"), toast = $("etoast"), addPane = $("eadd"), menu = $("emenu"), what = $("ewhat");
 const ov = Object.assign(document.createElement("div"), {id: "eov"});
 const HANDLE = 16, SLOP = 3;            // canvas px: a corner handle's reach, and how far a touch moves before it drags
 let state = null, on = false, playing = false, sel = null, drag = null, items = [], here = null, held = [], addedFrom = null;
-let asked = false;                      // an edit was asked, and its answer hasn't come
+// The edits asked whose answers haven't come, oldest first; one is with the host at a time ("n" set: its number), the rest
+// wait. One with `id` shows at once: `from`, `to` the frames a move or resize is from and to, `gone` a removal.
+let pending = [], numbers = 0;
+let kept = [];                          // the layout an answer brings, held until the state that goes with it comes
+let remade = false;                     // a layout or an update drew controls again since the last answer
 let has = {modules: [], wholes: [], follows: {}};   // what the patch has to bind and to add whole: sent as it changes, not with every state
 let picking = null;                     // the picker's: what to do with the parameter picked, and which may be
 let opened = null;                      // the module the picker shows open
@@ -17,11 +21,33 @@ let visit = null;                       // what to show once the edit asked has 
 let wanted = false;                     // this page asked to edit, and hasn't asked to stop
 const grid = () => state.grid;
 const snap = v => Math.round(v / grid()) * grid();
-function ask(edit) {
-  asked = asked || typeof edit === "object";
-  if (typeof edit === "string") wanted = edit !== "end";
-  wsSend({edit});
+function ask(edit, shows) {
+  if (typeof edit === "string") { wanted = edit !== "end"; pending = []; wsSend({edit, n: ++numbers}); return; }
+  const last = pending[pending.length - 1];
+  if (last && !last.n && shows && shows.to && last.to && last.id === shows.id && last.edit.only === edit.only) {   // still waiting: where it ends up
+    last.to = shows.to; last.edit = edit;
+  } else pending.push({edit, ...shows, visits: !!visit && !pending.some(p => p.visits), adds: edit.do === "add" || edit.do === "copy"});
+  next();
+  render();
 }
+function next() {
+  const p = pending[0];
+  if (p && !p.n) { p.n = ++numbers; wsSend({edit: p.edit, n: p.n}); }
+}
+// where a canvas point of the layout as served shows, for a widget: through each edit pending (and the drag) of it or a card it is in
+function shownBy(it) {
+  let map = null;
+  for (const p of drag && drag.to ? [...pending, {id: drag.id, from: drag.from, to: drag.to}] : pending) {
+    if (!p.to) continue;
+    let up = it;
+    while (up && up.id !== p.id) up = up.parent;
+    if (!up) continue;
+    const [x, y, w, h] = p.from, [tx, ty, tw, th] = p.to, sx = tw / (w || 1), sy = th / (h || 1), m = map || [0, 0, 1, 1];
+    map = [tx + (m[0] - x) * sx, ty + (m[1] - y) * sy, m[2] * sx, m[3] * sy];
+  }
+  return map;
+}
+const gone = it => { for (let up = it; up; up = up.parent) if (pending.some(p => p.gone && p.id === up.id)) return true; return false; };
 function say(text, take) {              // take: another page has the turn at editing, so with a button that takes it
   toast.textContent = text; toast.classList.add("on");
   if (take) toast.append(Object.assign(document.createElement("button"), {type: "button", id: "etake", textContent: "Take over",
@@ -29,7 +55,9 @@ function say(text, take) {              // take: another page has the turn at ed
   clearTimeout(say.timer); say.timer = setTimeout(() => toast.classList.remove("on"), take ? 15000 : 5000);
 }
 // every widget of the document: its frame on the canvas, the tabs that show it (null: every tab), its page, its container
+let listedOf = null, listed_ = [];
 function widgets() {
+  if (listedOf === state.doc) return listed_;
   const out = [];
   for (const page of state.doc.pages) {
     const walk = (list, ox, oy, tabs, parent) => {
@@ -37,7 +65,9 @@ function widgets() {
         const [x, y, width, height] = w.frame;
         let own = w.tabs || tabs;
         for (const a of Object.values(w.bind || {})) if (typeof a === "object") own = (own || page.tabs.map(t => t.id)).filter(t => t in a);   // an address for some tabs: shown on those
-        const it = {w, page, id: w.id, frame: [x + ox, y + oy, width, height], tabs: own, parent, kids: []};
+        const it = {w, page, id: w.id, served: [x + ox, y + oy, width, height], tabs: own, parent, kids: [],
+          get frame() { const m = shownBy(this), f = this.served;
+            return m ? [m[0] + f[0] * m[2], m[1] + f[1] * m[3], f[2] * m[2], f[3] * m[3]].map(Math.round) : f; }};
         out.push(it);
         if (parent) parent.kids.push(it);
         if (w.kind === "container") walk(w.widgets || [], x + ox, y + oy, own, it);
@@ -45,6 +75,7 @@ function widgets() {
     };
     walk(page.widgets || [], 0, 0, null, null);
   }
+  listedOf = state.doc; listed_ = out;
   return out;
 }
 const drawn = it => (state.nodes[it.id] || []).map(id => byId.get(id)).filter(n => n && n.el && n.el.getClientRects().length);
@@ -83,11 +114,33 @@ const told = w => w.widgets.reduce((text, id) => text.split(`"${id}"`).join(stat
 const warnedHere = () => state.warnings.filter(w => w.page === null || (!!here.page && w.page === here.page.id));
 const editedHere = () => !!here.page && (here.page.ownership === "edited" || (here.tab ? (here.tab.ownership || here.page.ownership) === "edited"
   : (here.page.tabs || []).some(t => t.ownership === "edited")));
-function release() { for (const el of held) el.style.transform = ""; held = []; }
+function release() { for (const el of held) el.style.transform = el.style.visibility = ""; held = []; }
+function hold() {                       // the controls as the edits pending, and the drag, will leave them
+  release();
+  if (!on || !state || !(pending.length || drag && drag.to)) return;
+  for (const it of widgets()) {
+    const m = shownBy(it), hide = gone(it);
+    if (!m && !hide) continue;
+    for (const id of state.nodes[it.id] || []) {
+      const n = byId.get(id);
+      if (!n || !n.el || held.includes(n.el)) continue;
+      if (hide) n.el.style.visibility = "hidden";
+      else {
+        let x = 0, y = 0, inside = false;
+        for (let up = n; up; up = up.parent) { const f = up.props.frame; if (f) { x += f.x; y += f.y; } if (up !== n && held.includes(up.el)) inside = true; }
+        if (inside) continue;           // it rides along in the one that moves
+        n.el.style.transformOrigin = "0 0";
+        n.el.style.transform = `translate(${m[0] + x * m[2] - x}px,${m[1] + y * m[3] - y}px)` + (n.type === "LABEL" ? "" : ` scale(${m[2]},${m[3]})`);
+      }
+      held.push(n.el);
+    }
+  }
+}
 function render() {
   ov.textContent = "";
+  hold();
   ov.classList.toggle("play", playing);
-  items = on && state ? widgets().filter(showing) : [];
+  items = on && state ? widgets().filter(it => showing(it) && !gone(it)) : [];
   here = where();
   if (here.tab) items = items.filter(it => it.page !== here.page || !it.tabs || it.tabs.includes(here.tab.id));    // of a widget's parts, the one this tab shows
   if (sel && !(on && state && state.names[sel] !== undefined)) sel = null;    // kept while the document has it, shown or not
@@ -131,7 +184,12 @@ function render() {
 }
 const alone = () => only && here.tab && here.page.tabs.length > 1 ? {only: here.tab.id} : {};
 const to = it => ({page: it.page.id, id: it.id, ...alone()});           // the widget an edit is to, and on which tab if on one alone
-const later = () => requestAnimationFrame(() => requestAnimationFrame(render));   // once the layout's changes are drawn
+const later = then => requestAnimationFrame(() => requestAnimationFrame(() => { render(); if (then) then(); }));   // once the layout's scripts have run and it is drawn
+function refill() {                     // an open list, as the state is now
+  if (!on || !state || !menu.classList.contains("open")) return;
+  if (menu.filled === fillEdit) { if (sel) fillEdit(); else closePanes(); }
+  if (menu.filled === fillPages) { if (here.page) fillPages(); else closePanes(); }
+}
 function select(id) { sel = id; closePanes(); render(); }
 function closePanes() { menu.classList.remove("open"); addPane.classList.remove("open"); }
 
@@ -159,19 +217,11 @@ function dragged(d, [px, py]) {
   if (d.mode[0] === "n") top = Math.min(snap(y + dy), bottom - g); else bottom = Math.max(snap(bottom + dy), top + g);
   return [left, top, right - left, bottom - top];
 }
-function nodesOf(it) { return [...(state.nodes[it.id] || []), ...it.kids.flatMap(nodesOf)]; }
-function preview(d) {
-  const [x, y, w, h] = d.to;
-  d.it.box.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
-  if (d.mode !== "move") return;
-  release();                            // the widget's own controls ride along, each moved once (not inside one that moves)
-  const els = new Set(nodesOf(d.it).map(id => byId.get(id)).filter(n => n && n.el).map(n => n.el));
-  for (const el of els) {
-    let up = el.parentElement, inside = false;
-    for (; up && up !== stage; up = up.parentElement) if (els.has(up)) inside = true;
-    if (inside) continue;
-    el.style.transform = `translate(${x - d.from[0]}px,${y - d.from[1]}px)`;
-    held.push(el);
+function preview() {
+  hold();
+  for (const it of items) if (shownBy(it) && it.box) {
+    const [x, y, w, h] = it.id === drag.id ? drag.to : frameOf(it);
+    it.box.style.left = `${x}px`; it.box.style.top = `${y}px`; it.box.style.width = `${w}px`; it.box.style.height = `${h}px`;
   }
 }
 ov.addEventListener("pointerdown", e => {
@@ -186,7 +236,7 @@ ov.addEventListener("pointerdown", e => {
     mode = "move";
   }
   const it = items.find(i => i.id === sel);
-  drag = {pointer: e.pointerId, mode, start: p, from: frameOf(it).slice(), to: null, it};
+  drag = {pointer: e.pointerId, mode, start: p, from: frameOf(it).slice(), to: null, id: it.id};
   ov.setPointerCapture(e.pointerId);
 });
 ov.addEventListener("pointermove", e => {
@@ -194,14 +244,15 @@ ov.addEventListener("pointermove", e => {
   const p = at(e);
   if (!drag.to && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) < SLOP) return;
   drag.to = dragged(drag, p);
-  preview(drag);
+  preview();
 });
 function drop(e, cancelled) {
   if (!drag || e.pointerId !== drag.pointer) return;
   const d = drag;
   drag = null;
-  if (cancelled || !d.to || d.to.every((v, k) => v === d.from[k])) { release(); render(); return; }
-  ask({do: "move", ...to(d.it), frame: d.to});     // the nodes stay moved until the host's answer
+  const it = items.find(i => i.id === d.id);
+  if (cancelled || !it || !d.to || d.to.every((v, k) => v === d.from[k])) { render(); return; }
+  ask({do: "move", ...to(it), frame: d.to}, d);
 }
 ov.addEventListener("pointerup", e => drop(e, false));
 ov.addEventListener("pointercancel", e => drop(e, true));
@@ -214,14 +265,17 @@ function enter() {
   stage.append(ov);
 }
 function leave() {
-  on = false; state = null; sel = null; drag = null; asked = false; wanted = false;
+  on = false; state = null; sel = null; drag = null; pending = []; wanted = false; listedOf = null;
+  flush();
   release(); closePanes();
   document.documentElement.classList.remove("editing");
   ov.remove();
 }
 function remove() {
   const it = items.find(i => i.id === sel);
-  if (it) ask({do: "remove", ...to(it)});
+  if (!it) return;
+  sel = null;
+  ask({do: "remove", ...to(it)}, alone().only ? undefined : {id: it.id, gone: true});
 }
 function copy() {                       // another of the control selected, or of the card with what it holds
   const it = items.find(i => i.id === sel);
@@ -236,10 +290,9 @@ function turn() {                       // a fader's or a tab row's direction: t
 function nudge(dx, dy) {
   const it = items.find(i => i.id === sel);
   if (!it) return;
-  if (asked) return;                    // a held key repeats: each step from where the last one landed
   const [x, y, w, h] = frameOf(it), [cw, ch] = state.doc.canvas;
   const at = [Math.max(0, Math.min(x + dx, cw - w)), Math.max(0, Math.min(y + dy, ch - h))];     // kept on the canvas
-  if (at[0] !== x || at[1] !== y) ask({do: "move", ...to(it), frame: [...at, w, h]});
+  if (at[0] !== x || at[1] !== y) ask({do: "move", ...to(it), frame: [...at, w, h]}, {id: it.id, from: [x, y, w, h], to: [...at, w, h]});
 }
 function pane(el, fill) {             // open it with what `fill` lists, or close it when it shows that already
   const again = el.classList.contains("open") && el.filled === fill;
@@ -522,30 +575,44 @@ builder.offered = may => {              // whether pages may edit: on connect, a
 };
 builder.hello = h => {
   builder.offered(h.edit);
+  kept = [];
   if (on || HOST && !wanted) ask("begin");      // the editor's window starts editing by itself; or back on a new socket: the turn at editing went with the old one
 };
+function flush() {                      // the layout held for the answer
+  for (const m of kept) { arranged(m); remade = remade || !m.moves; }
+  kept = [];
+}
+builder.keeps = m => { if (!pending.length || !pending[0].n) { remade = remade || !m.moves; return false; } kept.push(m); return true; };
+function merged(m) {                    // the state, of which the host says what changed ("parts": of those by id, entry by entry)
+  const s = {...state, ...m.editing};
+  if (m.editing.doc) s.doc = {...m.editing.doc, pages: m.editing.doc.pages.map(p => typeof p === "string" ? state.doc.pages.find(o => o.id === p) : p)};
+  for (const [key, {set, gone}] of Object.entries(m.parts)) {
+    s[key] = {...state[key], ...set};
+    for (const id of gone) delete s[key][id];
+  }
+  return s;
+}
 builder.heard = m => {
-  if (m.error) { say(m.error, m.held); visit = null; }
+  const done = pending.length && pending[0].n === m.n ? pending.shift() : null;
+  flush();
+  if (m.error) { say(m.error, m.held); if (done && done.visits) visit = null; }
   if (!m.editing) { if (on) leave(); return; }
   if (!wanted) return;                  // a state sent as this page stopped editing: it has no turn
-  state = m.editing;
+  state = m.parts && state ? merged(m) : m.editing;
   if (state.modules) has = {modules: state.modules, wholes: state.wholes, follows: state.follows};
   if (!on) enter();
-  if (drag && !asked) return;           // the patch changed elsewhere mid-drag: drawn when the drag ends
-  release();
-  if (addedFrom) {     // not a "~" part, new too when a tab is first edited alone
+  if (addedFrom && done && done.adds) {     // not a "~" part, new too when a tab is first edited alone
     const made = widgets().find(i => i.id.startsWith("added/") && !addedFrom.has(i.id)); addedFrom = null; if (made) sel = made.id; }
   // a control the layout update drew again has lost what the host's feedback had set (a colour, a name's fit): all of it again
-  if (asked) askSync(true);
-  asked = false;
+  if (remade) askSync(true);
+  remade = false;
+  next();
   render();
-  if (menu.classList.contains("open") && menu.filled === fillEdit) { if (sel) fillEdit(); else closePanes(); }
-  if (menu.classList.contains("open") && menu.filled === fillPages) { if (here.page) fillPages(); else closePanes(); }
-  later();
-  visited();
+  later(refill);
+  if (done && done.visits) visited();
 };
-builder.drawn = () => { if (on && !drag) { stage.append(ov); render(); later(); } };   // never under a drag: its box and pointer go with the overlay
+builder.drawn = () => { if (on) { if (!ov.isConnected) stage.append(ov); render(); later(); } };
 window.__lumen = window.__lumen || {};
 window.__lumen.builder = {get on() { return on; }, get state() { return state; }, get selected() { return sel; }, get here() { return here; },
-  get items() { return items; }, frameOf, select, ask};
+  get items() { return items; }, get pending() { return pending.length; }, frameOf, select, ask};
 }

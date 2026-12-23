@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 
 THUMB = "thumb"         # a button's pictures, the web controller's alone (touchosc_export.THUMB)
 RETRY = 15.0            # s before a layout that failed is made again, its signature the same
+MAX_MOVES = 64          # versions that only moved controls, remembered
 MAX_UPDATES = 64        # more controls changed than this: the whole layout instead
 _NONE = object()        # no signature: a layout that failed, or none made
 
@@ -99,6 +100,13 @@ class Updates:
         self.version, self.changes = version, changes
 
 
+class Moves:
+    """A client that asked for them (`since`) is due only `nodes`, [(node id, x, y)], standing elsewhere."""
+
+    def __init__(self, version, nodes):
+        self.version, self.nodes = version, nodes
+
+
 class ServedLayout:
     """The layout as served. `make_layout()` returns its XML (touchosc_export.xml_for_patch's), or None
     while there is none; `signature()` something cheap that changes when the layout would.
@@ -125,6 +133,8 @@ class ServedLayout:
         self.epoch = os.urandom(6).hex()        # this run's
         self.base = None                        # the version of the last whole layout
         self.changes = []                       # [(version, [node, ...])] since it
+        self.moves = []                         # [(version, [(node id, x, y)])], the versions since moved_from:
+        self.moved_from = 0                     # each only moved nodes, whether served as a whole layout or an update
         self.error = ""                         # why the last making failed, until one works
         self.listeners = []
         self._texts = None                      # the labels' texts (touchosc_wire.texts), as made
@@ -166,6 +176,7 @@ class ServedLayout:
                 self.retexted |= {i for i, t in texts.items() if self._texts.get(i, t) != t}
             self._texts = texts
             touchosc_wire.retext(root, self.retexted & texts.keys())
+            moved = None if self.root is None else touchosc_wire.moved(self.root, root)
             with self.lock:
                 self.error = ""
                 self._signature = sig
@@ -184,6 +195,12 @@ class ServedLayout:
                 else:
                     self.changes.append((self.version, changed))
                 version = self.version
+                if moved is None:
+                    self.moves, self.moved_from = [], version
+                else:
+                    self.moves.append((version, moved))
+                    if len(self.moves) > MAX_MOVES:
+                        self.moved_from = self.moves.pop(0)[0]
         for listener in list(self.listeners):
             try:
                 listener(version)
@@ -216,10 +233,11 @@ class ServedLayout:
             log.exception("arranging the served layout")
             return fresh(), [f"The patch's controller layout can't be shown: {e}"]
 
-    def since(self, have, epoch=None):
+    def since(self, have, epoch=None, moves=False):
         """What a client that has version `have` (None: none) is due: a Whole, Updates, or None when it
         is up to date or there is no layout yet. With `epoch`, a version from another run counts as
-        none."""
+        none. With `moves` (the web controller: TouchOSC has no such message), Moves when nothing but
+        that has happened since."""
         with self.lock:
             if self.base is None:
                 return None
@@ -227,6 +245,9 @@ class ServedLayout:
                 have = None
             if have == self.version:
                 return None
+            if moves and have is not None and self.moved_from <= have < self.version:
+                stand = {i: (x, y) for v, nodes in self.moves if v > have for i, x, y in nodes}
+                return Moves(self.version, [(i, x, y) for i, (x, y) in stand.items()])
             if have is not None and self.base <= have < self.version:
                 return Updates(self.version, [(v, nodes) for v, nodes in self.changes if v > have])
             return Whole(self.version, self.root)

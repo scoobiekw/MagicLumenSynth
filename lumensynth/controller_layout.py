@@ -711,7 +711,7 @@ def _apart(a, b):
     return max(bx - (ax + aw), ax - (bx + bw), by - (ay + ah), ay - (by + bh))
 
 
-def warnings(doc, nodes=None):
+def warnings(doc, nodes=None, kept=None):
     """What the style rules (docs/touchosc-style.md) find in `doc` (check's), for the builder to
     show: [{"rule": its number, "page": id, "widgets": [ids], "text": the warning}], in page and
     drawing order. Rule 4: widgets that are played overlapping on a tab they share (and, of those
@@ -721,51 +721,61 @@ def warnings(doc, nodes=None):
     they share (one inside the other aside; for an input they share, as in rule 4). Rule 7, first, with page None and no widgets: the
     layout compiled from the document over the node budget, where `nodes` gives its count
     (layout_tree.count of the tree both controllers are served; None: not counted). A newer
-    version's document: none."""
+    version's document: none. `kept`: a dict of the caller's that keeps each page's, found again only as the page changes."""
     if not editable(doc):
         return []
     out = []
     if nodes is not None and nodes > NODE_BUDGET:
         out.append({"rule": 7, "page": None, "widgets": [],
                     "text": f"The layout is {nodes:,} nodes, over the {NODE_BUDGET:,} an iPad was measured to play without lag"})
-    width, height = doc["canvas"]
+    kept = {} if kept is None else kept
     for page in doc["pages"]:
-        def warn(rule, ids, text, page=page):
-            out.append({"rule": rule, "page": page["id"], "widgets": ids, "text": text})
-        shown, stands, played = showing(page), {}, []
-        for w, frame in placed(page):
-            stands[w["id"]] = _stands(w, frame)
-            _, _, fw, fh = frame
-            if any(x < 0 or y < 0 or x + sw > width or y + sh > height for x, y, sw, sh in [frame, *stands[w["id"]].values()]):
-                warn(4, [w["id"]], f'"{w["id"]}" leaves the {width} x {height} canvas')
-            if page.get("tabs") and "colour" in w and _off_colour(w["colour"], page, shown[w["id"]]):
-                warn(2, [w["id"]], f'"{w["id"]}" is in a colour that is none of its page\'s tabs\'')
-            if w["kind"] in UNTOUCHED:
-                continue
-            played.append(w)
-            columns, lines = _steps(w, page)
-            least = BUTTON if (page["menu"] in ("perform", "setup") and w["kind"] in BUTTONS
-                               and not w.get("settings", {}).get("preview")) else TOUCH
-            if fw / columns < least or fh / lines < least:
-                warn(5, [w["id"]], f'"{w["id"]}" is a touch target under {least} points '
-                                   f"({fw / columns:g} x {fh / lines:g})")
-        told = set()
-        for tab in [t["id"] for t in page.get("tabs", [])] or [None]:
-            on = [w for w in played if tab in shown[w["id"]]]
-            for i, a in enumerate(on):
-                for b in on[i + 1:]:
-                    if (a["id"], b["id"]) not in told and _meet(stands[a["id"]], stands[b["id"]]):
-                        told.add((a["id"], b["id"]))
-                        warn(4, [a["id"], b["id"]], f'"{a["id"]}" and "{b["id"]}" overlap')
-        cards = _cards(page)
-        for tab in [t["id"] for t in page.get("tabs", [])] or [None]:
-            on = [c for c in cards if tab in shown[c[0]["id"]]]
-            for i, (a, a_in) in enumerate(on):
-                for b, b_in in on[i + 1:]:
-                    gap = min((_apart(*both) for both in _together(stands[a["id"]], stands[b["id"]])), default=CARD_GAP)
-                    if (a["id"], b["id"]) in told or gap >= CARD_GAP or a["id"] in b_in or b["id"] in a_in:
-                        continue
+        of = doc["canvas"], page
+        if page["id"] not in kept or kept[page["id"]][0] != of:
+            kept[page["id"]] = of, _page_warnings(page, *doc["canvas"])
+        out += kept[page["id"]][1]
+    return out
+
+
+def _page_warnings(page, width, height):
+    out = []
+
+    def warn(rule, ids, text):
+        out.append({"rule": rule, "page": page["id"], "widgets": ids, "text": text})
+    shown, stands, played = showing(page), {}, []
+    for w, frame in placed(page):
+        stands[w["id"]] = _stands(w, frame)
+        _, _, fw, fh = frame
+        if any(x < 0 or y < 0 or x + sw > width or y + sh > height for x, y, sw, sh in [frame, *stands[w["id"]].values()]):
+            warn(4, [w["id"]], f'"{w["id"]}" leaves the {width} x {height} canvas')
+        if page.get("tabs") and "colour" in w and _off_colour(w["colour"], page, shown[w["id"]]):
+            warn(2, [w["id"]], f'"{w["id"]}" is in a colour that is none of its page\'s tabs\'')
+        if w["kind"] in UNTOUCHED:
+            continue
+        played.append(w)
+        columns, lines = _steps(w, page)
+        least = BUTTON if (page["menu"] in ("perform", "setup") and w["kind"] in BUTTONS
+                           and not w.get("settings", {}).get("preview")) else TOUCH
+        if fw / columns < least or fh / lines < least:
+            warn(5, [w["id"]], f'"{w["id"]}" is a touch target under {least} points '
+                               f"({fw / columns:g} x {fh / lines:g})")
+    told = set()
+    for tab in [t["id"] for t in page.get("tabs", [])] or [None]:
+        on = [w for w in played if tab in shown[w["id"]]]
+        for i, a in enumerate(on):
+            for b in on[i + 1:]:
+                if (a["id"], b["id"]) not in told and _meet(stands[a["id"]], stands[b["id"]]):
                     told.add((a["id"], b["id"]))
-                    warn(2, [a["id"], b["id"]], f'"{a["id"]}" and "{b["id"]}" are cards '
-                         + (f"{gap:g} apart" if gap >= 0 else "one on the other") + f": under the {CARD_GAP} points between cards")
+                    warn(4, [a["id"], b["id"]], f'"{a["id"]}" and "{b["id"]}" overlap')
+    cards = _cards(page)
+    for tab in [t["id"] for t in page.get("tabs", [])] or [None]:
+        on = [c for c in cards if tab in shown[c[0]["id"]]]
+        for i, (a, a_in) in enumerate(on):
+            for b, b_in in on[i + 1:]:
+                gap = min((_apart(*both) for both in _together(stands[a["id"]], stands[b["id"]])), default=CARD_GAP)
+                if (a["id"], b["id"]) in told or gap >= CARD_GAP or a["id"] in b_in or b["id"] in a_in:
+                    continue
+                told.add((a["id"], b["id"]))
+                warn(2, [a["id"], b["id"]], f'"{a["id"]}" and "{b["id"]}" are cards '
+                     + (f"{gap:g} apart" if gap >= 0 else "one on the other") + f": under the {CARD_GAP} points between cards")
     return out

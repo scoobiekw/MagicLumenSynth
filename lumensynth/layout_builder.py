@@ -1026,6 +1026,7 @@ class Builder:
         self.editor = None              # who edits now
         self.reading = None             # what arrange read of the layout it last arranged while someone edits, and "size": its nodes
         self.told = None                # the modules the page that edits was last told of (state)
+        self.warned = {}                # each page's warnings, while it is the same (controller_layout.warnings)
         self.arranged = None            # the section the served layout was last arranged by
         self.kept = None                # (the served layout's generation, the Read of it, what the patch offered then: Offered)
 
@@ -1155,7 +1156,7 @@ class Builder:
         every = [w for p in reading["doc"]["pages"] for w, _ in controller_layout.placed(p)]
         names = {w["id"]: _called(w) for w in every}
         return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names, "pages": reading["pages"], "unbound": reading["unbound"],
-                "warnings": controller_layout.warnings(reading["doc"], reading["size"]), "notes": list(self.layout.notes),
+                "warnings": controller_layout.warnings(reading["doc"], reading["size"], self.warned), "notes": list(self.layout.notes),
                 "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
                 "grid": controller_layout.GRID, "turns": list(TURNS),
                 "forms": {w["id"]: some for w, some in ((w, forms(w)) for w in every) if some},

@@ -446,6 +446,11 @@ on an Output on air, are the same for it.
 An edit doesn't generate the layout again: what the generator made is kept while the rest of the patch
 is the same, and a copy of it is arranged (`served_layout.ServedLayout`'s `generated`, `layout_tree.Read`).
 
+The page shows a move, a resize or a removal at once, over the layout as served, and asks the host for one
+edit at a time; one made meanwhile starts from what is shown, and waits. Where only places changed the page
+is sent those alone (`{"moves"}`), and of the builder's state only what differs. TouchOSC still gets a whole
+layout after an edit.
+
 A page left in edit mode keeps the turn, so a page refused because another has it is offered
 **Take over** (`{"edit": "take"}`): it starts editing, and the page that had the turn is told and
 drops back to playing. Nothing is lost by it: every edit is the patch's as it is made.

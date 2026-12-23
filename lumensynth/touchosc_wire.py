@@ -505,6 +505,27 @@ def changed(old, new):
     return out
 
 
+def moved(old, new):
+    """[(node id, x, y)] when `new` is `old` with nothing but nodes standing elsewhere, none of them
+    one whose script reads where it stands; else None."""
+    out = []
+
+    def walk(a, b):
+        if a[0] != b[0] or a[1] != b[1] or len(a[5]) != len(b[5]) or a[3] != b[3] or a[4] != b[4]:
+            return False
+        if a[2] != b[2]:
+            if len(a[2]) != len(b[2]):
+                return False
+            for p, q in zip(a[2], b[2]):
+                if p != q and (p[1] != "frame" or q[1] != "frame" or list(p[2][2:]) != list(q[2][2:])):
+                    return False
+            if ".frame" in ((_prop(b, "script") or ("", "", ""))[2] or ""):
+                return False
+            out.append((b[0], *_prop(b, "frame")[2][:2]))
+        return all(walk(x, y) for x, y in zip(a[5], b[5]))
+    return out if walk(old, new) else None
+
+
 # ------------------------------------------------------------ a label's text
 # TouchOSC keeps a control's values by its id, over a "u" of it, a whole layout and a connection
 # made again (checked with TouchOSC for Windows, 2026-12-18, #659): a label's "text" sent in a

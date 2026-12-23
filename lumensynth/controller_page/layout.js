@@ -29,11 +29,12 @@ function layout(l) {
   root = fresh; version = l.version; epoch = l.epoch; title = l.title || title;
   document.title = title + " · controller";
   [W, H] = l.size || [1024, 768];
-  stage.innerHTML = "";
+  if (stage.firstChild && stage.firstChild.__node) stage.firstChild.remove();    // the builder's overlay stays over it, a drag on it going on
   stage.style.width = W + "px"; stage.style.height = H + "px";
   byId = new Map(); listeners = new Map(); dirty.clear();
   index(root);
   build(root, stage);
+  stage.prepend(root.el);
   const all = []; each(root, n => all.push(n));
   start(all);
   fit();
@@ -51,6 +52,15 @@ function update(u) {
   listeners = new Map(); index(root);
   version = u.version;
   start(changed);
+}
+function moves(m) {                 // nodes standing elsewhere, nothing else changed: no script starts again
+  for (const [id, x, y] of m.nodes) {
+    const node = byId.get(id), f = node && node.props.frame;
+    if (!f) continue;
+    f.x = x; f.y = y;
+    if (node.el) { node.el.style.left = x + "px"; node.el.style.top = y + "px"; }
+  }
+  version = m.version;
 }
 function fit() {
   // Chrome on the iPad (scoobiekw/MagicLumenSynth#711): its toolbar shows and hides over the page, so the
