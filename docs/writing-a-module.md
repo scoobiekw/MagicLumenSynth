@@ -730,7 +730,7 @@ width and height, and `resolution` and `gl_FragCoord` are in that smaller size. 
 heights come out right. Lengths in px come out twice as large.
 
 A module can't draw at Half size if it is a Router, has a growing output, or uses a service other than
-`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:369`). It then draws at full size and says why.
+`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:377`). It then draws at full size and says why.
 
 ### Versions and old patches
 
@@ -795,7 +795,8 @@ They get ports, parameters, OSC and TouchOSC like any other, and **File > Shader
 | In a patch | named, with its version | carried whole, so it opens anywhere |
 | Colour | linear light | sRGB, as those shaders expect |
 | Fields | any kind in or out, and field-driven parameters | pictures only |
-| Holds still, Half size | yes, by the rules above | no |
+| Holds still | yes, by the rules above | no |
+| Half size | yes, by the rules above | yes: its passes and buffers are half size too, and it sees that size as its resolution |
 
 Start with an ISF shader to try an idea, or for a look of your own. Write a module when it should ship
 with the app, work with fields, or be as cheap as it can. `lumensynth/shader_sources.py:1` says how a

@@ -23,8 +23,9 @@ in the host's own pipeline with tools/frame_profile.py's gpu and gpu-inst passes
     texrate     a bare moderngl test: 32 bilinear reads a pixel at 4K from an RGBA8, RGBA16F and
                 RGBA32F texture: does 16-bit float filter at full rate?
 
-Half size (#705) can't be timed here: the host refuses it for a shader module. A Lens at Half size
-at 4K draws at 1920x1080, so the 1080p rows are its cost, plus scaling its output up.
+Half size (#705) isn't timed here: when this was measured the host refused it for a shader module
+(it draws at it since #876). A Lens at Half size at 4K draws at 1920x1080, so the 1080p rows are
+its cost, plus scaling its output up.
 Why not gpu-inst's time for the Lens: a GL_TIME_ELAPSED query around one instance counts the time
 the GPU waits for the CPU between its calls too, which for a shader module is more than its draw.
 
