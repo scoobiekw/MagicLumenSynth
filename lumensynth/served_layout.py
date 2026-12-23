@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 
 THUMB = "thumb"         # a button's pictures, the web controller's alone (touchosc_export.THUMB)
 RETRY = 15.0            # s before a layout that failed is made again, its signature the same
-MAX_MOVES = 64          # versions that only moved controls, remembered
+MAX_NOTED = 64          # versions whose moves and changed groups are remembered
 MAX_UPDATES = 64        # more controls changed than this: the whole layout instead
 _NONE = object()        # no signature: a layout that failed, or none made
 
@@ -85,11 +85,29 @@ def routes(thumbs):
             if v.startswith("@") and ":" in v}
 
 
+def _noted(noted, since, version, what):
+    """(`noted`, [(version, what)], with `version`'s `what`; the version they are all since). `what`
+    None: a version that can't be told so, and they start again after it."""
+    if what is None:
+        return [], version
+    noted = [*noted, (version, what)]
+    return (noted[1:], noted[0][0]) if len(noted) > MAX_NOTED else (noted, since)
+
+
 class Whole:
     """A client is due the whole layout: `root` (touchosc_wire.tree's) at `version`."""
 
     def __init__(self, version, root):
         self.version, self.root = version, root
+
+
+def _outermost(n, ids):
+    """The nodes under `n` with one of `ids`, none inside another."""
+    for c in n[5]:
+        if c[0] in ids:
+            yield c
+        else:
+            yield from _outermost(c, ids)
 
 
 class Updates:
@@ -102,6 +120,14 @@ class Updates:
 
 class Moves:
     """A client that asked for them (`since`) is due only `nodes`, [(node id, x, y)], standing elsewhere."""
+
+    def __init__(self, version, nodes):
+        self.version, self.nodes = version, nodes
+
+
+class Parts:
+    """A client that asked for them (`since`) is due only `nodes`: groups that hold all that changed,
+    each as it is now, its children too."""
 
     def __init__(self, version, nodes):
         self.version, self.nodes = version, nodes
@@ -135,6 +161,8 @@ class ServedLayout:
         self.changes = []                       # [(version, [node, ...])] since it
         self.moves = []                         # [(version, [(node id, x, y)])], the versions since moved_from:
         self.moved_from = 0                     # each only moved nodes, whether served as a whole layout or an update
+        self.parts = []                         # [(version, [group id])], the versions since parted_from:
+        self.parted_from = 0                    # the groups that held all each changed
         self.error = ""                         # why the last making failed, until one works
         self.listeners = []
         self._texts = None                      # the labels' texts (touchosc_wire.texts), as made
@@ -177,6 +205,7 @@ class ServedLayout:
             self._texts = texts
             touchosc_wire.retext(root, self.retexted & texts.keys())
             moved = None if self.root is None else touchosc_wire.moved(self.root, root)
+            parts = None if self.root is None else touchosc_wire.regrouped(self.root, root)
             with self.lock:
                 self.error = ""
                 self._signature = sig
@@ -195,12 +224,8 @@ class ServedLayout:
                 else:
                     self.changes.append((self.version, changed))
                 version = self.version
-                if moved is None:
-                    self.moves, self.moved_from = [], version
-                else:
-                    self.moves.append((version, moved))
-                    if len(self.moves) > MAX_MOVES:
-                        self.moved_from = self.moves.pop(0)[0]
+                self.moves, self.moved_from = _noted(self.moves, self.moved_from, version, moved)
+                self.parts, self.parted_from = _noted(self.parts, self.parted_from, version, parts)
         for listener in list(self.listeners):
             try:
                 listener(version)
@@ -233,11 +258,11 @@ class ServedLayout:
             log.exception("arranging the served layout")
             return fresh(), [f"The patch's controller layout can't be shown: {e}"]
 
-    def since(self, have, epoch=None, moves=False):
+    def since(self, have, epoch=None, parts=False):
         """What a client that has version `have` (None: none) is due: a Whole, Updates, or None when it
         is up to date or there is no layout yet. With `epoch`, a version from another run counts as
-        none. With `moves` (the web controller: TouchOSC has no such message), Moves when nothing but
-        that has happened since."""
+        none. With `parts` (the web controller: TouchOSC has no such messages), Moves when nothing but
+        that has happened since, and Parts rather than a Whole when they hold all that has."""
         with self.lock:
             if self.base is None:
                 return None
@@ -245,11 +270,14 @@ class ServedLayout:
                 have = None
             if have == self.version:
                 return None
-            if moves and have is not None and self.moved_from <= have < self.version:
+            if parts and have is not None and self.moved_from <= have < self.version:
                 stand = {i: (x, y) for v, nodes in self.moves if v > have for i, x, y in nodes}
                 return Moves(self.version, [(i, x, y) for i, (x, y) in stand.items()])
             if have is not None and self.base <= have < self.version:
                 return Updates(self.version, [(v, nodes) for v, nodes in self.changes if v > have])
+            if parts and have is not None and self.parted_from <= have < self.version:
+                ids = {i for v, groups in self.parts if v > have for i in groups}
+                return Parts(self.version, list(_outermost(self.root, ids)))
             return Whole(self.version, self.root)
 
     def retry_now(self):

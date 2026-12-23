@@ -17,16 +17,19 @@ function start(nodes) {             // their scripts, init() each, in the tree's
   updating = [];
   each(root, n => { if (n.env && n.env.update) updating.push(n); });
 }
-function layout(l) {
-  scripts = l.scripts || [];
-  const kept = new Map();           // TouchOSC keeps each control's values by its id
-  if (root) each(root, n => kept.set(n.id, n.vals));
-  const fresh = new Node(l.root, null);
+function renewed(raw, parent, old) {        // the node `raw` is, with the values `old`'s had: TouchOSC keeps each control's by its id
+  const kept = new Map();
+  if (old) each(old, n => kept.set(n.id, n.vals));
+  const fresh = new Node(raw, parent);
   each(fresh, n => {
     const was = kept.get(n.id);
     if (was) for (const k in n.vals) if (k in was && k !== "touch") n.vals[k] = was[k];
   });
-  root = fresh; version = l.version; epoch = l.epoch; title = l.title || title;
+  return fresh;
+}
+function layout(l) {
+  scripts = l.scripts || [];
+  root = renewed(l.root, null, root); version = l.version; epoch = l.epoch; title = l.title || title;
   document.title = title + " · controller";
   [W, H] = l.size || [1024, 768];
   if (stage.firstChild && stage.firstChild.__node) stage.firstChild.remove();    // the builder's overlay stays over it, a drag on it going on
@@ -52,6 +55,27 @@ function update(u) {
   listeners = new Map(); index(root);
   version = u.version;
   start(changed);
+}
+function regrouped(m) {                 // groups made again, the rest of the layout left as it is
+  scripts = m.scripts || [];
+  const all = [];
+  for (const raw of m.nodes) {
+    const old = byId.get(raw[0]), up = old && old.parent;
+    if (!up) continue;
+    const fresh = renewed(raw, up, old);
+    fresh.props.visible = old.props.visible;        // its tab picked or not
+    up.children[up.children.indexOf(old)] = fresh;
+    build(fresh, up.el);
+    old.el.replaceWith(fresh.el);
+    each(fresh, n => all.push(n));
+  }
+  byId = new Map(); listeners = new Map();
+  index(root);
+  version = m.version;
+  start(all);
+  const master = root.findByName("master");
+  if (master) master.notify("resync");      // the tab rows tell the controls shown their target again
+  placeViewersButton();
 }
 function moves(m) {                 // nodes standing elsewhere, nothing else changed: no script starts again
   for (const [id, x, y] of m.nodes) {

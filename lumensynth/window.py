@@ -200,12 +200,12 @@ class WindowApi:
         with self._lock:
             open_now, moved, self._editor_url = self._editor, url != self._editor_url, url
             if open_now is None:
-                made = self._editor = webview.create_window(f"{TITLE} - layout editor", str(url), width=1320, height=1060,
-                                                            min_size=(800, 600), background_color="#101010")
+                made = self._editor = webview.create_window(f"{TITLE} - layout editor", str(url), width=1320, height=900, maximized=True,
+                                                            min_size=(1060, 600), background_color="#101010")     # its bar fits
         if open_now is not None:
             if moved:                               # a new pairing code since: the page there is refused
                 open_now.load_url(str(url))
-            open_now.restore()
+            open_now.maximize()
             open_now.show()
             return
 

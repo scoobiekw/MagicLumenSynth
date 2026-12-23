@@ -4,7 +4,7 @@ let ws = null, backoff = 250, online = false, paired = true, pingTimer = 0, last
 const builder = {hello() {}, heard() {}, drawn() {}, offered() {}, keeps() { return false; }};   // the edit mode's hooks (the builder, below)
 const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its new socket replaces its old one
 const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
-function arranged(m) { if (m.layout) layout(m.layout); else if (m.update) update(m.update); else moves(m.moves); }
+function arranged(m) { if (m.layout) layout(m.layout); else if (m.update) update(m.update); else if (m.parts) regrouped(m.parts); else moves(m.moves); }
 function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function send(obj) { wsSend(obj); }
 const answers = [];                 // what each sync on this socket asked for (true: every value), in order:
@@ -56,10 +56,10 @@ function connect() {
       online = true; document.body.className = "on"; badge("Connected");
       builder.hello(m.hello);
       answers.length = 0;
-      askSync(true, {have: version, epoch, moves: true});       // it takes {"moves"}
+      askSync(true, {have: version, epoch, parts: true});       // it takes {"moves"} and {"parts"}
       return;
     }
-    if ((m.layout || m.update || m.moves) && !builder.keeps(m)) { arranged(m); builder.drawn(); }
+    if ((m.layout || m.update || m.moves || m.parts) && !builder.keeps(m)) { arranged(m); builder.drawn(); }
     if (m.values) heard(m.values, !!m.full);
     if (m.thumbs) thumbsHeard(m.thumbs);
   };

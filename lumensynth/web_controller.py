@@ -39,12 +39,12 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     With "t" (the page's clock at the touch that sent them, at most PROBE_EVERY), a
                     latency probe: answered with {"shown": t, "wait": ms} once the frame they landed
                     in has gone to Output, `wait` ms after they arrived.
-      {"sync": true | [id, ...], "have"?: version, "epoch"?: epoch, "moves"?: true}   the values the layout listens on again, "full"
+      {"sync": true | [id, ...], "have"?: version, "epoch"?: epoch, "parts"?: true}   the values the layout listens on again, "full"
                     (a page back from the background: the Host's value wins); with ids (a tab row's
                     /lumensynth/sync <id> ...) those at /lumensynth/<id>/... alone. With "have", the
                     layout too unless the page has that version of this run's layouts, "epoch" (a layout is
-                    megabytes; versions count again from 0 when the app starts again). With "moves", the page
-                    takes {"moves"} from now on.
+                    megabytes; versions count again from 0 when the app starts again). With "parts", the page
+                    takes {"moves"} and {"parts"} while it edits.
       {"ping": t}       answered at once with {"pong": t}, so the page can time the round trip;
       {"rtt": ms, "awake"?: bool}   the round trip it measured, and whether it holds a Screen Wake
                     Lock, shown in File > Settings.
@@ -70,8 +70,10 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
       {"editing": {key: value}, "parts": {key: {"set": {id: value}, "gone": [id]}}, "n"?}   to a page that
                     numbers its edits: what changed of the state it has (changes_of); a page of the
                     document that is as it was is its id alone.
-      {"moves": {"version", "nodes": [[id, x, y]]}}   nodes standing elsewhere, nothing else changed: to a page
-                    whose sync said it takes them; the whole layout to any other.
+      {"moves": {"version", "nodes": [[id, x, y]]}}   nodes standing elsewhere, nothing else changed: to the page
+                    that edits, if its sync said it takes them; the whole layout to any other.
+      {"parts": {"version", "nodes", "scripts"}}   as "moves", when more changed: the groups that hold
+                    all of it, each with its children, in place of the page's of the same id.
       {"layout": {"version", "epoch", "title", "size", "root", "scripts"}}   the whole layout: the root node
                     as touchosc_wire.tree gives it ([id, type, properties, values, messages,
                     children]), each script property's text an index into "scripts" (they repeat
@@ -126,6 +128,7 @@ from .messages import PREFIX
 from .osc import SYNC
 from .osc import address_key
 from .served_layout import Moves
+from .served_layout import Parts
 from .served_layout import ServedLayout
 from .served_layout import Whole
 from .served_layout import pictured
@@ -317,7 +320,7 @@ class Client:
         self.wlock = threading.Lock()
         self.tlock = threading.Lock()   # told: the feedback thread tells it too
         self.told = None                # the builder's state it was last told, when it takes what changed of it
-        self.moves = False              # it takes {"moves"}: said in its sync (a page open since an older app doesn't)
+        self.parts = False              # it takes {"moves"} and {"parts"}: said in its sync (a page open since an older app doesn't)
         self.numbered = False           # it numbers its edits ("n"), so it does
         self.llock = threading.Lock()   # its layout: a version and what brings it there, in order
         self.closed = False
@@ -598,7 +601,9 @@ class WebController:
         with client.llock:              # the socket's thread and the feedback thread both bring it
             with client.lock:
                 has = client.version if have is None else have
-            due = self.layout.since(has, moves=client.moves)
+            # a page that plays is sent the whole layout, and asks for every value as its scripts start again;
+            # the one that edits asks for them itself when the builder's state comes after (builder.js, remade)
+            due = self.layout.since(has, parts=client.parts and self.builder is not None and self.builder.editor is client)
             if due is None:
                 if self.layout.base is not None:
                     with client.lock:
@@ -611,6 +616,10 @@ class WebController:
                 return True
             if isinstance(due, Moves):
                 client.send({"moves": {"version": due.version, "nodes": due.nodes}})
+                return True
+            if isinstance(due, Parts):
+                nodes, scripts = packed(due.nodes)
+                client.send({"parts": {"version": due.version, "nodes": nodes, "scripts": scripts}})
                 return True
             for v, nodes_changed in due.changes:
                 nodes, scripts = packed(nodes_changed)
@@ -719,7 +728,7 @@ class WebController:
             self._edit(client, msg["edit"], msg["n"] if _number(msg.get("n")) else None)
         sync = msg.get("sync")
         if sync:
-            client.moves = client.moves or msg.get("moves") is True
+            client.parts = client.parts or msg.get("parts") is True
             if "have" in msg:
                 if self.layout.root is None:
                     self.layout.refresh(force=True)

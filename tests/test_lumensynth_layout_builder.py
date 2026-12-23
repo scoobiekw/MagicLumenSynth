@@ -888,8 +888,8 @@ def test_a_page_edits_over_its_socket_and_every_page_is_sent_the_layout_as_it_le
     host, builder, controller = served
     tablet, phone = Page(controller.port), Page(controller.port)
     try:
-        synced(tablet, moves=True)
-        synced(phone)                               # a page open since an older app
+        synced(tablet, parts=True)
+        synced(phone, parts=True)                   # it only plays: always the whole layout, its values asked for again
         tablet.send({"edit": "begin"})
         state = tablet.until(lambda m: "editing" in m, timeout=10)["editing"]
         fader = state["nodes"][SATURATION][0]
@@ -909,9 +909,11 @@ def test_a_page_edits_over_its_socket_and_every_page_is_sent_the_layout_as_it_le
         assert [fader, before[0] + 40, before[1]] in sent[-1]["nodes"]
         again = phone.until(lambda m: "moves" in m or "layout" in m, timeout=10)
         assert layout_tree._prop(every(again["layout"]["root"])[fader], "frame")[0] == before[0] + 40
-        # anything more is a whole layout, so every control's script starts again as its tab row tells it (a colour, a name's fit)
+        # anything more is the group that holds it, here one tab of the page's; the whole layout to the other
         tablet.send({"edit": {"do": "move", "page": "perform", "id": SATURATION, "frame": [was[0] + 40, was[1], was[2] + 8, was[3]]}})
-        assert "layout" in tablet.until(lambda m: "layout" in m or "editing" in m, timeout=10)
+        (part,) = tablet.until(lambda m: "parts" in m or "layout" in m, timeout=10)["parts"]["nodes"]
+        assert layout_tree._prop(part, "name") == "page1" and layout_tree._prop(every(part)[fader], "frame")[2] == before[2] + 8
+        assert "layout" in phone.until(lambda m: "parts" in m or "layout" in m, timeout=10)
         tablet.send({"edit": {"do": "undo"}})
         tablet.until(lambda m: "editing" in m and m["editing"]["undo"] == "Move Saturation", timeout=10)
         tablet.send({"edit": {"do": "move", "page": "perform", "id": "nothing", "frame": [0, 0, 8, 8]}})
@@ -1104,6 +1106,27 @@ def test_edits_show_at_once_and_one_made_before_the_last_is_answered_starts_from
         go.set()
         until_true(b, f"{BUILDER}.pending === 0", why="the delete was never answered")
         assert not b.evaluate("document.getElementById('etoast').classList.contains('on')")
+
+
+@in_a_browser
+def test_a_tab_drawn_again_alone_is_as_it_was(served):
+    host, builder, controller = served
+    with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
+        drawn = ("(() => { const out = {}, each = n => { out[n.id] = [n.name, n.el.isConnected, n.el.className, n.el.style.cssText, [...n.el.children].filter(e => !e.__node)"
+                 ".map(e => e.outerHTML).join(''), JSON.stringify(n.vals)]; n.children.forEach(each); }; each(window.__lumen.root); return out; })()")
+        time.sleep(1)
+        was = b.evaluate(drawn)
+        b.evaluate("window.bar = window.__lumen.root.findByName('master'); window.tab = window.__lumen.root.findByName('page1', true); 0")
+        for do in ({"do": "remove", "page": "perform", "id": SATURATION}, {"do": "undo"}):
+            b.evaluate(f"{BUILDER}.ask({json.dumps(do)})")
+            until_true(b, f"{BUILDER}.pending === 0", why="the edit was never answered")
+        assert b.evaluate("window.bar === window.__lumen.root.findByName('master')")            # the rest never touched
+        assert b.evaluate("window.tab !== window.__lumen.root.findByName('page1', true)")
+        time.sleep(1)
+        now = b.evaluate(drawn)
+        assert {was[i][0]: (was[i], now.get(i)) for i in was if was[i] != now.get(i)} == {} and len(now) == len(was)
 
 
 @in_a_browser

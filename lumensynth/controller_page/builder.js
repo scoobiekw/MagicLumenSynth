@@ -579,7 +579,7 @@ builder.hello = h => {
   if (on || HOST && !wanted) ask("begin");      // the editor's window starts editing by itself; or back on a new socket: the turn at editing went with the old one
 };
 function settle() {                      // the layout held for the answer
-  const drew = kept.some(m => m.layout);
+  const drew = kept.some(m => m.layout || m.parts);
   for (const m of kept) { arranged(m); remade = remade || !m.moves; }
   kept = [];
   if (drew) for (const n of updating) n.env.update();         // the tab rows put back the page and tab shown now, not a frame on
