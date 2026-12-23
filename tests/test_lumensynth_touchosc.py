@@ -448,6 +448,13 @@ def everything_picked(h):
             or h.graph.instances[iid].values.targets.get(matrix.USE_TAKE)}
 
 
+def coloured(h):
+    """What the Colours page plays (#867): the marked colours of what feeds the Source matrix, each with its opacity."""
+    fed = {w["from"][0] for w in h.patch()["wires"] if w["to"][0] == "sources"}
+    patterns = [i for i in sorted(fed) if h.graph.instances[i].manifest.id == "pattern"]
+    return {(i, p) for i in patterns for p in ("color", "background", "background_opacity")}
+
+
 def pages(blob):
     """Perform's pages, page1, page2, ... (its tab row shows one at a time)."""
     return [n for n in perform_group(blob).findall("children/node") if n.get("type") == "GROUP"]
@@ -517,11 +524,11 @@ def paths(n):
 def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measured_budget(instrument):
     blob, info = instrument_layout(instrument)
     spares = {("sources", "output9"), ("destinations", "output5")}     # the Matrices' spare outputs: nothing to route
-    assert info["laid_out"] == len(everything_picked(instrument) - spares) and info["left_out"] == []
+    assert info["laid_out"] == len(everything_picked(instrument) - spares | coloured(instrument)) and info["left_out"] == []
     assert info["pages"] == ["A1", "A2", "A FX", "A Kaleido", "B1", "B2", "B FX", "B Kaleido", "Logo", "Mirrors",
                              "Composition"]                  # as the rig's Resolume tabs; the master's last
     assert info["master"] == ["Setup", "Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Dest",
-                              "Perform"]
+                              "Colours", "Perform"]
     assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return",
                              "Routing settings"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
@@ -644,11 +651,11 @@ def nest_page(blob):
 def test_the_master_pager_is_setup_the_slots_and_perform_picked_from_the_top_bar(instrument):
     """The master pager's steps: Setup, then as the rig's Nest One, Nest Two, ...: a step per output
     of the Source matrix (its label), sharing the Nest page, then the Destinations Matrix's own page
-    (#632; its short label), then Perform, shown at the start. Hidden (#727): the top bar picks them."""
+    (#632; its short label), the Colours page (#867), then Perform, shown at the start. Hidden (#727): the top bar picks them."""
     blob, _ = instrument_layout(instrument)
     top = tab_row(blob, "master")
     slots = ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
-    assert [text for text, _, _, _ in top] == ["Setup"] + slots + ["Dest", "Perform"]
+    assert [text for text, _, _, _ in top] == ["Setup"] + slots + ["Dest", "Colours", "Perform"]
     assert [(t, n) for _, _, t, n in top[1:9]] == [(t, 8) for t in range(1, 9)] and len({p for _, p, _, _ in top[1:9]}) == 1
     root = tree(blob).find("node")
     radio = next(n for n in root.findall("children/node") if prop(n, "name") == "master")
@@ -1241,8 +1248,8 @@ def test_the_faders_follow_what_the_output_routes(instrument):
 # --- Salvo buttons and the Destinations page (scoobiekw/MagicLumenSynth#632)
 
 def destinations_page(blob):
-    """The Destinations Matrix's own page: the master row's tab before Perform."""
-    page = tab_row(blob, "master")[-2][1]
+    """The Destinations Matrix's own page: the master row's tab named "Dest"."""
+    page = next(p for text, p, _, _ in tab_row(blob, "master") if text == "Dest")
     return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == page)
 
 
@@ -1766,7 +1773,7 @@ def test_two_matrices_feeding_the_pickers_have_their_slot_tabs_in_patch_order(in
     blob, _ = instrument_layout(instrument)
     texts = [t for t, _, _, _ in tab_row(blob, "master")]
     assert texts[0] == "Setup" and texts[1:9] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send"]
-    assert texts[9].endswith("Output 1") and texts[10:] == ["Dest", "Perform"]
+    assert texts[9].endswith("Output 1") and texts[10:] == ["Dest", "Colours", "Perform"]
     assert len({p for _, p, _, _ in tab_row(blob, "master")[1:10]}) == 2
 
 
@@ -1781,7 +1788,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 305                      # 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 314                      # 305 before the Colours page, three each of three patterns (#867); 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -2222,7 +2229,7 @@ def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(ins
     blob, _ = styled(instrument)
     master = [box for box, _ in tab_colours_of(blob, "master")]
     assert [near(c, e) for c, e in zip(master[1:10], touchosc_palette.SLOT_COLOURS[:9])] == [True] * 9
-    assert near(master[10], touchosc_palette.MASTER_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
+    assert near(master[11], touchosc_palette.MASTER_COLOUR) and near(master[0], touchosc_palette.SETUP_COLOUR)
     dest = [n for n in destinations_page(blob).findall("children/node") if n.get("type") in TOUCHED]
     assert dest and all(near(colour_of(n), touchosc_export.SAFE_COLOUR if "Safe" in (prop(n, "tag") or "") else master[9])
                         for n in dest)
@@ -2388,8 +2395,8 @@ def test_edges_line_up(instrument, styled):
     for parent, _ in parents(blob):
         ends = {}
         for n in parent.findall("children/node"):
-            if n.get("type") == "FADER" and prop(n, "orientation") == "0":
-                x, y, w, h = frame(n)
+            if n.get("type") == "FADER" and prop(n, "orientation") == "0" and not prop(n, "name").endswith("_sat"):
+                x, y, w, h = frame(n)               # (a colour picker's saturation ends with its pad)
                 ends.setdefault(y, set()).add(y + h)
         assert all(len(e) == 1 for e in ends.values()), (prop(parent, "name"), ends)
     levels = [frame(n) for n in perform_group(blob).findall("children/node")
@@ -2906,6 +2913,8 @@ def test_every_fader_and_xy_pad_double_taps_to_its_parameters_reset(instrument):
     for n in tree(blob).iter("node"):
         if n.get("type") not in ("FADER", "XY") or touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or ""):
             continue                                # a wheel's two taps are its own script's (script_cases.py)
+        if any(s in (prop(n, "script") or "") for s in (touchosc_export.COLOUR_PAD_SCRIPT, touchosc_export.SATURATION_SCRIPT)):
+            continue                                # a colour is picked: a tap on a saved one puts it back
         kinds.add(n.get("type"))
         script, per = prop(n, "script"), 2 if n.get("type") == "XY" else 1
         assert script.endswith(touchosc_export.DOUBLE_TAP_SCRIPT)

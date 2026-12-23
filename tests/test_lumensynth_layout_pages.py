@@ -145,7 +145,7 @@ def test_a_control_on_an_empty_page_plays_and_the_page_asks_for_its_values(made_
     control = nodes[fader["id"]][0]
     assert HUE + "/norm" in sends(control) and HUE + "/norm" in hears(control)
     group = next(n for n in tree[5] if layout_tree._name(n) == "own_1")
-    assert set(layout_tree._prop(group, "tag").split()) == {"tint", "rings"} and not layout_tree._prop(group, "visible")
+    assert set(layout_tree._prop(group, "tag").split()) == {"tint", "rings", "saved_colour"} and not layout_tree._prop(group, "visible")
     assert layout_tree._frame(control) == fader["frame"]
 
 

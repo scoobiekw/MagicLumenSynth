@@ -412,6 +412,71 @@ case("TARGET+COLOUR_PAD", "on a shared page it shows and plays the picked tab's 
          hear("/b/tint", "#00ffff"), expect(took=[True], x=0, color=BASE), target(2, 3, (1, 0, 0)),
          expect(x=0.5, y=0.5, color=[0, 1, 1], enabled=[False, True, False]), touch(True), hand("y", 1),
          expect(sent=[["/b/tint", [1, 1, 1]]])])
+TINT = "/c/tint"
+SAT, SAVED = node("p_sat", "FADER", x=1), node("p_colour1", x=1)
+DUSTY, WARM = [0x6b / 255, 0x7f / 255, 0x99 / 255], [0x8c / 255, 0x85 / 255, 0x7b / 255]
+BLUE = [82 / 23 / 6, 0.184, 26 / 51]                        # DUSTY's hue, saturation and lightness
+
+
+def pad(**kw):
+    return node("p", "XY", **{"tag": f"colour:{TINT}", "messages": (True,), "x": 0, "y": 0.5, **kw})
+
+
+case("COLOUR_PAD", "a dusty blue and a warm grey are reached with the saturation beside it (#867)", pad(), [
+         touch(True), hand("x", BLUE[0]), hand("y", BLUE[2]), touch(False), expect(), notify("saturation", BLUE[1]),
+         expect(sent=[[TINT, DUSTY]], color=DUSTY),
+         touch(True), hand("x", 10 / 102), hand("y", 263 / 510), touch(False), expect(), notify("saturation", 34 / 494),
+         expect(sent=[[TINT, WARM]], color=WARM)], around=[SAT])
+case("COLOUR_PAD", "the host's colour is shown with its saturation, which its fader is told", pad(), [
+         hear(TINT, "#6b7f99"), expect(took=[True], x=BLUE[0], y=BLUE[2], color=DUSTY, sent=[],
+                                       **{"p_sat.notified": [["shown", [BLUE[1], *DUSTY]]]})], around=[SAT])
+case("COLOUR_PAD", "the saturation changed keeps the hue and the lightness", pad(), [
+         hear(TINT, "#ff0000"), hear(TINT, "#0000ff"), expect(), notify("saturation", 0.5),
+         expect(x=4 / 6, y=0.5, sent=[[TINT, [0.25, 0.25, 0.75]]]), notify("saturation", 1), expect(x=4 / 6, sent=[[TINT, [0, 0, 1]]])],
+     around=[SAT])
+case("COLOUR_PAD", "taken to grey, black or white, by the hand or the host, it comes back with the hue it had", pad(), [
+         hear(TINT, "#0000ff"), notify("saturation", 0), expect(sent=[[TINT, [0.5, 0.5, 0.5]]]), hear(TINT, "#808080"),
+         notify("saturation", 1), expect(took=[True], x=4 / 6, sent=[[TINT, [0, 0, 1]]]),
+         hear(TINT, "#000000"), touch(True), hand("y", 0.5), touch(False), expect(x=4 / 6, sent=[[TINT, [0, 0, 1]]]),
+         hear(TINT, "#ffffff"), touch(True), hand("y", 0.5), touch(False), expect(x=4 / 6, sent=[[TINT, [0, 0, 1]]]),
+         hear(TINT, "#404040"), expect(x=4 / 6, y=64 / 255), notify("saturation", 1), expect(x=4 / 6, sent=[[TINT, [0, 0, 128 / 255]]])],
+     around=[SAT])
+case("COLOUR_PAD", "the host's answer, rounded to a step of 255, leaves the pick where the hand left it", pad(), [
+         touch(True), hand("x", 0.6013), hand("y", 0.0123), touch(False), notify("saturation", 0.1007), expect(),
+         hear(TINT, "#030303"), expect(took=[True], x=0.6013, y=0.0123)], around=[SAT])
+case("COLOUR_PAD", "while its saturation is held the host's colour moves neither", pad(), [
+         hear(TINT, "#ff0000"), expect(), hear(TINT, "#00ff00"), expect(took=[True], x=0, **{"p_sat.notified": []})],
+     around=[node("p_sat", "FADER", x=1, touch=True)])
+case("COLOUR_PAD", "a saved colour tapped is picked at once, and one held is stored", pad(), [
+         notify("pick", DUSTY), expect(x=BLUE[0], y=BLUE[2], sent=[[TINT, DUSTY]]),
+         notify("store", "/s/3"), expect(sent=[["/s/3", DUSTY]])], around=[SAT])
+case("TARGET+COLOUR_PAD", "on a shared page each tab keeps its own hue through a grey",
+     pad(tag="11 colour:/a/tint|/b/tint", messages=(True, False)), [
+         hear("/a/tint", "#0000ff"), hear("/a/tint", "#808080"), target(2, 2), hear("/b/tint", "#00ff00"), expect(x=2 / 6),
+         target(1, 2), expect(x=4 / 6), notify("saturation", 1), expect(x=4 / 6, sent=[["/a/tint", [1 / 255, 1 / 255, 1]]])], around=[SAT])
+case("SATURATION", "moved, it tells its pad; told what the pad shows, it stands there in that colour",
+     node("p_sat", "FADER", x=1), [
+         touch(True), hand("x", 0.4), expect({"p.notified": [["saturation", 0.4]]}, sent=[]),
+         notify("shown", [0.9, *DUSTY]), expect({"p.notified": []}, x=0.4, color=DUSTY), touch(False),
+         notify("shown", [0.2, *WARM]), expect({"p.notified": []}, x=0.2, color=WARM)], around=[pad()])
+case("SATURATION", "it shows on the tabs its pad is on", node("p_sat", "FADER", x=1), [
+         target(2, 2), expect(visible=False), target(1, 2), expect(visible=True)], around=[pad(tag="10 colour:/a|-")])
+SAVE = "/lumensynth/saved_colour/1"
+case("SAVED_COLOUR", "it shows the patch's colour, filled whether pressed or not", node("p_colour1", tag=SAVE, x=1), [
+         hear(SAVE, "#6b7f99"), expect(took=[True], color=DUSTY), hear("/lumensynth/saved_colour/2", "#ffffff"), expect(took=[False], color=DUSTY),
+         touch(True), press(), release(), expect(x=1, sent=[])], around=[pad()])
+case("SAVED_COLOUR", "a tap has its pad pick it", node("p_colour1", tag=SAVE, x=1), [
+         hear(SAVE, "#6b7f99"), at(0), touch(True), at(200), update(), release(), touch(False),
+         expect({"p.notified": [["pick", DUSTY]]}, color=DUSTY, sent=[])], around=[pad(color=WARM)])
+case("SAVED_COLOUR", "held, it turns into its pad's colour, and stores that once it is", node("p_colour1", tag=SAVE, x=1), [
+         hear(SAVE, "#000000"), at(0), touch(True), at(300), update(), expect({"p.notified": []}, color=[0.25, 0.5, 0]),
+         at(600), update(), at(700), update(), release(), touch(False),
+         expect({"p.notified": [["store", SAVE]]}, color=[0.5, 1, 0], sent=[])], around=[pad(color=[0.5, 1, 0])])
+case("SAVED_COLOUR", "let go too soon it is its own colour again, and a tab picked under it ends the hold",
+     node("p_colour1", tag=SAVE, x=1), [
+         hear(SAVE, "#000000"), at(0), touch(True), at(300), update(), target(2, 2), expect(visible=False, color=[0, 0, 0]),
+         at(900), update(), touch(False), expect({"p.notified": []}), target(1, 2), expect(visible=True)],
+     around=[pad(tag="10 colour:/a|-", color=WHITE)])
 case("NEST_FADER+SPRING", "routed elsewhere while held, it still stops the camera",
      node("f", "FADER", tag=f"{OUT1}=3\n2=Hue\n3=Focus\nspring:-|/c/focus_speed", messages=(False, True, True), x=0.5), [
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 2), touch(False),

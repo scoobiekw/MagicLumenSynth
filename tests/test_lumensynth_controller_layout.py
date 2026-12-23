@@ -463,7 +463,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (10, 394)
+    assert (len(doc["pages"]), len(by_id(doc))) == (11, 409)
 
 
 def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
@@ -493,15 +493,15 @@ def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
 def test_its_pages_are_the_top_bars_perform_then_each_menus(instrument):
     _, info, doc = instrument
     assert [(p["menu"], p["title"]) for p in doc["pages"]] == (
-        [("perform", "Perform"), ("inputs", "Nest"), ("routing", "Dest")] + [("setup", t) for t in info["setup"]])
-    assert [p["source"] for p in doc["pages"][:4]] == ["perform", "nest:sources", "routing:destinations", "setup:uvc1_color"]
+        [("perform", "Perform"), ("inputs", "Nest"), ("routing", "Dest"), ("inputs", "Colours")] + [("setup", t) for t in info["setup"]])
+    assert [p["source"] for p in doc["pages"][:5]] == ["perform", "nest:sources", "routing:destinations", "colours:inputs", "setup:uvc1_color"]
     perform, nest = doc["pages"][:2]
     assert [t["label"] for t in perform["tabs"]] == info["pages"]
     assert [t["colour"] for t in perform["tabs"][:3]] + [perform["tabs"][-1]["colour"]] == [
         {"role": "layer", "index": 0}, {"role": "layer", "index": 1}, {"role": "layer", "index": 2}, {"role": "master"}]
     assert [t["label"] for t in nest["tabs"]] == info["master"][1:9]
     assert [(t["matrix"], t["output"]) for t in nest["tabs"]] == [("sources", f"output{n}") for n in range(1, 9)]
-    assert nest["tabs"][0]["colour"] == {"role": "slot", "index": 0} and doc["pages"][3]["colour"] == {"role": "slot", "index": 0}
+    assert nest["tabs"][0]["colour"] == {"role": "slot", "index": 0} and doc["pages"][4]["colour"] == {"role": "slot", "index": 0}
 
 
 def test_the_strips_controls_are_where_the_export_put_them(instrument):
@@ -692,6 +692,7 @@ def sent(root):
         tag = props.get("tag", "").split()
         if not any(s in props.get("script", "") for s in nest):
             out.update(a for w in tag if w.startswith("joystick:") for a in w[len("joystick:"):].split(",")[:2])
+            out.update(a for w in tag if w.startswith("colour:") for a in w[len("colour:"):].split("|") if a != "-")
         if types[n[1]] == "RADIO" and tag[:1] and tag[0] in ("names", "numbers", "inputs", "grid"):
             out.update(a for a in tag[1].split("|") if a != "-")
         for c in n[5]:

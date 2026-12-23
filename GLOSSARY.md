@@ -629,6 +629,18 @@ _Avoid_: source name, input name
 The page of an exported TouchOSC layout that plays a Matrix router feeding the sides' source pickers, as the maintainer's rig's NestDrop pages did (scoobiekw/MagicLumenSynth#548): one tab on the master row per output it feeds (its Output label), all sharing the page; the output's Crosspoint as a 5x5 grid of the Matrix's first 25 inputs, a row of the inputs after them, and faders for the Performance marks of whatever the output routes, which follow the routing.
 _Avoid_: deck page, queue
 
+**Colours page**:
+A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Nest page's Matrix, a card per source, which the Nest page has no room for. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
+_Avoid_: palette page
+
+**Colour picker**:
+A controller's control for one colour: a pad (hue across, black to white upwards), a Saturation fader beside it and the patch's Saved colours under it. A colour pad added in the layout editor before there was one is the pad alone.
+_Avoid_: colour wheel
+
+**Saved colours**:
+Eight colours kept in the patch, so each look has its own set, offered under every Colour picker: a tap picks one, a hold stores the colour shown now in its place. OSC: `/lumensynth/saved_colour/<1-8>` (`lumensynth/saved_colours.py`).
+_Avoid_: palette (the controllers' own tab colours), swatches
+
 **Router page**:
 A page of its own, in the controller's Routing ▾ menu, for each Router outside the Groups that isn't a Nest page's Matrix, holding what is played with it during a show: a Matrix's Salvos and its outputs in use as a modal XY router panel (pick a destination, then a source), a Bus router's Program and Preview; and its Take, a Matrix's only where Use take was on when the layout was made. Spare outputs (nothing wired from them, no Output label) are left off. Its tile is the Router's short label (the Destinations' page is "Dest").
 _Avoid_: Routing page (it was Setup's dump of every Router's controls, before Routing settings)

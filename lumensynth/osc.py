@@ -62,6 +62,8 @@ the same path the rest of the host uses:
     /lumensynth/resolume_port <n>          ... and its port (7000)
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, its answers (3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/saved_colour/<1-8> <colour>   one of the patch's saved colours (saved_colours.py),
+                                           "#rrggbb" or red, green and blue, 0 to 1
     /lumensynth/frame_rate <60|50|30|25|auto>   the frame rate (File > Settings); feedback also
                                            sends /lumensynth/fps, a readout
     /lumensynth/blackout [<1|0>]           Blackout: every Output fades to black over File > Settings'

@@ -252,6 +252,11 @@ the composition's level of the crossfader's picture (the logo stays over it).
   it again) in TouchOSC: the master row's Cam 1 ... FX send tabs, along the bottom, share the Nest page, the output's
   25 Sources as the rig's grid with the Re-entries under them and the routed generator's faders
   under those; Perform is the strip and the sides' pages; Setup holds the inputs and Routing.
+- Colour the moire patterns (Spiral, Circles, Zone plate): Inputs ▾ > **Colours** has a card for each, a
+  picker for its Color and one for its Background, with its Opacity beside it (at 0 the
+  background is not seen). Pull the Saturation fader down for a dusty blue or a warm grey; tap one of
+  the eight colours under a pad to use it, hold one to store the colour shown there. The eight are
+  saved with the patch.
 - Give each slot its own Sources with the Source matrix's **Filter** (#640): tick **filter** in the
   Matrix pane and the grid's cells become check boxes; untick, say, every generator in Cam 1's
   column and every camera in Deck 1's. In TouchOSC, Cam 1's tab now lists only what is left,

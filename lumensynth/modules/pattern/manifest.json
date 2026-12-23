@@ -31,9 +31,9 @@
     {"id": "flow", "perform": true, "type": "float", "unit": "cycles/s", "range": [-4, 4], "curve": "linear", "default": 0, "group": "Motion", "rate": true},
     {"id": "offset_x", "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
     {"id": "offset_y", "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
-    {"id": "color", "type": "color", "default": "#ffffff", "group": "Colour"},
+    {"id": "color", "perform": true, "type": "color", "default": "#ffffff", "group": "Colour"},
     {"id": "opacity", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Colour"},
-    {"id": "background", "type": "color", "default": "#000000", "group": "Background",
+    {"id": "background", "perform": true, "type": "color", "default": "#000000", "group": "Background",
      "tip": "The colour of the gaps, behind the pattern. It shows as Background opacity is turned up"},
     {"id": "background_opacity", "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 0, "group": "Background",
      "tip": "0: the gaps are transparent, 1: solid. A solid background gives a Color's Invert the gaps to turn over too"}

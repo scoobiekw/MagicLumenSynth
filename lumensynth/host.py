@@ -169,6 +169,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
+    /lumensynth/saved_colour/<1-8> <colour>   one of the patch's saved colours (saved_colours.py),
+                                           "#rrggbb" or red, green and blue, 0 to 1
     /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to MAX_CANVAS px a side
                                            (canvas_size): kept in the patch
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py): play, pause, or
@@ -334,6 +336,7 @@ from . import performance_marks
 from . import quality as quality_module
 from . import rig
 from . import routers
+from . import saved_colours as saved_colours_module
 from . import scan as scan_module
 from . import scanner as scanner_module
 from . import settings as settings_module
@@ -382,6 +385,7 @@ from .osc_clock import ResolumePoll
 from .osc_clock import ResolumeSource
 from .params import SCALES
 from .params import Values
+from .params import colour_of
 from .params import to_norm
 from .patch import PATCH_FORMAT
 from .presets import Presets
@@ -408,13 +412,13 @@ from .viewers import shows
 
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "transport", "instances", "wires", "measures_out",
-                "measure_triggers", "shaders", "ffgl")    # what load_patch reads
+                "measure_triggers", "shaders", "ffgl", saved_colours_module.FIELD)    # what load_patch reads
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "range", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
-HOST_IDS = ("transport",)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+HOST_IDS = ("transport", saved_colours_module.ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
 
 
@@ -800,6 +804,7 @@ class Host:
         if self.gpu_warning:
             gpu_log.warning(self.gpu_warning)
         self._stage_white = STAGE_WHITE
+        self.saved_colours = list(saved_colours_module.DEFAULTS)    # the patch's (saved_colours.py)
         self.folder = folder
         # File > Settings' frame rate, {"rate", "headroom", "viewers"} (settings.read_frame_rate): the app
         # runs at it; fps_readout is what it says it runs at, for controllers (the app sets it)
@@ -1119,6 +1124,7 @@ class Host:
             self._map_marks.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
+            self.saved_colours = settings["saved_colours"]
             priority, beats, restart = settings["clock"]
             self.clock.set_priority(priority)
             self.clock.set_beats_per_bar(beats)
@@ -1148,6 +1154,7 @@ class Host:
             if perform_module.FIELD in kept:
                 fields[perform_module.FIELD] = kept[perform_module.FIELD]
         return {"stage_white": float(patch.get("stage_white", self.stage_white)),
+                "saved_colours": saved_colours_module.read(patch.get(saved_colours_module.FIELD)),
                 "clock": self.clock.read(patch.get("clock")),
                 "transport": transport_module.Transport.read(patch.get("transport")),
                 "fields": fields,
@@ -1193,6 +1200,7 @@ class Host:
                     plugins[m.id] = copy.deepcopy(m.plugin.hint)
             return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
+                    **saved_colours_module.written(self.saved_colours),
                     "clock": self.clock.settings(),
                     **({"transport": show} if (show := self.transport.settings()) else {}),
                     "instances": instances, "wires": wires,
@@ -2375,6 +2383,12 @@ class Host:
             if v is not None:
                 self.stage_white = v
             return v is not None, NOT_A_VALUE
+        slot = saved_colours_module.number_at(name)
+        if slot is not None:
+            colour = colour_of(args)
+            if colour is not None:
+                self.saved_colours[slot] = colour
+            return colour is not None, NOT_A_VALUE
         if name in TEMPO_TRIGGERS:
             if args and (args[0] is False or first_number(args) == 0):
                 return True, ""             # a button's release (Pulse, too, takes only a 1)
@@ -4794,7 +4808,7 @@ class Host:
         modulated now (a rate: its speed), and its modulator's settings (/mod/<setting>): these
         change every frame, so feedback sends them at its capped rate (OscFeedback.tick). Last,
         the master clock's priority order (/lumensynth/clock_priority), whose first source is the
-        one a controller's clock source shows; Link; the Blackout (/lumensynth/blackout, where it is
+        one a controller's clock source shows; Link; the patch's saved colours (saved_colours.py); the Blackout (/lumensynth/blackout, where it is
         going: 1 on); the frame rate setting and its readout
         (/lumensynth/frame_rate, /lumensynth/fps, feedback only); the master tempo
         (/lumensynth/bpm, text to one decimal, feedback only). Each Router also reports how many inputs it offers
@@ -4862,6 +4876,7 @@ class Host:
             out.append((RESTART_ON_BAR, [int(self.clock.restart)]))
             out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
+            out += saved_colours_module.feedback(self.saved_colours)
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout]),
                     (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]
             out += [(measure_address(n), [float(self.measured.value(n))])

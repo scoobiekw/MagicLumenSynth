@@ -41,7 +41,7 @@ KINDS = ("fader", "wheel", "xy", "joystick", "zoom_rocker", "choice", "button", 
          "thumbnail_button", "group_picker", "colour_pad", "text", CONTAINER)
 FLOATS = ("fader", "wheel", "zoom_rocker")      # the kinds that play one float: a control of one may become another (the builder's swap)
 MADE = {"fader": {"double_tap": "reset"}, "wheel": {"double_tap": "reset", "sensitivity": 0.5},
-        "zoom_rocker": {"step": 0.05, "repeat": 0.1}}   # each one's settings, as it is made
+        "zoom_rocker": {"step": 0.05, "repeat": 0.1}, "colour_pad": {"picker": True}}   # each one's settings, as it is made
 GRID_GAP = 2                            # between the lines of a choice drawn as a grid
 UNTOUCHED = ("label", "text", CONTAINER)            # kinds nothing is played on: they may lie under or over others
 BUTTONS = ("button", "preset", "crosspoint", "salvo", "thumbnail_button", "choice", "tab_row", "zoom_rocker",

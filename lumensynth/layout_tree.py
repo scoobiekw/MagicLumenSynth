@@ -228,6 +228,12 @@ class _Reader:
                     settings["columns"] = 1
                 if _name(n).endswith("_preview"):
                     settings["preview"] = True
+        elif type_ == "XY" and e.COLOUR_PAD_SCRIPT in script:
+            addresses = next(x[len("colour:"):].split("|") for x in words if x.startswith("colour:"))
+            key = next(a for a in addresses if a != "-")
+            w.update(kind="colour_pad", bind={"address": self.per_tab(addresses, tabs)}, colour={"role": "tab"})
+            if any(e.SATURATION_SCRIPT == _prop(d, "script") for d in decor):
+                settings["picker"] = True
         elif type_ in ("FADER", "XY"):
             values = self.targets(n, tabs)
             stick = next((x[len("joystick:"):].split("|") for x in words if x.startswith("joystick:")), None)
@@ -368,6 +374,8 @@ class _Reader:
         for n in nodes:
             if e.ROCKER_SCRIPT in script_of[id(n)] or e.WHEEL_SCRIPT in script_of[id(n)]:
                 beside.setdefault(_words(n)[1], []).append(n)
+            elif script_of[id(n)] in (e.SATURATION_SCRIPT, e.SAVED_COLOUR_SCRIPT):       # a colour picker's, called after its pad
+                beside.setdefault(re.sub(r"_(sat|colour\d)$", "", _name(n)), []).append(n)
         made = {id(n) for more in beside.values() for n in more}
         played = [n for n in nodes if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON") and id(n) not in made]
         lines = {}                                  # a grid's lines after its first: one choice
@@ -444,6 +452,9 @@ class _Reader:
         return out
 
 
+COLOURS = "colours:inputs"             # the Colours page's source
+
+
 def from_tree(root, palette=None, nodes=None):
     """The Layout document of a generated layout: `root`, touchosc_wire.tree of the XML
     touchosc_export.xml_for_patch made (with `palette`, as it was given). Every page is generated
@@ -511,10 +522,14 @@ def from_tree(root, palette=None, nodes=None):
         instance = first_instance(group)
         nest = any((_prop(n, "script") or "").startswith(touchosc_export.NEST_BUTTON_SCRIPT) for n in group[5])
         source = f"{'nest' if nest else source}:{instance or title.lower()}"
+        if menu == "inputs" and not nest:           # the Colours page: one whatever feeds the Nest pages
+            source = COLOURS
         page = {"id": source, "title": "Nest" if nest else title, "menu": menu,
                 "colour": _role(colour, palette, other_order), "ownership": controller_layout.GENERATED, "source": source}
         while any(p["id"] == page["id"] for p in doc["pages"]):     # a second page of one module's (its controls over two)
             page["id"] += "+"
+        if source == COLOURS:                       # a second Colours page is found by its own
+            page["source"] = page["id"]
         tab_ids = []
         if len(targets) > 1 or nest:                # a Nest page's widgets play its tab's output, had it one tab
             button = next((n for n in group[5] if (_prop(n, "script") or "").startswith(touchosc_export.NEST_BUTTON_SCRIPT)), None)
@@ -848,7 +863,9 @@ def _copied(entry, widget, frame, page, key, named=None):
     for n in made:
         _renewed(n, key, base, own)
     rows = [_rect(n) for n in nodes if _TYPES[n[1]] == "RADIO" and _words(n)[:1] == ["grid"]]
-    x, y, w, h = _union(rows) if rows else _rect(nodes[0])          # a grid's frame is all its lines'
+    if touchosc_export.COLOUR_PAD_SCRIPT in (_prop(nodes[0], "script") or ""):
+        rows = [_rect(n) for n in nodes if _TYPES[n[1]] != "LABEL"]
+    x, y, w, h = _union(rows) if rows else _rect(nodes[0])          # a grid's frame is all its lines', a colour picker's all its parts'
     _move((home, (ox, oy), made), [x + ox, y + oy, w, h], frame, widget, to=corner)
     home[5].extend(made)
     return made
@@ -967,7 +984,7 @@ def _plays_as(part, w):
 # --- what a widget has of its own: what it plays, its settings, its label, its colour
 MAKES = (*controller_layout.FLOATS, "xy", "joystick", "choice", "button", "colour_pad", "text")   # the kinds a control is made of (layout_controls.Maker)
 NAMING = ("crosspoint", "salvo")                        # the kinds that name what they play in their settings, not a "bind"
-REMADE = ("double_tap", "spring", "mode", "hold")       # the settings a control is made with (layout_controls.Maker)
+REMADE = ("double_tap", "spring", "mode", "hold", "picker")       # the settings a control is made with (layout_controls.Maker)
 ROLES = {"layer": "layers", "slot": "slots"}            # the colour roles that are a list, as the palette names them
 
 
