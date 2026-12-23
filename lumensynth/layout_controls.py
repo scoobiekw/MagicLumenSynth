@@ -142,6 +142,17 @@ class Maker:
     def __init__(self, patch, instances, saved=None, thumbs=False):
         self.pp = touchosc_export._Patch(patch, instances, saved, thumbs)
 
+    def gone(self, widget):
+        """The address, or the Matrix, that `widget` plays when nothing it plays is in the patch, else None."""
+        named = (widget.get("settings") or {}).get("matrix"), (widget.get("bind") or {}).get("matrix")
+        ids = [m for m in named if isinstance(m, str) and not m.startswith("{")]
+        if ids:
+            return None if ids[0] in self.pp.instances else ids[0]
+        played = controller_layout.addresses(widget)
+        if not played or any(self.pp.resolve(*where) for where in map(_split, played) if where):
+            return None
+        return played[0]
+
     def _params(self, kind, binds, field):
         """The (instance, parameter) that `field` of each of `binds` names, None where it is None or
         what it names is gone. Raises Unbound when all are, ValueError for one `kind` can't play."""
@@ -169,7 +180,8 @@ class Maker:
         Raises Unbound when nothing it plays is in the patch, ValueError when its kind can't play it."""
         e, settings = touchosc_export, widget.get("settings") or {}
         kind = "fader" if widget["kind"] in controller_layout.FLOATS else widget["kind"]
-        slots = [self._slot(name, self._params(kind, binds, f), widget) for f in (("x", "y") if kind in PADS else ("address",))]
+        off = kind == "button" and bool(settings.get("off"))        # a grid's Bypass: a choice's OFF as a button
+        slots = [self._slot(name, self._params("choice" if off else kind, binds, f), widget) for f in (("x", "y") if kind in PADS else ("address",))]
         slot = slots[0]
         x, y, w, h = (int(round(v)) for v in frame)
         frame = (x, y, w, h)
@@ -199,6 +211,8 @@ class Maker:
                             values=e.value("text", ""),
                             messages=e._blocks(slot.addresses(), lambda a, on: e.osc(a, "ANY", shown, receive=True, send=False, enabled=on))),
                      e._under(name, text, (x, y + h, w, e.LABEL_H), follow)]
+        elif off:                                   # of no grid here: that one follows the host
+            nodes = e._off_nodes(name, "-", slot, e._steps(slot, True)[0][0], frame, colour)
         else:
             nodes = self._button(name, slot, frame, colour, settings, text, follow, inside)
         nodes = [touchosc_wire.node_of(n) for n in nodes]
@@ -298,11 +312,11 @@ def card(name, frame, colour, key="", follows=False):
     return nodes
 
 
-def unbound(name, widget, frame, key=""):
-    """What stands where a widget is whose binding is gone: a grey box that plays nothing, its
-    name in it, there until its address comes back."""
+def unbound(name, frame, key="", address=""):
+    """What stands where a widget is whose binding is gone: a grey box that plays nothing, the
+    `address` it played in it, there until that comes back."""
     e, frame = touchosc_export, tuple(int(round(v)) for v in frame)
-    text = str(widget.get("label") or "Unbound")
+    text = str(address).removeprefix("/lumensynth/") or "Unbound"
     nodes = [touchosc_wire.node_of(n) for n in (
         e.node("BOX", name, frame, [e.prop("color", "c", (0.45, 0.45, 0.5, 0.3)), e.prop("background", "b", True),
                                     e.prop("outline", "b", True), e.prop("interactive", "b", False)]),

@@ -264,13 +264,34 @@ A colour is a palette role, so File > Settings > TouchOSC palettes recolour ever
 
 ```json
 "unplaced": [
-  {"address": "/lumensynth/colour4/hue", "page": "perform"}
+  {"address": "/lumensynth/colour4/hue", "page": "perform", "tab": "side_a_src1",
+   "bind": {"address": "/lumensynth/colour4/hue"}}
 ]
 ```
 
 A parameter the generator would place on an edited page or tab lands here instead (`page`, and
 `tab` on a page with tabs, say where it would have gone): the builder's tray lists them to drag onto a page. Generated pages take theirs
 as ever. A tray entry whose address goes is dropped.
+
+Built (scoobiekw/MagicLumenSynth#839). The tray is worked out as the document is drawn
+(`controller_layout.drawn`) and not stored: it is what the generator would put on a page, or a tab,
+that is edited, and that neither that page nor one of the user's own plays (`bind`: what a control
+of it is bound by). So a control deleted from an edited page is in its tray too, and whatever is put
+back leaves it. What follows a Matrix's routing is not listed. **Add…** counts it, and lists it first, as "Not on this page".
+
+## When the patch changes under an edited page
+
+A widget whose parameter, module or Group is gone stays where it is, **unbound**
+(`lumensynth/layout_tree.py`): a grey box with the address it played, on both controllers, which
+sends and hears nothing. Nothing of it is stored: it is bound again as soon as the address is back
+(Undo, say), and until then can be rebound (Edit…) or deleted. A control the tabs of Perform share
+is grey on the tab whose module went, and plays on the others. The builder gives its box a dotted line and says
+"unbound, was /lumensynth/…".
+
+The generator shares its controls among Perform's tabs anew as modules come and go. An edited tab
+that no longer fits the groups it makes, or that it makes no more, is drawn in a group of its own,
+each widget where the document has it; a page the generator makes no more keeps its place in its
+menu while any of it is edited. A tab the generator makes in place of an edited one stands beside it.
 
 ## Warnings
 

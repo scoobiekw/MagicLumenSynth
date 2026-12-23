@@ -937,12 +937,13 @@ def _syncs(home, binds):
     _set(home, "tag", "|".join(parts))
 
 
-def _made(maker, group, page, parts, shown, frame, palette, name, key, like=None):
+def _made(rig, group, page, parts, shown, frame, name, key, like=None):
     """The nodes of a control made for the widget `parts` (each as some tabs show it) at `frame` on
     the canvas, for `group` ((the group they go in, its corner, the tabs it follows)); not yet put
     in it. Where nothing it plays is in the patch now, a grey box in its place. `like`: the nodes
     it stands instead of, whose name's place it takes."""
     home, (ox, oy), tabs = group
+    maker, palette = rig.maker, rig.colours
     w, binds = parts[0], _binds(page, parts, shown, tabs)
     at = [frame[0] - ox, frame[1] - oy, *frame[2:]]
     old = _name_node(like) if like else None
@@ -950,8 +951,9 @@ def _made(maker, group, page, parts, shown, frame, palette, name, key, like=None
     try:
         nodes = maker.make(name, w, binds, at, _rgb(w.get("colour") or {"role": "tab"}, page, palette, tabs), key,
                            None if old is None else _name(old).endswith("_label"))
-    except layout_controls.Unbound:
-        return layout_controls.unbound(name, w, at, key)
+    except layout_controls.Unbound as e:
+        rig.gone[w["id"]] = str(e)
+        return layout_controls.unbound(name, at, key, str(e))
     own = _name_node(nodes)
     if own is not None and old is not None:
         _set(own, "frame", _prop(old, "frame"))
@@ -1087,7 +1089,7 @@ def arrange(root, section, palette=None, reading=None, maker=None):
     drawn = controller_layout.drawn(doc, fresh) if doc is not None else fresh
     ids = {wid: [n[0] for n in ns] for wid, (_, _, ns) in nodes.items() if ns}
     if reading is not None:
-        reading.update(fresh=fresh, doc=drawn, nodes=ids, pages=_shows(drawn, made, nodes))
+        reading.update(fresh=fresh, doc=drawn, nodes=ids, pages=_shows(drawn, made, nodes), unbound={})
     if doc is None or not controller_layout.editable(doc) or not controller_layout.changes(doc):
         return []
     colours = {**touchosc_palette.PALETTE, **{k: v for k, v in (palette or {}).items() if v}, _STRIP: touchosc_export.STRIP_COLOUR}
@@ -1098,7 +1100,7 @@ def arrange(root, section, palette=None, reading=None, maker=None):
             if (w.get("bind") or w["kind"] in (controller_layout.CONTAINER, "label")) and not uncopied(w):
                 alike.setdefault(_plays(w), w["id"])
     notes = []
-    plans = {page["id"]: _Plan(page, made) for page in drawn["pages"]}
+    plans = {page["id"]: _Plan(page, made, nodes) for page in drawn["pages"]}
     rig = _Rig(colours, kinds, _sources(drawn, made, kinds, alike, nodes, plans), maker, plans)
     _paged(root, drawn, made, nodes, plans, colours, notes)
     if reading is not None:
@@ -1128,6 +1130,8 @@ def arrange(root, section, palette=None, reading=None, maker=None):
         _roomy(group, stood, doc["canvas"])
     for plan in plans.values():
         plan.asks()
+    if reading is not None:
+        reading["unbound"] = rig.gone
     return notes
 
 
@@ -1142,18 +1146,23 @@ def arrange(root, section, palette=None, reading=None, maker=None):
 
 class _Plan:
     """How `page` of the document is drawn: `theirs`, the generator's page it differs from (for a
-    page drawn from an empty group, one with no widgets); `apart`, whether it is so drawn; `own`,
+    page drawn from an empty group, one with no widgets; without the tabs `_adrift`); `apart`, whether it is so drawn; `own`,
     whether it needs a group of its own in the tree; `extra`, its tabs `theirs` has not; `painted`,
     those of another colour than there."""
 
-    def __init__(self, page, made):
+    def __init__(self, page, made, nodes):
         self.page = page
         self.of = made.get(controller_layout.original(page))
         self.own = made.get(page.get("source")) is None
         mine, its = ([t["id"] for t in (p or {}).get("tabs", [])] for p in (page, self.of))
         self.apart = self.of is None or bool(mine) != bool(its) or bool(mine) and not set(mine) & set(its)
         self.theirs = {"id": page["id"], "title": page["title"], "widgets": []} if self.apart else copied(page, self.of) if self.own else self.of
-        self.extra = set() if self.apart else set(mine) - set(its)
+        self.adrift = set() if self.apart else _adrift(page, self.of, self.own, nodes)
+        if self.adrift:
+            left = [t for t in self.theirs["tabs"] if t["id"] not in self.adrift]
+            widgets = [controller_layout.on_tabs(w, {t["id"] for t in left}) for w in self.theirs["widgets"]]
+            self.theirs = {**self.theirs, "tabs": left, "widgets": [w for w in widgets if w is not None]}
+        self.extra = set() if self.apart else set(mine) - set(its) | self.adrift
         was = {} if self.apart else {t["id"]: t.get("colour") for t in self.of.get("tabs", [])}
         self.painted = {t["id"] for t in page.get("tabs", []) if t["id"] in was and t.get("colour") != was[t["id"]]}
         self.known = {w["id"] for w, _ in controller_layout.placed(self.theirs)}
@@ -1167,6 +1176,29 @@ class _Plan:
             for n in [group, *shared]:
                 named += _named(n[5] if n is group else [c for c in n[5] if _TYPES[c[1]] != "GROUP"])
             _set(group, "tag", " ".join(dict.fromkeys(named)) or "-")
+
+
+def _adrift(page, of, own, nodes):
+    """The edited tabs of `page` that the groups of `of`, the generator's page now, no longer fit: a
+    module that went has the generator share its controls among the tabs otherwise, and a widget such
+    a tab shows is in no group it follows. Each is drawn in a group of its own, as a tab the user
+    added is (`extra`). `own`: a copy of `of`, the ids of its widgets its own."""
+    if (GROUPS, of["id"]) not in nodes or _pager(nodes[(PAGE, of["id"])][0]) is None:
+        return set()
+    follow = {}                                     # {id of a node of a group: the tabs that group follows}
+    for group, _, tabs in nodes[(GROUPS, of["id"])][0]:
+        for i in _within(group):
+            follow.setdefault(i, set()).update(tabs)
+    theirs = copied_ids(page, of) if own else {w["id"]: w for w, _ in controller_layout.placed(of)}
+    has, shown = {t["id"] for t in of["tabs"]}, controller_layout.showing(page)
+    edited = {t["id"] for t in page["tabs"] if t.get("ownership", page["ownership"]) == controller_layout.EDITED} & has
+    out = set()
+    for w, _ in controller_layout.placed(page):
+        like = theirs.get(w["id"].rstrip("~"))
+        if like is not None:
+            follows = follow.get(id(nodes[like["id"]][0]))
+            out |= edited.intersection(shown[w["id"]]) - (edited if follows is None else follows)
+    return out
 
 
 def _named(nodes):
@@ -1326,9 +1358,9 @@ def _retabbed(page, plan, nodes, colours, notes):
     the tabs the document has: one the user added in a group of its own, one deleted not at all,
     one named or coloured by the user so."""
     theirs, home = plan.theirs, nodes[(PAGE, plan.theirs["id"])][0]
-    was, now = ([(t["id"], t["label"], t.get("colour")) for t in p.get("tabs", [])] for p in (theirs, page))
+    was, now = ([(t["id"], t["label"], t.get("colour")) for t in p.get("tabs", [])] for p in (plan.of, page))
     row = _pager(home)
-    if was == now or row is None:
+    if was == now and not plan.adrift or row is None:
         for tab in sorted(plan.extra) if row is None else ():
             notes.append(f'the tab "{tab}" of page "{page["id"]}" is not one the generator makes')
         return
@@ -1339,7 +1371,7 @@ def _retabbed(page, plan, nodes, colours, notes):
     first = groups[0]
     known, steps, painted = {t: (label, colour) for t, label, colour in was}, [], []
     for tab, label, colour in now:
-        if tab in words:
+        if tab in words and tab not in plan.adrift:
             name, t, n, rgb = words[tab].split(":")
             steps.append((label, name, int(t), int(n)))
             painted.append(touchosc_palette.from_hex(rgb) if colour == known[tab][1] else _rgb(colour, page, colours, None))
@@ -1352,6 +1384,12 @@ def _retabbed(page, plan, nodes, colours, notes):
         plan.asked.append((group, []))
         steps.append((label, name, 1, 1))
         painted.append(_rgb(colour or {"role": "slot", "index": 0}, page, colours, None))
+    for k, (group, at, tabs) in enumerate(groups):  # the generator's, for the tabs that left it (their places in it stay)
+        if plan.adrift & set(tabs) and not any(group is g for g, _ in plan.asked):
+            groups[k] = group, at, [f"{t}|adrift" if t in plan.adrift else t for t in tabs]
+            if plan.adrift >= set(tabs):
+                home[5][:] = [n for n in home[5] if n is not group]
+    groups[:] = [g for g in groups if not all(t.endswith("|adrift") for t in g[2])]
     texts = {t: next((n for n in old if _name(n) == f"{_name(row)}_{k + 1}"), None) for k, (t, _, _) in enumerate(was)}
     made = [touchosc_wire.node_of(n) for n in touchosc_export._tab_radio(_name(row), steps, tuple(int(round(v)) for v in _rect(row)), painted)]
     for n in made:
@@ -1481,6 +1519,7 @@ class _Rig:
 
     def __init__(self, colours, kinds, sources, maker, plans):
         self.colours, self.kinds, self.sources, self.maker, self.plans = colours, kinds, sources, maker, plans
+        self.gone = {}                              # {the id of a widget that plays nothing in the patch now: what it played}
 
     def paints(self, page, tabs):
         """Whether a control of `page` in a group that follows `tabs` is drawn in its tab's colour anew: the generator's was another."""
@@ -1493,7 +1532,8 @@ def _sources(drawn, made, kinds, alike, nodes, plans):
     copy of, that one's entry of `nodes`, its nodes copied as they were generated, `_card_named`)},
     of those that are. It is the one its setting "of" names (the builder's Add), else one that plays
     the same (`alike`); one that follows its page's tabs or their routing can be copied on its own
-    page alone."""
+    page alone. And {(the id of a widget that plays another address on each tab, a tab drawn in a
+    group of its own): the same, of the generator's that plays what it plays there}."""
     of_page = {w["id"]: source for source, p in made.items() for w, _ in controller_layout.placed(p)}
     out = {}
     for page in drawn["pages"]:
@@ -1510,8 +1550,15 @@ def _sources(drawn, made, kinds, alike, nodes, plans):
                     if of_page[of] == follows or fixed or not uncopied(kinds[of]):
                         return of
             return None if uncopied(w) else alike.get(_plays(w))
+        shown = controller_layout.showing(page) if plan.extra else {}
         for w, _ in controller_layout.placed(page):
             follows = any(isinstance(v, dict) for v in (w.get("bind") or {}).values())
+            for tab in plan.extra.intersection(shown.get(w["id"], ())) if follows else ():
+                there = {**w, "bind": {k: v.get(tab) if isinstance(v, dict) else v for k, v in w["bind"].items()}}
+                same = alike.get(_plays(there))
+                if same is not None and nodes[same][2] and not _remakes(there, kinds[same]):
+                    home, corner, ns = nodes[same]
+                    out[(w["id"], tab)] = same, (home, corner, copy.deepcopy(ns)), None
             if w["id"].rstrip("~") in plan.known and not (plan.extra and (follows or set(scopes[w["id"]]) & plan.extra)):
                 continue
             found = like(w)
@@ -1738,6 +1785,18 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
         stands(wid, _own_row(w, page, theirs, nodes, frame, colours))
         return
     makes = maker is not None and w.get("bind") and w["kind"] in MAKES and (like is None or _remakes(w, rig.kinds[like]))
+    for home, corner, tabs in list(homes):          # a tab's own group: the generator's control of what it plays there, where it has one
+        if len(tabs) == 1 and (wid, tabs[0]) in rig.sources:
+            of, entry, _ = rig.sources[(wid, tabs[0])]
+            made = _copied(entry, w, frame, (home, corner, []), f"{wid}|{_name(home)}")
+            why = _shaped((home, corner, made), rig.kinds[of]["kind"], w, frame, {id(c): _rect(n) for c, n in zip(made, entry[2])})
+            _finished((home, corner, made), w, rig.kinds[of], page, colours, tabs, rig.paints(page, tabs))
+            if why:
+                notes.append(f"{what}: {why}")
+            stands(wid, made)
+            homes = [g for g in homes if g[0] is not home]
+            if not homes:
+                return
     if like is None and w["kind"] in ("label", controller_layout.CONTAINER):        # a heading, or a card, of its own
         for home, corner, tabs in homes:
             at, key = [frame[0] - corner[0], frame[1] - corner[1], *frame[2:]], f"{wid}|{_name(home)}"
@@ -1752,6 +1811,14 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
             home[5].extend(made)
             stands(wid, made)
         return
+    if like is None and not makes and maker is not None and maker.gone(w):          # of any kind: what it plays is gone
+        rig.gone[wid] = maker.gone(w)
+        for home, corner, _ in homes:
+            made = layout_controls.unbound(_own("made", wid), [frame[0] - corner[0], frame[1] - corner[1], *frame[2:]],
+                                           f"{wid}|{_name(home)}", rig.gone[wid])
+            home[5].extend(made)
+            stands(wid, made)
+        return
     if like is None and not makes:
         notes.append(f"{what} is not one the generator makes")
         return
@@ -1761,7 +1828,7 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
     for home, corner, tabs in homes:
         if makes:
             try:
-                made = _made(maker, (home, corner, tabs), page, [w], shown, frame, colours, _own("made", wid), f"{wid}|{_name(home)}")
+                made = _made(rig, (home, corner, tabs), page, [w], shown, frame, _own("made", wid), f"{wid}|{_name(home)}")
             except ValueError as e:
                 notes.append(f"{what}: {e}")
                 continue
@@ -1811,7 +1878,7 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
     entry = nodes[wid]
     if remade:
         try:
-            new = _made(maker, (home, corner, tabs), page, parts, shown, mine[1], rig.colours, _name(old[0]), wid, old)
+            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], _name(old[0]), wid, old)
         except ValueError as e:
             notes.append(f"{what}: {e}")
             return None

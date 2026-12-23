@@ -992,6 +992,9 @@ class Locked:
     def make(self, *args):
         return self.host.read(lambda: self._maker().make(*args))
 
+    def gone(self, widget):
+        return self.host.read(lambda: self._maker().gone(widget))
+
 
 HELD = "Another controller is editing the layout"     # why a page is refused while another has the turn
 
@@ -1120,6 +1123,7 @@ class Builder:
         over the node budget, which is no page's: its "page" None),
         "notes": what of the document the served layout can't show yet, "palette" (`palette`),
         "pages": {page id: {"node": its group's id in the served layout, "goes": where the top bar finds it}},
+        "unbound": {the id of a widget that plays nothing the patch has now: the address it played},
         "undo", "redo": what Undo and Redo would do here (`steps`), or None, "grid", "turns": the
         kinds Turn turns, "forms": {widget id: what it can become (`forms`)} of those that can,
         "can": {widget id: what Edit… can change of it (`can`)}, "settings": {kind: [{"key", "label",
@@ -1137,7 +1141,7 @@ class Builder:
         new, self.told = has != self.told, has
         every = [w for p in reading["doc"]["pages"] for w, _ in controller_layout.placed(p)]
         names = {w["id"]: _called(w) for w in every}
-        return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names, "pages": reading["pages"],
+        return {"doc": reading["doc"], "nodes": reading["nodes"], "names": names, "pages": reading["pages"], "unbound": reading["unbound"],
                 "warnings": controller_layout.warnings(reading["doc"], reading["size"]), "notes": list(self.layout.notes),
                 "palette": palette(reading["fresh"]), "undo": steps[graph_history.UNDO], "redo": steps[graph_history.REDO],
                 "grid": controller_layout.GRID, "turns": list(TURNS),

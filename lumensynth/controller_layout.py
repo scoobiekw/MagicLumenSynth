@@ -256,6 +256,7 @@ def stored(doc):
     out = copy.deepcopy(doc)
     if editable(out):
         out["pages"] = [_stored(p) for p in out["pages"]]
+        out["unplaced"] = []                        # told anew as it is drawn (`_unplaced`)
     return out
 
 
@@ -522,8 +523,10 @@ def drawn(doc, fresh):
         theirs = made.pop(p.get("source"), None)
         if theirs is not None:
             pages.append(_drawn(p, theirs))
-        elif "source" not in p or EDITED in _owned(p).values():
+        elif "source" not in p:
             pages.append(p)
+        elif EDITED in _owned(p).values():          # what was generated of it is gone with its page
+            pages.append(_left(p))
     pages += made.values()
     out["pages"] = pages if out.get(ORDERED) else _ordered(pages, fresh)
     for p in out["pages"]:                          # a tab row's steps: its page's tabs, whoever made them
@@ -531,6 +534,67 @@ def drawn(doc, fresh):
         for w in p.get("widgets", []):
             if w["kind"] == "tab_row" and isinstance((w.get("settings") or {}).get("tabs"), list):
                 w["settings"] = {**w["settings"], "tabs": ids}
+    out["unplaced"] = _unplaced(out, fresh)
+    return out
+
+
+def _left(page):
+    """`page`, which the generator makes no more, with what the user edited of it alone."""
+    owned = _owned(page)
+    if page["ownership"] == EDITED or not page.get("tabs"):
+        return page
+    page = {**page, "tabs": [t for t in page["tabs"] if owned[t["id"]] == EDITED]}
+    _own(page, {None: EDITED, **{t["id"]: EDITED for t in page["tabs"]}})
+    return page
+
+
+def addresses(w):
+    """The OSC addresses widget `w` plays, every tab's."""
+    return [a for value in (w.get("bind") or {}).values() for a in (value.values() if isinstance(value, dict) else [value])
+            if isinstance(a, str) and a.startswith("/")]
+
+
+def _unplaced(doc, fresh):
+    """The unplaced tray of `doc` as drawn: [{"address", "page", "tab": where it is one tab's, "bind":
+    what a control of it is bound by}] of what the generator puts on a page of `fresh` where that
+    page, or that tab, is edited in `doc`, and neither the page nor one of the user's own plays."""
+    pages = {p["source"]: p for p in doc["pages"] if "source" in p}
+    own = {a for p in doc["pages"] if "source" not in p for w, _ in placed(p) for a in addresses(w)}
+    out, told = [], set()
+    for theirs in fresh["pages"]:
+        page = pages.get(theirs.get("source"))
+        if page is None or EDITED not in _owned(page).values():
+            continue
+        owned, scoped = _owned(page), scopes(theirs)
+        has = own | {a for w, _ in placed(page) for a in addresses(w)}
+
+        def tell(address, bind, tab=None, page=page):
+            if (page["id"], address) not in told:
+                told.add((page["id"], address))
+                out.append({"address": address, "page": page["id"], **({"tab": tab} if tab is not None else {}), "bind": bind})
+        for w, _ in placed(theirs):
+            bind = {k: v for k, v in (w.get("bind") or {}).items() if k in ADDRESSES}
+            missing = [a for a in addresses({"bind": bind}) if a not in has]
+            on = [s for s in scoped[w["id"]] if owned.get(s, page["ownership"]) == EDITED]
+            if not on and scoped[w["id"]] == [None]:        # some tabs of those that show it are edited
+                on = [t for t, whose in owned.items() if whose == EDITED]
+            if not missing or not on:
+                continue
+            if on == [None] and len(missing) == len(addresses({"bind": bind})):         # all of it, as the generator has it
+                tabs = {t["id"] for t in page.get("tabs", [])}
+                bind = {k: {t: a for t, a in v.items() if t in tabs} or first(v) if isinstance(v, dict) else v for k, v in bind.items()}
+                tell(missing[0], bind)
+                told.update((page["id"], a) for a in missing)
+                continue
+            for tab in on:
+                each = {k: v.get(tab) if isinstance(v, dict) and tab is not None else first(v) for k, v in bind.items()}
+                lacks = {k: a for k, a in each.items() if a in missing}
+                if lacks and len(lacks) == len(each):
+                    tell(next(iter(lacks.values())), each, tab)
+                    told.update((page["id"], a) for a in lacks.values())
+                elif w["kind"] == "xy":             # a pad's other axis has a control already
+                    for a in lacks.values():
+                        tell(a, {"address": a}, tab)
     return out
 
 

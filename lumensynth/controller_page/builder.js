@@ -95,7 +95,7 @@ function render() {
   if (!playing) for (const it of items) {
     const [x, y, w, h] = frameOf(it);
     const box = Object.assign(document.createElement("div"), {className: "eb" + (it.w.kind === "container" ? " c" : "")
-      + (amber.has(it.id) ? " w" : "") + (it.id === sel ? " s" : "")});
+      + (state.unbound[it.id] ? " u" : "") + (amber.has(it.id) ? " w" : "") + (it.id === sel ? " s" : "")});
     box.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
     if (it.id === sel) for (const [l, t] of [[0, 0], [100, 0], [0, 100], [100, 100]])
       box.append(Object.assign(document.createElement("div"), {className: "eh", style: `left:${l}%;top:${t}%`}));
@@ -106,7 +106,7 @@ function render() {
   const it = items.find(i => i.id === sel), mine = it ? state.warnings.filter(w => w.widgets.includes(it.id)) : [];
   const f = it ? frameOf(it) : null;
   what.textContent = playing ? "Play: change page or tab, then Arrange"
-    : it ? `${state.names[it.id] || it.w.kind} · ${f[0]}, ${f[1]} · ${f[2]} × ${f[3]}` + (mine.length ? ` · ⚠ ${told(mine[0])}` : "")
+    : it ? `${state.names[it.id] || it.w.kind}${state.unbound[it.id] ? ` · unbound, was ${state.unbound[it.id]}` : ""} · ${f[0]}, ${f[1]} · ${f[2]} × ${f[3]}` + (mine.length ? ` · ⚠ ${told(mine[0])}` : "")
     : here.page ? `${here.page.title}${here.tab && here.tab.label ? " · " + here.tab.label : ""}: ${editedHere() ? "edited" : "generated"}` : "";
   what.title = what.textContent;
   $("earrange").classList.toggle("on", !playing); $("eplay").classList.toggle("on", playing);
@@ -120,6 +120,9 @@ function render() {
   $("eonly").disabled = playing || !tab;
   $("eonly").classList.toggle("on", !!(only && tab));
   $("eonly").textContent = only && tab ? "This tab" : "All tabs";
+  const left = here.page ? tray(here.page).length : 0;
+  $("eaddb").textContent = left ? `Add… (${left})` : "Add…";
+  $("eaddb").title = left ? `${left} of the patch's controls would be on this page, had it not been edited` : "";
   $("eaddb").disabled = $("epages").disabled = playing || !here.page;
   $("eregen").disabled = playing || !here.page || !here.page.source || !editedHere();
   const warned = warnedHere().length, cant = state.notes.length;
@@ -430,6 +433,7 @@ function fillWarnings() {
   if (state.notes.length) menu.append(Object.assign(document.createElement("p"), {textContent: "Not shown yet:"}));
   for (const n of state.notes) menu.append(Object.assign(document.createElement("p"), {textContent: n}));
 }
+const tray = page => state.doc.unplaced.filter(u => u.page === page.id);      // what the generator would have put on this edited page
 function fillAdd() {                    // every control the patch can have, then the generator's own to copy
   const {page} = here;
   if (!page) { closePanes(); return; }
@@ -440,11 +444,12 @@ function fillAdd() {                    // every control the patch can have, the
   const modules = patchGroups(page, () => true);
   for (const m of modules) if (m.id && whole.has(m.id)) m.rows.unshift(whole.get(m.id));
   listed(`Drag one onto the page${alone().only ? ", for this tab alone" : ""}, or touch it to add it in the middle`,
-         [groups, ...modules, ...made], p => { if (!lifted) add(p, [W / 2, H / 2]); }, fillAdd);
+         [{key: "tray", label: "Not on this page", rows: tray(page).map(u => ({name: called(u.address), bind: u.bind, tab: u.tab}))}, groups, ...modules, ...made], p => { if (!lifted) add(p, [W / 2, H / 2]); }, fillAdd);
 }
 function add(row, centre) {
   addedFrom = new Set(widgets().map(i => i.id));
-  ask({do: "add", page: here.page.id, ...(row.from ? {from: row.from} : row.whole ? {whole: row.whole} : {bind: row.bind}), centre: centre.map(Math.round), ...alone()});
+  ask({do: "add", page: here.page.id, ...(row.from ? {from: row.from} : row.whole ? {whole: row.whole} : {bind: row.bind}), centre: centre.map(Math.round),
+    ...(row.tab && here.tab ? {only: here.tab.id} : alone())});       // of one tab's: on the tab shown
 }
 // ---- a row of Add… dragged onto the page; a finger's drag along the list scrolls it, so it lifts a row by a drag sideways
 let lift = null, lifted = false;        // the row under the pointer; whether that pointer dragged it, so its click adds nothing
@@ -493,7 +498,7 @@ $("eturn").addEventListener("click", turn);
 $("ecopy").addEventListener("click", copy);
 $("ekind").addEventListener("click", () => pane(menu, fillKind));
 $("eedit").addEventListener("click", () => pane(menu, fillEdit));
-$("eaddb").addEventListener("click", () => { opened = null; lifted = false; pane(addPane, fillAdd); });
+$("eaddb").addEventListener("click", () => { opened = here.page && tray(here.page).length ? "tray" : null; lifted = false; pane(addPane, fillAdd); });
 $("efind").addEventListener("input", () => addPane.filled());
 $("epages").addEventListener("click", () => pane(menu, fillPages));
 $("eregen").addEventListener("click", () => pane(menu, fillRegenerate));
