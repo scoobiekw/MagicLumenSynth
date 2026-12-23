@@ -276,7 +276,8 @@ class Service:
     watched = False         # True: the instance runs every frame, on air or not (on_air.py)
     still = False           # True: what it gives the pass follows from the instance's parameters, the
                             # canvas's size, the wires into it and its hold_key alone; it keeps
-                            # nothing else from frame to frame and reads no clock, so its instance may
+                            # nothing else from frame to frame and reads no clock (but one its hold_key
+                            # tells the outcome of: a Strobe's), so its instance may
                             # keep last frame's picture while none of those changed (graph.may_hold)
 
     def hold_key(self, inst):
@@ -1911,8 +1912,11 @@ class StrobeService(Service):
         self.graph = graph
 
     def lit(self, params):
-        """Whether it is in the first `pulse_width` of its `speed` beats, counted from beat 0; always, off."""
-        return not params["on"] or (self.graph.clock.beat / params["speed"]) % 1.0 < params["pulse_width"]
+        """Whether it is in the first `pulse_width` of its `speed` beats, counted from beat 0; always when off."""
+        width = params["pulse_width"]
+        if not params["on"] or width >= 1:      # (a hair below beat 0, % 1.0 rounds up to 1.0)
+            return True
+        return (self.graph.clock.beat / params["speed"]) % 1.0 < width
 
     def hold_key(self, inst):
         return self.lit(self.graph.values(inst))

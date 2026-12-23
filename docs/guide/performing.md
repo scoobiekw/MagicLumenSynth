@@ -35,7 +35,8 @@ people with photosensitive epilepsy**, so a new Strobe is off until you turn **o
 - **pulse width** is how much of that is lit: 0 is always black, 1 never dark.
 - **mix** is how deep the dark is: at 0.5 the picture dims by half and doesn't go black.
 
-Set the speed while the Strobe is off: dragging it while it runs flashes off the beat until you let go.
+Set the speed while the Strobe is off. Dragging it while it runs can flicker as fast as the frames, off the beat,
+until you let go.
 
 ## Go to black
 
