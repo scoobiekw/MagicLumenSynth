@@ -14,9 +14,7 @@
 // It measures brightness, so a light that changes reads as motion along the slopes, and motion
 // faster than a few small texels a frame (on a 1080p canvas about 1% of the frame's height a
 // frame; twice that at Half size) reads slower than it is, or as nothing. The few small texels
-// at the frame's edge take their reading from those further in. Run a second time in one frame
-// (the host's first read of an output nothing read before), it measures a still picture for that
-// run.
+// at the frame's edge take their reading from those further in.
 // Unplugged, every output is transparent black.
 layout(location = 0) out vec4 picture;
 layout(location = 1) out vec4 x;

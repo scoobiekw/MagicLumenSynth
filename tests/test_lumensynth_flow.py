@@ -2,10 +2,11 @@
 right reads its speed in `x`, in frame heights a second, and nothing in `y`; moving down reads it
 in `y` (+x right, +y down); a still picture reads 0 everywhere, camera noise under Floor too;
 `speed` is bright only where the picture moves; the same motion reads the same at 30 and 60 frames
-a second, and Steady eases it in as fast at both; `flow` carries x and y as one coordinates wire;
-Gain multiplies them all; View shows the input or the flow as colour; wired into a Feedback's
-Offset X and Offset Y, the trail moves the way the picture moved; it runs only while something
-reads it, and reads about the same at Half size.
+a second, and Steady eases it in as fast at both; a source slower than the canvas reads its own
+speed on every frame; after a stall it starts again; `flow` carries x and y as one coordinates
+wire; Gain multiplies them all; View shows the input or the flow as colour; wired into a
+Feedback's Offset X and Offset Y, the trail moves the way the picture moved; it runs only while
+something reads it, and reads about the same at Half size.
 
 A stand-in NDI source (as test_lumensynth_feedback_effect.py's) sends generated 8-bit pictures
 stretched over the canvas, one a frame (the last is held): a soft random texture, moved by whole
@@ -264,11 +265,53 @@ def test_steady_eases_the_motion_in_as_fast_at_any_frame_rate_and_0_is_off(ctx):
             rig.move(right=SPEED, seconds=0.2, fps=fps)
             assert abs(np.median(rig.grey("x")) / SPEED - (1 - np.exp(-1))) < 0.06, fps
     with Rig(ctx, steady=0.0) as rig:
-        rig.move(seconds=0.1)
-        rig.move(right=SPEED, seconds=2 / 60)       # a frame to see the change, on from the still one
+        rig.move(seconds=0.1, noise=0.5)
+        rig.move(right=SPEED, seconds=2 / 60, noise=0.5)    # a frame to see the change, on from the still one
         assert abs(np.median(rig.grey("x")) - SPEED) < 0.1 * SPEED
-        rig.move(seconds=2 / 60)                    # and it stops at once
-        assert abs(np.median(rig.grey("x"))) < 0.02 * SPEED
+        rig.move(seconds=2 / 60, noise=0.5)                 # and, as a camera's noise says each frame is new, it stops at once
+        assert abs(np.median(rig.grey("x"))) < 0.05 * SPEED
+
+
+# ------------------------------------------------------------------ the source's own frames
+def test_a_source_at_half_the_frame_rate_reads_its_speed_on_every_frame(ctx):
+    # A 30 frames a second source on a 60 frames a second canvas shows each picture twice. With
+    # Steady off, every frame reads the motion between the source's pictures, over the source's
+    # own step: not twice the speed on a new picture and nothing on one shown again.
+    with Rig(ctx, steady=0.0) as rig:
+        for k in range(1, 13):
+            rig.frame(rig.texture.moved(SPEED * H * k / 30, 0.0, noise=0.5))
+            new = float(np.median(rig.grey("x")))
+            rig.frame()
+            again = float(np.median(rig.grey("x")))
+            if k > 2:                   # (the first picture has none before it, and the second takes the first for a still one)
+                assert abs(new - SPEED) < 0.1 * SPEED and again == new, k
+
+
+def test_a_picture_with_no_noise_that_stops_reads_still_within_a_tenth_of_a_second(ctx):
+    # Without noise a picture that stops looks like a source's frame shown again, for as long as
+    # the slowest source followed (10 frames a second) would show one
+    with Rig(ctx, steady=0.0) as rig:
+        rig.move(right=SPEED, seconds=0.2)
+        rig.move(seconds=3 / 60)
+        assert abs(np.median(rig.grey("x")) - SPEED) < 0.1 * SPEED
+        rig.move(seconds=5 / 60)
+        np.testing.assert_array_equal(rig.grey("speed"), 0.0)
+        rig.move(right=SPEED, seconds=1 / 60)       # and a change after it is taken as one frame's
+        assert abs(np.median(rig.grey("x")) - SPEED) < 0.1 * SPEED
+
+
+def test_after_a_stall_or_an_idle_it_starts_again_and_the_old_motion_is_gone(ctx):
+    # A second passes between two frames (the Flow idle, or the app stalled), and the picture is
+    # somewhere else: that isn't a speed, and the motion from before is over
+    with Rig(ctx) as rig:
+        rig.move(right=SPEED, seconds=0.5)
+        rig.frame(rig.texture.moved(60.0, 20.0), dt=1.0)
+        assert abs(np.median(rig.grey("x"))) < 0.1 * SPEED and np.abs(rig.grey("speed")).max() < SPEED
+        rig.at = (60.0, 20.0)
+        rig.move(seconds=0.1)
+        np.testing.assert_array_equal(rig.grey("speed"), 0.0)
+        rig.move(down=SPEED, seconds=0.5)           # and it measures again
+        assert abs(np.median(rig.grey("y")) - SPEED) < 0.1 * SPEED
 
 
 # ------------------------------------------------------------------ Gain and View

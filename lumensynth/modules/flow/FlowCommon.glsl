@@ -22,7 +22,7 @@ uniform float gain, noise_floor, smoothing, steady;
 uniform float frame_dt;             // seconds since the Flow's last frame (the frame_step service)
 
 const float MOST_TAU = 0.2;         // seconds: Steady's time constant at 1
-const float STALL = 0.25;           // seconds: FrameStepService.MOST_DT, what frame_dt reads after an idle or a stall
+const float STALL = 0.25;           // seconds: FrameStepService.MOST_DT, what frame_dt reads after an idle or a stalled frame
 const float NOISE = 0.005;          // brightness a small texel: the slope camera noise gives, which no flow is read from
 const float REACH = 4.0;            // small texels a frame: no further can slopes this wide say where the picture went
 const int MARGIN = 3;               // small texels: as far in from the frame's edge as the blur mixes in what is outside it
@@ -30,18 +30,11 @@ const int MARGIN = 3;               // small texels: as far in from the frame's 
 vec2 small_size() { return ceil(resolution / 4.0); }       // brightness, luma, tensor and change
 vec2 window_size() { return ceil(resolution / 8.0); }      // the two windows and the motion
 
-// The luma target at small texel i: brightness now (r), a frame before (g), whether there was one (b).
+// The luma target at small texel i (luma.frag): brightness now (r), before it last changed (g),
+// and the seconds between the two (b; 0: nothing to measure).
 vec4 luma_at(ivec2 i)
 {
     return texelFetch(pass_luma, clamp(i, ivec2(0), ivec2(small_size()) - 1), 0);
-}
-
-// Whether this run has a change to measure: a frame before (luma's b, the same all over), a step
-// on from it, and not one so long (an idle Flow starting again, a stalled frame) that the frame
-// before is of another moment.
-bool measured()
-{
-    return luma_at(ivec2(0)).b > 0.5 && frame_dt > 0.0 && frame_dt < STALL;
 }
 
 // Whether small texel i counts in the sums. Near the frame's edge the blur reads the edge's own
@@ -54,9 +47,9 @@ bool counted(ivec2 i)
     return all(greaterThanEqual(i, margin)) && all(lessThan(i, size - margin));
 }
 
-// The brightness's slope at small texel i, a texel: of the mean of now and the frame before, so
-// it is taken at the moment half way between them, as the change is. Between the texels either
-// side, or at the frame's edge between the texel and its one neighbour.
+// The brightness's slope at small texel i, a texel: of the mean of now and before, so it is
+// taken at the moment half way between them, as the change is. Between the texels either side,
+// or at the frame's edge between the texel and its one neighbour.
 vec2 slope_at(ivec2 i)
 {
     ivec2 last = ivec2(small_size()) - 1, low = max(i - 1, ivec2(0)), high = min(i + 1, last);
@@ -66,11 +59,12 @@ vec2 slope_at(ivec2 i)
 }
 
 // The brightness's change at small texel i, a second, where the slope there is `slope`. A change
-// that would take the picture further than REACH (a cut, a strobe, a light coming on) is cut to
-// that, so what isn't motion can't read as a great speed.
+// that would take the picture further than REACH between the two (a cut, a strobe, a light coming
+// on) is cut to that, so what isn't motion can't read as a great speed.
 float change_at(ivec2 i, vec2 slope)
 {
     vec4 here = luma_at(i);
+    if (here.b <= 0.0) return 0.0;
     float most = REACH * (length(slope) + NOISE);
-    return clamp(here.r - here.g, -most, most) / frame_dt;
+    return clamp(here.r - here.g, -most, most) / here.b;
 }
