@@ -43,6 +43,7 @@ force-single-line = true
 "lumensynth/screens.py" = ["PLC0415"]    # GLFW, SpoutGL and moderngl, on the Full Screen windows' thread only
 "lumensynth/projectors.py" = ["PLC0415"]   # GLFW, only once the app enables projector windows
 "tools/ptz_latency.py" = ["PLC0415"]    # cyndilib, after the NDI runtime loads, and only with --ndi
+"tools/compare_controllers.py" = ["PLC0415"]   # the app of the checkout it runs in, once that is on sys.path
 "tools/list_displays.py" = ["PLC0415"]   # GLFW, only when it lists the displays (its tests give it lists)
 "tests/test_lumensynth_sources.py" = ["PLC0415"]   # the real NDI test needs cyndilib, skipped without it
 "lumensynth/midi.py" = ["PLC0415"]   # python-rtmidi (USB MIDI) is optional
