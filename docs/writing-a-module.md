@@ -689,7 +689,7 @@ What each kind holds:
 | `polarization` | retardance, in waves | fast axis, in turns | | coverage |
 
 Shared code in `shaders/`: `MoireField.glsl` (patterns and blending), `LumenMask.glsl` and
-`LumenBlend.glsl` (blend modes), `LumenLight.glsl` (light, with the `light` service),
+`LumenBlend.glsl` and `LumenReveal.glsl` (blend modes), `LumenLight.glsl` (light, with the `light` service),
 `LumenKey.glsl` (keying) and `LumenSource.glsl` (received video).
 
 ### Coordinates and units

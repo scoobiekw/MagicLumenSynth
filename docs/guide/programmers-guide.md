@@ -92,7 +92,7 @@ A module's shader can include these files from `shaders/`. Changing one changes 
 | File | Has |
 |---|---|
 | `MoireField.glsl` | The 17 patterns, and the first six blend modes |
-| `LumenMask.glsl`, `LumenBlend.glsl` | The other blend modes |
+| `LumenMask.glsl`, `LumenBlend.glsl`, `LumenReveal.glsl` | The other blend modes |
 | `LumenLight.glsl` | A Light's spectrum, and colours outside the display's range |
 | `LumenKey.glsl` | How Key and Tracker match a colour |
 | `LumenSource.glsl` | Placing a received picture on the canvas |

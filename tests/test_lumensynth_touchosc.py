@@ -1772,17 +1772,23 @@ def test_a_re_entry_played_on_the_perform_view_keeps_its_page_there_and_an_input
 def test_a_blend_mode_shows_eight_modes_short_each_50_right_of_its_full(instrument):
     """The maintainer's eight (BLEND_STEPS), short to fit a step: the Mixer's crossfader row shows the
     five that aren't 50 modes (its 50 modes, #811, differ only on Linear and Equal power); a Compositor's grid shows all eight, two a line,
-    Alpha beside Mask, then each Resolume mode with its 50 to its right. The app keeps every mode."""
+    Alpha beside Mask, then each Resolume mode with its 50 to its right. The app keeps every mode.
+    The crossfader, A2 and B2 have Reveal ("reveal" on their Controls) where the mirrors and the logo have Mask."""
     blob, _ = instrument_layout(instrument)
     texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
     row = next(n for n in tree(blob).iter("node") if prop(n, "name") == "crossfader_mode")
-    assert prop(row, "tag").split()[2:] == ["alpha", "mask", "add", "difference", "difference_inverted"]
-    assert [texts[f"crossfader_mode_{c}"] for c in ("alpha", "mask", "add", "difference", "difference_inverted")] == \
-        ["Alpha", "Mask", "Add", "Diff", "IDiff"]
+    assert prop(row, "tag").split()[2:] == ["alpha", "reveal", "add", "difference", "difference_inverted"]
+    assert [texts[f"crossfader_mode_{c}"] for c in ("alpha", "reveal", "add", "difference", "difference_inverted")] == \
+        ["Alpha", "Reveal", "Add", "Diff", "IDiff"]
+    mirrors = [prop(n, "tag").split()[2:] for n in tree(blob).iter("node") if (prop(n, "name") or "").startswith("mirror")
+               and "luma" not in (prop(n, "tag") or "") and "mask" in (prop(n, "tag") or "").split()]
+    assert mirrors and all("reveal" not in m for m in mirrors)
+    assert any((prop(n, "tag") or "").split()[2:] == ["alpha", "mask"] for n in tree(blob).iter("node")
+               if "mirror" not in (prop(n, "name") or ""))
     chains = next(p for p in pages(blob) if prop(p, "name") == "page1")
     kids = {prop(n, "name"): n for n in chains.findall("children/node")}
     lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 5)]
-    assert [prop(n, "tag").split()[2:] for n in lines] == [["alpha", "mask"], ["add", "add_50"], ["difference", "difference_50"],
+    assert [prop(n, "tag").split()[2:] for n in lines] == [["alpha", "reveal"], ["add", "add_50"], ["difference", "difference_50"],
                                                             ["difference_inverted", "difference_inverted_50"]]
 
 

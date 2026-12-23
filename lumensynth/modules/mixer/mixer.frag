@@ -42,6 +42,9 @@
 // (LumenBlend.glsl, LumenSynth's own; reference lumensynth/blends.py), blend as Add and the
 // Differences do, by the W3C compositing model at the sides' levels, peaking in the middle on
 // every curve. The earlier modes draw as they did.
+//
+// Reveal (Mixer 0.4.0, LumenReveal.glsl) brings B in over A brightest parts first, over the whole
+// fader; brightness.frag measures B for it. The curves run it as they do the mask modes.
 const int INTERSECT = 5;            // blend.MODES.index("intersect")
 const int ALPHA = 0;                // blend.MODES.index("alpha")
 const int ADD = 1;                  // blend.MODES' add .. difference_inverted
@@ -125,6 +128,11 @@ void main()
                                       : lumen_mask(a, b, 1.0, mode);
         float x = eased(crossfade);
         picture = x <= 0.5 ? mix(a, both, 2.0 * x) : mix(both, b, 2.0 * x - 1.0);
+        return;
+    }
+    if (mode == LUMEN_REVEAL) {
+        float share = reveal_share(b, texelFetch(pass_brightness, ivec2(0), 0), eased(crossfade));
+        picture = share <= 0.0 ? a : share >= 1.0 ? b : mix(a, b, share);
         return;
     }
     if (mode == ALPHA) {

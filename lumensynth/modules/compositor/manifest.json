@@ -11,11 +11,12 @@
   "parameters": [
     {"id": "opacity", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "per_port": "layer", "group": "Layers",
      "tip": "How much of this layer shows: 0 none, 1 all of it"},
-    {"id": "mode", "type": "choice", "choices": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken"], "default": "alpha", "per_port": "layer", "group": "Layers",
-     "tip": "How this layer blends onto the layers beneath it (the Mixer's modes). Add, Difference and Difference inverted are Resolume's: opacity 0 the layers beneath, 0.5 the full blend, 1 the layer alone over them. Their 50 modes are Resolume's 50 blends: the full blend at opacity 1. Multiply, Screen, Subtract, Divide, Overlay, Lighten and Darken blend each channel with the layers beneath (Multiply: light through two screens), the full blend at opacity 1"}
+    {"id": "mode", "type": "choice", "choices": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken", "reveal"], "default": "alpha", "per_port": "layer", "group": "Layers",
+     "tip": "How this layer blends onto the layers beneath it (the Mixer's modes). Add, Difference and Difference inverted are Resolume's: opacity 0 the layers beneath, 0.5 the full blend, 1 the layer alone over them. Their 50 modes are Resolume's 50 blends: the full blend at opacity 1. Multiply, Screen, Subtract, Divide, Overlay, Lighten and Darken blend each channel with the layers beneath (Multiply: light through two screens), the full blend at opacity 1. Reveal: the layer arrives brightest parts first as its opacity rises"}
   ],
   "passes": [
-    {"fragment": "compositor.frag", "include": ["MoireField.glsl", "LumenMask.glsl", "LumenBlend.glsl"]}
+    {"fragment": "brightness.frag", "include": ["LumenMask.glsl", "LumenReveal.glsl"], "target": "brightness", "scale": 8, "format": "rgba32f"},
+    {"fragment": "compositor.frag", "include": ["MoireField.glsl", "LumenMask.glsl", "LumenBlend.glsl", "LumenReveal.glsl"]}
   ],
   "services": ["compositor"]
 }

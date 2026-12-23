@@ -115,7 +115,7 @@ def test_the_mixers_modes_are_blend_pys_in_its_order_then_lumensynths_own_masks(
     (blends.py, test_lumensynth_mixer_blends.py)."""
     host.load_patch(mixer_patch())
     mode = host.resolve("/lumensynth/mixer/mode")[1]
-    assert list(mode.choices) == blend.MODES + masks.MODES + blends.FIFTY + blends.MODES
+    assert list(mode.choices) == blend.MODES + masks.MODES + blends.FIFTY + blends.MODES + [masks.REVEAL]
     assert masks.FIRST == len(blend.MODES)
 
 

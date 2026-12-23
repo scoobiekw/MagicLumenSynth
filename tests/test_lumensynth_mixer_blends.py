@@ -119,7 +119,7 @@ def test_an_unknown_mode_is_refused():
 # --- the Mixer ------------------------------------------------------------------------------------
 
 def test_the_mixer_and_the_compositor_share_one_list_of_modes_with_the_blends_at_its_end(host):
-    assert blends.SHARED == blend.MODES + masks.MODES + blends.FIFTY + blends.MODES
+    assert blends.SHARED == blend.MODES + masks.MODES + blends.FIFTY + blends.MODES + [masks.REVEAL]
     host.load_patch(patch("alpha"))
     assert list(host.resolve("/lumensynth/mixer/mode")[1].choices) == blends.SHARED
     host.load_patch({"format": 1, "instances": [{"id": "comp", "module": "compositor"}], "wires": []})

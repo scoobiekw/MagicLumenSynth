@@ -22,6 +22,9 @@
 // lumensynth/blends.py). Their opacity scales the layer's coverage, as the 50 modes' does, so the
 // full blend comes at 1, as a layer stack's multiply does. The earlier modes draw as they did.
 //
+// Reveal (LumenReveal.glsl) brings the layer in over what is beneath brightest parts first as its
+// opacity rises: 0 the layers beneath, 1 the layer over them (Alpha). brightness.frag measures it.
+//
 // The host's compositor service (services.py) binds the wired layers in z order, bottom first, to
 // layer_1 .. layer_<layer_count>, with each one's wire kind, opacity and mode at the same index
 // (0-based) of the arrays; unwired layers aren't among them. A reorder rebinds: nothing compiles.
@@ -96,6 +99,9 @@ void main()
         float o = layer_opacity[i];
         if (lumen_is_mask(m))
             below = lumen_mask(below, v, o, m);
+        else if (m == LUMEN_REVEAL)
+            below = mix(below, blendLayers(straight(below), below.a, straight(v), v.a, 0),
+                        reveal_share(v, texelFetch(pass_brightness, ivec2(i % 4, i / 4), 0), o));
         else if (lumen_is_blend(m))                 // the layer's coverage x its opacity
             below = lumen_blend(straight(below), below.a, straight(v), v.a * o, m);
         else if (m == XOR || m == INTERSECT)
