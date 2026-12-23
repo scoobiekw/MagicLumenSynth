@@ -712,7 +712,7 @@ def _formed(entry, widget, frame, shapes):
     gap, grid, base = controller_layout.GRID_GAP, len(wanted) > 1, _name(first)
     pitch, across = (h + gap) / len(wanted), max(wanted[:-1] or wanted)
     at = next(k for k, n in enumerate(home[5]) if n is first)
-    done = 0
+    done, script = 0, _prop(first, "script").replace(touchosc_export.SPARE_SCRIPT, "")
     for k, count in enumerate(wanted):
         part = choices[done:done + count]
         done += count
@@ -725,8 +725,10 @@ def _formed(entry, widget, frame, shapes):
             home[5].insert(at + k, row)
             nodes.insert(k, row)
         top, bottom = round(y + k * pitch), round(y + (k + 1) * pitch) - gap
-        width = w * min(count, across) / across
-        for key, value in (("name", name), ("frame", _placed([x, top, width, bottom - top])), ("steps", count),
+        cells = 2 if grid and count == 1 else count         # a lone last choice: an empty cell after it (SPARE_SCRIPT)
+        width = w * min(cells, across) / across
+        for key, value in (("name", name), ("frame", _placed([x, top, width, bottom - top])), ("steps", cells),
+                           ("script", script + (touchosc_export.SPARE_SCRIPT if cells > count else "")),
                            ("orientation", 0 if column else 1),
                            ("tag", " ".join(["grid" if grid else "names", tags[0][1], *part]))):
             _set(row, key, value)
@@ -737,8 +739,8 @@ def _formed(entry, widget, frame, shapes):
             label = labels.get((line_of[c], c))
             if label is not None:
                 _set(label, "name", f"{name}_{c}")
-                high = (bottom - top) / count
-                _set(label, "frame", _placed([x, top + i * high, width, high] if column else [x + i * width / count, top, width / count, bottom - top]))
+                high = (bottom - top) / cells
+                _set(label, "frame", _placed([x, top + i * high, width, high] if column else [x + i * width / cells, top, width / cells, bottom - top]))
     for row in rows[len(wanted):]:                  # a line too many
         home[5][:] = [n for n in home[5] if n is not row]
         nodes[:] = [n for n in nodes if n is not row]

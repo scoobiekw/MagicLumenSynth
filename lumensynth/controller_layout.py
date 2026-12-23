@@ -656,14 +656,10 @@ def regenerated(doc, fresh, page_id, tab=None, own=False):
 
 def lines(count, columns):
     """How many steps each line of a choice of `count` steps has, drawn `columns` across (None, or
-    as many as it has: one row): an odd last step joins the line before it, since TouchOSC draws a
-    row of one step as two."""
+    as many as it has: one row). An odd last step has a line of its own, the cell after it empty."""
     if not columns or columns >= count:
         return [count]
-    out = [min(columns, count - at) for at in range(0, count, columns)]
-    if len(out) > 1 and out[-1] == 1:
-        out[-2:] = [out[-2] + 1]
-    return out
+    return [min(columns, count - at) for at in range(0, count, columns)]
 
 
 def _count(v):

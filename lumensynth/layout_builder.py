@@ -260,7 +260,7 @@ def _grid(w):
 
 def _grids(w):
     """The column counts choice `w` can be a grid of: those that make more than one line of its
-    steps (controller_layout.lines: 4 steps 3 across are one line), for steps that are names (the
+    steps (controller_layout.lines), for steps that are names (the
     layout draws no other as a grid: a Router's inputs are as many as it offers)."""
     settings = w.get("settings") or {}
     if not isinstance(settings.get("choices"), list) or settings.get("labels", "names") != "names":
@@ -271,11 +271,10 @@ def _grids(w):
 
 def _fits(w):
     """The grids the bar offers choice `w` to fit in, as columns, the most first: for each number
-    of lines the fewest columns that hold its steps (10 steps: 5 × 2, 4 × 3, 2 × 5), where the
-    lines come out so (7 steps 3 across are 2 lines, 3 and 4: not offered)."""
+    of lines the fewest columns that hold its steps (10 steps: 5 × 2, 4 × 3, 2 × 5)."""
     count = _count(w)
     return [n for n in reversed(_grids(w))
-            if len(controller_layout.lines(count, n)) == math.ceil(count / n) and n == math.ceil(count / math.ceil(count / n))]
+            if n == math.ceil(count / math.ceil(count / n))]
 
 
 def _count(w):

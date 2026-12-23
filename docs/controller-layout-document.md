@@ -615,10 +615,10 @@ inside 5x2 matrix'".
   One Undo step ("Make Hue shift a zoom rocker", "Make Blend a row"). Both controllers are
   served it (Drawn by both controllers, above).
   - *Fit in a grid*: for a choice **Kind…** lists the shapes it fits, columns × lines: "Row,
-    10 × 1", "Fit in 5 × 2", "Fit in 4 × 3", "Fit in 2 × 5", "Column, 1 × 10" (but the one it
+    10 × 1", "Fit in 5 × 2", "Fit in 4 × 3", "Fit in 3 × 4", "Fit in 2 × 5", "Column, 1 × 10" (but the one it
     is). The grids offered are, for each number of lines, the fewest columns that hold its
-    steps, where its lines come out that many (an odd last step joins the line before it: 7
-    steps 3 across are 2 lines, so only 4 × 2 is offered). The edit takes any `columns` that
+    steps. Its cells fill line by line and those left over stay empty: 17 steps 2 across are 9
+    lines, the last with one step and an empty cell. The edit takes any `columns` that
     makes more than one line.
 - **The wheel**: built (the kind `wheel`; **Kind…** offers it for any float that doesn't
   spring back). An endless control seen edge-on, turned by dragging along it as a scroll wheel
