@@ -297,11 +297,11 @@ A source module that counts down to a local time as text over a transparent canv
 _Avoid_: timer, clock (the master clock), text module
 
 **Audio In**:
-A source module that listens to one audio device of its own, an input or what an output device plays (scoobiekw/MagicLumenSynth#384). It publishes `<name>/level`, `low`, `mid` and `high` as Measurements, its three bands set by four edges, and draws them as pictures: Bands (red low, green mid, blue high, alpha level), Spectrum and Wave, in the layouts ISF and Shadertoy shaders read their audio in; an FFGL plugin's FFT buffer wired from it gets its whole spectrum. "settings" listens to the device chosen in the Audio settings, the host-wide audio input whose `audio/*` Measurements MilkDrop presets read when no Audio In is chosen.
+A source module that listens to one audio device of its own, an input or what an output device plays (scoobiekw/MagicLumenSynth#384). It captures in stereo, and what it publishes and draws is the left channel's. It publishes `<name>/level`, `low`, `mid` and `high` as Measurements, its three bands set by four edges, and draws them as pictures: Bands (red low, green mid, blue high, alpha level), Spectrum and Wave, in the layouts ISF and Shadertoy shaders read their audio in; an FFGL plugin's FFT buffer wired from it gets its whole spectrum. "settings" listens to the device chosen in the Audio settings, the host-wide audio input whose `audio/*` Measurements MilkDrop presets read when no Audio In is chosen.
 _Avoid_: microphone, audio module, audio source
 
 **Raw sample tap**:
-An Audio In's last few seconds of mono samples at its device's rate, kept in Python for features that need the sound itself, such as audio embeddings; nothing in the graph reads it.
+An Audio In's last few seconds of samples, left and right, at its device's rate, kept in Python for features that need the sound itself, such as audio embeddings; nothing in the graph reads it.
 _Avoid_: audio buffer, recording
 
 **Output**:
@@ -437,7 +437,7 @@ The running patch's TouchOSC layout as the app serves it to TouchOSC itself (`to
 _Avoid_: live layout, pushed layout
 
 **Layout document**:
-The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; MagicLumenSynth#688: its format and warnings are built, `lumensynth/controller_layout.py`; the layout served to both controllers is arranged by it, `lumensynth/layout_tree.py`; and the builder edits it, `lumensynth/layout_builder.py`: a widget moved, resized, removed, rebound or added for any parameter of the patch, a tab or page regenerated; the rest to come). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder (**Window > Layout editor** on the computer the app runs on, or **Edit layout** on a tablet's page while File > Settings > Web controller > Allow editing is on; never while an Output is on air, which for the builder is one shown on a display or received over NDI or OMT; each edit is a step of the patch's Undo).
+The controller layout a patch carries as its versioned `"controller_layout"` section: its fixed canvas (1024 x 768 by default, scaled to fit, never reflowed), its pages and their widgets (docs/adr/0016, docs/controller-layout-document.md; MagicLumenSynth#688: its format and warnings are built, `lumensynth/controller_layout.py`; the layout served to both controllers is arranged by it, `lumensynth/layout_tree.py`; and the builder edits it, `lumensynth/layout_builder.py`: a widget moved, resized, removed, rebound or added for any parameter of the patch, a tab or page regenerated; the rest to come). The Web controller draws it; the TouchOSC layout is compiled from it, one way, getting what TouchOSC can express. Edited in the Web controller's edit mode, the builder (**Window > Layout editor** on the computer the app runs on, or **Edit layout** on a tablet's page while File > Settings > Web controller > Allow editing is on, which it is not as the app starts, nor after 30 minutes with no edit; never while an Output is on air, which for the builder is one shown on a display or received over NDI or OMT; each edit is a step of the patch's Undo).
 _Avoid_: layout (the window's panes: **Layout**), .tosc (one output compiled from it), template (a **Page template** is one page of it)
 
 **Widget kind**:

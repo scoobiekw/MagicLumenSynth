@@ -61,7 +61,8 @@ of what it shared (controller_layout.split), and the others stay as they are: no
 shows on every tab, its strip, one control for them all. An "add" with "only" is to that tab alone.
 
 `Builder` is one host's edit mode: who may edit and when (ADR 0016: allowed by a setting, off by
-default; never while an Output is on air; one page at a time, whose turn another may take), the
+default and off again by itself (AllowEditing); never while an Output is on air, which ends it at
+once; one page at a time, whose turn another may take), the
 served layout arranged by the document (layout_tree.arrange, for both controllers), and each edit
 applied to the running patch as a step of its undo history (Host.apply_edits).
 """
@@ -70,6 +71,7 @@ import logging
 import math
 import secrets
 import threading
+import time
 
 from . import controller_layout
 from . import graph_history
@@ -84,6 +86,7 @@ log = logging.getLogger(__name__)
 
 LABEL_MOST = 60                                 # a label's longest text
 LEAST = controller_layout.GRID                  # a widget's least width and height
+EDITING_KEPT = 30 * 60                          # s Allow editing stays on with no edit
 ADDED = "added/"                                # how the id of a widget made here starts: added/<kind>/<six random hex digits>
 Error = controller_layout.LayoutDocumentError
 ORIENTATION = "orientation"                     # the setting Turn changes
@@ -1013,16 +1016,49 @@ class _Changed(Exception):
     """The patch's section is no longer the one an edit was worked out from (Builder._set)."""
 
 
+class AllowEditing:
+    """File > Settings > Web controller > Allow editing: whether pages on other computers may edit
+    the layout. Off as the app starts, never kept, and off by itself EDITING_KEPT s after it was
+    switched on or the last edit, whichever is later, so it is never left on into a show
+    (scoobiekw/MagicLumenSynth#844). `clock()`: seconds, as time.monotonic."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()        # an edit that ends as it is switched off never switches it on again
+        self.since = None                   # when it was switched on, or last edited; None: off
+
+    def _on(self):
+        if self.since is not None and self.clock() - self.since >= EDITING_KEPT:
+            self.since = None
+        return self.since is not None
+
+    @property
+    def on(self):
+        with self.lock:
+            return self._on()
+
+    def switch(self, on):
+        with self.lock:
+            self.since = self.clock() if on else None
+
+    def edited(self):
+        """The layout was edited: counted from now, if it is on."""
+        with self.lock:
+            if self._on():
+                self.since = self.clock()
+
+
 class Builder:
     """One host's edit mode. `layout`: the served layout (served_layout.ServedLayout), whose
     `arrange` hook is this one's `arrange`; `colours()`: the palette the layout is generated in;
     `offered()`: whether pages may edit at all (File > Settings > Web controller > Allow editing);
-    `on_air()`: why editing is refused now, or "" (an Output on air). One page edits at a time:
+    `on_air()`: why editing is refused now, or "" (an Output on air); `edited()`: told of each edit
+    made. One page edits at a time:
     `begin(who)` takes the turn when nobody has it, `end(who)` gives it back, and `take(who)`
     takes it from whoever has it (a tablet left in edit mode)."""
 
-    def __init__(self, host, colours=lambda: None, offered=lambda: True, on_air=lambda: ""):
-        self.host, self.colours, self.offered, self.on_air = host, colours, offered, on_air
+    def __init__(self, host, colours=lambda: None, offered=lambda: True, on_air=lambda: "", edited=lambda: None):
+        self.host, self.colours, self.offered, self.on_air, self.edited = host, colours, offered, on_air, edited
         self.lock = threading.RLock()   # one begin, edit or end at a time (each page has its thread)
         self.layout = None              # set by whoever makes the served layout with self.arrange
         self.editor = None              # who edits now
@@ -1069,18 +1105,21 @@ class Builder:
             return Offered()
         return offers(self.host.patch(), dict(self.host.graph.instances))
 
-    def offers_to(self, who):
-        """Whether `who` may edit at all: the layout editor's window on this computer (a `who` whose
-        `local` is true) always, a tablet's page while `offered()`."""
-        return bool(getattr(who, "local", False) or self.offered())
+    def barred(self, who):
+        """Why `who` may not edit now, whoever has the turn, or "": Allow editing is off (which is
+        for pages on other computers: the layout editor's window on this one, a `who` whose
+        `local` is true, may whatever it says), or an Output is on air (looked at only for a
+        `who` the setting lets edit)."""
+        if not (getattr(who, "local", False) or self.offered()):
+            return "Editing is off: File > Settings > Web controller > Allow editing switches it on"
+        return self.on_air()
 
     def refused(self, who, taking=False):
         """Why `who` can't edit now, or ""; `taking`: nor take the turn from whoever has it."""
-        if not self.offers_to(who):
-            return "Editing is off: File > Settings > Web controller > Allow editing switches it on"
-        if not taking and self.editor is not None and self.editor is not who:
+        why = self.barred(who)
+        if not why and not taking and self.editor is not None and self.editor is not who:
             return HELD
-        return self.on_air()
+        return why
 
     def _allowed(self, who, taking=False):
         """Raises ValueError saying why `who` can't edit now (`refused`): Held when it is only
@@ -1119,13 +1158,14 @@ class Builder:
                 self.editor, self.reading = None, None
 
     def stop(self):
-        """End the turn of whoever edits, if they no longer may (editing was switched off): who it
-        was, or None."""
+        """End the turn of whoever edits, if they no longer may (`barred`): (who it was, why), or
+        (None, "")."""
         with self.lock:
-            if self.editor is None or self.offers_to(self.editor):
-                return None
+            why = self.barred(self.editor) if self.editor is not None else ""
+            if not why:
+                return None, ""
             who, self.editor, self.reading = self.editor, None, None
-            return who
+            return who, why
 
     def steps(self):
         """{"undo": what the patch's Undo would take back, when that is a step of the Layout
@@ -1183,6 +1223,7 @@ class Builder:
                 host.at_next_frame(lambda: self._take_back(do))
             else:
                 self._make(op)
+            self.edited()
             self.layout.refresh()
             return self.state()
 

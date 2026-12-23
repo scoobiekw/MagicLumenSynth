@@ -891,6 +891,54 @@ def test_a_page_takes_the_turn_from_one_left_in_edit_mode(running):
     assert not isinstance(refused.value, layout_builder.Held) and builder.editor == "phone"
 
 
+class Clock:
+    """A stand-in for time.monotonic: `now` is moved by hand."""
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_allow_editing_is_off_at_first_and_goes_off_after_so_long_with_no_edit():
+    # scoobiekw/MagicLumenSynth#844: never left on into a show
+    clock = Clock()
+    allow = layout_builder.AllowEditing(clock)
+    assert layout_builder.EDITING_KEPT == 30 * 60 and not allow.on
+    allow.switch(True)
+    clock.now += layout_builder.EDITING_KEPT - 1
+    assert allow.on
+    allow.edited()                                          # counted from the last edit
+    clock.now += layout_builder.EDITING_KEPT - 1
+    assert allow.on
+    clock.now += 1
+    assert not allow.on
+    allow.edited()                                          # an edit in the editor's window never switches it on again
+    assert not allow.on
+    allow.switch(True)
+    allow.switch(False)
+    allow.edited()
+    assert not allow.on
+
+
+def test_an_edit_and_an_undo_keep_allow_editing_on_and_starting_or_a_refused_edit_doesnt(running):
+    host, builder = running
+    clock = Clock()
+    allow = layout_builder.AllowEditing(clock)
+    builder.offered, builder.edited = lambda: allow.on, allow.edited
+    for op in ({"do": "remove", "page": "perform", "id": SATURATION}, {"do": "undo"}):
+        allow.switch(True)
+        builder.begin("tablet")
+        clock.now += layout_builder.EDITING_KEPT - 1
+        builder.edit("tablet", op)
+        clock.now += layout_builder.EDITING_KEPT - 1
+        assert allow.on, op
+    with pytest.raises(ValueError, match="no widget"):
+        builder.edit("tablet", {"do": "remove", "page": "perform", "id": "nothing"})
+    clock.now += 1
+    with pytest.raises(ValueError, match="Allow editing"):
+        builder.edit("tablet", {"do": "remove", "page": "perform", "id": SATURATION})
+
+
 # --- over the web controller's socket
 
 @pytest.fixture
@@ -1017,17 +1065,95 @@ def test_open_pages_are_told_when_allow_editing_changes_and_the_one_that_edits_s
         phone.close()
 
 
+def test_pages_are_told_when_allow_editing_goes_off_by_itself(served):
+    # scoobiekw/MagicLumenSynth#844: as when it is switched off, with nobody asking
+    host, builder, controller = served
+    clock = Clock()
+    allow = layout_builder.AllowEditing(clock)
+    builder.offered, builder.edited = lambda: allow.on, allow.edited
+    allow.switch(True)
+    editing, other = Page(controller.port), Page(controller.port)
+    try:
+        for p in (editing, other):
+            assert p.until(lambda m: "hello" in m)["hello"]["edit"] is True
+        editing.send({"edit": "begin"})
+        assert editing.until(lambda m: "editing" in m, timeout=10)["editing"]
+        clock.now += layout_builder.EDITING_KEPT
+        over = editing.until(lambda m: "editing" in m, timeout=10)
+        assert over["editing"] is None and "Allow editing" in over["error"]
+        for p in (editing, other):
+            assert p.until(lambda m: "edit" in m, timeout=10)["edit"] is False
+        assert builder.editor is None
+    finally:
+        editing.close()
+        other.close()
+
+
+def test_an_output_going_on_air_ends_editing_and_it_is_offered_again_once_none_is(served):
+    # scoobiekw/MagicLumenSynth#844: every page at once, the layout editor's window too, each told once
+    host, builder, controller = served
+    air = [""]
+    builder.on_air = lambda: air[0]
+    tablet, editor = Page(controller.port), Page(controller.port, query="&host=1")
+    late = None
+    try:
+        for p in (tablet, editor):
+            assert p.until(lambda m: "hello" in m)["hello"]["edit"] is True
+        editor.send({"edit": "begin"})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]
+        air[0] = "Video Out is on air"
+        over = editor.until(lambda m: "editing" in m, timeout=10)
+        assert over["editing"] is None and over["error"] == "Video Out is on air" and "held" not in over
+        for p in (tablet, editor):
+            assert p.until(lambda m: "edit" in m, timeout=10)["edit"] is False
+        assert builder.editor is None
+        late = Page(controller.port)                        # one that connects meanwhile isn't offered it
+        assert late.until(lambda m: "hello" in m)["hello"]["edit"] is False
+        air[0] = "Video Out, NDI Out are on air"            # still on air: nothing new to tell
+        time.sleep(web_controller.LAYOUT_EVERY * 3)
+        air[0] = ""
+        for p in (tablet, editor, late):
+            assert p.until(lambda m: "edit" in m, timeout=10)["edit"] is True
+        builder.offered = lambda: False                     # switched off while on air: it stays away from the tablets
+        air[0] = "Video Out is on air"
+        for p in (tablet, editor):
+            assert p.until(lambda m: "edit" in m, timeout=10)["edit"] is False
+        air[0] = ""
+        assert editor.until(lambda m: "edit" in m, timeout=10)["edit"] is True
+        assert tablet.until(lambda m: "edit" in m, timeout=web_controller.LAYOUT_EVERY * 3) is None
+    finally:
+        for p in (tablet, editor, late):
+            if p is not None:
+                p.close()
+
+
+def test_whether_an_output_is_on_air_is_not_looked_at_while_nobody_may_edit(served):
+    # scoobiekw/MagicLumenSynth#844: a show, with Allow editing off, pays nothing for it
+    host, builder, controller = served
+    looks = []
+    builder.offered, builder.on_air = lambda: False, lambda: looks.append(1) or ""
+    page = Page(controller.port)
+    try:
+        page.until(lambda m: "hello" in m)
+        time.sleep(web_controller.LAYOUT_EVERY * 3)
+        assert not looks
+    finally:
+        page.close()
+
+
 def test_the_layout_editors_window_edits_on_this_computer_whatever_allow_editing_says(served):
     host, builder, controller = served
-    builder.offered = lambda: False
+    allowed = [True]
+    builder.offered = lambda: allowed[0]
     tablet, editor = Page(controller.port), Page(controller.port, query="&host=1")
     try:
-        assert tablet.until(lambda m: "hello" in m)["hello"]["edit"] is False
+        assert tablet.until(lambda m: "hello" in m)["hello"]["edit"] is True
         assert editor.until(lambda m: "hello" in m)["hello"]["edit"] is True
         editor.send({"edit": "begin"})
         assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]
-        controller.tell_editing()                       # the setting changed: this one edits on
-        assert editor.until(lambda m: "edit" in m)["edit"] is True and tablet.until(lambda m: "edit" in m)["edit"] is False
+        allowed[0] = False
+        controller.tell_editing()                       # switched off: this one edits on
+        assert tablet.until(lambda m: "edit" in m)["edit"] is False
         editor.send({"edit": {"do": "remove", "page": "perform", "id": SATURATION}})
         assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]["undo"] == "Remove Saturation"
         tablet.send({"edit": "take"})
@@ -1277,6 +1403,40 @@ def test_the_page_shows_and_hides_edit_layout_as_allow_editing_changes_without_a
                    why="the page stayed in edit mode with editing switched off")
         assert not b.evaluate(SHOWN % "ebtn") and not b.evaluate(SHOWN % "ebar")
         assert "Allow editing" in b.evaluate("document.getElementById('etoast').textContent")
+        assert b.evaluate("window.__sameLoad === true")
+    assert builder.editor is None
+
+
+@in_a_browser
+def test_the_page_leaves_edit_mode_as_an_output_goes_on_air_and_is_offered_it_again_after(served):
+    # scoobiekw/MagicLumenSynth#844
+    host, builder, controller = served
+    air = [""]
+    builder.on_air = lambda: air[0]
+    toast = "document.getElementById('etoast').textContent"
+    with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, SHOWN % "ebtn", why="Edit layout isn't offered")
+        b.evaluate("window.__sameLoad = true")
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, EDITING, why="the page never started editing")
+        air[0] = "Video Out is on air"
+        until_true(b, f"{PLAYING} && !document.documentElement.classList.contains('can-edit')",
+                   why="the page stayed in edit mode with an Output on air")
+        assert not b.evaluate(SHOWN % "ebtn") and not b.evaluate(SHOWN % "ebar")
+        assert b.evaluate(toast) == "Video Out is on air"
+        air[0] = ""
+        until_true(b, SHOWN % "ebtn", why="Edit layout never came back with nothing on air")
+        assert b.evaluate(PLAYING)                          # offered, not started again
+        b.evaluate("document.getElementById('ebtn').click()")
+        until_true(b, EDITING, why="the page couldn't edit again")
+        # its socket goes, and an Output is on air by the time it is back: it leaves edit mode, told why too
+        b.evaluate("document.getElementById('etoast').textContent = ''")
+        air[0] = "NDI Out is on air"
+        for c in list(controller.clients):
+            c.drop()
+        until_true(b, PLAYING, why="the page stayed in edit mode on its new socket")
+        until_true(b, f"{toast} === 'NDI Out is on air'", why="it wasn't told why")
         assert b.evaluate("window.__sameLoad === true")
     assert builder.editor is None
 

@@ -3,7 +3,7 @@
 // frame; here they are drawn at the canvas's size, as data (no colour encoding):
 //   bands     red low, green mid, blue high, alpha level, 0..1 (the peak since the last frame)
 //   spectrum  the spectrum's bins across (0 Hz at the left), every row the same: ISF's audioFFT
-//   wave      the latest samples across, 0.5 silence, every row the same (mono): ISF's audio
+//   wave      the latest samples across, 0.5 silence, every row the same (the left channel): ISF's audio
 uniform sampler2D audio_spectrum;       // SPECTRUM_BINS x 1, red
 uniform sampler2D audio_wave;           // WAVE_SAMPLES x 1, red
 uniform vec4 audio_bands;               // low, mid, high, level

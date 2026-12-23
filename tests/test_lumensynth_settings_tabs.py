@@ -263,6 +263,23 @@ out.push(el("port_oscquery_error").textContent, el("port_controller_error") || n
 
 # --- File > Settings > Web controller (#684, web_controller.py)
 
+def test_allow_editing_shows_off_once_it_went_off_by_itself(tmp_path):
+    # scoobiekw/MagicLumenSynth#844: with the dialog left open
+    off, before, after = serve_run(tmp_path, """
+let look = null, stopped = 0;
+globalThis.setInterval = f => { look = f; return 1; }; globalThis.clearInterval = () => { stopped++; look = null; };
+const said = () => ({ticked: el("controllerEditing").checked, looks: !!look});
+await settingsDialog("Web controller"); out.push(said());
+el("controllerEditing").closest = () => shown;
+answer = {ok: true, controller: {on: false, code: "ABCD", editing: true}, controller_serving: null};
+el("controllerEditing").checked = true; await el("controllerEditing").onchange();
+ST.controller = {on: false, code: "ABCD", editing: true}; await look(); out.push(said());
+ST.controller = {on: false, code: "ABCD", editing: false}; await look(); out.push(said());""", None)
+    assert off == {"ticked": False, "looks": False}         # nothing to go off: not asked
+    assert before == {"ticked": True, "looks": True}
+    assert after == {"ticked": False, "looks": False}
+
+
 def test_ticking_the_web_controller_serves_at_once_and_draws_its_qr_code(tmp_path):
     ticked, unticked, refused, lost, new = serve_run(tmp_path, """
 const now = () => ({qr: (el("controllerQr") || {}).innerHTML || null, url: (el("controllerUrl") || {}).textContent || null,

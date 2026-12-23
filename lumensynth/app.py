@@ -308,8 +308,9 @@ HTTP API (JSON in and out):
                               and the layout served to TouchOSC), "touchosc_serve_default",
                               "touchosc_serving": {"running", "port", "error", "clients"}
                               (touchosc_serve.py) or null before frames run; "controller": {"on",
-                              "code", "editing"} (settings.read_controller: the web controller, #684,
-                              and whether its pages may edit the layout, #688),
+                              "code", "editing"} (settings.read_controller: the web controller, #684;
+                              and whether its pages may edit the layout, #688, which isn't kept:
+                              layout_builder.AllowEditing),
                               "controller_serving": {"running", "port", "error", "urls", "clients",
                               "qr": an SVG of the first URL's QR code} (App.controller_status) or
                               null before frames run; "touchosc_rig":
@@ -480,6 +481,7 @@ from .host import TAP
 from .host import Host
 from .host import armable
 from .host import canvas_size
+from .layout_builder import AllowEditing
 from .layout_builder import Builder
 from .layout_builder import Locked
 from .link_clock import open_session as open_link_session
@@ -813,6 +815,7 @@ class App:
         self.gamepad = None
         self.oscquery = None
         self.web_controller = None              # the web controller (web_controller.py, #684), once frames run
+        self.allow_editing = AllowEditing()     # File > Settings > Web controller > Allow editing: off as the app starts (#844)
         self.touchosc_server = None             # the layout served to TouchOSC (touchosc_serve.py), while on
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
         self.frame = 0                          # frames run
@@ -1015,7 +1018,8 @@ class App:
         # one layout served to both TouchOSC and the web controller: made once, the same version (#721)
         # the builder (#688): the layout arranged by the patch's Layout document, and its edit mode
         builder = Builder(host, colours=lambda: touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"]),
-                          offered=lambda: settings.read_controller(self.folder)["editing"], on_air=self.editing_refused)
+                          offered=lambda: self.allow_editing.on, on_air=self.editing_refused,
+                          edited=self.allow_editing.edited)
         layout = builder.layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature,
                                                arrange=builder.arrange, generated=lambda sig: sig and sig[:-1])
         self.touchosc_server = TouchOscServer(layout)
@@ -1264,7 +1268,7 @@ class App:
                 "touchosc": settings.read_touchosc(self.folder), "touchosc_rig": touchosc_palette.rig(),
                 "touchosc_serving": self.touchosc_server.status() if self.touchosc_server else None,
                 "touchosc_serve_default": dict(settings.DEFAULT_TOUCHOSC["serve"]),
-                "controller": settings.read_controller(self.folder),
+                "controller": self._controller(settings.read_controller(self.folder)),
                 "controller_serving": self.controller_status(),
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "input_switches": dict(self.input_switches),
@@ -1337,14 +1341,23 @@ class App:
                 out["touchosc_serving"] = self.serve_touchosc(out["touchosc"]["serve"])    # at once
             if controller is not None:
                 asked = body["controller"]          # what it leaves out: as kept
-                out["controller"] = settings.write_controller(self.folder, {
-                    **settings.read_controller(self.folder), **{k: controller[k] for k in ("on", "editing") if k in asked}})
-                out["controller_serving"] = self.serve_controller(out["controller"])     # at once
+                kept = settings.read_controller(self.folder)
+                if "on" in asked:
+                    kept = settings.write_controller(self.folder, {**kept, "on": controller["on"]})
+                if "editing" in asked:
+                    self.allow_editing.switch(asked["editing"])
+                out["controller_serving"] = self.serve_controller(kept)     # at once
+                out["controller"] = self._controller(kept)
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e), **({"field": field} if field else {})}
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
+
+    def _controller(self, kept):
+        """The web controller setting as File > Settings shows it: `kept` (settings.read_controller)
+        and "editing", whether Allow editing is on now, which isn't kept."""
+        return {**kept, "editing": self.allow_editing.on}
 
     def _switch_inputs(self, host=None):
         """Put the input switches (self.input_switches) on MIDI learn's mappings (MIDI and pads, and
@@ -2305,7 +2318,8 @@ class App:
         never while an Output is on air. Here that is one the app can tell is watched: a Full
         Screen or a Mapping's projector showing on a display, or an NDI or OMT Output with a
         receiver. An Output over Spout or Syphon sends whether or not anything receives it, so
-        it doesn't count (a Full Screen with no display still sends so): the setting is its guard."""
+        it doesn't count (a Full Screen with no display still sends so): the setting is its guard,
+        off as the app starts and by itself after so long with no edit (AllowEditing)."""
         host = self.host
         if host is None or host.graph is None:
             return "No patch is running"
@@ -2359,7 +2373,7 @@ class App:
     def serve_controller(self, setting):
         """Serve the web controller, or stop, as `setting` ({"on", "code"}: settings.
         read_controller) says, on this run's controller port, and tell its open pages whether
-        they may edit the layout now (its "editing", #841). Returns controller_status()."""
+        they may edit the layout now (Allow editing, #841). Returns controller_status()."""
         wc = self.web_controller
         if wc is None:                      # no frames running yet: _start_inputs serves it
             return None
@@ -2408,7 +2422,7 @@ class App:
                                                            "code": settings.new_controller_code()})
         except OSError as e:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
-        return {"ok": True, "controller": kept, "controller_serving": self.serve_controller(kept)}
+        return {"ok": True, "controller": self._controller(kept), "controller_serving": self.serve_controller(kept)}
 
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:

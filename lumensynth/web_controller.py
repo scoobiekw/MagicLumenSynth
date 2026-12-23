@@ -58,14 +58,16 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     the state it is told what changed of it (below).
     host -> page
       {"hello": {"protocol", "version", "epoch", "edit"}}   on connect; the page answers with a sync
-                    and "have". "edit": whether pages may edit the layout (the setting).
-      {"edit": bool}    whether pages may edit the layout now, to every page when the setting
-                    changes (tell_editing, #841): Edit layout comes or goes without a reload.
+                    and "have". "edit": whether this page may edit the layout now (Builder.barred:
+                    the setting, and no Output on air).
+      {"edit": bool}    whether it may now, when that changed (tell_editing, #841, #844): the setting
+                    switched, or gone off by itself, or an Output on air, or none any more. Edit
+                    layout comes or goes without a reload.
       {"editing": state | null, "error"?: text, "held"?: true}   the builder's state
                     (layout_builder.Builder.state) while this page edits, after the layout as the
                     edit left it; null once it doesn't; "error" when what it asked was refused or
-                    couldn't be done, or says why its editing ended (the setting switched off,
-                    another page took the turn); "held" when it was refused only because another
+                    couldn't be done, or says why its editing ended (the setting off, an
+                    Output on air, another page took the turn); "held" when it was refused only because another
                     page has the turn, which {"edit": "take"} takes.
       {"editing": {key: value}, "parts": {key: {"set": {id: value}, "gone": [id]}}, "n"?}   to a page that
                     numbers its edits: what changed of the state it has (changes_of); a page of the
@@ -149,7 +151,7 @@ PORT = 9110                     # after OSCQuery's 9109 (settings.DEFAULT_PORTS[
 PROTOCOL = 2                    # 2: the TouchOSC layout's tree (#685); 1 drew the Perform view alone
 MAX_CLIENTS = 4                 # a main and a backup, with room to spare
 FEEDBACK_HZ = 30
-LAYOUT_EVERY = 0.5              # s between looks at whether the layout changed (touchosc_serve.POLL's)
+LAYOUT_EVERY = 0.5              # s between looks at whether the layout changed (touchosc_serve.POLL's), and who may edit it
 MAX_BATCH = 256                 # control messages in one frame from a page
 IDLE = 20.0                     # s a page may say nothing before it counts as gone (it pings every 2 s)
 TOUCH_KEPT = 20                 # touch-to-Output samples a page's median is of
@@ -324,6 +326,7 @@ class Client:
         self.numbered = False           # it numbers its edits ("n"), so it does
         self.llock = threading.Lock()   # its layout: a version and what brings it there, in order
         self.closed = False
+        self.may_edit = None            # whether it was last told it may edit the layout (None: no hello yet)
         self.answering = False          # an edit of its page's is being done and answered (WebController._edit)
         self.received = 0               # control messages taken
         self.rtt = None                 # ms: the page's last ping round trip
@@ -656,8 +659,9 @@ class WebController:
         log.info("web controller: %s connected", peer)
         try:
             sock.settimeout(SEND_WAIT)
-            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch,
-                                   "edit": self.builder is not None and self.builder.offers_to(client)}})
+            may = self.builder is not None and not self.builder.barred(client)
+            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch, "edit": may}})
+            client.may_edit = may               # after it: what changed since is told next (tell_editing)
             self._serve(client)
         finally:
             if self.builder is not None:
@@ -793,7 +797,7 @@ class WebController:
                 state = builder.edit(client, asked)
         except ValueError as e:                 # refused, or an edit that can't be done: as it was
             error, held = str(e), isinstance(e, Held)
-            if not builder.offers_to(client) or builder.on_air():
+            if builder.barred(client):
                 builder.end(client)             # editing went off, or an Output on air, under it: its turn is over
             state = builder.state() if builder.editor is client and builder.reading is not None else None
         except Exception:
@@ -806,19 +810,27 @@ class WebController:
         return state if builder.editor is client else None
 
     def tell_editing(self):
-        """Tell every page whether it may edit the layout now: File > Settings > Web controller >
-        Allow editing changed (#841). Switched off under a page that edits, that page is told
-        first that its editing is over, and why."""
+        """Tell each page whether it may edit the layout now, if that isn't what it was last told:
+        at once when File > Settings > Web controller > Allow editing is switched (#841), and from
+        the feedback thread each LAYOUT_EVERY s, for the setting going off by itself and an Output
+        going on air or off (#844). A page that edits and no longer may is told first that its
+        editing is over, and why."""
         builder = self.builder
         if builder is None:
             return
-        holder = builder.stop()
-        if holder is not None:
-            holder.tell(None, error=builder.refused(holder))
         with self.lock:
-            clients = [c for c in self.clients if not c.closed]
+            clients = [c for c in self.clients if not c.closed and c.may_edit is not None]
+        barred = {local: builder.barred(next(c for c in clients if c.local == local)) for local in {c.local for c in clients}}
+        holder = builder.editor
+        if holder is not None and barred.get(holder.local):     # looked at first: stop() waits for an edit being made
+            holder, why = builder.stop()
+            if holder is not None:
+                holder.tell(None, error=why)
         for c in clients:
-            c.send({"edit": builder.offers_to(c)})
+            may = not barred[c.local]
+            if may != c.may_edit:
+                c.may_edit = may
+                c.send({"edit": may})
 
     def _probe(self, client, t, came):
         """Answer a latency probe once the frame its messages landed in has gone to Output: the next
@@ -935,6 +947,7 @@ class WebController:
                 now = time.monotonic()
                 if now - looked >= LAYOUT_EVERY:
                     looked = now
+                    self.tell_editing()
                     self.layout.refresh()
                 if self._layout_due.is_set():
                     self._layout_due.clear()

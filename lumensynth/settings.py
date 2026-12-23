@@ -94,9 +94,9 @@ CONTROLLER = "controller.json"
 # File > Settings > Web controller (web_controller.py, scoobiekw/MagicLumenSynth#684): served on every
 # network or not (off by default), and the pairing code its link carries: a page without it is
 # refused. The code is kept, so a tablet's Home Screen link still works after a restart; New code
-# makes another (read_controller makes the first). "editing": whether a page may edit the layout
-# (its edit mode, the builder: layout_builder.py, #688), off by default.
-DEFAULT_CONTROLLER = {"on": False, "code": "", "editing": False}
+# makes another (read_controller makes the first). Allow editing, beside them on the page, isn't kept:
+# it is off whenever the app starts (layout_builder.AllowEditing, scoobiekw/MagicLumenSynth#844).
+DEFAULT_CONTROLLER = {"on": False, "code": ""}
 CONTROLLER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I: it may be typed
 CONTROLLER_CODE_LENGTH = 6
 # Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
@@ -593,21 +593,23 @@ def new_controller_code():
 def check_controller(doc):
     """The web controller setting as it will be kept: {"on": whether it is served, "code": its
     pairing code, CONTROLLER_CODE_LENGTH characters of CONTROLLER_CODE_ALPHABET, or "" for none
-    yet, "editing": whether a page may edit the layout}; a key left out keeps its default. Raises
+    yet}; a key left out keeps its default. "editing" (Allow editing) may be there, true or false,
+    and is left out: the page sends it with these, and a file from up to 0.3.23 has it. Raises
     ValueError saying what's wrong."""
-    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_CONTROLLER):
-        raise ValueError(f"the web controller setting must have {sorted(DEFAULT_CONTROLLER)}")
+    keys = {*DEFAULT_CONTROLLER, "editing"}
+    if not isinstance(doc, dict) or not set(doc) <= keys:
+        raise ValueError(f"the web controller setting must have {sorted(keys)}")
     doc = {**DEFAULT_CONTROLLER, **doc}
     if not isinstance(doc["on"], bool):
         raise ValueError("the web controller is on (true) or off (false)")
-    if not isinstance(doc["editing"], bool):
+    if not isinstance(doc.get("editing", False), bool):
         raise ValueError("the web controller allows editing (true) or doesn't (false)")
     code = doc["code"]
     if not isinstance(code, str) or (code and (len(code) != CONTROLLER_CODE_LENGTH
                                                or set(code) - set(CONTROLLER_CODE_ALPHABET))):
         raise ValueError(f"the web controller's pairing code is {CONTROLLER_CODE_LENGTH} of {CONTROLLER_CODE_ALPHABET}, "
                          f"not {code!r}")
-    return {"on": doc["on"], "code": code, "editing": doc["editing"]}
+    return {"on": doc["on"], "code": code}
 
 
 def read_controller(folder):

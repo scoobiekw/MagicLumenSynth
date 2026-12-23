@@ -458,12 +458,22 @@ numbers are written as 32 bits hold them.
 ## The builder
 
 The web controller's edit mode (`lumensynth/layout_builder.py`, and the page's
-`lumensynth/controller_page/builder.js`). **File > Settings > Web controller > Allow editing** offers it, off by default: the page
+`lumensynth/controller_page/builder.js`). **File > Settings > Web controller > Allow editing** offers it: the page
 then shows **Edit layout** where its main pointer is a mouse or a trackpad. A page on a tablet or a phone
 only plays: editing is for a mouse and a keyboard. One page edits at a time, the others see each edit as it lands, and
-TouchOSC is served the same layout. Switching the setting tells every open page at once
-(`{"edit": true | false}`): Edit layout comes or goes without a reload, and a page in edit mode
-leaves it, told why.
+TouchOSC is served the same layout.
+
+The builder is for setting up, never for a show, and two things keep it out of one (MagicLumenSynth#844):
+
+- **Allow editing doesn't outlive setup.** It isn't kept: it is off whenever the app starts. It goes
+  off by itself 30 minutes after it was switched on or the last edit, whichever is later
+  (`layout_builder.AllowEditing`).
+- **An Output on air ends editing** (below), and it can't start while one is.
+
+Every open page is told when either changes (`{"edit": true | false}`), within half a second: Edit
+layout comes or goes without a reload, and a page in edit mode leaves it, told why. Edit layout comes back
+once nothing is on air, if Allow editing is still on. The controller's feedback thread looks, never the
+frame thread, and only while a page is open that the setting lets edit.
 
 **Window > Layout editor** opens the same page in a window on the computer the app runs on, already in
 edit mode, to edit with the mouse. It edits whatever Allow editing says, which is for browsers on other computers, and
@@ -483,11 +493,11 @@ A page left in edit mode keeps the turn, so a page refused because another has i
 **Take over** (`{"edit": "take"}`): it starts editing, and the page that had the turn is told and
 drops back to playing. Nothing is lost by it: every edit is the patch's as it is made.
 
-It is refused while an Output is on air. That is one the app can tell is watched: a Full Screen
+On air, here, is an Output the app can tell is watched: a Full Screen
 or a Mapping's projector showing on a display, or an NDI or OMT Output with a receiver. An Output
 over Spout or Syphon sends whether or not anything receives it (a Full Screen with no display
-does too), so it doesn't count, and the setting is its guard. An Output that goes on air under a
-page that edits ends its editing at its next edit.
+does too), so it doesn't count: for a show that goes out that way, Allow editing going off by itself is the
+guard. The layout editor's window on this computer doesn't need the setting, so there only an Output on air stops it.
 
 In edit mode a box stands over each widget the layout shows now, and a bar offers:
 
