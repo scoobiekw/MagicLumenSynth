@@ -21,7 +21,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     layout(location = 0), and runs once for each port, seeing int port_index
                     (1 for <id>1) and each per-port parameter as port_<id> (graph.py).
                     An input with "unread": {"parameter": "<float id>", "at": n} isn't in the
-                    module's picture while that float is exactly n (the Mixer's B at crossfade 0,
+                    module's picture while that float is exactly n, or with "at": [low, high] while it is
+                    from low to high (the Mixer's B over the first twentieth of the crossfade,
                     a Compositor's layer at opacity 0; on a growing row the float is one of its
                     per-port parameters): what feeds only that input then needn't run
                     (on_air.py), and the input holds the last frame it was given.
@@ -148,6 +149,11 @@ the host reads the manifest and runs the passes. A manifest says:
                     fragment, not in the includes passes share); a repeated pass
                     sees int pass_index (0 ..) and pass_count, so no parameter of such a module may
                     be named pass_<anything>. A per-port pass runs alone (graph.py).
+                    The last may say "vertex": {"file": "x.vert", "include": [...]}, its vertex stage in
+                    place of the host's: what is the same for the whole frame, worked out once a corner
+                    and handed on as `flat out`. It sees what the fragment sees (its uniforms and
+                    samplers, 16 of its own), writes gl_Position over the canvas from gl_VertexID (0 .. 2,
+                    readback.VERTEX), and includes nothing that takes derivatives (MoireField.glsl).
                     A module with no outputs has no pass ("passes": []): it sends nothing on,
                     and the host reads its input itself (the Viewer: viewers.py).
   services          host services the module needs, by name (services.py), e.g. ["light"].
@@ -256,7 +262,7 @@ class Port:
     grows: bool = False         # a row of ports <id>1, <id>2, ... keeping one spare (manifests only)
     most: int = None            # a growing row's most ports (manifest "most"), None: no cap
     row: str = None             # a grown port's row (the growing port's id), its number after it
-    unread: tuple = None        # inputs: (float parameter id, n): not in the picture while that is n
+    unread: tuple = None        # inputs: (float parameter id, low, high): not in the picture while that is low .. high
 
     def carries_pair(self, params):
         """Whether this output's wire carries a phase pair, for an instance's parameters."""
@@ -374,6 +380,7 @@ class Manifest:
     file: str = field(default=None, compare=False)          # the file a shader's or plugin's module was read from
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
+    vertex: str = ""            # its own pass's vertex stage, includes resolved (none: the host's)
     rests: str = None           # a mixed module's float parameter: at rest also while it is at its range's low end
     missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
 
@@ -388,8 +395,8 @@ class Manifest:
 
     @cached_property
     def unread(self):
-        """((input port id, float parameter id, n), ...): the inputs not in the picture while their
-        float is n (a port's "unread")."""
+        """((input port id, float parameter id, low, high), ...): the inputs not in the picture while
+        their float is low .. high (a port's "unread")."""
         return tuple((p.id, *p.unread) for p in self.inputs if p.unread and not p.grows)
 
     @cached_property
@@ -512,7 +519,7 @@ def _grow_row(ports, wired):
         n = max((int(m.group(1)) for m in map(row.match, wired) if m), default=0) + 1
         n = n if p.most is None else min(n, p.most)
         out += [Port(f"{p.id}{i}", p.kind, f"{p.name} {i}", row=p.id,
-                     unread=p.unread and (f"{p.unread[0]}{i}", p.unread[1])) for i in range(1, n + 1)]
+                     unread=p.unread and (f"{p.unread[0]}{i}", *p.unread[1:])) for i in range(1, n + 1)]
     return tuple(out)
 
 
@@ -539,9 +546,12 @@ def _ports(raw, where):
         unread = p.get("unread")
         if unread is not None:
             at = unread.get("at") if isinstance(unread, dict) else None
-            if isinstance(at, bool) or not isinstance(at, (int, float)) or not isinstance(unread.get("parameter"), str):
-                raise ManifestError(f"{where}: port {p['id']}'s unread is {{parameter: a float's id, at: a number}}")
-            unread = (unread["parameter"], float(at))
+            ends = at if isinstance(at, list) and len(at) == 2 else [at, at]
+            if (any(isinstance(n, bool) or not isinstance(n, (int, float)) for n in ends) or ends[0] > ends[1]
+                    or not isinstance(unread.get("parameter"), str)):
+                raise ManifestError(f"{where}: port {p['id']}'s unread is {{parameter: a float's id, at: a number "
+                                    "or [lowest, highest]}")
+            unread = (unread["parameter"], float(ends[0]), float(ends[1]))
         ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most, unread=unread))
     return tuple(ports)
 
@@ -887,6 +897,16 @@ def _pass_source(raw, folder, where):
     return "\n".join(src), src[-1]
 
 
+def _vertex_source(raw, folder, where):
+    """A pass's own vertex stage (its includes, then its file), "" for one that has none."""
+    v = raw.get("vertex")
+    if v is None:
+        return ""
+    if not isinstance(v, dict):
+        raise ManifestError(f"{where}: a pass's vertex is {{\"file\", \"include\"}}, not {v!r}")
+    return _pass_source({"fragment": v.get("file"), "include": v.get("include", [])}, folder, where)[0]
+
+
 def _reads(src):
     """The targets a pass's GLSL reads (the pass_<target> it names)."""
     return set(_READS.findall(src)) - {"index", "count"}
@@ -1033,6 +1053,9 @@ def load_manifest(folder):
     if passes and "target" in passes[-1]:
         raise ManifestError(f"{where}: the last pass is the module's own: it draws its outputs, not a target")
     src, own = _pass_source(passes[-1], folder, where) if passes else ("", "")
+    vertex = _vertex_source(passes[-1], folder, where) if passes else ""
+    if any("vertex" in p for p in passes[:-1]):
+        raise ManifestError(f"{where}: only the last pass has a vertex stage of its own")
     prepasses = _prepasses(passes[:-1], own, folder, outputs, params, where) if passes else ()
     if prepasses and any(p.grows for p in outputs):
         raise ManifestError(f"{where}: a per-port pass (a growing output row) runs alone: no passes before it")
@@ -1041,7 +1064,7 @@ def load_manifest(folder):
     if unknown:
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
-                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses,
+                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex,
                     rests=_rests(raw, mix, params, where))
 
 

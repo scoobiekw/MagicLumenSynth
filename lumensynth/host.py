@@ -355,6 +355,7 @@ from .graph import Graph
 from .graph import Instance
 from .graph import pass_sources
 from .graph import target_shapes
+from .graph import vertex_source
 from .group_library import GroupLibrary
 from .history import GB
 from .link_clock import LinkSource
@@ -4430,9 +4431,10 @@ class Host:
                             if n == 0 or (inst.id, port.id) in watched or any(h.port == port.id for h in m.history)]
                 try:
                     fragment, passes = pass_sources(m, rendered)
-                    for text, outputs in ((fragment, 1 if m.per_port_pass else len(rendered)), *((p, 1) for p in passes)):
+                    for text, vertex, outputs in ((fragment, vertex_source(m), 1 if m.per_port_pass else len(rendered)),
+                                                  *((p, VERTEX, 1) for p in passes)):
                         compiled = self.programs.compiled
-                        program = self.programs.take(holder, vertex_shader=VERTEX, fragment_shader=text)
+                        program = self.programs.take(holder, vertex_shader=vertex, fragment_shader=text)
                         if self.programs.compiled != compiled:
                             new.append((program, outputs))
                 except moderngl.Error as e:         # it fails as the Swap builds it, and says so there

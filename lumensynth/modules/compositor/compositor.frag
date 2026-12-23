@@ -22,6 +22,9 @@
 // lumensynth/blends.py). Their opacity scales the layer's coverage, as the 50 modes' does, so the
 // full blend comes at 1, as a layer stack's multiply does. The earlier modes draw as they did.
 //
+// Reveal (LumenReveal.glsl) brings the layer in over what is beneath brightest parts first as its
+// opacity rises: 0 the layers beneath, 1 the layer over them (Alpha). reveal.vert measures it.
+//
 // The host's compositor service (services.py) binds the wired layers in z order, bottom first, to
 // layer_1 .. layer_<layer_count>, with each one's wire kind, opacity and mode at the same index
 // (0-based) of the arrays; unwired layers aren't among them. A reorder rebinds: nothing compiles.
@@ -54,6 +57,10 @@ uniform int layer_kind[MOST];
 uniform float layer_opacity[MOST];
 uniform int layer_mode[MOST];
 
+flat in vec4 layer_dark[4];         // reveal.vert's
+flat in vec4 layer_bright[4];
+flat in vec4 layer_mean[4];
+
 layout(location = 0) out vec4 picture;
 
 vec4 fetch(sampler2D s)
@@ -81,6 +88,11 @@ vec4 layer(int i)                   // the i-th layer up (0-based), as its wire 
     return fetch(layer_16);
 }
 
+vec4 measured(int i)                // the i-th layer up, for Reveal
+{
+    return vec4(layer_dark[i / 4][i % 4], layer_bright[i / 4][i % 4], layer_mean[i / 4][i % 4], 1.0);
+}
+
 vec3 straight(vec4 v)
 {
     return v.a > 0.0 ? v.rgb / v.a : vec3(0.0);
@@ -96,6 +108,8 @@ void main()
         float o = layer_opacity[i];
         if (lumen_is_mask(m))
             below = lumen_mask(below, v, o, m);
+        else if (m == LUMEN_REVEAL)
+            below = mix(below, blendLayers(straight(below), below.a, straight(v), v.a, 0), reveal_share(v, measured(i), o));
         else if (lumen_is_blend(m))                 // the layer's coverage x its opacity
             below = lumen_blend(straight(below), below.a, straight(v), v.a * o, m);
         else if (m == XOR || m == INTERSECT)

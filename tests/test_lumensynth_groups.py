@@ -186,6 +186,14 @@ def test_a_control_laid_out_on_another_groups_page_keeps_its_placement_through_a
     assert groups.touchosc_page(hue) is None and groups.touchosc_page({"touchosc_page": 3}) is None
 
 
+def test_a_control_with_reveal_keeps_it_through_a_group_op():
+    patch = grouped(controls=[{"param": ["key1", "tolerance"], "reveal": True},
+                              {"param": ["color1", "hue_shift"], "reveal": "yes"}])
+    tolerance, hue = patch["groups"][0]["controls"]
+    assert groups.reveals(tolerance) and tolerance["reveal"] is True
+    assert "reveal" not in hue and not groups.reveals(hue)
+
+
 def test_two_controls_of_the_same_parameter_name_get_ids_told_apart():
     patch = chain()
     patch["instances"].append({"id": "key2", "module": "key"})

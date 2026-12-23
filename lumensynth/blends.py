@@ -22,9 +22,9 @@ import numpy as np
 MODES = ["multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken"]
 FIFTY = ["add_50", "difference_50", "difference_inverted_50"]
 # The Mixer's and the Compositor's modes, in order (their manifests' "mode" choices): blend.MODES
-# (the app never imports reference/), masks.MODES, FIFTY, then MODES.
+# (the app never imports reference/), masks.MODES, FIFTY, MODES, then masks.REVEAL.
 SHARED = (["alpha", "add", "difference", "difference_inverted", "xor", "intersect"]
-          + ["mask", "mask_inverted", "luma_mask", "luma_mask_inverted"] + FIFTY + MODES)
+          + ["mask", "mask_inverted", "luma_mask", "luma_mask_inverted"] + FIFTY + MODES + ["reveal"])
 FIRST = SHARED.index(MODES[0])         # 13: the first blend's index
 
 

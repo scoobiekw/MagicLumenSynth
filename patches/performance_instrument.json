@@ -4046,7 +4046,8 @@
           "param": [
             "side_a_blend",
             "mode3"
-          ]
+          ],
+          "reveal": true
         },
         {
           "id": "blend",
@@ -4648,7 +4649,8 @@
           "param": [
             "side_b_blend",
             "mode3"
-          ]
+          ],
+          "reveal": true
         },
         {
           "id": "blend",
@@ -5120,7 +5122,8 @@
           "param": [
             "crossfader",
             "mode"
-          ]
+          ],
+          "reveal": true
         },
         {
           "id": "auto",

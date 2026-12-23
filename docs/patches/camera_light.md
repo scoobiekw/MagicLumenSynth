@@ -58,7 +58,7 @@ Point load (Pattern) ─phase─► Sample ┴► Strained sheet (Polarizer, str
   Polarizer gets no light at all. That is why, without a camera, one Viewer shows fringes and
   the other black.
 - **Alpha on a triangle LFO**: the crossfade travels at an even pace from the sheet (0) through
-  both at full (0.5) to the film (1) and back, every 8 bars.
+  half of each (0.5) to the film (1) and back, every 8 bars.
 
 ## Try this
 

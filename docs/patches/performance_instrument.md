@@ -28,7 +28,9 @@ It teaches five ideas:
   Resolume's), **Linear**, **S-curve** (slow off each end, quick through the middle), **Equal
   power** (about 0.71 each in the middle, so the brightness holds) or **Ease at centre** (quick
   off each end, slow through the middle, to hold the blend). S-curve and Ease at centre ease Full
-  middle's levels, so the blend held in the middle is both sides at full. Auto moves the position
+  middle's levels, so the blend held in the middle is both sides at full. **Alpha** is the plain
+  crossfade: half of each side in the middle, on every curve. The first and last twentieth of the
+  fader's travel are landing zones: Side A alone, and Side B alone. Auto moves the position
   evenly, so it follows the curve too.
 - **A loop through another effect.** The Matrix's **FX send** output goes into a MilkDrop preset's
   Picture in, and the result comes back into the Matrix as **FX return**, as the SpoutJam deck
@@ -82,7 +84,9 @@ Destinations (Matrix): inputs 1 Mirrors, 2 Composition (the Crossfader: before t
 Source 2's layer blends in **Difference** the way Resolume's does: its opacity (`blend`) at 0 is
 source 1 alone, at 0.5 the full difference, at 1 source 2 alone (Compositor 0.2.0, for Add and
 Difference inverted too). **Diff 50** is the old way: the full difference with the opacity all the way
-up. TouchOSC shows eight of the blend modes, each 50 to the right of its full mode: Alpha | Mask,
+up. The crossfader's **Reveal** brings Side B in brightest parts first, over the whole fader, and A2's
+and B2's bring source 2 in over source 1 so; they have it where the other rows have Mask.
+TouchOSC shows eight of the blend modes, each 50 to the right of its full mode: Alpha | Mask,
 Add | Add 50, Diff | Diff 50, Inverse Diff | Inverse Diff 50. The app keeps every mode.
 
 The sides' sources are numbered the same everywhere, the Matrix's output labels: 1 Cam 1, 2 Cam 2,
