@@ -28,6 +28,12 @@
 // is transparent black. Auto (a Trigger) is the host's: it moves the crossfade over beats (the
 // manifest's "fade").
 //
+// Alpha (Mixer 0.4.0) is a crossfade centred on every curve. Where only one side covers, it is
+// shown at its level, so Full middle's middle still has both sides of a moire at full. Where both
+// cover, B on top at full would hide A from the middle on; there the two dissolve instead, B's
+// share the eased position (sin^2 for Equal power): half and half in the middle, and opaque sides
+// stay opaque all the way.
+//
 // Since #811 the Mixer shares the Compositor's list of modes (blends.SHARED): after the mask modes
 // come the 50 modes, then the separable blends. A 50 mode (add_50, difference_50,
 // difference_inverted_50) is its plain mode at the curve's own levels, as Mixer 0.2.0 drew Add and
@@ -37,6 +43,7 @@
 // Differences do, by the W3C compositing model at the sides' levels, peaking in the middle on
 // every curve. The earlier modes draw as they did.
 const int INTERSECT = 5;            // blend.MODES.index("intersect")
+const int ALPHA = 0;                // blend.MODES.index("alpha")
 const int ADD = 1;                  // blend.MODES' add .. difference_inverted
 const int DIFFERENCE_INVERTED = 3;
 const int LINEAR = 1;               // the manifest's curve choices: full_middle, linear, s_curve,
@@ -88,6 +95,17 @@ vec2 levels(float x, bool blended)
     return vec2(min(1.0, 2.0 * (1.0 - x)), min(1.0, 2.0 * x));
 }
 
+// Alpha: A into B, a and b premultiplied. Alone, each side has its level; where both cover, B's
+// share of the two is `share`. The ends are A and B exactly.
+vec4 dissolved(vec4 a, vec4 b)
+{
+    if (crossfade <= 0.0 || crossfade >= 1.0)
+        return crossfade <= 0.0 ? a : b;
+    vec2 level = levels(crossfade, false);
+    float share = curve == EQUAL_POWER ? level.y * level.y : eased(crossfade);
+    return a * mix(level.x, 1.0 - share, b.a) + b * mix(level.y, share, a.a);
+}
+
 vec4 side(sampler2D tex, int plugged, int kind)
 {
     return plugged == 1 ? lumen_picture(texelFetch(tex, ivec2(gl_FragCoord.xy), 0), kind) : vec4(0.0);
@@ -107,6 +125,10 @@ void main()
                                       : lumen_mask(a, b, 1.0, mode);
         float x = eased(crossfade);
         picture = x <= 0.5 ? mix(a, both, 2.0 * x) : mix(both, b, 2.0 * x - 1.0);
+        return;
+    }
+    if (mode == ALPHA) {
+        picture = dissolved(a, b);
         return;
     }
     bool separable = lumen_is_blend(mode);

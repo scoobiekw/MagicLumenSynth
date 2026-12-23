@@ -82,7 +82,7 @@ def straight(prem):
 
 def reference(mode, crossfade, wired=("a", "b")):
     """blend_np's blend of the two greys at the crossfade's levels: straight colour and alpha.
-    Intersect is the exception: A alone at 0, B alone at 1, blend_np's intersect of both at full
+    Alpha is `dissolved`'s. Intersect is the other exception: A alone at 0, B alone at 1, blend_np's intersect of both at full
     in the middle, and between them a straight (premultiplied) mix of the two either side."""
     if mode == "intersect":
         a_only, b_only = premultiplied(blended("alpha", 0.0, wired)), premultiplied(blended("alpha", 1.0, wired))
@@ -90,6 +90,10 @@ def reference(mode, crossfade, wired=("a", "b")):
         if crossfade <= 0.5:
             return straight(a_only + (both - a_only) * 2 * crossfade)
         return straight(both + (b_only - both) * (2 * crossfade - 1))
+    if mode == "alpha":
+        a = premultiplied(np.array([A["level"]] * 3 + [A["coverage"]])) * ("a" in wired)
+        b = premultiplied(np.array([B["level"]] * 3 + [B["coverage"]])) * ("b" in wired)
+        return straight(dissolved(a, b, "full_middle", crossfade))
     return blended(mode, crossfade, wired)
 
 
@@ -393,6 +397,15 @@ def levels(curve, x):
     return min(1.0, 2 * (1 - x)), min(1.0, 2 * x)
 
 
+def dissolved(a, b, curve, x):
+    """Alpha (Mixer 0.4.0) of two premultiplied sides: each at its level where it covers alone, and
+    where both cover a dissolve, B's share the eased position (sin^2 for Equal power)."""
+    level_a, level_b = levels(curve, x)
+    share = level_b ** 2 if curve == "equal_power" else eased(curve, x)
+    return (a * (1 - b[3]) * level_a + b * (1 - a[3]) * level_b
+            + a * b[3] * (1 - share) + b * a[3] * share)
+
+
 def level_patch(side, curve, fade):
     patch = mixer_patch("alpha", fade, (side,), curve=curve)
     patch["instances"][0 if side == "a" else 1]["params"] = {"level": 1.0, "coverage": 1.0}
@@ -512,3 +525,65 @@ def test_mixer_0_2_0_stays_for_patches_pinned_to_it_and_0_3_0_differs_only_where
             host.run_frame()
             pictures.append(host.read_output("mixer"))
         assert (not np.array_equal(pictures[0], pictures[1])) == changed, f"{fade}"
+
+
+def sides(patch, a, b, version=None):
+    """`patch` with its flats at (level, coverage) `a` and `b`, its Mixer pinned to `version`."""
+    for inst, (level, coverage) in zip(patch["instances"][:2], (a, b)):
+        inst["params"] = {"level": level, "coverage": coverage}
+    if version:
+        patch["instances"][2]["version"] = version
+    return patch
+
+
+@pytest.mark.parametrize("curve", CURVES)
+def test_alpha_is_centred_for_opaque_sides_on_every_curve(host, curve):
+    """White into black: half of each in the middle, the same either side of it, moving over the
+    whole fader (0.3.0 was B alone from the middle on), and opaque all the way."""
+    shown = {}
+    for fade in (0.0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0):
+        host.load_patch(sides(mixer_patch("alpha", fade, curve=curve), (1.0, 1.0), (0.0, 1.0)))
+        shown[fade], _, _, alpha = mixed(host)
+        assert alpha == pytest.approx(1.0, abs=LEVEL), fade
+    assert shown[0.0] == 1.0 and shown[1.0] == 0.0
+    assert shown[0.5] == pytest.approx(0.5, abs=LEVEL)
+    for fade in (0.1, 0.25, 0.4):
+        assert shown[fade] + shown[round(1 - fade, 2)] == pytest.approx(1.0, abs=2 * LEVEL), fade
+    assert all(x > y for x, y in zip(list(shown.values()), list(shown.values())[1:]))
+
+
+@pytest.mark.parametrize("fade", [0.0, 0.2, 0.5, 0.7, 1.0])
+@pytest.mark.parametrize("curve", CURVES)
+def test_alpha_shows_each_side_at_its_level_alone_and_dissolves_where_both_cover(host, curve, fade):
+    host.load_patch(mixer_patch("alpha", fade, curve=curve))
+    a = premultiplied(np.array([A["level"]] * 3 + [A["coverage"]]))
+    b = premultiplied(np.array([B["level"]] * 3 + [B["coverage"]]))
+    np.testing.assert_allclose(premultiplied(mixed(host)), dissolved(a, b, curve, fade), atol=LEVEL)
+
+
+def test_two_see_through_layers_of_one_colour_are_as_in_0_3_0_in_the_middle(host):
+    """A moire's two sets of lines: both at full in the middle, nothing lost where they cross."""
+    pictures = []
+    for version in ("0.3.0", "0.4.0"):
+        host.load_patch(sides(mixer_patch("alpha", 0.5), (1.0, 0.75), (1.0, 0.5), version))
+        pictures.append(mixed(host))
+    np.testing.assert_allclose(pictures[0], pictures[1], atol=1e-4)
+
+
+@pytest.mark.parametrize("curve", CURVES)
+@pytest.mark.parametrize("mode", blend.MODES + masks.MODES + blends.FIFTY + blends.MODES)
+def test_mixer_0_3_0_stays_for_patches_pinned_to_it_and_0_4_0_changes_alpha_alone(host, mode, curve):
+    for fade in (0.0, 0.25, 0.5, 1.0):
+        pictures = []
+        for version in ("0.3.0", "0.4.0"):
+            patch = mixer_patch(mode, fade, curve=curve)
+            patch["instances"][2]["version"] = version
+            host.load_patch(patch)
+            host.run_frame()
+            pictures.append(host.read_output("mixer"))
+        if mode != "alpha":
+            np.testing.assert_array_equal(pictures[0], pictures[1], err_msg=str(fade))
+        elif fade in (0.0, 1.0):
+            np.testing.assert_allclose(pictures[0], pictures[1], atol=1e-3, err_msg=str(fade))
+        else:
+            assert not np.allclose(pictures[0], pictures[1], atol=1e-3), fade

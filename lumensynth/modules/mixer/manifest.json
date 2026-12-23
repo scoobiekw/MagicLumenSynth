@@ -1,6 +1,6 @@
 {
   "id": "mixer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "name": "Mixer",
   "inputs": [
     {"id": "a", "kind": "picture", "name": "A", "unread": {"parameter": "crossfade", "at": 1}},
@@ -11,10 +11,10 @@
   ],
   "parameters": [
     {"id": "mode", "type": "choice", "choices": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken"], "default": "alpha", "group": "Mix",
-     "tip": "How B, on top, combines with A (the Compositor's modes). Add, Difference and Difference inverted reach their full blend in the middle on every curve; their 50 modes take the curve's own levels, so Linear's middle is half of each. Multiply: A x B, light through two screens. Screen: two projectors on one wall. Subtract: B takes light from A. Divide: A / B. Overlay: multiply where A is dark, screen where it is light. Lighten and Darken: the lighter or darker per channel"},
+     "tip": "How A and B combine (the Compositor's modes, B on top). Alpha: a crossfade, half of each in the middle. Add, Difference and Difference inverted reach their full blend in the middle on every curve; their 50 modes take the curve's own levels, so Linear's middle is half of each. Multiply: A x B, light through two screens. Screen: two projectors on one wall. Subtract: B takes light from A. Divide: A / B. Overlay: multiply where A is dark, screen where it is light. Lighten and Darken: the lighter or darker per channel"},
     {"id": "crossfade", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 0.5, "group": "Mix"},
     {"id": "curve", "type": "choice", "choices": ["full_middle", "linear", "s_curve", "equal_power", "ease_centre"], "default": "full_middle", "group": "Mix",
-     "tip": "How the crossfade moves from A to B. Full middle: each side full from its end to the centre (Resolume's). Linear: A 1 - x, B x. Equal power: cos and sin, about 0.71 each in the middle, so the brightness holds. S-curve: slow off each end, quick through the middle; Ease at centre: quick off each end, slow through the middle, to hold the blend; both ease Full middle's levels. Intersect and the mask modes have no levels: S-curve and Ease at centre ease their fade, and Linear and Equal power run as Full middle, as they do for Add, Difference and Difference inverted, so each reaches its full blend in the middle. Auto follows the curve"},
+     "tip": "How the crossfade moves from A to B. Full middle: each side full from its end to the centre (Resolume's). Linear: A 1 - x, B x. Equal power: cos and sin, about 0.71 each in the middle, so the brightness holds. S-curve: slow off each end, quick through the middle; Ease at centre: quick off each end, slow through the middle, to hold the blend; both ease Full middle's levels. Intersect and the mask modes have no levels: S-curve and Ease at centre ease their fade, and Linear and Equal power run as Full middle, as they do for Add, Difference and Difference inverted, so each reaches its full blend in the middle. In Alpha the levels are for where only one side covers; where both do, they dissolve into each other, centred on every curve. Auto follows the curve"},
     {"id": "auto", "type": "trigger", "fade": {"parameter": "crossfade", "beats": "auto_length"}, "quantize": "quantize", "group": "Auto"},
     {"id": "auto_length", "type": "choice", "choices": ["1", "2", "4", "8", "16"], "default": "4", "unit": "beats", "group": "Auto"},
     {"id": "quantize", "type": "choice", "choices": ["immediate", "next_beat", "next_bar"], "default": "immediate", "group": "Auto",
