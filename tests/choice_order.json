@@ -40,6 +40,9 @@
     "combine": ["over", "add", "screen", "max"],
     "beat_unit": ["beat", "bar"]
   },
+  "flow": {
+    "view": ["input", "flow"]
+  },
   "fullscreen_out": {
     "scaling": ["fit", "fill", "stretch", "one_to_one"],
     "highlights": ["clip", "roll_off"]
