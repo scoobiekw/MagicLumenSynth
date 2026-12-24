@@ -14,6 +14,8 @@
     {"id": "mode", "type": "choice", "choices": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken", "reveal"], "default": "alpha", "per_port": "layer", "group": "Layers",
      "tip": "How this layer blends onto the layers beneath it (the Mixer's modes). Add, Difference and Difference inverted are Resolume's: opacity 0 the layers beneath, 0.5 the full blend, 1 the layer alone over them. Their 50 modes are Resolume's 50 blends: the full blend at opacity 1. Multiply, Screen, Subtract, Divide, Overlay, Lighten and Darken blend each channel with the layers beneath (Multiply: light through two screens), the full blend at opacity 1. Reveal: the layer arrives brightest parts first as its opacity rises"}
   ],
+  "cuts": [{"parameter": "opacity", "at": 1},
+           {"parameter": "mode", "in": ["alpha", "add", "difference", "difference_inverted", "xor", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken", "reveal"]}],
   "passes": [
     {"fragment": "compositor.frag", "include": ["MoireField.glsl", "LumenMask.glsl", "LumenBlend.glsl", "LumenReveal.glsl"],
      "vertex": {"file": "reveal.vert", "include": ["LumenMask.glsl", "LumenReveal.glsl"]}}

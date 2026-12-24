@@ -124,16 +124,16 @@ def test_a_change_redraws_the_instance_and_everything_downstream_of_it_only(ctx)
         frame(host, 0.1)
         frame(host, 0.2)
         before = {iid: runs(host, iid) for iid in ("red", "color1", "geo")}
-        assert host.apply_control_message("/lumensynth/color1/invert", [0])
+        assert host.apply_control_message("/lumensynth/color1/channel_swap", ["bgr"])
         assert frame(host, 0.3) == {"red"}                  # upstream of the change holds
         assert {iid: runs(host, iid) - n for iid, n in before.items()} == {"red": 0, "color1": 1, "geo": 1}
         assert frame(host, 0.4) == {"red", "color1", "geo"}     # and then all hold again
-        want = fresh(ctx, CHAIN, [("/lumensynth/color1/invert", [0])])
+        want = fresh(ctx, CHAIN, [("/lumensynth/color1/channel_swap", ["bgr"])])
         for iid in ("color1", "geo", "out1"):
             assert np.array_equal(host.read_output(iid), want[iid])
         assert host.apply_control_message("/lumensynth/red/b", [1.0])
         assert frame(host, 0.5) == set()
-        want = fresh(ctx, CHAIN, [("/lumensynth/color1/invert", [0]), ("/lumensynth/red/b", [1.0])])
+        want = fresh(ctx, CHAIN, [("/lumensynth/color1/channel_swap", ["bgr"]), ("/lumensynth/red/b", [1.0])])
         assert np.array_equal(host.read_output("geo"), want["geo"])
 
 
@@ -164,7 +164,8 @@ def test_a_modulated_parameter_draws_every_frame_and_so_does_what_it_feeds(ctx):
 
 def test_a_module_reading_the_clock_draws_every_frame_and_so_does_what_it_feeds(ctx):
     patch = {"format": 2,
-             "instances": [{"id": "tick", "module": "metronome"}, {"id": "color1", "module": "color"},
+             "instances": [{"id": "tick", "module": "metronome"},
+                           {"id": "color1", "module": "color", "params": {"invert": True}},      # (neutral, it would rest)
                            {"id": "out1", "module": "video_out"}],
              "wires": [wire("tick.picture", "color1.picture"), wire("color1.picture", "out1.picture")]}
     with make_host(ctx) as host:

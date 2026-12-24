@@ -25,6 +25,13 @@
 // Reveal (LumenReveal.glsl) brings the layer in over what is beneath brightest parts first as its
 // opacity rises: 0 the layers beneath, 1 the layer over them (Alpha). reveal.vert measures it.
 //
+// One layer showing alone (every other wired layer's opacity 0) at opacity 1, in a mode that leaves
+// a layer on nothing as it is (every one but Intersect and the masks, which leave nothing), is that
+// layer's texel as its wire carries it, bit for bit (scoobiekw/MagicLumenSynth#884): the manifest's
+// "cuts" has the host read that wire with no pass, and this pass, where it still draws, must give
+// the same. (blendLayers() gives the layer back only to a rounding: its colour divided by its alpha
+// and multiplied again.)
+//
 // The host's compositor service (services.py) binds the wired layers in z order, bottom first, to
 // layer_1 .. layer_<layer_count>, with each one's wire kind, opacity and mode at the same index
 // (0-based) of the arrays; unwired layers aren't among them. A reorder rebinds: nothing compiles.
@@ -100,6 +107,18 @@ vec3 straight(vec4 v)
 
 void main()
 {
+    int showing = 0, only = 0;
+    for (int i = 0; i < MOST; i++) {
+        if (i >= layer_count) break;
+        if (layer_opacity[i] > 0.0) {
+            showing++;
+            only = i;
+        }
+    }
+    if (showing == 1 && layer_opacity[only] == 1.0 && layer_mode[only] != INTERSECT && !lumen_is_mask(layer_mode[only])) {
+        picture = lumen_picture(layer(only), layer_kind[only]);     // alone: as it came (the manifest's "cuts")
+        return;
+    }
     vec4 below = vec4(0.0);
     for (int i = 0; i < MOST; i++) {
         if (i >= layer_count) break;

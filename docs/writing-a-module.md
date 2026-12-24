@@ -48,7 +48,10 @@ Some words you will meet:
 3. **It runs them in wire order**, each after what feeds it. In a loop, one wire carries the
    previous frame (`lumensynth/graph.py:472`).
 4. **It skips work where it can** (`lumensynth/graph.py:856`):
-   - a bypassed instance, or an Effect at rest (Mix at 0), has no pass, and its input goes straight on;
+   - a bypassed instance, or an Effect at rest (Mix at 0, or every value neutral where its manifest
+     names them: `rests`), has no pass, and its input goes straight on;
+   - a module that cuts (`cuts`: a Mixer landed on one side) has no pass while its picture is one
+     of its inputs, and that input goes straight on;
    - an instance whose parameters and inputs haven't changed **holds**: it keeps its last picture.
 5. **It draws the others.** Each one is a full-screen pass: the host sets the uniforms, binds the
    wires as textures, and runs your shader once per pixel into textures of the canvas's size
@@ -457,7 +460,7 @@ def test_it_may_hold_and_answers_over_osc(ctx):
 
 **Take `EXAMPLES` out of `module_dirs` to test your own copy.** The repo's Scanlines lives in
 `docs/examples`, so its test adds that folder. When two folders hold the same id and version, the
-later one wins without a word (`manifest.py:1068`), so with `EXAMPLES` there the test would run the
+later one wins without a word (`manifest.py:1196`), so with `EXAMPLES` there the test would run the
 finished example and not the files you wrote in `lumensynth/modules`.
 
 `tests/lumensynth_modules/` has small modules made for tests. `swatch` is a flat colour, `markers`
@@ -508,15 +511,16 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 
 | Key | Value |
 |---|---|
-| `id` | Lowercase letters, digits and `_`, starting with a letter (`manifest.py:210`). Patches and OSC use it, so it is for good. |
-| `version` | `"MAJOR.MINOR.PATCH"` (`manifest.py:211`). See [Versions](#versions-and-old-patches). |
+| `id` | Lowercase letters, digits and `_`, starting with a letter (`manifest.py:232`). Patches and OSC use it, so it is for good. |
+| `version` | `"MAJOR.MINOR.PATCH"` (`manifest.py:233`). See [Versions](#versions-and-old-patches). |
 | `name` | What the performer sees. Without it, the id. |
 | `inputs`, `outputs` | Lists of ports. The first of each is the **main** one. |
 | `parameters` | A list of parameters. |
-| `passes` | A list of passes. The last one draws the outputs. A module with outputs needs one, and a module without outputs has none (`manifest.py:1028`). |
-| `mix` | `true` on an Effect: the host adds Mix. The main input and output must both be pictures (`manifest.py:806`). |
-| `rests` | A float's id, on a module with `mix`. While it is at the low end of its range, the Effect has no pass, as at Mix 0 (a Blur's Amount). It looks at the slider alone, so don't name a field-driven parameter: a wired field would do nothing at the low end (`graph.py:455`). |
-| `renamed` | `{"old_id": "new_id"}`: parameters that still answer to their old ids (`manifest.py:831`). |
+| `passes` | A list of passes. The last one draws the outputs. A module with outputs needs one, and a module without outputs has none (`manifest.py:1156`). |
+| `mix` | `true` on an Effect: the host adds Mix. The main input and output must both be pictures (`manifest.py:863`). |
+| `rests` | A float's id, on a module with `mix`. While it is at the low end of its range, the Effect has no pass, as at Mix 0 (a Blur's Amount). It looks at the slider alone, so don't name a field-driven parameter: a wired field would do nothing at the low end (`graph.py:467`). Or the module's neutral values, `{"<parameter id>": <value>, ...}`: while every one of them is at its value the Effect has no pass, at any Mix (Color and Geometry; [below](#resting-and-cutting)). |
+| `cuts` | `true`, or a list of `{"parameter": "<float id>", "at": n}` and `{"parameter": "<choice or toggle id>", "in": [...]}`. While `unread` leaves one wired input in the picture and each of those holds, the module has no pass and what reads it reads that input's wire (the Mixer landed on one side, a Compositor showing one layer alone; [below](#resting-and-cutting)). |
+| `renamed` | `{"old_id": "new_id"}`: parameters that still answer to their old ids (`manifest.py:888`). |
 | `services` | Names of host services ([below](#host-services)). |
 | `history` | Past frames to keep ([below](#history)). |
 
@@ -524,7 +528,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 
 | Key | Value |
 |---|---|
-| `id` | As a module's id. Input and parameter ids share one set of names, with no repeats (`manifest.py:1022`). An input and an output may share an id. |
+| `id` | As a module's id. Input and parameter ids share one set of names, with no repeats (`manifest.py:1150`). An input and an output may share an id. |
 | `kind` | `picture`, `phase`, `coordinates` or `polarization` (`prelude.py:12`). On an input it is what you expect. Any kind can still be wired in. |
 | `name` | The label. Without it, the id. |
 | `pair` | On a phase output: `true` if it carries two phases, or `{"parameter": "<choice id>", "in": [...]}` if that depends on a choice. |
@@ -546,7 +550,7 @@ Every parameter has an `id`, a `type`, and (but for a trigger) a `default`.
 | `text` | a default of 1 to 255 characters | not there: it is for a host service |
 
 An id can't be a word GLSL reserves, such as `active`, `smooth` or `sample`, and can't be one of the
-host's uniforms (`manifest.py:184`). The host also takes `mix` on a module with Mix.
+host's uniforms (`manifest.py:206`). The host also takes `mix` on a module with Mix.
 
 Keys any type can have:
 
@@ -566,7 +570,7 @@ Keys for a float:
 | Key | Value |
 |---|---|
 | `curve` | `"linear"` (without it) or `"log"`. A log range must be above 0. |
-| `glide` | Seconds it takes to reach a new value. Without it, 0.1 (`manifest.py:206`). |
+| `glide` | Seconds it takes to reach a new value. Without it, 0.1 (`manifest.py:228`). |
 | `field` | `true`: it also takes a wire. Read it with `drive_<id>(<id>)`. |
 | `rate` | `true`: a speed per second. `"per_bar"`: a speed per bar of the master clock. The shader gets the position. |
 | `whole` | `true`: whole numbers only, with no glide. |
@@ -608,7 +612,7 @@ Most modules have one pass. A blur, say, needs more: each pass before the last d
 | Key | Value |
 |---|---|
 | `fragment` | The GLSL file, in the module's folder. |
-| `include` | Files put in front of it, looked for in the module's folder and then in `shaders/` (`manifest.py:982`). |
+| `include` | Files put in front of it, looked for in the module's folder and then in `shaders/` (`manifest.py:1110`). |
 | `vertex` | The last pass only: `{"file", "include"}`, a vertex stage of its own, for what is the same over the whole frame (the Mixer's `reveal.vert` measures a picture once). It has 16 textures of its own. |
 | `target` | The name it draws into. Every pass but the last has one, and the last never does. |
 | `format` | `"rgba16f"` (without it) or `"rgba32f"`, for positions and the like. |
@@ -619,9 +623,9 @@ Most modules have one pass. A blur, say, needs more: each pass before the last d
 | `when_wired` | An output's id, or a list: run only while one of them is being drawn. |
 
 A pass before the last declares one output, at `location = 0`. It can read only targets drawn before
-it, or its own, which holds what the last run left there (`manifest.py:895`). In a pass with a
+it, or its own, which holds what the last run left there (`manifest.py:1023`). In a pass with a
 `scale`, `gl_FragCoord` counts the target's pixels but `resolution` is still the canvas's
-(`manifest.py:138`).
+(`manifest.py:160`).
 
 If you include a file from `shaders/` that no module used before, add it to both build scripts, or
 the built app won't find it. A test checks (`tests/test_release_workflows.py:143`).
@@ -670,11 +674,11 @@ Rules:
 
 - **Outputs:** declare every one, in the manifest's order, as `layout(location = 0) out vec4 name;`,
   `layout(location = 1) ...`. The host looks for that form, and drops the outputs nobody reads
-  (`graph.py:188`).
-- **One `main()`**, if the module has Mix (`graph.py:225`).
+  (`graph.py:198`).
+- **One `main()`**, if the module has Mix (`graph.py:237`).
 - **Check `plug_<port>` first.** An unplugged input reads as one transparent black pixel. An Effect with nothing
   wired gives `vec4(0.0)`.
-- **Read wires with `texelFetch`.** Their textures aren't smoothed (`graph.py:691`). To read between
+- **Read wires with `texelFetch`.** Their textures aren't smoothed (`graph.py:703`). To read between
   pixels, blend the four around the point yourself, as Twirl does. Targets are smoothed, so
   `texture()` works on those.
 - **Pictures are linear light, premultiplied.** Values above 1 are allowed and come through.
@@ -708,7 +712,7 @@ right, +y moves down, and a positive angle turns clockwise.**
 ### Holding still
 
 An instance that **may hold** costs the GPU nothing while its parameters and inputs stay the same.
-`may_hold` (`graph.py:432`) decides it from the module. All of these must be true:
+`may_hold` (`graph.py:444`) decides it from the module. All of these must be true:
 
 - it has an output;
 - it comes from a module folder, and isn't an imported shader or plugin;
@@ -723,20 +727,53 @@ called `time` or `beat` stops the module holding.**
 
 A module that moves by a rate parameter may hold: it draws while the rate runs, and holds at 0.
 
+### Resting and cutting
+
+A module whose picture is sometimes exactly one of its inputs can say when, and the host then runs no
+pass for it on those frames: what reads it reads that input's wire.
+
+- **An Effect's neutral values**: `"rests": {"brightness": 0, "contrast": 1, "invert": false,
+  "channel_swap": "rgb"}` (Color's, in part). While every parameter named is at its value, the Effect
+  is at rest, at any Mix. Name every parameter that changes the picture: a float (a rate is 0, and
+  rests only while it stands at 0), a toggle or a choice. Leave out only what changes nothing while
+  the others are neutral, such as a tint's colours while its amount is 0.
+- **A module that cuts**: `"cuts": true` on the Mixer, whose inputs' `unread` already say which side is
+  out of the picture at each end of the crossfade. A condition adds what else must hold:
+  the Compositor cuts to its one showing layer only at `{"parameter": "opacity", "at": 1}` and in a
+  mode that leaves a layer on nothing as it is. A per-port parameter is the remaining input's own.
+
+Both are a promise about your shader: **on those frames it must write the input's texel as it came,
+bit for bit.** Arithmetic that only comes out equal on paper doesn't: a colour taken to sRGB and
+back, an alpha divided out and multiplied in again, or a resample at the pixel's own centre all land
+a rounding away. So return early, before any of it:
+
+```glsl
+vec4 v = lumen_picture(texelFetch(in_picture, ivec2(gl_FragCoord.xy), 0), kind_picture);
+if (neutral()) { picture = v; return; }     // the manifest's "rests", value for value
+```
+
+The host decides each frame from the values your pass would see (`graph.py:1320`), and keeps drawing
+where the picture wouldn't be the input: at Half size, on another kind than a picture, with a field
+wired to a neutral value, on a feedback wire, and (an Effect) while another of its outputs is read.
+Neither is for a module with a memory (a history, or a pass that reads its own target), and a module
+that cuts has one output. Test it as `tests/test_lumensynth_neutral_rest.py:111` and
+`tests/test_lumensynth_cuts.py:92` do: your pass, drawn where the host would pass the input on, gives
+the input back bit for bit, and each parameter moved off its neutral value draws again on that frame.
+
 ### Bypass and Half size
 
-The host adds both to every module that draws, except Outputs (`manifest.py:380`). You don't write
+The host adds both to every module that draws, except Outputs (`manifest.py:402`). You don't write
 anything, but check that your module looks right at Half size. It then draws at half the canvas's
 width and height, and `resolution` and `gl_FragCoord` are in that smaller size. Lengths in frame
 heights come out right. Lengths in px come out twice as large.
 
 A module can't draw at Half size if it is a Router, has a growing output, or uses a service other than
-`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:377`). It then draws at full size and says why.
+`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:389`). It then draws at full size and says why.
 
 ### Versions and old patches
 
 A saved patch names the version of each module it was made with. It gets exactly that version when it
-opens, and a new instance gets the newest (`manifest.py:1137`). So a patch looks the same years later,
+opens, and a new instance gets the newest (`manifest.py:1267`). So a patch looks the same years later,
 as long as nobody changes a version that has been released.
 
 **Before your module's first release**, edit it in place at `0.1.0`.
@@ -762,7 +799,7 @@ The host reads the id and version from the manifest. The folder's name is only f
 mark. Additions that change nothing until they are used have been done both ways. Pattern's follow
 spin, the Mixer's later blend modes and Feedback's Invert and Contrast were added in place, and
 Interference's Reflected got 0.3.0. A new version is safer for a module people already have. An older
-copy of the app then refuses the patch and says to update (`manifest.py:1157`). Without one, it opens
+copy of the app then refuses the patch and says to update (`manifest.py:1287`). Without one, it opens
 the patch, puts the setting it doesn't know back to its default, and loses it on the next save
 (`lumensynth/params.py:255`).
 
@@ -770,7 +807,7 @@ Two more things keep old patches working:
 
 - To rename a parameter, use `renamed`. For a choice, use `renamed_choices`. Never reuse an old name.
 - Old versions use the shared files in `shaders/` too. If you change what one of those draws, put a
-  copy of the old file in each kept version's folder, where it is found first (`manifest.py:982`).
+  copy of the old file in each kept version's folder, where it is found first (`manifest.py:1110`).
 
 ### Style
 
