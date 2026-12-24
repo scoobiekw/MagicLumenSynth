@@ -599,10 +599,15 @@ def test_slot_8_plays_what_aux_routes_on_every_picker(ctx):
         assert all(routers.inputs_in_use(h.graph.instances[p]) == 8 for p in pickers)
         labels = routers.input_labels(h.graph.instances[pickers[0]], dict(h.graph.instances), h.patch()["groups"])
         assert labels[:8] == [*SLOTS, "Aux"]
-        assert h.apply_control_message("/lumensynth/sources/output9", [14])              # Rough on Aux
         for p in pickers:
             assert h.apply_control_message(f"/lumensynth/{p}/program", [8])
         for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        assert h.read_output("destinations", "output1")[..., :3].max() == 0             # Aux on nothing: black, no error
+        assert h.status()["errors"] == {}
+        assert h.apply_control_message("/lumensynth/sources/output9", [14])              # Rough on Aux
+        for k in range(4, 7):
             h.set_time(k / 30)
             h.run_frame()
         rough = h.read_output("gen_rough")
