@@ -284,12 +284,13 @@ def re_entry(extra=(), extra_wires=(), **matrix):
     """A Matrix first in the patch, so the wire back into it is the feedback wire (a Re-entry, as
     the Performance instrument's): its output 1 feeds geo1 and then count1 (+1), whose picture
     comes back into its input 2; its output 2 goes to a picker (a Bus router whose Preview only
-    selects), on whose Program is the Output."""
+    selects), on whose Program is the Output. geo1 flips the picture, so it has one of its own
+    to keep: a Geometry that changes nothing may be at rest instead (scoobiekw/MagicLumenSynth#887)."""
     params = {"output1": 1, "output2": 2, "quantize": "immediate", **matrix}
     return {"format": 2,
             "instances": [{"id": "mx", "module": "matrix", "params": params},
                           {"id": "flat1", "module": "flat", "params": {"level": 0.0}},
-                          {"id": "geo1", "module": "geometry"},
+                          {"id": "geo1", "module": "geometry", "params": {"flip_h": True}},
                           {"id": "count1", "module": "accumulate"},
                           {"id": "pick", "module": "router",
                            "params": {"program": 1, "quantize": "immediate", "keep_preview": False}},
