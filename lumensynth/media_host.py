@@ -104,6 +104,7 @@ class MediaService:
         counts = tuple(params[k] for k in TRIGGERS)
         fired = [self._fired is not None and a != b for a, b in zip(counts, self._fired or counts)]
         self._fired = counts
+        waiting = self._held == "stop" and t.position == t.start()
         t.loop = params["loop"]
         t.set_points(params["in_point"], params["out_point"])
         play, pause, stop, restart, forwards, backwards = fired
@@ -113,6 +114,8 @@ class MediaService:
                 t.bounce = 1                # ping-pong's leg back would head the other way
                 play = True
         t.rate = self._rate(params)
+        if waiting:
+            t.restart()                     # its start has moved (a point, or which way it plays): there
         playing = bool(params["playing"])
         if playing or pause or stop:
             self._ended = False

@@ -294,6 +294,21 @@ def test_a_place_cued_off_air_is_where_it_starts_with_its_frame_decoded(host, cl
     assert position(host) == at(1.0) and service(host).uploaded[1] == 10
 
 
+def test_waiting_at_its_start_it_follows_a_start_that_moves(host, clip):
+    through_a_mixer(host, on_air=False, file=clip, off_air="stop", in_point=0.25)
+    play(host, 0.1)
+    assert position(host) == at(0.5)
+    tell(host, "in_point", 0.0)
+    play(host, 0.1)
+    assert position(host) == 0.0
+    tell(host, "play_backwards")
+    play(host, 0.1)
+    assert position(host) == at(2.0)
+    fade(host, 0.0)
+    play(host, FRAME + 0.5)
+    assert position(host) == at(1.5)
+
+
 def test_an_audio_file_plays_on_whatever_off_air_says(host, tmp_path):
     through_a_mixer(host, on_air=False, file=make_wav(str(tmp_path / "tone.wav"), seconds=2.0), off_air="stop")
     play(host, 0.5)
@@ -395,6 +410,12 @@ def test_the_transport_bar_plays_by_hand_and_shows_what_is_in_force(tmp_path, cl
                 until(page, LIT, name)
             page.evaluate("send(paramAddress('m1', 'play_backwards'))")      # as OSC sends it
             until(page, LIT, "Play backwards")
+            hidden = f"{BAR}.querySelector(':scope > .param:not(.media-scrub)').hidden"
+            assert page.evaluate(hidden) is True
+            page.evaluate("send(paramAddress('m1', 'playing') + '/mod/shape', 'square')")    # its modulator: its row shows
+            until(page, hidden, False)
+            page.evaluate("send(paramAddress('m1', 'playing') + '/mod/shape', 'off')")
+            until(page, hidden, True)
             page.evaluate("send(paramAddress('m1', 'follow'), 1)")
             until(page, f"[...{BAR}.querySelectorAll('.media-button > button:disabled')].length >= 5", True)
             until(page, "updaters.m1.rowEls.off_air.hidden", True)

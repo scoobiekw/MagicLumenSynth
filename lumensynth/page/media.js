@@ -19,7 +19,7 @@ function mediaTime(seconds) {              // 75.25 -> "1:15.2" (cut, not rounde
 function mediaBar(inst) {
   const make = (tag, className, more) => Object.assign(document.createElement(tag), {className, ...more});
   const param = id => inst.params.find(p => p.id === id);
-  const el = make("div", "media-bar"), buttons = {}, rows = {playing: () => {}, play: () => {}};
+  const el = make("div", "media-bar"), buttons = {}, rows = {play: () => {}};
   const row = make("div", "media-buttons");
   for (const [id, state, name, tip, icon] of MEDIA_BUTTONS) {
     const b = make("button", "", {type: "button"});
@@ -34,6 +34,12 @@ function mediaBar(inst) {
     row.append(cell);
   }
   row.append(midiLearn(paramAddress(inst.id, "playing"), null, "MIDI play/pause"));     // one pad for both
+  // Playing's own row shows only while it has a modulator, to see it and switch it off. Its menu is
+  // on the button row too, beside the buttons (a button's own menu has been opened by then)
+  const [playing, playingUpdate] = control(inst, param("playing"));
+  for (const on of [playing, row])
+    on.addEventListener("contextmenu", e => { if (!e.defaultPrevented) controlMenu(e, inst, param("playing")); });
+  rows.playing = q => { setHidden(playing, !q.mod); playingUpdate(q); };
   // The bar is Scrub's own row, with this track for its slider: its modulator, Range and MIDI stay
   const [scrub, scrubUpdate] = control(inst, param("scrub"));
   scrub.addEventListener("contextmenu", e => controlMenu(e, inst, param("scrub")));
@@ -108,7 +114,7 @@ function mediaBar(inst) {
     return v;
   });
   const note = make("div", "media-note", {hidden: true});
-  el.append(row, scrub, times, note);
+  el.append(row, playing, scrub, times, note);
   rows.scrub = q => { scrubUpdate(q); scrubbed = q.value; };
   const update = (now, measures, rowEls) => {
     const m = now.media || {}, value = id => now.params.find(p => p.id === id);
@@ -138,4 +144,3 @@ function mediaBar(inst) {
   };
   return {el, rows, update};
 }
-
