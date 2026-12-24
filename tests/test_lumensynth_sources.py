@@ -623,6 +623,48 @@ def test_a_hung_open_doesnt_hold_up_a_reopen_removing_it_or_quitting(ctx):
     assert len(receivers.started) == 3 and done()               # two cameras and the NDI In
 
 
+def test_a_camera_that_hangs_opening_says_so_also_picked_again_and_the_log_says_how_it_went(monkeypatch, caplog):
+    """Picked again, a camera whose driver hangs isn't opened a second time beside the first (#891): it
+    says it isn't answering and what to do, not "opening" for ever; what cameras did is in the log."""
+    monkeypatch.setattr(receives, "HUNG_AFTER", 0.2)
+    monkeypatch.setattr(receives, "RETRY_AFTER", 0.0)
+    answers, asked = threading.Event(), []
+
+    def opens(system, name, options, _):
+        asked.append(name)
+        if name == "HDMI USB Camera":
+            answers.wait(10)
+        elif name == "Gone":
+            raise LookupError("no camera called 'Gone'")
+        camera = CpuReceiver()
+        camera.source, camera.latest = name, lambda: None
+        return camera
+
+    r = receives.Receives(open_receiver=opens, list_sources=lambda *a: [])
+
+    def picked(name):
+        r.keep("camera", name, "cam")
+        r.end_frame({"cam"})
+        return r.status["cam"]["error"]
+
+    with caplog.at_level("INFO", logger="lumensynth.receives"):
+        try:
+            assert picked("HDMI USB Camera").startswith("opening")
+            time.sleep(0.25)
+            assert "isn't answering: unplug it" in picked("HDMI USB Camera")
+            for _ in range(3):
+                assert picked("Gone") == "no camera called 'Gone'"
+            assert "isn't answering: unplug it" in picked("HDMI USB Camera")
+            assert asked.count("HDMI USB Camera") == 1
+        finally:
+            answers.set()
+        assert wait_until(lambda: picked("HDMI USB Camera") != "" and r.status["cam"]["source"] == "HDMI USB Camera")
+    said = [m.getMessage() for m in caplog.records]
+    assert sum("hasn't answered" in m for m in said) == 1 and said.count("no camera called 'Gone'") == 1
+    assert any(m.startswith("Camera 'HDMI USB Camera' opened in") for m in said)
+    r.release()
+
+
 def test_an_open_that_fails_off_the_frame_thread_is_tried_again_after_a_while(ctx):
     calls = []
 
