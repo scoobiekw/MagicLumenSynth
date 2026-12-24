@@ -48,6 +48,11 @@
 //
 // Reveal (Mixer 0.4.0, LumenReveal.glsl) brings B in over A brightest parts first, over the whole
 // fader; reveal.vert measures B for it. The curves run it as they do the mask modes.
+//
+// Landed, the picture is that side's texel as its wire carries it, bit for bit, in every mode
+// (scoobiekw/MagicLumenSynth#884): the manifest's "cuts" has the host read that wire with no pass,
+// and this pass, where it still draws, must give the same. (The blends' own arithmetic gives the
+// side back only to a rounding: its colour divided by its alpha and multiplied again.)
 flat in vec4 measured_b;            // reveal.vert's
 
 const int INTERSECT = 5;            // blend.MODES.index("intersect")
@@ -136,6 +141,11 @@ void main()
 {
     vec4 a = side(in_a, plug_a, kind_a);
     vec4 b = side(in_b, plug_b, kind_b);
+    float landed = position();
+    if (landed <= 0.0 || landed >= 1.0) {               // A alone, B alone: as it came (the manifest's "cuts")
+        picture = landed <= 0.0 ? a : b;
+        return;
+    }
     if (mode == INTERSECT || lumen_is_mask(mode)) {     // A alone, into both at the middle, into B alone
         vec4 both = mode == INTERSECT ? blendLayers(straight(a), a.a, straight(b), b.a, mode)
                                       : lumen_mask(a, b, 1.0, mode);

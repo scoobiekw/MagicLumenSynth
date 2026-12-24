@@ -21,6 +21,7 @@
     {"id": "quantize", "type": "choice", "choices": ["immediate", "next_beat", "next_bar"], "default": "immediate", "group": "Auto",
      "tip": "When Auto starts its fade: at once, or on the master clock's next beat or bar"}
   ],
+  "cuts": true,
   "passes": [
     {"fragment": "mixer.frag", "include": ["MoireField.glsl", "LumenMask.glsl", "LumenBlend.glsl", "LumenReveal.glsl"],
      "vertex": {"file": "reveal.vert", "include": ["LumenMask.glsl", "LumenReveal.glsl"]}}

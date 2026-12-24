@@ -1978,6 +1978,12 @@ def _arranged(unit, page, theirs, scopes, split, rig, stand, notes):
         notes.append(f'the PTZ camera\'s panel for input {n} on page "{page["id"]}" is not in the page\'s layout: '
                      "it is as the generator made it until the page is regenerated")
     _carried(routed, here, was, now, nodes)
+    for group, _, _ in nodes.get((GROUPS, theirs["id"]), ([],))[0] if unit.group is None else []:
+        # A tab's panels of the chains its Bus router picks between (touchosc_export._panel_nodes,
+        # #889) are the generator's, no widget's: they go with the last of the tab's own (cleared, #846)
+        held = _held(group, was, nodes)
+        if held and id(group) not in split and not any(i.rstrip("~") in held for i in now):
+            group[5][:] = [c for c in group[5] if _name(c) != f"{_name(group)}_chains"]
     for wid, (w, frame) in was.items():
         # the widget, and the "~" parts a tab keeps of it when its tabs aren't edited together
         # (controller_layout.mark_edited): one control for those that show it alike

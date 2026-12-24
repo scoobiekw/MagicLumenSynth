@@ -2695,6 +2695,10 @@ def _nest_nodes(pp, name, inst, ports, colour):
 # - On a page: rows of choices along the top, then left to right a group per instance, its name
 #   over it: tall narrow faders named inside their foot, X and Y pairs as one XY pad, buttons; an
 #   effect's Bypass beside its name (the maintainer's choice), so no row under the group.
+# - A Group whose Bus router picks between chains of its members (#889: the FX return's four chains)
+#   has that router's row and, under it, the controls of the chain on Program alone, in the room
+#   the other chains' would take: a group per chain, shown by what is routed (CAMERA_SCRIPT, as the
+#   Nest page's PTZ camera panel is), whoever changes Program.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
 # <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
 # follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT, CROSSPOINT_SCRIPT and NEST_BUTTON_SCRIPT for the inputs), so a
@@ -3858,6 +3862,82 @@ class _Patch:
         return out
 
 
+def picked_chains(pp, g):
+    """(a Bus router of Group g, [each of its inputs' chain: its member ids, the head first]) where
+    one of g's Bus routers picks between chains of its members (#889), else None. Told by the
+    wiring alone: every input in use is fed by a chain, a run of members each feeding the next
+    alone, no member in two, whose head takes a picture from outside the chain (an effect's
+    input, so a picker of clips, which take none, isn't one); two chains or more."""
+    members = set(g.get("members", []))
+    into, out_of = {}, {}
+    for w in pp.wires:
+        into.setdefault(w["to"][0], []).append(w["from"][0])
+        out_of.setdefault(w["from"][0], set()).add(w["to"][0])
+
+    def plain(iid):
+        inst = pp.instances.get(iid)
+        return iid in members and inst is not None and not basics(inst)
+    for rid in g.get("members", []):
+        inst = pp.instances.get(rid)
+        if inst is None or not is_bus_router(inst):
+            continue
+        chains, used = [], set()
+        for n in range(1, routers.inputs_in_use(inst) + 1):
+            src = inst.wires.get(routers.input_port(n))
+            chain, cur = [], src[0] if src is not None else None
+            while cur is not None and plain(cur) and cur not in used and out_of.get(cur) == {chain[0] if chain else rid}:
+                chain.insert(0, cur)
+                used.add(cur)
+                before = [i for i in dict.fromkeys(into.get(cur, [])) if plain(i) and i not in used
+                          and out_of.get(i) == {cur}]
+                cur = before[0] if len(before) == 1 else None
+            if not chain or not any(i not in chain for i in into.get(chain[0], [])):
+                break
+            chains.append(chain)
+        else:
+            if len(chains) > 1:
+                return rid, chains
+    return None
+
+
+def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN):
+    """Group g's page where one of its Bus routers picks between chains (picked_chains, #889):
+    (the items of what every chain shares, [(item, frame)] as _arrange's: the router's row, the
+    rows of the Group's other Controls; {"router": its id, "frame": the panels' on the page,
+    "chains": [(input, [(item, frame in the panel)])]}), each chain's `slots` laid out alone in
+    the room under the rows, so its controls are as big as a page of one chain's would have them.
+    None where there is no such router, or its chains have no Control, or the layout doesn't hold
+    (a Control of the Group's that isn't a row, a chain too big for the panel): the Group's page
+    is then laid out as any other's, every Control side by side."""
+    found = picked_chains(pp, g)
+    if found is None:
+        return None
+    rid, chains = found
+    of = {m: k for k, chain in enumerate(chains) for m in chain}
+    shared = [s for s in slots if _member(s) not in of]
+    theirs = [[s for s in slots if of.get(_member(s)) == k] for k in range(len(chains))]
+    if not any(theirs):
+        return None
+    lines = ("row", "program", "preview", "quantize", "take")
+    placed, left = _arrange(shared, height, width, taken, rank) if shared else ([], [])
+    if left or any(item[0] not in lines for item, _ in placed):
+        return None
+    top = max((f[1] + f[3] for _, f in placed), default=MARGIN - GAP) + GAP
+    room = height + MARGIN - top
+    panels = []
+    for k, mine in enumerate(theirs):
+        items, left = _arrange(mine, room, width, taken, rank) if mine else ([], [])
+        if left or any(item[0] in ("fader", "xy") and f[3] < MIN_BODY for item, f in items):
+            return None
+        panels.append((k + 1, items))
+    return placed, {"router": rid, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
+
+
+def _every_item(page):
+    """A planned page's items, those of its chains' panels (_chain_panels) with them."""
+    return page["items"] + [x for _, items in page.get("panels", {}).get("chains", []) for x in items]
+
+
 def _router_slots(pp, g, rid, key, shown):
     short = _short(pp.short(rid), g.get("name"))
     out = []
@@ -4410,7 +4490,8 @@ def plan(patch, instances):
     """(strip slots, pages, tabs, master tabs, left out). A page is {"targets": n, "top": whether it
     is a master tab's (full height), "items": [(item, frame)]}, a Nest page's with "nest": (Matrix id,
     [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Nest's) with
-    "matrix": (its id, [the Slots of its crosspoints in use, Take, Use take, Quantize]); a
+    "matrix": (its id, [the Slots of its crosspoints in use, Take, Use take, Quantize]), the page
+    of a Group whose Bus router picks between chains with "panels" (_chain_panels, #889); a
     tab is (text, page index, target 1..n), a master tab (text, page index, "slot" | "matrix" | "colours" |
     "input" | "routing", target 1..n): a slot tab, the Colours page's ("colours": True, Inputs ▾'s) and a Router's
     (Routing ▾'s) are on the master row (MASTER_KINDS), an input's or the Routing settings' on Setup's tab row. A Bus router's own page
@@ -4557,7 +4638,13 @@ def plan(patch, instances):
     for g in pp.groups:
         if g["id"] not in placed and g["id"] != master:
             slots = own(g)
-            if slots:
+            chosen = _chain_panels(pp, g, slots, frozenset(seen), rank) if slots else None
+            if chosen is not None:                  # the chain on Program's controls alone (#889)
+                pages.append({"targets": 1, "top": False, "items": chosen[0], "more": False, "panels": chosen[1]})
+                seen.update((ip[0].id, ip[1].id) for item, _ in _every_item(pages[-1])
+                            if item[0] in ("bypass", "name_bar") for ip in item[1].present)
+                tabs.append((_group_tab(pp, g, 0), len(pages) - 1, 1))
+            elif slots:
                 tabs += [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
     for g in inputs:                                # a Setup tab each: an input is set up apart
         slots = own(g)
@@ -5071,6 +5158,51 @@ def _drawn(pp, page, item, frame, colour):
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
 
 
+def _items_nodes(pp, page, items, colour):
+    """(the nodes of a page's `items` [(item, frame)], the (instance id, parameter id) they lay out)."""
+    nodes, cards, laid = [], [], set()
+    for item, frame in _beside_names(pp, items):
+        nodes += _item_nodes(pp, page, item, frame, colour)
+        if item[0] == "card" and len(item) > 2:
+            cards.append((item, frame))
+        if item[0] not in ("bypass", "name_bar", "card"):      # an effect's Bypass made for its group: not a Control laid out
+            laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
+    for item, frame in cards:                       # over the controls: a bypassed card's shade and hatch (#727),
+        nodes, texts = _texts_apart(nodes, _under_head(frame))                  # and its names over those
+        nodes += [_card_shade(page, item, frame), _card_hatch(page, item, frame, texts), *texts]
+    return nodes, laid
+
+
+def _panel_nodes(pp, page, panels, colour):
+    """A page's chains' panels (_chain_panels, #889): (their nodes, what they lay out). One group,
+    <page>_chains, holds for each chain with Controls its group, <page>_chain<input>, and the box
+    that shows it while the router's Program is that input, <page>_chain<input>_routes
+    (CAMERA_SCRIPT, the tag as a Nest page's camera's: the one crosspoint is the router's
+    Program). They are inside a group so the tab row's "target" isn't theirs (TAB_SCRIPT tells a
+    page's own children): the script would give a bypassed card's shade the tab's colour. The
+    panel of the chain on Program as the layout is made starts shown."""
+    router = pp.instances[panels["router"]]
+    address = PARAM_ADDRESS.format(instance=router.id, param="program")
+    routed = int(round(router.values.targets["program"]))
+    x, y, w, h = panels["frame"]
+    inner, laid = [], set()
+    for n, items in panels["chains"]:
+        if not items:
+            continue
+        nodes, played = _items_nodes(pp, page, items, colour)
+        laid |= played
+        inner.append(node("BOX", f"{page}_chain{n}_routes", (0, 0, 1, 1),
+                          [prop("color", "c", colour), prop("background", "b", False), prop("interactive", "b", False),
+                           prop("visible", "b", False), prop("tag", "s", f"{address}={routed}\ninput {n}"),
+                           prop("script", "s", CAMERA_SCRIPT)],
+                          messages=osc(address, "ANY", receive=True, send=False)))
+        inner.append(node("GROUP", f"{page}_chain{n}", (0, 0, w, h),
+                          [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", n == routed)],
+                          children=nodes))
+    return [node("GROUP", f"{page}_chains", (x, y, w, h), [prop("background", "b", False), prop("interactive", "b", True)],
+                 children=inner)], laid
+
+
 def _card_name(page, item):
     """A card's BOX: <its Bypass>_card (BYPASS_SCRIPT finds it so), else <its first control>_card,
     one a part: an instance wider than a band has a card per band, each named apart."""
@@ -5165,7 +5297,7 @@ def _holds(pages, tabs, placed=frozenset()):
     out = []
     for _, i, t, n in tabs:
         ids = set()
-        for item, _ in pages[i]["items"]:
+        for item, _ in _every_item(pages[i]):
             for slot in item[1:]:
                 ps = [slot.params[t - 1]] if n > 1 else slot.params
                 ids |= {ip[0].id for ip in ps if ip is not None and (ip[0].id, ip[1].id) not in placed}
@@ -5341,7 +5473,7 @@ def _page_ids(page, nodes):
     named = list(dict.fromkeys(re.findall(r"/lumensynth/([A-Za-z0-9_]+)/", "".join(nodes))))
     n = page["targets"]
     owner = {}                                      # instance id -> the tabs it plays for
-    for item, _ in page["items"]:
+    for item, _ in _every_item(page):
         for slot in item[1:]:
             for t, ip in enumerate(getattr(slot, "params", ()) or ()):
                 if ip is not None and t < n:
@@ -5801,16 +5933,13 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
             mid, own_slots = page["matrix"]
             children = _matrix_page_nodes(pp, names[n], instances[mid], own_slots, colour)
             laid |= {(ip[0].id, ip[1].id) for s in own_slots for ip in s.present}
-        cards = []
-        for item, frame in _beside_names(pp, page["items"]):
-            children += _item_nodes(pp, names[n], item, frame, colour)
-            if item[0] == "card" and len(item) > 2:
-                cards.append((item, frame))
-            if item[0] not in ("bypass", "name_bar", "card"):      # an effect's Bypass made for its group: not a Control laid out
-                laid |= {(ip[0].id, ip[1].id) for s in item[1:] for ip in s.present}
-        for item, frame in cards:                   # over the controls: a bypassed card's shade and hatch (#727),
-            children, texts = _texts_apart(children, _under_head(frame))            # and its names over those
-            children += [_card_shade(names[n], item, frame), _card_hatch(names[n], item, frame, texts), *texts]
+        own, played = _items_nodes(pp, names[n], page["items"], colour)
+        children += own
+        laid |= played
+        if "panels" in page:                        # a panel per chain its Bus router picks between (#889)
+            own, played = _panel_nodes(pp, names[n], page["panels"], colour)
+            children += own
+            laid |= played
         if "settings" in page:                      # Setup's Routing settings: a line per Router
             children = _settings_page_nodes(pp, names[n], page["settings"], colour)
             laid |= {(ip[0].id, ip[1].id) for _, line in page["settings"] for s in line for ip in s.present}

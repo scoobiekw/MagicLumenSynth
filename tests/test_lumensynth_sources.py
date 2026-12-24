@@ -6,6 +6,7 @@ Receivers are stand-ins (the Host's `receivers`) that give pictures through the 
 Syphon and cameras do, so these run where none of the libraries exists. Two tests receive for
 real on this computer: Spout (Windows, SpoutGL) and NDI (cyndilib), each sending to itself; they
 skip where the library is missing. The GL tests skip without an OpenGL 3.3 context."""
+import copy
 import os
 import sys
 import threading
@@ -672,6 +673,144 @@ def test_camera_in_opens_the_real_camera_for_any(monkeypatch):
     with pytest.raises(RuntimeError, match="HDMI USB Camera"):
         receives.CameraReceiver("any")
     assert asked == [2]                                 # OpenCV's index of the real one
+
+
+class OneAtATime:
+    """A capture whose driver has no lock, as OpenCV's DirectShow: notes any two opened, set up or
+    released at once."""
+    busy, overlaps, calls = 0, 0, 0
+    counting = threading.Lock()
+
+    def _work(self):
+        cls = OneAtATime
+        with cls.counting:
+            cls.busy += 1
+            cls.calls += 1
+            cls.overlaps += cls.busy > 1
+        time.sleep(0.01)
+        with cls.counting:
+            cls.busy -= 1
+
+    def __init__(self, index, api):
+        self._work()
+
+    def isOpened(self):
+        return True
+
+    def set(self, prop, value):
+        self._work()
+
+    def get(self, prop):
+        return 0
+
+    def read(self):
+        time.sleep(0.001)
+        return True, np.zeros((1, 1, 3), np.uint8)
+
+    def release(self):
+        self._work()
+
+
+@pytest.fixture
+def driver(monkeypatch):
+    cv2 = pytest.importorskip("cv2")
+    monkeypatch.setattr(receives, "camera_names", lambda: ["USB Camera", "Capture card", "Webcam"])
+    monkeypatch.setattr(cv2, "VideoCapture", OneAtATime)
+    OneAtATime.busy = OneAtATime.overlaps = OneAtATime.calls = 0
+    return OneAtATime
+
+
+def test_cameras_are_opened_and_released_one_at_a_time(driver):
+    """#891: two opened at once can crash OpenCV's DirectShow."""
+    def play(name):
+        for _ in range(3):
+            receives.CameraReceiver(name, size="1080p").close()
+    threads = [threading.Thread(target=play, args=(name,)) for name in receives.camera_names()]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert driver.calls >= 9 * 3 and driver.overlaps == 0
+
+
+def test_a_camera_that_cannot_have_its_turn_is_refused_not_opened(driver, monkeypatch):
+    """Another camera's driver hung while opening: this one says so, and is tried again later."""
+    monkeypatch.setattr(receives.CameraReceiver, "OPEN_WAIT", 0.05)
+    with receives.CAPTURES:
+        with pytest.raises(RuntimeError, match="still opening"):
+            receives.CameraReceiver("any")
+    assert driver.calls == 0
+    receives.CameraReceiver("any").close()              # its turn has come
+
+
+def test_a_camera_is_opened_once_whatever_the_second_asks_for(driver):
+    """The maintainer's rule (#891): one Camera In a camera, a Matrix for the rest."""
+    first = receives.CameraReceiver("any", size="720p")
+    calls = driver.calls
+    for name in ("any", "USB Camera", "usb"):
+        with pytest.raises(LookupError, match="already used by another Camera In.*Matrix"):
+            receives.CameraReceiver(name, size="1080p")
+    assert driver.calls == calls                        # refused before the driver is asked
+    other = receives.CameraReceiver("Webcam")           # another camera opens beside it
+    first.close()
+    receives.CameraReceiver("any", size="1080p").close()        # free again
+    other.close()
+
+
+def test_a_camera_whose_release_fails_can_be_opened_again(driver, monkeypatch):
+    """OpenCV's DirectShow has thrown from release() on the show PC (#891)."""
+    release = driver.release
+
+    def throws(self):
+        release(self)
+        raise RuntimeError("Unknown C++ exception from OpenCV code")
+    first = receives.CameraReceiver("any")
+    monkeypatch.setattr(driver, "release", throws)
+    first.close()
+    monkeypatch.setattr(driver, "release", release)
+    receives.CameraReceiver("any").close()
+
+
+def test_a_camera_asked_for_at_another_size_waits_for_the_first_to_close(driver):
+    first = receives.CameraReceiver("any", size="720p")
+    receives.CAMERAS.settle(first.source, first, False)         # closing, as a patch with another size loads
+    opened = []
+    second = threading.Thread(target=lambda: opened.append(receives.CameraReceiver("any", size="1080p")))
+    second.start()
+    second.join(0.1)
+    assert second.is_alive() and not opened
+    first.close()
+    second.join(5)
+    assert len(opened) == 1 and driver.overlaps == 0
+    opened[0].close()
+
+
+def test_a_second_camera_in_on_one_camera_says_whose_it_is_until_the_first_lets_go(ctx):
+    def cameras(system, name, options, receives_):
+        return Feed(system, name, options, [np.full((1, 1, 4), 255, np.uint8)] * 1000)
+
+    patch = rig("camera_in", device="HDMI")
+    patch["instances"].append({**copy.deepcopy(patch["instances"][0]), "id": "second"})
+    with Host((2, 2), ctx=ctx, receivers=cameras) as host:
+        host.load_patch(patch)
+        host.watch(["in1", "second"])
+        run_for(host, 0.1)
+        status = host.status()["sources"]
+        assert status["in1"]["receiving"] and status["in1"]["error"] is None
+        assert not status["second"]["receiving"]
+        assert "already used by in1" in status["second"]["error"] and "Matrix" in status["second"]["error"]
+        assert host.read_output("second").max() == 0
+        host.apply_control_message("/lumensynth/in1/device", ["Webcam"])
+        run_for(host, 0.2)
+        status = host.status()["sources"]
+        assert status["second"]["receiving"] and status["second"]["error"] is None
+
+
+def test_a_camera_that_fails_to_open_gives_up_its_turn(driver, monkeypatch):
+    monkeypatch.setattr(driver, "isOpened", lambda self: False)
+    with pytest.raises(RuntimeError, match="couldn't open"):
+        receives.CameraReceiver("any")
+    assert not receives.CAPTURES.locked() and not receives.CAMERAS._holders
 
 
 def test_a_camera_unplugged_while_it_runs_says_so_and_is_opened_again_when_it_comes_back(ctx, monkeypatch):

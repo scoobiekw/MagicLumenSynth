@@ -338,18 +338,36 @@ def full_frame_into(graph, inst, port):
     """(source instance, texture, roll_off): the full-size frame (Service.full_frame) of what is
     wired into inst's input `port`, as the wire shows it this frame (graph.through: behind a
     bypass or a Router's cut too), when that is a main output that has one; else None (nothing
-    wired, a feedback wire, or a module between them)."""
+    wired, a feedback wire, or a module between them: also one that only passes its input on
+    while its values stand so, _by_a_switch)."""
     wired = inst.wires.get(port)
     if wired is None or (inst.id, port) in graph.feedback:
         return None
     source = graph.through(wired)
-    if source is None:
+    if source is None or not _by_a_switch(graph, wired, source):
         return None
     src = graph.instances[source[0]]
     if source[1] != src.manifest.outputs[0].id:
         return None
     frame = _full_frame(src)
     return None if frame is None else (src, *frame)
+
+
+def _by_a_switch(graph, wired, source):
+    """Whether the output `wired` shows `source` (graph.through) by switches alone: Bypass, Mix 0,
+    a Router's cut. Not where an instance between them passes its input on only while its values
+    stand so (Graph.by_values: a Color with every value neutral, a Mixer landed on one side): its
+    picture is the canvas-sized wire, and a full-size frame sent through it would change the
+    Output's size each time a value left neutral or a crossfade left its end."""
+    seen = set()
+    while wired is not None and wired != source and wired not in seen:
+        seen.add(wired)
+        between = graph.instances[wired[0]]
+        if graph.by_values(between):
+            return False
+        port = between.manifest.inputs[0].id if graph.passes_through(between) else graph.selected(between).get(wired[1])
+        wired = between.wires.get(port)
+    return wired == source
 
 
 def _full_frame(inst):

@@ -155,6 +155,16 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     drawn in the colour picked, not the tab's. A picker is 194 to 300 wide, wider with the page's
     columns. The colours of what feeds the Nest page are on a page of their own, **Colours** in
     Inputs ▾: the Nest page's one set of controls has no room for them.
+13. **A tab shows the chain that is on air** (#889, the maintainer's ask: "Router control to choose
+    chain. Panel for selected fx chains controls"). Where a Group's Bus router picks between
+    chains of the Group's own Effects (each input in use fed by a run of its members, the first
+    taking its picture from outside the run: told by the wiring, never by a name), the Group's tab
+    has the router's row along the top with the Group's other rows, and under them one panel: the
+    Controls of the chain on Program, laid out as a page of that chain alone would be, so its
+    columns spread to the page's width. It follows Program whoever changes it (the row, the other
+    controller, the app, a Take), by the feedback of the router's Program (CAMERA_SCRIPT, as the
+    Nest page's camera panel is shown). A Group with no such router, one whose chains have no
+    Control, or one with a Control of its own that isn't a row keeps its page as rule 9 lays it out.
 
 ## Not yet
 

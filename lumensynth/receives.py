@@ -518,8 +518,59 @@ def describe_format(fourcc, format="auto"):
     return f"OpenCV, {got}" + (f" (asked for {format}: the camera refused)" if refused else "")
 
 
+# Held while OpenCV opens, sets up or releases a camera: its DirectShow captures share one object with
+# no lock of its own, and two opened at once (one camera twice, above all) crash the process (#891).
+CAPTURES = threading.Lock()
+
+
+class CameraInUse(LookupError):
+    """The camera is open for another Camera In: one opens a camera once, and a Matrix copies it."""
+
+
+class CamerasOpen:
+    """The cameras this process has open, each once (#891). A receiver takes its camera before it opens
+    it and gives it back once it has let it go. One that is open already is refused at once; one still
+    opening or closing (another patch's, another size's) is waited for."""
+    WAIT = 5.0              # s: how long, at most
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._holders = {}      # camera's name -> [its receiver, whether it is open and staying so]
+
+    def take(self, camera, receiver):
+        with self._changed:
+            self._changed.wait_for(lambda: camera not in self._holders or self._holders[camera][1], self.WAIT)
+            if camera in self._holders:
+                raise CameraInUse(in_use(camera) if self._holders[camera][1] else
+                                  f"camera {camera!r} is still opening or closing: trying again")
+            self._holders[camera] = [receiver, False]
+
+    def settle(self, camera, receiver, stays):
+        """`receiver` has opened its camera (`stays`), or is about to close it."""
+        with self._changed:
+            if self._holders.get(camera, (None,))[0] is receiver:
+                self._holders[camera][1] = stays
+                self._changed.notify_all()
+
+    def give_back(self, camera, receiver):
+        with self._changed:
+            if self._holders.get(camera, (None,))[0] is receiver:
+                del self._holders[camera]
+                self._changed.notify_all()
+
+
+def in_use(camera, owner=None):
+    """What a second Camera In on `camera` says; `owner`: the first's instance id, where known."""
+    return (f"camera {camera!r} is already used by {owner or 'another Camera In'}: "
+            "one Camera In a camera; send its picture further with a Matrix")
+
+
+CAMERAS = CamerasOpen()
+
+
 class CameraReceiver(CpuReceiver):
-    """Reads a camera on a thread of its own, keeping only the newest frame (BGR, opaque)."""
+    """Reads a camera on a thread of its own, keeping only the newest frame (BGR, opaque). One is
+    opened or released at a time (CAPTURES); reading goes on meanwhile."""
     swizzle = "BGR1"
     via = "OpenCV"
     closes_slowly = True        # close() joins its reader: about 230 ms (#701)
@@ -527,6 +578,8 @@ class CameraReceiver(CpuReceiver):
     STALE_AFTER = 5.0       # s: reads failing this long, it is lost though the camera is listed (its
                             # capture is stale: unplugged and plugged back in between two looks)
     CLOSE_WAIT = 2.0        # s: how long close() waits for a read in progress to end
+    OPEN_WAIT = 20.0        # s: how long it waits its turn to open (a camera takes about 2); then it
+                            # is refused, and tried again later, as another camera's driver has hung
 
     def __init__(self, name, size="auto", fps="auto", decoder="auto", format="auto"):     # decoder: PyAV's only
         names = camera_names()
@@ -535,12 +588,23 @@ class CameraReceiver(CpuReceiver):
             raise LookupError(f"no camera called {name!r}" if names and name.lower() != ANY else "no camera found")
         import cv2
         super().__init__()
-        self.cap = cv2.VideoCapture(names.index(found), camera_api())
-        if not self.cap.isOpened():
-            raise RuntimeError(f"couldn't open camera {found!r} (in use by another app?)")
-        choose_format(self.cap, size, fps, format=format)
-        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        self.via = describe_format(fourcc_of(self.cap), format)
+        CAMERAS.take(found, self)
+        try:
+            if not CAPTURES.acquire(timeout=self.OPEN_WAIT):
+                raise RuntimeError(f"couldn't open camera {found!r}: another camera is still opening")
+            try:
+                self.cap = cv2.VideoCapture(names.index(found), camera_api())
+                if not self.cap.isOpened():
+                    raise RuntimeError(f"couldn't open camera {found!r} (in use by another app?)")
+                choose_format(self.cap, size, fps, format=format)
+                self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                self.via = describe_format(fourcc_of(self.cap), format)
+            finally:
+                CAPTURES.release()
+        except BaseException:
+            CAMERAS.give_back(found, self)
+            raise
+        CAMERAS.settle(found, self, True)
         self.source = found
         self._same = names.count(found)         # cameras listed by its name: one fewer, it was unplugged
         self._lock, self._frame, self._running = threading.Lock(), None, True
@@ -578,7 +642,13 @@ class CameraReceiver(CpuReceiver):
                     looked = now
                 time.sleep(0.01)
         finally:
-            self.cap.release()
+            try:
+                with CAPTURES:              # on this thread, so close() waits CLOSE_WAIT at most
+                    self.cap.release()
+            except Exception:               # cv2.error: the driver let go badly, and that's all there
+                pass                        # is to do; the camera is given back, or it never reopens
+            finally:
+                CAMERAS.give_back(self.source, self)
 
     def _unplugged(self):
         """Whether the camera has gone from the list (fewer cameras of its name than it opened with)."""
@@ -595,6 +665,7 @@ class CameraReceiver(CpuReceiver):
     def close(self):
         """Stop reading; the reader releases the capture as it stops (_read), waited for up to
         CLOSE_WAIT: a driver hung in a read is never waited on for ever."""
+        CAMERAS.settle(self.source, self, False)
         self._running = False
         self._thread.join(timeout=self.CLOSE_WAIT)
         self.release()
@@ -878,17 +949,23 @@ class PyavCameraReceiver(Receiver):
         same = names[:names.index(found)].count(found)          # cameras with this name before it
         if same:
             options["video_device_number"] = str(same)
-        self.container = av.open(f"video={found}", format="dshow", options=options)
-        stream = self.container.streams.video[0]
-        if stream.codec_context.name != "mjpeg":
-            self.container.close()
-            raise RuntimeError(f"the camera sends {stream.codec_context.name}, not MJPG, at {size}")
-        self.source = found
-        self.workers = workers
-        self.decoders = Decoders(av, decoder)
-        self.pool = DecodePool((p for p in self.container.demux(stream) if p.size), self.decoders.make,
-                               workers, name=f"camera {found}")
+        CAMERAS.take(found, self)
+        try:
+            self.container = av.open(f"video={found}", format="dshow", options=options)
+            stream = self.container.streams.video[0]
+            if stream.codec_context.name != "mjpeg":
+                self.container.close()
+                raise RuntimeError(f"the camera sends {stream.codec_context.name}, not MJPG, at {size}")
+            self.source = found
+            self.workers = workers
+            self.decoders = Decoders(av, decoder)
+            self.pool = DecodePool((p for p in self.container.demux(stream) if p.size), self.decoders.make,
+                                   workers, name=f"camera {found}")
+        except BaseException:
+            CAMERAS.give_back(found, self)
+            raise
         self._yuv = None
+        CAMERAS.settle(found, self, True)
 
     @property
     def dropped(self):
@@ -922,8 +999,12 @@ class PyavCameraReceiver(Receiver):
         self._texture = None
 
     def close(self):
-        if self.pool.close():
-            self.container.close()
+        CAMERAS.settle(self.source, self, False)
+        try:
+            if self.pool.close():
+                self.container.close()
+        finally:
+            CAMERAS.give_back(self.source, self)
         self.release()
 
 
@@ -1074,6 +1155,7 @@ class Receives:
         self.keys = {}              # source module's instance id -> its receiver's key, as last asked
         self.last_frames = {}       # source module's instance id -> time.monotonic() of its receiver's
                                     # last new frame, or None before the first (thumbs.py waits for it)
+        self._cameras = {}          # a camera's key -> the instance id of the Camera In that has it
         self._used = set()
         self._rested = {}           # owner -> its receiver's key, let go this frame (rest)
         self._lists = {}            # system -> (time.monotonic(), names)
@@ -1109,6 +1191,8 @@ class Receives:
 
     def _receiver(self, system, name, options, owner, open=True):
         key = (system, name, tuple(sorted(options.items())))
+        if system == "camera" and self._second(key, owner):
+            return None
         if getattr(self.receivers.get(key), "lost", None):
             self._lose(key)
         if not open and key not in self.receivers:
@@ -1153,6 +1237,19 @@ class Receives:
             self.receivers[key] = opening.receiver
             self.failed.pop(key, None)
         return self.receivers[key]
+
+    def _second(self, key, owner):
+        """Whether another Camera In has the camera of `key`, set as `owner` is: one opens a camera once
+        (#891), and `owner` says whose it is. (One set otherwise is refused as it opens: CamerasOpen.)"""
+        first = self._cameras.get(key)
+        if first is None or first == owner or self.keys.get(first) != key or self.status.get(first, {}).get("resting"):
+            self._cameras[key] = owner
+            return False
+        self.keys[owner] = None
+        self.status[owner] = {"system": key[0], "source": None, "receiving": False, "size": None,
+                              "error": in_use(getattr(self.receivers.get(key), "source", None) or key[1], first)}
+        self.last_frames[owner] = None
+        return True
 
     def receive(self, ctx, system, name, owner, options=None, open=True):
         """The latest picture `owner` receives from `name` over `system`, as a texture (sRGB,
