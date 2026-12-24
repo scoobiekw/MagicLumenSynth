@@ -320,7 +320,9 @@ HTTP API (JSON in and out):
                               layout_builder.AllowEditing),
                               "controller_serving": {"running", "port", "error", "urls", "clients",
                               "qrs": an SVG of each URL's QR code} (App.controller_status) or
-                              null before frames run; "touchosc_rig":
+                              null before frames run; "now_playing": {"on", "port", "code"} (settings.read_now_playing:
+                              the read-only page, #905), "now_playing_default", "now_playing_serving": {"running",
+                              "port", "error", "urls", "viewers", "qrs"} (App.now_playing_status) or null; "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
@@ -338,13 +340,15 @@ HTTP API (JSON in and out):
   POST /api/controller/window {}: the same for the Controller window, which only plays (controller_window)
   POST /api/controller/code   {}: the web controller pairs with a fresh code, kept, and closes the
                               pages paired with the old one; {"ok", "controller", "controller_serving"}
+  GET  /api/now_playing       the running Media and their times (now_playing.Reader.read): {"age", "lines"}
+  POST /api/now_playing/code  {}: a fresh code for the Now playing page's link; {"ok", "now_playing", "now_playing_serving"}
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery", "controller"}, "frame_rate": {"rate",
                               "headroom", "viewers"}, "history": {"budget_gb"}, "quality": {"level"},
                               "blackout": {"beats"}, "pulse": {"on", "host", "port", "addresses"},
                               "interface": {"size"},
                               "touchosc": {"palette"?, "serve"?},
                               "input_switches": {"midi"?, "osc"?, "dmx"?}, "thumbnails": {"on_air"},
-                              "controller": {"on"?, "editing"?}} (any of them):
+                              "controller": {"on"?, "editing"?}, "now_playing": {"on"?, "port"?}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
                               next frame (settings.write_frame_rate), hold the modules' histories
@@ -359,10 +363,11 @@ HTTP API (JSON in and out):
                               OSC input and DMX input, #580, #596: settings.write_inputs; a switch
                               left out stays as it is), and update the thumbnails while an Output
                               is on air or not, from the next frame (settings.write_thumbnails),
-                              and serve the web controller or stop, at once (settings.write_controller);
+                              and serve the web controller or stop, at once (settings.write_controller), and the
+                              Now playing page (settings.write_now_playing);
                               {"ok", "ports", "frame_rate", "history", "quality", "blackout", "pulse",
                               "interface", "touchosc", "input_switches", "thumbnails",
-                              "controller", "controller_serving"} or {"ok": false, "error",
+                              "controller", "controller_serving", "now_playing", "now_playing_serving"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
                               (keys.page)
@@ -532,6 +537,8 @@ from .modulators import SHAPES
 from .modulators import START
 from .modulators import WINDOW
 from .modulators import WINDOW_DEFAULT
+from .now_playing import Reader
+from .now_playing_page import NowPlayingPage
 from .osc import ADDRESS_HELP
 from .osc import OSC_PORT
 from .osc import OscServer
@@ -826,6 +833,8 @@ class App:
         self.gamepad = None
         self.oscquery = None
         self.web_controller = None              # the web controller (web_controller.py, #684), once frames run
+        self.now_playing = Reader(lambda: self.host)    # the running Media, read once for the pane and every viewer (#905)
+        self.now_playing_page = None            # the read-only page of them (now_playing_page.py), once frames run
         self.allow_editing = AllowEditing()     # File > Settings > Web controller > Allow editing: off as the app starts (#844)
         self.touchosc_server = None             # the layout served to TouchOSC (touchosc_serve.py), while on
         self.dmx_ports = dmx_ports              # DMX in's ports for this run, else 6454 and 5568
@@ -1040,6 +1049,8 @@ class App:
                                             thumb=lambda iid: self._images.get(iid),     # thumbs.py's pictures (#768)
                                             feed=self.controller_feed, builder=builder)
         self.serve_controller(controller)
+        self.now_playing_page = NowPlayingPage(self.now_playing.read, settings.read_now_playing(self.folder)["code"])
+        self.serve_now_playing(settings.read_now_playing(self.folder))
         source = rtpmidi_source()
         host.add_clock_source(source)
         self.rtpmidi = RtpMidiServer(host, source, self.now)
@@ -1075,6 +1086,9 @@ class App:
         if self.web_controller is not None:
             self.web_controller.stop()
             self.web_controller = None
+        if self.now_playing_page is not None:
+            self.now_playing_page.stop()
+            self.now_playing_page = None
         for part in (self.advertiser, self.osc, self.rtpmidi, self.host.resolume_poll if self.host else None):
             if part is not None:
                 part.stop()
@@ -1282,6 +1296,9 @@ class App:
                 "touchosc_serve_default": dict(settings.DEFAULT_TOUCHOSC["serve"]),
                 "controller": self._controller(settings.read_controller(self.folder)),
                 "controller_serving": self.controller_status(),
+                "now_playing": settings.read_now_playing(self.folder),
+                "now_playing_serving": self.now_playing_status(),
+                "now_playing_default": {k: v for k, v in settings.DEFAULT_NOW_PLAYING.items() if k != "code"},
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "input_switches": dict(self.input_switches),
                 "thumbnails": dict(self.thumbnails), "thumbnails_default": dict(settings.DEFAULT_THUMBNAILS),
@@ -1301,7 +1318,8 @@ class App:
                                  ("touchosc", settings.check_touchosc),
                                  ("input_switches", settings.check_inputs),
                                  ("thumbnails", settings.check_thumbnails),
-                                 ("controller", settings.check_controller)):
+                                 ("controller", settings.check_controller),
+                                 ("now_playing", settings.check_now_playing)):
                 doc = body.get(field)
                 if field == "pulse" and isinstance(doc, dict):      # what it leaves out: as kept
                     kept = settings.read_pulse(self.folder)
@@ -1315,9 +1333,11 @@ class App:
                     doc = {**kept, **doc}
                     if isinstance(doc["serve"], dict):
                         doc["serve"] = {**kept["serve"], **doc["serve"]}
+                if field == "now_playing" and isinstance(doc, dict):    # what it leaves out: as kept
+                    doc = {**settings.read_now_playing(self.folder), **doc}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, controller = checked.values()
+            ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, controller, playing = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1360,6 +1380,9 @@ class App:
                     self.allow_editing.switch(asked["editing"])
                 out["controller_serving"] = self.serve_controller(kept)     # at once
                 out["controller"] = self._controller(kept)
+            if playing is not None:
+                out["now_playing"] = settings.write_now_playing(self.folder, playing)
+                out["now_playing_serving"] = self.serve_now_playing(out["now_playing"])     # at once
             return out
         except ValueError as e:
             return {"ok": False, "error": str(e), **({"field": field} if field else {})}
@@ -2446,6 +2469,41 @@ class App:
             return {"ok": False, "error": f"couldn't keep the settings: {e}"}
         return {"ok": True, "controller": self._controller(kept), "controller_serving": self.serve_controller(kept)}
 
+    def serve_now_playing(self, setting):
+        """Serve the Now playing page, or stop, as `setting` (settings.read_now_playing) says.
+        Returns now_playing_status()."""
+        page = self.now_playing_page
+        if page is None:                    # no frames running yet: _start_inputs serves it
+            return None
+        page.set_code(setting["code"])
+        if not setting["on"]:
+            page.stop()
+        elif page.port != setting["port"]:
+            ok = page.start(setting["port"])
+            print(f"Now playing page: on TCP port {page.port} (File > Settings > Now playing page has its QR code)"
+                  if ok else page.error, flush=True)        # never the link: logs get shared
+        return self.now_playing_status()
+
+    def now_playing_status(self):
+        """File > Settings > Now playing page: NowPlayingPage.status with "qrs", an SVG of each
+        link's QR code, or None before frames run."""
+        page = self.now_playing_page
+        if page is None:
+            return None
+        out = page.status()
+        out["qrs"] = [qr.svg(url) for url in out["urls"]]
+        return out
+
+    def new_now_playing_code(self):
+        """File > Settings > Now playing page > New code (POST /api/now_playing/code): the link given
+        out so far opens nothing from now on."""
+        try:
+            kept = settings.write_now_playing(self.folder, {**settings.read_now_playing(self.folder),
+                                                            "code": settings.new_view_code()})
+        except OSError as e:
+            return {"ok": False, "error": f"couldn't keep the settings: {e}"}
+        return {"ok": True, "now_playing": kept, "now_playing_serving": self.serve_now_playing(kept)}
+
     def save_touchosc_file(self, path):
         """Write the running patch's TouchOSC layout to a file chosen in the window's dialog:
         {"ok", "path", "laid_out", "left_out", "pages", "controls", "notes"} or {"ok": False, "error"}."""
@@ -2830,6 +2888,8 @@ def _handler(app):
             if path == "/api/dmx":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.dmx_get(q.get("protocol", [None])[0], q.get("universe", [None])[0]))
+            if path == "/api/now_playing":
+                return self._json(app.now_playing.read())
             if path == "/api/monitor":
                 return self._json(app.monitor(urllib.parse.parse_qs(query).get("rev", [None])[0]))
             if path == "/api/shaders":
@@ -2932,6 +2992,8 @@ def _handler(app):
                 return self._json(app.controller_window())
             if path == "/api/controller/code":
                 return self._json(app.new_controller_code())
+            if path == "/api/now_playing/code":
+                return self._json(app.new_now_playing_code())
             if path == "/api/ffgl":
                 return self._json(app.ffgl(body))
             if path == "/api/graph/tidy":

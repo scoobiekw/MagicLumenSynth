@@ -45,6 +45,7 @@ import moderngl
 
 from . import audio
 from . import media
+from . import now_playing
 from .measurements import SECONDS
 from .measurements import UNIPOLAR
 from .pixel_upload import PixelUpload
@@ -79,6 +80,7 @@ class MediaService:
         self._held = None           # the off_air choice (HOLDS) holding the play head, or None
         self._ended = False         # `once` played to its end and switched `playing` off, nobody since
         self.state = "stop"         # what the page's transport bar lights: forwards, backwards, pause or stop
+        self.playing_now = None     # now_playing.times' as of the last frame, a new one each: any thread may read it
         self._handed = False        # take_over gave its player to a new service
         self._pictures = 0          # counts the frames uploaded: hold_key's
         self._got = None            # (Graph.frame, texture or None) hold_key's frame showed
@@ -136,8 +138,9 @@ class MediaService:
             t.playing = show.playing and ok
             self._light(t, show.playing, -1 if show.rate < 0 else 1)
             if ok:
-                t.place(show.position - float(params["start_at"]))
-                self._publish(m, t, t.playing, params, show.rate)
+                elapsed = show.position - float(params["start_at"])
+                t.place(elapsed)
+                self._publish(m, t, t.playing, params, show.rate, before=elapsed < 0)
             return
         held = self._hold(inst, params)
         if held == "stop" and self._held != "stop":
@@ -155,7 +158,7 @@ class MediaService:
             inst.values.set("playing", [playing])
         self._light(t, playing)
         if ok:
-            self._publish(m, t, playing, params)
+            self._publish(m, t, playing, params, held=held)
             if held and m.frames:           # the frame it comes back on air with, ready for the cut
                 self.player.want(m.index_at(t.position), t.heading())
 
@@ -188,7 +191,7 @@ class MediaService:
 
     def _open(self, path, fps):
         self._close()
-        self.opened = (path, fps)
+        self.opened, self.playing_now = (path, fps), None
         self.media = media.open_media(path, fps)
         self.player = media.Player(self.media)
         self.ready, self.uploaded = False, None
@@ -229,8 +232,13 @@ class MediaService:
             store.withdraw(self, stale)
         self.name, self.offered = name, keys
 
-    def _publish(self, m, t, playing, params, show_rate=1.0):
-        values = {f"{self.name}/{k}": v for k, v in t.measures().items()}
+    def _publish(self, m, t, playing, params, show_rate=1.0, before=False, held=None):
+        """Its Measurements, its sound and what Now playing says of it. `before`: the show it follows
+        hasn't reached its start; `held`: the off_air choice holding it."""
+        measured = t.measures(show_rate)
+        values = {f"{self.name}/{k}": v for k, v in measured.items()}
+        self.playing_now = now_playing.times(self.name, self.opened[0], m, t, measured, playing, show_rate, before, held,
+                                             m.kind == "audio" and float(params["volume"]) > 0)
         if m.kind == "audio":
             level = 0.0
             if playing and float(params["volume"]) > 0:
@@ -291,7 +299,7 @@ class MediaService:
         """Carry on with the old service's file, play head and Measurements (a live edit)."""
         self.pixels.release()
         for k in ("media", "player", "out", "transport", "opened", "ready", "pixels", "uploaded",
-                  "_fired", "_scrub", "_time", "_held", "_ended", "state"):
+                  "_fired", "_scrub", "_time", "_held", "_ended", "state", "playing_now"):
             setattr(self, k, getattr(old, k))
         old._handed = True
         old.pixels = PixelUpload(_linear)

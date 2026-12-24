@@ -202,6 +202,11 @@ with the reason (an unknown address, a value the parameter can't take...). A str
 is one line with its latest value and a count. The page's own edits aren't listed, and nothing is
 kept while the pane is closed.
 
+**View > Now playing** shows a pane of the running Media with their run time and time remaining, and
+**File > Settings > Now playing page** serves the same list, read-only, to others in the production
+(scoobiekw/MagicLumenSynth#905): off by default, on TCP 9111 (kept in `now_playing.json`), with a code
+of its own that the web controller refuses.
+
 **Tests:**
 
 ```bash
