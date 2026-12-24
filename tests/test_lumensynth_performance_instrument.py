@@ -197,8 +197,10 @@ def test_a_re_entry_costs_nothing_until_a_slot_shows_it(ctx):
     """The five Re-entries are feedback wires into the Source matrix, and its output 7 shows the FX
     return whether or not a picker shows slot 7. At Show no slot shows one: the Matrix draws no
     output, no wire is copied, and each side's Blur, at Amount 0 with a Re-entry leaving it, is at
-    rest with its passes (scoobiekw/MagicLumenSynth#885, #886). A1 on slot 7 draws output 7 and
-    copies the FX return alone; under a Safe Salvo nothing of it is drawn."""
+    rest with its passes (scoobiekw/MagicLumenSynth#885, #886); nor with FX send on the Mirrors'
+    Re-entry, as no chain runs while the FX return's level is down (#882, #884). A1 on slot 7 draws
+    output 7, and output 8 for the chain it shows, and copies the FX return and the Mirrors' mix
+    those read; under a Safe Salvo nothing of it is drawn."""
     def frames(h, k):
         """Three frames from frame k: what the Matrix drew, which wires were copied, who ran a pass."""
         g = h.graph
@@ -221,7 +223,8 @@ def test_a_re_entry_costs_nothing_until_a_slot_shows_it(ctx):
         h.apply_control_message("/lumensynth/side_a_src1/program", [7])     # slot 7, the FX return
         frames(h, 13)                                                   # past the picker's quantize
         fx_return = tuple(h.graph.instances["sources"].wires["input30"])
-        assert frames(h, 16)[:2] == ({("sources", "output7"): 3}, {fx_return: 3})
+        assert frames(h, 16)[:2] == ({("sources", "output7"): 3, ("sources", "output8"): 3},
+                                     {fx_return: 3, ("mirrors_mix", "picture"): 3})
         h.apply_control_message("/lumensynth/destinations/salvo/load", ["Safe: Cam 1"])
         frames(h, 19)
         drawn, copied, ran, _ = frames(h, 22)
