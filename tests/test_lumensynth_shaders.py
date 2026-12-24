@@ -271,7 +271,7 @@ def test_time_follows_the_master_clock_with_a_speed(ctx, tmp_path):
         host.apply_control_message("/lumensynth/timer/TIME", [2.0])          # twice as fast
         run(host, 1, start=9.0)
         t, _, _ = times(host)
-        assert t == pytest.approx(1.0 + 0.1 * 1.5 + 4.9 * 2.0, abs=0.05)     # the speed glides in 0.1 s
+        assert t == pytest.approx(1.0 + 0.05 * 1.5 + 4.95 * 2.0, abs=0.02)   # the speed glides in 0.05 s
         host.apply_control_message("/lumensynth/timer/TIME", [0.0])          # stopped
         run(host, 1, start=10.0)
         stopped = times(host)[0]

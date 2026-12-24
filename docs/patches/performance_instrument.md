@@ -168,7 +168,8 @@ the composition's level of the crossfader's picture (the logo stays over it).
   the chain on Program runs: a Router's other
   inputs stay idle, so MilkDrop costs a frame only while it is the one on air. Swap chains mid-show
   with `program` (a cut) or line one up on `preview` and `take` it.
-- **The FX return tab shows the chain on Program.** Under the Bus router's row the tab holds one
+- **The FX return tab shows the chain on Program.** Under the Bus router's row, which has the
+  tab's full width, the tab holds its Take and the return's blend (Alpha, Add, Diff, IDiff) down the right, and one
   panel: the Controls of the chain that is on Program and no other's, each effect a card with its
   Bypass, its faders and an XY pad for its position. It follows Program whoever changes it (this
   controller, the other one, the app, a Take), so what is under the hand is always what is on air.

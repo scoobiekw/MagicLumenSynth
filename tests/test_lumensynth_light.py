@@ -302,7 +302,7 @@ def test_the_table_is_rebuilt_only_when_a_light_parameter_changes(ctx):
         host.apply_control_message("/lumensynth/fringes/temperature", [3000.0])     # not Band's
         frames(4)
         assert light.builds == 1
-        host.apply_control_message("/lumensynth/fringes/bandwidth", [20.0])         # glides over 0.1 s
+        host.apply_control_message("/lumensynth/fringes/bandwidth", [20.0])         # glides over 0.05 s
         frames(1)
         assert light.builds == 2                     # mid-glide: rebuilt that frame
         frames(3)

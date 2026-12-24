@@ -48,6 +48,7 @@ keeps the same receiver. Two modules receiving the same source share one receive
 is idle keeps its receiver open (keep), so cutting to it is instant.
 """
 import ctypes
+import logging
 import sys
 import threading
 import time
@@ -60,11 +61,15 @@ from . import omt_runtime
 from .pixel_upload import PixelUpload
 from .sends import video_system
 
+log = logging.getLogger(__name__)
+
 GL_TEXTURE_2D = 0x0DE1
 ANY = "any"
 SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI", "omt": "OMT", "camera": "Camera"}
 LIVE_FOR = 1.0          # s: a receiver is "receiving" while frames came this recently
 RATE_OVER = 1.0         # s: a receiver's rate counts the new frames in this long
+HUNG_AFTER = 30.0       # s: a source still opening after this isn't answering, and its status says so: longer than a
+                        # camera waits for one that closes and for its turn (CLOSE_WAIT, WAIT and OPEN_WAIT), not its own fault
 RETRY_AFTER = 2.0       # s: a receiver that failed to open is tried again after this
 LIST_EVERY = 2.0        # s: how long a list of sources is kept before it is asked for again
 OPEN_GRACE = 0.05       # s: the frame thread waits this long for a receiver to open, at most: one that
@@ -1097,6 +1102,7 @@ class Opening:
     def __init__(self, open_receiver, system, name, options, receives, after=()):
         self.receiver = self.error = None
         self.done = threading.Event()
+        self.since, self.said = time.monotonic(), False     # when it began; the log says once that it hangs
         self._lock, self._abandoned = threading.Lock(), False
         threading.Thread(target=self._open, args=(open_receiver, system, name, options, receives, after),
                          name=f"open {system} {name}", daemon=True).start()
@@ -1150,6 +1156,7 @@ class Receives:
         self._released = False
         self.unavailable = {}       # system -> why (asked once)
         self.failed = {}            # key -> (time.monotonic() it failed, why): tried again later
+        self._logged = {}           # key -> the last failure logged, till it opens
         self.status = {}            # source module's instance id -> {system, source, receiving, size,
                                     # error, and while it receives rate, dropped, via (Receiver)}
         self.keys = {}              # source module's instance id -> its receiver's key, as last asked
@@ -1222,7 +1229,7 @@ class Receives:
                 opening = self.opening[key] = Opening(self.open_receiver, system, name, dict(options), self, after)
                 opening.done.wait(OPEN_GRACE)
             if not opening.done.is_set():
-                status["error"] = f"opening {SYSTEMS.get(system, system)} {name!r}…"
+                status["error"] = self._still_opening(opening, system, name)
                 return None
             del self.opening[key]
             if isinstance(opening.error, Unavailable):
@@ -1231,12 +1238,33 @@ class Receives:
             if opening.error is not None:      # a source that won't open mustn't stop the show
                 e = opening.error
                 why = e.args[0] if isinstance(e, (LookupError, omt_runtime.Pending)) else f"couldn't open {SYSTEMS.get(system, system)} {name!r}: {e}"
-                self.failed[key] = (time.monotonic(), why)
+                self._fail(key, why)
                 status["error"] = why
                 return None
             self.receivers[key] = opening.receiver
             self.failed.pop(key, None)
+            self._logged.pop(key, None)
+            log.info("%s %r opened in %.1f s", SYSTEMS.get(system, system), name, time.monotonic() - opening.since)
         return self.receivers[key]
+
+    def _still_opening(self, opening, system, name):
+        """The status of a source still opening. One that hangs can't be opened again beside the open that
+        hangs (two of one camera crash the process: #891), by picking it again neither: only the device
+        letting go ends it."""
+        what, waited = f"{SYSTEMS.get(system, system)} {name!r}", time.monotonic() - opening.since
+        if waited < HUNG_AFTER:
+            return f"opening {what}…"
+        if not opening.said:
+            opening.said = True
+            log.warning("%s hasn't answered for %.0f s: still opening", what, waited)
+        return f"{what} isn't answering" + (": unplug it and plug it in again" if system == "camera" else "")
+
+    def _fail(self, key, why):
+        """The receiver of `key` failed or was lost: tried again after RETRY_AFTER, logged when the reason is new."""
+        self.failed[key] = (time.monotonic(), why)
+        if self._logged.get(key) != why:
+            self._logged[key] = why
+            log.warning("%s", why)
 
     def _second(self, key, owner):
         """Whether another Camera In has the camera of `key`, set as `owner` is: one opens a camera once
@@ -1390,7 +1418,7 @@ class Receives:
         slow to let go of a vanished device stops nothing. It is opened again after RETRY_AFTER,
         as one that failed to open, until the source is back."""
         receiver = self.receivers.pop(key)
-        self.failed[key] = (time.monotonic(), receiver.lost)
+        self._fail(key, receiver.lost)
         receiver.release()
         threading.Thread(target=close_receiver, args=(receiver,), name=f"close {key[0]} {key[1]}",
                          daemon=True).start()

@@ -1,45 +1,51 @@
 // ---------------------------------------------------------------- Groups' panels (groups.py)
 // A Group's panel: its name (double-click to rename) and its Controls, each its inner parameter's
 // own row under the Control's name, so moving either moves both (double-click the name to rename
-// the Control; right-click > Remove from Group), MIDI-learnable at the Group's own address. In an
-// instance's panel, right-click a parameter of a box inside a Group > Show on Group to add one.
+// the Control; right-click > untick Show in Group controls), MIDI-learnable at the Group's own address. In an
+// instance's panel, right-click a parameter of a box inside a Group > Show in Group controls to add one.
 let groupUpdaters = {};
 function groupEdit(edits) {
   api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Group", r.error || "That edit can't apply"); });
 }
-function controlMenu(e, inst, p) {          // right-click a parameter: the Perform view, its mark, its OSC address, its Group
+// Right-click a parameter: where it shows, each a tick that says the place (the Perform view, its Group's
+// controls, the controller's pages, the Nest page), then its settings to copy and its OSC address.
+function controlMenu(e, inst, p) {
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
   e.preventDefault();
   const pair = parameterItems(inst, p);
-  const items = [...pair, ...(pair.length ? [{separator: true}] : []), performItem(inst.id, p.id), ...pairItem(inst), markItem(inst, p.id), controllerItem({param: [inst.id, p.id]}, !(inst.off_controller || []).includes(p.id)), copyAddressItem(inst.id, p.id)];
-  if (g) {
-    const c = g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
-    items.push(c ? {label: `Remove from Group (${g.name})`, fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])}
-                 : {label: `Show on Group (${g.name})`, fn: () => groupEdit([{op: "show_on_group", param: [inst.id, p.id]}])});
-  }
-  menubar.popup(items, e.clientX, e.clientY);
+  const c = g && g.controls.find(c => c.param[0] === inst.id && c.param[1] === p.id);
+  menubar.popup([performItem(inst.id, p.id), ...pairItem(inst), ...(g ? [groupItem(g, c, [inst.id, p.id])] : []),
+                 controllerItem({param: [inst.id, p.id]}, !(inst.off_controller || []).includes(p.id), g), markItem(inst, p.id),
+                 {separator: true}, ...pair, copyAddressItem(inst.id, p.id)], e.clientX, e.clientY);
+}
+function groupItem(g, c, param) {           // whether the parameter is one of its Group's Controls (`c`)
+  return {label: `Show in Group controls (${g.name})`, checked: !!c,
+          title: "In the Group's own panel here, and on the Group's page on the controller, under a name of its own. Unticking it forgets that name",
+          fn: () => groupEdit([c ? {op: "remove_from_group", id: g.id, control: c.id} : {op: "show_on_group", param}])};
 }
 const paramAddress = (iid, pid) => CFG.control.param.replace("{instance}", iid).replace("{param}", pid);
 function performEdit(edits) {
   api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Perform view", r.error || "That edit can't apply"); });
 }
-function performItem(iid, pid) {            // Show in / Remove from the Perform view (#403)
+function performItem(iid, pid) {            // in the Perform view or not (#403)
   const picked = ((STATE && STATE.perform) || []).some(x => x.param[0] === iid && x.param[1] === pid);
-  return picked ? {label: "Remove from Perform view", fn: () => performEdit([{op: "remove_from_perform", param: [iid, pid]}])}
-                : {label: "Show in Perform view", fn: () => performEdit([{op: "show_in_perform", param: [iid, pid]}])};
+  return {label: "Show in Perform view", checked: picked,
+          title: "In the Perform pane here, and among the controller's Perform controls",
+          fn: () => performEdit([{op: picked ? "remove_from_perform" : "show_in_perform", param: [iid, pid]}])};
 }
 function markItem(inst, pid) {             // its Performance mark (#552): not the Perform view; undoable
   const marked = (inst.performance || []).includes(pid);
-  return {label: "Mark for performance", checked: marked,
-          title: "The instance's few parameters to play live: the TouchOSC export's faders under a Matrix output that routes it",
+  return {label: "Show on Nest page when routed", checked: marked,
+          title: "A fader for it on the controller's Nest page, while a Matrix output there plays this source. For the few parameters you play live",
           fn: () => api("/api/edit", {edits: [{op: "mark_for_performance", param: [inst.id, pid], marked: !marked}]})
-            .then(r => { if (!r.ok) menubar.dialog("Mark for performance", r.error || "That edit can't apply"); })};
+            .then(r => { if (!r.ok) menubar.dialog("Show on Nest page when routed", r.error || "That edit can't apply"); })};
 }
-function controllerItem(what, shown) {     // whether the controller layout shows it (#835; controller_flag.py): a parameter's, or a Group's Control's
-  return {label: "On the controller", checked: shown,
-          title: "Whether the web controller's and TouchOSC's generated pages show it, and whether it comes with its Group or module when the builder adds that whole",
+function controllerItem(what, shown, group) {     // whether the controller layout shows it (#835; controller_flag.py): a parameter's, or a Group's Control's
+  return {label: "Allow on controller", checked: shown,
+          title: "Unticked, the web controller and TouchOSC leave it out. Ticked, it shows where something puts it: the Perform view, the Nest page or "
+            + (group ? "its Group's page, which shows its Group controls" : "a Group's page. This box is in no Group, so it has no page of its own"),
           fn: () => api("/api/edit", {edits: [{op: "on_controller", ...what, shown: !shown}]})
-            .then(r => { if (!r.ok) menubar.dialog("On the controller", r.error || "That edit can't apply"); })};
+            .then(r => { if (!r.ok) menubar.dialog("Allow on controller", r.error || "That edit can't apply"); })};
 }
 function pairItem(inst) {                  // its Take and Bypass at once, for the show (#403)
   const picked = new Set(((STATE && STATE.perform) || []).filter(x => x.param[0] === inst.id).map(x => x.param[1]));
@@ -207,7 +213,7 @@ function groupPanel(state, g) {
   box.append(head, group);
   if (!g.controls.length)
     group.append(Object.assign(document.createElement("div"), {className: "module",
-      textContent: "None yet: right-click a parameter of a box inside the Group, then Show on Group"}));
+      textContent: "None yet: right-click a parameter of a box inside the Group, then Show in Group controls"}));
   const rows = {};
   for (const c of g.controls) {
     const inst = state.instances.find(i => i.id === c.param[0]);
@@ -220,9 +226,9 @@ function groupPanel(state, g) {
     row.addEventListener("contextmenu", e => {
       e.preventDefault();
       const pair = parameterItems(inst, p);
-      menubar.popup([{label: "Remove from Group", fn: () => groupEdit([{op: "remove_from_group", id: g.id, control: c.id}])},
+      menubar.popup([groupItem(g, c, c.param),
                      controllerItem({id: g.id, control: c.id}, ((((STATE && STATE.graph && STATE.graph.groups) || []).find(x => x.id === g.id) || g)
-                       .controls.find(x => x.id === c.id) || c).on_controller), ...(pair.length ? [{separator: true}] : []), ...pair],
+                       .controls.find(x => x.id === c.id) || c).on_controller, g), ...(pair.length ? [{separator: true}] : []), ...pair],
                     e.clientX, e.clientY);
     });
     if (CFG.midi_learn.types.includes(p.type)) { row.classList.add("learnable"); row.append(midiLearn(c.address)); }

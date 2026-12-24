@@ -516,7 +516,7 @@ def test_the_page_groups_opens_and_shows_controls():
     assert 'keyBindings.on("graph_group",' in graph and 'keyBindings.on("graph_ungroup",' in graph
     assert '{op: "group", ids' in graph and '{op: "ungroup", id' in graph
     assert "breadcrumb" in graph and 'keyBindings.on("graph_leave",' in graph and 'keyBindings.on("graph_open",' in graph
-    assert "Show on Group" in text and "Remove from Group" in text
+    assert "Show in Group controls (" in text and "Remove from Group" not in text      # one tick, on and off
     assert '"show_on_group"' in text and '"remove_from_group"' in text and '"rename_control"' in text
     assert "window.graphOpen" in graph and "window.graphGroup" in graph
 

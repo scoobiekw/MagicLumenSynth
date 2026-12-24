@@ -19,12 +19,13 @@ function start(nodes) {             // their scripts, init() each, in the tree's
 }
 function renewed(raw, parent, old) {        // the node `raw` is, with the values `old`'s had: TouchOSC keeps each control's by its id
   const kept = new Map();
-  if (old) each(old, n => kept.set(n.id, n.vals));
+  if (old) each(old, n => kept.set(n.id, n));
   const fresh = new Node(raw, parent);
   each(fresh, n => {
-    const was = kept.get(n.id);
-    if (was) for (const k in n.vals)            // but a row's step it no longer has (its page was taken back)
-      if (k in was && k !== "touch" && !(k === "x" && n.type === "RADIO" && was.x >= n.steps)) n.vals[k] = was[k];
+    const node = kept.get(n.id), was = node && node.vals;
+    if (was) for (const k in n.vals)            // but a row's step it no longer has (its page was taken back),
+      if (k in was && k !== "touch" && !(k === "x" && n.type === "RADIO" && was.x >= n.steps)     // and the text of
+          && !(k === "text" && node.text !== n.text)) n.vals[k] = was[k];      // a label that has another now (another patch's)
   });
   return fresh;
 }

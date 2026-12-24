@@ -570,7 +570,7 @@ Keys for a float:
 | Key | Value |
 |---|---|
 | `curve` | `"linear"` (without it) or `"log"`. A log range must be above 0. |
-| `glide` | Seconds it takes to reach a new value. Without it, 0.1 (`manifest.py:228`). |
+| `glide` | Seconds it takes to reach a new value. Without it, 0.05 (`DEFAULT_GLIDE` in `manifest.py`). |
 | `field` | `true`: it also takes a wire. Read it with `drive_<id>(<id>)`. |
 | `rate` | `true`: a speed per second. `"per_bar"`: a speed per bar of the master clock. The shader gets the position. |
 | `whole` | `true`: whole numbers only, with no glide. |

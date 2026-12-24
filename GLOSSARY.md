@@ -149,11 +149,11 @@ An input or output on a Group's box, standing for one port of an instance inside
 _Avoid_: inlet, outlet, pin, socket
 
 **On controller** (the flag):
-Whether the controller layout shows a control: a Group's Control marked `"on_controller": false`, or a module's parameter its instance marks off (`"on_controller": {"<parameter>": false}`), is left off the layout the generator makes and out of what the Layout document's builder adds with its Group or module whole. It is set in the app's page: right-click a parameter, or a Group's Control in the Group's panel > On the controller. It stays a Control or a parameter everywhere else and still answers over OSC and MIDI. It was a Control's `"touchosc": false` before the Layout document (still read).
+Whether the controller layout shows a control: a Group's Control marked `"on_controller": false`, or a module's parameter its instance marks off (`"on_controller": {"<parameter>": false}`), is left off the layout the generator makes and out of what the Layout document's builder adds with its Group or module whole. It is set in the app's page: right-click a parameter, or a Group's Control in the Group's panel > Allow on controller. It stays a Control or a parameter everywhere else and still answers over OSC and MIDI. It was a Control's `"touchosc": false` before the Layout document (still read).
 _Avoid_: TouchOSC flag, hidden (a parameter the page hides: `shown_by`), Performance mark (the few an instance offers to play live)
 
 **Control** (of a Group):
-One parameter of an instance inside a Group, shown on the Group and in its Parameters panel under a name of its own (right-click the parameter > Show on Group). It is the inner parameter, not a copy: moving either moves both. Only this is a Control: a module's own setting is a Parameter (whose _Avoid_ lists *control*).
+One parameter of an instance inside a Group, shown on the Group and in its Parameters panel under a name of its own (right-click the parameter > Show in Group controls). It is the inner parameter, not a copy: moving either moves both. Only this is a Control: a module's own setting is a Parameter (whose _Avoid_ lists *control*).
 _Avoid_: promoted parameter, custom parameter, knob, exposed parameter
 
 **Group library**:
@@ -498,7 +498,7 @@ The Perform pane: the parameters picked for the show, from any instance, set lar
 _Avoid_: favourites, dashboard, macro panel
 
 **Performance mark**:
-An instance's own choice of the few parameters it offers to play live, kept per parameter: the TouchOSC export draws faders for the marked parameters of whatever generator a Matrix output routes, under that output's grid (scoobiekw/MagicLumenSynth#548). A fresh instance has its module's marks (a manifest's `"perform": true`; for a shader, its dialect's rule: MilkDrop's Zoom, Rotation, Warp, Move, Stretch, Decay, Time speed and Audio response, every ISF input, Shadertoy's time speed and mouse position); right-click a parameter > Mark for performance changes one, with Undo, and the patch keeps only the changes. Unlike the Perform view it is per instance, in the module's order, and shows nothing by itself.
+An instance's own choice of the few parameters it offers to play live, kept per parameter: the TouchOSC export draws faders for the marked parameters of whatever generator a Matrix output routes, under that output's grid (scoobiekw/MagicLumenSynth#548). A fresh instance has its module's marks (a manifest's `"perform": true`; for a shader, its dialect's rule: MilkDrop's Zoom, Rotation, Warp, Move, Stretch, Decay, Time speed and Audio response, every ISF input, Shadertoy's time speed and mouse position); right-click a parameter > Show on Nest page when routed changes one, with Undo, and the patch keeps only the changes. Unlike the Perform view it is per instance, in the module's order, and shows nothing by itself.
 _Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favourite
 
 **On air**, **previewed**, **idle**:
@@ -674,7 +674,7 @@ A page of its own, in the controller's Routing ▾ menu, for each Router outside
 _Avoid_: Routing page (it was Setup's dump of every Router's controls, before Routing settings)
 
 **Routing settings**:
-The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Nest page's Matrix included), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
+The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Nest page's Matrix included), and for one that picks between its Group's chains (the FX return's), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
 _Avoid_: Routing (the top bar's menu of Router pages)
 
 **Bus**:

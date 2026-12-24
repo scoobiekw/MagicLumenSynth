@@ -231,7 +231,7 @@ cast namespace using
 QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
 QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
-DEFAULT_GLIDE = 0.1          # seconds
+DEFAULT_GLIDE = 0.05         # seconds
 ITEM_LISTS = ("surfaces",)  # the lists an instance holds that a parameter repeats over ("per_item")
 CURVES = ("linear", "log")
 FOLLOWS = ("stage_white", "canvas_width", "canvas_height")     # host-wide values a parameter can follow

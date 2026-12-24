@@ -165,7 +165,7 @@ class ServedLayout:
         self.parted_from = 0                    # the groups that held all each changed
         self.error = ""                         # why the last making failed, until one works
         self.listeners = []
-        self._texts = None                      # the labels' texts (touchosc_wire.texts), as made
+        self._texts = None                      # every label's text (touchosc_wire.texts), as made
         self.retexted = set()                   # labels whose text changed while served
         self._signature = _NONE                 # signature() when the layout was made
         self._failed = (_NONE, 0.0)             # (signature(), clock()) when making it last failed
@@ -202,7 +202,7 @@ class ServedLayout:
             texts = touchosc_wire.texts(root)
             if self._texts is not None:
                 self.retexted |= {i for i, t in texts.items() if self._texts.get(i, t) != t}
-            self._texts = texts
+            self._texts = touchosc_wire.texts(root, scripted=True)      # one may have no script in the next patch
             touchosc_wire.retext(root, self.retexted & texts.keys())
             moved = None if self.root is None else touchosc_wire.moved(self.root, root)
             parts = None if self.root is None else touchosc_wire.regrouped(self.root, root)

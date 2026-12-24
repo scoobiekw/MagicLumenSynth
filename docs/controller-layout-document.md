@@ -731,7 +731,7 @@ they are now.
 
 A flagged control can still be dragged on singly (built): the flag says what comes with the whole, and
 what the generator places, not what a widget may bind. Both flags are set in the app's page: right-click
-a parameter, or a Group's Control in the Group's panel > **On the controller** (ticked while it is),
+a parameter, or a Group's Control in the Group's panel > **Allow on controller** (ticked while it is),
 a step of Undo ("Leave Rings zoom off the controller"); the edit is `{"op": "on_controller"}`
 (edits.py). It changes the generated pages at once, and what is added whole after it; an edited
 page's widgets stay.
