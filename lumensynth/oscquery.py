@@ -51,6 +51,7 @@ from . import groups as groups_module
 from . import instance_values
 from . import routers
 from . import tcp_port
+from .clock import QUANTIZE
 from .feedback import Throttle
 from .feedback import Worker
 from .feedback import changed
@@ -165,11 +166,16 @@ def namespace(host, libs, breathe=False):
                               "DESCRIPTION": "Tap tempo on the master clock"}
         for leaf, says in (("halve_tempo", "Tap tempo's ÷2: the master tempo halved"),
                            ("double_tempo", "Tap tempo's ×2: the master tempo doubled"),
+                           ("tempo_up", "The master tempo one BPM up"),
+                           ("tempo_down", "The master tempo one BPM down"),
                            ("resync", "Resync: the beat nearest now starts a bar")):
             flat[f"{top}/{leaf}"] = {"FULL_PATH": f"{top}/{leaf}", "TYPE": "I", "ACCESS": WRITE_ONLY, "DESCRIPTION": says}
         flat[top + "/beats_per_bar"] = {"FULL_PATH": top + "/beats_per_bar", "TYPE": "i", "ACCESS": READ_WRITE,
                                         "VALUE": [int(clock.beats_per_bar)], "RANGE": [{"MIN": 1, "MAX": 16}],
                                         "CLIPMODE": ["both"], "DESCRIPTION": "Beats in the master clock's bar"}
+        flat[top + "/quantize"] = {"FULL_PATH": top + "/quantize", "TYPE": "s", "ACCESS": READ_WRITE,
+                                   "VALUE": [clock.quantize], "RANGE": [{"VALS": list(QUANTIZE)}],
+                                   "DESCRIPTION": "The global Quantize: where a module set to global lands"}
         flat[top + "/restart_on_bar"] = {"FULL_PATH": top + "/restart_on_bar", "TYPE": "T", "ACCESS": READ_WRITE,
                                          "VALUE": [bool(clock.restart)],
                                          "DESCRIPTION": "Modulators restart on the bar (those left to the clock)"}

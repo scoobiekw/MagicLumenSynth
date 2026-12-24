@@ -9,7 +9,7 @@ Its own small HTTP server, on every network, while File > Settings > Web control
 the controller page and nothing else: the app's page server stays on 127.0.0.1, since its /api
 can quit the app and change settings. Every request carries the pairing code (?k=CODE, in the QR
 code's link); one without it is refused, and an address that keeps guessing is refused outright
-for a while (FAILS within FAIL_WINDOW s).
+for a while (pairing.py).
 
     GET /?k=CODE               the controller page (web_controller.html, its scripts in controller_page/: page_source.py)
     GET /manifest.json?k=CODE  for Add to Home Screen: standalone, landscape, starting at the link
@@ -102,7 +102,6 @@ and Salvo, a Router's inputs). This adapter keeps those its layout listens on; o
 for every page at once, lists the Host once a tick, diffs for each page and sends what changed. At
 most MAX_CLIENTS pages at once (the maintainer expects two: a main tablet and a backup).
 """
-import hmac
 import io
 import json
 import logging
@@ -134,6 +133,7 @@ from .layout_builder import Held
 from .messages import PREFIX
 from .osc import SYNC
 from .osc import address_key
+from .pairing import Pairing
 from .served_layout import Moves
 from .served_layout import Parts
 from .served_layout import ServedLayout
@@ -161,7 +161,6 @@ MAX_BATCH = 256                 # control messages in one frame from a page
 IDLE = 20.0                     # s a page may say nothing before it counts as gone (it pings every 2 s)
 TOUCH_KEPT = 20                 # touch-to-Output samples a page's median is of
 SEND_WAIT = 5.0                 # s a send may block (a page whose Wi-Fi went) before that page is dropped
-FAILS, FAIL_WINDOW = 10, 60.0   # wrong pairing codes from one address before it is refused for a while
 CLOSE_GOING, CLOSE_FULL, CLOSE_CODE, CLOSE_REPLACED = 1001, 1013, 4001, 4002
 #                               WebSocket close codes: stopping, too many, new code, the page's new socket
 ROUTE_PROBE = "10.255.255.255"  # an address no packet goes to: asks which network the default route takes
@@ -182,6 +181,13 @@ THUMB_CACHE = "private, max-age=31536000, immutable"    # a thumbnail's URL chan
 def controller_url(host, port, code):
     """The link the QR code gives: the page at `host`:`port` with the pairing code."""
     return f"http://{host}:{port}/?k={quote(code)}"
+
+
+def addresses():
+    """This computer's address on each of its networks, the one to give others first."""
+    ips, first, cabled = lan_addresses(), route_to(ROUTE_PROBE), wired()
+    # Ethernet, then the network the default route leaves by: a virtual adapter's (Hyper-V, WSL) is rarely the tablet's
+    return sorted(ips, key=lambda ip: (ip not in cabled, ip != first)) or ["127.0.0.1"]
 
 
 def editor_url(port, code):
@@ -392,7 +398,8 @@ class WebController:
 
     def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None, feed=None,
                  builder=None):
-        self.host, self.osc, self.code, self.title, self.thumb = host, osc, code, title, thumb
+        self.host, self.osc, self.title, self.thumb = host, osc, title, thumb
+        self.pairing = Pairing(code)
         self.builder = builder
         self.asked = {}                 # page id -> (the number of the last edit it asked, what went wrong or None): _once
         self.feed = feed                # the Viewer pop-out's pictures (controller_feed.ControllerFeed), or None
@@ -404,8 +411,6 @@ class WebController:
         self.alone = False              # serving this computer alone, for its own windows: the web controller is off
         self.error = ""
         self._stop = threading.Event()
-        self._fails = {}                # ip -> [times of wrong codes]
-        self.old_code = None            # the code before New code: refused, but never counted as a guess
         self.feedback_frames = 0
         # what the layout's version listens on, and its {"layout"} message once made
         self.follow_lock = threading.Lock()
@@ -485,9 +490,7 @@ class WebController:
 
     def set_code(self, code):
         """Pair with `code` from now on: the pages paired with the old one are closed."""
-        if code != self.code:
-            self.old_code = self.code
-        self.code = code
+        self.pairing.renew(code)
         self._close_clients(CLOSE_CODE, lambda c: c.code != code)
         if self.feed is not None:
             self.feed.close(CLOSE_CODE, lambda c: c.code != code)
@@ -504,10 +507,7 @@ class WebController:
         """The page's link on each of this computer's networks (the first is the QR code's)."""
         if not self.port:
             return []
-        ips, first, cabled = lan_addresses(), route_to(ROUTE_PROBE), wired()
-        # Ethernet, then the network the default route leaves by: a virtual adapter's (Hyper-V, WSL) is rarely the tablet's
-        ips.sort(key=lambda ip: (ip not in cabled, ip != first))
-        return [controller_url(ip, self.port, self.code) for ip in ips or ["127.0.0.1"]]
+        return [controller_url(ip, self.port, self.code) for ip in addresses()]
 
     def status(self):
         """{"running", "port", "error", "urls", "clients": [{"peer", "rtt_ms", "touch_ms", "awake",
@@ -523,33 +523,16 @@ class WebController:
             out["viewers"] = self.feed.status() if running else []
         return out
 
-    # ------------------------------------------------------------ pairing
+    # ------------------------------------------------------------ pairing (pairing.py)
+    @property
+    def code(self):
+        return self.pairing.code
+
     def paired(self, ip, code):
-        """Whether `code` is the pairing code; a wrong one counts against `ip`, and an `ip` with
-        FAILS wrong ones in the last FAIL_WINDOW s is refused whatever it sends."""
-        now = time.monotonic()
-        with self.lock:
-            fails = [t for t in self._fails.get(ip, ()) if now - t < FAIL_WINDOW]
-            if len(fails) >= FAILS:
-                self._fails[ip] = fails
-                return False
-            ok = isinstance(code, str) and hmac.compare_digest(code.upper().encode(), self.code.encode())
-            if not ok and self.is_old(code):    # a page left open from before New code: not a guess
-                return False
-            if not ok:
-                fails.append(now)
-            if fails:
-                self._fails[ip] = fails
-            else:
-                self._fails.pop(ip, None)
-            if len(self._fails) > 1000:             # a sweep of addresses: keep the latest
-                self._fails = dict(list(self._fails.items())[-100:])
-        return ok
+        return self.pairing.paired(ip, code)
 
     def is_old(self, code):
-        """Whether `code` is the one New code replaced."""
-        return bool(self.old_code) and isinstance(code, str) and hmac.compare_digest(code.upper().encode(),
-                                                                                       self.old_code.encode())
+        return self.pairing.is_old(code)
 
     # ------------------------------------------------------------ the layout
     def _on_layout(self, version):

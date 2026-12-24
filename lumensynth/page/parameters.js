@@ -387,6 +387,7 @@ function buildBody(inst, u) {
   if (grid) box.append(grid.el);
   const ptz = inst.ptz ? ptzRow(inst) : null;
   if (ptz) box.append(ptz.el);
+  const transport = inst.media ? mediaBar(inst) : null;
   const layers = inst.layers ? layersList(inst, rows) : null;
   if (layers) box.append(layers.el);
   for (const p of inst.params) {
@@ -399,6 +400,11 @@ function buildBody(inst, u) {
       groups[g] = document.createElement("div"); groups[g].className = g === "Bypass" ? "group group-bypass" : "group";
       groups[g].append(Object.assign(document.createElement("h3"), {textContent: g}));
       box.append(groups[g]);
+    }
+    if (transport && transport.rows[p.id]) {                // its transport bar stands for it (#904)
+      if (!transport.el.parentNode) groups[g].append(transport.el);
+      rows[p.id] = transport.rows[p.id];
+      continue;
     }
     const [row, update] = control(inst, p);
     row.addEventListener("contextmenu", e => controlMenu(e, inst, p));     // where it shows
@@ -415,7 +421,7 @@ function buildBody(inst, u) {
   }
   const measures = measuresGroup();
   box.append(measures.el);
-  Object.assign(u, {built: true, rows, rowEls, presets, grid, ptz, layers, buses, measures,
+  Object.assign(u, {built: true, rows, rowEls, presets, grid, ptz, transport, layers, buses, measures,
                     triggers: [...box.querySelectorAll("button[data-trigger]")]});    // its Fire and Take buttons, for showTally
 }
 

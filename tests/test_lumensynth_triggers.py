@@ -139,6 +139,8 @@ def test_the_host_lists_every_trigger_with_tap_tempo_as_its_own(host):
         {"address": "/lumensynth/halve_tempo", "instance": None, "trigger": "tempo ÷2", "quantize": "immediate"},
         {"address": "/lumensynth/double_tempo", "instance": None, "trigger": "tempo ×2", "quantize": "immediate"},
         {"address": "/lumensynth/resync", "instance": None, "trigger": "resync", "quantize": "immediate"},   # #532
+        {"address": "/lumensynth/tempo_up", "instance": None, "trigger": "tempo +1", "quantize": "immediate"},   # #903
+        {"address": "/lumensynth/tempo_down", "instance": None, "trigger": "tempo −1", "quantize": "immediate"},
         {"address": "/lumensynth/undo", "instance": None, "trigger": "undo", "quantize": "immediate"},  # the node
         {"address": "/lumensynth/redo", "instance": None, "trigger": "redo", "quantize": "immediate"},  # graph's (#247)
         {"address": "/lumensynth/pads1/go", "instance": "pads1", "trigger": "go", "quantize": "next_beat"},

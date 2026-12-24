@@ -286,6 +286,9 @@ class _Reader:
             w.update(kind="crosspoint", settings={"matrix": address.split("/")[2], "output": address.rsplit("/", 1)[1],
                                                   "input": int(number)})
             key = f"{address.removeprefix('/lumensynth/')}/{number}"
+        elif type_ == "BUTTON" and script == e.TIMING_SCRIPT:       # its panel is the renderers' and isn't read
+            w.update(kind="popout", settings={"panel": _name(n)})
+            key = _name(n)
         elif type_ == "BUTTON":
             values = self.targets(n, tabs)
             if not values:
@@ -502,7 +505,7 @@ def from_tree(root, palette=None, nodes=None):
 
     # Perform: its pages under one tab row, and the strip under them
     perform = kids["perform"]
-    subpages = {_name(n): n for n in perform[5] if _TYPES[n[1]] == "GROUP"}
+    subpages = {_name(n): n for n in perform[5] if _TYPES[n[1]] == "GROUP" and _name(n) != f"{touchosc_export.TIMING}_panel"}
     row = next((n for n in perform[5] if _TYPES[n[1]] == "RADIO" and touchosc_export.TAB_SCRIPT in (_prop(n, "script") or "")), None)
     steps = _steps_of(row) if row is not None else []
     texts = {_name(n): _label_text(n) for n in perform[5] if _TYPES[n[1]] == "LABEL"}

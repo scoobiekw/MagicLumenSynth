@@ -267,7 +267,7 @@ def test_the_clock_settings_survive_a_save_and_load(ctx, tmp_path):
         host.save_patch(path)
     with Host((8, 6), ctx=ctx) as host:
         host.open_patch(path)
-        assert host.patch()["clock"] == {"priority": priority, "beats_per_bar": 3}
+        assert host.patch()["clock"] == {"priority": priority, "beats_per_bar": 3, "quantize": "next_beat"}
         clock = host.status()["clock"]
         assert clock["beats_per_bar"] == 3
         ids = [s["id"] for s in clock["sources"]]

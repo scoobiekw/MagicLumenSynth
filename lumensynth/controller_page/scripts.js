@@ -1466,6 +1466,14 @@ B.POPOUT_CLOSE = (self, env) => {
   };
 };
 
+B.TIMING = (self, env) => {        // the Timing popout's button and its Close
+  env.onValueChanged = key => {
+    if (key !== "x" || self.values.x < 0.5) return;
+    const p = self.parent.findByName(self.tag) || root.findByName(self.tag, true);
+    if (p) p.visible = !p.visible;
+  };
+};
+
 B.XY_PANEL = (self, env) => {
   let id = null, dests = null, names = [];
   function parse() {
@@ -1566,6 +1574,7 @@ const MARKERS = [
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],
   ["POPOUT", "-- A Nest page's popout button for MagicLumenSynth"],
   ["POPOUT_CLOSE", "-- A Nest page's popout's Close for MagicLumenSynth"],
+  ["TIMING", "-- Shows and hides a panel for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],
   ["XY_BACK", "-- A modal XY router panel's Back"],

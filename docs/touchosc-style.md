@@ -14,7 +14,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 | Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 324 high under the bar, its tab row (44) under them |
 | Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
 | Master | the composition's level, magenta, at the right | the level named Master, as the others, under its Group's tab |
-| Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, the lowest control, 20 clear under it |
+| Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, the lowest control, 20 clear under it: Timing, the crossfader, Tap; ÷2 and ×2 in the Timing popout (#903) |
 | Faders | 18-40 wide; 43-80 pitch | 30-52 wide; 48-100 pitch on a page (as wide as it has room for), 55-73 on the Source panel |
 | XY pads | square, 113-240 (Cam pages: 240, bottom right) | as tall as the faders they stand with, square where they fit |
 | Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way; on Perform and Setup a button or a row's step 44 (a standard iPad's 44 pt) |
@@ -90,9 +90,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    maintainer's, over the rig's half, #727), and a row longer than the screen is wide (more than
    20 steps) narrows its steps to fit, down to the 20 px.
    A Bus's row (#727): its Program row is unnamed, as its Preview is: full height over the
-   Preview's 2/3, which tells them apart; its Quantize unnamed too (Now, Beat and Bar say what
-   they are beside Take), its steps 48 wide (44 drawn), always showing the choice, never a
-   button that cycles; its sources take the room, up to 10 sharing the line with Quantize and Take.
+   Preview's 2/3, which tells them apart; its sources take the room, up to 10 sharing the line
+   with Take. No Router's Quantize is on the controllers: the global one, in Timing, is the only one (#903).
 6. **Edges line up.** Faders that start together end together; the levels share one top and one
    bottom, down to the crossfader's row, the master level too, as wide and as tall as the others
    (the maintainer's choice over the rig's taller Composition fader); a tab row's steps abut.
@@ -145,8 +144,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
       Program, Preview and Take.
 11. **Setup is for setting up** (the maintainer's ask, 2026-12-21). What a show plays is on
     Perform, Inputs ▾ and Routing ▾; Setup holds the inputs' pages and **Routing settings**: a line
-    per Router outside the Groups, its short label, its Quantize in one column of Now, Beat, Bar, a
-    Matrix's Use take beside it. Perform, top left, takes the Master's tab's colour (Composition's
+    per Matrix outside the Groups, its short label and its Use take. Perform, top left, takes the Master's tab's colour (Composition's
     magenta), so the way back to the show matches the tab it plays; with no Master, Perform's teal.
 12. **A colour is a picker** (#867): a pad (hue across, black to white upwards), a Saturation fader 44
     wide at its right and the patch's eight Saved colours (GLOSSARY.md) in two lines of four under
@@ -161,7 +159,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     taking its picture from outside the run: told by the wiring, never by a name), the Group's tab
     has the router's row along the top, the page's full width (room for many chains; the
     maintainer's ask), and down the right its Take and the Group's blend mode as a column of Alpha,
-    Add, Diff and IDiff; its Quantize is on the Routing settings. Beside the column is one panel: the
+    Add, Diff and IDiff. Beside the column is one panel: the
     Controls of the chain on Program, laid out as a page of that chain alone would be, so its
     columns spread to the page's width. It follows Program whoever changes it (the row, the other
     controller, the app, a Take), by the feedback of the router's Program (CAMERA_SCRIPT, as the

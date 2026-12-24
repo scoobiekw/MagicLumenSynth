@@ -48,7 +48,7 @@ CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds 
                      "this computer draws at the frame rate, and how much it is scaled to the projectors")
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
-           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
+           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "copy_narrowed_ranges", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
            "controller", "layout_editor", "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
@@ -201,6 +201,9 @@ def _edit(ctx):
             _item("Find in node graph…", "graph_find",
                   title="A box by its name or its module's, inside Groups too: its Group opened and the box brought into view"),
             SEPARATOR,
+            _item("Copy narrowed ranges", "copy_narrowed_ranges",
+                  title="Every parameter whose Min/Max this patch narrows, as text on the clipboard: its module's range, and what each instance has"),
+            SEPARATOR,
             _item("Canvas size", items=sizes),
             _item("Stage white…", "stage_white")]
 
@@ -238,6 +241,9 @@ def _view(window, ctx):
                   title="Show the MIDI Learn buttons beside parameters, the clock and the Routers"),
             SEPARATOR,
             _item("Panes", items=panes),
+            _item("Now playing", "show_pane", {"pane": "now_playing", "show": True},
+                  title="The clips that are running, with their run time and the time remaining. "
+                        "File > Settings > Now playing page shows it to others, on their own phones"),
             _item("OSC monitor", "show_pane", {"pane": "monitor", "show": True},
                   title="The latest OSC messages and mapped MIDI and controller controls, and whether each was applied"),
             _item("Reset layout", "layout_reset"),

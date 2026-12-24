@@ -828,7 +828,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     # (layout.py), the Router's buses and the labels of quantize and follows choices
     config = app.json("/api/config")
     panes = config["layout"]
-    assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor"]   # no main view: Viewers
+    assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor", "now_playing"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
     assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Mapping pane (#66)
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
@@ -836,6 +836,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
     labels = config["choice_labels"]
     assert {"immediate", "next_beat", "next_bar", "its_wire", "selected"} <= set(labels)
+    assert config["quantizes"] == {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
     page, _ = app.get("/")
     for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "selected"',
                  b'["program", "preview"]', b'pane: "clock"'):

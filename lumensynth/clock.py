@@ -47,6 +47,8 @@ TAP_HISTORY = 4             # the tempo is averaged over the last 4 taps
 DEFAULT_BPM = 120.0
 DEFAULT_BEATS_PER_BAR = 4
 MAX_BEATS_PER_BAR = 16
+QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
+DEFAULT_QUANTIZE = "next_beat"                          # the global one's (MasterClock.quantize, #903)
 
 
 def valid_bpm(bpm):
@@ -247,6 +249,7 @@ class MasterClock:
         self.set_priority(DEFAULT_PRIORITY)
         self.beats_per_bar = DEFAULT_BEATS_PER_BAR
         self.restart = False            # modulators restart on the bar (those that ask the clock)
+        self.quantize = DEFAULT_QUANTIZE    # the global Quantize: where a module whose own is "global" lands (#903)
         self.held = False               # update() keeps the beat where it is (--hold-clock: tests)
         self.leader = None
         self.now = None
@@ -295,17 +298,19 @@ class MasterClock:
         return True
 
     def load(self, settings):
-        """A patch's "clock": {"priority": [ids], "beats_per_bar": n, "restart_on_bar": bool};
-        missing ones default (DEFAULT_PRIORITY, DEFAULT_BEATS_PER_BAR, off)."""
-        priority, beats, restart = self.read(settings)
+        """A patch's "clock": {"priority": [ids], "beats_per_bar": n, "restart_on_bar": bool,
+        "quantize": a QUANTIZE}; missing ones default (DEFAULT_PRIORITY, DEFAULT_BEATS_PER_BAR, off,
+        DEFAULT_QUANTIZE)."""
+        priority, beats, restart, quantize = self.read(settings)
         self.set_priority(priority)
         self.set_beats_per_bar(beats)
         self.restart = restart
+        self.quantize = quantize
 
     @staticmethod
     def read(settings):
         """What load would set from `settings`, changing nothing: (priority, beats_per_bar,
-        restart on the bar).
+        restart on the bar, the global Quantize).
         Raises (ValueError, TypeError, AttributeError) where load would, so a patch load can find
         out before it changes anything (scoobiekw/MagicLumenSynth#208)."""
         settings = settings or {}
@@ -313,12 +318,15 @@ class MasterClock:
         beats = int(settings.get("beats_per_bar", DEFAULT_BEATS_PER_BAR))
         restart = settings.get("restart_on_bar", False)
         restart = restart if isinstance(restart, bool) else restart in (0, 1) and bool(restart)   # true/false or 1/0; else off
-        return priority, beats if 1 <= beats <= MAX_BEATS_PER_BAR else DEFAULT_BEATS_PER_BAR, restart
+        quantize = settings.get("quantize")
+        return (priority, beats if 1 <= beats <= MAX_BEATS_PER_BAR else DEFAULT_BEATS_PER_BAR, restart,
+                quantize if quantize in QUANTIZE else DEFAULT_QUANTIZE)
 
     def settings(self):
         """The patch's "clock", as load takes it (restart_on_bar only when on, so a patch saved
-        without it is saved the same)."""
-        return {"priority": list(self.priority), "beats_per_bar": self.beats_per_bar,
+        without it is saved the same). "quantize" is always there: a patch without it is from
+        before the global Quantize (Host's _quantize_as_saved)."""
+        return {"priority": list(self.priority), "beats_per_bar": self.beats_per_bar, "quantize": self.quantize,
                 **({"restart_on_bar": True} if self.restart else {})}
 
     # ------------------------------------------------------------ running
@@ -339,22 +347,23 @@ class MasterClock:
         if take is not None:
             take(bpm, now)
 
-    def scaled_tempo(self, now, factor):
-        """The leader's tempo times `factor` (the master's before anything leads), or None outside
-        20-500 BPM: what ×2 or ÷2 would make it."""
+    def scaled_tempo(self, now, factor=1.0, step=0.0):
+        """The leader's tempo times `factor` plus `step` BPM (the master's before anything leads),
+        or None outside 20-500 BPM: what ×2, ÷2, +1 or −1 would make it."""
         leader = self.sources.get(self.leader)
         bpm = leader.bpm(now) if leader is not None else None
-        bpm = (bpm if valid_bpm(bpm) else self.bpm) * factor
+        bpm = (bpm if valid_bpm(bpm) else self.bpm) * factor + step
         return bpm if valid_bpm(bpm) else None
 
-    def scale_tempo(self, now, factor, share=True):
-        """Tap tempo's ×2 or ÷2 (/lumensynth/double_tempo, /lumensynth/halve_tempo, #532): the
-        leader's tempo times `factor` (scaled_tempo), for tap tempo while it leads, or as a tap's
+    def scale_tempo(self, now, factor=1.0, share=True, step=0.0):
+        """Tap tempo's ×2 or ÷2 (/lumensynth/double_tempo, /lumensynth/halve_tempo, #532), or +1 or
+        −1 BPM (`step`: /lumensynth/tempo_up, /lumensynth/tempo_down, #903): the
+        leader's tempo times `factor` plus `step` (scaled_tempo), for tap tempo while it leads, or as a tap's
         (`share`) for a leading source that takes a tempo (Link: its peers follow; tap tempo
         keeps in step). A source that only sends its own tempo (Pulse over OSC, Resolume) keeps
         leading at it: Pulse is told over OSC (pulse_out.py). Returns the new tempo, or None when
         nothing takes it (or it is outside 20-500 BPM)."""
-        bpm = self.scaled_tempo(now, factor)
+        bpm = self.scaled_tempo(now, factor, step)
         leader = self.sources.get(self.leader)
         take = getattr(leader, "take_tempo", None) if leader not in (None, self.tap) else None
         if bpm is None or not (leader in (None, self.tap) or share and take is not None):
@@ -463,5 +472,6 @@ class MasterClock:
     def status(self, now):
         return {"leader": self.leader, "bpm": self.bpm, "beat": self.beat,
                 "beats_per_bar": self.beats_per_bar, "restart_on_bar": self.restart,
+                "quantize": self.quantize,
                 "sources": [{"id": s.id, "reach": s.reach, "alive": bool(s.alive(now)), "bpm": s.bpm(now)}
                             for s in self.order()]}

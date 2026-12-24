@@ -262,6 +262,14 @@ _Avoid_: soap bubble (a bubble is curved; this is a flat film), thin-film interf
 The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo.
 _Avoid_: sync, transport (the show position)
 
+**Global Quantize**:
+When what waits for the Master clock lands (a Take, a crossfade's Auto, a Matrix's routing): Now, on the next Beat or on the next Bar. One for the patch, saved in it; a Router or Mixer follows it while its own Quantize is Global, the default, or has one of its own. A patch from before it keeps the Quantizes it had.
+_Avoid_: default quantize, launch quantize
+
+**Timing**:
+The controller's popout for the Master clock, opened by a button left of the crossfader that shows the Global Quantize: that Quantize, the tempo by 1 BPM, ÷2 and ×2, Resync, and the beats in a bar. Tap, with the tempo, stays on the strip, right of the crossfader. The only Quantize on the controllers.
+_Avoid_: tempo page, clock panel
+
 **Link**:
 Ableton Link: a network clock source that shares tempo and bars with other Link apps. It leads only while another Link app is in the session, and the host's bars line up with Link's.
 _Avoid_: Ableton sync, network clock (Pulse, Resolume and rtpMIDI are network sources too)
@@ -293,7 +301,7 @@ A source module's toggle for its Live input, on by default: while the module is 
 _Avoid_: standby, warm source
 
 **Media**:
-A source module that plays a video, audio or still file, or a folder of numbered images (#218). The host owns its play head, which runs free until a Show's Transport exists for it to follow, at a speed (negative plays backwards) between in and out points, looping, ping-ponging or once. Intra-frame video (Motion JPEG, DXV, HAP, ProRes) plays backwards and scrubs instantly; long-GOP video (H.264) does both slowly. It publishes its total run time and time remaining, in seconds, as Measurements, and plays an audio file to the host's audio device.
+A source module that plays a video, audio or still file, or a folder of numbered images (#218). The host owns its play head, which runs free until a Show's Transport exists for it to follow, at a speed (negative plays backwards) between in and out points, looping, ping-ponging or once. Intra-frame video (Motion JPEG, DXV, HAP, ProRes) plays backwards and scrubs instantly; long-GOP video (H.264) does both slowly. It publishes its total run time and time remaining, in seconds, as Measurements, and plays an audio file to the host's audio device. Its **off air** choice says what it does while it isn't on air: stop (wait at its start), pause (hold its place) or continue (play on unseen, the default) (#904).
 _Avoid_: clip (a span on a Show), player, movie
 
 **Countdown**:
@@ -435,6 +443,10 @@ _Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
 **Web controller**:
 The controller page the host serves to tablets and phones on TCP 9110 (`web_controller.py`, MagicLumenSynth#684; 9013 until 0.3.22), opened from the QR code in File > Settings > Web controller: the Perform view, Tap and the PTZ cameras, over a WebSocket. Its link carries a **pairing code**; a page without it is refused. Its control messages go the OSC server's way; its feedback is its own (one sender thread), not OSC feedback.
 _Avoid_: web remote, browser controller
+
+**Now playing**:
+The list of the running Media with their total run time and time remaining (`now_playing.py`, MagicLumenSynth#905): those on air first, then those playing on off air. It shows in the Now playing pane (View > Now playing) and on the **Now playing page**, which others in the production open on their own devices (TCP 9111, `now_playing_page.py`; File > Settings > Now playing page). The page can only be read: it has a server and a code of its own, and takes no controller's place. Its lines are Media; people may call them clips, but a **Clip** is a span on a Show.
+_Avoid_: clip list, cue list, viewer page (a **Viewer** is a module)
 
 **Controller window**:
 The Web controller's page in a window on the computer the app runs on (**Window > Controller**, MagicLumenSynth#906; a tab when the app is in a browser), to play with the mouse or a touch screen. It only plays: the host refuses its edits whatever Allow editing says. Served to this computer alone while the web controller is off, and takes no tablet's place, as the layout editor's window.
@@ -678,7 +690,7 @@ A page of its own, in the controller's Routing ▾ menu, for each Router outside
 _Avoid_: Routing page (it was Setup's dump of every Router's controls, before Routing settings)
 
 **Routing settings**:
-The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Source panel's Matrix included), and for one that picks between its Group's chains (the FX return's), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
+The controller's Setup page for what is set once before a show, not played: a line per Matrix outside the Groups (Source panel's included): its short label and its Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
 _Avoid_: Routing (the top bar's menu of Router pages)
 
 **Bus**:

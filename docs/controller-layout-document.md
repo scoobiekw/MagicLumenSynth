@@ -563,6 +563,7 @@ Not built yet:
 - what a Source panel's Popout opens: its controls aren't listed, moved or taken away one by one;
 - the panels of the chains a Group's Bus router picks between (#889): the same, and no widget
   can be made to show for one chain alone;
+- what Timing opens (#903): its button moves, its panel stays as generated;
 - typing a text on the controller (a text is shown);
 - one tab alone of what Perform shows on every tab (its strip).
 

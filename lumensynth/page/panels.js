@@ -229,6 +229,39 @@ const dmxPanel = (() => {
   return {update};
 })();
 
+// The Now playing pane (layout "now_playing", scoobiekw/MagicLumenSynth#905; View > Now playing shows
+// it): the running Media with their time remaining (GET /api/now_playing: now_playing.py), as the
+// read-only page others open draws them (now_playing.js). It asks only while it's on screen.
+const nowPlayingPanel = (() => {
+  let box = null, view, busy = false, asked = 0;
+  function build() {
+    box = Object.assign(document.createElement("div"), {className: "box", id: "now_playing"});
+    const share = Object.assign(document.createElement("button"), {className: "small np-share", textContent: "Share…",
+      title: "A page with this list for others in the production, on their own phones: its link and QR code"});
+    share.onclick = () => menubar.settings("Now playing page");
+    const list = document.createElement("div");
+    box.append(share, Object.assign(document.createElement("h2"), {textContent: "Now playing"}), list);
+    view = nowPlayingView(list);
+    $("parked").append(box);                // a pane: tiles places it
+  }
+  async function look() {
+    busy = true;
+    const sent = performance.now();
+    try { const answer = await api("/api/now_playing"); view.take(answer, (sent + performance.now()) / 2); }
+    catch (e) { /* the app is stopping */ }
+    busy = false;
+  }
+  function update() {
+    if (!box) build();
+    afterLayout("nowPlaying", () => {         // whether it's on screen: a layout read, after render's writes
+      if (box.offsetParent === null) return;
+      view.draw();
+      if (!busy && Date.now() - asked > 250) { asked = Date.now(); look(); }
+    });
+  }
+  return {update};
+})();
+
 // The OSC monitor pane (layout "monitor", MagicLumenSynth#145; View > OSC monitor shows it): the
 // latest OSC messages and mapped MIDI and controller controls (GET /api/monitor:
 // messages.ControlMonitor), newest first, each marked applied or ignored with the host's reason. A

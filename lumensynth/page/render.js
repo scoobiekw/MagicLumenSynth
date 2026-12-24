@@ -9,6 +9,7 @@ function renderClock(c) {
   $("leaderDot").classList.toggle("alive", !!(lead && lead.alive));
   $("leaderBpm").textContent = lead && lead.bpm && lead.id !== "tap" ? `${lead.bpm.toFixed(1)}` : "";
   if (document.activeElement !== $("beatsPerBar")) $("beatsPerBar").value = c.beats_per_bar;
+  if (document.activeElement !== $("globalQuantize")) $("globalQuantize").value = c.quantize;
   if (document.activeElement !== $("restartOnBar")) $("restartOnBar").checked = !!c.restart_on_bar;
 }
 const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
@@ -20,7 +21,8 @@ function settingsTabs() {
           {name: "Performing", sections: ["Blackout", "Keys"]},
           {name: "Files and memory", sections: ["Shaders folder", "History memory"]},
           {name: "TouchOSC", sections: ["Colour palette", "Serve to TouchOSC"]},
-          {name: "Web controller", sections: ["Web controller"]}];
+          {name: "Web controller", sections: ["Web controller"]},
+          {name: "Now playing page", sections: ["Now playing page"]}];
 }
 // The tab File > Settings opens at: the one holding `section` when that names one (a place that
 // points at it: File > Settings > Clock sources), else `kept`, the one opened last, while it is
@@ -238,7 +240,9 @@ function drawInstance(inst, s, u, shared) {
                                 Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])),
                                 (inst.pending || []).length > 0);
     u.presets.update(inst.presets || []);
-    u.measures.update((s.measures || []).filter(m => m.group === inst.name));
+    const measured = (s.measures || []).filter(m => m.group === inst.name);
+    u.measures.update(measured);
+    if (u.transport) u.transport.update(inst, measured, u.rowEls);
   }
   dimIdle(inst, !!s.thumbs_paused);
   showTally(u, inst);
@@ -309,6 +313,7 @@ function render(s) {
   afterLayout("shaders", () => shaderManagerPanel.update(s));      // it asks whether it's on screen: read once per frame
   dmxPanel.update(s);
   oscMonitorPanel.update();
+  nowPlayingPanel.update();
   audioPanel.update();
   mappingPane.update(s);
   canvasPane.update(s);

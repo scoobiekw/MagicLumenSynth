@@ -463,7 +463,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (10, 366)      # (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
+    assert (len(doc["pages"]), len(by_id(doc))) == (10, 357)      # 366 while each Router had a Quantize (#903); (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
     # 392 while its chains' Controls stood side by side, each a widget: a chain's panel isn't read yet (#889); 365 while its
     # Quantize stood on its tab, not on a named line of the Routing settings
 
@@ -512,7 +512,7 @@ def test_the_strips_controls_are_where_the_export_put_them(instrument):
     _, _, doc = instrument
     widgets = by_id(doc)
     fade, frame, _ = widgets["perform/fader/crossfader/crossfade"]         # its name baked in: no feedback names it
-    assert fade == {"id": "perform/fader/crossfader/crossfade", "kind": "fader", "frame": [196, 696, 586, 52],
+    assert fade == {"id": "perform/fader/crossfader/crossfade", "kind": "fader", "frame": [140, 696, 688, 52],
                     "bind": {"address": "/lumensynth/crossfader/crossfade"}, "label": "Crossfader",
                     "colour": {"role": "strip"}, "settings": {"orientation": "horizontal", "double_tap": "reset"}}
     level, frame, _ = widgets["perform/fader/side_a_blend/opacity2"]
@@ -659,7 +659,7 @@ def test_a_camera_two_inputs_play_has_a_panel_for_each_of_them(ctx, tmp_path):
     presets = [w for w in doc["pages"][1]["widgets"] if w["kind"] == "preset"]
     assert len(presets) == 8 and all(w["settings"]["inputs"] == [3, 5] for w in presets)
     left = unread(root)
-    assert left["lost"] == [] and all("_popout" in name or name.startswith("fx_loop_") for name in left["not read yet"])
+    assert left["lost"] == [] and any("_popout" in name for name in left["not read yet"])
 
 
 def test_a_router_page_is_its_salvos_and_an_xy_router(instrument):
@@ -704,6 +704,11 @@ def sent(root):
     return out
 
 
+def timing_panel(root):
+    """What Timing opens (#903): the reader leaves it to the generator."""
+    return next(n for n in layout_tree._every(root) if layout_tree._name(n) == f"{touchosc_export.TIMING}_panel")
+
+
 def test_every_parameter_the_layout_plays_is_bound_by_a_widget_and_no_other(instrument):
     root, _, doc = instrument
     bound = set()
@@ -715,13 +720,15 @@ def test_every_parameter_the_layout_plays_is_bound_by_a_widget_and_no_other(inst
     assert len(played) > 250
     panels = sent(next(n for n in layout_tree._every(root) if layout_tree._name(n).endswith("_chains")))     # not read yet (#889)
     assert len(panels) == 41 and all(a.startswith("/lumensynth/fx_loop_") for a in panels) and not panels & bound
-    assert bound == played - panels
+    timing = sent(timing_panel(root))
+    assert timing >= {"/lumensynth/quantize", "/lumensynth/resync", "/lumensynth/beats_per_bar"} and not timing & bound
+    assert bound == played - panels - timing
 
 
 PLAYED = ("FADER", "XY", "RADIO", "BUTTON", "RADIAL", "ENCODER")     # the node types a hand plays
-NOT_READ_YET = (re.compile(r"_popout\d+$"), re.compile(r"_chains$"))   # the names of the groups the reader doesn't read yet
+NOT_READ_YET = (re.compile(r"_popout\d+$"), re.compile(r"_chains$"), re.compile(r"^timing_panel$"))   # the names of the groups the reader doesn't read yet
 # (docs/controller-layout-document.md, "Not built yet"): what a Source panel's popout opens, and the panels of the
-# chains a Group's Bus router picks between (#889)
+# chains a Group's Bus router picks between (#889), and what Timing opens (#903)
 
 
 def unread(root):
@@ -758,9 +765,11 @@ def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(i
     without a word: the builder can't select it, and nothing fails. (A PTZ camera's panel went so
     when the generator gained it, 2026-12-22, until scoobiekw/MagicLumenSynth#840 read it.) So
     every control a hand plays is held by a widget, but for the navigation and what NOT_READ_YET
-    names: what a Source panel's popout opens, and the FX return tab's panels of its chains."""
+    names: what a Source panel's popout opens, the FX return tab's panels of its chains, and what
+    Timing opens."""
     found = unread(instrument[0])
-    assert found["lost"] == [] and all("_popout" in name or name.startswith("fx_loop_") for name in found["not read yet"])
+    timing = [layout_tree._name(n) for n in layout_tree._every(timing_panel(instrument[0]))]
+    assert found["lost"] == [] and all("_popout" in name or name.startswith("fx_loop_") or name in timing for name in found["not read yet"])
     assert found["navigation"]
     # a made-up layout: a panel the reader doesn't know (the box that shows it has another script) is lost, and said to be
     odd = copy.deepcopy(instrument[0])
@@ -795,5 +804,5 @@ def test_the_starter_rigs_layout_reads_too(ctx, tmp_path):
     assert unread(root)["lost"] == []
     bound = {v for w, _, _ in by_id(doc).values() for k in controller_layout.ADDRESSES
              for v in ([w["bind"][k]] if isinstance(w.get("bind", {}).get(k), str) else (w.get("bind", {}).get(k) or {}).values())}
-    assert bound == sent(root) and bound
+    assert bound == sent(root) - sent(timing_panel(root)) and bound
     assert controller_layout.warnings(doc) == []

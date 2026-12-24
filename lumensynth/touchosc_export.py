@@ -61,7 +61,9 @@ from . import short_labels
 from .bus_router import is_bus_router
 from .controller_layout import MADE
 from .controller_layout import TOUCH
+from .host import BEATS_PER_BAR
 from .host import BPM_ADDRESS
+from .host import CLOCK_SOURCE
 from .host import DOUBLE_TEMPO
 from .host import FILTER_SET_ADDRESS
 from .host import FILTER_SET_LOADED
@@ -71,6 +73,7 @@ from .host import LABEL
 from .host import LOOPS
 from .host import PARAM_ADDRESS
 from .host import PENDING
+from .host import QUANTIZE_ADDRESS
 from .host import RESYNC
 from .host import ROUTER_INPUTS
 from .host import ROUTER_LABELS
@@ -78,6 +81,8 @@ from .host import SALVO_ADDRESS
 from .host import SALVO_LOADED
 from .host import SHORT_LABEL
 from .host import TAP
+from .host import TEMPO_DOWN
+from .host import TEMPO_UP
 from .host import armable
 from .manifest import BYPASS
 from .manifest import MIX
@@ -2721,9 +2726,9 @@ BLEND_STEPS = ("alpha", "mask", "add", "add_50", "difference", "difference_50",
 CHAIN_BLENDS = ("alpha", "add", "difference", "difference_inverted")     # beside a panel of chains (_chain_panels)
 CHAIN_COLUMN_W = 96                     # the column they stand in, a Take over them
 BLEND_ROOM = 10                         # the steps a blend mode's row is as wide as (its ten modes before)
-BUS_BASICS = ("program", "preview", "take", "quantize")
-MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
-SETTINGS = ("quantize", matrix.USE_TAKE)  # a Router's basics set once: on Setup's Routing settings page
+BUS_BASICS = ("program", "preview", "take")       # not its Quantize: the controller has the global one alone (#903)
+MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE)   # after its crosspoints
+SETTINGS = (matrix.USE_TAKE,)           # a Router's basics set once: on Setup's Routing settings page
 SETTINGS_TAB = "Routing settings"
 COLOURS_TAB = "Colours"
 CONTROLS = ("float", "choice", "toggle", "trigger", "color")             # the parameter types with a control
@@ -2779,10 +2784,22 @@ SALVO_AREA = HEAD_H + 2 * BUTTON        # a Matrix page's Salvos: their names ov
 XY_PER_LINE = 8                         # a Matrix page's sources a line (an XY router panel's)
 BYPASS_H = BUTTON                       # an effect group's Bypass button: its name bar, over it
 MASTER = "master"                       # the Perform view's level of this name: at the right, under its Group's tab
-CROSSFADER_X = 196
-TEMPO_BUTTONS = (("half_tempo", "÷2", HALVE_TEMPO), ("double_tempo", "×2", DOUBLE_TEMPO),
-                 ("resync", "Resync", RESYNC))  # tap tempo's ÷2, ×2 and Pulse's Resync (#532)
-TEMPO_W = 70
+TAP_W = 176                             # Tap, at the crossfader's right, with the tempo
+TEMPO_BUTTONS = (("tempo_down", "−1", TEMPO_DOWN), ("tempo_up", "+1", TEMPO_UP), ("half_tempo", "÷2", HALVE_TEMPO),
+                 ("double_tempo", "×2", DOUBLE_TEMPO), ("resync", "Resync", RESYNC))   # in the Timing popout (#532, #903)
+TIMING = "timing"                       # the popout's button, at the crossfader's left; its panel, timing_panel
+TIMING_W = 120
+TIMING_STEPS = (("immediate", "Now"), ("next_beat", "Beat"), ("next_bar", "Bar"))
+TIMING_BARS = range(2, 9)               # the beats in a bar it offers
+TIMING_NAME_W, TIMING_LINE_H = 150, 64  # its lines: their names' width, their height
+TIMING_SCRIPT = """\
+-- Shows and hides a panel for MagicLumenSynth (the Timing popout's button and its Close, #903): its tag names the panel.
+function onValueChanged(key)
+  if key ~= "x" or self.values.x < 0.5 then return end
+  local p = self.parent:findByName(self.tag) or root:findByName(self.tag, true)
+  if p ~= nil then p.visible = not p.visible end
+end
+"""
 TAP_COLOUR = (0.45, 0.45, 0.5)
 XY = re.compile(r"^(.*)([xy])$")
 XY_PAIRS = {"pan": "tilt"}              # pairs named otherwise: a PTZ head's pan (X) and tilt (Y)
@@ -3910,8 +3927,7 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
     its Preview, the page's full width (room for many chains); under it the rows of the Group's
     other Controls, and at the right a column of its Take over the Group's first blend mode, its
     CHAIN_BLENDS one under another; {"router": its id, "frame": the panels' on the page,
-    "chains": [(input, [(item, frame in the panel)])], "quantize": the router's Quantize's Slot, for
-    Setup's Routing settings, or None}), each chain's `slots` laid out alone in the room left, so
+    "chains": [(input, [(item, frame in the panel)])]}), each chain's `slots` laid out alone in the room left, so
     its controls are as big as a page of one chain's would have them.
     None where there is no such router, or its chains have no Control, or the layout doesn't hold
     (a Control of the Group's that isn't a row, a chain too big for the panel): the Group's page
@@ -3954,8 +3970,7 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
         if left or any(item[0] in ("fader", "xy") and f[3] < MIN_BODY for item, f in items):
             return None
         panels.append((k + 1, items))
-    return placed, {"router": rid, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels,
-                    "quantize": basic.get("quantize")}
+    return placed, {"router": rid, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
 
 
 def _every_item(page):
@@ -4660,7 +4675,6 @@ def plan(patch, instances):
 
     master = next((pp.group_of.get(e["param"][0]) for e in perform.of(patch)
                    if (e.get("name") or "").lower() == MASTER), None)
-    set_once = []                                   # Quantizes off their Group's page: on the Routing settings
     for g in pp.groups:
         if g["id"] not in placed and g["id"] != master:
             slots = own(g)
@@ -4669,8 +4683,6 @@ def plan(patch, instances):
                 pages.append({"targets": 1, "top": False, "items": chosen[0], "more": False, "panels": chosen[1]})
                 seen.update((ip[0].id, ip[1].id) for item, _ in _every_item(pages[-1])
                             if item[0] in ("bypass", "name_bar") for ip in item[1].present)
-                if chosen[1]["quantize"] is not None:
-                    set_once.append((chosen[1]["router"], [chosen[1]["quantize"]]))
                 tabs.append((_group_tab(pp, g, 0), len(pages) - 1, 1))
             elif slots:
                 tabs += [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
@@ -4703,7 +4715,7 @@ def plan(patch, instances):
     # Routing ▾ and Setup's Routing settings (GLOSSARY.md): a Router outside the Groups that isn't a
     # Source panel's gets a page of its own in Routing ▾, what is played in a show (a Matrix's crosspoints in
     # use, a Bus router's Program and Preview, and Take, a Matrix's only where Use take is on); each
-    # Router's Quantize and Use take, set once, a line each on the Routing settings page (with a Source panel
+    # Matrix's Use take, set once, a line each on the Routing settings page (with a Source panel
     # Matrix's Take while its Use take is on: the Source panel has no room). touchosc_serve's
     # patch_signature keeps each Matrix's Use take, so the layout is made again as it flips
     own_pages, settings = {}, []
@@ -4739,7 +4751,6 @@ def plan(patch, instances):
                 pages[k]["router"] = rid
         matrix_tabs += [(_group_tab(pp, {"id": rid, "name": instances[rid].name}, k), n, "matrix", 1)
                         for k, n in enumerate(ids)]
-    settings += set_once
     if settings:
         pages.append({"targets": 1, "top": True, "items": [], "settings": settings})
         top.append((SETTINGS_TAB, len(pages) - 1, "routing", 1))
@@ -5367,8 +5378,8 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
     """The part under the pages, as the rig's: the tab row, a colour per tab (perform_colours);
     under each tab its level (the Perform view's of the tab's text, else of an instance that tab
     alone plays), in its tab's colour; the level named Master at the right, under its Group's
-    tabs, as the others; a line of the Perform view's choices and buttons; Tap, the
-    crossfader (the Perform view's first number), ÷2, ×2 and Resync along the bottom. ([nodes],
+    tabs, as the others; a line of the Perform view's choices and buttons; Timing (_timing), the
+    crossfader (the Perform view's first number) and Tap along the bottom. ([nodes],
     the Perform view's slots it had no room for)."""
     out = []
     w = SIZE[0] - 2 * MARGIN
@@ -5424,19 +5435,63 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
         else:
             out += _button_nodes(s.key, s, (x, LINES_Y, rw, LINE_H), colour, text_inside=True)
         x += rw + GAP
-    tap = (MARGIN, BOTTOM_Y, CROSSFADER_X - MARGIN - GAP * 2, BOTTOM_H)      # its label, the tempo
+    tap = (SIZE[0] - MARGIN - TAP_W, BOTTOM_Y, TAP_W, BOTTOM_H)      # its label, the tempo
+    opens, panel = _timing((MARGIN, BOTTOM_Y, TIMING_W, BOTTOM_H))
+    out += opens
     out += button("tap", "Tap", TAP, tap, TAP_COLOUR)[:1] + [
         label("tap_label", "Tap", (tap[0] + GAP, tap[1] + 2, 60, 18), 11),
         readout("tap_bpm", BPM_ADDRESS, (tap[0], tap[1] + 10, tap[2], tap[3] - 10), "", 24)]
-    end = SIZE[0] - MARGIN - len(TEMPO_BUTTONS) * (TEMPO_W + GAP)
     if crossfader is not None:
-        frame = (CROSSFADER_X, BOTTOM_Y, end - CROSSFADER_X - GAP, BOTTOM_H)
+        left = MARGIN + TIMING_W + 2 * GAP
+        frame = (left, BOTTOM_Y, tap[0] - 2 * GAP - left, BOTTOM_H)
         out += [_fader_nodes(pp, crossfader.key, crossfader, frame, colour, orientation=1),
                 label(crossfader.key + "_name", crossfader.text, frame, 14)]
+    return out + [panel], overflow                  # last: over everything of Perform's
+
+
+def _timing(frame):
+    """The Timing popout (#903): its button at `frame`, showing the global Quantize, and its panel, hidden,
+    over Perform's pages: the tab row, the levels, Tap and the crossfader stay in reach. A line each: the
+    global Quantize; the tempo's steps, ÷2, ×2, Resync, the tempo and what leads the clock; the beats in a
+    bar. ([the button's nodes], the panel)."""
+    x, y, w, h = frame
+    panel = f"{TIMING}_panel"
+
+    def opens(name, text, at, size):
+        return [node("BUTTON", name, at, [prop("color", "c", TAP_COLOUR), prop("buttonType", "i", 0), prop("tag", "s", panel),
+                                          prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
+                label(f"{name}_label", text, at if name != TIMING else (at[0], at[1] + 2, at[2], 18), size)]
+    out = opens(TIMING, "Timing", frame, 11) + [
+        readout(f"{TIMING}_shows", QUANTIZE_ADDRESS + LABEL, (x, y + 14, w, h - 14), "", 20)]
+    pw, body = SIZE[0], (PAGE_H - BUTTON - 2 * GAP - 2 * MARGIN - 3 * TIMING_LINE_H) // 2
+    kids = [node("BUTTON", f"{panel}_shield", (0, 0, pw, PAGE_H),       # the page under it takes no touch
+                 [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False),
+                  prop("outline", "b", False)], values=value("x", 0) + value("touch", "false")),
+            node("BOX", f"{panel}_back", (0, 0, pw, PAGE_H), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
+                                                              prop("background", "b", True), prop("outline", "b", False)]),
+            label(f"{panel}_heading", "Timing", (MARGIN, GAP, pw - 2 * MARGIN - TAKE_W - GAP, BUTTON), 16),
+            *opens(f"{panel}_close", "Close", (pw - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON), 16)]
+    x0, wide = MARGIN + TIMING_NAME_W, pw - 2 * MARGIN - TIMING_NAME_W
+
+    def line(k, name, text):
+        top = BUTTON + 2 * GAP + MARGIN + k * (TIMING_LINE_H + body)
+        kids.append(label(f"{panel}_{name}_name", text, (MARGIN, top, TIMING_NAME_W - GAP, TIMING_LINE_H), 16))
+        return top
+    top = line(0, "quantize", "Quantize")
+    kids.extend(row(f"{TIMING}_quantize", "names", QUANTIZE_ADDRESS, TIMING_STEPS, (x0, top, wide, TIMING_LINE_H), TAP_COLOUR))
+    top = line(1, "tempo", "Tempo")
+    each = wide * 0.7 / len(TEMPO_BUTTONS)
     for n, (name, text, address) in enumerate(TEMPO_BUTTONS):
-        frame = (end + GAP + n * (TEMPO_W + GAP), BOTTOM_Y, TEMPO_W, BOTTOM_H)
-        out += button(name, text, address, frame, TAP_COLOUR)[:1] + [label(name + "_label", text, frame, 16)]
-    return out, overflow
+        at = (round(x0 + n * each), top, round(each) - GAP, TIMING_LINE_H)
+        kids.extend(button(name, text, address, at, TAP_COLOUR)[:1] + [label(name + "_label", text, at, 18)])
+    left = round(x0 + len(TEMPO_BUTTONS) * each)
+    kids += [readout(f"{TIMING}_bpm", BPM_ADDRESS, (left, top, pw - MARGIN - left, 40), "", 26),
+             readout(f"{TIMING}_source", CLOCK_SOURCE, (left, top + 40, pw - MARGIN - left, TIMING_LINE_H - 40), "", 13)]
+    top = line(2, "bar", "Beats in a bar")
+    kids.extend(row(f"{TIMING}_bar", "numbers", BEATS_PER_BAR, [(str(n), str(n)) for n in TIMING_BARS],
+                    (x0, top, wide, TIMING_LINE_H), TAP_COLOUR))
+    return out, node("GROUP", panel, (0, TOP_H, pw, PAGE_H), [prop("background", "b", False), prop("interactive", "b", True),
+                                                                prop("visible", "b", False)], children=kids)
 
 
 def _tab_targets(pages, tabs):
@@ -5750,31 +5805,23 @@ def _matrix_page_nodes(pp, name, inst, slots, colour):
 
 
 SETTINGS_NAME_W = 200                   # the Routing settings page: a Router's name at a line's left,
-SETTINGS_STEP_W = 130                   # its Quantize's steps this wide, its Use take beside them
 SETTINGS_PITCH = LINE_H + 2 * GAP       # a line each Router
 
 
 def _settings_page_nodes(pp, name, lines, colour):
     """Setup's Routing settings page (GLOSSARY.md): a line per Router, [(its id, [its Slots of SETTINGS])],
-    top to bottom: its short label (following it), its Quantize as a row of Now, Beat, Bar in one
-    column under "Quantize", its Use take, a Matrix's, as an on/off button named inside, beside it, and
-    a Source panel's Matrix's Take after that while its Use take is on."""
+    top to bottom: its short label (following it), its Use take, a Matrix's, as an on/off button named
+    inside, beside it, and a Source panel's Matrix's Take after that while its Use take is on."""
     out = []
-    quantize_w = 3 * SETTINGS_STEP_W
-    x_q = MARGIN + SETTINGS_NAME_W
-    x_u = x_q + quantize_w + 2 * GROUP_GAP
-    out.append(label(f"{name}_quantize_heading", "Quantize", (x_q, MARGIN, quantize_w, HEAD_H), 12))
+    x_u = MARGIN + SETTINGS_NAME_W
     for k, (rid, slots) in enumerate(lines):
-        y = MARGIN + HEAD_H + GAP + k * SETTINGS_PITCH
+        y = MARGIN + k * SETTINGS_PITCH
         text = _group_tab(pp, {"id": rid, "name": pp.instances[rid].name}, 0)
         out.append(label(f"{name}_{rid}_name", str(text), (MARGIN, y, SETTINGS_NAME_W - GAP, LINE_H),
                          big_text_size(str(text), SETTINGS_NAME_W - GAP), follow=followed([[text.follow]], [str(text)])))
         for slot in slots:
-            if slot.kind == "choice":
-                out += _row_nodes(pp, slot.key, slot, (x_q, y, quantize_w, LINE_H), colour, named=False)
-            else:
-                x = x_u if slot.kind == "toggle" else x_u + TAKE_MAX + 2 * GROUP_GAP
-                out += _button_nodes(slot.key, slot, (x, y, TAKE_MAX, LINE_H), colour, text_inside=True)
+            x = x_u if slot.kind == "toggle" else x_u + TAKE_MAX + 2 * GROUP_GAP
+            out += _button_nodes(slot.key, slot, (x, y, TAKE_MAX, LINE_H), colour, text_inside=True)
     return out
 
 
