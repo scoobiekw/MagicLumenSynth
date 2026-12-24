@@ -439,15 +439,18 @@ def test_the_fx_return_level_at_0_leaves_the_projector_the_mirrors_mix_to_the_bi
 
 
 def test_the_fx_return_level_at_1_is_the_chains_picture_of_this_frames_whole_mix(ctx):
-    """With the send on its input 2, the Mirrors mix by a wire of its own, the chain on Program is
-    given this frame's whole picture (no Re-entry, so nothing to confirm and no frame's wait), and
-    at level 1 in Alpha the Projector shows what the chain makes of it. A chain whose Effects are
-    all at Mix 0 passes its picture on untouched, so the Projector then shows this frame's Mirrors
-    mix, which is not the frame before's."""
+    """The send starts on its input 2, the Mirrors mix by a wire of its own, so as the patch opens
+    the level's 1 is the whole picture through the effects: the chain on Program is given this
+    frame's whole picture (no Re-entry, so nothing to confirm and no frame's wait), and at level
+    1 in Alpha the Projector shows what the chain makes of it. A chain whose Effects are all at
+    Mix 0 passes its picture on untouched, so the Projector then shows this frame's Mirrors mix,
+    which is not the frame before's."""
+    patch = bundled.read(NAME)
+    send = next(i for i in patch["instances"] if i["id"] == "fx_loop_send")
+    assert (send["module"], send["params"]["program"], send["params"]["preview"]) == ("router", 2, 1)
     with host(ctx) as h:
-        h.load_patch(bundled.read(NAME))
+        h.load_patch(patch)
         assert h.apply_control_message("/lumensynth/fx_loop/return", [1.0])
-        assert h.apply_control_message("/lumensynth/fx_loop_send/program", [2])
         assert h.apply_control_message("/lumensynth/fx_loop_router/program", [2])       # Kaleidoscope, RGB shift
         for k in range(1, 6):
             h.set_time(k / 30)
@@ -482,7 +485,6 @@ def test_the_fx_return_in_add_or_screen_lays_the_effects_over_the_picture(ctx, m
         h.load_patch(bundled.read(NAME))
         assert h.apply_control_message("/lumensynth/fx_loop/return_blend", [mode])
         assert h.apply_control_message("/lumensynth/fx_loop/return", [level])
-        assert h.apply_control_message("/lumensynth/fx_loop_send/program", [2])
         assert h.apply_control_message("/lumensynth/fx_loop_router/program", [3])       # Edges, Delay
         for k in range(1, 12):
             h.set_time(k / 30)
@@ -493,14 +495,12 @@ def test_the_fx_return_in_add_or_screen_lays_the_effects_over_the_picture(ctx, m
 
 
 def test_the_send_on_its_input_1_gives_the_chains_the_source_matrixs_fx_send_as_before(ctx):
-    """The send starts on its input 1, the Source matrix's FX send, so the chains get any one
-    Source as they did: here Plasma, laid over the picture by the level."""
-    patch = bundled.read(NAME)
-    send = next(i for i in patch["instances"] if i["id"] == "fx_loop_send")
-    assert (send["module"], send["params"]["program"]) == ("router", 1)
+    """Switched to its input 1, the Source matrix's FX send, the send gives the chains any one
+    Source as they had it before the level: here Plasma, laid over the picture by the level."""
     with host(ctx) as h:
-        h.load_patch(patch)
+        h.load_patch(bundled.read(NAME))
         inst = h.graph.instances["fx_loop_send"]
+        assert h.apply_control_message("/lumensynth/fx_loop_send/program", [1])
         assert routers.inputs_in_use(inst) == 2
         assert routers.input_labels(inst, dict(h.graph.instances), h.patch()["groups"])[:2] == ["FX send", "Mirrors"]
         assert h.apply_control_message("/lumensynth/sources/output8", [13])              # Plasma
@@ -514,11 +514,11 @@ def test_the_send_on_its_input_1_gives_the_chains_the_source_matrixs_fx_send_as_
 
 def test_a_safe_salvo_idles_the_fx_return_too_with_its_level_up(ctx):
     """The send's Bus router keeps no Preview running (Keep Preview off), so with the level up and
-    the whole picture sent, Safe: Cam 1 still leaves only the camera and the Projector running."""
+    the whole picture sent, as it is when the patch opens, Safe: Cam 1 still leaves only the
+    camera and the Projector running."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
         assert h.apply_control_message("/lumensynth/fx_loop/return", [1.0])
-        assert h.apply_control_message("/lumensynth/fx_loop_send/program", [2])
         h.set_time(1 / 30)
         h.run_frame()
         assert set(STAGES) | set(FX_CHAINS[0]) <= set(h.status()["ran"])
@@ -599,7 +599,7 @@ def test_a_sides_viewer_shows_the_side_with_its_effects_as_a_preview(ctx, side, 
 
 def test_the_windows_viewers_keep_no_fx_chain_running(ctx):
     """FX (slot 7) is off A2's and B2's Preview, and the one Viewer that follows Selected starts
-    on the send's Preview, the Mirrors mix, which is on air: with every Viewer of the window
+    on the send's Preview, the Source matrix's FX send (Cam 1), which is on air: with every Viewer of the window
     shown, nothing runs but what ran without them, and the Viewers. (With FX lined up on A2 and
     B2 and a Viewer on each picker's Preview, the window kept the first chain and the return
     running.)"""
@@ -616,7 +616,7 @@ def test_the_windows_viewers_keep_no_fx_chain_running(ctx):
         for k in range(4, 7):
             h.set_time(k / 30)
             h.run_frame()
-        assert h.viewers()["view_preview"]["shows"] == ("mirrors_mix", "picture")
+        assert h.viewers()["view_preview"]["shows"] == ("sources", "output8")
         assert set(h.status()["ran"]) == unshown | set(WINDOW)
         assert not {i for chain in FX_CHAINS for i in chain} & unshown
 

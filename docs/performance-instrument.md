@@ -124,7 +124,7 @@ Source matrix (#548): inputs 1-25 the Sources (the inputs, 5 clips, generators: 
   ISF, Shadertoy, Pattern), 26 on the Re-entries (Side A, Side B, Composition, Mirrors, FX return)
   outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX -> every source picker's inputs 1-7
   output FX send -> the FX chains' send (a Bus router: FX send, or the Mirrors mix by a wire of
-  its own, #882) -> one of four chains -> back as FX return
+  its own, where it starts, #882) -> one of four chains -> back as FX return
 
 side A (Group)                         side B (Group, a copy)
   Bus router (source 1) -> Color/Geometry      the same

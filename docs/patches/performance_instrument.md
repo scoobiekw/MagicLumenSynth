@@ -32,7 +32,8 @@ It teaches five ideas:
   crossfade: half of each side in the middle, on every curve. The first and last twentieth of the
   fader's travel are landing zones: Side A alone, and Side B alone. Auto moves the position
   evenly, so it follows the curve too.
-- **A loop through another effect.** The Matrix's **FX send** output goes into a MilkDrop preset's
+- **A loop through another effect.** With the chains' send switched to it, the Matrix's **FX
+  send** output goes into a MilkDrop preset's
   Picture in, and the result comes back into the Matrix as **FX return**, as the SpoutJam deck
   did. The sides, the composition and the mirrors come back too (the **Re-entries**), so any of
   them can be sent through the FX chain or played in a slot.
@@ -40,8 +41,8 @@ It teaches five ideas:
   level, on the strip after Mirrors, lays the FX chain's picture over everything, the logo and the
   mirrors included: at 0 the picture is untouched, at 1 (blend Alpha) it is the whole picture
   through the effects, and in Add or Screen the effects are laid over the untouched picture, as a
-  mixing desk's return. The chains are sent either the Matrix's FX send or, by a wire of its own,
-  this frame's whole picture.
+  mixing desk's return. The chains are sent this frame's whole picture, by a wire of its own, as
+  the patch opens; switched, the Matrix's FX send.
 
 What to look for: **Side A** shows Deck 1 (Spiral Bloom), **Side B** shows Deck 2 (Shader Tide),
 and **Program**, between them, shows the two differenced: black where they agree, colour where
@@ -66,7 +67,8 @@ Source matrix (Matrix Router, Quantize immediate)
           20-25 empty, for your own
           26-30 Side A, Side B, Composition, Mirrors, FX return (the Re-entries)
   outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX -> every source picker's inputs 1-7
-          FX send -> FX loop send (Bus Router: 1 FX send, 2 the Mirrors mix by a wire of its own)
+          FX send -> FX loop send (Bus Router: 1 FX send; 2 the Mirrors mix by a wire of its own,
+            where it starts)
             -> FX return (Group): one of four chains (Bus Router) -> input 30, and its level (below)
 
 Side A source 1, Side A source 2 (Bus Routers: inputs 1-7, the Matrix's outputs; the Preview Viewer shows what one lines up)
@@ -116,7 +118,7 @@ what is sent.
 |---|---|
 | **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
 | **ndi_ptz** | the same without `x`, `y` and `zoom`, plus the camera's own: `pan`, `tilt`, `ptz_zoom`; `focus_mode` (autofocus) and `focus` (where the focus is, near to far: set it with autofocus off; with it on, it follows the camera, and its wheel says AUTO). On both controllers `ptz_zoom` and `focus` are wheels: two full drags take either from one end of its range to the other; `exposure_mode`, and `iris`, `shutter` and `gain` (with the exposure on manual; iris and shutter also in their priority mode); `max_speed` (how fast it pans, tilts and zooms); `preset`, `recall`. Its Nest page plays the camera only, laid out as the head on its Setup page, with buttons 1-8 for its presets (a tap recalls, a hold stores); its colour and geometry are on its Setup page |
-| **fx_loop** (FX return) | `trails` (Feedback's decay), `twirl` (Twirl's angle), `segments` (the Kaleidoscope's), `rgb_turn` (RGB shift's rotate), `edge_level` (Edges' threshold), `echo` (Delay's, in beats), `send_mix` (how strongly MilkDrop draws the sent picture in); `return` (the FX return's level over the whole picture: the strip's FX return) and `return_blend` (its blend: Alpha, Add, Screen and the Compositor's others); which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; what the chains are sent is the send's Bus router's, `/lumensynth/fx_loop_send/program` (1 the Source matrix's FX send, `/lumensynth/sources/output8`; 2 the Mirrors mix, this frame's whole picture) |
+| **fx_loop** (FX return) | `trails` (Feedback's decay), `twirl` (Twirl's angle), `segments` (the Kaleidoscope's), `rgb_turn` (RGB shift's rotate), `edge_level` (Edges' threshold), `echo` (Delay's, in beats), `send_mix` (how strongly MilkDrop draws the sent picture in); `return` (the FX return's level over the whole picture: the strip's FX return) and `return_blend` (its blend: Alpha, Add, Screen and the Compositor's others); which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; what the chains are sent is the send's Bus router's, `/lumensynth/fx_loop_send/program` (1 the Source matrix's FX send, `/lumensynth/sources/output8`; 2 the Mirrors mix, this frame's whole picture, where it starts) |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror`, `s1_black`, `s1_white`, `s1_threshold`, `s1_softness` (its Luma key) and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `invert`, `x`, `y`, `zoom`, `rotate`; on its TouchOSC page also the logo's blend, the Composition's `logo_mode` (`/lumensynth/composition/logo_mode`) |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`; `hue_shift` (Hue rotate) and `saturation`, the whole composition's colour; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate`; `logo_mode` (the logo's blend: the Compositor's, so the Composition's Control, laid out on the Logo page, `"touchosc_page": "logo"`) |
@@ -173,14 +175,18 @@ the composition's level of the crossfader's picture (the logo stays over it).
   than before.
 - **The send has a wire of its own from the Mirrors mix.** The chains are fed by a Bus Router,
   **FX loop send** (`fx_loop_send`): input 1 the Matrix's FX send (any Source, as before), input 2
-  the Mirrors mix. On input 2 the effects get this frame's whole picture, where the Mirrors
+  the Mirrors mix. It starts on input 2, so as the patch opens the level's 1 is the whole picture
+  through the effects. On input 2 the effects get this frame's whole picture, where the Mirrors
   Re-entry through the Matrix is a frame behind and asks to be confirmed. The return is laid over
   the picture after the point the send is taken from, so it is never in its own send. The Router
   sits just outside the Group, as the sides' pickers do, and its Preview only selects: a Safe
   Salvo still idles everything. The return's own Color and Geometry are gone: they were neutral,
   and cost two passes whenever the loop ran.
-- **Slot 7 still plays the return in a side**, through the Matrix as before. With the send on the
-  Mirrors mix that is video feedback (the side is part of what is sent), one frame behind.
+- **Slot 7 still plays the return in a side**, through the Matrix. While the send is on the
+  Mirrors mix, as it starts, slot 7 plays the whole picture back into itself: the side is part of
+  what is sent, so it is video feedback, one frame behind. Switch the send to FX send
+  (`/lumensynth/fx_loop_send/program 1`, the FX return tab's Program row) and slot 7 plays one
+  Source through the effects, as it did before the level.
 - **A copy of the patch saved before #882 keeps its own routing** and plays as it did: open the
   bundled patch again to get the level.
 - **Every Bus router's Preview only selects** (Keep Preview off, GLOSSARY.md): what it lines up
@@ -279,13 +285,14 @@ the composition's level of the crossfader's picture (the logo stays over it).
   blends (`mode`): Difference Inverted, Add, Alpha. Then its curves
   (`/lumensynth/crossfader/curve`): Ease at centre to linger in the blend, Equal power for an
   Alpha fade that keeps its brightness.
-- Line FX (slot 7, the FX return) up on Side A's source 2 (`/lumensynth/side_a_src2/preview 7`)
-  and bring the **Preview** tab to the front to watch it; send Shader Tide into the FX chain
-  (`/lumensynth/sources/output8 12`), then Take it (`/lumensynth/side_a_src2/take`).
-- Put the whole picture through the effects: set the send to the Mirrors mix
-  (`/lumensynth/fx_loop_send/program 2`, the FX return tab's Program row) and raise the strip's
-  **FX return**. Then set Return blend to Add and bring the level to half: the effects over the
-  untouched picture. Pick another chain on the same tab (Chain Program).
+- Play one Source through the effects in a slot: switch the send to FX send
+  (`/lumensynth/fx_loop_send/program 1`), line FX (slot 7, the FX return) up on Side A's source 2
+  (`/lumensynth/side_a_src2/preview 7`) and bring the **Preview** tab to the front to watch it;
+  send Shader Tide into the FX chain (`/lumensynth/sources/output8 12`), then Take it
+  (`/lumensynth/side_a_src2/take`).
+- Put the whole picture through the effects: raise the strip's **FX return** (the send starts
+  on the Mirrors mix). Then set Return blend to Add and bring the level to half: the effects over
+  the untouched picture. Pick another chain on the FX return tab (Chain Program).
 - Turn up side A's `kaleidoscope` and its `segments`, and side B's `delay`.
 - Turn up side A's `twirl` and watch it swing on the beat; then side B's `rgb_shift`, and turn
   its `rgb_rotate`.

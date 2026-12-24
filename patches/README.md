@@ -262,7 +262,7 @@ re-entering after them. Its outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip and 
 are every source picker's inputs 1-7; FX send feeds the FX return (`fx_loop`): four chains
 (Feedback and Twirl, Kaleidoscope and RGB shift, Edges and Delay, a MilkDrop preset) on a Bus
 router's inputs, only the one on Program running. The chains are sent through a Bus router of
-their own, `fx_loop_send`: FX send, or the Mirrors mix by a wire of its own (#882). No slot starts on a MilkDrop generator, and every
+their own, `fx_loop_send`: the Mirrors mix by a wire of its own, where it starts, or FX send (#882). No slot starts on a MilkDrop generator, and every
 Bus router's Preview only selects (Keep Preview off).
 Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
 routers (`side_a_src1`, `side_a_src2`: Program, Preview, Take) just outside it, since a

@@ -414,8 +414,8 @@
       "module": "router",
       "name": "FX loop send",
       "params": {
-        "program": 1,
-        "preview": 2,
+        "program": 2,
+        "preview": 1,
         "quantize": "immediate",
         "keep_preview": false
       }
