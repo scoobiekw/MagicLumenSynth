@@ -166,7 +166,32 @@ def test_a_clip_that_follows_the_show_counts_as_the_others_do(host, clip, rate, 
     assert line(host)["state"] == {"ended": "ended", "waiting": "stopped"}.get(state, "paused")
 
 
+@pytest.mark.parametrize("params, place, state", [
+    ({"loop": "once"}, 10.0, "waiting"),                      # past its end: the show is on its way back to it
+    ({"loop": "loop", "start_at": 5}, 4.0, "ended"),           # before its start, and heading away
+    ({"loop": "once", "start_at": 5}, 4.0, "ended"),
+])
+def test_in_a_show_running_backwards_a_clip_it_is_outside_of_doesnt_count(host, clip, params, place, state):
+    through_a_mixer(host, file=clip, follow=True, **params)
+    show(host, "rate", -1)
+    show(host, "locate", place)
+    run(host, host.time)
+    show(host, "play")
+    run(host, host.time)
+    before = line(host)
+    play(host, 0.2)
+    assert (before["state"], line(host)["state"], line(host)["remaining"]) == (state, state, before["remaining"])
+
+
 # ---------------------------------------------------------------- which are listed, and where they show
+
+def test_a_bypassed_clip_shows_nothing_so_it_isnt_on_air(host, clip):
+    through_a_mixer(host, file=clip)
+    play(host, 0.2)
+    host.apply_control_message("/lumensynth/m1/bypass", [1])
+    play(host, 0.1)
+    assert (line(host)["on_air"], line(host)["where"], line(host)["state"]) == (False, [], "playing")
+
 
 def test_a_clip_playing_on_off_air_is_listed_as_off_air_with_its_time_right(host, clip):
     through_a_mixer(host, file=clip, off_air="continue")

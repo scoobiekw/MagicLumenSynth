@@ -140,7 +140,9 @@ class MediaService:
             if ok:
                 elapsed = show.position - float(params["start_at"])
                 t.place(elapsed)
-                self._publish(m, t, t.playing, params, show.rate, before=elapsed < 0)
+                past = t.loop == "once" and elapsed * abs(t.rate) > t.span
+                outside = None if elapsed >= 0 and not past else "ended" if past == (show.rate >= 0) else "waiting"
+                self._publish(m, t, t.playing, params, show.rate, outside=outside, bypassed=self.graph.bypassed(inst))
             return
         held = self._hold(inst, params)
         if held == "stop" and self._held != "stop":
@@ -158,7 +160,7 @@ class MediaService:
             inst.values.set("playing", [playing])
         self._light(t, playing)
         if ok:
-            self._publish(m, t, playing, params, held=held)
+            self._publish(m, t, playing, params, held=held, bypassed=self.graph.bypassed(inst))
             if held and m.frames:           # the frame it comes back on air with, ready for the cut
                 self.player.want(m.index_at(t.position), t.heading())
 
@@ -232,13 +234,14 @@ class MediaService:
             store.withdraw(self, stale)
         self.name, self.offered = name, keys
 
-    def _publish(self, m, t, playing, params, show_rate=1.0, before=False, held=None):
-        """Its Measurements, its sound and what Now playing says of it. `before`: the show it follows
-        hasn't reached its start; `held`: the off_air choice holding it."""
+    def _publish(self, m, t, playing, params, show_rate=1.0, outside=None, held=None, bypassed=False):
+        """Its Measurements, its sound and what Now playing says of it. `outside`: the show it follows
+        is outside its span, "waiting" on its way there or "ended" on its way off, else None; `held`:
+        the off_air choice holding it; `bypassed`: its picture isn't shown."""
         measured = t.measures(show_rate)
         values = {f"{self.name}/{k}": v for k, v in measured.items()}
-        self.playing_now = now_playing.times(self.name, self.opened[0], m, t, measured, playing, show_rate, before, held,
-                                             m.kind == "audio" and float(params["volume"]) > 0)
+        self.playing_now = now_playing.times(self.name, self.opened[0], m, t, measured, playing, show_rate, outside, held,
+                                             m.kind == "audio" and float(params["volume"]) > 0, bypassed)
         if m.kind == "audio":
             level = 0.0
             if playing and float(params["volume"]) > 0:
