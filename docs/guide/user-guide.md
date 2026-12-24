@@ -94,6 +94,7 @@ Each **parameter** is in real units: degrees, nanometres, beats. Beside a number
 
 **Min/Max** at the top of a panel shows two more boxes per number. They narrow the slider to the part you want
 to play, for this instance. MIDI, OSC and Modulators then cover that part too.
+**Edit > Copy narrowed ranges** copies a list of every number this patch narrows, to paste into a message or a note.
 
 Right-click a parameter to show it in the Perform view, put it on its Group, or copy its OSC address.
 

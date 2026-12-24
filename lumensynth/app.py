@@ -256,6 +256,8 @@ HTTP API (JSON in and out):
   GET  /api/used_by?id=       Used by (used_by.py, #476): what uses that module, {"ok", "patches",
                               "groups", "presets" (names), "running" (the running patch has it),
                               "text": the details' line, "warning": Delete's (#477), "" if unused}
+  GET  /api/narrowed_ranges   Edit > Copy narrowed ranges (narrowed_ranges.py, #907): {"ok", "text":
+                              a line for each parameter whose Min/Max the running patch narrows, "" for none}
   GET  /api/audio[?devices=1] the Audio pane: {"settings" (settings.read_audio), "defaults",
                               "devices" (audio.devices: inputs, then output devices, kind
                               "output"; only with devices=1, else None), "status": {"capturing",
@@ -1844,6 +1846,11 @@ class App:
         return {"ok": True}
 
     @needs_host
+    def narrowed_ranges(self, host):
+        """The Ranges the running patch narrows, as text (GET /api/narrowed_ranges, #907)."""
+        return {"ok": True, "text": host.narrowed_ranges(self.patch_name)}
+
+    @needs_host
     def used_by(self, host, module_id):
         """What uses a module (GET /api/used_by, #476): the libraries' index, built again for each
         ask (used_by.Index.build reads only the files saved since), and the running patch, as it
@@ -2899,6 +2906,8 @@ def _handler(app):
             if path == "/api/canvas/wizard":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.canvas_wizard({k: v[0] for k, v in q.items()}))
+            if path == "/api/narrowed_ranges":
+                return self._json(app.narrowed_ranges())
             if path == "/api/used_by":
                 return self._json(app.used_by(urllib.parse.parse_qs(query).get("id", [""])[0]))
             if path == "/api/audio":
