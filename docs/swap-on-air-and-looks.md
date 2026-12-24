@@ -16,7 +16,7 @@ before the gate is called.
 
 ## 1. Choices for the maintainer
 
-Each has a recommendation; the rest of the document assumes it.
+**Decided by the maintainer, 2026-12-23: all seven as recommended.** The rest of the document assumes them.
 
 1. **How a Swap crossfades.** Recommended: a **standby** Group beside the Group, with a Mixer between
    them that is always in the patch. A Swap loads the new chain into the standby, where nothing is on
