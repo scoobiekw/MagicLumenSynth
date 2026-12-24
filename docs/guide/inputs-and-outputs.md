@@ -6,7 +6,7 @@ How pictures come in, how they leave, and how to place them on projectors.
 
 | Module | Receives |
 |---|---|
-| **Camera In** | A USB camera or capture device |
+| **Camera In** | A USB camera or capture device. One Camera In for each camera: to use its picture in more places, wire it to them, or send it through a **Matrix** |
 | **Media** | A video, audio or image file, or a folder of numbered images |
 | **Texture In** | Spout (Windows) or Syphon (Mac), from another app on this computer |
 | **NDI In** | NDI, over the network |

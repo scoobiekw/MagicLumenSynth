@@ -133,6 +133,17 @@ def test_a_source_that_never_gives_a_frame_gets_its_thumbnail_when_the_wait_is_u
         assert thumbnails(host, thumbs, 0.3) == []
 
 
+def test_a_thumbnail_taken_without_its_source_is_taken_again_once_the_source_gives_a_frame(ctx):
+    """A camera plugged in late, or freed by another Camera In (#891): black when the wait is up,
+    then once more with its picture, and not again."""
+    with Host((4, 4), ctx=ctx, receivers=Receivers(after=1.5 * WAIT)) as host:
+        host.load_patch(rig())
+        host.watch(["in1"])                                     # running, as a source on air is
+        thumbs = Thumbnails(settle=HOLD, wait=WAIT)
+        assert [seen for _, seen in thumbnails(host, thumbs, 2 * WAIT)] == [False, True]
+        assert thumbs.waiting == [] and thumbnails(host, thumbs, 0.3) == []
+
+
 def test_the_wait_is_longer_than_the_settle():
     assert Thumbnails().wait > THUMB_SETTLE
 
