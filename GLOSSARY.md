@@ -521,6 +521,10 @@ _Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Colour map, Delay, Displace, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Strobe, Twirl, Watercolour). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
+**At rest**:
+An Effect that shows its input unchanged this frame and so isn't drawn: what reads it reads its input's wire, as behind a Bypass, and it costs the GPU nothing. An Effect is at rest at Mix 0, a Blur also at Amount 0, and a Color or a Geometry also with every value neutral, at any Mix: nothing graded, and nothing flipped, moved, turned, scaled, mirrored or tiled (scoobiekw/MagicLumenSynth#887). It is decided frame by frame from the values the pass would see, so a modulated value rests the Effect on the frames it is neutral, a value still gliding or carried by Weight draws until it arrives, and a Geometry that has spun draws until its turn is taken out (set Rotate). It still draws where its picture wouldn't be its input bit for bit: at Half size, on another kind than a picture, with a field wired to one of its neutral values, while another of its outputs is read, and on a feedback wire.
+_Avoid_: bypassed (the performer's switch), idle (not on air or previewed), holding (it drew, and keeps that picture)
+
 **Key**:
 An Effect that makes part of its picture transparent: by a screen's colour (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
 _Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
@@ -690,7 +694,7 @@ Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use
 _Avoid_: cut (a direct cut to Program skips Preview), transition
 
 **Compositor**:
-A module that draws its picture inputs, its Layers, over each other in its own order (at first the highest input nearest the front), each with its own opacity and blend mode; later also placed on the canvas with its own position, size and rotation.
+A module that draws its picture inputs, its Layers, over each other in its own order (at first the highest input nearest the front), each with its own opacity and blend mode; later also placed on the canvas with its own position, size and rotation. Showing one layer alone (opacity 1, every other wired layer at 0, in any mode but Intersect and the masks, which leave nothing of a layer on nothing) it cuts to that layer as a Router does: it isn't drawn, and what reads it reads the layer's wire (scoobiekw/MagicLumenSynth#884).
 _Avoid_: layer stack, mixer (two pictures, crossfaded), stage
 
 **Layer**:
@@ -698,7 +702,7 @@ One picture input of a Compositor, with its place in the stack, its opacity and 
 _Avoid_: track (the Show's, which feeds a layer), pattern layer (Magic Moire Studio's), input (its port)
 
 **Mixer**:
-A module that combines two pictures, A and B, by a blend mode and a crossfade.
+A module that combines two pictures, A and B, by a blend mode and a crossfade. Landed on one side (the first and last twentieth of the crossfade) it cuts to that side as a Router does, in every mode: it isn't drawn, the other side needn't run, and what reads it reads that side's wire (scoobiekw/MagicLumenSynth#884).
 _Avoid_: crossfader (the Mixer's control), A/B sides
 
 **Mask mode**:

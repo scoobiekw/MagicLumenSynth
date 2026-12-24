@@ -193,6 +193,44 @@ def test_the_re_entries_close_their_loops_on_the_matrix_so_nothing_upstream_wait
         assert h.graph.feedback == {("sources", f"input{n}") for n in range(26, 31)}
 
 
+def test_a_re_entry_costs_nothing_until_a_slot_shows_it(ctx):
+    """The five Re-entries are feedback wires into the Source matrix, and its output 7 shows the FX
+    return whether or not a picker shows slot 7. At Show no slot shows one: the Matrix draws no
+    output, no wire is copied, and each side's Blur, at Amount 0 with a Re-entry leaving it, is at
+    rest with its passes (scoobiekw/MagicLumenSynth#885, #886); nor with FX send on the Mirrors'
+    Re-entry, as no chain runs while the FX return's level is down (#882, #884). A1 on slot 7 draws
+    output 7, and output 8 for the chain it shows, and copies the FX return and the Mirrors' mix
+    those read; under a Safe Salvo nothing of it is drawn."""
+    def frames(h, k):
+        """Three frames from frame k: what the Matrix drew, which wires were copied, who ran a pass."""
+        g = h.graph
+        drawn, copied, runs, small = dict(g.port_runs), dict(g.copies), dict(g.runs), dict(g.pre_runs)
+        for n in range(k, k + 3):
+            h.set_time(n / 30)
+            h.run_frame()
+        return ({key: v - drawn.get(key, 0) for key, v in g.port_runs.items() if v != drawn.get(key, 0)},
+                {key: v - copied.get(key, 0) for key, v in g.copies.items() if v != copied.get(key, 0)},
+                {iid for iid, v in g.runs.items() if v != runs.get(iid, 0)},
+                {iid for iid, v in g.pre_runs.items() if v != small.get(iid, 0)})
+
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        frames(h, 1)                                                    # past the load's glides
+        blurs = {"side_a_blur", "side_b_blur"}
+        assert blurs <= set(h.status()["ran"]) and all(h.graph.resting(h.graph.instances[b]) for b in blurs)
+        assert frames(h, 4)[:2] == ({}, {})
+        assert not (blurs | {"sources"}) & frames(h, 7)[2] and not blurs & frames(h, 10)[3]
+        h.apply_control_message("/lumensynth/side_a_src1/program", [7])     # slot 7, the FX return
+        frames(h, 13)                                                   # past the picker's quantize
+        fx_return = tuple(h.graph.instances["sources"].wires["input30"])
+        assert frames(h, 16)[:2] == ({("sources", "output7"): 3, ("sources", "output8"): 3},
+                                     {fx_return: 3, ("mirrors_mix", "picture"): 3})
+        h.apply_control_message("/lumensynth/destinations/salvo/load", ["Safe: Cam 1"])
+        frames(h, 19)
+        drawn, copied, ran, _ = frames(h, 22)
+        assert (drawn, copied) == ({}, {}) and "sources" not in ran
+
+
 def test_a_generator_runs_only_while_an_output_routes_it(ctx):
     """The Matrix reads only the inputs its outputs show (on_air.py): a generator no slot shows is
     idle, and routing it to Deck 1 puts it on air. At load no slot shows a MilkDrop generator

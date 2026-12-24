@@ -13,6 +13,13 @@
 // picture. The kaleidoscope mirror is retired (manifest "retired_choices"): the Kaleidoscope
 // module took it over (scoobiekw/MagicLumenSynth#586), and it is kept, as it was, for the
 // patches that have it.
+//
+// With every value neutral (the manifest's "rests", scoobiekw/MagicLumenSynth#887: nothing flipped,
+// moved, turned, scaled, mirrored or tiled; the pivot and the edge mode then change nothing) the
+// picture is the input's texel as it came, bit for bit: the host then runs no pass and passes the
+// input on, and this pass, where it still draws (at Half size, on another kind, in a loop), must
+// give the same. The mapping itself lands a rounding off the pixel's centre, which bleeds a
+// neighbour in by as much.
 uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;
@@ -54,6 +61,11 @@ vec4 tap(ivec2 i, ivec2 size)           // one source texel, through the edge mo
 void main()
 {
     if (plug_picture == 0) { picture = vec4(0.0); return; }
+    if (flip_h == 0 && flip_v == 0 && position_x == 0.0 && position_y == 0.0 && rotate == 0.0 && spin == 0.0
+            && scale == 1.0 && scale_x == 1.0 && scale_y == 1.0 && mirror == 0 && tiles == 1.0) {
+        picture = lumen_picture(texelFetch(in_picture, ivec2(gl_FragCoord.xy), 0), kind_picture);
+        return;                         // neutral: every pixel its own source pixel (the manifest's "rests")
+    }
     vec2 res = resolution;
     ivec2 size = ivec2(res);
     // position -> rotate -> scale about the pivot, undone for this output pixel

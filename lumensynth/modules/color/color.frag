@@ -6,6 +6,12 @@
 // nothing clips them but the stages that must (posterize, threshold). The result is decoded to
 // linear light (negatives to 0) and premultiplied again, as every Picture wire carries it. Any kind reads as
 // its picture.
+//
+// With every value neutral (the manifest's "rests", scoobiekw/MagicLumenSynth#887) the picture is the
+// input's texel as it came, bit for bit: the host then runs no pass and passes the input on, and
+// this pass, where it still draws (at Half size, on another kind, in a loop), must give the same.
+// The grade itself gives the input back only to a rounding (sRGB there and back, the alpha divided
+// out and multiplied in again).
 uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;
@@ -99,10 +105,20 @@ vec3 grade(vec3 c)
     return swap(c, channel_swap);
 }
 
+bool neutral()                          // the manifest's "rests", value for value
+{
+    return in_black == 0.0 && in_white == 1.0 && levels_gamma == 1.0 && out_black == 0.0 && out_white == 1.0
+        && gain_r == 1.0 && gain_g == 1.0 && gain_b == 1.0 && offset_r == 0.0 && offset_g == 0.0 && offset_b == 0.0
+        && hue_shift == 0.0 && saturation == 1.0 && value == 1.0
+        && brightness == 0.0 && contrast == 1.0 && gamma == 1.0 && tint_amount == 0.0 && posterize == 0.0
+        && threshold == 0 && invert == 0 && channel_swap == 0;
+}
+
 void main()
 {
     if (plug_picture == 0) { picture = vec4(0.0); return; }
     vec4 v = lumen_picture(texelFetch(in_picture, ivec2(gl_FragCoord.xy), 0), kind_picture);
+    if (neutral()) { picture = v; return; }
     float a = v.a;
     vec3 original = a > 0.0 ? encode(v.rgb / a) : vec3(0.0);
     vec3 c = grade(original);
