@@ -93,12 +93,12 @@ function control(inst, p) {
     const slider = Object.assign(document.createElement("input"), {type: "range", min: 0, max: 1000, step: 1});
     const box = Object.assign(document.createElement("input"), {type: "number", step: boxStep(p)});
     const unit = Object.assign(document.createElement("span"), {className: "unit", textContent: p.unit});
-    slider.oninput = () => send(addr + "/norm", slider.value / 1000);
+    slider.oninput = () => send(addr, curveReal(p, slider.value / 1000));     // not /norm, which its Travel narrows (#908)
     slider.ondblclick = reset;
     box.onchange = () => { const v = parseFloat(box.value); if (Number.isFinite(v)) send(addr, v); };
     const val = document.createElement("span"); val.className = "val"; val.append(box, unit);
     row.append(slider, val);
-    // Its Range in this patch (Min..Max, #284): the slider's full travel covers it. The instance's
+    // Its Range in this patch (Min..Max, #284): the whole slider covers it. The instance's
     // Min/Max button shows these boxes; Reset goes back to the manifest's range.
     const panel = Object.assign(document.createElement("div"), {className: "rangepanel"});
     const step = p.whole ? 1 : "any";
@@ -121,6 +121,7 @@ function control(inst, p) {
     };
     lo.onchange = hi.onchange = sendRange;
     back.onclick = () => { for (const input of [lo, hi]) input.classList.remove("bad"); send(addr + "/range"); };
+    const showTravel = travelStrip(p, addr, row, slider);       // what live controls cover of it (#908)
     rangePanel = panel;                     // after the modulator's button and panel: see below
     // A rate's line under its slider: ÷2 and ×2 halve and double it, stopping at its range's ends
     // (the host's /halve and /double, learnable on MIDI); a rate per bar below 1 also reads as bars a turn
@@ -143,6 +144,7 @@ function control(inst, p) {
                     if (slow) { const t = slowRate(q.value, p.unit); if (slow.textContent !== t) slow.textContent = t; }
                     const [a, b] = q.range || p.range, [fa, fb] = q.full_range || p.range;
                     p.range = [a, b];               // the modulator's Window reads it
+                    showTravel(q);
                     const ranges = `${a} ${b} ${fa} ${fb}`;
                     const typing = [lo, hi].includes(document.activeElement) || lo.classList.contains("bad");
                     const boxesRight = lo.value === fmt(a) && hi.value === fmt(b);   // a refused pair puts them back
@@ -415,12 +417,9 @@ function modulatorPanel(p, addr, row) {
   const band = Object.assign(document.createElement("span"), {className: "window"});
   const [lo0, hi0] = M.window, WIN = {min: M.window_default.min, max: M.window_default.max};
   const win = {...WIN};
-  let dragging = null, sentAt = 0;     // a state from before the last send can't move the handles back
   const readout = Object.assign(document.createElement("span"), {className: "modwindow"});
   const real = v => {                    // 0..1 along the curve -> the parameter's units
-    if (p.type !== "float") return fmt(v);
-    const [lo, hi] = p.range;
-    return fmt(p.curve === "log" ? lo * (hi / lo) ** v : lo + v * (hi - lo));
+    return fmt(p.type === "float" ? curveReal(p, v) : v);
   };
   const placeWindow = () => {
     const a = Math.min(win.min, win.max), b = Math.max(win.min, win.max);
@@ -429,21 +428,10 @@ function modulatorPanel(p, addr, row) {
     readout.textContent = `Min ${real(win.min)}  Max ${real(win.max)}`;
   };
   const handles = {};
-  for (const k of [lo0, hi0]) {
-    const h = handles[k] = Object.assign(document.createElement("span"), {className: "handle " + k,
+  for (const k of [lo0, hi0]) handles[k] = Object.assign(document.createElement("span"), {className: "handle " + k,
       title: (k === lo0 ? "Min" : "Max") + ": drag to set the window the modulated value stays in; double-click resets"});
-    h.onpointerdown = e => { dragging = k; h.setPointerCapture(e.pointerId); e.preventDefault(); };
-    h.onpointermove = e => {
-      if (dragging !== k) return;
-      const r = track.getBoundingClientRect();
-      win[k] = Math.round(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * 1000) / 1000;
-      placeWindow();
-      sentAt = performance.now();
-      send(mod + k, win[k]);
-    };
-    h.onpointerup = h.onpointercancel = h.onlostpointercapture = () => { dragging = null; sentAt = performance.now(); };
-    h.ondblclick = () => { win[k] = WIN[k]; placeWindow(); sentAt = performance.now(); send(mod + k, win[k]); };
-  }
+  const setWindow = (k, v) => { win[k] = v; placeWindow(); send(mod + k, v); };
+  const held = dragHandles(track, handles, {move: (k, v) => setWindow(k, Math.round(v * 1000) / 1000), reset: k => setWindow(k, WIN[k])});
   track.append(band, base, live, handles[lo0], handles[hi0]);
   if (p.type !== "float") base.hidden = live.hidden = true;
   panel.append(readout, track);
@@ -465,7 +453,7 @@ function modulatorPanel(p, addr, row) {
     depth.parentNode.hidden = !m;
     track.hidden = readout.hidden = !m;
     if (!m) { now.textContent = ""; return; }
-    if (!dragging && performance.now() - sentAt > 500 && m[lo0] !== undefined) {
+    if (!held() && m[lo0] !== undefined) {
       win[lo0] = m[lo0]; win[hi0] = m[hi0];
     }
     placeWindow();                         // its readout follows the parameter's Range too

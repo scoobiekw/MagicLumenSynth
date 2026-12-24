@@ -3823,7 +3823,7 @@ class _Patch:
         v = inst.values.coerce(p, [v]) if v is not None else None
         v = inst.values.targets[p.id] if v is None else v
         try:
-            n = to_norm(p, v, inst.values.range(p))
+            n = inst.values.travel_norm(p, v) if p.type == "float" else to_norm(p, v)
         except (TypeError, ValueError, ZeroDivisionError):
             return 0
         return round(min(max(n, 0.0), 1.0), 6)

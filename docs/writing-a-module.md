@@ -596,7 +596,7 @@ Keys for a choice:
 
 How to choose:
 
-- **Range:** the whole range is the travel of a fader (`/norm`, `host.py:70`). Pick one that is
+- **Range:** the whole range is what a fader covers (`/norm`, `host.py:70`). Pick one that is
   useful from end to end, not the widest that works.
 - **Choices:** add new ones **at the end** only. A choice travels as its place in the list, so a new
   one in the middle changes what the later ones mean (`tests/test_choice_order.py:1`).

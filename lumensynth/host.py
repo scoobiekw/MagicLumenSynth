@@ -77,6 +77,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (no args: back
                                            to its manifest's range); its slider and /norm cover it
+    /lumensynth/<instance>/<param>/travel <from> <to>   a float's Travel in this patch (#908): the
+                                           span inside its Range that /norm covers, and so every
+                                           live control and its feedback (no args: the whole Range)
     /lumensynth/<instance>/<rate>/halve    a rate parameter's ÷2 and ×2 buttons (#279): halve or
     /lumensynth/<instance>/<rate>/double   double it as set, clamped to its range (any argument or
                                            none; triggers() lists them, so MIDI learns them)
@@ -424,7 +427,7 @@ from .viewers import shows
 STAGE_WHITE_RANGE = (1800.0, 10000.0)       # K
 PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "transport", "instances", "wires", "measures_out",
                 "measure_triggers", "shaders", "ffgl", saved_colours_module.FIELD)    # what load_patch reads
-INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "range", "per_beat",
+INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "range", "travel", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
@@ -648,9 +651,9 @@ def _kept(raw, m):
     """What a patch instance of an FFGL plugin's module holds for parameters the module doesn't
     have (a placeholder has none; another version of the plugin may lack some): kept as it is,
     so saving the patch keeps it ({"params": {...}, "glide": ..., "depth": ..., "range": ...,
-    "mods": ..., "per_beat": [...]})."""
+    "travel": ..., "mods": ..., "per_beat": [...]})."""
     out = {}
-    for key in ("params", "glide", "depth", "range", "mods"):
+    for key in ("params", "glide", "depth", "range", "travel", "mods"):
         d = raw.get(key)
         if isinstance(d, dict):
             unknown = {k: copy.deepcopy(v) for k, v in d.items() if m.parameter(k) is None}
@@ -1013,7 +1016,8 @@ class Host:
             seed = _seed(raw.get("seed"), iid)
             instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
                                                      _per_beat(raw), raw.get("mods"), seed,
-                                                     ranges=raw.get("range") if isinstance(raw.get("range"), dict) else None),
+                                                     ranges=raw.get("range") if isinstance(raw.get("range"), dict) else None,
+                                                     travel=raw.get("travel")),
                                       name=str(raw.get("name", iid)), seed=seed,
                                       extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS},
                                       kept=_kept(raw, m) if m.plugin is not None or m.missing else {},
@@ -1206,6 +1210,7 @@ class Host:
                 kept = inst.kept
                 mods = {**kept.get("mods", {}), **v.mod_settings()}
                 ranges = {**copy.deepcopy(kept.get("range", {})), **v.range_settings()}
+                travel = {**copy.deepcopy(kept.get("travel", {})), **v.travel_settings()}
                 instances.append({
                     **copy.deepcopy(inst.extra), "id": inst.id, "module": inst.manifest.id,
                     **({"version": inst.manifest.version} if inst.manifest.version else {}),    # (a stand-in's
@@ -1215,6 +1220,7 @@ class Host:
                                   if p.type != "trigger" and (not p.follows or p.id in v.overrides)}},
                     "glide": {**kept.get("glide", {}), **v.glide_override},
                     "depth": {**kept.get("depth", {}), **v.depths}, **({"range": ranges} if ranges else {}),
+                    **({"travel": travel} if travel else {}),
                     "per_beat": sorted({*kept.get("per_beat", ()), *v.per_beat}), **({"mods": mods} if mods else {})})
                 for port, (src, out) in inst.wires.items():
                     wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
@@ -1702,7 +1708,7 @@ class Host:
 
     def resolve(self, address):
         """(instance, parameter, suffix) for a control address, or None if the host has no such
-        parameter. suffix is "", "norm", "depth", "range", a rate's "halve" or "double", a
+        parameter. suffix is "", "norm", "depth", "range", "travel", a rate's "halve" or "double", a
         modulator's "mod/<setting>[/norm]", "now", "norm/now" or "glide". A
         Group's Control's address (/lumensynth/<group>/<control>...) gives its inner parameter's."""
         parts = [p for p in address.lower().split("/") if p]
@@ -1720,7 +1726,7 @@ class Host:
         p = inst.manifest.parameter(parts[2]) if inst else None
         mod = len(parts) >= 5 and parts[3] == "mod" and parts[4] in MOD_SETTINGS and (
             len(parts) == 5 or (parts[5] == "norm" and parts[4] in NORM_SETTINGS))
-        if p is None or not (suffix in ("", "norm", "depth") or mod or (suffix in ("range", "glide") and p.type == "float")
+        if p is None or not (suffix in ("", "norm", "depth") or mod or (suffix in ("range", "travel", "glide") and p.type == "float")
                              or (suffix in SCALES and p.rate) or (suffix in NOW_SUFFIXES and p.type != "trigger")):
             return None
         return inst, p, suffix
@@ -1765,7 +1771,8 @@ class Host:
         parts = suffix.split("/")
         if suffix == "" and p.type in ("float", "choice"):
             try:
-                return to_norm(p, inst.values.targets[p.id], inst.values.range(p))
+                v = inst.values.targets[p.id]
+                return inst.values.travel_norm(p, v) if p.type == "float" else to_norm(p, v)
             except (KeyError, ValueError, ZeroDivisionError):   # read for every target: one odd value isn't all
                 return None
         if len(parts) == 2 and parts[0] == "mod" and parts[1] in NORM_SETTINGS:
@@ -1846,7 +1853,7 @@ class Host:
 
     def _control_message(self, address, args, source=None, sender=None, touched=None):
         """apply_control_message's work, under the lock, without telling the listeners. A message
-        that set a parameter's value or depth and nothing else (not a Trigger, not held for a Take
+        that set a parameter's value, depth or Travel and nothing else (not a Trigger, not held for a Take
         or queued for its point, not a Matrix's routing) adds (instance id, parameter id) to `touched`: the
         listeners hear of those alone (control_listeners), where listing every value of a big
         patch for each message of a fader's stream cost the frames several ms each (#669)."""
@@ -1873,6 +1880,8 @@ class Host:
                 ok = inst.values.set_range(p.id, args)
                 if ok:
                     self._stop_fade(inst, p.id)         # an Auto running stops inside the new Range
+            elif suffix == "travel":
+                ok = inst.values.set_travel(p.id, args)
             elif suffix in SCALES:                      # a rate's ÷2 or ×2: its arguments ignored
                 ok = inst.values.scale(p.id, SCALES[suffix])
                 if ok:
@@ -1884,7 +1893,7 @@ class Host:
                 ok = inst.values.set_depth(p.id, args)
             else:
                 ok = self._hand_value(inst, p, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
-            if ok and touched is not None and (suffix == "depth" or suffix in VALUE_SUFFIXES) \
+            if ok and touched is not None and (suffix in ("depth", "travel") or suffix in VALUE_SUFFIXES) \
                     and not (p.type == "trigger" or p.quantize or _routes(inst, p)):
                 touched.append((inst.id, p.id))
             why = NOT_A_VALUE
@@ -2151,11 +2160,12 @@ class Host:
             self._copied_parameter = {
                 "name": self._param_name(inst, p), "type": p.type, "follows": p.follows if value is FOLLOWS else None,
                 "value": copy.deepcopy(self.graph.values(inst)[p.id] if value is FOLLOWS else value),
-                "mod": inst.values.mod_settings().get(p.id), "range": inst.values.range_settings().get(p.id)}
+                "mod": inst.values.mod_settings().get(p.id), "range": inst.values.range_settings().get(p.id),
+                "travel": inst.values.travel_settings().get(p.id)}
 
     def paste_parameter(self, target, param_id):
         """Paste parameter settings: a parameter of the copied one's type, of any module, takes its
-        value, modulator (or none) and Range (or none: its module's whole range), in one step of
+        value, modulator (or none), Range (or none: its module's whole range) and Travel, in one step of
         Undo, none when nothing changes. The value is in real units; where the two parameters' ranges
         differ, Values.fit brings both inside the target's. {"note": how the value differs from the
         copied one, "" when it doesn't}. Raises ValueError, changing nothing: nothing copied, a
@@ -2169,9 +2179,10 @@ class Host:
             if p.type != copied["type"]:
                 raise ValueError(f"{copied['name']} is a {copied['type']} and {name} a {p.type}: "
                                  "a parameter's settings go only onto one of its type")
-            value, span, note = copied["value"], None, ""
+            value, span, travel, note = copied["value"], None, None, ""
             if p.type == "float":
                 value, span = inst.values.fit(p, value, copied["range"])
+                travel = inst.values.fit_travel(p, copied["travel"], span)
             elif inst.values.coerce(p, [value]) is None:
                 raise ValueError(f"{name} has no choice {value!r}")
             if copied["follows"] and copied["follows"] == p.follows:
@@ -2180,7 +2191,7 @@ class Host:
                 note = f"{name} is set to {value:g}, the nearest it takes to {copied['value']:g}"
             changed = self._record_states(instance_values.parameter_label(copied["name"], name), {inst.id: {
                 "only": p.id, "params": {p.id: value}, "mods": {p.id: copied["mod"]} if copied["mod"] else {},
-                "ranges": {p.id: span} if span else {}}})
+                "ranges": {p.id: span} if span else {}, "travel": {p.id: travel} if travel else {}}})
         if changed:
             self._changed()
         return {"note": note}
@@ -2208,21 +2219,22 @@ class Host:
         return instance_values.carried(inst.manifest, lambda p: _routes(inst, p))
 
     def _parameter_state(self, inst, pid):
-        """The part of inst's state that is parameter pid's: its value, modulator and Range (host locked)."""
+        """The part of inst's state that is parameter pid's: its value, modulator, Range and Travel (host locked)."""
         v = inst.values
         return {"only": pid, "params": {pid: copy.deepcopy(self._now_value(inst, inst.manifest.parameter(pid)))},
                 "mods": {k: m for k, m in v.mod_settings().items() if k == pid},
-                "ranges": {k: r for k, r in v.range_settings().items() if k == pid}}
+                "ranges": {k: r for k, r in v.range_settings().items() if k == pid},
+                "travel": {k: r for k, r in v.travel_settings().items() if k == pid}}
 
     def _state(self, inst, controls=False):
         """Instance inst's state as instance_values.py has it (host locked): each value where it is
         set (_now_value: waiting for its quantize or held for Take included). `controls`: its
-        Ranges and glide times too (what Reset to defaults clears, and so its undo step keeps)."""
+        Ranges, Travels and glide times too (what Reset to defaults clears, and so its undo step keeps)."""
         v = inst.values
         state = {"params": {p.id: copy.deepcopy(self._now_value(inst, p)) for p in self._carried(inst)},
                  "depth": dict(v.depths), "per_beat": sorted(v.per_beat), "mods": v.mod_settings()}
         if controls:
-            state.update(ranges=v.range_settings(), glide=dict(v.glide_override))
+            state.update(ranges=v.range_settings(), travel=v.travel_settings(), glide=dict(v.glide_override))
         return state
 
     def _put_state(self, inst, state):
@@ -2234,12 +2246,16 @@ class Host:
         if only is not None:                            # one parameter's: the rest as it is now
             state = {"params": state["params"], "depth": {}, "per_beat": v.per_beat,
                      "mods": {**{k: m for k, m in v.mod_settings().items() if k != only}, **state["mods"]},
-                     "ranges": {**{k: r for k, r in v.range_settings().items() if k != only}, **state["ranges"]}}
+                     "ranges": {**{k: r for k, r in v.range_settings().items() if k != only}, **state["ranges"]},
+                     "travel": {**{k: r for k, r in v.travel_settings().items() if k != only}, **state["travel"]}}
         if "ranges" in state and state["ranges"] != v.range_settings():     # before the values it clamps
             for pid in list(v.ranges):
                 v.set_range(pid, [])
             for pid, span in state["ranges"].items():
                 v.set_range(pid, list(span))
+            changed = True
+        if "travel" in state and state["travel"] != v.travel_settings():
+            v.put_travels(state["travel"])
             changed = True
         if "glide" in state and state["glide"] != v.glide_override:        # before the values that glide
             for pid in list(v.glide_override):
@@ -4947,7 +4963,7 @@ class Host:
 
     def _param_feedback(self, inst, p, waiting, out):
         """A parameter's entries in controls() (host locked), added to `out`: a Take's /pending,
-        else its value (as modulated now), /norm for a float, /depth for a field-driven one and
+        else its value (as modulated now), /norm for a float (over its Travel), /depth for a field-driven one and
         its modulator's settings (/mod/<setting>)."""
         if p.type == "trigger":
             if armable(inst, p):            # a Take: armed while it waits for its point
@@ -4958,7 +4974,7 @@ class Host:
         v, mod = values.targets[p.id], values.mods.get(p.id)
         key = seen = None
         if mod is None:                     # its entries kept while what they show stays (#669: a full
-            seen = (v, values.range(p) if p.type == "float" else None,     # listing of a big patch
+            seen = (v, values.travel(p) if p.type == "float" else None,    # listing of a big patch
                     values.depths[p.id] if p.field else None)               # formatted thousands)
             key = (inst.id, p.id)
             kept = self._feedback_kept.get(key)
@@ -4969,7 +4985,7 @@ class Host:
             v = values.modulated(p)
         addr = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
         if p.type == "float":
-            mine = [(addr, [float(v)]), (addr + "/norm", [float(to_norm(p, v, values.range(p)))])]
+            mine = [(addr, [float(v)]), (addr + "/norm", [float(values.travel_norm(p, v))])]
         elif p.type == "toggle":
             mine = [(addr, [int(v)])]
         else:

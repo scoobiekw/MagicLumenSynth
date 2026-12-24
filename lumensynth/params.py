@@ -34,8 +34,11 @@ where the Studio eases a change of its curl's mode.
 A float has a Range: Min..Max, its manifest's range unless the patch narrows it for the instance
 (set_range; scoobiekw/MagicLumenSynth#284). The Range is a hard limit in that patch: a control
 value can arrive in real units, clamped to the Range, or as 0..1 through the parameter's curve
-over the Range (/norm: a slider's travel, a MIDI CC, TouchOSC), so a log parameter stays log
-inside it. (A field-driven float's wire still varies it per pixel around its value, by its depth,
+over the Range (/norm: a MIDI CC, TouchOSC), so a log parameter stays log
+inside it. A patch can give a float a Travel too (set_travel; scoobiekw/MagicLumenSynth#908): the span
+inside its Range that /norm covers, and so every live control. It isn't a limit: a value in real units
+(typed, the page's slider, a Preset), a modulator or an Auto still has the whole Range, and one that
+stands outside the Travel stays there until a live control moves it, its feedback at the nearest end. (A field-driven float's wire still varies it per pixel around its value, by its depth,
 which can reach past the Range.) Text (a name, such as an Output's sender) is 1 .. 255
 characters, spaces trimmed. A whole float (an index) rounds to the nearest whole number, modulated or not. Field-driven depths are in the parameter's units per
 unit of the wire's scalar reading, clamped to +/- the range's width.
@@ -238,12 +241,13 @@ class Values:
     host-wide value (manifest "follows") takes the host's until it is set."""
 
     def __init__(self, manifest, params=None, glide=None, depth=None, per_beat=None, mods=None, seed=0,
-                 ranges=None):
+                 ranges=None, travel=None):
         """per_beat: the rate parameters that are a speed per beat (others are ignored).
         mods: {parameter id: modulator settings} (modulators.py; others are ignored).
         seed: the instance's, which makes its random LFOs repeatable.
         ranges: {float id: [min, max]}, the Ranges the patch narrows (others, and ones that
-        aren't one, are ignored)."""
+        aren't one, are ignored).
+        travel: {float id: [from, to]}, the Travels the patch sets (as ranges)."""
         self.manifest = manifest
         params, glide, depth, mods, ranges = (manifest.current_ids(d) for d in (params, glide, depth, mods, ranges))
         self.ranges = {}                # float id -> its Range (lo, hi), where the patch narrows it
@@ -252,6 +256,8 @@ class Values:
             span = self._span(p, v if isinstance(v, (list, tuple)) else [v])
             if span is not None and span != tuple(p.range):
                 self.ranges[p.id] = span
+        self.travels = {}               # float id -> its Travel as set (from, to), where the patch has one
+        self.put_travels(travel)
         rates = {p.id for p in manifest.parameters if p.rate}
         self.per_beat = {k for k in (per_beat or ()) if isinstance(k, str) and k in rates}
         self.glide_override = {k: float(v) for k, v in (glide or {}).items() if self._float(k)}
@@ -297,6 +303,7 @@ class Values:
             setattr(self, store, {k: mine.get(k, v) for k, v in theirs.items()})
         self.mods = {k: v for k, v in self.mods.items() if k in ids}
         self.ranges = {k: v for k, v in self.ranges.items() if k in fresh.glides}
+        self.travels = {k: v for k, v in self.travels.items() if k in fresh.glides}
         self.overrides &= ids
         self.weighed_by = fresh.weighed_by
         self.manifest = manifest
@@ -378,6 +385,68 @@ class Values:
         """{float id: [min, max]}, the Ranges the patch narrows, as a patch keeps them."""
         return {pid: list(span) for pid, span in self.ranges.items()}
 
+    def travel(self, p):
+        """The span /norm covers for float p, (from, to) in real units: its Travel, as much of it as
+        is inside its Range; its whole Range where the patch sets none, or none of it is inside."""
+        lo, hi = own = self.range(p)
+        mine = self.travels.get(p.id)
+        if mine is None:
+            return own
+        start, end = max(mine[0], lo), min(mine[1], hi)
+        return (start, end) if start < end else own
+
+    def travel_norm(self, p, value):
+        """Float p's `value` as its live controls show it: 0..1 over its Travel, the nearest end for
+        a value outside one."""
+        span = self.travel(p)
+        norm = to_norm(p, value, span)
+        return min(max(norm, 0.0), 1.0) if span != self.range(p) else norm
+
+    def set_travel(self, pid, args):
+        """Set float pid's Travel to args [from, to], cut to its Range (whole for a whole
+        parameter), or back to its whole Range with no args. Its value stays. True if it was one."""
+        p = self.manifest.parameter(pid)
+        if p is None or p.type != "float":
+            return False
+        span = self._within(p, args, self.range(p)) if args else self.range(p)
+        if span is None:
+            return False
+        if span == tuple(self.range(p)):
+            self.travels.pop(p.id, None)
+        else:
+            self.travels[p.id] = span
+        return True
+
+    def _within(self, p, args, own):
+        """args [from, to] as a span of float p cut to the Range `own`, or None if none of it is inside."""
+        span = self._span(p, args)
+        if span is None:
+            return None
+        lo, hi = max(span[0], own[0]), min(span[1], own[1])
+        return (lo, hi) if lo < hi else None
+
+    def fit_travel(self, p, travel, span):
+        """The Travel nearest to `travel` ([from, to], or None) from another parameter, in the same
+        units, for float p with Range `span` ([min, max], or None: its whole range): None where it
+        is that whole Range, or none of it is inside."""
+        own = tuple(span or p.range)
+        mine = self._within(p, travel, own) if travel else None
+        return list(mine) if mine is not None and mine != own else None
+
+    def travel_settings(self):
+        """{float id: [from, to]}, the Travels the patch sets, as a patch keeps them."""
+        return {pid: list(span) for pid, span in self.travels.items()}
+
+    def put_travels(self, travels):
+        """Replace every Travel with `travels`, {float id: [from, to]} as a patch keeps them (what
+        isn't one is ignored)."""
+        self.travels = {}
+        for k, v in self.manifest.current_ids(travels).items():
+            p = self.manifest.parameter(k)
+            span = self._span(p, v if isinstance(v, (list, tuple)) else [v])
+            if span is not None and span != tuple(p.range):
+                self.travels[p.id] = span
+
     @staticmethod
     def _depth(p, arg):
         v = number(arg)
@@ -388,14 +457,14 @@ class Values:
 
     def coerce(self, p, args, norm=False):
         """A control message's arguments as a value for p in real units, or None if they
-        aren't one. Floats clamp to their Range (/norm: through the curve over it)."""
+        aren't one. Floats clamp to their Range (/norm: through the curve over their Travel)."""
         arg = args[0] if args else None
         if p.type == "float":
             v = number(_numeric(arg) if isinstance(arg, str) else arg)  # "2": a Router's input as
             if v is None:                                               # OSCQuery offers it (a choice)
                 return None
             lo, hi = self.range(p)
-            v = from_norm(p, v, (lo, hi)) if norm else min(max(v, lo), hi)
+            v = from_norm(p, v, self.travel(p)) if norm else min(max(v, lo), hi)
             return float(round(v)) if p.whole else v
         if p.type == "choice":
             if isinstance(arg, str):                                    # or an old name: its choice now

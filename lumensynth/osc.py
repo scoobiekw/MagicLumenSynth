@@ -8,7 +8,7 @@ the same path the rest of the host uses:
     /lumensynth/<instance>/<trigger>       fire a Trigger (any argument or none): at once, or at
                                            the next beat or bar of the master clock
     /lumensynth/<instance>/<param>/norm    0..1 through the parameter's curve (linear or log), over
-                                           its Range
+                                           its Travel (its Range, unless the patch sets one)
     /lumensynth/<instance>/<param>/now     the value with no glide, there on the next frame: for a
                                            timeline's automation (Chataigne), which draws its own
                                            curve (/norm/now: 0..1); a quantized one still waits
@@ -18,6 +18,9 @@ the same path the rest of the host uses:
     /lumensynth/<instance>/glide/<param> <s>   the same, as OSCQuery lists it
     /lumensynth/<instance>/<param>/range <min> <max>   a float's Range in this patch (none: back
                                            to the module's own range); values clamp to it
+    /lumensynth/<instance>/<param>/travel <from> <to>   a float's Travel in this patch (none: its
+                                           whole Range): what /norm covers, so what MIDI, DMX, pads
+                                           and controllers reach; not a limit on real units
     /lumensynth/<instance>/<param>/depth   a field-driven parameter's depth
     /lumensynth/<instance>/<rate>/halve    a rate's ÷2 button: half as fast (stops at its range's end)
     /lumensynth/<instance>/<rate>/double   its ×2 button: twice as fast (stops at its range's end)

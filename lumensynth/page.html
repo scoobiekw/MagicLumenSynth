@@ -242,6 +242,16 @@
   .rangepanel input[type=number] { width: 64px; }
   .rangepanel input.bad { border-color: #d55; }
   .param input[type=range].narrowed { accent-color: var(--accent); }
+  /* its Travel (#908, travel.js): a strip under the slider, inset by half the slider's thumb so the
+     handles line up with it; a thin band while Min/Max is off, which can't be dragged */
+  .travelcell { display: block; min-width: 0; } .travelcell > input[type=range] { display: block; margin: 0; }
+  .travel { display: none; position: relative; height: 3px; margin: 1px 8px 0; border-radius: 2px; }
+  .travelcell.set .travel, .ranges .travel { display: block; }
+  .travel .window { position: absolute; top: 0; height: 100%; background: var(--accent); border-radius: 2px; }
+  .travel .handle { display: none; position: absolute; top: -3px; width: 8px; height: 13px; margin-left: -4px; background: #cfd3d8; border-radius: 2px; cursor: ew-resize; touch-action: none; }
+  .ranges .travel { height: 7px; margin: 3px 8px 5px; background: #0f1114; box-shadow: 0 0 0 1px var(--line); }
+  .ranges .travel .window { background: #2a3f5a; } .ranges .travelcell.set .window { background: var(--accent); }
+  .ranges .travel .handle { display: block; }
   button.small.on.rangemode { color: var(--accent); border-color: var(--accent); }
   .modpanel input[type=number] { width: 58px; }
   .modtrack { position: relative; flex: 1 1 100%; height: 8px; background: #0f1114; border: 1px solid var(--line); border-radius: 4px; }
@@ -592,6 +602,7 @@
   <section id="instances"></section>
 </div>
 <script src="page/state.js"></script>
+<script src="page/travel.js"></script>
 <script src="page/instances.js"></script>
 <script src="page/matrix.js"></script>
 <script src="page/parameters.js"></script>

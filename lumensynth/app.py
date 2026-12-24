@@ -639,7 +639,8 @@ def learning_state(midi_map):
 
 def parameter(p, value, values=None):
     """A parameter as the page shows it: its manifest fields, its value, and its 0..1 position
-    (a float's along its curve over its Range: "range", with the manifest's as "full_range");
+    (a float's along its curve over its Range: "range", with the manifest's as "full_range"; "travel", the part of it live
+    controls cover, where the patch sets one);
     with the instance's Values, whether it can take a modulator and, if it has one, its settings
     and its value as modulated now ("live"; a rate's speed)."""
     out = {"id": p.id, "type": p.type, "unit": p.unit, "group": p.group, "value": value,
@@ -659,6 +660,8 @@ def parameter(p, value, values=None):
     if p.type == "float":
         out.update(range=list(span), full_range=list(p.range), curve=p.curve, norm=float(to_norm(p, value, span)),
                    whole=p.whole, per_bar=p.per_bar)    # its text box's step; a rate's bars a turn (#279)
+        if values is not None and (travel := values.travel(p)) != span:
+            out["travel"] = list(travel)
     if p.type == "choice":
         out["choices"] = list(p.choices)
         if p.retired_choices:
@@ -1606,7 +1609,7 @@ class App:
                     for p, value in zip(manifest.parameters, values)]
         if v.mods or manifest.plugin is not None or memory:
             return rows()           # a modulated value moves every frame; a plugin renames its own; memory in use
-        return kept.memo(("params", inst.id), (manifest, values, dict(v.ranges)), rows)
+        return kept.memo(("params", inst.id), (manifest, values, dict(v.ranges), dict(v.travels)), rows)
 
     def viewer_state(self, host):
         """The patch's Viewers as the page shows them: [{"id", "name", "follows", "follows_label"

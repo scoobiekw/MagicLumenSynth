@@ -4,24 +4,25 @@ defaults, each one step of the node graph's Undo (Host.copy_values, swap_values,
 
 What copy and swap carry, an instance's state here, is what a Preset carries (presets.py): every
 parameter's value, its field depths, its per-beat rates and its modulators. Never its wires, its name
-or short label, its Ranges or glide times (the patch's narrowing of the controls, not how it looks), a
+or short label, its Ranges, Travels or glide times (the patch's narrowing of the controls, not how it looks), a
 text parameter (an Output's sender, a name of its own), Bypass (what it does in the patch), Triggers,
 or what routes a Matrix (its crosspoints and use_take, which a reset of #652 leaves too).
 
     {"params": {parameter id: value in real units, or FOLLOWS (None) following a host-wide value},
      "depth": {parameter id: depth}, "per_beat": [rate ids], "mods": {parameter id: settings},
-     "ranges"?: {float id: [min, max]}, "glide"?: {float id: seconds}}
+     "ranges"?: {float id: [min, max]}, "travel"?: {float id: [from, to]}, "glide"?: {float id: seconds}}
 
 Reset to defaults puts the instance back as a new one of its module starts (default below): its state
-with "ranges" and "glide" empty too, so the patch's Ranges and glide times go with it. It is not
+with "ranges", "travel" and "glide" empty too, so the patch's Ranges, Travels and glide times go with it. It is not
 /lumensynth/<instance>/reset (Host.reset, #652), which puts it back to the patch as saved.
 
 Copy settings and Paste settings (#866; Host.copy_settings, paste_settings) carry the same state onto
 every selected box of the module at once: the Host keeps the state as it was copied, across patches.
 For one parameter (Host.copy_parameter, paste_parameter) it is the state's part of that parameter,
-"only": its id, with its Range too (Min/Max), and pastes onto any parameter of its type:
+"only": its id, with its Range (Min/Max) and Travel too, and pastes onto any parameter of its type:
 
-    {"only": id, "params": {id: value}, "mods": {id: settings} or {}, "ranges": {id: [min, max]} or {}}
+    {"only": id, "params": {id: value}, "mods": {id: settings} or {}, "ranges": {id: [min, max]} or {},
+     "travel": {id: [from, to]} or {}}
 """
 from .manifest import BYPASS
 
@@ -50,10 +51,10 @@ def check_parameter(inst, p, pid, carried):
 def default(manifest, routes=lambda p: False):
     """The state a new instance of `manifest`'s module starts with: every parameter its default
     (one that follows a host-wide value, following it), no depths, per-beat rates or modulators,
-    and its module's whole range and glide times (no Ranges or glides of the patch's)."""
+    and its module's whole range and glide times (no Ranges, Travels or glides of the patch's)."""
     return {"params": {p.id: None if p.follows else p.default for p in carried(manifest, routes)},
             "depth": {p.id: 0.0 for p in manifest.parameters if p.field}, "per_beat": [], "mods": {},
-            "ranges": {}, "glide": {}}
+            "ranges": {}, "travel": {}, "glide": {}}
 
 
 def check(a, b):

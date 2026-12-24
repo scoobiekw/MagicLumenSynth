@@ -118,9 +118,10 @@ function measuresGroup() {
 const rangeEditing = new Set();
 function rangeButton(box, id) {
   const b = Object.assign(document.createElement("button"), {className: "small rangemode", textContent: "Min/Max",
-    title: "Set each parameter's Range in this patch: its slider, MIDI and OSC /norm cover Min..Max, and values outside it clamp"});
+    title: "Set each parameter's Range in this patch: its slider, MIDI and OSC /norm cover Min..Max, and values outside it clamp.\nAnd its Travel: drag the two handles under a slider to the part MIDI, DMX, pads and controllers cover"});
   const show = () => { const on = rangeEditing.has(id); box.classList.toggle("ranges", on); b.classList.toggle("on", on); };
-  b.onclick = () => { rangeEditing.has(id) ? rangeEditing.delete(id) : rangeEditing.add(id); show(); };
+  b.onclick = () => { rangeEditing.has(id) ? rangeEditing.delete(id) : rangeEditing.add(id); show();
+    for (const row of box.querySelectorAll(".param")) if (row.showTravel) row.showTravel(); };
   show();
   return b;
 }

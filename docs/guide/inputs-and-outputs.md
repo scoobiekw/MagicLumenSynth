@@ -26,9 +26,9 @@ The **PTZ** module drives a pan, tilt and zoom camera over VISCA. When the camer
 through the NDI In in the same Group. Its **address** is `auto` to begin with: it takes the address of the NDI source
 you choose in that NDI In. Type an address for a camera without one. **Learn** finds how far the camera can move.
 
-The camera's **profile** holds how far each control goes, so a fader's whole travel is the camera's whole range. Sony and
+The camera's **profile** holds how far each control goes, so a whole fader is the camera's whole range. Sony and
 Tongveo are built in. A camera that doesn't fit the Sony profile a new PTZ starts with, but fits one other profile you
-have, is given that one when it connects. If a fader works over only part of its travel, check the profile first.
+have, is given that one when it connects. If a fader works over only part of its length, check the profile first.
 
 ### Follow something in a picture
 

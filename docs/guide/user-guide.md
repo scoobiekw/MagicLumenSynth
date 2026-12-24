@@ -93,6 +93,16 @@ Each **parameter** is in real units: degrees, nanometres, beats. Beside a number
 
 **Min/Max** at the top of a panel shows two more boxes per number. They narrow the slider to the part you want
 to play, for this instance. MIDI, OSC and Modulators then cover that part too.
+
+A fader or knob can cover less than the slider does. With **Min/Max** on, a thin strip
+under each slider has two handles. Drag them in to set the parameter's **Travel**: the part that MIDI, DMX, game
+controllers, TouchOSC and the web controller cover, from the bottom of the fader to the top. Double-click a handle to
+put it back at its end.
+
+- Travel isn't a limit. The slider on the page, typed values, Presets and Modulators still use the whole range.
+- A value outside the handles stays where it is until you move a fader or knob. It then jumps to where that is.
+- With **Min/Max** off, a thin coloured band shows which sliders have a Travel.
+
 **Edit > Copy narrowed ranges** copies a list of every number this patch narrows, to paste into a message or a note.
 
 Right-click a parameter to show it in the Perform view, put it on its Group, or copy its OSC address.
@@ -117,12 +127,12 @@ To give several boxes the same settings:
 2. Select the boxes to change (**Shift**-click adds one).
 3. Right-click one of them and choose **Paste settings onto … selected boxes**.
 
-It carries values, modulators and field depths, not wires, names, Min/Max, glide times or Bypass. Boxes of
+It carries values, modulators and field depths, not wires, names, Min/Max, Travel, glide times or Bypass. Boxes of
 another module are left alone, and the message names them. One undo puts them all back. **Values…** has the
 same two commands. **Ctrl+C** and **Ctrl+V** still copy whole boxes.
 
 For one parameter, right-click it and choose **Copy parameter settings**, then right-click another parameter
-and choose **Paste parameter settings**. It carries the value, the modulator and Min/Max. The other parameter can
+and choose **Paste parameter settings**. It carries the value, the modulator, Min/Max and Travel. The other parameter can
 be in any module, but must be of the same type: a slider onto a slider, a list onto a list. A value the other
 parameter can't reach goes to the nearest one it can, and a message tells you. It works on a Group's Controls and in the
 Perform view too.

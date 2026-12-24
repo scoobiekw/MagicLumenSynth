@@ -316,8 +316,8 @@ its box's right-click menu in the node graph have **Copy values to** and **Swap 
 list the patch's other instances of the same module, and **Reset to defaults**. A copy gives the
 other instance this one's parameter values, modulators, field depths and per-beat rates; a swap
 trades them; Reset to defaults makes the instance as a new one of its module starts, every
-parameter its default with no modulators or field depths, and its Ranges (Min/Max) and glide times
-back to its module's. Copy and swap leave Ranges and glide times alone, and none of them touches
+parameter its default with no modulators or field depths, and its Ranges (Min/Max), Travels and glide
+times back to its module's. Copy and swap leave Ranges, Travels and glide times alone, and none of them touches
 wires, names, Bypass or a Matrix's routing. Each is one step of Undo, and values glide as a
 hand move's do. Over OSC: `/lumensynth/<instance>/copy_to <other>`, `/lumensynth/<instance>/swap_with
 <other>` and `/lumensynth/<instance>/defaults` (a 0, a button's release, does nothing). Reset to
@@ -330,11 +330,11 @@ are left alone and named. What is pasted is the box as it was when copied, in th
 one opened. Ctrl+C and Ctrl+V still copy whole boxes.
 
 **Copy parameter settings and Paste parameter settings**, on a parameter's right-click menu (a Group's
-Control's and the Perform view's too), do the same for one parameter: its value, its modulator and its
-Range (Min/Max), onto a parameter of the same type in any module, as one step of Undo. The value goes
+Control's and the Perform view's too), do the same for one parameter: its value, its modulator, its
+Range (Min/Max) and its Travel, onto a parameter of the same type in any module, as one step of Undo. The value goes
 over as the number it is. Where the two parameters' ranges differ, a Range is cut to what the target's
 module allows (or left as the target has it, when none of it is), and a value outside goes to the
-nearest end, and the page says so. A parameter with no modulator or no Range of its own clears the target's.
+nearest end, and the page says so. A parameter with no modulator, Range or Travel of its own clears the target's.
 Its glide time, field depth and a rate's per-beat setting stay as they are.
 
 The rows of choices (Router inputs, Quantize, Mode, Auto's length, the clock source) are

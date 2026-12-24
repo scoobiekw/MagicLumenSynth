@@ -30,7 +30,7 @@ It teaches five ideas:
   off each end, slow through the middle, to hold the blend). S-curve and Ease at centre ease Full
   middle's levels, so the blend held in the middle is both sides at full. **Alpha** is the plain
   crossfade: half of each side in the middle, on every curve. The first and last twentieth of the
-  fader's travel are landing zones: Side A alone, and Side B alone. Auto moves the position
+  fader's length are landing zones: Side A alone, and Side B alone. Auto moves the position
   evenly, so it follows the curve too.
 - **A loop through another effect.** The Matrix's **FX send** output goes into a chain of effects
   (one of them a MilkDrop preset's Picture in), and the result comes back into the Matrix as

@@ -199,8 +199,12 @@ A Modulator's cycle starting again at phase 0 on each bar line of the Master clo
 _Avoid_: retrigger, reset, quantise (a Trigger's quantise waits for a point; this moves the phase)
 
 **Range** (a parameter's Min and Max in a patch):
-The part of a float parameter's own range, Min to Max, that a patch narrows it to for one instance, set in the Parameters pane's Min/Max view: its slider, MIDI CCs and OSC `/norm` cover Min..Max along its curve, a value outside it is clamped, and its Modulator's Depth and Window are shares of it. A Group's Control shares its parameter's Range. The module's whole range by default, and then nothing is written to the patch.
+The part of a float parameter's own range, Min to Max, that a patch narrows it to for one instance, set in the Parameters pane's Min/Max view: its slider covers Min..Max along its curve, as MIDI, OSC `/norm` and the other live controls do unless it has a **Travel**, a value outside it is clamped, and its Modulator's Depth and Window are shares of it. A Group's Control shares its parameter's Range. The module's whole range by default, and then nothing is written to the patch.
 _Avoid_: limits, window (a Modulator's Window is inside the Range), bounds
+
+**Travel** (of a parameter's live controls):
+The span inside a float parameter's Range that its live controls cover from one end to the other, for one instance in one patch: MIDI, DMX, game controllers, TouchOSC and the web controller, everything that sends OSC `/norm`, and the feedback they get. Set by the two handles under its slider in the Parameters pane's Min/Max view (`/lumensynth/<instance>/<param>/travel <from> <to>`). Not a limit: typed values, the slider on the page, OSC in real units, Presets and Modulators keep the whole Range, so a value may stand outside it until a live control moves it. The whole Range by default, and then nothing is written to the patch (MagicLumenSynth#908).
+_Avoid_: soft range, limits (the Range is the limit), window (a Modulator's), in and out points (a clip's)
 
 **Window** (a Modulator's Min and Max):
 The part of a parameter's range, Min to Max along its curve, that its Modulator's value is rescaled onto, so the modulated value never leaves it; the whole range by default.
@@ -227,15 +231,15 @@ One instance's saved parameter values, recalled onto that instance or another of
 _Avoid_: look (a whole chain), patch, scene
 
 **Copy values to** / **Swap values with**:
-One instance's parameter values, modulators, field depths and per-beat rates given to another instance of the same module, or traded with it, as one undo step (`/lumensynth/<instance>/copy_to <other>`, `.../swap_with <other>`). Never wires, names, Ranges, glide times or Bypass. Named apart from a Group's **Swap**, which replaces the Group's inside with a library Group.
+One instance's parameter values, modulators, field depths and per-beat rates given to another instance of the same module, or traded with it, as one undo step (`/lumensynth/<instance>/copy_to <other>`, `.../swap_with <other>`). Never wires, names, Ranges, Travels, glide times or Bypass. Named apart from a Group's **Swap**, which replaces the Group's inside with a library Group.
 _Avoid_: swap (a Group's), copy alone (Ctrl+C copies boxes), duplicate
 
 **Copy settings** / **Paste settings**:
-The same state as Copy values to carries, copied from one box and pasted onto every selected box of its module, as one undo step. Always said with "settings": Copy and Paste alone (Ctrl+C, Ctrl+V) are for whole boxes. The host keeps what was copied, as it was then, until the next Copy settings, across patches. **Copy parameter settings** / **Paste parameter settings** are the same for one parameter: its value, modulator and Range (Min/Max), onto any parameter of its type, kept inside that one's own range.
+The same state as Copy values to carries, copied from one box and pasted onto every selected box of its module, as one undo step. Always said with "settings": Copy and Paste alone (Ctrl+C, Ctrl+V) are for whole boxes. The host keeps what was copied, as it was then, until the next Copy settings, across patches. **Copy parameter settings** / **Paste parameter settings** are the same for one parameter: its value, modulator, Range (Min/Max) and Travel, onto any parameter of its type, kept inside that one's own range.
 _Avoid_: paste values, clipboard (the computer's, which holds copied boxes)
 
 **Reset to defaults**:
-An instance made as a new one of its module starts: every parameter its default, modulators and field depths removed, and its Ranges and glide times back to its module's, as one undo step (`/lumensynth/<instance>/defaults`). Not a reset (`/lumensynth/<instance>/reset`, #652), which puts it back to the patch as saved, the show's home; that address was there first, so this one has its own word and address.
+An instance made as a new one of its module starts: every parameter its default, modulators and field depths removed, and its Ranges, Travels and glide times back to its module's, as one undo step (`/lumensynth/<instance>/defaults`). Not a reset (`/lumensynth/<instance>/reset`, #652), which puts it back to the patch as saved, the show's home; that address was there first, so this one has its own word and address.
 _Avoid_: reset (the patch as saved), clear, init, recall Default (the Default Preset sets the same values but isn't a step of Undo)
 
 ## Light

@@ -170,7 +170,7 @@ class Connection:
 
 
 # ------------------------------------------------------------ what the layout shows
-VALUES = ("params", "glide", "depth", "range", "per_beat", "mods", "position")      # an instance's
+VALUES = ("params", "glide", "depth", "range", "travel", "per_beat", "mods", "position")      # an instance's
 PLAYED = ("clock", "stage_white", "transport", saved_colours.FIELD)                 # the patch's
 
 
