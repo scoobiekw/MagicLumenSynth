@@ -74,9 +74,9 @@ def test_changing_a_rate_parameters_speed_doesnt_jump_its_position(host):
     assert seen(host, 2.0)["speed"] == pytest.approx(20.0)             # 10 /s for 2 s
     host.apply_control_message("/lumensynth/dial1/speed", [-30.0])
     assert seen(host)["speed"] == pytest.approx(20.0)                  # no jump
-    # the speed glides 10 -> -30 over the default 0.1 s (average -10), then runs at -30
-    assert seen(host, 2.1)["speed"] == pytest.approx(19.0, abs=1e-4)
-    assert seen(host, 3.1)["speed"] == pytest.approx(-11.0, abs=1e-4)
+    # the speed glides 10 -> -30 over the default 0.05 s (average -10), then runs at -30
+    assert seen(host, 2.05)["speed"] == pytest.approx(19.5, abs=1e-4)
+    assert seen(host, 3.05)["speed"] == pytest.approx(-10.5, abs=1e-4)
 
 
 def test_spin_changes_without_the_pattern_jumping(ctx):

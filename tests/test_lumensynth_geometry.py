@@ -272,11 +272,11 @@ def test_weight_eases_a_zoom_in_log_units(ctx):
 
 def test_an_old_patch_has_weight_0_which_is_todays_glide(ctx):
     with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
-        host.load_patch(patch())                                # no weight: the default glide, 0.1 s
+        host.load_patch(patch())                                # no weight: the default glide, 0.05 s
         assert host.patch()["instances"][1]["params"]["weight"] == 0
         host.set_time(1.0)
         host.apply_control_message("/lumensynth/geometry1/position_x", [0.5])
-        host.set_time(1.05)                                     # half way, in a straight line
+        host.set_time(1.025)                                    # half way, in a straight line
         host.run_frame()
         assert np.allclose(host.read_output("geometry1"), still(ctx, position_x=0.25), atol=1e-4)
 
