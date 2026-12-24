@@ -1366,7 +1366,7 @@ B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while
     active = value[0];
     const p = panel();
     if (p && value[2] !== undefined) {
-      for (const c of p.children) if (c.interactive || c.name.includes("_card") || p.findByName(c.name + "_wheel")) c.color = Color(value[2], value[3], value[4], c.color.a);
+      for (const c of p.children) if (c.interactive || c.name.includes("_card") || p.findByName(c.name + "_wheel") || p.findByName(c.name + "_up")) c.color = Color(value[2], value[3], value[4], c.color.a);
     }
     show();
   };

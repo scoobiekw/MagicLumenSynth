@@ -1994,9 +1994,10 @@ function onReceiveNotify(key, value)
   active = value[1]
   local p = panel()
   if p ~= nil and value[3] ~= nil then
-    for i = 1, #p.children do           -- its controls, a wheel's bar and its card (as opaque as it was), not their names
+    for i = 1, #p.children do           -- its controls, a wheel's or a rocker's bar and its card (as opaque as it was), not their names
       local c = p.children[i]
-      if c.interactive or string.find(c.name, "_card") ~= nil or p:findByName(c.name .. "_wheel") ~= nil then
+      if c.interactive or string.find(c.name, "_card") ~= nil or p:findByName(c.name .. "_wheel") ~= nil
+         or p:findByName(c.name .. "_up") ~= nil then
         c.color = Color(value[3], value[4], value[5], c.color.a)
       end
     end
@@ -3410,9 +3411,10 @@ def rocker(fader, frame, colour, step, repeat, lying, visible=True):
     return out
 
 
-WHEEL_SENSITIVITY = MADE["wheel"]["sensitivity"]     # how much of the range a drag from end to end covers: two for all of it
 WHEEL_BAR = 6                           # how thick the bar is that shows a wheel's or a zoom rocker's value beside it
-CAMERA_WHEELS = ("zoom", "focus")       # a PTZ camera's positions the generator makes wheels (is_camera_wheel)
+CAMERA_ROCKERS = {"zoom": 0.02, "focus": 0.01}       # a PTZ camera's positions the generator makes zoom rockers
+                                        # (is_camera_rocker): how much of its range a press moves each, sharp being finer to
+                                        # find than a framing; held, end to end in about 5 s and 10 s
 WHEEL_LINES = 24                        # the lines across a wheel in TouchOSC (a fader's grid; the page draws its own, turning)
 WHEEL_SCRIPT = """\
 -- A wheel for MagicLumenSynth (#688): an endless control seen edge-on, dragged along its length
@@ -3579,7 +3581,7 @@ end
 def auto_shade(name, slot, frame):
     """What says that a camera focuses for itself, over the control `name` of `slot` at `frame`
     (AUTO_SCRIPT), clear of its name in its foot; [] for a control that plays no camera's focus."""
-    modes = [ip[0].manifest.parameter(f"{ip[1].id}_mode") if is_camera_wheel(ip) else None for ip in slot.params]
+    modes = [ip[0].manifest.parameter(f"{ip[1].id}_mode") if is_camera_rocker(ip) else None for ip in slot.params]
     modes = [p if p is not None and "auto" in (p.choices or ()) else None for p in modes]
     if not any(modes):
         return []
@@ -3596,10 +3598,10 @@ def auto_shade(name, slot, frame):
             label(name + "_auto_label", "AUTO", room, 12, visible=shown)]
 
 
-def is_camera_wheel(ip):
+def is_camera_rocker(ip):
     """Whether `ip`, an (instance, parameter), is a PTZ camera's zoom or focus position (the PTZ
-    module's, NDI In's): one with a speed and a mode beside it. The generator makes it a wheel (#865)."""
-    if ip is None or ip[1].id not in CAMERA_WHEELS or ip[1].type != "float":
+    module's, NDI In's): one with a speed and a mode beside it. The generator makes it a zoom rocker."""
+    if ip is None or ip[1].id not in CAMERA_ROCKERS or ip[1].type != "float":
         return False
     return all(ip[0].manifest.parameter(f"{ip[1].id}_{part}") is not None for part in ("speed", "mode"))
 
@@ -4890,7 +4892,7 @@ def _size_for(text, width, sizes):
 def _fader_nodes(pp, name, slot, frame, colour, orientation=0, spring=False, bar=False):
     """A fader. `spring`: one that goes back to its parameter's saved value when let go, whatever
     it plays (the builder's setting; a speed, is_spring, always springs, to 0). `bar`: one that
-    takes no touch, showing the value a wheel beside it plays."""
+    takes no touch, showing the value a wheel or a zoom rocker beside it plays."""
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
     remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
@@ -5174,11 +5176,14 @@ def _drawn(pp, page, item, frame, colour):
         fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
         under = _under(name, text, (fx - NAME_OVER, y + h - LABEL_H, fw + 2 * NAME_OVER, LABEL_H),  # NAME_OVER at most (the
                        _follow([slot], [text]))     # maintainer's choice over the rig's name under it)
-        if not all(is_camera_wheel(ip) for ip in slot.present):
+        if not all(is_camera_rocker(ip) for ip in slot.present):
             return [_fader_nodes(pp, name, slot, (fx, y, fw, h), colour), under]
-        bar, room = wheel_frames((fx, y, fw, h), False)     # a PTZ camera's zoom or focus: a wheel (#865)
+        fw = min(w, BUTTON + 1 + WHEEL_BAR)             # a PTZ camera's zoom or focus: a rocker, + over \u2212, each a
+        fx = x + (w - fw) // 2                          # button wide, its name in its foot as a fader's
+        bar, room = wheel_frames((fx, y, fw, h), False)
         return [_fader_nodes(pp, name, slot, bar, colour, bar=True),
-                wheel(name, room, colour, WHEEL_SENSITIVITY, False, visible=slot.params[0] is not None),
+                *rocker(name, room, colour, CAMERA_ROCKERS[slot.present[0][1].id], MADE["zoom_rocker"]["repeat"], False,
+                        visible=slot.params[0] is not None),
                 under, *auto_shade(name, slot, (fx, y, fw, h))]
     if kind == "xy":
         ys = item[2]

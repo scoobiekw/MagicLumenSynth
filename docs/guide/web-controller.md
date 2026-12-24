@@ -25,8 +25,8 @@ old link everywhere. Anyone with the link can play your patch, so don't show the
 
 ## What is on the page
 
-The page has your Perform view, the Groups' Controls, routers, the crossfader and Tap. Each PTZ camera has a joystick, a zoom
-rocker and its presets. The dot at the top right is green while it is connected, and red when it isn't.
+The page has your Perform view, the Groups' Controls, routers, the crossfader and Tap. Each PTZ camera has a joystick, a
+rocker for its zoom and one for its focus (tap **+** or **−** for a small step, hold to keep moving), and its presets. The dot at the top right is green while it is connected, and red when it isn't.
 
 To choose what appears, change the [Perform view](performing.md#the-perform-view) and the
 [Groups' Controls](user-guide.md#groups) in the app.

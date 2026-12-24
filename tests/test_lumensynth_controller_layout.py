@@ -613,7 +613,7 @@ def test_a_ptz_cameras_panel_on_the_nest_page_is_widgets_shown_for_the_input_tha
     (group,), = routed_groups(root).values()
     assert number == 3 and sorted(routed_groups(root)) == [3]       # the PTZ Group's input, as the box that shows it says
     kinds = [w["kind"] for w in panel]
-    assert {k: kinds.count(k) for k in dict.fromkeys(kinds)} == {"container": 1, "joystick": 1, "fader": 4, "wheel": 2, "choice": 2}
+    assert {k: kinds.count(k) for k in dict.fromkeys(kinds)} == {"container": 1, "joystick": 1, "fader": 4, "zoom_rocker": 2, "choice": 2}
     card = panel[0]
     assert card in nest["widgets"] and card["widgets"] == panel[1:]         # its card, holding its controls
     assert card["settings"] == {"card": True, "inputs": [3]}
@@ -624,13 +624,13 @@ def test_a_ptz_cameras_panel_on_the_nest_page_is_widgets_shown_for_the_input_tha
     assert layout_tree._frame(group) == [0, 410, 914, 308]          # on its page, which stands under the top bar (26)
     for w in panel:                                 # each read from a control of the panel's group, standing there
         home, corner, (control, *others) = nodes[w["id"]]
-        parts = [control, *(n for n in others if w["kind"] == "wheel" and layout_tree._name(n).endswith("_wheel"))]     # its value's bar, and it
+        parts = [control, *(n for n in others if w["kind"] == "zoom_rocker" and layout_tree._name(n).endswith(("_up", "_down")))]     # its value's bar, and them
         x, y, width, height = layout_tree._union([layout_tree._frame(n) for n in parts])
         assert home is group and corner == (0, 436) and at[w["id"]] == [x, 436 + y, width, height]
         assert w["colour"] == {"role": "tab"} and "tabs" not in w             # every tab's, in the picked tab's colour
     zoom = next(w for w in panel if w.get("bind") == {"address": "/lumensynth/ndi_ptz_head/zoom"})
-    assert zoom["id"] == "nest:sources/fader/ndi_ptz_head/zoom" and zoom["settings"] == {"sensitivity": 0.5, "double_tap": "reset", "inputs": [3]}
-    assert at[zoom["id"]] == [326, 539, 40, 202]
+    assert zoom["id"] == "nest:sources/fader/ndi_ptz_head/zoom" and zoom["settings"] == {"step": 0.02, "repeat": 0.1, "inputs": [3]}
+    assert at[zoom["id"]] == [320, 539, 51, 202]
     # as on its Setup page: each control there too, playing the same in the same way
     setup = {(w["kind"], json.dumps(w["bind"], sort_keys=True)): w for w, _, p in by_id(doc).values()
              if p["menu"] == "setup" and w.get("bind")}
@@ -773,7 +773,7 @@ def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(i
             forget(c)
     forget(odd)
     lost = unread(odd)["lost"]
-    assert len(lost) == 9 and all("_ndi_ptz_head_" in name for name in lost)
+    assert len(lost) == 11 and all("_ndi_ptz_head_" in name for name in lost)
 
 
 def test_the_generated_layout_passes_its_own_style_rules_as_a_document(instrument):

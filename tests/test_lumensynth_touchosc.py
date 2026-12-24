@@ -511,9 +511,9 @@ def own_messages(n):
 
 
 def played(page):
-    """A page's controls, but a wheel: the bar beside it plays its value."""
+    """A page's controls, but a wheel and a rocker's buttons: the bar beside them plays their value."""
     return [n for n in page.findall("children/node")
-            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] not in (["targets"], ["wheel"])]
+            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] not in (["targets"], ["wheel"], ["rocker"])]
 
 
 def paths(n):
@@ -1116,31 +1116,35 @@ def route(c, crosspoint, n):
     c.g.onReceiveOSC(c.lua.eval(f"{{'{crosspoint}', {{{{value = {n}}}}}}}"))
 
 
-def test_a_ptz_cameras_zoom_and_focus_are_wheels_two_drags_long(instrument):
-    """scoobiekw/MagicLumenSynth#865: on the Source panel's panel and the Setup page the PTZ head's zoom
-    and focus positions are wheels (WHEEL_SCRIPT): two drags from end to end take each from one
-    end of its range to the other. No other control of the layout is one."""
+def test_a_ptz_cameras_zoom_and_focus_are_rockers(instrument):
+    """On the Source panel's panel and the Setup page the PTZ head's zoom and focus positions are
+    rockers (ROCKER_SCRIPT): + over \u2212, each a button's size, a press 2 % of the zoom's range or 1 %
+    of the focus's, and again while held, and the value's bar at their side. No other control of the layout is one, and none a wheel."""
     pytest.importorskip("lupa.lua51")
     blob, _ = instrument_layout(instrument)
     head, xml = "/lumensynth/ndi_ptz_head", tree(blob)
-    wheels = [n for n in xml.iter("node") if touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or "")]
-    beside = {id(n): group for group in xml.iter("children") for n in group}
+    assert not any(touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or "") for n in xml.iter("node"))
+    buttons = [n for n in xml.iter("node") if touchosc_export.ROCKER_SCRIPT in (prop(n, "script") or "")]
+    beside = {id(n): {prop(m, "name"): m for m in group} for group in xml.iter("children") for n in group}
     plays = []
-    for wheel in wheels:
-        name = prop(wheel, "name").removesuffix("_wheel")
-        value = next(n for n in beside[id(wheel)] if prop(n, "name") == name)
-        assert prop(wheel, "tag") == f"wheel {name} 0.5 1" and not wheel.findall("messages/osc")     # a drag: half the range
+    for up in (n for n in buttons if prop(n, "name").endswith("_up")):
+        name, those = prop(up, "name").removesuffix("_up"), beside[id(up)]
+        value, down = those[name], those[name + "_down"]
+        step = "0.01" if name.endswith("_focus") else "0.02"            # sharp is a finer thing to find than a framing
+        assert prop(up, "tag") == f"rocker {name} {step} 100" and prop(down, "tag") == f"rocker {name} -{step} 100"
+        assert not up.findall("messages/osc") and not down.findall("messages/osc")
         assert prop(value, "interactive") == "0" and all(m.findtext("send") == "1" for m in value.findall("messages/osc"))
-        (x, y, w, h), (bx, by, _, bh) = frame(wheel), frame(value)
-        assert w >= 25 and x + w < bx and (by, bh) == (y, h) and h >= touchosc_export.MIN_BODY      # its value's bar at its side
+        (x, y, w, h), (dx, dy, dw, dh), (bx, by, _, bh) = frame(up), frame(down), frame(value)
+        assert min(w, h, dw, dh) >= touchosc_export.BUTTON and dx == x and y + h <= dy      # up over down
+        assert x + w < bx and (by, by + bh) == (y, dy + dh)                                 # their value's bar at their side
         plays += paths(value)
-    assert sorted(plays) == [f"{head}/focus/norm"] * 2 + [f"{head}/zoom/norm"] * 2
+    assert len(buttons) == 8 and sorted(plays) == [f"{head}/focus/norm"] * 2 + [f"{head}/zoom/norm"] * 2
     assert not any("focus_speed" in a for n in xml.iter("node") for a in paths(n))
 
 
-def test_a_ptz_cameras_focus_wheel_says_auto_while_the_camera_focuses(instrument):
+def test_a_ptz_cameras_focus_rocker_says_auto_while_the_camera_focuses(instrument):
     """scoobiekw/MagicLumenSynth#865: focus is set by hand in manual alone, so in auto a shade with
-    AUTO on it lies over the wheel, clear of its name; it lets touches through."""
+    AUTO on it lies over the rocker, clear of its name; it lets touches through."""
     def shades():
         xml = tree(instrument_layout(instrument)[0])
         return [n for n in xml.iter("node") if touchosc_export.AUTO_SCRIPT in (prop(n, "script") or "")], xml
@@ -1152,7 +1156,7 @@ def test_a_ptz_cameras_focus_wheel_says_auto_while_the_camera_focuses(instrument
     for n in found:
         base = prop(n, "name").removesuffix("_auto")
         assert text_of(names[base + "_auto_label"]) == "AUTO" and not overlap(frame(n), frame(names[base + "_name"]))
-        x, y, w, h = frame(names[base + "_wheel"])
+        x, y, w, h = frame(names[base + "_up"])
         assert frame(n)[:2] == (x, y) and frame(n)[2] > w
     instrument.apply_control_message(mode, ["manual"])
     instrument.set_time(0.2)

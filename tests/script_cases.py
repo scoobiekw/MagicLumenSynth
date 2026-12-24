@@ -527,6 +527,13 @@ case("CAMERA", "shows its panel while the tab's output routes its input, its con
      around=[node("cam", "GROUP", children=[
          node("pan", "XY", color=BASE), node("head_card", "BOX", color=(*BASE, 0.13), interactive=False),
          label("pan_name", interactive=False, color=WHITE)])])
+case("CAMERA", "a rocker's value's bar, which takes no touch, is in the tab's colour as its buttons are; another such bar isn't",
+     node("cam_routes", tag=f"{OUT1}=3\ninput 3", messages=(True,)), [
+         init(), target(1, 1, (1, 0.8, 0.6)),
+         expect({"zoom.color": [1, 0.8, 0.6], "zoom_up.color": [1, 0.8, 0.6], "meter.color": list(BASE)})],
+     around=[node("cam", "GROUP", children=[
+         node("zoom", "FADER", color=BASE, interactive=False), node("zoom_up", color=BASE),
+         node("meter", "FADER", color=BASE, interactive=False)])])
 case("CAMERA", "a chain's panel shows while its Bus router has its input on Program, with no tab to tell it (#889)",
      node("p_chain2_routes", tag="/lumensynth/r/program=1\ninput 2", visible=False), [
          init(), expect({"p_chain2.visible": False}),

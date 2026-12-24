@@ -81,11 +81,22 @@ def _wheel_of(nodes):
     return next((n for n in nodes if touchosc_export.WHEEL_SCRIPT in (_prop(n, "script") or "")), None)
 
 
+def _nudgers(nodes):
+    """What plays the fader `nodes` starts with in its place, where the generator made it a wheel or
+    a zoom rocker: ([the wheel, or the rocker's buttons], [the buttons' signs])."""
+    if not nodes:
+        return [], []
+    base = _name(nodes[0])
+    played = [n for n in nodes if _name(n) in (base + "_wheel", base + "_up", base + "_down")
+              and any(s in (_prop(n, "script") or "") for s in (touchosc_export.WHEEL_SCRIPT, touchosc_export.ROCKER_SCRIPT))]
+    signs = {_name(n) + "_label" for n in played}
+    return played, [n for n in nodes if _name(n) in signs]
+
+
 def _ids(nodes):
-    """The ids of a widget's `nodes`, the control played first: a wheel, then the fader it nudges."""
-    wheel = _wheel_of(nodes)
-    first = [wheel] if wheel is not None and _name(wheel) == _name(nodes[0]) + "_wheel" else []
-    return [n[0] for n in first + [n for n in nodes if n is not wheel or not first]]
+    """The ids of a widget's `nodes`, the controls played first: a wheel or a rocker's buttons, then the fader they nudge."""
+    first = _nudgers(nodes)[0]
+    return [n[0] for n in first + [n for n in nodes if not any(n is m for m in first)]]
 
 
 def _label_text(n):
@@ -790,16 +801,17 @@ def _setting(widget, key):
 
 
 def _as_fader(entry):
-    """Put a control the generator makes a wheel (a PTZ camera's zoom, #865) back to a fader over
-    the whole of its frame, as it makes any other, for `entry` to be made what the document has."""
+    """Put a control the generator makes a zoom rocker (a PTZ camera's zoom) or a wheel back to a fader
+    over the whole of its frame, as it makes any other, for `entry` to be made what the document has."""
     home, _, nodes = entry
-    wheel = _wheel_of(nodes)
-    if wheel is None:
+    played, signs = _nudgers(nodes)
+    if not played:
         return
-    nodes[:] = [n for n in nodes if n is not wheel]
-    home[5][:] = [n for n in home[5] if n is not wheel]
+    gone = {id(n) for n in played + signs}
+    nodes[:] = [n for n in nodes if id(n) not in gone]
+    home[5][:] = [n for n in home[5] if id(n) not in gone]
     fader = nodes[0]
-    _set(fader, "frame", _placed(_union([_rect(fader), _rect(wheel)])))
+    _set(fader, "frame", _placed(_union([_rect(n) for n in (fader, *played)])))
     for key in ("interactive", "cursor", "grid", "outline"):
         _set(fader, key, True)
 
@@ -1798,7 +1810,7 @@ def _sources(drawn, made, kinds, alike, nodes, plans):
 
 
 def _plain(home, corner, nodes):
-    """A copy of a widget's entry of `nodes`, its nodes as generated but a wheel a fader (_as_fader)."""
+    """A copy of a widget's entry of `nodes`, its nodes as generated but a wheel or a rocker a fader (_as_fader)."""
     entry = (home, corner, copy.deepcopy(nodes))
     _as_fader(entry)
     return entry

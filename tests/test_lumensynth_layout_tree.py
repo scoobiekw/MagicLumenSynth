@@ -690,46 +690,51 @@ def shows_for(doc, wid):
     return shows(doc, wid)["settings"]["inputs"]
 
 
-def test_a_page_edited_when_a_cameras_zoom_was_a_fader_still_has_a_fader(instrument):
-    """scoobiekw/MagicLumenSynth#865: the generator makes a PTZ camera's zoom and focus wheels; a page
-    edited before keeps the fader the user left, whole, and a camera's focus drive that springs
-    back, which the generator makes no more."""
+@pytest.mark.parametrize("kind, settings", [("fader", {"double_tap": "reset"}), ("wheel", {"sensitivity": 0.5, "double_tap": "reset"})])
+def test_a_page_edited_when_a_cameras_zoom_was_another_kind_keeps_it(instrument, kind, settings):
+    """The generator makes a PTZ camera's zoom and focus rockers; a page edited when they were
+    faders, or wheels (scoobiekw/MagicLumenSynth#865), keeps what the user left, whole."""
     root, fresh = instrument[0], copy.deepcopy(instrument[2])
     zoom, focus = shows(fresh, ZOOM), shows(fresh, ZOOM.replace("zoom", "focus"))
-    assert zoom["kind"] == focus["kind"] == "wheel" and zoom["settings"] == {"sensitivity": 0.5, "double_tap": "reset", "inputs": [3]}
+    assert zoom["kind"] == focus["kind"] == "zoom_rocker" and zoom["settings"] == {"step": 0.02, "repeat": 0.1, "inputs": [3]}
     was = frames(fresh)[ZOOM]
     nest = fresh["pages"][1]
     controller_layout.mark_edited(nest, [None])
-    zoom["kind"], zoom["settings"] = "fader", {"double_tap": "reset", "inputs": [3]}
+    zoom["kind"], zoom["settings"] = kind, {**settings, "inputs": [3]}
     shown, notes, tree = arranged(root, controller_layout.stored(fresh))
-    assert notes == [] and shows(shown, ZOOM)["kind"] == "fader" and frames(shown)[ZOOM] == was
-    assert shows(shown, focus["id"])["kind"] == "wheel" and frames(shown) == frames(fresh)
+    assert notes == [] and shows(shown, ZOOM)["kind"] == kind and frames(shown)[ZOOM] == was
+    assert shows(shown, ZOOM)["settings"] == zoom["settings"]
+    assert shows(shown, focus["id"])["kind"] == "zoom_rocker" and frames(shown) == frames(fresh)
     control = control_of(root, ZOOM)
-    assert control + "_wheel" in names(root) and control + "_wheel" not in names(tree)
-    other = next(n for n in names(tree).values() if layout_tree._name(n) == control_of(root, ZOOM.replace("zoom", "gain")))
-    ours = names(tree)[control]
-    assert {k: v for _, k, v in ours[2] if k not in ("name", "frame", "tag")} == {k: v for _, k, v in other[2] if k not in ("name", "frame", "tag")}
-    assert layout_tree._prop(ours, "frame")[2:] == layout_tree._prop(other, "frame")[2:]
-    # and a wheel left as made is the generator's own, node for node, on a page edited elsewhere
+    parts = {control + end for end in ("_up", "_down", "_up_label", "_down_label")}
+    assert parts <= set(names(root)) and not parts & set(names(tree))
+    assert (control + "_wheel" in names(tree)) == (kind == "wheel")
+    if kind == "fader":                         # as the generator makes any other
+        other = next(n for n in names(tree).values() if layout_tree._name(n) == control_of(root, ZOOM.replace("zoom", "gain")))
+        ours = names(tree)[control]
+        assert {k: v for _, k, v in ours[2] if k not in ("name", "frame", "tag")} == {k: v for _, k, v in other[2] if k not in ("name", "frame", "tag")}
+    # and a rocker left as made is the generator's own, node for node, on a page edited elsewhere
     doc, section = edit(instrument[2], 1, ZOOM.replace("zoom", "gain"), shifted(0, 8))
     _, _, tree = arranged(root, section)
-    same = names(tree)[control + "_wheel"] == names(root)[control + "_wheel"] and names(tree)[control] == names(root)[control]
-    assert same
+    assert all(names(tree)[n] == names(root)[n] for n in parts | {control})
 
 
-def test_a_cameras_wheel_takes_what_the_builder_gives_it(instrument):
+def test_a_cameras_rocker_takes_what_the_builder_gives_it(instrument):
     root, _, fresh = instrument
     of = {"page": "nest:sources", "id": ZOOM}
-    for kind in ("fader", "zoom_rocker"):
+    for kind in ("fader", "wheel"):
         doc, shown, notes, tree, nodes = built(root, fresh, {"do": "kind", **of, "kind": kind})
         assert notes == [] and shows(shown, ZOOM)["kind"] == kind and frames(shown) == frames(doc)
-    doc, shown, notes, tree, nodes = built(root, fresh, {"do": "turn", **of})
-    assert notes == [] and shows(shown, ZOOM)["settings"]["orientation"] == "horizontal" and frames(shown) == frames(doc)
     doc = copy.deepcopy(fresh)
     controller_layout.mark_edited(doc["pages"][1], [None])
-    shows(doc, ZOOM)["settings"]["sensitivity"] = 0.1
+    shows(doc, ZOOM)["settings"]["step"] = 0.1
     shown, notes, tree = arranged(root, controller_layout.stored(doc))
-    assert notes == [] and shows(shown, ZOOM)["settings"]["sensitivity"] == 0.1
+    assert notes == [] and shows(shown, ZOOM)["settings"]["step"] == 0.1
+    reading = {}
+    assert layout_tree.arrange(copy.deepcopy(root), None, None, reading) == []
+    by_id = {n[0]: layout_tree._name(n) for n in names(root).values()}
+    control = control_of(root, ZOOM)            # its buttons first, for the builder: what is touched
+    assert [by_id[i] for i in reading["nodes"][ZOOM][:3]] == [control + "_up", control + "_down", control]
 
 
 def test_a_ptz_panels_control_moved_on_its_card_stays_in_the_panel(instrument):
@@ -742,7 +747,8 @@ def test_a_ptz_panels_control_moved_on_its_card_stays_in_the_panel(instrument):
     assert layout_tree._name(above(tree)[control]) == PANEL and layout_tree._name(above(tree)[control + "_name"]) == PANEL
     assert names(tree)[PANEL][2] == names(root)[PANEL][2]              # the panel itself as it was
     before, after = names(root), names(tree)
-    assert sorted(n for n in before if before[n][2] != after[n][2]) == [control, control + "_name", control + "_wheel"]
+    assert sorted(n for n in before if before[n][2] != after[n][2]) == [
+        control, *(control + end for end in ("_down", "_down_label", "_name", "_up", "_up_label"))]
 
 
 def test_a_ptz_panels_control_moved_off_its_card_is_still_shown_only_for_its_input(instrument):
@@ -777,7 +783,7 @@ def test_a_ptz_panels_control_moved_off_its_card_is_still_shown_only_for_its_inp
     assert [gx + px, gy + py] == [min(600, *(gx + px + f[0] for f in inside)), 96]         # its corner the control's, or its name's
     assert all(0 <= x and 0 <= y and x + w <= gw and y + h <= gh for x, y, w, h in inside)
     assert gw <= 60 and gh <= 202                                      # the control and its name, not the page
-    assert len(after[PANEL][5]) == len(names(root)[PANEL][5]) - 3
+    assert len(after[PANEL][5]) == len(names(root)[PANEL][5]) - 6     # its bar, its name, its two buttons and their signs
     again = copy.deepcopy(root)
     layout_tree.arrange(again, section)
     same = again == tree                                               # (not in the assert: pytest would diff two whole layouts)
@@ -814,7 +820,7 @@ def test_a_ptz_panels_card_moved_takes_the_panel_and_a_control_removed_is_not_se
     held["widgets"] = [w for w in held["widgets"] if w["id"] != ZOOM]
     shown, notes, tree = arranged(root, controller_layout.stored(doc))
     assert notes == [] and frames(shown) == frames(doc) and ZOOM not in frames(shown)
-    assert len(names(root)[PANEL][5]) - len(names(tree)[PANEL][5]) == 3    # the wheel, its value's bar and its name
+    assert len(names(root)[PANEL][5]) - len(names(tree)[PANEL][5]) == 6    # the rocker's buttons, their signs, its value's bar and its name
 
 
 def test_a_setup_control_is_still_copied_from_setup_when_the_nest_panel_has_it_too(instrument):
@@ -824,9 +830,9 @@ def test_a_setup_control_is_still_copied_from_setup_when_the_nest_panel_has_it_t
     setup_zoom = next(w["id"] for p in fresh["pages"] if p["menu"] == "setup" for w, _ in controller_layout.placed(p)
                       if w.get("bind") == {"address": "/lumensynth/ndi_ptz_head/zoom"})
     doc, shown, notes, tree, nodes = built(root, fresh, {"do": "add", "page": "perform", "from": setup_zoom, "at": [400, 300]})
-    added = next(i for i in nodes if isinstance(i, str) and i.startswith("added/wheel/"))
-    wheel, value = nodes[added][:2]
-    assert notes == [] and value.startswith(nodes[setup_zoom][1] + "~") and wheel == value + "_wheel"
+    added = next(i for i in nodes if isinstance(i, str) and i.startswith("added/zoom_rocker/"))
+    up, down, value = nodes[added][:3]
+    assert notes == [] and value.startswith(nodes[setup_zoom][2] + "~") and (up, down) == (value + "_up", value + "_down")
 
 
 def test_a_nest_page_edited_before_the_panel_was_read_keeps_the_panel_as_the_generator_made_it(instrument):
