@@ -1336,6 +1336,13 @@ const menubar = (() => {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
+    copy_narrowed_ranges: async () => {
+      const r = await done(await api("/api/narrowed_ranges"));
+      if (!r || !r.ok) return;
+      if (!r.text) return dialog("Narrowed ranges", "This patch narrows no parameter's Min/Max.");
+      const copied = await copyText(r.text);
+      dialog(copied ? "Narrowed ranges copied" : "Narrowed ranges: select the text to copy it", r.text);
+    },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
     graph_find: () => { if (window.graphFind) window.graphFind(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },

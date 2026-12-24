@@ -512,6 +512,7 @@ frames resume (`lumensynth/stall.py`).
 | `tools/list_displays.py` | Pre-flight for projectors: the displays as the projector windows number them, with size, refresh and scaling, and what would get in the way of a blend |
 | `tools/dmx_send.py` | Stands in for a lighting console: sends Art-Net or sACN (a fader, or a pixel map for DMX In), to check DMX in by hand |
 | `tools/merge_order.py` | Trial-merges the open PRs with main and with each other: which files conflict, and an order to merge them in |
+| `tools/narrowed_ranges.py` | Lists the Ranges (Min/Max) a saved patch narrows, as **Edit > Copy narrowed ranges** does, and with `--write` puts chosen ones in the module manifests, naming the bundled patches that changes |
 | `tools/frame_profile.py` | Where a frame's time goes: times the frame thread, the GL calls and the GPU on a patch, in a copy of its own (`docs/research/render-performance.md`); `tools/profile_patches/` holds the patches it is run on that aren't bundled |
 | `tools/feedback_load.py` | What controllers' feedback costs the frames: a Host renders a patch at 60 fps while a process of its own plays tablets (each fed back) and OSCQuery clients, scenario by scenario (#683) |
 | `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's licence |

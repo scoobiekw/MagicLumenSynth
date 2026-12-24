@@ -337,6 +337,7 @@ from . import mapping as mapping_module
 from . import matrix as matrix_module
 from . import measure_triggers as measure_triggers_module
 from . import missing as missing_module
+from . import narrowed_ranges as narrowed_ranges_module
 from . import node_graph
 from . import patch as patch_file
 from . import perform as perform_module
@@ -2125,6 +2126,12 @@ class Host:
                    else f"Nothing to change: {onto} had {copied['name']}'s settings already")
         return {"pasted": [i.id for i in fits], "skipped": skipped,
                 "message": message + (f". Skipped, {left}" if skipped else "")}
+
+    def narrowed_ranges(self, name=None):
+        """Every Range the running patch (called `name`) narrows, as text (narrowed_ranges.py); "" for none."""
+        with self.lock:
+            found = [(i.id, i.manifest, dict(i.values.ranges)) for i in self.graph.instances.values()] if self.graph else []
+        return narrowed_ranges_module.text(narrowed_ranges_module.find(found), name)
 
     def copied(self):
         """What Copy settings keeps, for the page's menus: {"settings": {"name", "module"} or None,
