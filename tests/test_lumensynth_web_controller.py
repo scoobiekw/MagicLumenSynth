@@ -565,16 +565,33 @@ def test_the_pictures_buttons_show_are_versioned_in_feedback_and_served_as_jpegs
         controller.stop()
 
 
-def test_the_layout_editor_takes_no_tablets_place_and_always_gets_in(wc):
-    pages = [Page(wc.port, query="&host=1")] + [Page(wc.port) for _ in range(web_controller.MAX_CLIENTS)]
+@pytest.mark.parametrize("query", ["&host=1", "&host=play"])         # the layout editor's window, the Controller window (#906)
+def test_this_computers_windows_take_no_tablets_place_and_always_get_in(wc, query):
+    pages = [Page(wc.port, query=query)] + [Page(wc.port) for _ in range(web_controller.MAX_CLIENTS)]
     try:
         assert all(p.status == 101 for p in pages) and connected(wc, web_controller.MAX_CLIENTS)
         pages.pop(0).close()
-        pages.append(Page(wc.port, query="&host=1"))
+        pages.append(Page(wc.port, query=query))
         assert pages[-1].status == 101 and Page(wc.port).status == 503
     finally:
         for p in pages:
             p.close()
+
+
+def test_a_control_moved_in_the_controller_window_moves_on_a_tablet_and_back(wc, host):
+    # scoobiekw/MagicLumenSynth#906
+    window, tablet = Page(wc.port, query="&host=play"), Page(wc.port)
+    try:
+        for p in (window, tablet):
+            synced(p)
+        for sender, other, x in ((window, tablet, 0.25), (tablet, window, 0.75)):
+            sender.send({"osc": [[FADE + "/norm", [x]]]})
+            assert other.until(lambda m: FADE + "/norm" in m.get("values", {})
+                               and m["values"][FADE + "/norm"][0] == pytest.approx(x, abs=0.01), timeout=10)
+            assert value(host, "crossfade") == pytest.approx(x, abs=0.01)
+    finally:
+        window.close()
+        tablet.close()
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="a Mac has no 127.0.0.2")

@@ -65,7 +65,7 @@ SNAP = 64                   # tile sizes are rounded up to steps of this: each s
                             # again must not make a new one each time
 MAX_TILES = 8               # sources one page can show at once
 QUALITY = 70                # JPEG quality
-MAX_CLIENTS = 4             # pages at once (web_controller.MAX_CLIENTS)
+MAX_CLIENTS = 4             # pages at once (web_controller.MAX_CLIENTS); a window on this computer is over and above them
 IDLE = 20.0                 # s a page may say nothing before it counts as gone (it pings every 2 s)
 SEND_WAIT = 5.0             # s a send may block (Wi-Fi gone) before the page is dropped
 LOOK_EVERY = 1.0            # s between looks at the patch's sources while a page is open
@@ -102,8 +102,9 @@ def sources(graph, patch):
 class Client:
     """One page's /viewers WebSocket: the tiles it shows, how often, and its sender thread."""
 
-    def __init__(self, sock, peer, code, feed):
+    def __init__(self, sock, peer, code, feed, local=False):
         self.sock, self.peer, self.code, self.feed = sock, peer, code, feed
+        self.local = local              # a window on this computer (web_controller.Client.local)
         self.tiles = {}                 # source id -> (width, height)
         self.fps = DEFAULT_FPS
         self.closed = False
@@ -256,12 +257,12 @@ class ControllerFeed:
         self._looked = (None, -math.inf)                        # (graph, when) of the last look
         self._watch = []
 
-    def attach(self, sock, peer, code):
+    def attach(self, sock, peer, code, local=False):
         """A page's WebSocket after the handshake: a started Client (serve() it), or None when
-        MAX_CLIENTS pages are open already."""
-        client = Client(sock, peer, code, self)
+        MAX_CLIENTS pages are open already. `local`: a window on this computer, which takes no place."""
+        client = Client(sock, peer, code, self, local)
         with self._lock:
-            if len(self.clients) >= MAX_CLIENTS:
+            if not local and sum(not c.local for c in self.clients) >= MAX_CLIENTS:
                 return None
             self.clients.append(client)
         try:
@@ -291,10 +292,10 @@ class ControllerFeed:
         return self._told
 
     def status(self):
-        """[{"peer", "tiles", "fps", "frames", "kbps"}] of the open pages: kbps, kilobits a
+        """[{"peer", "tiles", "fps", "frames", "kbps"}] of the tablets' open pages: kbps, kilobits a
         second sent since it opened."""
         with self._lock:
-            clients = list(self.clients)
+            clients = [c for c in self.clients if not c.local]
         now = time.monotonic()
         return [{"peer": c.peer, "tiles": len(c.tiles), "fps": c.fps, "frames": c.frames,
                  "kbps": round(c.bytes * 8 / 1000 / max(1e-3, now - c.since), 1)} for c in clients]

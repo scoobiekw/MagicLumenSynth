@@ -1358,6 +1358,12 @@ const menubar = (() => {
       if (winApi()) return winApi().full_preview(a.output, a.mode, a.screen === undefined ? null : a.screen);
       window.open(`/full?output=${encodeURIComponent(a.output)}`, "lumensynth-full");
     },
+    controller: async () => {
+      const r = await done(await api("/api/controller/window", {}));
+      if (!r || !r.ok) return;
+      if (winApi()) return winApi().controller(r.url);
+      window.open(r.url, "lumensynth-controller");
+    },
     layout_editor: async () => {
       const r = await done(await api("/api/controller/editor", {}));
       if (!r || !r.ok) return;

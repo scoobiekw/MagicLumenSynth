@@ -1109,7 +1109,9 @@ class Builder:
         """Why `who` may not edit now, whoever has the turn, or "": Allow editing is off (which is
         for pages on other computers: the layout editor's window on this one, a `who` whose
         `local` is true, may whatever it says), or an Output is on air (looked at only for a
-        `who` the setting lets edit)."""
+        `who` the setting lets edit). The Controller window, a `who` whose `plays` is true, never may (#906)."""
+        if getattr(who, "plays", False):
+            return "This window only plays the layout: Window > Layout editor edits it"
         if not (getattr(who, "local", False) or self.offered()):
             return "Editing is off: File > Settings > Web controller > Allow editing switches it on"
         return self.on_air()

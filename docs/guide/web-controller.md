@@ -33,6 +33,14 @@ To choose what appears, change the [Perform view](performing.md#the-perform-view
 
 To move the controls, or add others, use the [layout editor](#the-layout-editor).
 
+## Play it on this computer
+
+**Window > Controller** opens the same page in a window on the computer the app runs on, to play with the mouse or a touch
+screen. It works whether or not the web controller is on, and doesn't count as one of the four pages.
+
+You can't change the layout in it, whatever **Allow editing** says. It can stay open beside the layout editor, and shows
+each edit as you make it. If the app runs in a browser instead of its own window, the controller opens as a tab.
+
 ## The layout editor
 
 ![The layout editor: the controller's Perform page on the left, with a box round each control, and on the right the Library, open at Side A, S1 colour, listing only its faders](images/layout-editor.webp)

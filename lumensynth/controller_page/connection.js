@@ -38,7 +38,7 @@ function connect() {
   clearTimeout(retry);
   if (!paired || (ws && ws.readyState <= 1)) return;
   badge("Connecting…");
-  ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(CODE)}&c=${PAGE}${HOST ? "&host=1" : ""}`);
+  ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(CODE)}&c=${PAGE}${SEAT ? `&host=${encodeURIComponent(SEAT)}` : ""}`);
   const me = ws;
   sockets++;
   me.onopen = () => {

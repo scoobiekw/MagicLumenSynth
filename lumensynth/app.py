@@ -335,6 +335,7 @@ HTTP API (JSON in and out):
                               or {"ok": false, "error"} (the settings folder couldn't be written)
   POST /api/controller/editor {}: the layout editor's page, for its window on this computer (layout_editor):
                               {"ok", "url"}
+  POST /api/controller/window {}: the same for the Controller window, which only plays (controller_window)
   POST /api/controller/code   {}: the web controller pairs with a fresh code, kept, and closes the
                               pages paired with the old one; {"ok", "controller", "controller_serving"}
   POST /api/settings          {"ports": {"http", "osc", "feedback", "rtpmidi", "oscquery", "controller"}, "frame_rate": {"rate",
@@ -562,6 +563,7 @@ from .viewers import is_viewer
 from .web_controller import PORT as CONTROLLER_PORT
 from .web_controller import WebController
 from .web_controller import editor_url
+from .web_controller import player_url
 from .window import TITLE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -2396,7 +2398,7 @@ class App:
             else:
                 print(wc.error, flush=True)
         elif not setting["on"] and not wc.alone:
-            if wc.editor_open():            # the layout editor stays, on this computer alone
+            if wc.window_open():            # the layout editor and the Controller window stay, on this computer alone
                 wc.start_alone(self.ports["controller"])
             else:
                 wc.stop()
@@ -2407,12 +2409,22 @@ class App:
         """Window > Layout editor (POST /api/controller/editor): {"ok", "url"}, the page the window
         shows, which edits the controller layout on this computer (#688). With the web controller
         off it is served to this computer alone."""
+        return self._controller_page(editor_url)
+
+    def controller_window(self):
+        """Window > Controller (POST /api/controller/window): {"ok", "url"}, the web controller's page
+        for a window on this computer that only plays (#906), served as layout_editor's is."""
+        return self._controller_page(player_url)
+
+    def _controller_page(self, url_of):
+        """{"ok", "url"}: a page of the web controller's for a window on this computer (`url_of`:
+        editor_url or player_url), served to this computer alone while the web controller is off."""
         wc = self.web_controller
         if wc is None:
             return {"ok": False, "error": "the app is still starting"}
         if wc.server is None and not wc.start_alone(self.ports["controller"]):
             return {"ok": False, "error": wc.error}
-        return {"ok": True, "url": editor_url(wc.port, wc.code)}
+        return {"ok": True, "url": url_of(wc.port, wc.code)}
 
     def controller_status(self):
         """File > Settings > Web controller: the server's status (WebController.status) with "qrs",
@@ -2916,6 +2928,8 @@ def _handler(app):
                 return self._json(app.shaders_folder(body))
             if path == "/api/controller/editor":
                 return self._json(app.layout_editor())
+            if path == "/api/controller/window":
+                return self._json(app.controller_window())
             if path == "/api/controller/code":
                 return self._json(app.new_controller_code())
             if path == "/api/ffgl":

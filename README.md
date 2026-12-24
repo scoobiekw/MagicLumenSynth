@@ -353,6 +353,9 @@ and presets for each PTZ camera. It is served on TCP 9110 on every network, apar
 page, and serves the controller alone; its link carries a pairing code, and a page without it is
 refused (New code there closes the old link). At most four pages at once.
 
+**Window > Controller** opens the page in a window on this computer, to play it with the mouse or a touch screen, whether
+or not the web controller is on. It only plays: the host refuses its edits (scoobiekw/MagicLumenSynth#906).
+
 **Window > Layout editor** rearranges the layout in a window on this computer, with the mouse, whether or
 not the web controller is on. **Allow editing** in its settings lets a browser on another computer do it too
 (scoobiekw/MagicLumenSynth#688): click **Edit layout**. It takes a mouse: a tablet's page only plays. Then drag a control to move it or a corner to resize it, on an 8 px grid; Delete, Library (every

@@ -1158,9 +1158,56 @@ def test_the_layout_editors_window_edits_on_this_computer_whatever_allow_editing
         assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]["undo"] == "Remove Saturation"
         tablet.send({"edit": "take"})
         assert "Allow editing" in tablet.until(lambda m: "editing" in m, timeout=10)["error"]
-        assert controller.editor_open() and len(controller.status()["clients"]) == 1      # the tablets'
+        assert controller.window_open() and len(controller.status()["clients"]) == 1      # the tablets'
     finally:
         tablet.close()
+        editor.close()
+
+
+def test_the_controller_window_is_refused_every_edit_whatever_allow_editing_says(served):
+    # scoobiekw/MagicLumenSynth#906: by the host, not only by a page that hides the button
+    host, builder, controller = served
+    builder.offered = lambda: True
+    window, editor = Page(controller.port, query="&host=play"), Page(controller.port, query="&host=1")
+    before = json.dumps(builder.layout.root)
+    try:
+        assert window.until(lambda m: "hello" in m)["hello"]["edit"] is False
+        assert editor.until(lambda m: "hello" in m)["hello"]["edit"] is True
+        remove = {"do": "remove", "page": "perform", "id": SATURATION}
+        for asked in ("begin", "take", remove, {"do": "undo"}):
+            window.send({"edit": asked})
+            answer = window.until(lambda m: "editing" in m, timeout=10)
+            assert answer["editing"] is None and "only plays" in answer["error"] and "held" not in answer
+        assert builder.editor is None and json.dumps(builder.layout.root) == before
+        editor.send({"edit": "begin"})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]
+        window.send({"edit": "take"})                   # nor does it take the turn from the editor
+        assert window.until(lambda m: "editing" in m, timeout=10)["editing"] is None
+        controller.tell_editing()                       # what one may do is not told to the other
+        assert window.until(lambda m: "edit" in m, timeout=web_controller.LAYOUT_EVERY * 3) is None
+        editor.send({"edit": remove})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]["undo"] == "Remove Saturation"
+    finally:
+        window.close()
+        editor.close()
+
+
+def test_the_controller_window_follows_the_editors_edits_and_stays_when_it_closes(served):
+    # scoobiekw/MagicLumenSynth#906
+    host, builder, controller = served
+    window, editor = Page(controller.port, query="&host=play"), Page(controller.port, query="&host=1")
+    try:
+        synced(window, parts=True)
+        synced(editor, parts=True)
+        editor.send({"edit": "begin"})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]
+        editor.send({"edit": {"do": "remove", "page": "perform", "id": SATURATION}})
+        assert window.until(lambda m: "layout" in m, timeout=10)["layout"]["version"] == builder.layout.version
+        editor.close()
+        window.send({"ping": 1})
+        assert window.until(lambda m: "pong" in m, timeout=10) and controller.window_open()
+    finally:
+        window.close()
         editor.close()
 
 
@@ -1240,6 +1287,21 @@ def test_the_layout_editors_page_starts_in_edit_mode_by_itself(served):
         wait_for_the_layout(b)
         until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the editor's window never started editing")
         assert b.evaluate("getComputedStyle(document.getElementById('edone')).display") == "none"
+
+
+@in_a_browser
+def test_the_controller_windows_page_plays_and_offers_no_editing(served):
+    # scoobiekw/MagicLumenSynth#906: no Edit button, no bar, no key, though Allow editing is on
+    host, builder, controller = served
+    builder.offered = lambda: True
+    with page_probe.Browser(web_controller.player_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.getElementById('conn').textContent.endsWith('ms')", why="the page never heard back from the host")
+        for name in ("ebtn", "ebar"):
+            assert b.evaluate(f"getComputedStyle(document.getElementById('{name}')).display") == "none"
+        b.evaluate("document.getElementById('ebtn').click()")       # and if it is reached all the same, nothing starts
+        time.sleep(1)
+        assert not b.evaluate(f"{BUILDER}.on") and builder.editor is None
 
 
 @in_a_browser
