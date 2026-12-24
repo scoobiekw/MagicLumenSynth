@@ -77,6 +77,11 @@ def test_connecting_sends_nothing():
                   FULL, 0.02, 0.02).commands == {}
 
 
+def test_a_speed_left_on_in_a_patch_is_zeroed_as_it_connects():
+    m = Control().step(params(pan_mode="speed", pan_speed=-0.09, focus_mode="manual", focus_speed=-1.0), FULL, 0.0, 0.0)
+    assert m.commands == {} and m.adopt == {"pan_speed": 0.0, "focus_speed": 0.0}
+
+
 def test_the_first_move_goes_straight_there_once_pan_and_tilt_are_both_set():
     c = started()
     m = c.step(params(pan=0.5, tilt=-0.25), FULL, 0.02, 0.02)

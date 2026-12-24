@@ -120,6 +120,8 @@ class FakeCamera:
         self._replies = []              # (address, payload type, payload) waiting for the tick
         self._latest = 0                # the latest sequence number received
         self.answering = True
+        self.lose = []                  # inquiries whose next answer is lost, once each
+        self.lens_hung = False          # zoom and focus commands are acknowledged and ignored
         self.commands, self.inquiries, self.controls = [], [], []
         self.lock = threading.Lock()
         self._t = time.monotonic()
@@ -205,11 +207,14 @@ class FakeCamera:
         elif ptype == 0x0110:
             with self.lock:
                 self.inquiries.append((time.monotonic(), msg))
+            if msg in self.lose:
+                self.lose.remove(msg)
+                return
             self._replies.append((addr, 0x0111, self._inquiry(msg)))
         elif ptype == 0x0100:
             with self.lock:
                 self.commands.append((time.monotonic(), msg))
-            if self._command(msg):
+            if self.lens_hung and msg[2:4] in (b"\x04\x07", b"\x04\x47", b"\x04\x08", b"\x04\x48") or self._command(msg):
                 self._replies.append((addr, 0x0111, b"\x90\x41\xFF"))
                 self._replies.append((addr, 0x0111, b"\x90\x51\xFF"))  # at once: the early completion
             else:

@@ -105,6 +105,8 @@ DEADZONE = 0.02         # |speed| below this is still
 LOOKAHEAD = 0.35        # seconds of travel a drive stops short of a limit: readback's lag
 AUTO = "auto"           # `address`: the NDI In in the head's Group says where its source is
 AUTO_EVERY = 0.5        # seconds between asking it, while it isn't known or may have changed
+ZOOM_AGAIN = 1.0        # seconds a zoom drive may show no movement before it is asked for again,
+ZOOM_STUCK = 4.0        # and before the host gives up and says the zoom doesn't move
 ADOPT_AFTER = 1.0       # seconds without a move before readback is taken into a position
 FRESH = 1.0             # seconds: readback older than this isn't trusted to move anything
 MAX_STEP = 0.25         # seconds: the longest frame step a glide takes (a stall doesn't jump)
@@ -425,6 +427,10 @@ class Drive:
         self.following = False                  # the zoom is on its way to cmd by drives (_follow_zoom)
         self.zoom_way = 0.0                     # the drive following sent last: raw units/s, signed
         self.asked = collections.deque()        # (from when, raw units/s) of its drives and stops, FOLLOW_LAG back
+        self.zoom_to = False                    # in speed mode: on its way to a zoom that was set
+        self.zoom_still = None                  # following: (the readback, since when, when last asked again)
+        self.zoom_stuck = None                  # the readback of a zoom that didn't move when driven
+        self.zoom_seen = (None, None)           # the zoom parameter as last seen, and as last taken from the camera
         self.held = dict.fromkeys(AXES)         # the value an axis's parameter took from the camera,
                                                 # while nothing has set it since (None: set since)
 
@@ -445,6 +451,7 @@ class Drive:
         limit = float(params["max_speed"])
         speeds = dict.fromkeys(AXES, 0.0)
         dt = min(max(dt, 0.0), MAX_STEP)
+        zoom_set, first = float(params["zoom"]) not in self.zoom_seen, self.zoom_seen[0] is None
         for axis in AXES:
             lo, hi = ranges[axis]
             a = actual.get(axis)
@@ -456,10 +463,18 @@ class Drive:
                     self.cmd[axis] = self.held[axis] = min(max(want, lo), hi)
                 elif a is not None:
                     self._take(m, axis, a, lo, hi, now)
+                if self.cmd[axis] is not None and params[f"{axis}_speed"]:
+                    m.adopt[f"{axis}_speed"] = 0.0      # left on in the patch: finding the camera never moves it
                 continue
             if params[f"{axis}_mode"] == "speed":
                 s = float(params[f"{axis}_speed"])
                 s = 0.0 if abs(s) < DEADZONE else s
+                if axis == "zoom":
+                    self.zoom_to = not s and (self.zoom_to or zoom_set and not first)
+                to = axis == "zoom" and self.zoom_to
+            else:
+                to = True
+            if not to:
                 at = self.cmd[axis] if axis in blind else a
                 if at is None:
                     s = 0.0                     # readback late or lost: no limit to keep to, so no drive
@@ -496,18 +511,23 @@ class Drive:
                 self.pushed.add(axis)
             elif axis == "zoom" and self.following:
                 pass                            # on its way there
+            elif axis == "zoom" and self.zoom_to:
+                self.zoom_to = False            # there, or sent there: speed mode reads it back again
             elif (a is not None and now - self.moved_at[axis] > ADOPT_AFTER
                   and abs(a - c) > self.tolerance(axis)):
                 self._take(m, axis, a, lo, hi, now, moved=False)       # moved by something else
         self._pan_tilt(m, params, ranges, speeds, limit)
-        if self.following and params["zoom_mode"] == "position" and actual.get("zoom") is not None:
-            self._follow_zoom(m, float(actual["zoom"]), now, limit)
+        if actual.get("zoom") not in (None, self.zoom_stuck):
+            self.zoom_stuck = None              # it moves again
+        self.zoom_seen = float(params["zoom"]), m.adopt.get("zoom", self.zoom_seen[1])
+        if self.following and (self.zoom_to or params["zoom_mode"] == "position") and actual.get("zoom") is not None:
+            self._follow_zoom(m, float(actual["zoom"]), ranges["zoom"], now, limit)
         else:
             self._unfollow()                    # a rocker took over, or the readback is lost
             self._zoom(m, params, ranges, speeds, limit)
         return m
 
-    def _follow_zoom(self, m, a, now, limit):
+    def _follow_zoom(self, m, a, limits, now, limit):
         """Take the zoom to cmd["zoom"], which may be moving (a fader), smoothly. Absolute moves in
         small steps make the lens stop and start (measured on the Tongveo: still half the time),
         and one sent during a drive pauses it, while drives change speed without a break. So: drive
@@ -515,6 +535,19 @@ class Drive:
         both rest, make up what is left with one absolute move. Readback is FOLLOW_LAG behind, so
         the travel asked for since then is counted as done."""
         p = self.profile
+        if self.zoom_still is None or self.zoom_still[0] != a or not self.driving["zoom"]:
+            self.zoom_still = a, now, now
+        elif now - self.zoom_still[1] >= ZOOM_STUCK:            # its lens has hung, say: where it is, then
+            self.zoom_stuck = a
+            self.driving["zoom"] = self.zoom_to = False
+            self._unfollow()
+            self._ask(m, "zoom", visca.zoom_stop())
+            self._take(m, "zoom", a, *limits, now)
+            return
+        elif now - self.zoom_still[2] >= ZOOM_AGAIN:            # lost, or the camera was turned off and on
+            self.zoom_still = *self.zoom_still[:2], now
+            m.commands["zoom"] = self.sent["zoom"]
+            return
         table, span = p.drive_table("zoom"), p.span("zoom")
         way = 1 if span > 0 else -1             # the raw direction of tele
         left = (self.cmd["zoom"] - a) * abs(span)               # raw units to go, + towards tele
@@ -558,7 +591,7 @@ class Drive:
             self.asked.append((now, rate))
 
     def _unfollow(self):
-        self.following, self.zoom_way = False, 0.0
+        self.following, self.zoom_way, self.zoom_still = False, 0.0, None
         self.asked.clear()
 
     def _take(self, m, axis, a, lo, hi, now, moved=True):
@@ -657,6 +690,7 @@ class Drive:
                 self.held[axis] = float(params[axis])
                 self.moved_at[axis] = -math.inf
         self.driving = {"pan_tilt": False, "zoom": False}
+        self.zoom_to = False
         self._unfollow()
 
     def stop(self, actual, ranges):
@@ -671,6 +705,7 @@ class Drive:
             m.adopt[f"{axis}_speed"] = 0.0
             self.blocked[axis] = 0
         self.driving = {"pan_tilt": False, "zoom": False}
+        self.zoom_to = False
         self._unfollow()
         self.sent = {}                          # where it stops is where it is: nothing more to send
         p = self.profile
@@ -1257,6 +1292,8 @@ class PtzService:
         outside = [a for a, v in rb.items() if not fits(a, v)]
         if outside:
             state += f"; {' and '.join(outside)} read outside the profile's range: is it the right profile?"
+        if s["answering"] and self.drive is not None and self.drive.zoom_stuck is not None:
+            state += ", but its zoom doesn't move: turn the camera off and on"
         profile = self.profile.name if self.profile_known else f"{self.profile.name} (profile not found)"
         return {"status": f"VISCA {host}:{port}, {profile}: {state}" + (f"  ·  {where}" if where else ""),
                 "error": s["error"], "readback": rb, "answering": s["answering"],

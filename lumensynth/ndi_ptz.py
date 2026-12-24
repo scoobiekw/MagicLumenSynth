@@ -106,6 +106,7 @@ EXPOSURE = ("exposure", "gain", "shutter", "iris")
 BALANCE = ("white_balance", "red_gain", "blue_gain")
 WHITE_BALANCE = {"auto": "white_balance_auto", "indoor": "white_balance_indoor",
                  "outdoor": "white_balance_outdoor"}      # one_push: nothing until its button
+SPEEDS = ("pan_speed", "tilt_speed", "zoom_speed", "focus_speed")
 STOPS = (("pan_tilt", "pan_and_tilt", (0.0, 0.0)), ("zoom", "zoom", (0.0,)), ("focus_speed", "focus", (0.0,)))
 DRIVES = {(kind, method) for kind, method, _ in STOPS}
 
@@ -200,6 +201,7 @@ class Control:
             self.ran = {a: float(params[a]) for a in RUN_RATES}
             self.time = now
             self.synced = {}
+            m.adopt = {n: 0.0 for n in SPEEDS if params[n]}      # left on in the patch: connecting never moves the camera
             return m
         since, self.time = min(max(now - self.time, 0.0), LEFT), now    # the Worker stops a drive after LEFT
         limit = _unit(params["max_speed"])
