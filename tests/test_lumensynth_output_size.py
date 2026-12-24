@@ -145,6 +145,29 @@ def test_an_output_fed_through_another_module_keeps_the_canvas_size_and_says_why
         assert "the canvas size, not " in frame["note"] and "3840 × 2160" in frame["note"]
 
 
+def test_an_output_behind_a_mixer_landed_on_the_mappings_side_keeps_the_canvas_size(ctx):
+    """A Mixer landed on a side cuts to it (scoobiekw/MagicLumenSynth#884), as a Color with every
+    value neutral rests (#887: the test above): each shows the Mapping's wire, at the canvas size,
+    so the Output's frame doesn't change size as the crossfade leaves its end. Bypass is a switch:
+    behind it the Mapping's full-size frame goes on, as before."""
+    mixer = {"id": "mix", "module": "mixer", "params": {"crossfade": 0.0}}
+    out = {"id": "out", "module": "video_out", "params": {"sender": "Wall"}}
+    host, senders = run(ctx, quad_splitter(mixer, out, wires=[(("splitter", "picture"), ("mix", "a")),
+                                                              (("picture", "picture"), ("mix", "b")),
+                                                              (("mix", "picture"), ("out", "picture"))]))
+    with host:
+        sent = senders.opened["Wall"]
+        assert host.graph.cuts_to(host.graph.instances["mix"]) == "a"       # no pass: the Mapping's wire
+        assert sent.sizes[-1] == (5184, 1080) and frame_of(host, "out")["from"] is None
+        assert "the canvas size, not " in frame_of(host, "out")["note"]
+        assert host.apply_control_message("/lumensynth/mix/crossfade", [0.5])
+        host.run_frame()
+        assert sent.sizes[-1] == (5184, 1080)
+        assert host.apply_control_message("/lumensynth/mix/bypass", [1])
+        host.run_frame()
+        assert sent.sizes[-1] == UHD and frame_of(host, "out")["from"] == "splitter"
+
+
 def test_rewiring_an_output_resizes_its_frame(ctx):
     out = {"id": "out", "module": "video_out", "params": {"sender": "Wall"}}
     host, senders = run(ctx, quad_splitter(out, wires=[(("picture", "picture"), ("out", "picture"))]), frames=1)

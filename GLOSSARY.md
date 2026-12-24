@@ -690,7 +690,7 @@ Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use
 _Avoid_: cut (a direct cut to Program skips Preview), transition
 
 **Compositor**:
-A module that draws its picture inputs, its Layers, over each other in its own order (at first the highest input nearest the front), each with its own opacity and blend mode; later also placed on the canvas with its own position, size and rotation.
+A module that draws its picture inputs, its Layers, over each other in its own order (at first the highest input nearest the front), each with its own opacity and blend mode; later also placed on the canvas with its own position, size and rotation. Showing one layer alone (opacity 1, every other wired layer at 0, in any mode but Intersect and the masks, which leave nothing of a layer on nothing) it cuts to that layer as a Router does: it isn't drawn, and what reads it reads the layer's wire (scoobiekw/MagicLumenSynth#884).
 _Avoid_: layer stack, mixer (two pictures, crossfaded), stage
 
 **Layer**:
@@ -698,7 +698,7 @@ One picture input of a Compositor, with its place in the stack, its opacity and 
 _Avoid_: track (the Show's, which feeds a layer), pattern layer (Magic Moire Studio's), input (its port)
 
 **Mixer**:
-A module that combines two pictures, A and B, by a blend mode and a crossfade.
+A module that combines two pictures, A and B, by a blend mode and a crossfade. Landed on one side (the first and last twentieth of the crossfade) it cuts to that side as a Router does, in every mode: it isn't drawn, the other side needn't run, and what reads it reads that side's wire (scoobiekw/MagicLumenSynth#884).
 _Avoid_: crossfader (the Mixer's control), A/B sides
 
 **Mask mode**:

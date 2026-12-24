@@ -30,13 +30,19 @@ still, as an idle instance's do, and what feeds only its other inputs goes idle 
 An Effect at rest (scoobiekw/MagicLumenSynth#541) is passed through the same way: a mixed module
 whose Mix is 0 this frame (or whose "rests" parameter is at its low end: a Blur's Amount at 0,
 scoobiekw/MagicLumenSynth#589) shows its input unchanged, so it has no pass while its main input is
-wired straight from an output that draws a picture (not a bypassed instance's), none of its other
-outputs is read (by a wire or Graph.read), and no feedback wire comes into or leaves it (so what
+wired from an output that draws a picture (itself, or behind bypasses: _draws_picture), none of its
+other outputs is read (by a wire or Graph.read), and no feedback wire comes into or leaves it (so what
 reads through it never reads its own frame being drawn); never in the warm-up, which draws it
 once. Its services idle as a bypassed instance's do. An Effect with a memory (histories: a
 Feedback's trails, a Delay's frames) that was at Mix 0 on any frame, run or not (advance), starts
 it empty when it next draws: its histories are cleared (Ring.clear) and its services reset, so
 nothing of the picture from before comes back.
+
+A module that cuts (manifest "cuts": a Mixer landed on one side, a Compositor showing one layer
+alone; scoobiekw/MagicLumenSynth#884) is read the same way on a frame its picture is one of its
+inputs exactly (Manifest.cut_to): it has no pass, and what reads it reads the wire into that
+input, while that is wired from an output that draws a picture (_draws_picture), no feedback wire
+comes into or leaves it and it draws at full size; never in the warm-up.
 
 A Router's output (routers.py: a Bus router's bus, a Matrix's output) is a hard cut to the input it
 selects, so it is read the same way where that input carries a picture: what reads the output
@@ -867,10 +873,11 @@ class Graph:
         window still showing an Output's last frame holds up its pass until the screen's refresh,
         which is waiting, not work. One with no pass this frame isn't timed; one that holds
         (may_hold: it keeps last frame's picture) counts what its pass took when it last drew."""
-        if not inst.manifest.outputs or self.bypassed(inst) or self.resting(inst) or self._cuts(inst):   # no pass
+        if not inst.manifest.outputs or self.bypassed(inst) or self.resting(inst) or self._cuts(inst) \
+                or self.cuts_to(inst) is not None:      # no pass
             for service in inst.services:               # (a Viewer, a PTZ, a bypassed instance, an Effect at
-                service.idle(inst)                      # rest, a Router that only cuts): its services'
-            return                                      # idle(), as off air
+                service.idle(inst)                      # rest, a Router that only cuts, a module that cuts
+            return                                      # to an input): its services' idle(), as off air
         key, sources = self._hold_key(inst)
         timer = self.timer
         if key is not None and key == inst.drew:        # its pass would draw what it drew last: keep that
@@ -1287,8 +1294,8 @@ class Graph:
 
     def resting(self, inst):
         """Whether inst is an Effect at rest this frame (#541; the module docstring): mixed, its Mix
-        0, its main input wired straight from a picture that is drawn, no other output of it read,
-        on no feedback wire."""
+        0 (or its "rests" parameter at its low end), its main input wired from a picture that is
+        drawn (_draws_picture), no other output of it read, on no feedback wire."""
         held = self._resting
         if held is not None and inst.id in held:
             return held[inst.id]
@@ -1297,12 +1304,56 @@ class Graph:
         if m.mix and not self._warming and inst.error is None and inst.id not in self.looped \
                 and _still(inst):
             wired = inst.wires.get(m.inputs[0].id) if m.inputs else None
-            found = (wired is not None and not self.bypassed(self.instances[wired[0]])
-                     and self._describe(wired)[0] == "picture"
+            found = (wired is not None and self._draws_picture(wired)
                      and not any((inst.id, p.id) in self.read_out for p in m.outputs[1:]))
         if held is not None:
             held[inst.id] = found
         return found
+
+    def cuts_to(self, inst):
+        """The input port a module that cuts (manifest "cuts", scoobiekw/MagicLumenSynth#884: a
+        Mixer landed on one side, a Compositor showing one layer alone) shows this frame with no
+        pass of its own, or None where its pass draws: its picture is that input exactly
+        (Manifest.cut_to), wired from a picture that is drawn (_draws_picture, as an Effect at
+        rest's main input), no feedback wire comes into or leaves it, and it draws at full size."""
+        m = inst.manifest
+        if m.cuts is None or self._warming or inst.error is not None or inst.id in self.looped:
+            return None
+        port = m.cut_to(self.values(inst), inst.wires)
+        if port is None:
+            return None
+        if not self._draws_picture(inst.wires[port]) or self.halved(inst):
+            return None
+        return port
+
+    def _draws_picture(self, wired):
+        """Whether the wire from the output `wired` (instance id, port) carries a picture that a
+        pass draws, as it is or behind bypassed instances (each one's main input, over no feedback
+        wire): what an Effect at rest, or a module that cuts, may pass on in place of drawing.
+        Not what a bypass leaves of nothing (a bypassed source, an unwired main input), which a
+        pass would draw as transparent black, nor another kind, which it would draw as its
+        picture."""
+        seen = set()
+        while wired is not None and wired not in seen:
+            seen.add(wired)
+            src = self.instances[wired[0]]
+            if not self.bypassed(src):
+                return self._describe(wired)[0] == "picture"
+            m = src.manifest
+            main = m.inputs[0].id if m.inputs and wired[1] == m.outputs[0].id else None
+            if main is None or (src.id, main) in self.feedback:
+                return False
+            wired = src.wires.get(main)
+        return False
+
+    def by_values(self, inst):
+        """Whether inst has no pass this frame only because of where its values stand (a module
+        that cuts, landed on one input), not by a switch (Bypass, Mix 0, a Router's cut). Its picture is then that input as the wire carries it, at the canvas size: a
+        full-size frame behind it isn't its to pass on (services.full_frame_into), or an Output's
+        frame would change size as a value moved."""
+        if self.bypassed(inst):
+            return False
+        return self.cuts_to(inst) is not None or (self.resting(inst) and not _still(inst))
 
     def passes_through(self, inst):
         """Whether inst's main output shows what is wired into its main input this frame, with no
@@ -1312,7 +1363,8 @@ class Graph:
     def through(self, source):
         """The output (instance id, port) whose wire the output `source` shows this frame: itself,
         or, behind bypassed instances and Routers' cuts (_cut), what is wired into the last one's
-        main or selected input; None where that is nothing (a bypassed instance's unwired main
+        main or selected input (or the input a module that cuts shows: cuts_to); None where that is
+        nothing (a bypassed instance's unwired main
         input or other outputs, a bypassed source, a Router's output on no input, a loop of
         nothing but those). An Effect at rest (resting) passes through as a bypassed one does."""
         memo = self._memo
@@ -1337,7 +1389,10 @@ class Graph:
                     return source
                 source = cut
             else:
-                return source
+                port = self.cuts_to(inst)       # a Mixer landed on one side, a Compositor's one layer
+                if port is None:
+                    return source
+                source = inst.wires[port]
         return None
 
     def _cut(self, inst, port):

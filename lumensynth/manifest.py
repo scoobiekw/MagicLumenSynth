@@ -127,6 +127,18 @@ the host reads the manifest and runs the passes. A manifest says:
   rests             "<float parameter id>" on a mixed module: it is also at rest (no pass, its
                     input passed through, as at Mix 0: graph.py) while that parameter is at the
                     low end of its range (a Blur's Amount at 0).
+  cuts              true, or [{"parameter": "<id>", "at": n | "in": [values]}, ...], on a module
+                    with one output, a picture, and no memory (scoobiekw/MagicLumenSynth#884):
+                    while its inputs' "unread" leave one wired input in its picture, and each
+                    condition holds (a parameter at a number, or a choice or toggle among some
+                    values; a per-port parameter is that input's own), its picture is that input
+                    bit for bit, so the host cuts to it as a Router does (graph.py): no pass,
+                    and what reads the module reads that input's wire. The Mixer landed on one
+                    side; a Compositor showing one layer alone at opacity 1, in a mode that
+                    leaves a layer on nothing as it is. An unwired input of a growing row is
+                    passed over; any other unwired input counts as in the picture, where it is
+                    transparent black. The pass must draw exactly that input then (an early
+                    return, as for "rests").
   renamed           {"<old parameter id>": "<its id now>"}: a parameter that was renamed still
                     answers to its old id, in patches, Presets, modulators, OSC and MIDI maps
                     (Color's amount became mix).
@@ -382,6 +394,8 @@ class Manifest:
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
     vertex: str = ""            # its own pass's vertex stage, includes resolved (none: the host's)
     rests: str = None           # a mixed module's float parameter: at rest also while it is at its range's low end
+    cuts: tuple = None          # ((parameter or per-port declaration's id, (values, ...)), ...): what must hold
+                                # for it to cut to the one input its picture is ("cuts"); None: it never cuts
     missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
 
     def __post_init__(self):
@@ -436,6 +450,33 @@ class Manifest:
         if p is None:
             return False
         return values(p) <= p.range[0]
+
+    def cut_to(self, values, wires):
+        """The input port its picture is, exactly, for an instance's parameter `values` (by id) and
+        `wires` in (manifest "cuts"): the one wired input its inputs' "unread" leave in the
+        picture, while each of its conditions holds; None where it blends, or never cuts."""
+        if self.cuts is None:
+            return None
+        left = None
+        for port in self.inputs:
+            unread = port.unread
+            if unread is not None and unread[0] not in wires and unread[1] <= values[unread[0]] <= unread[2]:
+                continue                    # not in the picture
+            if port.id not in wires:
+                if port.row is not None:
+                    continue                # a growing row's unwired port is passed over
+                return None                 # in the picture, as transparent black
+            if left is not None:
+                return None                 # two in the picture
+            left = port
+        if left is None:
+            return None
+        by_id = self._lookup[0]
+        for pid, allowed in self.cuts:
+            p = by_id.get(f"{pid}{left.number}" if left.row is not None and pid not in by_id else pid)
+            if p is None or p.id in wires or values[p.id] not in allowed:
+                return None
+        return left.id
 
     @property
     def hosted(self):
@@ -838,6 +879,44 @@ def _rests(raw, mix, params, where):
     return rests
 
 
+def _remembers(histories, prepasses):
+    """Whether a module has a memory: a history, or a pass that reads its own target (which holds
+    what the frame before left in it)."""
+    return bool(histories) or any(p.target in _reads(p.fragment) for p in prepasses)
+
+
+def _cuts(raw, inputs, outputs, params, histories, prepasses, where):
+    """A module's "cuts", ((parameter id, (values, ...)), ...), or None where it has none: true, or
+    a list of {"parameter", "at": n} (a float) and {"parameter", "in": [values]} (a choice or a
+    toggle), on a module with one output, a picture, picture inputs and no memory."""
+    found = raw.get("cuts")
+    if found is None or found is False:
+        return None
+    found = [] if found is True else found
+    if not isinstance(found, list) or not all(isinstance(c, dict) for c in found):
+        raise ManifestError(f"{where}: cuts is true or a list of {{parameter, at}} and {{parameter, in}}")
+    if (len(outputs) != 1 or outputs[0].kind != "picture" or outputs[0].grows or not inputs
+            or any(p.kind != "picture" for p in inputs) or _remembers(histories, prepasses)):
+        raise ManifestError(f"{where}: only a module with picture inputs, one output (a picture) and no memory cuts")
+    out = []
+    for c in found:
+        p = next((p for p in params if p.id == c.get("parameter")), None)
+        if p is None or p.rate or p.per_item is not None:
+            raise ManifestError(f"{where}: cuts names a parameter of the module, not {c.get('parameter')!r}")
+        if p.type == "float" and isinstance(c.get("at"), (int, float)) and not isinstance(c.get("at"), bool):
+            allowed = (float(c["at"]),)
+        elif p.type == "choice" and isinstance(c.get("in"), list) and c["in"] and set(c["in"]) <= set(p.choices):
+            allowed = tuple(c["in"])
+        elif p.type == "toggle" and isinstance(c.get("in"), list) and c["in"] \
+                and all(isinstance(v, bool) for v in c["in"]):
+            allowed = tuple(c["in"])
+        else:
+            raise ManifestError(f"{where}: cuts takes {p.id} at a number (a float) or in a list of its values "
+                                "(a choice or a toggle)")
+        out.append((p.id, allowed))
+    return tuple(out)
+
+
 def _renamed(raw, params, where):
     """A manifest's renamed parameters, ((old id, id now), ...): each names a parameter it has,
     from an id it doesn't."""
@@ -1065,7 +1144,8 @@ def load_manifest(folder):
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
                     outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex,
-                    rests=_rests(raw, mix, params, where))
+                    rests=_rests(raw, mix, params, where),
+                    cuts=_cuts(raw, inputs, outputs, params, histories, prepasses, where))
 
 
 class Registry:

@@ -49,6 +49,8 @@ Some words you will meet:
    previous frame (`lumensynth/graph.py:472`).
 4. **It skips work where it can** (`lumensynth/graph.py:856`):
    - a bypassed instance, or an Effect at rest (Mix at 0), has no pass, and its input goes straight on;
+   - a module that cuts (`cuts`: a Mixer landed on one side) has no pass while its picture is one
+     of its inputs, and that input goes straight on;
    - an instance whose parameters and inputs haven't changed **holds**: it keeps its last picture.
 5. **It draws the others.** Each one is a full-screen pass: the host sets the uniforms, binds the
    wires as textures, and runs your shader once per pixel into textures of the canvas's size
@@ -516,6 +518,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 | `passes` | A list of passes. The last one draws the outputs. A module with outputs needs one, and a module without outputs has none (`manifest.py:1028`). |
 | `mix` | `true` on an Effect: the host adds Mix. The main input and output must both be pictures (`manifest.py:806`). |
 | `rests` | A float's id, on a module with `mix`. While it is at the low end of its range, the Effect has no pass, as at Mix 0 (a Blur's Amount). It looks at the slider alone, so don't name a field-driven parameter: a wired field would do nothing at the low end (`graph.py:455`). |
+| `cuts` | `true`, or a list of `{"parameter": "<float id>", "at": n}` and `{"parameter": "<choice or toggle id>", "in": [...]}`. While `unread` leaves one wired input in the picture and each of those holds, the module has no pass and what reads it reads that input's wire (the Mixer landed on one side, a Compositor showing one layer alone). Its pass must then write that input's texel as it came, bit for bit: return early with it, before any arithmetic. |
 | `renamed` | `{"old_id": "new_id"}`: parameters that still answer to their old ids (`manifest.py:831`). |
 | `services` | Names of host services ([below](#host-services)). |
 | `history` | Past frames to keep ([below](#history)). |
