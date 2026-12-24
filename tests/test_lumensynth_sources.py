@@ -757,6 +757,20 @@ def test_a_camera_is_opened_once_whatever_the_second_asks_for(driver):
     other.close()
 
 
+def test_a_camera_whose_release_fails_can_be_opened_again(driver, monkeypatch):
+    """OpenCV's DirectShow has thrown from release() on the show PC (#891)."""
+    release = driver.release
+
+    def throws(self):
+        release(self)
+        raise RuntimeError("Unknown C++ exception from OpenCV code")
+    first = receives.CameraReceiver("any")
+    monkeypatch.setattr(driver, "release", throws)
+    first.close()
+    monkeypatch.setattr(driver, "release", release)
+    receives.CameraReceiver("any").close()
+
+
 def test_a_camera_asked_for_at_another_size_waits_for_the_first_to_close(driver):
     first = receives.CameraReceiver("any", size="720p")
     receives.CAMERAS.settle(first.source, first, False)         # closing, as a patch with another size loads
