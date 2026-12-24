@@ -2,7 +2,7 @@
 tab, a slot row's name, a group's name over its controls, a Router's inputs).
 
 Each instance, and each Group, has one. Until it is edited it is its name shortened (shortened):
-what it shares in front with its Group, its Group's other members or the patch dropped ("Side A
+what it shares in front with its Group, most of its Group's members or the patch dropped ("Side A
 source 1 colour" in Side A, "Source 1 colour"; "Performance instrument: A1 Colour",
 "A1 Colour"), then, longer than LONGEST, cut at a word, a number at its end kept ("UVC Camera 12",
 "UVC 12"), or each word before a number made an initial ("S1 colour"). Worked out each time, not
@@ -31,14 +31,14 @@ CONNECTIVES = {"and", "or", "of", "the", "to", "in", "on", "with", "&", "+"}  # 
 def _without(text, prefix):
     """`text` without `prefix` in front, as a word or words ("Side A" from "Side A feedback",
     not from "Side Arm"), and the separators after it; None where it isn't in front, or nothing
-    would be left but a number ("Mirror 1" keeps its "Mirror")."""
+    would be left but a number or a letter ("Mirror 1" keeps its "Mirror", "Pattern A" its "Pattern")."""
     if not prefix or not text.lower().startswith(prefix.lower()):
         return None
     rest = text[len(prefix):]
     if not rest or rest[0] not in SEPARATORS:
         return None
     rest = rest.lstrip(SEPARATORS)
-    return rest if rest and not rest.split()[0].isdigit() else None
+    return rest if len(rest) > 1 and not rest.split()[0].isdigit() else None
 
 
 def _paired(words):
@@ -99,15 +99,19 @@ def own(record):
 
 
 def _shared(names):
-    """The words that all `names` (two or more) start with: "FX loop" of "FX loop colour" and
-    "FX loop preset"."""
+    """The words that most of `names` (two or more, over half of them) start with: "FX loop" of "FX
+    loop colour", "FX loop preset" and "Watercolour 1", so an effect swapped in under a name of
+    its own leaves the others' labels as they were."""
     words = [str(n).split() for n in names]
-    if len(words) < 2:
-        return ""
     same = []
-    while all(len(w) > len(same) for w in words) and len({w[len(same)].lower() for w in words}) == 1:
-        same.append(words[0][len(same)])
-    return " ".join(same)
+    while True:
+        after = [w[len(same)] for w in words if len(w) > len(same)]
+        most = max(after, key=lambda x: sum(x.lower() == y.lower() for y in after), default=None)
+        alike = [w for w in words if len(w) > len(same) and most is not None and w[len(same)].lower() == most.lower()]
+        if len(alike) < 2 or 2 * len(alike) <= len(names):
+            return " ".join(same)
+        words = alike
+        same.append(most)
 
 
 def _prefixes(iid, boxes, groups, patch_name, shared):

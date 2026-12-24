@@ -159,7 +159,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     chain. Panel for selected fx chains controls"). Where a Group's Bus router picks between
     chains of the Group's own Effects (each input in use fed by a run of its members, the first
     taking its picture from outside the run: told by the wiring, never by a name), the Group's tab
-    has the router's row along the top with the Group's other rows, and under them one panel: the
+    has the router's row along the top, the page's full width (room for many chains; the
+    maintainer's ask), and down the right its Take and the Group's blend mode as a column of Alpha,
+    Add, Diff and IDiff; its Quantize is on the Routing settings. Beside the column is one panel: the
     Controls of the chain on Program, laid out as a page of that chain alone would be, so its
     columns spread to the page's width. It follows Program whoever changes it (the row, the other
     controller, the app, a Take), by the feedback of the router's Program (CAMERA_SCRIPT, as the

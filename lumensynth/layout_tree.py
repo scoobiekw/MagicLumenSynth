@@ -222,10 +222,10 @@ class _Reader:
                 settings = {"labels": "names" if kind == "grid" else kind, "choices": choices}
                 if kind == "inputs":
                     settings = {"labels": kind, "steps": int(_prop(n, "steps"))}
-                if kind == "grid":
-                    settings["columns"] = len(choices)
-                elif not _across(n):                # its steps down it: a column
+                if not _across(n):                  # its steps down it: a column
                     settings["columns"] = 1
+                elif kind == "grid":
+                    settings["columns"] = len(choices)
                 if _name(n).endswith("_preview"):
                     settings["preview"] = True
         elif type_ == "XY" and e.COLOUR_PAD_SCRIPT in script:

@@ -67,6 +67,15 @@ def test_what_a_groups_members_share_in_front_goes_too():
     assert short_labels.in_patch(patch, "g1") == "FX return"
 
 
+def test_an_effect_swapped_in_under_its_own_name_leaves_the_others_labels():
+    names = {"a": "FX loop twirl", "b": "FX loop RGB shift", "c": "FX loop delay", "new": "Watercolour 1", "in": "FX in"}
+    fx = [{"id": "fx", "name": "FX return", "members": list(names)}]
+    found = short_labels.labels({i: (n, {}) for i, n in names.items()}, fx)
+    assert [found[i] for i in names] == ["Twirl", "RGB shift", "Delay", "Watercolour 1", "FX in"]
+    assert short_labels._shared(["FX loop twirl", "FX loop delay", "Wash", "Rim"]) == ""       # half isn't most
+    assert shortened("Pattern A", ("Pattern",)) == "Pattern A"                                 # not a lone letter
+
+
 def test_an_instance_in_no_group_drops_a_groups_name_it_starts_with():
     """A Bus router feeding a Group, named after it: "Side A source 1" reads "Source 1"."""
     patch = {"instances": [{"id": "pick", "name": "Side A source 1"}, {"id": "a", "name": "Side A black"}],

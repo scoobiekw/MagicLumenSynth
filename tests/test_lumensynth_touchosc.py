@@ -1785,7 +1785,7 @@ def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_o
     """#889: the tab holds the Bus router's row and the Group's other rows, and under them one
     panel for each chain, the one on Program shown: a group of that chain's controls and no
     other's, beside a box that hears the router's Program and shows it (CAMERA_SCRIPT, as the
-    Nest page's camera panel). One chain at a time has the page's width: columns 100 wide where all
+    Nest page's camera panel). One chain at a time has the page's width but its blend column: columns 88 wide or more where all
     side by side had 48, an XY pad for each position."""
     blob, info = instrument_layout(instrument)
     page, panels = chain_panels(blob)
@@ -1804,7 +1804,7 @@ def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_o
         faders = [c for c in inside if c.get("type") == "FADER"]
         assert faders and all(frame(c)[2] == 40 and frame(c)[3] >= 176 for c in faders)
         columns = sorted(frame(c)[0] for c in faders)
-        assert min(b - a for a, b in zip(columns, columns[1:])) == 100      # the widest a page has (PITCH_MAX)
+        assert min(b - a for a, b in zip(columns, columns[1:])) >= 88       # near the widest a page has (PITCH_MAX)
     pads = {n: [paths(c)[:2] for c in group.findall("children/node") if c.get("type") == "XY"] for n, (_, group) in panels.items()}
     assert [[a.split("/")[2:4] for a in pad] for pad in pads[1]] == [
         [["fx_loop_fb", "offset_x"], ["fx_loop_fb", "offset_y"]], [["fx_loop_twirl", "centre_x"], ["fx_loop_twirl", "centre_y"]]]
@@ -1818,6 +1818,30 @@ def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_o
     _, panels = chain_panels(instrument_layout(instrument)[0])
     assert [n for n, (_, group) in panels.items() if prop(group, "visible") == "1"] == [3]
     assert {prop(box, "tag").split("\n")[0] for box, _ in panels.values()} == {f"{program}=3"}
+
+
+def test_the_fx_return_tabs_router_has_the_full_width_and_its_blend_stands_at_the_right(instrument):
+    """The maintainer's layout: the router's Program over its Preview the page's width, for many chains;
+    down the right its Take over Alpha, Add, Diff and IDiff, each tall enough to touch; its Quantize
+    with the Routing settings; the panels clear of the column."""
+    blob, info = instrument_layout(instrument)
+    page, panels = chain_panels(blob)
+    name = prop(page, "name")
+    kids = {prop(n, "name").removeprefix(name + "_"): n for n in page.findall("children/node")}
+    program, preview, take, blend = (kids[k] for k in ("fx_loop_router_program", "fx_loop_router_preview", "fx_loop_router_take",
+                                                       "fx_loop_return_mode2"))
+    assert frame(program)[0] == frame(preview)[0] == 8 and frame(program)[2] == frame(preview)[2] == 1008
+    assert not any("quantize" in k for k in kids)
+    assert "/lumensynth/fx_loop_router/quantize" in addressed(routing_settings(blob)) and info["left_out"] == []
+    assert prop(blend, "tag").split() == ["grid", "/lumensynth/fx_loop_return/mode2", "alpha", "add", "difference", "difference_inverted"]
+    assert prop(blend, "orientation") == "0" and prop(blend, "steps") == "4"
+    x, y, w, h = frame(blend)
+    assert h / 4 >= 44 and x + w == 1016 and frame(take)[::2] == (x, w) and frame(take)[1] + frame(take)[3] < y
+    names = [kids[f"fx_loop_return_mode2_{c}"] for c in ("alpha", "add", "difference", "difference_inverted")]
+    assert [text_of(n) for n in names] == ["Alpha", "Add", "Diff", "IDiff"]
+    assert [frame(n)[1] for n in names] == [round(y + k * h / 4) for k in range(4)]
+    for _, group in panels.values():
+        assert all(frame(c)[0] + frame(c)[2] < x for c in group.findall("children/node"))
 
 
 def test_a_group_whose_chains_have_no_control_or_whose_own_arent_rows_keeps_its_page(instrument):
@@ -2462,7 +2486,8 @@ def test_perform_and_setup_buttons_are_a_standard_ipads_touch_target(instrument,
                 continue
             _, _, w, h = frame(n)
             if n.get("type") == "RADIO":
-                w /= int(prop(n, "steps"))
+                steps = int(prop(n, "steps"))
+                w, h = (w, h / steps) if prop(n, "orientation") == "0" else (w / steps, h)       # a column's down it
             assert w >= 44 and h >= 44, (name, w, h)
             seen += 1
     assert seen > 80
@@ -2477,7 +2502,8 @@ def test_every_touch_target_is_at_least_20_px_either_way(instrument, styled):
         if n.get("type") in TOUCHED and prop(n, "interactive") != "0":
             _, _, w, h = frame(n)
             if n.get("type") == "RADIO":
-                w /= int(prop(n, "steps"))
+                steps = int(prop(n, "steps"))
+                w, h = (w, h / steps) if prop(n, "orientation") == "0" else (w / steps, h)       # a column's down it
             assert w >= 20 and h >= 20, prop(n, "name")
 
 

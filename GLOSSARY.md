@@ -674,7 +674,7 @@ A page of its own, in the controller's Routing ▾ menu, for each Router outside
 _Avoid_: Routing page (it was Setup's dump of every Router's controls, before Routing settings)
 
 **Routing settings**:
-The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Nest page's Matrix included), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
+The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Nest page's Matrix included), and for one that picks between its Group's chains (the FX return's), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
 _Avoid_: Routing (the top bar's menu of Router pages)
 
 **Bus**:

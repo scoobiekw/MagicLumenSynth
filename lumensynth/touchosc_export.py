@@ -2717,6 +2717,8 @@ SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar", "left_to_ri
 # has Reveal in Mask's place.
 BLEND_STEPS = ("alpha", "mask", "add", "add_50", "difference", "difference_50",
                "difference_inverted", "difference_inverted_50")
+CHAIN_BLENDS = ("alpha", "add", "difference", "difference_inverted")     # beside a panel of chains (_chain_panels)
+CHAIN_COLUMN_W = 96                     # the column they stand in, a Take over them
 BLEND_ROOM = 10                         # the steps a blend mode's row is as wide as (its ten modes before)
 BUS_BASICS = ("program", "preview", "take", "quantize")
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
@@ -3902,10 +3904,13 @@ def picked_chains(pp, g):
 
 def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN):
     """Group g's page where one of its Bus routers picks between chains (picked_chains, #889):
-    (the items of what every chain shares, [(item, frame)] as _arrange's: the router's row, the
-    rows of the Group's other Controls; {"router": its id, "frame": the panels' on the page,
-    "chains": [(input, [(item, frame in the panel)])]}), each chain's `slots` laid out alone in
-    the room under the rows, so its controls are as big as a page of one chain's would have them.
+    (the items of what every chain shares, [(item, frame)] as _arrange's: the router's Program over
+    its Preview, the page's full width (room for many chains); under it the rows of the Group's
+    other Controls, and at the right a column of its Take over the Group's first blend mode, its
+    CHAIN_BLENDS one under another; {"router": its id, "frame": the panels' on the page,
+    "chains": [(input, [(item, frame in the panel)])], "quantize": the router's Quantize's Slot, for
+    Setup's Routing settings, or None}), each chain's `slots` laid out alone in the room left, so
+    its controls are as big as a page of one chain's would have them.
     None where there is no such router, or its chains have no Control, or the layout doesn't hold
     (a Control of the Group's that isn't a row, a chain too big for the panel): the Group's page
     is then laid out as any other's, every Control side by side."""
@@ -3918,11 +3923,28 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
     theirs = [[s for s in slots if of.get(_member(s)) == k] for k in range(len(chains))]
     if not any(theirs):
         return None
-    lines = ("row", "program", "preview", "quantize", "take")
-    placed, left = _arrange(shared, height, width, taken, rank) if shared else ([], [])
-    if left or any(item[0] not in lines for item, _ in placed):
+    basic = {s.present[0][1].id: s for s in shared if _member(s) == rid and s.present[0][1].id in BUS_BASICS}
+    blend = next((s for s in shared if _blend_mode(s)), None)
+    shared = [s for s in shared if s not in basic.values() and s is not blend]
+    placed, top = [], MARGIN
+    for pid, h in (("program", LINE_H), ("preview", PAIR_H - LINE_H - GAP // 2)):
+        if pid in basic:
+            placed.append(((pid, basic[pid]), (MARGIN, top, width, h)))
+            top += h + GAP // 2
+    top += GAP - GAP // 2 if placed else 0
+    if blend is not None or "take" in basic:        # the column at the right, down to the page's foot
+        x, y, w = MARGIN + width - CHAIN_COLUMN_W, top, CHAIN_COLUMN_W
+        width -= CHAIN_COLUMN_W + GAP
+        if "take" in basic:
+            placed.append((("take", basic["take"]), (x, y, w, LINE_H)))
+            y += LINE_H + GAP
+        if blend is not None:
+            placed.append((("blend", blend), (x, y, w, height + MARGIN - y)))
+    rows, left = _arrange(shared, height + MARGIN - top, width, taken, rank) if shared else ([], [])
+    if left or any(item[0] not in ("row", "program", "preview", "quantize", "take") for item, _ in rows):
         return None
-    top = max((f[1] + f[3] for _, f in placed), default=MARGIN - GAP) + GAP
+    placed += [(item, (x, y + top - MARGIN, w, h)) for item, (x, y, w, h) in rows]
+    top = max((f[1] + f[3] + top - MARGIN + GAP for _, f in rows), default=top)
     room = height + MARGIN - top
     panels = []
     for k, mine in enumerate(theirs):
@@ -3930,7 +3952,8 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
         if left or any(item[0] in ("fader", "xy") and f[3] < MIN_BODY for item, f in items):
             return None
         panels.append((k + 1, items))
-    return placed, {"router": rid, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
+    return placed, {"router": rid, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels,
+                    "quantize": basic.get("quantize")}
 
 
 def _every_item(page):
@@ -4635,6 +4658,7 @@ def plan(patch, instances):
 
     master = next((pp.group_of.get(e["param"][0]) for e in perform.of(patch)
                    if (e.get("name") or "").lower() == MASTER), None)
+    set_once = []                                   # Quantizes off their Group's page: on the Routing settings
     for g in pp.groups:
         if g["id"] not in placed and g["id"] != master:
             slots = own(g)
@@ -4643,6 +4667,8 @@ def plan(patch, instances):
                 pages.append({"targets": 1, "top": False, "items": chosen[0], "more": False, "panels": chosen[1]})
                 seen.update((ip[0].id, ip[1].id) for item, _ in _every_item(pages[-1])
                             if item[0] in ("bypass", "name_bar") for ip in item[1].present)
+                if chosen[1]["quantize"] is not None:
+                    set_once.append((chosen[1]["router"], [chosen[1]["quantize"]]))
                 tabs.append((_group_tab(pp, g, 0), len(pages) - 1, 1))
             elif slots:
                 tabs += [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
@@ -4711,6 +4737,7 @@ def plan(patch, instances):
                 pages[k]["router"] = rid
         matrix_tabs += [(_group_tab(pp, {"id": rid, "name": instances[rid].name}, k), n, "matrix", 1)
                         for k, n in enumerate(ids)]
+    settings += set_once
     if settings:
         pages.append({"targets": 1, "top": True, "items": [], "settings": settings})
         top.append((SETTINGS_TAB, len(pages) - 1, "routing", 1))
@@ -4938,10 +4965,11 @@ def _button_nodes(name, slot, frame, colour, text_inside=False, extra=""):
     return out
 
 
-def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=None):
+def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=None, down=False):
     """A row of choices: its name at its left, then its steps (a Router's inputs named after what
     feeds them); not `labelled`: without its steps' names (a Preview under its Program); `steps`:
-    those of its choices alone (a line of its grid: none picked till the host says)."""
+    those of its choices alone (a line of its grid: none picked till the host says); `down`: its
+    steps one under another, the first at the top."""
     x, y, w, h = frame
     out = []
     if named:
@@ -4968,7 +4996,7 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
     msgs = _blocks(pairs, lambda ac, e: osc(ac[0], "ANY", partial("VALUE", "FLOAT", "x"), receive=True, send=False, enabled=e)
                    + (osc(ac[1], "ANY", receive=True, send=False, enabled=e) if counts else "")
                    + (osc(ac[1] + LABELS, "ANY", receive=True, send=False) if counts and labelled else ""))   # every Group's: kept
-    props = _shared_props(slot, colour, mask=False) + [prop("steps", "i", len(steps)), prop("orientation", "i", 1),
+    props = _shared_props(slot, colour, mask=False) + [prop("steps", "i", len(steps)), prop("orientation", "i", 0 if down else 1),
                                                        prop("tag", "s", tag),
                                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})]
     if counts and pp.thumbs:                        # a Bus router's inputs: each tab's pictures (#768)
@@ -4979,7 +5007,10 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
     step = w / len(steps)
     if not labelled:
         return out
-    size = 12 if step >= 46 else 10
+    size = 12 if step >= 46 or down else 10
+    if down:
+        step = h / len(steps)
+        return out + [label(f"{name}_{c}", text, (x, round(y + i * step), w, round(step)), size) for i, (c, text) in enumerate(steps)]
     out += [label(f"{name}_{c}", text, (round(x + i * step), y, round(step), h), size) for i, (c, text) in enumerate(steps)]
     if counts:                                      # it grows to the inputs offered: the next one's label made,
         n = len(steps) + 1                          # hidden, as the Router keeps one spare (more: export again)
@@ -5116,6 +5147,9 @@ def _drawn(pp, page, item, frame, colour):
         return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, named=False, labelled=False)
     if kind in ("program", "quantize"):             # unnamed (#727): its Preview under it, or Now, Beat, Bar
         return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, named=False)
+    if kind == "blend":                             # unnamed too, down the page's right (_chain_panels)
+        steps = [(c, SHORT.get(c, _readable(c))) for c in CHAIN_BLENDS if c in item[1].present[0][1].choices]
+        return _row_nodes(pp, _slot_name(page, item[1]), item[1], frame, colour, named=False, steps=steps, down=True)
     if kind == "card":
         return _card_nodes(page, item, frame, colour)
     slot = item[1]
