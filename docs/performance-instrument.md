@@ -123,8 +123,9 @@ inputs (each a Group: source -> Color -> Geometry)
 Source matrix (#548): inputs 1-25 the Sources (the inputs, 5 clips, generators: MilkDrop presets,
   ISF, Shadertoy, Pattern), 26 on the Re-entries (Side A, Side B, Composition, Mirrors, FX return)
   outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX -> every source picker's inputs 1-7
-  output FX send -> the FX chains' send (a Bus router: FX send, or the Mirrors mix by a wire of
-  its own, where it starts, #882) -> one of four chains -> back as FX return
+  output FX send (it starts on Mirrors, its Re-entry, #882) -> four chains of effects -> the one
+  a Bus router has on Program, back as FX return
+  output Aux (it starts on nothing) -> every source picker's input 8
 
 side A (Group)                         side B (Group, a copy)
   Bus router (source 1) -> Color/Geometry      the same
@@ -341,9 +342,9 @@ Built (#534), drawn as the maintainer's rig is: a tab row over the strip, each t
 under it (the Perform view's entry named as the tab), the Master at the right under the
 Composition tab, as tall as the others, the levels running down to the crossfader along the bottom beside Tap, ÷2, ×2 and Resync on its right, as the rig's ÷2 and ×2
 (#532). The room once kept for the looks (#528) went to the levels, as the maintainer asked. The tabs are A1, A2, A FX, A Kaleido, B1, B2,
-B FX, B Kaleido, Logo, Mirrors, FX return (#882: the chains' Controls, their send and their Bus router, the level under the tab), Composition; under them, along the bottom, a master row, as the rig's outer pager: a
+B FX, B Kaleido, Logo, Mirrors, FX return (#882: the chains' Controls and their Bus router, the level under the tab), Composition; under them, along the bottom, a master row, as the rig's outer pager: a
 slot tab for each output of the Source matrix (Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX, FX
-send; #548), then Dest, then Perform, then Setup. The slot tabs share one **Nest page**, the rig's Nest One:
+send, Aux; #548), then Dest, then Perform, then Setup. The slot tabs share one **Nest page**, the rig's Nest One:
 the output's crosspoint as a 5x5 grid of the Sources, named by their labels (#551), where the rig
 has its 25 queue buttons (rows 34 high on a 50 pitch, the rig's 40 on 60, so a row of the
 Re-entries fits under them), and under them the rig's 14 faders (closer together where X/Y pads stand beside them), playing what the output routes:

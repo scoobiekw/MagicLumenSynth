@@ -383,7 +383,7 @@ def test_a_row_of_buttons_turned_is_served_as_a_column_and_a_grid_fitted_as_its_
     assert read[inputs]["settings"] == {**was[inputs]["settings"], "columns": 1}       # read back from the served tree: a column
     assert read[row]["settings"] == {**was[row]["settings"], "columns": 1}
     before, after = names(root), names(tree)
-    for wid, steps in ((inputs, 7), (row, 7)):
+    for wid, steps in ((inputs, 8), (row, 7)):          # a picker's eight slots, a Mirror's seven folds
         radio = after[nodes[wid][0]]
         x, y, w, h = layout_tree._prop(radio, "frame")
         assert layout_tree._prop(radio, "orientation") == 0 and layout_tree._prop(radio, "steps") == steps and h > w

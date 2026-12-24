@@ -27,6 +27,7 @@ NAME = "Performance instrument: two sides, a crossfader and mirrors"
 SIDES = ("side_a", "side_b")
 INPUT_GROUPS = ("uvc1", "uvc2", "ndi_ptz", "ndi_phone", "ndi_guest")    # the Source matrix's inputs 1..5
 SLOTS = ("Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX")      # its outputs 1..7: the sides' inputs 1..7
+PICKED = {**{n: f"output{n}" for n in range(1, 8)}, 8: "output9"}        # a picker's input: the output it plays (8: Aux)
 
 
 @pytest.fixture(scope="module")
@@ -158,8 +159,10 @@ def test_the_source_matrix_routes_every_source_to_the_sides_fixed_slots():
     """#548: the input Groups (after their colour and geometry), five clips and the generators are
     the Source matrix's inputs 1-25; the sides' pictures, the composition, the mirrors and the FX
     return re-enter after them. Its outputs 1-7 (Cam 1 ... FX) are both sides' source pickers'
-    inputs 1-7, in the same order; output 8, FX send, is input 1 of the FX chains' send. The FX
-    return re-enters from the chains' Bus router, before the level that lays it over the picture
+    inputs 1-7, in the same order; output 8, FX send, feeds the FX chains and starts on Mirrors
+    (input 29, its Re-entry), so the FX return's level brings up the whole picture; output 9, Aux,
+    is the pickers' input 8, the eighth slot, and routes nothing as the patch opens. The FX return
+    re-enters from the chains' Bus router, before the level that lays it over the picture
     (MagicLumenSynth#882), so slot 7 plays it as it did."""
     patch = bundled.read(NAME)
     into = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == "sources"}
@@ -174,9 +177,10 @@ def test_the_source_matrix_routes_every_source_to_the_sides_fixed_slots():
                                                            outs["mirrors"], ("fx_loop_router", "program")]
     for picker in (f"{side}_src{n}" for side in SIDES for n in (1, 2)):
         fed = {w["to"][1]: tuple(w["from"]) for w in patch["wires"] if w["to"][0] == picker}
-        assert fed == {f"input{n}": ("sources", f"output{n}") for n in range(1, 8)}
+        assert fed == {f"input{n}": ("sources", port) for n, port in PICKED.items()}
     m = next(i for i in patch["instances"] if i["id"] == "sources")
-    assert [m["labels"][f"output{n}"] for n in range(1, 9)] == list(SLOTS) + ["FX send"]
+    assert [m["labels"][f"output{n}"] for n in range(1, 10)] == list(SLOTS) + ["FX send", "Aux"]
+    assert (m["params"]["output8"], m["params"]["output9"]) == (29, 0)
     assert m["params"]["quantize"] == "immediate"
 
 
@@ -212,19 +216,19 @@ FX_CHAINS = (("fx_loop_fb", "fx_loop_twirl"), ("fx_loop_kaleido", "fx_loop_rgb")
 
 
 def test_the_fx_return_runs_only_the_chain_on_program_and_a_take_swaps_it(ctx):
-    """The FX return is a slot of chains, each fed by the send's Bus router (the Source matrix's
-    FX send, or the Mirrors mix by a wire of its own, MagicLumenSynth#882), behind a Bus router
-    whose Preview only selects (Keep Preview off, as every Bus router's in the rig): only the
-    chain on Program runs, the MilkDrop one included, until it is taken."""
+    """The FX send and return sit between two routers (MagicLumenSynth#882): the Source matrix's
+    FX send feeds each chain, and a Bus router picks the chain that comes back, at two points: the
+    Source matrix's input 30 (slot 7) and the level after the Mirrors. Its Preview only selects
+    (Keep Preview off, as every Bus router's in the rig): only the chain on Program runs, the
+    MilkDrop one included, until it is taken."""
     patch = bundled.read(NAME)
     assert all(i["params"]["keep_preview"] is False for i in patch["instances"] if i["module"] == "router")
     for n, chain in enumerate(FX_CHAINS, 1):
-        assert {"from": ["fx_loop_send", "program"], "to": [chain[0], "source" if chain[0] == "fx_loop_preset" else "picture"]} in patch["wires"]
+        assert {"from": ["sources", "output8"], "to": [chain[0], "source" if chain[0] == "fx_loop_preset" else "picture"]} in patch["wires"]
         assert {"from": [chain[-1], "picture"], "to": ["fx_loop_router", f"input{n}"]} in patch["wires"]
-    for source, to in ((["sources", "output8"], ["fx_loop_send", "input1"]), (["mirrors_mix", "picture"], ["fx_loop_send", "input2"]),
-                       (["fx_loop_router", "program"], ["fx_loop_return", "layer2"]),
-                       (["fx_loop_router", "program"], ["sources", "input30"])):
-        assert {"from": source, "to": to} in patch["wires"]
+    for to in (["fx_loop_return", "layer2"], ["sources", "input30"]):
+        assert {"from": ["fx_loop_router", "program"], "to": to} in patch["wires"]
+    assert [i["id"] for i in patch["instances"] if i["module"] == "router" and i["id"].startswith("fx_loop")] == ["fx_loop_router"]
     with host(ctx) as h:
         h.load_patch(patch)
         h.apply_control_message("/lumensynth/side_a_src1/program", [7])     # slot 7, the FX return, on air
@@ -414,7 +418,7 @@ def test_a_safe_salvo_puts_a_camera_on_the_projector_and_idles_the_processing_un
         assert set(STAGES) <= set(h.status()["ran"])
 
 
-RETURN_CHAIN = ("fx_loop_send", "fx_loop_kaleido", "fx_loop_rgb", "fx_loop_router")     # chain 2: no memory of frames before
+RETURN_CHAIN = ("fx_loop_kaleido", "fx_loop_rgb", "fx_loop_router")     # chain 2: no memory of frames before
 
 
 def test_the_fx_return_level_at_0_leaves_the_projector_the_mirrors_mix_to_the_bit(ctx):
@@ -438,18 +442,18 @@ def test_the_fx_return_level_at_0_leaves_the_projector_the_mirrors_mix_to_the_bi
         assert h.resolve("/lumensynth/fx_loop/return")[0].id == "fx_loop_return"
 
 
-def test_the_fx_return_level_at_1_is_the_chains_picture_of_this_frames_whole_mix(ctx):
-    """The send starts on its input 2, the Mirrors mix by a wire of its own, so as the patch opens
-    the level's 1 is the whole picture through the effects: the chain on Program is given this
-    frame's whole picture (no Re-entry, so nothing to confirm and no frame's wait), and at level
-    1 in Alpha the Projector shows what the chain makes of it. A chain whose Effects are all at
-    Mix 0 passes its picture on untouched, so the Projector then shows this frame's Mirrors mix,
-    which is not the frame before's."""
-    patch = bundled.read(NAME)
-    send = next(i for i in patch["instances"] if i["id"] == "fx_loop_send")
-    assert (send["module"], send["params"]["program"], send["params"]["preview"]) == ("router", 2, 1)
+def test_the_fx_return_level_at_1_is_the_chains_picture_of_the_whole_mix_a_frame_late(ctx):
+    """FX send starts on Mirrors, its Re-entry, so as the patch opens the level's 1 is the whole
+    picture through the effects: a Feedback crosspoint saved in the patch, which loads with
+    nothing to confirm. At level 1 in Alpha the Projector shows what the chain on Program makes
+    of the whole picture, one frame late, as any Re-entry is: a chain whose Effects are all at Mix
+    0 passes its picture on untouched, and the Projector then shows the frame before's Mirrors
+    mix, not this frame's."""
     with host(ctx) as h:
-        h.load_patch(patch)
+        h.load_patch(bundled.read(NAME))
+        assert h.status()["errors"] == {}
+        assert h.graph.instances["sources"].values.targets["output8"] == 29
+        assert 29 in matrix.feedback(h.graph.instances["sources"], dict(h.graph.instances))["output8"]
         assert h.apply_control_message("/lumensynth/fx_loop/return", [1.0])
         assert h.apply_control_message("/lumensynth/fx_loop_router/program", [2])       # Kaleidoscope, RGB shift
         for k in range(1, 6):
@@ -457,7 +461,6 @@ def test_the_fx_return_level_at_1_is_the_chains_picture_of_this_frames_whole_mix
             h.run_frame()
         assert set(RETURN_CHAIN) <= set(h.status()["ran"])
         dry, wet = h.read_output("mirrors_mix"), h.read_output("fx_loop_router", "program")
-        np.testing.assert_array_equal(h.read_output("fx_loop_send", "program"), dry)
         assert np.abs(wet - dry).max() > 0.1                                             # the chain's own picture
         np.testing.assert_allclose(h.read_output("destinations", "output1"), wet, atol=1e-6)
         for fx in ("fx_loop_kaleido", "fx_loop_rgb"):
@@ -468,9 +471,9 @@ def test_the_fx_return_level_at_1_is_the_chains_picture_of_this_frames_whole_mix
         before = h.read_output("mirrors_mix")
         h.set_time(10 / 30)
         h.run_frame()
-        dry = h.read_output("mirrors_mix")
-        assert np.abs(dry - before).max() > 0.01                                         # the picture moves
-        np.testing.assert_allclose(h.read_output("destinations", "output1"), dry, atol=1e-6)
+        assert np.abs(h.read_output("mirrors_mix") - before).max() > 0.01                # the picture moves
+        np.testing.assert_array_equal(h.read_output("sources", "output8"), before)       # the send: the frame before's
+        np.testing.assert_allclose(h.read_output("destinations", "output1"), before, atol=1e-6)
         assert h.status()["errors"] == {}
 
 
@@ -494,28 +497,52 @@ def test_the_fx_return_in_add_or_screen_lays_the_effects_over_the_picture(ctx, m
         np.testing.assert_allclose(h.read_output("destinations", "output1")[..., :3], laid_over(dry, wet), atol=1e-5)
 
 
-def test_the_send_on_its_input_1_gives_the_chains_the_source_matrixs_fx_send_as_before(ctx):
-    """Switched to its input 1, the Source matrix's FX send, the send gives the chains any one
-    Source as they had it before the level: here Plasma, laid over the picture by the level."""
+def test_fx_send_routed_to_one_source_gives_the_chains_that_source_as_before(ctx):
+    """FX send is still any Source's: routed to Plasma, the chains get Plasma, laid over the picture
+    by the level. Back to Mirrors is a Feedback crosspoint, so over OSC it asks to be confirmed."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
-        inst = h.graph.instances["fx_loop_send"]
-        assert h.apply_control_message("/lumensynth/fx_loop_send/program", [1])
-        assert routers.inputs_in_use(inst) == 2
-        assert routers.input_labels(inst, dict(h.graph.instances), h.patch()["groups"])[:2] == ["FX send", "Mirrors"]
+        send = h.graph.instances["sources"].values.targets
         assert h.apply_control_message("/lumensynth/sources/output8", [13])              # Plasma
         assert h.apply_control_message("/lumensynth/fx_loop/return", [1.0])
         for k in range(1, 5):
             h.set_time(k / 30)
             h.run_frame()
-        np.testing.assert_array_equal(h.read_output("fx_loop_send", "program"), h.read_output("gen_plasma"))
+        np.testing.assert_array_equal(h.read_output("sources", "output8"), h.read_output("gen_plasma"))
         assert "fx_loop_fb" in h.status()["ran"]
+        assert not h.apply_control_message("/lumensynth/sources/output8", [29]) and send["output8"] == 13
+        assert h.apply_control_message("/lumensynth/sources/output8", [29, matrix.CONFIRM])
+        h.set_time(5 / 30)
+        h.run_frame()
+        assert send["output8"] == 29
+
+
+def test_slot_8_plays_what_aux_routes_on_every_picker(ctx):
+    """The sides' source pickers are 8 wide: input 8 is the Source matrix's Aux output, which
+    routes nothing as the patch opens and any Source once it is given one."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        pickers = [f"{side}_src{n}" for side in SIDES for n in (1, 2)]
+        assert all(routers.inputs_in_use(h.graph.instances[p]) == 8 for p in pickers)
+        labels = routers.input_labels(h.graph.instances[pickers[0]], dict(h.graph.instances), h.patch()["groups"])
+        assert labels[:8] == [*SLOTS, "Aux"]
+        assert h.apply_control_message("/lumensynth/sources/output9", [14])              # Rough on Aux
+        for p in pickers:
+            assert h.apply_control_message(f"/lumensynth/{p}/program", [8])
+        for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        rough = h.read_output("gen_rough")
+        assert rough[..., :3].max() > 0.1
+        for p in pickers:
+            np.testing.assert_array_equal(h.read_output(p, "program"), rough)
+        assert h.status()["errors"] == {}
 
 
 def test_a_safe_salvo_idles_the_fx_return_too_with_its_level_up(ctx):
-    """The send's Bus router keeps no Preview running (Keep Preview off), so with the level up and
-    the whole picture sent, as it is when the patch opens, Safe: Cam 1 still leaves only the
-    camera and the Projector running."""
+    """With the level up and the whole picture sent, as it is when the patch opens, Safe: Cam 1
+    still leaves only the camera and the Projector running: the return's level and the chains are
+    upstream of the Destinations' input 1 alone, which a Safe Salvo routes away from."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
         assert h.apply_control_message("/lumensynth/fx_loop/return", [1.0])
@@ -598,11 +625,11 @@ def test_a_sides_viewer_shows_the_side_with_its_effects_as_a_preview(ctx, side, 
 
 
 def test_the_windows_viewers_keep_no_fx_chain_running(ctx):
-    """FX (slot 7) is off A2's and B2's Preview, and the one Viewer that follows Selected starts
-    on the send's Preview, the Source matrix's FX send (Cam 1), which is on air: with every Viewer of the window
-    shown, nothing runs but what ran without them, and the Viewers. (With FX lined up on A2 and
-    B2 and a Viewer on each picker's Preview, the window kept the first chain and the return
-    running.)"""
+    """FX (slot 7) is off A2's and B2's Preview, so the Viewers the window shows as it opens (Side
+    A, Program in front of Preview, Side B) keep nothing running but what ran without them. (With
+    FX lined up on A2 and B2 and a Viewer on each picker's Preview, the window kept the first
+    chain and the return running.) The Preview Viewer, brought to the front, runs what it shows:
+    until a Preview is chosen, that of the patch's first Bus router, the FX chains'."""
     patch = bundled.read(NAME)
     pickers = {i["id"]: i["params"] for i in patch["instances"] if re.fullmatch(r"side_[ab]_src[12]", i["id"])}
     assert len(pickers) == 4 and all(p["preview"] != 7 and p["program"] != 7 for p in pickers.values())
@@ -612,13 +639,19 @@ def test_the_windows_viewers_keep_no_fx_chain_running(ctx):
             h.set_time(k / 30)
             h.run_frame()
         unshown = set(h.status()["ran"])
-        h.watch(WINDOW)
+        assert not {i for chain in FX_CHAINS for i in chain} & unshown
+        front = [v for v in WINDOW if v != "view_preview"]
+        h.watch(front)
         for k in range(4, 7):
             h.set_time(k / 30)
             h.run_frame()
-        assert h.viewers()["view_preview"]["shows"] == ("sources", "output8")
-        assert set(h.status()["ran"]) == unshown | set(WINDOW)
-        assert not {i for chain in FX_CHAINS for i in chain} & unshown
+        assert set(h.status()["ran"]) == unshown | set(front)
+        h.watch(["view_a", "view_preview", "view_b"])
+        for k in range(7, 10):
+            h.set_time(k / 30)
+            h.run_frame()
+        assert h.viewers()["view_preview"]["shows"] == ("fx_loop_rgb", "picture")
+        assert set(h.status()["ran"]) == unshown | {"view_a", "view_preview", "view_b", *FX_CHAINS[1]}
 
 
 def osc_addresses(tosc):

@@ -396,7 +396,8 @@
         "output5": 14,
         "output6": 6,
         "output7": 30,
-        "output8": 1
+        "output8": 29,
+        "output9": 0
       },
       "labels": {
         "output1": "Cam 1",
@@ -406,18 +407,8 @@
         "output5": "Deck 2",
         "output6": "Clip",
         "output7": "FX",
-        "output8": "FX send"
-      }
-    },
-    {
-      "id": "fx_loop_send",
-      "module": "router",
-      "name": "FX loop send",
-      "params": {
-        "program": 2,
-        "preview": 1,
-        "quantize": "immediate",
-        "keep_preview": false
+        "output8": "FX send",
+        "output9": "Aux"
       }
     },
     {
@@ -1164,26 +1155,6 @@
         "output8"
       ],
       "to": [
-        "fx_loop_send",
-        "input1"
-      ]
-    },
-    {
-      "from": [
-        "mirrors_mix",
-        "picture"
-      ],
-      "to": [
-        "fx_loop_send",
-        "input2"
-      ]
-    },
-    {
-      "from": [
-        "fx_loop_send",
-        "program"
-      ],
-      "to": [
         "fx_loop_fb",
         "picture"
       ]
@@ -1210,8 +1181,8 @@
     },
     {
       "from": [
-        "fx_loop_send",
-        "program"
+        "sources",
+        "output8"
       ],
       "to": [
         "fx_loop_kaleido",
@@ -1240,8 +1211,8 @@
     },
     {
       "from": [
-        "fx_loop_send",
-        "program"
+        "sources",
+        "output8"
       ],
       "to": [
         "fx_loop_edges",
@@ -1270,8 +1241,8 @@
     },
     {
       "from": [
-        "fx_loop_send",
-        "program"
+        "sources",
+        "output8"
       ],
       "to": [
         "fx_loop_preset",
@@ -2441,6 +2412,16 @@
     {
       "from": [
         "sources",
+        "output9"
+      ],
+      "to": [
+        "side_a_src1",
+        "input8"
+      ]
+    },
+    {
+      "from": [
+        "sources",
         "output1"
       ],
       "to": [
@@ -2511,6 +2492,16 @@
     {
       "from": [
         "sources",
+        "output9"
+      ],
+      "to": [
+        "side_a_src2",
+        "input8"
+      ]
+    },
+    {
+      "from": [
+        "sources",
         "output1"
       ],
       "to": [
@@ -2581,6 +2572,16 @@
     {
       "from": [
         "sources",
+        "output9"
+      ],
+      "to": [
+        "side_b_src1",
+        "input8"
+      ]
+    },
+    {
+      "from": [
+        "sources",
         "output1"
       ],
       "to": [
@@ -2646,6 +2647,16 @@
       "to": [
         "side_b_src2",
         "input7"
+      ]
+    },
+    {
+      "from": [
+        "sources",
+        "output9"
+      ],
+      "to": [
+        "side_b_src2",
+        "input8"
       ]
     },
     {

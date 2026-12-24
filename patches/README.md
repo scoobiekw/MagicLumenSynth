@@ -259,10 +259,11 @@ standby clips, Color, Geometry), five Clips and nine generators (two MilkDrop pr
 two Shadertoy shaders carried in the patch's `shaders`, three Patterns) are the Sources of
 `sources`, a Matrix (#548), with the sides, the composition, the mirrors and the FX return
 re-entering after them. Its outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip and FX (labels, #551)
-are every source picker's inputs 1-7; FX send feeds the FX return (`fx_loop`): four chains
+are every source picker's inputs 1-7, and Aux, routed to nothing as the patch opens, their
+input 8; FX send feeds the FX return (`fx_loop`): four chains
 (Feedback and Twirl, Kaleidoscope and RGB shift, Edges and Delay, a MilkDrop preset) on a Bus
-router's inputs, only the one on Program running. The chains are sent through a Bus router of
-their own, `fx_loop_send`: the Mirrors mix by a wire of its own, where it starts, or FX send (#882). No slot starts on a MilkDrop generator, and every
+router's inputs, only the one on Program running. FX send starts on Mirrors, its Re-entry, so the
+chains play the whole picture, one frame late (#882). No slot starts on a MilkDrop generator, and every
 Bus router's Preview only selects (Keep Preview off).
 Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
 routers (`side_a_src1`, `side_a_src2`: Program, Preview, Take) just outside it, since a
@@ -285,7 +286,7 @@ Program (the Projector's picture) with Preview, which follows Selected, as a tab
 `tests/test_lumensynth_performance_instrument.py` checks the sides and the input Groups are one
 design each, the Matrix's wiring and that its Re-entries close their loops on it, that a generator
 runs only while routed, the FX return's level (the Projector's picture at 0, at 1 and in Add and
-Screen, and what its send gives the chains), what the window's Viewers show and keep running, the Destinations' routing, labels and Salvos and that Safe: Cam 1 idles the
+Screen, and what FX send gives the chains), slot 8's Aux, what the window's Viewers show and keep running, the Destinations' routing, labels and Salvos and that Safe: Cam 1 idles the
 processing, every Group Control answers at `/lumensynth/<group>/<control>`, and that
 the crossfader in Difference is black when both sides pick the same sources. The generated TouchOSC layout is `performance_instrument.tosc`
 beside it (#534): a tab row with each tab's level under it, the Master at the right under the
