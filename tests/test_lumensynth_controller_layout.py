@@ -463,7 +463,8 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (10, 392)      # (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882)
+    assert (len(doc["pages"]), len(by_id(doc))) == (10, 365)      # (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
+    # 392 while its chains' Controls stood side by side, each a widget: a chain's panel isn't read yet (#889)
 
 
 def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
@@ -586,13 +587,14 @@ def panels(page):
 
 def routed_groups(root):
     """{Matrix input: [the groups of generated layout `root` shown while a Nest tab's output routes it]}:
-    each beside the box that shows it, <group>_routes (touchosc_export.CAMERA_SCRIPT)."""
+    each beside the box that shows it, <group>_routes (touchosc_export.CAMERA_SCRIPT). Not the panels
+    of the chains a Bus router picks between (#889), shown the same way by its Program."""
     out = {}
 
     def walk(n):
         kids = {layout_tree._name(c): c for c in n[5]}
         for name, c in kids.items():
-            if layout_tree._prop(c, "script") == touchosc_export.CAMERA_SCRIPT:
+            if layout_tree._prop(c, "script") == touchosc_export.CAMERA_SCRIPT and not layout_tree._name(n).endswith("_chains"):
                 number = int(layout_tree._prop(c, "tag").rsplit("input ", 1)[1])
                 out.setdefault(number, []).append(kids[name.removesuffix("_routes")])
             walk(c)
@@ -656,7 +658,7 @@ def test_a_camera_two_inputs_play_has_a_panel_for_each_of_them(ctx, tmp_path):
     presets = [w for w in doc["pages"][1]["widgets"] if w["kind"] == "preset"]
     assert len(presets) == 8 and all(w["settings"]["inputs"] == [3, 5] for w in presets)
     left = unread(root)
-    assert left["lost"] == [] and all("_popout" in name for name in left["not read yet"])
+    assert left["lost"] == [] and all("_popout" in name or name.startswith("fx_loop_") for name in left["not read yet"])
 
 
 def test_a_router_page_is_its_salvos_and_an_xy_router(instrument):
@@ -710,12 +712,15 @@ def test_every_parameter_the_layout_plays_is_bound_by_a_widget_and_no_other(inst
             bound.update(value.values() if isinstance(value, dict) else [value] if value else [])
     played = sent(root)
     assert len(played) > 250
-    assert bound == played
+    panels = sent(next(n for n in layout_tree._every(root) if layout_tree._name(n).endswith("_chains")))     # not read yet (#889)
+    assert len(panels) == 41 and all(a.startswith("/lumensynth/fx_loop_") for a in panels) and not panels & bound
+    assert bound == played - panels
 
 
 PLAYED = ("FADER", "XY", "RADIO", "BUTTON", "RADIAL", "ENCODER")     # the node types a hand plays
-NOT_READ_YET = (re.compile(r"_popout\d+$"),)          # the names of the groups the reader doesn't read yet (docs/controller-layout-document.md,
-                                                        # "Not built yet"): what a Nest page's popout opens
+NOT_READ_YET = (re.compile(r"_popout\d+$"), re.compile(r"_chains$"))   # the names of the groups the reader doesn't read yet
+# (docs/controller-layout-document.md, "Not built yet"): what a Nest page's popout opens, and the panels of the
+# chains a Group's Bus router picks between (#889)
 
 
 def unread(root):
@@ -752,9 +757,9 @@ def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(i
     without a word: the builder can't select it, and nothing fails. (A PTZ camera's panel went so
     when the generator gained it, 2026-12-22, until scoobiekw/MagicLumenSynth#840 read it.) So
     every control a hand plays is held by a widget, but for the navigation and what NOT_READ_YET
-    names: what a Nest page's popout opens."""
+    names: what a Nest page's popout opens, and the FX return tab's panels of its chains."""
     found = unread(instrument[0])
-    assert found["lost"] == [] and all("_popout" in name for name in found["not read yet"])
+    assert found["lost"] == [] and all("_popout" in name or name.startswith("fx_loop_") for name in found["not read yet"])
     assert found["navigation"]
     # a made-up layout: a panel the reader doesn't know (the box that shows it has another script) is lost, and said to be
     odd = copy.deepcopy(instrument[0])
@@ -776,7 +781,7 @@ def test_the_generated_layout_passes_its_own_style_rules_as_a_document(instrumen
     root, info, doc = instrument
     assert layout_tree.count(root) == info["controls"] < controller_layout.NODE_BUDGET
     assert controller_layout.warnings(doc, nodes=info["controls"]) == []
-    assert sum(w["kind"] == "container" and w["settings"].get("card") for p in doc["pages"] for w, _ in controller_layout.placed(p)) > 40
+    assert sum(w["kind"] == "container" and w["settings"].get("card") for p in doc["pages"] for w, _ in controller_layout.placed(p)) > 35
 
 
 def test_the_starter_rigs_layout_reads_too(ctx, tmp_path):

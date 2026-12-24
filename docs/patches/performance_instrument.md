@@ -120,7 +120,7 @@ send on Mirrors and asks nothing: the crosspoint is saved in it.
 |---|---|
 | **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
 | **ndi_ptz** | the same without `x`, `y` and `zoom`, plus the camera's own: `pan`, `tilt`, `ptz_zoom`; `focus_mode` (autofocus) and `focus` (where the focus is, near to far: set it with autofocus off; with it on, it follows the camera, and its wheel says AUTO). On both controllers `ptz_zoom` and `focus` are wheels: two full drags take either from one end of its range to the other; `exposure_mode`, and `iris`, `shutter` and `gain` (with the exposure on manual; iris and shutter also in their priority mode); `max_speed` (how fast it pans, tilts and zooms); `preset`, `recall`. Its Nest page plays the camera only, laid out as the head on its Setup page, with buttons 1-8 for its presets (a tap recalls, a hold stores); its colour and geometry are on its Setup page |
-| **fx_loop** (FX return) | `trails` (Feedback's decay), `twirl` (Twirl's angle), `segments` (the Kaleidoscope's), `rgb_turn` (RGB shift's rotate), `edge_level` (Edges' threshold), `echo` (Delay's, in beats), `send_mix` (how strongly MilkDrop draws the sent picture in); `return` (the FX return's level over the whole picture: the strip's FX return) and `return_blend` (its blend: Alpha, Add, Screen and the Compositor's others); which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; what the chains are sent is the Source matrix's FX send, `/lumensynth/sources/output8` (29, Mirrors, where it starts: the whole picture) |
+| **fx_loop** (FX return) | each chain's, a panel of the FX return tab: Feedback's `trails` (its decay), `fb_zoom`, `fb_rotate`, `fb_hue`, `fb_x`, `fb_y`; Twirl's `twirl` (its angle), `twirl_radius`, `twirl_x`, `twirl_y`; the Kaleidoscope's `segments`, `kaleido_rotate`, `kaleido_spin`, `kaleido_zoom`, `kaleido_x`, `kaleido_y`; RGB shift's `rgb_turn` (its rotate), `rgb_red`, `rgb_green`, `rgb_blue`; Edges' `edge_level` (its threshold), `edge_softness`, `edge_width`, `edge_glow`; Delay's `echo` (in beats), `delay_taps`, `delay_hue`, `delay_regen`, `delay_freeze`; MilkDrop's `send_mix` (how strongly it draws the sent picture in), `preset_zoom`, `preset_rotation`, `preset_warp`, `preset_decay`, `preset_bypass`; then `return` (the FX return's level over the whole picture: the strip's FX return) and `return_blend` (its blend: Alpha, Add, Screen and the Compositor's others); which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; what the chains are sent is the Source matrix's FX send, `/lumensynth/sources/output8` (29, Mirrors, where it starts: the whole picture) |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror`, `s1_black`, `s1_white`, `s1_threshold`, `s1_softness` (its Luma key) and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `invert`, `x`, `y`, `zoom`, `rotate`; on its TouchOSC page also the logo's blend, the Composition's `logo_mode` (`/lumensynth/composition/logo_mode`) |
 | **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`; `hue_shift` (Hue rotate) and `saturation`, the whole composition's colour; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate`; `logo_mode` (the logo's blend: the Compositor's, so the Composition's Control, laid out on the Logo page, `"touchosc_page": "logo"`) |
@@ -168,6 +168,17 @@ the composition's level of the crossfader's picture (the logo stays over it).
   the chain on Program runs: a Router's other
   inputs stay idle, so MilkDrop costs a frame only while it is the one on air. Swap chains mid-show
   with `program` (a cut) or line one up on `preview` and `take` it.
+- **The FX return tab shows the chain on Program.** Under the Bus router's row the tab holds one
+  panel: the Controls of the chain that is on Program and no other's, each effect a card with its
+  Bypass, its faders and an XY pad for its position. It follows Program whoever changes it (this
+  controller, the other one, the app, a Take), so what is under the hand is always what is on air.
+  The layout builds the panel for any Group whose Bus router picks between chains of its own
+  Effects (it reads the wiring, not the names); a chain's Controls are the Group's Controls on
+  that chain's Effects, so add or drop one in the Group's Controls. The router's buttons are named
+  after each chain's last Effect (Twirl, RGB shift, Delay, Preset), as every Bus router's inputs
+  are. With FX return routed in a slot, the Nest page plays one fader an Effect, as it did: the
+  panel's other Controls carry no Performance mark (`"performance"` on the chains' Effects), so
+  they stay off it.
 - **The FX return's level comes after the Mirrors** (scoobiekw/MagicLumenSynth#882). As a Source
   in a slot the return is the bottom of a side's stack: the side's effects, the crossfader, the
   logo, the composition's effects and the mirrors are all done to it again. So the level is a
@@ -195,7 +206,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Matrix's Aux output, which routes nothing until it is given a Source, so a side can hold one
   more picture without giving up a camera, a deck or the clip.
 - **A copy of the patch saved before #882 keeps its own routing** and plays as it did: open the
-  bundled patch again to get the level and Aux.
+  bundled patch again to get the level, the panel's Controls and Aux.
 - **Every Bus router's Preview only selects** (Keep Preview off, GLOSSARY.md): what it lines up
   runs only while something shows it (the Preview Viewer, which follows Selected, while its tab is
   in front), so nothing lined up runs a second chain unseen. A Take puts it on air from the frame
@@ -294,7 +305,8 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Alpha fade that keeps its brightness.
 - Put the whole picture through the effects: raise the strip's **FX return** (FX send starts
   on Mirrors). Then set Return blend to Add and bring the level to half: the effects over
-  the untouched picture. Pick another chain on the FX return tab (its Program row).
+  the untouched picture. Pick another chain on the FX return tab (its Program row): the panel
+  under the row changes to that chain's Controls.
 - Play one Source through the effects in a slot: send Shader Tide into the FX chain
   (`/lumensynth/sources/output8 12`), line FX (slot 7, the FX return) up on Side A's source 2
   (`/lumensynth/side_a_src2/preview 7`) and bring the **Preview** tab to the front to watch it,

@@ -239,7 +239,8 @@ def test_clear_empties_one_tab_alone(instrument):  # noqa: F811
 
 def test_clear_takes_a_ptz_cameras_panel_off_the_nest_page_too(instrument):  # noqa: F811
     nest = next(p for p in instrument.fresh["pages"] if p["id"].startswith("nest:"))
-    panels = lambda tree: [n for n in every(tree) if layout_tree._name(n).endswith("_routes")]        # noqa: E731
+    panels = lambda tree: [n for n in every(tree) if layout_tree._name(n).endswith("_routes")         # noqa: E731
+                           and "_chain" not in layout_tree._name(n)]                                 # not Perform's (#889)
     was = len(panels(serve(instrument, None)[0]))
     assert was
     tree, _, notes = serve(instrument, run(instrument, {"do": "clear", "page": nest["id"]})[0])
@@ -247,6 +248,22 @@ def test_clear_takes_a_ptz_cameras_panel_off_the_nest_page_too(instrument):  # n
     # one tab alone: the others keep theirs
     tree, _, notes = serve(instrument, run(instrument, {"do": "clear", "page": nest["id"], "only": nest["tabs"][0]["id"]})[0])
     assert notes == [] and len(panels(tree)) == was
+
+
+def test_clear_takes_a_tabs_chain_panels_with_the_last_of_its_own_controls(instrument):  # noqa: F811
+    """scoobiekw/MagicLumenSynth#889: the FX return tab's panels of its chains are no widgets, so
+    Clear can't list them: they go when nothing of the generator's is left on their tab, and stay
+    while Perform's other tabs are cleared, or one of the tab's rows is deleted."""
+    perform = instrument.fresh["pages"][0]
+    fx = next(t["id"] for t in perform["tabs"] if t["label"] == "FX return")
+    other = next(t["id"] for t in perform["tabs"] if t["label"] == "Logo")
+    panels = lambda tree: [layout_tree._name(n) for n in every(tree) if layout_tree._name(n).endswith("_chains")]  # noqa: E731
+    assert len(panels(serve(instrument, None)[0])) == 1
+    for op, left in (({"do": "clear", "page": perform["id"]}, 0), ({"do": "clear", "page": perform["id"], "only": fx}, 0),
+                     ({"do": "clear", "page": perform["id"], "only": other}, 1),
+                     ({"do": "remove", "page": perform["id"], "id": "perform/choice/fx_loop_return/mode2"}, 1)):
+        tree, _, notes = serve(instrument, run(instrument, op)[0])
+        assert notes == [] and len(panels(tree)) == left, op
 
 
 def test_the_exported_file_leaves_out_a_page_that_is_only_hidden(running):  # noqa: F811
