@@ -463,8 +463,9 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (10, 365)      # (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
-    # 392 while its chains' Controls stood side by side, each a widget: a chain's panel isn't read yet (#889)
+    assert (len(doc["pages"]), len(by_id(doc))) == (10, 366)      # (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
+    # 392 while its chains' Controls stood side by side, each a widget: a chain's panel isn't read yet (#889); 365 while its
+    # Quantize stood on its tab, not on a named line of the Routing settings
 
 
 def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):

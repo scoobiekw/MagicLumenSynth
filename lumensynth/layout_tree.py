@@ -735,8 +735,9 @@ def _formed(entry, widget, frame, shapes):
         off = {id(n) for n in nodes[1:] if _name(n) in [f"{_name(row)}_{touchosc_export.OFF}" for row in rows]}
         home[5][:], nodes[:] = [n for n in home[5] if id(n) not in off], [n for n in nodes if id(n) not in off]
     wanted = [len(choices)] if column else controller_layout.lines(len(choices), (widget.get("settings") or {}).get("columns"))
-    if wanted == [len(words) - 2 for words in tags] and (tags[0][0] == "grid") == (len(wanted) > 1) and column != _across(first):
-        return
+    tagged = len(wanted) > 1 or (len(rows) == 1 and tags[0][0] == "grid")      # one line that shows no step for a choice it
+    if wanted == [len(words) - 2 for words in tags] and (tags[0][0] == "grid") == tagged and column != _across(first):     # lacks
+        return                                      # (an FX return's four blends) stays so
     labels = {(_name(n), c): m for n, words in zip(rows, tags) for c in words[2:]
               for m in nodes if _name(m) == f"{_name(n)}_{c}"}          # each step's name, by its line and choice
     line_of = {c: _name(n) for n, words in zip(rows, tags) for c in words[2:]}
@@ -761,11 +762,11 @@ def _formed(entry, widget, frame, shapes):
         for key, value in (("name", name), ("frame", _placed([x, top, width, bottom - top])), ("steps", cells),
                            ("script", script + (touchosc_export.SPARE_SCRIPT if cells > count else "")),
                            ("orientation", 0 if column else 1),
-                           ("tag", " ".join(["grid" if grid else "names", tags[0][1], *part]))):
+                           ("tag", " ".join(["grid" if tagged else "names", tags[0][1], *part]))):
             _set(row, key, value)
         for v in row[3]:                            # a grid's line shows none till the host says which line has it
             if v[0] == "x":
-                v[3] = v[4] = "-1" if grid else "0"
+                v[3] = v[4] = "-1" if tagged else "0"
         for i, c in enumerate(part):
             label = labels.get((line_of[c], c))
             if label is not None:
