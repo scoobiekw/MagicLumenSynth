@@ -8,7 +8,8 @@
   ],
   "parameters": [
     {"id": "gain", "type": "float", "range": [0, 2], "default": 1, "glide": 0},
-    {"id": "wild", "type": "toggle", "default": false}
+    {"id": "wild", "type": "toggle", "default": false},
+    {"id": "infinite", "type": "toggle", "default": false}
   ],
   "passes": [
     {"fragment": "awkward.frag"}

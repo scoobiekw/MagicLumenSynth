@@ -229,7 +229,8 @@ void main()
     vec4 dry = lumen_dry_plug == 1
         ? lumen_picture(texelFetch(lumen_dry, ivec2(gl_FragCoord.xy), 0), lumen_dry_kind) : vec4(0.0);
     if ({out} != dry)       // where the effect left the input as it came, it stays so bit for bit, at any
-        {out} = mix(dry, {out}, lumen_mix);     // mix (a x (1 - mix) + a x mix needn't round back to a)
+        {out} = mix(dry, {out}, lumen_mix);     // mix: a value mixed with itself needn't come back (a rounding
+                                                // off as a x (1 - mix) + a x mix; infinity as a + mix x (a - a))
 }}
 """
 

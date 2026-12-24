@@ -68,11 +68,12 @@ def drawn(tmp_path_factory):
     return folder
 
 
-def effects(module, wild=True, **params):
+def effects(module, wild=True, infinite=False, **params):
     """An awkward picture through the Effect `module`, and the same one (an instance of its own)
     through <module>_drawn, each on air."""
     return {"format": 3,
-            "instances": [awkward("src", 1, wild=wild), awkward("src2", 1, wild=wild),
+            "instances": [awkward("src", 1, wild=wild, infinite=infinite),
+                          awkward("src2", 1, wild=wild, infinite=infinite),
                           {"id": "fx", "module": module, "params": dict(params)},
                           {"id": "drawn", "module": f"{module}_drawn", "params": dict(params)},
                           {"id": "out1", "module": "video_out", "params": {"sender": "s1"}},
@@ -125,6 +126,22 @@ def test_with_every_value_neutral_it_has_no_pass_and_its_pass_would_draw_its_inp
         assert same(host.read_output("fx"), picture)
         assert host.graph.through(("fx", "picture")) == ("src", "picture")  # as what reads it does
         assert same(host.read_output("drawn"), picture)                     # its pass: the input exactly
+
+
+@pytest.mark.parametrize("mix", [0.4, 0.7, 1.0])
+@pytest.mark.parametrize("module", list(UNSEEN))
+def test_the_hosts_mix_leaves_a_pixel_the_effect_didnt_change_as_it_came(ctx, drawn, module, mix):
+    """Why the host's wet/dry mix is skipped where wet is dry (graph.py's MIXED): mixing a value
+    with itself needn't give it back. As a x (1 - mix) + a x mix it lands a rounding away; as
+    a + mix x (a - a), which is exact for a number, a value at infinity comes out as no number at
+    all. The neutral pass, drawn, gives back a picture with both in it bit for bit, at any Mix."""
+    with make_host(ctx, drawn) as host:
+        host.load_patch(effects(module, infinite=True, mix=mix))
+        frame(host)
+        picture = host.read_output("src")
+        assert np.isinf(picture).any() and np.isfinite(picture).any() and not np.isnan(picture).any()
+        assert not resting(host, "drawn") and same(host.read_output("drawn"), picture)
+        assert resting(host) and same(host.read_output("fx"), picture)
 
 
 @pytest.mark.parametrize("module", list(UNSEEN))

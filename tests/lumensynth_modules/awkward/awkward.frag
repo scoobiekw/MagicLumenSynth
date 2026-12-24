@@ -5,8 +5,11 @@
 // its alpha and multiplying again, or taking it to sRGB and back, lands a rounding away.
 // With `wild` a quarter of the pixels keep their light but have no coverage at all (alpha 0), and
 // another quarter carry negative light, as a wire may though no module here means to send it.
+// With `infinite` a fifth of the pixels' red is at infinity, as light added up past what a wire
+// holds is.
 uniform float gain;
 uniform int wild;
+uniform int infinite;
 
 layout(location = 0) out vec4 picture;
 
@@ -33,4 +36,5 @@ void main()
         if (k == 0) picture.a = 0.0;
         if (k == 1) picture.rgb = -picture.rgb;
     }
+    if (infinite == 1 && (p.x + 3 * p.y) % 5 == 0) picture.r = uintBitsToFloat(0x7f800000u);
 }

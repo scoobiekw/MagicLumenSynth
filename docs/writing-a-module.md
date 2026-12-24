@@ -518,7 +518,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 | `parameters` | A list of parameters. |
 | `passes` | A list of passes. The last one draws the outputs. A module with outputs needs one, and a module without outputs has none (`manifest.py:1156`). |
 | `mix` | `true` on an Effect: the host adds Mix. The main input and output must both be pictures (`manifest.py:863`). |
-| `rests` | A float's id, on a module with `mix`. While it is at the low end of its range, the Effect has no pass, as at Mix 0 (a Blur's Amount). It looks at the slider alone, so don't name a field-driven parameter: a wired field would do nothing at the low end (`graph.py:466`). Or the module's neutral values, `{"<parameter id>": <value>, ...}`: while every one of them is at its value the Effect has no pass, at any Mix (Color and Geometry; [below](#resting-and-cutting)). |
+| `rests` | A float's id, on a module with `mix`. While it is at the low end of its range, the Effect has no pass, as at Mix 0 (a Blur's Amount). It looks at the slider alone, so don't name a field-driven parameter: a wired field would do nothing at the low end (`graph.py:467`). Or the module's neutral values, `{"<parameter id>": <value>, ...}`: while every one of them is at its value the Effect has no pass, at any Mix (Color and Geometry; [below](#resting-and-cutting)). |
 | `cuts` | `true`, or a list of `{"parameter": "<float id>", "at": n}` and `{"parameter": "<choice or toggle id>", "in": [...]}`. While `unread` leaves one wired input in the picture and each of those holds, the module has no pass and what reads it reads that input's wire (the Mixer landed on one side, a Compositor showing one layer alone; [below](#resting-and-cutting)). |
 | `renamed` | `{"old_id": "new_id"}`: parameters that still answer to their old ids (`manifest.py:888`). |
 | `services` | Names of host services ([below](#host-services)). |
@@ -675,10 +675,10 @@ Rules:
 - **Outputs:** declare every one, in the manifest's order, as `layout(location = 0) out vec4 name;`,
   `layout(location = 1) ...`. The host looks for that form, and drops the outputs nobody reads
   (`graph.py:198`).
-- **One `main()`**, if the module has Mix (`graph.py:236`).
+- **One `main()`**, if the module has Mix (`graph.py:237`).
 - **Check `plug_<port>` first.** An unplugged input reads as one transparent black pixel. An Effect with nothing
   wired gives `vec4(0.0)`.
-- **Read wires with `texelFetch`.** Their textures aren't smoothed (`graph.py:702`). To read between
+- **Read wires with `texelFetch`.** Their textures aren't smoothed (`graph.py:703`). To read between
   pixels, blend the four around the point yourself, as Twirl does. Targets are smoothed, so
   `texture()` works on those.
 - **Pictures are linear light, premultiplied.** Values above 1 are allowed and come through.
@@ -712,7 +712,7 @@ right, +y moves down, and a positive angle turns clockwise.**
 ### Holding still
 
 An instance that **may hold** costs the GPU nothing while its parameters and inputs stay the same.
-`may_hold` (`graph.py:443`) decides it from the module. All of these must be true:
+`may_hold` (`graph.py:444`) decides it from the module. All of these must be true:
 
 - it has an output;
 - it comes from a module folder, and isn't an imported shader or plugin;
@@ -752,11 +752,11 @@ vec4 v = lumen_picture(texelFetch(in_picture, ivec2(gl_FragCoord.xy), 0), kind_p
 if (neutral()) { picture = v; return; }     // the manifest's "rests", value for value
 ```
 
-The host decides each frame from the values your pass would see (`graph.py:1319`), and keeps drawing
+The host decides each frame from the values your pass would see (`graph.py:1320`), and keeps drawing
 where the picture wouldn't be the input: at Half size, on another kind than a picture, with a field
 wired to a neutral value, on a feedback wire, and (an Effect) while another of its outputs is read.
 Neither is for a module with a memory (a history, or a pass that reads its own target), and a module
-that cuts has one output. Test it as `tests/test_lumensynth_neutral_rest.py:110` and
+that cuts has one output. Test it as `tests/test_lumensynth_neutral_rest.py:111` and
 `tests/test_lumensynth_cuts.py:92` do: your pass, drawn where the host would pass the input on, gives
 the input back bit for bit, and each parameter moved off its neutral value draws again on that frame.
 
@@ -768,7 +768,7 @@ width and height, and `resolution` and `gl_FragCoord` are in that smaller size. 
 heights come out right. Lengths in px come out twice as large.
 
 A module can't draw at Half size if it is a Router, has a growing output, or uses a service other than
-`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:388`). It then draws at full size and says why.
+`light`, `feedback`, `frame_step`, `delay` or `strobe` (`graph.py:389`). It then draws at full size and says why.
 
 ### Versions and old patches
 
