@@ -96,6 +96,7 @@ class WindowApi:
         self._window = None
         self._full = None
         self._pages = {}                # "layout editor", "controller" -> (its window, the page it shows)
+        self._minimised = set()         # which of those are minimised
         self._panes = {}                # pane window id -> its pywebview window
         self._closing = set()           # pane windows sync_windows is closing
         self._closed, self._stopped = closed, stopped
@@ -203,7 +204,8 @@ class WindowApi:
         plays, or bring the one open to the front."""
         w = self._controller_page("controller", url, width=1040, height=820, min_size=(480, 380))    # about the layout's 1024 x 768
         if w is not None:
-            w.restore()
+            if "controller" in self._minimised:     # only then: restore() would shrink a maximised one
+                w.restore()
             w.show()
 
     def _controller_page(self, name, url, **size):
@@ -225,7 +227,11 @@ class WindowApi:
         def closed():
             with self._lock:
                 self._pages.pop(name, None)
+                self._minimised.discard(name)
         made.events.closed += closed
+        made.events.minimized += lambda: self._minimised.add(name)
+        made.events.maximized += lambda: self._minimised.discard(name)
+        made.events.restored += lambda: self._minimised.discard(name)
         return None
 
     def full_preview_close(self):

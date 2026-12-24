@@ -320,7 +320,7 @@ def opened(monkeypatch):
         def __init__(self, title, url, **size):
             done.append(url)
             self.maximized = size.get("maximized", False)
-            self.events = types.SimpleNamespace(closed=Closed())
+            self.events = types.SimpleNamespace(**{e: Closed() for e in ("closed", "minimized", "maximized", "restored")})
 
         def load_url(self, url):
             done.append(("load", url))
@@ -360,7 +360,14 @@ def test_the_controller_window_opens_beside_the_layout_editor_and_each_closes_al
     api.layout_editor(edits)
     api.controller(plays)
     api.controller(plays)
-    assert done == [edits, plays, "restored", "front"]      # one window, brought back if it was minimised
+    assert done == [edits, plays, "front"]              # one window, left the size it is: maximised, say
+    events = api._pages["controller"][0].events
+    events.minimized[0]()
+    api.controller(plays)
+    assert done[3:] == ["restored", "front"]
+    events.restored[0]()
+    api.controller(plays)
+    assert done[5:] == ["front"]
     api._pages["layout editor"][0].events.closed[0]()
     assert list(api._pages) == ["controller"]
     api.layout_editor(edits)
