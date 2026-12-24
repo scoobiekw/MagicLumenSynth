@@ -31,12 +31,15 @@ An Effect at rest (scoobiekw/MagicLumenSynth#541) is passed through the same way
 whose Mix is 0 this frame (or whose "rests" parameter is at its low end: a Blur's Amount at 0,
 scoobiekw/MagicLumenSynth#589) shows its input unchanged, so it has no pass while its main input is
 wired straight from an output that draws a picture (not a bypassed instance's), none of its other
-outputs is read (by a wire or Graph.read), and no feedback wire comes into or leaves it (so what
-reads through it never reads its own frame being drawn); never in the warm-up, which draws it
-once. Its services idle as a bypassed instance's do. An Effect with a memory (histories: a
-Feedback's trails, a Delay's frames) that was at Mix 0 on any frame, run or not (advance), starts
-it empty when it next draws: its histories are cleared (Ring.clear) and its services reset, so
-nothing of the picture from before comes back.
+outputs is read (by a wire or Graph.read), and no feedback wire comes into it, nor leaves it for
+a bypassed instance (so what reads through it never reads its own frame being drawn); never in the
+warm-up, which draws it once. One a feedback wire leaves rests as any other
+(scoobiekw/MagicLumenSynth#885): the wire carries what it passed on, a frame late as ever, so its
+copy is of what the Effect passed on when it last ran, and on the frame it goes to rest, of what
+it drew (_loop_shown). Its services idle as a bypassed instance's do. An Effect with a memory
+(histories: a Feedback's trails, a Delay's frames) that was at Mix 0 on any frame, run or not
+(advance), starts it empty when it next draws: its histories are cleared (Ring.clear) and its
+services reset, so nothing of the picture from before comes back.
 
 A Router's output (routers.py: a Bus router's bus, a Matrix's output) is a hard cut to the input it
 selects, so it is read the same way where that input carries a picture: what reads the output
@@ -102,7 +105,8 @@ counted against the history budget. Graph.pre_runs counts their runs.
 
 An instance that may hold (may_hold: no history, no pass reading its own target, a shader that
 reads no clock (time, beat, bpm, beats_per_bar), only services that say they are still
-(Service.still), on no feedback wire) keeps last frame's picture and runs no pass, nor the Python
+(Service.still), no feedback wire coming into it: one that a feedback wire leaves may, the wire
+then carrying the picture it kept) keeps last frame's picture and runs no pass, nor the Python
 that sets its pass up, on a frame where its parameters (Graph.values, field depths, seed) and
 what each of its inputs shows (the output behind bypasses and cuts, and that output's last draw;
 a Router's only for the inputs it shows) are as they were when it last drew: its pass would draw
@@ -541,17 +545,29 @@ class Graph:
         # the outputs read by a wire or read(), (instance id, output port): an Effect with any but its
         # main one read isn't at rest (resting)
         self.read_out = {source for inst in self.instances.values() for source in inst.wires.values()}
-        # the instances a feedback wire comes into or leaves (resting)
+        # the instances a feedback wire comes into or leaves
         self.looped = {iid for iid, _ in self.feedback} | {self.instances[iid].wires[port][0] for iid, port in self.feedback}
+        # the instances a feedback wire comes into: each reads last frame's copy (previous), which no
+        # hold key tells apart and nothing may read through, so it neither holds nor rests
+        self.closing = {iid for iid, _ in self.feedback}
+        # an output a feedback wire leaves, (instance id, output port) -> the instances those wires come into
+        self.loops = {}
+        for iid, port in self.feedback:
+            self.loops.setdefault(self.instances[iid].wires[port], set()).add(iid)
+        # an instance a feedback wire leaves -> the instances those wires come into (resting)
+        self.fed_back = {}
+        for (iid, _), readers in self.loops.items():
+            self.fed_back[iid] = self.fed_back.get(iid, set()) | readers
         self._resting = None    # while values are held: instance id -> resting(), worked out once
-        # the instances that may keep last frame's picture (may_hold), off any feedback wire
-        self.holding = {iid for iid, i in self.instances.items() if iid not in self.looped and may_hold(i.manifest)}
+        # the instances that may keep last frame's picture (may_hold): none a feedback wire comes into
+        self.holding = {iid for iid, i in self.instances.items() if iid not in self.closing and may_hold(i.manifest)}
         # the outputs something reads, (instance id, output port): wires, the previews, read()
         self.watched = {source for inst in self.instances.values() for source in inst.wires.values()}
         self.watched |= {(i.id, i.manifest.outputs[0].id) for i in self.instances.values()
                          if i.manifest.outputs}                                                 # the previews
         self.watched |= {(i.id, h.port) for i in self.instances.values() for h in i.manifest.history if h.port}
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
+        self._passed = {}       # such an output, of an Effect at rest when it last ran -> what it passed on then
         self.time = None        # the time of the last frame run
         self.frame_time = 0.0   # the time of the frame running now (services read it)
         self.ffgl = None        # the host's running FFGL plugin instances (ffgl_host.Pool)
@@ -772,6 +788,7 @@ class Graph:
                 service.reset()
         for _, fbo, _ in self.previous.values():
             fbo.clear()
+        self._passed = {}
         if wait:
             self.ctx.finish()
         self.time = None
@@ -841,7 +858,7 @@ class Graph:
         for source, (kept, fbo, src) in self.previous.items():
             if source[0] not in ids:
                 continue
-            shown = self.through(source)
+            shown = self._loop_shown(source)    # (through, but for an Effect at rest)
             if shown == source:
                 self.ctx.copy_framebuffer(fbo, src)
             elif shown is None:                 # a bypassed instance closes the loop, with nothing behind it
@@ -860,6 +877,36 @@ class Graph:
         for inst in self.order:
             if inst.id in ids:
                 self._run(inst, time)
+        for source in self.previous:            # what an Effect at rest passed on, for the next copy
+            if source[0] in ids:                # (_loop_shown)
+                inst = self.instances[source[0]]
+                if self._rests(inst) or (source in self._passed and self.bypassed(inst)):
+                    self._passed[source] = self.through(source)
+                else:
+                    self._passed.pop(source, None)
+
+    def _rests(self, inst):
+        """Whether inst, which a feedback wire leaves, has no pass this frame and shows what is
+        wired into it, where before scoobiekw/MagicLumenSynth#885 it drew: an Effect at rest
+        (not one that is bypassed: that passed its input on then too)."""
+        return not self.bypassed(inst) and self.resting(inst)
+
+    def _loop_shown(self, source):
+        """The output whose wire a feedback wire from the output `source` carries last frame's
+        picture of: what `source` shows, behind bypasses and Routers' cuts as they are now
+        (through), as ever. But an Effect at rest when it last ran (or bypassed since it was)
+        showed what it passed on then, which its own wire doesn't hold; and one at rest only from
+        this frame drew its own wire then. (through alone would give last frame's pictures by
+        this frame's rest: a frame early going to rest, and coming back from it the Effect's own
+        picture from before it rested.)"""
+        inst = self.instances[source[0]]
+        if self.bypassed(inst):
+            return self.through(source)
+        if source in self._passed:
+            return self._passed[source]
+        if self._rests(inst):
+            return source
+        return self.through(source)
 
     def _run(self, inst, time):
         """Run one instance's passes for the frame, timed by `timer` (live.FrameCost) when set.
@@ -1030,6 +1077,8 @@ class Graph:
             wired = inst.wires.get(port)
             if sources is not None:
                 source = sources[unit]
+            elif wired and (inst.id, port) in feedback:     # what its copy is of (_run_these)
+                source = self._loop_shown(wired)
             else:
                 source = self.through(wired) if wired else None
             wire = instances[source[0]].outputs[source[1]] if source else None
@@ -1188,10 +1237,16 @@ class Graph:
         half.by_port = {}
         for unit, (port, *_) in enumerate(inst.sampler_names):
             wired = inst.wires.get(port)
-            source = sources[unit] if sources is not None else (self.through(wired) if wired else None)
+            loops = (inst.id, port) in self.feedback
+            if sources is not None:
+                source = sources[unit]
+            elif wired:
+                source = self._loop_shown(wired) if loops else self.through(wired)
+            else:
+                source = None
             if source is None:
                 continue
-            if (inst.id, port) in self.feedback:
+            if loops:
                 texture = self.previous[wired][0]
             else:
                 texture = self.instances[source[0]].outputs[source[1]].texture
@@ -1249,10 +1304,11 @@ class Graph:
         frame (over a feedback wire, last frame's copy), kind as the shader's KIND_* number, or
         None if it is unwired."""
         wired = inst.wires.get(port)
-        source = self.through(wired) if wired else None
+        loops = (inst.id, port) in self.feedback
+        source = (self._loop_shown(wired) if loops else self.through(wired)) if wired else None
         if source is None:
             return None
-        if (inst.id, port) in self.feedback:
+        if loops:
             texture = self.previous[wired][0]
         else:
             texture = self.instances[source[0]].outputs[source[1]].texture
@@ -1288,13 +1344,13 @@ class Graph:
     def resting(self, inst):
         """Whether inst is an Effect at rest this frame (#541; the module docstring): mixed, its Mix
         0, its main input wired straight from a picture that is drawn, no other output of it read,
-        on no feedback wire."""
+        no feedback wire coming into it, and none leaving it for a bypassed instance (#885)."""
         held = self._resting
         if held is not None and inst.id in held:
             return held[inst.id]
         m = inst.manifest
         found = False
-        if m.mix and not self._warming and inst.error is None and inst.id not in self.looped \
+        if m.mix and not self._warming and inst.error is None and not self._loop_bound(inst) \
                 and _still(inst):
             wired = inst.wires.get(m.inputs[0].id) if m.inputs else None
             found = (wired is not None and not self.bypassed(self.instances[wired[0]])
@@ -1303,6 +1359,13 @@ class Graph:
         if held is not None:
             held[inst.id] = found
         return found
+
+    def _loop_bound(self, inst):
+        """Whether a feedback wire keeps inst from showing its input in place of drawing (resting):
+        one comes into it (it reads last frame's copy, which nothing may read through), or one
+        that leaves it comes into a bypassed instance (what reads through that one reads the wire
+        inst draws, as this frame's passes find it)."""
+        return inst.id in self.closing or any(self.bypassed(self.instances[i]) for i in self.fed_back.get(inst.id, ()))
 
     def passes_through(self, inst):
         """Whether inst's main output shows what is wired into its main input this frame, with no
@@ -1456,8 +1519,12 @@ class Graph:
         self.watched = {moved(k) for k in self.watched}
         self.read_out = {moved(k) for k in self.read_out}
         self.looped = {new if k == old else k for k in self.looped}
+        self.closing = {new if k == old else k for k in self.closing}
+        self.loops = {moved(k): {new if i == old else i for i in v} for k, v in self.loops.items()}
+        self.fed_back = {(new if k == old else k): {new if i == old else i for i in v} for k, v in self.fed_back.items()}
         self.feedback = {moved(k) for k in self.feedback}
         self.previous = {moved(k): v for k, v in self.previous.items()}
+        self._passed = {moved(k): v and moved(v) for k, v in self._passed.items()}
 
     def take_over(self, old):
         """Carry on from `old`, the graph this one (an edit of it, warmed up) replaces: the
@@ -1482,9 +1549,9 @@ class Graph:
             for service, before in zip(inst.services, was.services):
                 if type(service) is type(before):
                     service.take_over(before)
-        for source in set(self.previous):                   # (through a bypass or a Router's cut: the wire
-            mine = self.through(source)                     # the loop's memory is copied from, in each)
-            was = old.through(source) if source[0] in old.instances else None
+        for source in set(self.previous):                   # (through a bypass, a rest or a Router's cut: the
+            mine = self._loop_shown(source)                 # wire the loop's memory is copied from, in each)
+            was = old._loop_shown(source) if source[0] in old.instances else None
             wire = old.instances[was[0]].outputs.get(was[1]) if was is not None else None
             to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
             if wire is None or to is None or old.time is None:
