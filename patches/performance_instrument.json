@@ -434,6 +434,17 @@
       }
     },
     {
+      "id": "fx_loop_send",
+      "module": "router",
+      "name": "FX loop send",
+      "params": {
+        "program": 1,
+        "preview": 2,
+        "quantize": "immediate",
+        "keep_preview": false
+      }
+    },
+    {
       "id": "fx_loop_fb",
       "module": "feedback",
       "name": "FX loop feedback",
@@ -496,23 +507,14 @@
       "version": "1.1.3022104589"
     },
     {
-      "id": "fx_loop_color",
-      "module": "color",
-      "name": "FX loop colour"
-    },
-    {
-      "id": "fx_loop_geo",
-      "module": "geometry",
-      "name": "FX loop geometry",
+      "id": "fx_loop_return",
+      "module": "compositor",
+      "name": "FX loop return",
       "params": {
-        "edge": "mirror",
-        "weight": 0.5
-      },
-      "range": {
-        "scale": [
-          1,
-          3
-        ]
+        "opacity1": 1.0,
+        "mode1": "alpha",
+        "opacity2": 0.0,
+        "mode2": "alpha"
       }
     },
     {
@@ -1214,6 +1216,26 @@
         "output8"
       ],
       "to": [
+        "fx_loop_send",
+        "input1"
+      ]
+    },
+    {
+      "from": [
+        "mirrors_mix",
+        "picture"
+      ],
+      "to": [
+        "fx_loop_send",
+        "input2"
+      ]
+    },
+    {
+      "from": [
+        "fx_loop_send",
+        "program"
+      ],
+      "to": [
         "fx_loop_fb",
         "picture"
       ]
@@ -1240,8 +1262,8 @@
     },
     {
       "from": [
-        "sources",
-        "output8"
+        "fx_loop_send",
+        "program"
       ],
       "to": [
         "fx_loop_kaleido",
@@ -1270,8 +1292,8 @@
     },
     {
       "from": [
-        "sources",
-        "output8"
+        "fx_loop_send",
+        "program"
       ],
       "to": [
         "fx_loop_edges",
@@ -1300,8 +1322,8 @@
     },
     {
       "from": [
-        "sources",
-        "output8"
+        "fx_loop_send",
+        "program"
       ],
       "to": [
         "fx_loop_preset",
@@ -1320,22 +1342,22 @@
     },
     {
       "from": [
-        "fx_loop_router",
-        "program"
+        "mirrors_mix",
+        "picture"
       ],
       "to": [
-        "fx_loop_color",
-        "picture"
+        "fx_loop_return",
+        "layer1"
       ]
     },
     {
       "from": [
-        "fx_loop_color",
-        "picture"
+        "fx_loop_router",
+        "program"
       ],
       "to": [
-        "fx_loop_geo",
-        "picture"
+        "fx_loop_return",
+        "layer2"
       ]
     },
     {
@@ -1790,7 +1812,7 @@
     },
     {
       "from": [
-        "mirrors_mix",
+        "fx_loop_return",
         "picture"
       ],
       "to": [
@@ -2430,8 +2452,8 @@
     },
     {
       "from": [
-        "fx_loop_geo",
-        "picture"
+        "fx_loop_router",
+        "program"
       ],
       "to": [
         "sources",
@@ -3517,243 +3539,6 @@
           "name": "Flip Y",
           "param": [
             "ndi_guest_geo",
-            "flip_v"
-          ]
-        }
-      ],
-      "collapsed": true
-    },
-    {
-      "id": "fx_loop",
-      "name": "FX return",
-      "members": [
-        "fx_loop_fb",
-        "fx_loop_twirl",
-        "fx_loop_kaleido",
-        "fx_loop_rgb",
-        "fx_loop_edges",
-        "fx_loop_delay",
-        "fx_loop_preset",
-        "fx_loop_router",
-        "fx_loop_color",
-        "fx_loop_geo"
-      ],
-      "ports": [
-        {
-          "id": "picture",
-          "dir": "in",
-          "port": [
-            "fx_loop_fb",
-            "picture"
-          ]
-        },
-        {
-          "id": "picture_2",
-          "dir": "in",
-          "port": [
-            "fx_loop_kaleido",
-            "picture"
-          ]
-        },
-        {
-          "id": "picture_3",
-          "dir": "in",
-          "port": [
-            "fx_loop_edges",
-            "picture"
-          ]
-        },
-        {
-          "id": "source",
-          "dir": "in",
-          "port": [
-            "fx_loop_preset",
-            "source"
-          ]
-        },
-        {
-          "id": "picture",
-          "dir": "out",
-          "port": [
-            "fx_loop_geo",
-            "picture"
-          ]
-        }
-      ],
-      "controls": [
-        {
-          "id": "trails",
-          "name": "Trails",
-          "param": [
-            "fx_loop_fb",
-            "decay"
-          ]
-        },
-        {
-          "id": "twirl",
-          "name": "Twirl",
-          "param": [
-            "fx_loop_twirl",
-            "angle"
-          ]
-        },
-        {
-          "id": "segments",
-          "name": "Segments",
-          "param": [
-            "fx_loop_kaleido",
-            "segments"
-          ]
-        },
-        {
-          "id": "rgb_turn",
-          "name": "RGB turn",
-          "param": [
-            "fx_loop_rgb",
-            "rotate"
-          ]
-        },
-        {
-          "id": "edge_level",
-          "name": "Edge level",
-          "param": [
-            "fx_loop_edges",
-            "threshold"
-          ]
-        },
-        {
-          "id": "echo",
-          "name": "Echo",
-          "param": [
-            "fx_loop_delay",
-            "delay"
-          ]
-        },
-        {
-          "id": "send_mix",
-          "name": "MilkDrop send",
-          "param": [
-            "fx_loop_preset",
-            "source_mix"
-          ]
-        },
-        {
-          "id": "red",
-          "name": "Red",
-          "param": [
-            "fx_loop_color",
-            "gain_r"
-          ]
-        },
-        {
-          "id": "green",
-          "name": "Green",
-          "param": [
-            "fx_loop_color",
-            "gain_g"
-          ]
-        },
-        {
-          "id": "blue",
-          "name": "Blue",
-          "param": [
-            "fx_loop_color",
-            "gain_b"
-          ]
-        },
-        {
-          "id": "darken",
-          "name": "Darken",
-          "param": [
-            "fx_loop_color",
-            "brightness"
-          ]
-        },
-        {
-          "id": "exposure",
-          "name": "Exposure",
-          "param": [
-            "fx_loop_color",
-            "value"
-          ]
-        },
-        {
-          "id": "saturation",
-          "name": "Saturation",
-          "param": [
-            "fx_loop_color",
-            "saturation"
-          ]
-        },
-        {
-          "id": "hue",
-          "name": "Hue",
-          "param": [
-            "fx_loop_color",
-            "hue_shift"
-          ]
-        },
-        {
-          "id": "levels",
-          "name": "Levels",
-          "param": [
-            "fx_loop_color",
-            "levels_gamma"
-          ]
-        },
-        {
-          "id": "invert",
-          "name": "Invert",
-          "param": [
-            "fx_loop_color",
-            "invert"
-          ]
-        },
-        {
-          "id": "x",
-          "name": "X",
-          "param": [
-            "fx_loop_geo",
-            "position_x"
-          ]
-        },
-        {
-          "id": "y",
-          "name": "Y",
-          "param": [
-            "fx_loop_geo",
-            "position_y"
-          ]
-        },
-        {
-          "id": "zoom",
-          "name": "Zoom",
-          "param": [
-            "fx_loop_geo",
-            "scale"
-          ]
-        },
-        {
-          "id": "rotate",
-          "name": "Rotate",
-          "param": [
-            "fx_loop_geo",
-            "rotate"
-          ]
-        },
-        {
-          "id": "flip_x",
-          "name": "Flip X",
-          "param": [
-            "fx_loop_geo",
-            "flip_h"
-          ]
-        },
-        {
-          "id": "flip_y",
-          "name": "Flip Y",
-          "param": [
-            "fx_loop_geo",
             "flip_v"
           ]
         }
@@ -5394,6 +5179,154 @@
         }
       ],
       "collapsed": true
+    },
+    {
+      "id": "fx_loop",
+      "name": "FX return",
+      "members": [
+        "fx_loop_fb",
+        "fx_loop_twirl",
+        "fx_loop_kaleido",
+        "fx_loop_rgb",
+        "fx_loop_edges",
+        "fx_loop_delay",
+        "fx_loop_preset",
+        "fx_loop_router",
+        "fx_loop_return"
+      ],
+      "ports": [
+        {
+          "id": "picture",
+          "dir": "in",
+          "port": [
+            "fx_loop_fb",
+            "picture"
+          ]
+        },
+        {
+          "id": "picture_2",
+          "dir": "in",
+          "port": [
+            "fx_loop_kaleido",
+            "picture"
+          ]
+        },
+        {
+          "id": "picture_3",
+          "dir": "in",
+          "port": [
+            "fx_loop_edges",
+            "picture"
+          ]
+        },
+        {
+          "id": "source",
+          "dir": "in",
+          "port": [
+            "fx_loop_preset",
+            "source"
+          ]
+        },
+        {
+          "id": "layer1",
+          "dir": "in",
+          "port": [
+            "fx_loop_return",
+            "layer1"
+          ]
+        },
+        {
+          "id": "picture",
+          "dir": "out",
+          "port": [
+            "fx_loop_router",
+            "program"
+          ]
+        },
+        {
+          "id": "picture_2",
+          "dir": "out",
+          "port": [
+            "fx_loop_return",
+            "picture"
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "id": "trails",
+          "name": "Trails",
+          "param": [
+            "fx_loop_fb",
+            "decay"
+          ]
+        },
+        {
+          "id": "twirl",
+          "name": "Twirl",
+          "param": [
+            "fx_loop_twirl",
+            "angle"
+          ]
+        },
+        {
+          "id": "segments",
+          "name": "Segments",
+          "param": [
+            "fx_loop_kaleido",
+            "segments"
+          ]
+        },
+        {
+          "id": "rgb_turn",
+          "name": "RGB turn",
+          "param": [
+            "fx_loop_rgb",
+            "rotate"
+          ]
+        },
+        {
+          "id": "edge_level",
+          "name": "Edge level",
+          "param": [
+            "fx_loop_edges",
+            "threshold"
+          ]
+        },
+        {
+          "id": "echo",
+          "name": "Echo",
+          "param": [
+            "fx_loop_delay",
+            "delay"
+          ]
+        },
+        {
+          "id": "send_mix",
+          "name": "MilkDrop send",
+          "param": [
+            "fx_loop_preset",
+            "source_mix"
+          ]
+        },
+        {
+          "id": "return",
+          "name": "Return",
+          "param": [
+            "fx_loop_return",
+            "opacity2"
+          ]
+        },
+        {
+          "id": "return_blend",
+          "name": "Return blend",
+          "param": [
+            "fx_loop_return",
+            "mode2"
+          ]
+        }
+      ],
+      "collapsed": true
     }
   ],
   "perform": [
@@ -5480,6 +5413,13 @@
         "crossfade"
       ],
       "name": "Mirrors"
+    },
+    {
+      "param": [
+        "fx_loop_return",
+        "opacity2"
+      ],
+      "name": "FX return"
     },
     {
       "param": [

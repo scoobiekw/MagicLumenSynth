@@ -526,11 +526,11 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measure
     spares = {("sources", "output9"), ("destinations", "output5")}     # the Matrices' spare outputs: nothing to route
     assert info["laid_out"] == len(everything_picked(instrument) - spares | coloured(instrument)) and info["left_out"] == []
     assert info["pages"] == ["A1", "A2", "A FX", "A Kaleido", "B1", "B2", "B FX", "B Kaleido", "Logo", "Mirrors",
-                             "Composition"]                  # as the rig's Resolume tabs; the master's last
+                             "FX return", "Composition"]     # as the rig's Resolume tabs, then the FX return, whose
+    # level is on the strip (MagicLumenSynth#882); the master's last
     assert info["master"] == ["Setup", "Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Dest",
                               "Colours", "Perform"]
-    assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "FX return",
-                             "Routing settings"]
+    assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "Routing settings"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
     # The budget is measured, not the hand-made rig's 884: on the maintainer's iPad (2026-12-17) this
@@ -675,7 +675,7 @@ def test_each_input_has_a_page_of_its_own_under_setup(instrument):
     blob, _ = instrument_layout(instrument)
     tabs = tab_row(blob, "setup_tabs")
     assert [text for text, _, _, _ in tabs] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest",
-                                                 "FX return", "Routing settings"]
+                                                 "Routing settings"]      # the FX return's page: a Perform tab (#882)
     by_name = {prop(p, "name"): p for p in setup_pages(blob)}
     assert set(by_name) == {page for _, page, _, _ in tabs}
     assert [prop(by_name[page], "visible") for _, page, _, _ in tabs] == ["1"] + ["0"] * (len(tabs) - 1)
@@ -1788,7 +1788,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output9" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 9)} <= addressed
-    assert info["laid_out"] == 314                      # 305 before the Colours page, three each of three patterns (#867); 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 305                      # 314 before the FX return's level, its send's Bus router and its Color and Geometry gone (#882); 305 before the Colours page, three each of three patterns (#867); 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -2186,7 +2186,7 @@ def test_each_module_stands_on_a_card_of_its_own(instrument, styled):
             fx, fy, fw, fh = frame(n)
             inside = [c for c in boxes if c[0] <= fx and fx + fw <= c[0] + c[2] and c[1] <= fy and fy + fh <= c[1] + c[3]]
             assert len(inside) == 1 or "_into_" in prop(n, "name") or "mode" in prop(n, "name"), (prop(n, "name"), frame(n))
-    assert seen > 40
+    assert seen > 35                                    # 39: 41 with the FX return's Color and Geometry (#882)
     ids = [n.get("ID") for n in tree(blob).iter("node") if (prop(n, "name") or "").endswith(("_card", "_card_edge"))]
     assert len(ids) == len(set(ids))                    # a card a part, each its own node
     a1 = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
@@ -2403,7 +2403,7 @@ def test_edges_line_up(instrument, styled):
         assert all(len(e) == 1 for e in ends.values()), (prop(parent, "name"), ends)
     levels = [frame(n) for n in perform_group(blob).findall("children/node")
               if n.get("type") == "FADER" and prop(n, "orientation") == "0"]
-    assert len(levels) == 11 and len({(y, w, h) for _, y, w, h in levels}) == 1
+    assert len(levels) == 12 and len({(y, w, h) for _, y, w, h in levels}) == 1
     for name, parent in (("tabs", perform_group(blob)), ("setup_tabs", setup_group(blob)), ("master", tree(blob).find("node"))):
         boxes = sorted(frame(n) for n in parent.findall("children/node") if (prop(n, "name") or "").startswith(name + "_")
                        and n.get("type") == "BOX")
