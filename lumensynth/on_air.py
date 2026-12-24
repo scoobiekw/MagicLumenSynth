@@ -21,6 +21,10 @@ Quality setting's: a preview is a cheaper version of the picture), if its pictur
   off, the Preview bus only selects: what it selects runs only while something shows it (a Viewer
   following Selected), and from the Take on, when it is on air.
 
+The same walk says which outputs are read (live_outputs, previewed_outputs, upstream_outputs): a
+Matrix's own pass draws only those of its outputs, and a feedback wire is copied only where what
+it comes into reads it at one (graph.py; scoobiekw/MagicLumenSynth#886).
+
 Everything else is idle, a Bus router's Program input too where the Bus router reaches no
 Output: its pass doesn't run, its outputs keep the last frame it ran, and a feedback loop's
 memory freezes. Host-side time doesn't stop: Graph.advance moves every instance's glides, rate
@@ -36,6 +40,11 @@ from . import viewers
 def reads(graph, inst):
     """The ids of the instances inst reads this frame, at every output (_reads)."""
     return {src for src, _ in _held(graph, inst, None)}
+
+
+def wires_read(graph, inst):
+    """The wires {(instance id, output port)} inst reads this frame, at every output (_reads)."""
+    return _held(graph, inst, None)
 
 
 def _held(graph, inst, port):
@@ -109,6 +118,13 @@ def upstream(graph, ids):
     """`ids` and every instance whose picture reaches them this frame, following the output port
     each wire leaves from: a Matrix output whose picture reaches none of them keeps nothing
     upstream of it running."""
+    return {iid for iid, _ in upstream_outputs(graph, ids)}
+
+
+def upstream_outputs(graph, ids):
+    """upstream, by output: {(instance id, output port)} of every output whose picture reaches
+    `ids` this frame. Only a Matrix's outputs are told apart; for any other instance, and for one
+    of `ids`, the port is None: every output of it."""
     return _upstream(graph, [(i, None) for i in ids])
 
 
@@ -120,19 +136,25 @@ def _key(graph, wire):
 
 
 def _upstream(graph, keys):
-    """The ids of the instances `keys` ((instance id, output port or None: every output)) name, and
-    of every instance whose picture reaches those outputs this frame."""
+    """The outputs `keys` ((instance id, output port or None: every output)) name, and every
+    output whose picture reaches them this frame, as such keys."""
     def sources(key):
         inst = graph.instances.get(key[0])
         return () if inst is None else [_key(graph, w) for w in _held(graph, inst, key[1])]
 
-    return {iid for iid, _ in reach([k for k in keys if k[0] in graph.instances], sources)}
+    return reach([k for k in keys if k[0] in graph.instances], sources)
 
 
 def live(graph):
     """The ids of the instances on air: they run every frame (see the module docstring)."""
-    return upstream(graph, [inst.id for inst in graph.instances.values()
-                            if inst.send is not None or any(s.watched for s in inst.services)])
+    return {iid for iid, _ in live_outputs(graph)}
+
+
+def live_outputs(graph):
+    """live, by output (as upstream_outputs): a Matrix's outputs that lead nowhere on air aren't
+    among them, though the Matrix is on air for its others."""
+    return upstream_outputs(graph, [inst.id for inst in graph.instances.values()
+                                    if inst.send is not None or any(s.watched for s in inst.services)])
 
 
 def seen(graph):
@@ -176,6 +198,11 @@ def _feeds(graph, inst, port):
 def previewed(graph, watching=()):
     """The ids of the instances the window shows or a Bus router keeps lined up (keep_preview on),
     with what feeds them: those of them that aren't on air run as previews."""
+    return {iid for iid, _ in previewed_outputs(graph, watching)}
+
+
+def previewed_outputs(graph, watching=()):
+    """previewed, by output (as upstream_outputs)."""
     roots = {(i, None) for i in watching}
     for inst in graph.instances.values():
         if routers.of(inst) is not None:
