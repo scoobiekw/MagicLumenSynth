@@ -154,7 +154,15 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            when File > Settings > Pulse says (pulse_out.py, #532);
                                            sent there, Link's peers aren't given the tempo: Pulse
                                            moves the session itself
+    /lumensynth/tempo_up                   one BPM up and down (Triggers, #903), as ×2 and ÷2:
+    /lumensynth/tempo_down                 while Link leads, its peers take it; Pulse has no such
+                                           press, so it isn't told
     /lumensynth/beats_per_bar <n>          1-16
+    /lumensynth/quantize <when>            the global Quantize (#903): immediate, next_beat (the
+                                           default) or next_bar, where a module whose own Quantize
+                                           is "global" lands; saved in the patch's "clock".
+                                           Feedback also sends /lumensynth/quantize/label: Now, Beat, Bar
+    /lumensynth/clock_source               feedback only: the source leading the master clock, by name
     /lumensynth/restart_on_bar <1|0>       modulators restart on the bar (those whose restart is
                                            "clock", the default; modulators.py), saved in the
                                            patch's "clock" as "restart_on_bar"
@@ -350,6 +358,8 @@ from . import short_labels
 from . import swap as swap_module
 from . import transport as transport_module
 from .bus_router import is_bus_router
+from .clock import QUANTIZE
+from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .clock import MasterClock
 from .fades import Fades
 from .gl_pool import Pool
@@ -363,8 +373,8 @@ from .group_library import GroupLibrary
 from .history import GB
 from .link_clock import LinkSource
 from .link_clock import open_session
+from .manifest import GLOBAL_QUANTIZE
 from .manifest import MODULES_DIR
-from .manifest import QUANTIZE
 from .manifest import ManifestError
 from .manifest import NewerModule
 from .manifest import Registry
@@ -486,8 +496,16 @@ BEATS_PER_BAR = PREFIX + "/beats_per_bar"       # clash with /lumensynth/<instan
 HALVE_TEMPO = PREFIX + "/halve_tempo"           # tap tempo's ÷2, ×2 and Pulse's Resync (#532)
 DOUBLE_TEMPO = PREFIX + "/double_tempo"
 RESYNC = PREFIX + "/resync"
+TEMPO_UP = PREFIX + "/tempo_up"                 # one BPM up, and down (#903)
+TEMPO_DOWN = PREFIX + "/tempo_down"
+TEMPO_STEPS = {TEMPO_UP: 1.0, TEMPO_DOWN: -1.0}
 TEMPO_TRIGGERS = {TAP: "tap", HALVE_TEMPO: "half", DOUBLE_TEMPO: "double", RESYNC: "resync"}   # pulse_out.ACTIONS
-TEMPO_NAMES = {TAP: "tap", HALVE_TEMPO: "tempo ÷2", DOUBLE_TEMPO: "tempo ×2", RESYNC: "resync"}   # as Triggers list them
+TEMPO_NAMES = {TAP: "tap", HALVE_TEMPO: "tempo ÷2", DOUBLE_TEMPO: "tempo ×2", RESYNC: "resync",
+               TEMPO_UP: "tempo +1", TEMPO_DOWN: "tempo −1"}   # as Triggers list them
+QUANTIZE_ADDRESS = PREFIX + "/quantize"         # the global Quantize (#903)
+CLOCK_SOURCE = PREFIX + "/clock_source"         # feedback only: the master clock's leader, by name
+QUANTIZE_SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}    # its /label, as a controller's button shows it
+QUANTIZE_BEFORE = {"router": "next_beat", "matrix": "next_beat", "mixer": "immediate"}   # the defaults before "global" (_quantize_as_saved)
 RESTART_ON_BAR = PREFIX + "/restart_on_bar"     # modulators restart on the bar (#529)
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
@@ -651,6 +669,17 @@ def _seed(seed, iid):
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < SEEDS:
         raise ManifestError(f"instance {iid}'s seed must be a whole number 0 .. {SEEDS - 1}, not {seed!r}")
     return seed
+
+
+def _quantize_as_saved(patch):
+    """A patch from before the global Quantize (its "clock" has none, #903) keeps landing as it did:
+    a module that left its Quantize out gets the default of then (QUANTIZE_BEFORE), in place."""
+    clock = patch.get("clock")
+    if isinstance(clock, dict) and "quantize" in clock:
+        return
+    for raw in patch["instances"]:
+        if isinstance(raw, dict) and raw.get("module") in QUANTIZE_BEFORE and isinstance(raw.get("params") or {}, dict):
+            raw["params"] = {"quantize": QUANTIZE_BEFORE[raw["module"]], **(raw.get("params") or {})}
 
 
 def _placeholder(m):
@@ -1083,6 +1112,7 @@ class Host:
         if isinstance(patch.get("instances"), list):        # Mappings from before colours (#461)
             patch = {**patch, "instances": copy.deepcopy(patch["instances"])}
             mapping_module.with_colours(patch["instances"])
+            _quantize_as_saved(patch)
         carried = self.unreadable, self.unread_text     # the running patch's, back if this one fails
         self.unreadable, self.unread_text = {}, {}      # this patch's carried shaders that can't be read (#430)
         try:
@@ -1125,10 +1155,11 @@ class Host:
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
             self.saved_colours = settings["saved_colours"]
-            priority, beats, restart = settings["clock"]
+            priority, beats, restart, quantize = settings["clock"]
             self.clock.set_priority(priority)
             self.clock.set_beats_per_bar(beats)
             self.clock.restart = restart
+            self.clock.quantize = quantize
             self.transport.load(settings["transport"])
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
@@ -2405,6 +2436,19 @@ class Host:
             else:
                 self.clock.scale_tempo(self.time, factor, share)
             return True, ""
+        if name in TEMPO_STEPS:
+            if args and (args[0] is False or first_number(args) == 0):
+                return True, ""             # a button's release
+            step = TEMPO_STEPS[name]
+            if self.clock.scaled_tempo(self.time, step=step) is None:
+                return False, "the tempo would be outside 20-500 BPM"
+            self.clock.scale_tempo(self.time, step=step)
+            return True, ""
+        if name == QUANTIZE_ADDRESS:
+            when = str(args[0]).lower() if args else None
+            if when in QUANTIZE:
+                self.clock.quantize = when
+            return when in QUANTIZE, NOT_A_VALUE
         if name == BEATS_PER_BAR:
             n = whole(args[0]) if args else None
             return n is not None and self.clock.set_beats_per_bar(n), NOT_A_VALUE
@@ -2622,8 +2666,14 @@ class Host:
             inst = self._instance(instance_id)
             return sorted(tid for key, tid in self._waiting() if inst is not None and key == id(inst))
 
+    def _clock_source(self):
+        """The source leading the master clock, by name ("Link"); "" before any does."""
+        return CLOCK_NAMES.get(self.clock.leader, self.clock.leader or "")
+
     def _quantize(self, inst, p):
-        return p.quantize if p.quantize in QUANTIZE else inst.values.targets[p.quantize]
+        """When p lands: a QUANTIZE, its instance's own choice, or the global one's where that is "global"."""
+        when = p.quantize if p.quantize in QUANTIZE else inst.values.targets[p.quantize]
+        return self.clock.quantize if when == GLOBAL_QUANTIZE else when
 
     def _fire(self, inst, p, quantize=None, value=None):
         """Queue Trigger p (or, with `value`, a quantized parameter's change) for its point. A
@@ -4873,7 +4923,9 @@ class Host:
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
-            out.append((RESTART_ON_BAR, [int(self.clock.restart)]))
+            out += [(RESTART_ON_BAR, [int(self.clock.restart)]), (QUANTIZE_ADDRESS, [self.clock.quantize]),
+                    (QUANTIZE_ADDRESS + LABEL, [QUANTIZE_SHORT[self.clock.quantize]]),
+                    (BEATS_PER_BAR, [int(self.clock.beats_per_bar)]), (CLOCK_SOURCE, [self._clock_source()])]
             out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
             out += saved_colours_module.feedback(self.saved_colours)
@@ -4971,7 +5023,8 @@ class Host:
                             or (p.type == "trigger" and armable(inst, p))):
                         self._param_feedback(inst, p, waiting, out)
             out += self.transport.controls()
-            out += [(FPS_ADDRESS, [self.fps_readout]), (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]
+            out += [(FPS_ADDRESS, [self.fps_readout]), (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"]),
+                    (CLOCK_SOURCE, [self._clock_source()])]
             out += [(measure_address(n), [float(self.measured.value(n))])
                     for n in self.measures_out if n in self.measured]
             out += self._control_feedback(out)

@@ -67,7 +67,7 @@ def mixers(wild=True, **params):
     mixer_drawn, each on air."""
     instances = [awkward("a", 1, wild=wild), awkward("b", 2, wild=wild), awkward("a2", 1, wild=wild),
                  awkward("b2", 2, wild=wild), {"id": "mixer", "module": "mixer", "params": dict(params)},
-                 {"id": "drawn", "module": "mixer_drawn", "params": dict(params)}]
+                 {"id": "drawn", "module": "mixer_drawn", "params": {"quantize": "immediate", **params}}]    # as a saved Mixer without one
     wires = [wire("a.picture", "mixer.a"), wire("b.picture", "mixer.b"),
              wire("a2.picture", "drawn.a"), wire("b2.picture", "drawn.b")]
     for n, iid in enumerate(("mixer", "drawn"), 1):

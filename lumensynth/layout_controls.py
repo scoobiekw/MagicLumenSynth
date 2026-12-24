@@ -24,6 +24,10 @@ PADS = ("xy", "joystick")
 HELD_MOST = 5.0                         # s: the longest a button may ask to be held
 
 
+# The tempo's buttons, {address: text}: in the Timing popout, but on the strip of a page edited before it (#903)
+TEMPO = {address: text for _, text, address in touchosc_export.TEMPO_BUTTONS}
+
+
 class Unbound(ValueError):
     """What a widget plays isn't in the patch now: its instance or its parameter is gone."""
 
@@ -152,7 +156,7 @@ class Maker:
         if ids:
             return None if any(i in self.pp.instances for i in ids) else ids[0]
         played = controller_layout.addresses(widget)
-        if not played or any(self.pp.resolve(*where) for where in map(_split, played) if where):
+        if not played or any(a in TEMPO for a in played) or any(self.pp.resolve(*where) for where in map(_split, played) if where):
             return None
         return played[0]
 
@@ -182,6 +186,13 @@ class Maker:
         from any other control's; `inside`: a button's name in it, or under it (None: where it fits).
         Raises Unbound when nothing it plays is in the patch, ValueError when its kind can't play it."""
         e, settings = touchosc_export, widget.get("settings") or {}
+        tempo = next((a for b in binds if b and (a := b.get("address")) in TEMPO), None)
+        if tempo is not None and widget["kind"] == "button":        # the host's, not a parameter
+            text, at = str(widget.get("label") or "") or TEMPO[tempo], tuple(int(round(v)) for v in frame)
+            nodes = [touchosc_wire.node_of(n) for n in (e.button(name, text, tempo, at, colour)[0], e.label(name + "_label", text, at, 16))]
+            for n in nodes:
+                n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
+            return nodes
         kind = "fader" if widget["kind"] in controller_layout.FLOATS else widget["kind"]
         off = kind == "button" and bool(settings.get("off"))        # a grid's Bypass: a choice's OFF as a button
         slots = [self._slot(name, self._params("choice" if off else kind, binds, f), widget) for f in (("x", "y") if kind in PADS else ("address",))]

@@ -262,6 +262,14 @@ _Avoid_: soap bubble (a bubble is curved; this is a flat film), thin-film interf
 The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo.
 _Avoid_: sync, transport (the show position)
 
+**Global Quantize**:
+When what waits for the Master clock lands (a Take, a crossfade's Auto, a Matrix's routing): Now, on the next Beat or on the next Bar. One for the patch, saved in it; a Router or Mixer follows it while its own Quantize is Global, the default, or has one of its own. A patch from before it keeps the Quantizes it had.
+_Avoid_: default quantize, launch quantize
+
+**Timing**:
+The controller's popout for the Master clock, opened by a button left of the crossfader that shows the Global Quantize: that Quantize, the tempo by 1 BPM, ÷2 and ×2, Resync, and the beats in a bar. Tap, with the tempo, stays on the strip, right of the crossfader. The only Quantize on the controllers.
+_Avoid_: tempo page, clock panel
+
 **Link**:
 Ableton Link: a network clock source that shares tempo and bars with other Link apps. It leads only while another Link app is in the session, and the host's bars line up with Link's.
 _Avoid_: Ableton sync, network clock (Pulse, Resolume and rtpMIDI are network sources too)
@@ -674,7 +682,7 @@ A page of its own, in the controller's Routing ▾ menu, for each Router outside
 _Avoid_: Routing page (it was Setup's dump of every Router's controls, before Routing settings)
 
 **Routing settings**:
-The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Source panel's Matrix included), and for one that picks between its Group's chains (the FX return's), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
+The controller's Setup page for what is set once before a show, not played: a line per Matrix outside the Groups (Source panel's included): its short label and its Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
 _Avoid_: Routing (the top bar's menu of Router pages)
 
 **Bus**:

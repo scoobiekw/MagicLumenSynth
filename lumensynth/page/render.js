@@ -9,6 +9,7 @@ function renderClock(c) {
   $("leaderDot").classList.toggle("alive", !!(lead && lead.alive));
   $("leaderBpm").textContent = lead && lead.bpm && lead.id !== "tap" ? `${lead.bpm.toFixed(1)}` : "";
   if (document.activeElement !== $("beatsPerBar")) $("beatsPerBar").value = c.beats_per_bar;
+  if (document.activeElement !== $("globalQuantize")) $("globalQuantize").value = c.quantize;
   if (document.activeElement !== $("restartOnBar")) $("restartOnBar").checked = !!c.restart_on_bar;
 }
 const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");

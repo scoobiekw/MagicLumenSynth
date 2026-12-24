@@ -196,6 +196,12 @@ case("POPOUT", "a tab picked shows its own output's, in its colour; Close closes
 case("POPOUT_CLOSE", "a press tells the popout's button", node("ctl", tag="pop"), [
     press(), expect({"pop.notified": [["close"]]}), release(), expect({"pop.notified": []})], elsewhere=[node("pop")])
 
+case("TIMING", "a press shows the panel its tag names, and another hides it", node("timing", tag="timing_panel"), [
+    press(), expect({"timing_panel.visible": True}, sent=[]), release(), expect({"timing_panel.visible": True}),
+    press(), expect({"timing_panel.visible": False})], around=[node("timing_panel", "GROUP", visible=False)])
+case("TIMING", "the panel's Close hides it", node("ctl", tag="timing_panel"), [
+    press(), expect({"timing_panel.visible": False}), release(), expect(sent=[])], elsewhere=[node("timing_panel", "GROUP")])
+
 case("XY_SOURCE", "a punch routes its input and goes back to the destinations", node("ctl", tag=f"{OUT2} 3 0"), [
     init(), press(), expect({"group.notified": [["back"]]}, sent=[[OUT2, [3]]])])
 case("XY_SOURCE", "held, it confirms and goes back", node("ctl", tag=f"{OUT2} 3 0.6"), [

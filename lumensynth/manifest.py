@@ -33,14 +33,15 @@ the host reads the manifest and runs the passes. A manifest says:
                     default; the shader sees how many times it has fired, and a patch doesn't
                     keep it). "quantize" says when it lands on the master clock: "immediate"
                     (the next frame; the default), "next_beat", "next_bar", or the id of a
-                    choice parameter whose choices are those, which picks one per instance.
+                    choice parameter whose choices are those, which picks one per instance; its
+                    choice "global" follows the master clock's own Quantize (#903).
                     "fade": {"parameter": "<float id>", "beats": "<choice id>"} makes a trigger
                     an Auto: as it lands, the host fades that float to the other end of its range
                     (the end it is further from) over as many beats of the master clock as the
                     choice says (its choices are numbers of beats). Setting the float stops it.
                     An Auto with a quantize waits for its point as a Take does: shown armed
                     (Host.pending, /pending), called off by a second press or by setting the
-                    float (the Mixer's quantize choice, immediate by default, #167).
+                    float (the Mixer's quantize choice, #167).
                     curve: linear or log, how a 0..1 control maps onto the range.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
@@ -201,6 +202,7 @@ from functools import cached_property
 from pathlib import Path
 
 from . import history as history_module
+from .clock import QUANTIZE
 from .history import History
 from .prelude import KINDS
 from .prelude import SHADERS_DIRS
@@ -228,8 +230,9 @@ resource goto inline noinline public static extern external interface long short
 unsigned superp hvec2 hvec3 hvec4 fvec2 fvec3 fvec4 sampler3DRect filter sizeof
 cast namespace using
 """.split())
-QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
-QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar"}
+GLOBAL_QUANTIZE = "global"      # a Quantize choice's step that follows the global one (MasterClock.quantize, #903)
+QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar",
+                   GLOBAL_QUANTIZE: "when the global Quantize says"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
 DEFAULT_GLIDE = 0.05         # seconds
 ITEM_LISTS = ("surfaces",)  # the lists an instance holds that a parameter repeats over ("per_item")
@@ -853,7 +856,7 @@ def _check_quantize(params, where):
         if p.quantize is None or p.quantize in QUANTIZE:
             continue
         choice = next((c for c in params if c.id == p.quantize and c.type == "choice"), None)
-        if choice is None or not set(choice.choices) <= set(QUANTIZE):
+        if choice is None or not set(choice.choices) <= {*QUANTIZE, GLOBAL_QUANTIZE}:
             raise ManifestError(f"{where}: parameter {p.id}'s quantize must be one of {QUANTIZE} or a choice "
                                 f"parameter of them, not {p.quantize!r}")
 

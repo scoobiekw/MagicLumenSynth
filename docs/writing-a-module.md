@@ -561,7 +561,7 @@ Keys any type can have:
 | `unit` | A label, such as `"nm"`, `"s"` or `"°"`. The host doesn't convert anything. |
 | `perform` | `true` marks it for performance. Mark a few: a test holds the modules it lists to 14 at most (`tests/test_lumensynth_performance_marks.py:62`). |
 | `shown_by` | Show it only while a toggle is on (`"<toggle id>"`), or a choice is one of some (`{"parameter": "<choice id>", "in": [...]}`). |
-| `quantize` | Its changes wait for the master clock: `"immediate"`, `"next_beat"`, `"next_bar"`, or the id of a choice whose choices are those. Not on `text`. |
+| `quantize` | Its changes wait for the master clock: `"immediate"`, `"next_beat"`, `"next_bar"`, `"global"` (the global Quantize, #903), or the id of a choice whose choices are those. Not on `text`. |
 | `per_port` | The id of a growing row: one copy of the parameter for each port. Not on a trigger, text or a field-driven float. |
 | `per_item` | `"surfaces"`: one copy for each of a Mapping's surfaces. Value parameters only, and not with `field`, `rate`, `follows` or `per_port`. |
 

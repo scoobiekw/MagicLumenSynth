@@ -12,8 +12,10 @@ A **Bus router** has many inputs and two buses:
 **Take** swaps them. Press <kbd>1</kbd> to <kbd>9</kbd> to put an input on Preview, then
 <kbd>Space</kbd> to Take. <kbd>Shift</kbd> with a number cuts straight to Program.
 
-**Quantize** says when a Take lands: at once, on the next beat, or on the next bar. The button is armed
-until then.
+**Quantize** says when a Take lands: at once (Now), on the next beat, or on the next bar. The button is
+armed until then. There is one global Quantize, in the Master clock pane and under **Timing** on the
+controller, and each router and mixer follows it until you give it a Quantize of its own in the Parameters
+pane; **Global** there goes back to following.
 
 A **Matrix router** sends any input to any output. Click its grid to route. With **use take** on, your
 changes wait until you press **Take**, then land together. A **Salvo** is a saved set of routes.
@@ -63,6 +65,9 @@ The app follows the best tempo source it can find, in the order you set with **O
 | **Tap** | You, with <kbd>T</kbd> or the Tap button. Always last |
 
 **÷2** and **×2** halve and double the tempo. **Resync** makes the nearest beat the start of a bar.
+
+On the controller these are behind **Timing**, left of the crossfader, with the global Quantize, the beats
+in a bar, and buttons that move the tempo by 1 BPM.
 
 ## Movement: Modulators
 

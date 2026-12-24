@@ -478,6 +478,8 @@ from .host import PARAM_ADDRESS
 from .host import PICK_ADDRESS
 from .host import PRESET_ADDRESS
 from .host import PTZ_ADDRESS
+from .host import QUANTIZE_ADDRESS
+from .host import QUANTIZE_SHORT
 from .host import RESTART_ON_BAR
 from .host import SALVO_ADDRESS
 from .host import STAGE_WHITE_ADDRESS
@@ -581,7 +583,7 @@ FULL_KEY = "full:"              # the previews' key of an Output's full preview:
 CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]   # Edit > Canvas size; any
                                 # other, 1 to MAX_CANVAS a side, under Custom… (host.canvas_size)
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
-    "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "clock_priority": CLOCK_PRIORITY,
+    "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "quantize": QUANTIZE_ADDRESS, "clock_priority": CLOCK_PRIORITY,
     "restart_on_bar": RESTART_ON_BAR,                                 # <1|0> (#529)
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
     "measure_trigger": MEASURE_TRIGGER,         # + add/set/remove (Host._measure_trigger)
@@ -1181,6 +1183,7 @@ class App:
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
+                "quantizes": QUANTIZE_SHORT,                          # the global Quantize's, {value: name}
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)
                 "matrix": {"max_salvo_name": MAX_SALVO_NAME, "max_cell": MAX_CELL, "confirm": CONFIRM,

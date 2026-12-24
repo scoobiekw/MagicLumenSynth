@@ -223,7 +223,7 @@ def test_the_nest_page_has_a_popout_with_the_colours_of_whatever_pattern_is_rout
     inputs = {w["to"][1]: w["from"][0] for w in instrument.patch()["wires"] if w["to"][0] == "sources"}
     told = {f"input{line.split()[0]}": line.split()[4] for line in prop(button, "tag").split("\n")[2:]}
     assert told == {k: i for k, i in inputs.items() if i in PATTERNS}
-    widget = next(w for p in doc["pages"] for w, _ in controller_layout.placed(p) if w["kind"] == "popout")
+    widget = next(w for p in doc["pages"] for w, _ in controller_layout.placed(p) if w["kind"] == "popout" and "inputs" in w["settings"])
     assert sorted(f"input{n}" for n in widget["settings"]["inputs"]) == sorted(told)
     assert not controller_layout.warnings(doc)
     texts = {layout_tree._label_text(n) for n in every(panel) if n[1] == touchosc_wire.TYPES["LABEL"]}

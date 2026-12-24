@@ -829,6 +829,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
     labels = config["choice_labels"]
     assert {"immediate", "next_beat", "next_bar", "its_wire", "selected"} <= set(labels)
+    assert config["quantizes"] == {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
     page, _ = app.get("/")
     for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "selected"',
                  b'["program", "preview"]', b'pane: "clock"'):
