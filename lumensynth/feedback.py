@@ -257,11 +257,14 @@ class OscFeedback:
 
     # ---------------------------------------------------------------- events
     def _own_address(self, addr):
-        """The value address a control message sets (its /norm and /depth forms included)."""
+        """The value address a control message sets (its /norm and /depth forms included); None for a
+        /travel, which moves the /norm its sender's own fader shows (#908)."""
         found = self.host.resolve(addr)
         if found is None:
             return None
         inst, p, suffix = found
+        if suffix == "travel":
+            return None
         own = f"/lumensynth/{inst.id}/{p.id}"
         if suffix.startswith("mod/"):
             return own + "/mod/" + suffix.split("/")[1]

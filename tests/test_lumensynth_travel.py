@@ -337,6 +337,17 @@ def test_dragging_a_handle_sets_it_and_the_slider_keeps_the_whole_range(tmp_path
                                      " return [r.left, r.top + r.height / 2, r.width]; })()")
 
             assert page.evaluate(f"{row}.querySelector('.travel')") is None     # nothing built until it is wanted
+            left, y, width = where("input[type=range]")
+            mouse = {"x": left + width / 2, "y": y, "button": "left", "clickCount": 1}
+            page.call("Input.dispatchMouseEvent", type="mousePressed", **mouse)     # the slider held, a Travel set elsewhere
+            app.control(f"/lumensynth/{iid}/{pid}/travel", lo, (lo + hi) / 2)
+            told = f"!!STATE.instances.find(i => i.id === {iid!r}).params.find(p => p.id === {pid!r}).travel"
+            assert until(lambda: page.evaluate(told))
+            assert page.evaluate(f"{row}.querySelector('.travel')") is None         # moved in the page, it would be let go
+            page.call("Input.dispatchMouseEvent", type="mouseReleased", **mouse)
+            app.control(f"/lumensynth/{iid}/{pid}/travel")
+            assert until(lambda: not page.evaluate(told))
+
             page.evaluate(f"{row}.closest('.box').querySelector('.rangemode').click()")
             left, y, width = where(".travel")
             page.drag((left + width, y), (left + width * 0.6, y))

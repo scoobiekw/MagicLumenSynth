@@ -52,7 +52,7 @@ function travelStrip(p, addr, row, slider) {
     if (!last) return;
     if (!ui) {
       if (!last.travel && !row.closest(".ranges")) return;
-      if (document.activeElement === slider) slider.blur();     // moving it in the page would drop its focus anyway
+      if (slider.matches(":active")) return;    // being dragged: moving it in the page would end that; the next state does
       ui = travelHandles(p, addr, row, slider);
     }
     ui(last);

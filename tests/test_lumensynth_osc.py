@@ -293,6 +293,14 @@ def test_unknown_addresses_are_logged_and_send_nothing(rig, host, ctl, caplog):
     assert ctl.received() == []
 
 
+def test_a_controller_that_sets_a_travel_gets_the_new_norm(rig, host, ctl):
+    server, _ = rig
+    server.handle("/lumensynth/pattern1/angle", [90.0], sender="127.0.0.1")      # first contact: a full sync
+    ctl.received()
+    assert server.handle("/lumensynth/pattern1/angle/travel", [0.0, 180.0], sender="127.0.0.1")
+    assert values(ctl.received())["/lumensynth/pattern1/angle/norm"] == [pytest.approx(0.5)]     # was 270 / 360
+
+
 def test_a_value_sent_to_now_lands_unglided_and_isnt_echoed_to_its_sender(rig, host, ctl):
     """#328: a timeline's automation goes to /now (and /norm/now); feedback treats it as the
     value's own address."""
