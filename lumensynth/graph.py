@@ -9,6 +9,14 @@ first), so each frame is acyclic. Only what is on air runs every frame, and what
 previewed every preview_every-th (on_air.py): the other instances are idle and keep their last
 frame; read() runs one whose frame isn't this one's (and what feeds it) once.
 
+A feedback wire's picture is a copy made before the frame's passes, of what the output it leaves
+shows (behind bypasses and Routers' cuts as they are now). The copy is made only on a frame where
+the instance the wire comes into runs and its pass shows the wire (scoobiekw/MagicLumenSynth#886:
+a Matrix whose outputs that are read show other inputs doesn't); the first frame that reads it
+again reads the frame before, as any other does, since the wire it is copied from still holds it.
+Read after the frame (read(), a thumbnail) where nothing running read it, it is copied then, and
+is this frame's.
+
 Any output plugs into any input: the input sees the wire's kind and reads it by kind, through
 the standard readings below where it doesn't special-case one.
 
@@ -46,7 +54,11 @@ selects, so it is read the same way where that input carries a picture: what rea
 reads the wire into the selected input, and a Router all of whose outputs are read so has no
 pass that frame (a Matrix draws only its other outputs). Its own pass draws an output only
 where the input carries another kind (which the Router turns into its picture) or closes a
-feedback loop (which reads the frame before).
+feedback loop (which reads the frame before); a Matrix's, only while something that runs this
+frame reads that output (on_air.py's walk: a picker that selects it, a shown Viewer, an Output;
+scoobiekw/MagicLumenSynth#886). One nothing reads keeps what it last drew, and is drawn on the
+frame something reads it (by a Matrix that holds, too: once, _keeps_ports), or when it is read
+after the frame (read(), a thumbnail).
 
 What a module's fragment shader sees (the host puts this in front of its GLSL):
   #version 330 core; KIND_PICTURE, KIND_PHASE, KIND_COORDINATES, KIND_POLARIZATION
@@ -568,6 +580,10 @@ class Graph:
         self.watched |= {(i.id, h.port) for i in self.instances.values() for h in i.manifest.history if h.port}
         self.previous = {}      # (instance id, output port) read over a feedback wire -> last frame's copy
         self._passed = {}       # such an output, of an Effect at rest when it last ran -> what it passed on then
+        self._copied = {}       # such an output -> the frame its copy was last made on
+        self._reading = None    # the outputs read in the round of passes running now (_run_these), or None: all
+        self._undrawn = set()   # a Matrix's outputs, (instance id, port), its pass left out when it last ran
+        self._current = {}      # a Matrix that may hold -> its outputs drawn since what it draws from last changed
         self.time = None        # the time of the last frame run
         self.frame_time = 0.0   # the time of the frame running now (services read it)
         self.ffgl = None        # the host's running FFGL plugin instances (ffgl_host.Pool)
@@ -577,6 +593,8 @@ class Graph:
         self.compiles = 0       # shader programs compiled (warm-up and read() compile; frames don't)
         self.runs = {}          # instance id -> passes run, warm-up included
         self.pre_runs = {}      # instance id -> runs of the passes before its own (manifest "passes")
+        self.port_runs = {}     # (instance id, output port) -> draws of that port by a per-port pass (a Matrix's)
+        self.copies = {}        # (instance id, output port) -> times it was copied for the feedback wires it feeds
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
         self.timer = None       # times each instance's passes (live.FrameCost: the Canvas wizard), or None
         self.readbacks = []     # the services' small readbacks (readback.py), collected before each frame's draws
@@ -788,7 +806,7 @@ class Graph:
                 service.reset()
         for _, fbo, _ in self.previous.values():
             fbo.clear()
-        self._passed = {}
+        self._passed, self._copied, self._undrawn = {}, {}, set()
         if wait:
             self.ctx.finish()
         self.time = None
@@ -832,16 +850,19 @@ class Graph:
             aired = on_air.seen(self)       # what an Output sends, for the page's tally (#396)
             if everything:
                 active = kept = set(self.instances)
+                read = None                     # every output is drawn
                 lit = on_air.live(self) | on_air.previewed(self, self.watching)    # not the warm-up's all
             else:
-                active = on_air.live(self)
-                kept = active | on_air.previewed(self, self.watching)
+                read = on_air.live_outputs(self)
+                shown = read | on_air.previewed_outputs(self, self.watching)
+                active, kept = {iid for iid, _ in read}, {iid for iid, _ in shown}
                 lit = kept
                 if self.frame % max(1, int(self.preview_every)) == 0:
-                    active = kept                   # a frame the previews run on, too
+                    active, read = kept, shown      # a frame the previews run on, too
             self.held = set()
             self.ran = kept                     # set before the passes and idle(): a preview between the frames it
-            self._run_these(active, time)       # runs on isn't idle to a source module (SourceService.idle)
+            self._fresh = set()                 # runs on isn't idle to a source module (SourceService.idle)
+            self._run_these(active, time, read)     # (_fresh: nothing has run this frame yet, _port_draws)
             for inst in self.order:
                 if inst.id not in active:
                     for service in inst.services:
@@ -852,38 +873,30 @@ class Graph:
             self.sends.end_frame(set(self.instances))
             self.receives.end_frame(set(self.instances))
 
-    def _run_these(self, ids, time):
+    def _run_these(self, ids, time, read=None):
         """Run the passes of the instances `ids`, in wire order, keeping last frame for the loops
-        they close (an idle loop's memory stays as it was)."""
-        for source, (kept, fbo, src) in self.previous.items():
-            if source[0] not in ids:
-                continue
-            shown = self._loop_shown(source)    # (through, but for an Effect at rest)
-            if shown == source:
-                self.ctx.copy_framebuffer(fbo, src)
-            elif shown is None:                 # a bypassed instance closes the loop, with nothing behind it
-                fbo.clear()
-            else:
-                texture = self.instances[shown[0]].outputs[shown[1]].texture
-                if texture.glo not in self._read_fbos:
-                    self._read_fbos[texture.glo] = self.pool.framebuffer([texture])
-                if kept.dtype == "f2" and texture.dtype != "f2":    # a bypass passing on another kind than its
-                    self.pool.release_framebuffer(fbo)              # own picture: kept as exactly as it comes
-                    self.pool.give_back(kept)
-                    kept = self._texture(None)
-                    fbo = self.pool.framebuffer([kept])
-                    self.previous[source] = (kept, fbo, src)
-                self.ctx.copy_framebuffer(fbo, self._read_fbos[texture.glo])
-        for inst in self.order:
-            if inst.id in ids:
-                self._run(inst, time)
-        for source in self.previous:            # what an Effect at rest passed on, for the next copy
-            if source[0] in ids:                # (_loop_shown)
-                inst = self.instances[source[0]]
-                if self._rests(inst) or (source in self._passed and self.bypassed(inst)):
-                    self._passed[source] = self.through(source)
-                else:
-                    self._passed.pop(source, None)
+        they close that are read (an idle loop's memory stays as it was). `read`: the outputs
+        something of `ids` reads (on_air.upstream_outputs' form), or None: every one. A Matrix draws
+        only those of its outputs (_port_draws), and a feedback wire is copied only where the
+        instance it comes into reads it at one of them (_loop_read): the copy is made here, before
+        any pass, from the wire its output shows (_loop_shown), which still holds last frame's
+        picture, so the first frame that reads a wire again reads the frame before it, as every
+        other."""
+        self._reading = read
+        try:
+            self._copy_loops(ids, read)
+            for inst in self.order:
+                if inst.id in ids:
+                    self._run(inst, time)
+            for source in self.previous:        # what an Effect at rest passed on, for the next copy
+                if source[0] in ids:            # (_loop_shown)
+                    inst = self.instances[source[0]]
+                    if self._rests(inst) or (source in self._passed and self.bypassed(inst)):
+                        self._passed[source] = self.through(source)
+                    else:
+                        self._passed.pop(source, None)
+        finally:
+            self._reading = None
 
     def _rests(self, inst):
         """Whether inst, which a feedback wire leaves, has no pass this frame and shows what is
@@ -908,6 +921,54 @@ class Graph:
             return source
         return self.through(source)
 
+    def _loop_read(self, reader, source, ids, read):
+        """Whether the instance `reader`, which a feedback wire from the output `source` comes
+        into, reads that wire in this round of passes (_run_these's `ids` and `read`): it runs, and
+        its pass shows it. A Router's shows the inputs its outputs select (a Bus router's Preview
+        too, which on_air leaves to what reads that bus), a Matrix's those of the outputs it draws
+        (_port_draws); any other's, every input its parameters leave in the picture
+        (on_air.wires_read). In the warm-up, and for a failed instance, every one."""
+        if reader not in ids:
+            return False
+        inst = self.instances[reader]
+        if read is None or inst.error is not None:
+            return True
+        if routers.of(inst) is None:
+            return source in on_air.wires_read(self, inst)
+        shown, row = self.selected(inst), inst.manifest.input_ids
+        outs = self._port_draws(inst) if inst.port_fbos else inst.outputs
+        return any(wired == source and (port not in row or any(shown.get(out) == port for out in outs))
+                   for port, wired in inst.wires.items())
+
+    def _copy_loops(self, ids, read):
+        """Before a round's passes (_run_these): last frame's copy of each output a feedback wire
+        that is read leaves. An output whose instance has run this frame already (an inspection
+        of what reads it, after the frame) keeps the copy made before it ran; where none was, the
+        wire nobody read is copied as it is now, this frame's."""
+        for source, (kept, fbo, src) in self.previous.items():
+            if source[0] not in ids and self._copied.get(source) == self.frame:
+                continue
+            if not any(self._loop_read(reader, source, ids, read) for reader in self.loops[source]):
+                continue
+            shown = self._loop_shown(source)
+            self._copied[source] = self.frame
+            self.copies[source] = self.copies.get(source, 0) + 1
+            if shown == source:
+                self.ctx.copy_framebuffer(fbo, src)
+            elif shown is None:                 # a bypassed instance closes the loop, with nothing behind it
+                fbo.clear()
+            else:
+                texture = self.instances[shown[0]].outputs[shown[1]].texture
+                if texture.glo not in self._read_fbos:
+                    self._read_fbos[texture.glo] = self.pool.framebuffer([texture])
+                if kept.dtype == "f2" and texture.dtype != "f2":    # a bypass passing on another kind than its
+                    self.pool.release_framebuffer(fbo)              # own picture: kept as exactly as it comes
+                    self.pool.give_back(kept)
+                    kept = self._texture(None)
+                    fbo = self.pool.framebuffer([kept])
+                    self.previous[source] = (kept, fbo, src)
+                self.ctx.copy_framebuffer(fbo, self._read_fbos[texture.glo])
+
     def _run(self, inst, time):
         """Run one instance's passes for the frame, timed by `timer` (live.FrameCost) when set.
         An Output's aren't timed: they draw at their own size, not the canvas's, and a projector
@@ -920,7 +981,8 @@ class Graph:
             return                                      # idle(), as off air
         key, sources = self._hold_key(inst)
         timer = self.timer
-        if key is not None and key == inst.drew:        # its pass would draw what it drew last: keep that
+        kept = self._keeps_ports(inst, key)
+        if key is not None and key == inst.drew and kept:   # its pass would draw what it drew last: keep that
             self.held.add(inst.id)
             self.holds[inst.id] = self.holds.get(inst.id, 0) + 1
             if timer is not None:
@@ -933,6 +995,19 @@ class Graph:
             return self._run_passes(inst, time, key, sources)
         finally:
             timer.pass_end()
+
+    def _keeps_ports(self, inst, key):
+        """For a Matrix that may hold (`key`: its _hold_key): whether every output its pass would
+        draw now (_port_draws) is one it has drawn since what it draws from last changed (its key
+        is inst.drew), so it may hold: an output read from now on is drawn once, and one that is
+        read only on some frames (a preview's) doesn't stop the Matrix holding between them. Notes
+        those outputs as drawn, for the pass that follows otherwise. True for any other instance."""
+        if key is None or not inst.port_fbos or routers.of(inst) is None or inst.error is not None:
+            return True
+        draws = set(self._port_draws(inst))
+        current = self._current.get(inst.id, set()) if key == inst.drew else set()
+        self._current[inst.id] = current | draws
+        return draws <= current
 
     def _run_passes(self, inst, time, key=None, sources=None):
         inst.drew = None                        # until its pass has drawn: a pass that raises holds nothing
@@ -1077,7 +1152,7 @@ class Graph:
             wired = inst.wires.get(port)
             if sources is not None:
                 source = sources[unit]
-            elif wired and (inst.id, port) in feedback:     # what its copy is of (_run_these)
+            elif wired and (inst.id, port) in feedback:     # what its copy is of (_copy_loops)
                 source = self._loop_shown(wired)
             else:
                 source = self.through(wired) if wired else None
@@ -1147,9 +1222,10 @@ class Graph:
                     if port == main or (inst.id, port) in self.read_out:
                         self._scale_up(inst, port)
         cuts = routers.of(inst) is not None and inst.error is None and not self._warming
+        draws = self._port_draws(inst) if cuts else inst.port_fbos
         for n, (port, fbo) in enumerate(inst.port_fbos.items()):
-            if cuts and self._cut(inst, port) is not False:     # a Router's cut: read from its input, not drawn
-                continue
+            if port not in draws:               # a Router's cut: read from its input, not drawn; or an
+                continue                        # output nothing running reads
             fbo.use()
             fbo.clear()
             if inst.error is not None and n:            # a failed module: its main output only
@@ -1163,6 +1239,7 @@ class Graph:
                 for name, v in service.port_uniforms(inst, values, unit, index).items():
                     self._set(inst, name, v)
             inst.vao.render(moderngl.TRIANGLES, vertices=3)
+            self.port_runs[inst.id, port] = self.port_runs.get((inst.id, port), 0) + 1
         for service in inst.services:
             service.after(inst, values, self.on_air)
         self.runs[inst.id] = self.runs.get(inst.id, 0) + 1
@@ -1421,9 +1498,31 @@ class Graph:
         return wired if shown is None or self._describe(shown)[0] == "picture" else False
 
     def _cuts(self, inst):
-        """Whether inst is a Router none of whose outputs its own pass draws this frame (_cut)."""
-        return (routers.of(inst) is not None and inst.error is None and not self._warming   # (the warm-up draws it once)
-                and all(self._cut(inst, port) is not False for port in inst.outputs))
+        """Whether inst is a Router none of whose outputs its own pass draws this frame (_cut;
+        a Matrix's: _port_draws)."""
+        if routers.of(inst) is None or inst.error is not None or self._warming:     # (the warm-up draws it once)
+            return False
+        if inst.port_fbos:
+            return not self._port_draws(inst)
+        return all(self._cut(inst, port) is not False for port in inst.outputs)
+
+    def _port_draws(self, inst):
+        """The outputs a Matrix's own pass draws in this round of passes: those that aren't cuts
+        (_cut) and that something running reads (_run_these's `read`). The others that aren't cuts
+        are noted (_undrawn): their wires aren't this frame's, so what reads one later in the
+        frame (read, inspect) has the Matrix draw it then. Run again so, the Matrix leaves alone
+        the outputs it has drawn this frame."""
+        read, draws = self._reading, []
+        every = read is None or (inst.id, None) in read
+        for port in inst.port_fbos:
+            if self._cut(inst, port) is not False:
+                self._undrawn.discard((inst.id, port))
+            elif every or (inst.id, port) in read:
+                self._undrawn.discard((inst.id, port))
+                draws.append(port)
+            elif inst.id not in self._fresh:
+                self._undrawn.add((inst.id, port))
+        return draws
 
     def shown(self, instance_id, port):
         """The Wire (texture and kind) the output `port` of an instance shows this frame, behind
@@ -1525,6 +1624,11 @@ class Graph:
         self.feedback = {moved(k) for k in self.feedback}
         self.previous = {moved(k): v for k, v in self.previous.items()}
         self._passed = {moved(k): v and moved(v) for k, v in self._passed.items()}
+        self._current = {(new if k == old else k): v for k, v in self._current.items()}
+        self._copied = {moved(k): v for k, v in self._copied.items()}
+        self._undrawn = {moved(k) for k in self._undrawn}
+        self.port_runs = {moved(k): v for k, v in self.port_runs.items()}
+        self.copies = {moved(k): v for k, v in self.copies.items()}
 
     def take_over(self, old):
         """Carry on from `old`, the graph this one (an edit of it, warmed up) replaces: the
@@ -1568,12 +1672,16 @@ class Graph:
     def inspect(self, ids):
         """Bring the instances `ids` up to this frame: those of them, and of what feeds them, that
         were idle run once now, off air (an inspection: they stay idle on the next frame)."""
-        need = on_air.upstream(self, ids) - self._fresh
+        read = on_air.upstream_outputs(self, ids)
+        # a Matrix that ran this frame without drawing an output they read (nothing running read it)
+        late = {(iid, port) for iid, port in self._undrawn
+                if iid in self._fresh and ((iid, port) in read or (iid, None) in read)}     # draws it now
+        need = ({iid for iid, _ in read} - self._fresh) | {iid for iid, _ in late}
         if not need or self.time is None:
             return
         self.on_air = False
         try:
-            self._run_these(need, self.time)
+            self._run_these(need, self.time, {key for key in read if key[0] not in self._fresh} | late)
         finally:
             self.on_air = True
         self._fresh |= need
@@ -1601,7 +1709,7 @@ class Graph:
         port = port or inst.manifest.outputs[0].id
         if port not in {p.id for p in inst.manifest.outputs}:
             raise KeyError(f"{instance_id} has no output {port!r}")
-        if instance_id not in self._fresh and self.time is not None:
+        if (instance_id not in self._fresh or (instance_id, port) in self._undrawn) and self.time is not None:
             self.inspect([instance_id])
         if port != inst.manifest.outputs[0].id and (instance_id, port) not in self.read_out:
             self.read_out.add((instance_id, port))      # read: an Effect at rest draws again

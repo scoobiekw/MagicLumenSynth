@@ -1,9 +1,10 @@
-"""Feedback wires that an Effect at rest, or a module that holds, leaves (graph.py;
-scoobiekw/MagicLumenSynth#885).
+"""Feedback wires that cost only what is read (graph.py; scoobiekw/MagicLumenSynth#885, #886).
 
 A feedback wire carries the frame before. An Effect such a wire leaves may be at rest or hold: the
 wire then carries what the Effect passed on, or the picture it kept, still one frame late, also on
-the frame it comes back.
+the frame it comes back. A Matrix draws an output only while something that runs reads it, and a
+feedback wire is copied only while the instance it comes into reads it at such an output; the
+first frame that reads it again shows the frame before, not one from before the gap.
 
 Each test counts frames or follows a level set by hand round a loop, so a wire a frame early, a
 frame more late, or stale, shows as a wrong number. Through the headless Host; the GL tests skip
@@ -332,3 +333,211 @@ def test_a_module_a_feedback_wire_leaves_holds_while_nothing_moves_and_the_wire_
         frame(host, 6)
         assert (level(host, "count1"), picked(host)) == (6.0, 6.0)
         assert "count1" in host.graph.held
+
+
+# ------------------------------------------------------------------ what is read
+def copies(host):
+    """How many times a feedback wire's picture has been copied (the warm-up copies each once)."""
+    return sum(host.graph.copies.values())
+
+
+def drawn(host, iid, port):
+    """How many times a Matrix's own pass has drawn its output `port`."""
+    return host.graph.port_runs.get((iid, port), 0)
+
+
+def test_a_matrix_output_nothing_running_reads_isnt_drawn_nor_its_feedback_wire_copied(ctx):
+    """The picker shows its input 1: nothing reads the Matrix's output 2, which shows the
+    Re-entry, so the Matrix has no pass and the wire isn't copied. Turned to input 2, the picker
+    shows on that frame what count1 drew the frame before, and so on each frame after."""
+    with make_host(ctx) as host:
+        host.load_patch(re_entry())
+        passes, kept, was = runs(host, "mx"), copies(host), drawn(host, "mx", "output2")
+        for n in (1, 2, 3):
+            set_level(host, n)
+            frame(host, n)
+            assert picked(host) == n                             # flat1, by the picker's input 1
+        assert (runs(host, "mx"), copies(host), drawn(host, "mx", "output2")) == (passes, kept, was)
+        host.apply_control_message("/lumensynth/pick/program", [2])
+        for n in (4, 5, 6):
+            set_level(host, n)
+            frame(host, n)
+            assert level(host, "count1") == n + 1
+            assert picked(host) == (n - 1) + 1                   # count1's, the frame before
+        assert (runs(host, "mx"), copies(host), drawn(host, "mx", "output2")) == (passes + 3, kept + 3, was + 3)
+
+
+def test_a_feedback_wire_read_again_after_a_gap_carries_the_frame_before_not_the_one_before_the_gap(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(re_entry())
+        shown = []
+        for n, program in enumerate([2, 2, 1, 1, 1, 2, 2, 1, 2], 1):
+            host.apply_control_message("/lumensynth/pick/program", [program])
+            set_level(host, n)
+            before = copies(host)
+            frame(host, n)
+            assert copies(host) - before == (program == 2)
+            shown.append(picked(host))
+        # on input 1 the level itself; on the Re-entry, count1's picture of the frame before: that level + 1
+        assert shown == [0.0, 1 + 1, 3, 4, 5, 5 + 1, 6 + 1, 8, 8 + 1]
+
+
+def test_a_cut_made_while_its_router_was_idle_is_what_the_feedback_wire_shows_when_it_is_read_again(ctx):
+    """The Re-entry leaves a Bus router (as the Performance instrument's FX return): what the wire
+    carries is what that router cuts to now, so a cut made while nothing read the Re-entry shows
+    on the first frame that reads it again, not the input it was on before."""
+    patch = {"format": 2,
+             "instances": [{"id": "mx", "module": "matrix", "params": {"output1": 1, "output2": 2, "quantize": "immediate"}},
+                           {"id": "flat1", "module": "flat", "params": {"level": 0.0}},
+                           {"id": "one", "module": "accumulate"},
+                           {"id": "ten", "module": "accumulate", "params": {"add": 10}},
+                           {"id": "chain", "module": "router",
+                            "params": {"program": 1, "quantize": "immediate", "keep_preview": False}},
+                           {"id": "pick", "module": "router",
+                            "params": {"program": 2, "quantize": "immediate", "keep_preview": False}},
+                           {"id": "out1", "module": "video_out"}],
+             "wires": [wire("flat1.picture", "mx.input1"), wire("chain.program", "mx.input2"),
+                       wire("mx.output1", "one.source"), wire("mx.output1", "ten.source"),
+                       wire("one.sum", "chain.input1"), wire("ten.sum", "chain.input2"),
+                       wire("flat1.picture", "pick.input1"), wire("mx.output2", "pick.input2"),
+                       wire("pick.program", "out1.picture")]}
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        assert host.graph.feedback == {("mx", "input2")}
+        shown = []
+        for n, (program, chain) in enumerate([(2, 1), (2, 1), (1, 1), (1, 2), (2, 2), (2, 2)], 1):
+            host.apply_control_message("/lumensynth/pick/program", [program])
+            host.apply_control_message("/lumensynth/chain/program", [chain])
+            set_level(host, n)
+            frame(host, n)
+            assert ("chain" in host.status()["ran"]) == (program == 2)
+            shown.append(picked(host))
+        # the Re-entry: `one` of the frame before (its level + 1); off it, the level; back on it with
+        # the chain on `ten`, which hasn't drawn yet, nothing, then `ten` of the frame before (+ 10)
+        assert shown == [0.0, 1 + 1, 3, 4, 0.0, 5 + 10]
+
+
+def test_a_matrix_output_that_shows_another_kind_is_drawn_only_while_it_is_read(ctx):
+    """Not only a Re-entry: a Matrix turns a phase into its picture in its own pass, which it
+    needn't while nothing reads that output; held, it draws once more on the frame it is read."""
+    patch = {"format": 2,
+             "instances": [{"id": "p", "module": "pattern"}, {"id": "flat1", "module": "flat"},
+                           {"id": "mx", "module": "matrix", "params": {"output1": 1, "output2": 2, "output3": 1}},
+                           {"id": "pick", "module": "router",
+                            "params": {"program": 1, "quantize": "immediate", "keep_preview": False}},
+                           {"id": "out1", "module": "video_out"},
+                           {"id": "out2", "module": "video_out", "params": {"sender": "two"}}],
+             "wires": [wire("p.phase", "mx.input1"), wire("flat1.picture", "mx.input2"),
+                       wire("mx.output1", "pick.input2"), wire("mx.output2", "pick.input1"),
+                       wire("pick.program", "out1.picture"), wire("mx.output3", "out2.picture")]}
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        was = drawn(host, "mx", "output1"), drawn(host, "mx", "output3")
+        frame(host, 1)
+        frame(host, 2)
+        assert (drawn(host, "mx", "output1"), drawn(host, "mx", "output3")) == (was[0], was[1] + 1)   # 3: once, then held
+        assert "mx" in host.graph.held
+        host.apply_control_message("/lumensynth/pick/program", [2])
+        frame(host, 3)
+        assert drawn(host, "mx", "output1") == was[0] + 1
+        shown = host.read_output("pick", "program")
+        assert shown[..., :3].max() > 0.0 and np.array_equal(shown, host.read_output("mx", "output3"))
+        frame(host, 4)
+        assert drawn(host, "mx", "output1") == was[0] + 1 and "mx" in host.graph.held
+
+
+def test_a_matrix_output_read_only_on_the_previews_frames_doesnt_stop_the_matrix_holding(ctx, tmp_path):
+    """At a Quality that runs previews every other frame, the outputs read change from frame to
+    frame: a Matrix that may hold draws the previewed output once and then holds, as do the
+    modules after it."""
+    patch = {"format": 2,
+             "instances": [{"id": "p", "module": "pattern"},
+                           {"id": "mx", "module": "matrix", "params": {"output1": 1, "output2": 1}},
+                           {"id": "geo1", "module": "geometry"},
+                           {"id": "out1", "module": "video_out"},
+                           {"id": "view1", "module": "viewer", "params": {"follows": "its_wire"}}],
+             "wires": [wire("p.phase", "mx.input1"), wire("mx.output2", "geo1.picture"),
+                       wire("geo1.picture", "out1.picture"), wire("mx.output1", "view1.picture")]}
+    with Host((8, 6), ctx=ctx, folder=str(tmp_path), module_dirs=[MODULES_DIR, TEST_MODULES],
+              senders=lambda system, name: Sender()) as host:
+        host.set_quality({"level": "low"})
+        host.load_patch(patch)
+        host.watch(["view1"])
+        for n in (1, 2):
+            frame(host, n)
+        assert host.graph.preview_every == 2
+        before = runs(host, "mx"), runs(host, "geo1"), drawn(host, "mx", "output1")
+        for n in range(3, 9):
+            frame(host, n)
+        assert (runs(host, "mx"), runs(host, "geo1"), drawn(host, "mx", "output1")) == before
+        assert np.array_equal(host.read_output("mx", "output1"), host.read_output("mx", "output2"))
+
+
+def test_a_viewer_reads_a_matrix_output_only_while_it_is_shown(ctx):
+    """A Viewer on the Matrix's output 3, which shows the Re-entry: nothing draws it until the
+    window shows the Viewer, and then it shows the frame before, as the Output would."""
+    patch = re_entry(extra=[{"id": "view1", "module": "viewer", "params": {"follows": "its_wire"}}],
+                     extra_wires=[wire("mx.output3", "view1.picture")], output3=2)
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        was, kept = drawn(host, "mx", "output3"), copies(host)
+        for n in (1, 2, 3):
+            set_level(host, n)
+            frame(host, n)
+        assert (drawn(host, "mx", "output3"), copies(host)) == (was, kept)
+        host.watch(["view1"])
+        set_level(host, 4)
+        frame(host, 4)
+        assert (drawn(host, "mx", "output3"), copies(host)) == (was + 1, kept + 1)
+        assert level(host, "mx", "output3") == 3 + 1 and drawn(host, "mx", "output3") == was + 1
+        host.watch([])
+        frame(host, 5)
+        assert (drawn(host, "mx", "output3"), copies(host)) == (was + 1, kept + 1)
+
+
+def test_a_bus_routers_preview_that_only_selects_still_shows_a_feedback_wire_a_frame_late(ctx):
+    """A Bus router with Keep Preview off doesn't read its Preview input for itself (on_air.py:
+    what reads its Preview bus does), but its pass draws both buses: a feedback wire lined up on
+    Preview is copied for it, so a Viewer on that bus shows the frame before, not a copy left from
+    whenever the wire was last on Program."""
+    patch = {"format": 2,
+             "instances": [{"id": "pick", "module": "router",
+                            "params": {"program": 1, "preview": 2, "quantize": "immediate", "keep_preview": False}},
+                           {"id": "flat1", "module": "flat", "params": {"level": 0.0}},
+                           {"id": "count1", "module": "accumulate"},
+                           {"id": "out1", "module": "video_out"},
+                           {"id": "view1", "module": "viewer", "params": {"follows": "its_wire"}}],
+             "wires": [wire("flat1.picture", "pick.input1"), wire("count1.sum", "pick.input2"),
+                       wire("pick.program", "count1.source"), wire("count1.sum", "out1.picture"),
+                       wire("pick.preview", "view1.picture")]}
+    with make_host(ctx) as host:
+        host.load_patch(patch)
+        assert host.graph.feedback == {("pick", "input2")}
+        for n in (1, 2, 3):
+            set_level(host, n)
+            frame(host, n)
+        host.watch(["view1"])
+        for n in (4, 5):
+            set_level(host, n)
+            frame(host, n)
+            assert level(host, "pick", "preview") == (n - 1) + 1       # count1's, the frame before
+
+
+def test_an_output_nobody_read_is_drawn_when_it_is_read_after_the_frame_and_is_then_this_frames(ctx):
+    """read() (the page's thumbnails, these tests) of a Matrix output nothing running read: the
+    Matrix draws it then. Its feedback wire wasn't copied before the frame, and what it leaves
+    has run since, so it shows this frame's picture; an output that was read during the frame
+    shows the frame before, read or inspected as often as you like."""
+    with make_host(ctx) as host:
+        host.load_patch(re_entry())
+        for n in (1, 2, 3):
+            set_level(host, n)
+            frame(host, n)
+        was = drawn(host, "mx", "output2")
+        assert level(host, "mx", "output2") == 3 + 1                   # count1's, as it is now
+        assert level(host, "mx", "output2") == 3 + 1 and drawn(host, "mx", "output2") == was + 1   # drawn once
+        host.apply_control_message("/lumensynth/pick/program", [2])
+        set_level(host, 4)
+        frame(host, 4)
+        assert level(host, "mx", "output2") == 3 + 1 and level(host, "count1") == 4 + 1   # read in the frame
+        assert drawn(host, "mx", "output2") == was + 2
