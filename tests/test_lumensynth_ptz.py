@@ -218,6 +218,17 @@ def test_a_zoom_set_in_speed_mode_goes_there_and_a_push_of_the_rocker_takes_over
         assert m.commands == {} and m.adopt["zoom"] == pytest.approx(0.3)
 
 
+def test_a_zoom_set_in_speed_mode_to_where_the_camera_was_found_goes_there():
+    d, there = contact(), {**HERE, "zoom": 0.2}             # found at 0, then sent to 0.2
+    speed = {**DEFAULTS, "zoom_mode": "speed", "max_speed": 1.0}
+    d.step(speed, FULL, 1 / 60, 0.1, HERE)
+    for n in range(120):
+        m = d.step({**speed, "zoom": 0.2}, FULL, 1 / 60, 0.2 + n / 60, there)
+    assert m.commands == {} and "zoom" not in m.adopt
+    m = d.step(speed, FULL, 1 / 60, 2.3, there)             # all the way out again
+    assert m.commands["zoom"][:4] == b"\x81\x01\x04\x07" and "zoom" not in m.adopt
+
+
 def test_a_zoom_set_in_speed_mode_arrives():
     d, lens, now, zoom = Drive(TONGVEO), Lens(at=0.0), 0.0, 0.0
     p = {**DEFAULTS, "zoom_mode": "speed", "max_speed": 1.0}

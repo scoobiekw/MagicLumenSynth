@@ -430,7 +430,7 @@ class Drive:
         self.zoom_to = False                    # in speed mode: on its way to a zoom that was set
         self.zoom_still = None                  # following: (the readback, since when, when last asked again)
         self.zoom_stuck = None                  # the readback of a zoom that didn't move when driven
-        self.zoom_seen = (None, None)           # the zoom parameter as last seen, and as last taken from the camera
+        self.zoom_seen = (None, None)           # the zoom parameter as last seen, and what that frame took from the camera
         self.held = dict.fromkeys(AXES)         # the value an axis's parameter took from the camera,
                                                 # while nothing has set it since (None: set since)
 
@@ -519,7 +519,7 @@ class Drive:
         self._pan_tilt(m, params, ranges, speeds, limit)
         if actual.get("zoom") not in (None, self.zoom_stuck):
             self.zoom_stuck = None              # it moves again
-        self.zoom_seen = float(params["zoom"]), m.adopt.get("zoom", self.zoom_seen[1])
+        self.zoom_seen = float(params["zoom"]), m.adopt.get("zoom")
         if self.following and (self.zoom_to or params["zoom_mode"] == "position") and actual.get("zoom") is not None:
             self._follow_zoom(m, float(actual["zoom"]), ranges["zoom"], now, limit)
         else:
