@@ -904,6 +904,26 @@ def test_a_full_screen_window_key_and_the_startup_check_reach_the_host(ctx):
         assert ons(host) == {"out1": True, "out2": False, "out3": False}
 
 
+def test_a_full_screen_switched_off_is_not_on_air(ctx):
+    with make_host(ctx, Senders()) as host:
+        host.sends.screens = FakeScreens()
+        host.load_patch(flat_into_output(0.2, module="fullscreen_out", display="Projector"))
+        host.run_frame()
+        assert host.status()["tally"] == {"flat1": "on_air", "out1": "on_air"}
+        assert host.status()["outputs"]["out1"]["sending"]
+        for watching in ([], ["out1"]):                                 # nothing shows it, then a full preview does
+            host.watch(watching)
+            host.apply_control_message("/lumensynth/out1/on", [0])
+            host.run_frame()
+            status = host.status()
+            assert status["on_air"] == []
+            assert status["tally"]["out1"] == status["tally"]["flat1"] == ("previewed" if watching else "idle")
+            assert not status["outputs"]["out1"].get("sending")
+            host.apply_control_message("/lumensynth/out1/on", [1])      # and back at once
+            host.run_frame()
+            assert host.status()["tally"]["out1"] == "on_air" and host.status()["outputs"]["out1"]["sending"]
+
+
 def test_a_full_screen_output_shares_its_frame_and_asks_for_its_window_while_on(ctx):
     senders, screens = Senders(), FakeScreens()
     with make_host(ctx, senders) as host:

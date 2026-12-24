@@ -1,7 +1,7 @@
 """What runs (#69): only what is on air or watched does GPU work.
 
 An instance is on air, and runs every frame, only if its picture reaches
-  an Output (Video Out: an instance with a send), or
+  an Output (Video Out: an instance with a send) that isn't switched off (a Full Screen's On), or
   a watched instance (a Tracker: its service says, Service.watched), which measures every frame,
 following wires upstream, feedback wires included (a loop's memory is part of the picture). A
 Router passes on only its selected inputs, so the chains on its other inputs stay idle even
@@ -145,6 +145,11 @@ def _upstream(graph, keys):
     return reach([k for k in keys if k[0] in graph.instances], sources)
 
 
+def _outputs(graph):
+    """The ids of the Outputs that send: every one but a Full Screen switched off."""
+    return [inst.id for inst in graph.instances.values() if inst.send is not None and inst.send.sends(graph.values(inst))]
+
+
 def live(graph):
     """The ids of the instances on air: they run every frame (see the module docstring)."""
     return {iid for iid, _ in live_outputs(graph)}
@@ -153,8 +158,8 @@ def live(graph):
 def live_outputs(graph):
     """live, by output (as upstream_outputs): a Matrix's outputs that lead nowhere on air aren't
     among them, though the Matrix is on air for its others."""
-    return upstream_outputs(graph, [inst.id for inst in graph.instances.values()
-                                    if inst.send is not None or any(s.watched for s in inst.services)])
+    return upstream_outputs(graph, _outputs(graph) + [inst.id for inst in graph.instances.values()
+                                                      if any(s.watched for s in inst.services)])
 
 
 def seen(graph):
@@ -170,7 +175,7 @@ def sent(graph):
     the (instance id, output port) wire it takes its picture from this frame}} of everything an
     Output sends (now_playing.py walks it for where a Media shows)."""
     found = {}
-    todo = [(inst.id, None) for inst in graph.instances.values() if inst.send is not None]
+    todo = [(iid, None) for iid in _outputs(graph)]
     while todo:
         key = todo.pop()
         if key in found or key[0] not in graph.instances:

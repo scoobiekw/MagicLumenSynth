@@ -85,7 +85,7 @@ def where(graph):
     """{instance id: [its sides and buses, then the Outputs it reaches]} of everything an Output sends."""
     sent, instances = graph.sent, dict(graph.instances)
     sides, outputs = {}, {}
-    for out in [i for i in instances.values() if i.send is not None]:
+    for out in [i for i in instances.values() if i.send is not None and (i.id, None) in sent]:
         todo, seen = [((out.id, None), "")], set()
         while todo:
             key, side = todo.pop()
