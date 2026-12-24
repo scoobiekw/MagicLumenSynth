@@ -463,7 +463,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (11, 410)
+    assert (len(doc["pages"]), len(by_id(doc))) == (10, 392)      # (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882)
 
 
 def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
@@ -499,8 +499,8 @@ def test_its_pages_are_the_top_bars_perform_then_each_menus(instrument):
     assert [t["label"] for t in perform["tabs"]] == info["pages"]
     assert [t["colour"] for t in perform["tabs"][:3]] + [perform["tabs"][-1]["colour"]] == [
         {"role": "layer", "index": 0}, {"role": "layer", "index": 1}, {"role": "layer", "index": 2}, {"role": "master"}]
-    assert [t["label"] for t in nest["tabs"]] == info["master"][1:9]
-    assert [(t["matrix"], t["output"]) for t in nest["tabs"]] == [("sources", f"output{n}") for n in range(1, 9)]
+    assert [t["label"] for t in nest["tabs"]] == info["master"][1:10]
+    assert [(t["matrix"], t["output"]) for t in nest["tabs"]] == [("sources", f"output{n}") for n in range(1, 10)]
     assert nest["tabs"][0]["colour"] == {"role": "slot", "index": 0} and doc["pages"][4]["colour"] == {"role": "slot", "index": 0}
 
 
@@ -514,7 +514,7 @@ def test_the_strips_controls_are_where_the_export_put_them(instrument):
                     "bind": {"address": "/lumensynth/crossfader/crossfade"}, "label": "Crossfader",
                     "colour": {"role": "strip"}, "settings": {"orientation": "horizontal", "double_tap": "reset"}}
     level, frame, _ = widgets["perform/fader/side_a_blend/opacity2"]
-    assert (frame, level["colour"], "tabs" in level) == ([28, 436, 52, 254], {"role": "layer", "index": 0}, False)
+    assert (frame, level["colour"], "tabs" in level) == ([24, 436, 52, 254], {"role": "layer", "index": 0}, False)
     tap = widgets["perform/button/tap"][0]
     assert tap["settings"] == {"mode": "momentary", "readout": "/lumensynth/bpm"} and tap["label"] == "Tap"
     row = widgets["perform/tab_row/tabs"][0]
