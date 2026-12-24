@@ -44,9 +44,10 @@ It teaches five ideas:
   this frame's whole picture.
 
 What to look for: **Side A** shows Deck 1 (Spiral Bloom), **Side B** shows Deck 2 (Shader Tide),
-and **Program** shows the two differenced: black where they agree, colour where they don't. Under
-each side, its two **next (Preview)** Viewers show what each source picker has lined up, before a
-Take puts it on air. With no camera the camera inputs are black, so each side's Source 1 adds
+and **Program**, between them, shows the two differenced: black where they agree, colour where
+they don't. **Preview**, a tab behind Program, follows Selected: the box last clicked in the node
+graph, or what the Bus Router whose Preview changed last has lined up, before a Take puts it on
+air. With no camera the camera inputs are black, so each side's Source 1 adds
 nothing until one is plugged in.
 
 ## How it's built
@@ -68,7 +69,7 @@ Source matrix (Matrix Router, Quantize immediate)
           FX send -> FX loop send (Bus Router: 1 FX send, 2 the Mirrors mix by a wire of its own)
             -> FX return (Group): one of four chains (Bus Router) -> input 30, and its level (below)
 
-Side A source 1, Side A source 2 (Bus Routers: inputs 1-7, the Matrix's outputs; Preview -> a "next" Viewer)
+Side A source 1, Side A source 2 (Bus Routers: inputs 1-7, the Matrix's outputs; the Preview Viewer shows what one lines up)
 Side A (Group)                                            Side B (Group) and its pickers: the same
     black (Solid) ───────────────────────────────────────┐ layer 1
     source 1's Program -> Color -> Luma key -> Geometry ─┤ layer 2: its opacity
@@ -88,7 +89,7 @@ Destinations (Matrix): inputs 1 FX return (the program: the Mirrors mix under th
   the composition's feedback, colour and pan and zoom, and the mirrors),
   3 Side A, 4 Side B, 5 Logo, 6-8 the Source matrix's Cam 1, Cam 2, PTZ
   outputs Projector -> Projector (Full Screen) and the Program Viewer;
-          NDI, Clean, Record -> a Viewer each (spares)
+          NDI, Clean, Record -> a Viewer each (spares; their Viewers are hidden: Window shows them)
 ```
 
 Source 2's layer blends in **Difference** the way Resolume's does: its opacity (`blend`) at 0 is
@@ -149,7 +150,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   reaches every source, so a camera needs no switch of its own (each input Group used to have a
   Bus router with two standby clips).
 - **Each side's source pickers are Bus Routers, for their Preview bus**: line the next source up,
-  look at it on its Viewer, and Take it when it's right. They sit just outside the side's Group,
+  look at it on the Preview Viewer, and Take it when it's right. They sit just outside the side's Group,
   because a Group refuses a Bus Router fed from outside it and the inputs come from outside (an
   architecture question for later); so their addresses are their own (`side_a_src1`), not the
   side's. They cut at once (Quantize immediate), as the rig's source pickers do.
@@ -183,15 +184,20 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - **A copy of the patch saved before #882 keeps its own routing** and plays as it did: open the
   bundled patch again to get the level.
 - **Every Bus router's Preview only selects** (Keep Preview off, GLOSSARY.md): what it lines up
-  runs only while something shows it, a Viewer following Selected or a "next" Viewer wired to the
-  Preview bus, so nothing lined up runs a second chain unseen. A Take puts it on air from the frame
+  runs only while something shows it (the Preview Viewer, which follows Selected, while its tab is
+  in front), so nothing lined up runs a second chain unseen. A Take puts it on air from the frame
   it was last left at.
 - **Every `zoom` runs from no zoom to 3x.** Each Group's Zoom (a Geometry's scale) has its
   range set to 1 to 3 in the patch, so its fader's foot is no zoom and its top is x3. Those
   Geometries' Weight (their inertia, 0 to 5 s) starts at 0.5 s, so a move or zoom eases in.
-- **Small preview Viewers at 15 fps.** A Viewer costs a downscale and a readback at its pane's
-  size, as often as its refresh cap: the four "next" Viewers are small panes, refreshed at half
-  the default rate, to leave the GPU to the show.
+- **The window shows the Viewers that are used** (scoobiekw/MagicLumenSynth#883): Side A, then
+  Preview and Program as tabs of one pane, then Side B. A shown Viewer runs what it shows, as a
+  preview where it isn't on air: each side's Viewer is wired after the side's Blur, so it shows the
+  side with its effects even while the crossfader is at the other end. One Viewer that follows
+  Selected took the place of a "next" Viewer on each picker's Preview: with four of those shown,
+  and FX lined up on A2's and B2's Preview, the window kept an FX chain running that nobody played.
+  A2 and B2 now line up Clip. The Destinations' spares (NDI, Clean, Record) keep their Viewers,
+  since a Matrix output lives by its wire, but hidden: an unshown Viewer keeps nothing running.
 - **Side B starts on Deck 2.** Two sides on the same sources cancel to black in Difference.
 - **Delay RGB keeps 32 frames**, about half a second at 60 fps: its colours can lag by up to that
   (a beat down to about 113 BPM); a longer delay is held at it. Each frame of history takes 17 MB
@@ -273,8 +279,8 @@ the composition's level of the crossfader's picture (the logo stays over it).
   blends (`mode`): Difference Inverted, Add, Alpha. Then its curves
   (`/lumensynth/crossfader/curve`): Ease at centre to linger in the blend, Equal power for an
   Alpha fade that keeps its brightness.
-- Side A's source 2 has FX (slot 7, the FX return) lined up on its Preview: watch it on
-  **A2 next (Preview)**, send Shader Tide into the FX chain instead of Spiral Bloom
+- Line FX (slot 7, the FX return) up on Side A's source 2 (`/lumensynth/side_a_src2/preview 7`)
+  and bring the **Preview** tab to the front to watch it; send Shader Tide into the FX chain
   (`/lumensynth/sources/output8 12`), then Take it (`/lumensynth/side_a_src2/take`).
 - Put the whole picture through the effects: set the send to the Mirrors mix
   (`/lumensynth/fx_loop_send/program 2`, the FX return tab's Program row) and raise the strip's

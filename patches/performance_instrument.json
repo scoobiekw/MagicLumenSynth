@@ -18,67 +18,23 @@
             {
               "split": "row",
               "sizes": [
-                0.3333333333333333,
-                0.3333333333333333,
-                0.3333333333333333
+                0.23,
+                0.51,
+                0.26
               ],
               "children": [
                 {
-                  "split": "column",
-                  "sizes": [
-                    0.72,
-                    0.28
-                  ],
-                  "children": [
-                    {
-                      "pane": "viewer:view_a"
-                    },
-                    {
-                      "split": "row",
-                      "sizes": [
-                        0.5,
-                        0.5
-                      ],
-                      "children": [
-                        {
-                          "pane": "viewer:view_side_a_src1"
-                        },
-                        {
-                          "pane": "viewer:view_side_a_src2"
-                        }
-                      ]
-                    }
-                  ]
+                  "pane": "viewer:view_a"
                 },
                 {
-                  "pane": "viewer:view_out"
+                  "tabs": [
+                    "viewer:view_preview",
+                    "viewer:view_out"
+                  ],
+                  "active": "viewer:view_out"
                 },
                 {
-                  "split": "column",
-                  "sizes": [
-                    0.72,
-                    0.28
-                  ],
-                  "children": [
-                    {
-                      "pane": "viewer:view_b"
-                    },
-                    {
-                      "split": "row",
-                      "sizes": [
-                        0.5,
-                        0.5
-                      ],
-                      "children": [
-                        {
-                          "pane": "viewer:view_side_b_src1"
-                        },
-                        {
-                          "pane": "viewer:view_side_b_src2"
-                        }
-                      ]
-                    }
-                  ]
+                  "pane": "viewer:view_b"
                 }
               ]
             },
@@ -123,6 +79,26 @@
             }
           ]
         }
+      }
+    ],
+    "hidden": [
+      {
+        "pane": "viewer:view_dest_ndi",
+        "window": "main",
+        "near": "viewer:view_b",
+        "side": "bottom"
+      },
+      {
+        "pane": "viewer:view_dest_clean",
+        "window": "main",
+        "near": "viewer:view_b",
+        "side": "bottom"
+      },
+      {
+        "pane": "viewer:view_dest_record",
+        "window": "main",
+        "near": "viewer:view_b",
+        "side": "bottom"
       }
     ]
   },
@@ -534,7 +510,7 @@
       "name": "Side A source 2",
       "params": {
         "program": 4,
-        "preview": 7,
+        "preview": 6,
         "quantize": "immediate",
         "keep_preview": false
       }
@@ -728,7 +704,7 @@
       "name": "Side B source 2",
       "params": {
         "program": 5,
-        "preview": 7,
+        "preview": 6,
         "quantize": "immediate",
         "keep_preview": false
       }
@@ -1173,39 +1149,11 @@
       }
     },
     {
-      "id": "view_side_a_src1",
+      "id": "view_preview",
       "module": "viewer",
-      "name": "A1 next (Preview)",
+      "name": "Preview",
       "params": {
-        "follows": "its_wire",
-        "refresh_cap": 15
-      }
-    },
-    {
-      "id": "view_side_a_src2",
-      "module": "viewer",
-      "name": "A2 next (Preview)",
-      "params": {
-        "follows": "its_wire",
-        "refresh_cap": 15
-      }
-    },
-    {
-      "id": "view_side_b_src1",
-      "module": "viewer",
-      "name": "B1 next (Preview)",
-      "params": {
-        "follows": "its_wire",
-        "refresh_cap": 15
-      }
-    },
-    {
-      "id": "view_side_b_src2",
-      "module": "viewer",
-      "name": "B2 next (Preview)",
-      "params": {
-        "follows": "its_wire",
-        "refresh_cap": 15
+        "follows": "selected"
       }
     }
   ],
@@ -1957,46 +1905,6 @@
       ],
       "to": [
         "view_dest_record",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "side_a_src1",
-        "preview"
-      ],
-      "to": [
-        "view_side_a_src1",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "side_a_src2",
-        "preview"
-      ],
-      "to": [
-        "view_side_a_src2",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "side_b_src1",
-        "preview"
-      ],
-      "to": [
-        "view_side_b_src1",
-        "picture"
-      ]
-    },
-    {
-      "from": [
-        "side_b_src2",
-        "preview"
-      ],
-      "to": [
-        "view_side_b_src2",
         "picture"
       ]
     },

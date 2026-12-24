@@ -284,10 +284,13 @@ def test_the_crossfader_held_in_difference_is_black_where_the_sides_agree_and_a_
 
 
 def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
-    """A side's source pickers are Bus routers: Preview shows what is lined up next (on its
-    Viewer) before anyone sees it, and Take swaps it on air, at once (quantize immediate)."""
+    """A side's source pickers are Bus routers: Preview shows what is lined up next (on the
+    Preview Viewer, which follows Selected: the Bus router whose Preview changed last) before
+    anyone sees it, and Take swaps it on air, at once (quantize immediate)."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
+        h.set_time(0.0)
+        h.run_frame()                       # Selected follows a Preview that changes while the patch runs
         h.apply_control_message("/lumensynth/side_a_src1/preview", [5])     # Deck 2, lined up
         for k in range(1, 6):
             h.set_time(k / 30)
@@ -296,11 +299,11 @@ def test_each_source_picker_keeps_a_preview_bus_and_take_puts_it_on_air(ctx):
         assert deck2[..., :3].max() > 0.1
         np.testing.assert_allclose(h.read_output("side_a_src1", "preview"), deck2, atol=1e-6)
         assert np.abs(h.read_output("side_a_src1", "program") - deck2).max() > 0.1     # not on air yet
+        assert h.viewers()["view_preview"]["shows"] == ("sources", "output5")
         h.apply_control_message("/lumensynth/side_a_src1/take", [])
         h.set_time(6 / 30)
         h.run_frame()
         np.testing.assert_allclose(h.read_output("side_a_src1", "program"), h.read_output("sources", "output5"), atol=1e-6)
-        assert "view_side_a_src1" in {i["id"] for i in h.patch()["instances"]}
 
 
 DESTINATIONS = ("Projector", "NDI", "Clean", "Record")        # the Destinations' outputs 1-4
@@ -526,6 +529,96 @@ def test_a_safe_salvo_idles_the_fx_return_too_with_its_level_up(ctx):
         ran = set(h.status()["ran"])
         assert not {i for i in ran if i.startswith(("fx_loop", "side_", "comp", "mirror"))}
         assert ran == {"uvc1_cam", "uvc1_color", "uvc1_geo", "sources", "destinations", "projector"}
+
+
+WINDOW = ("view_a", "view_preview", "view_out", "view_b")      # the Viewers the window shows, left to right
+SPARES = ("view_dest_ndi", "view_dest_clean", "view_dest_record")
+
+
+def window_panes(node):
+    """A pane layout's Viewers under `node`, in reading order, a tab group's all counted."""
+    if node is None:
+        return []
+    leaves = [node["pane"]] if "pane" in node else node.get("tabs", [])
+    found = [p.split(":", 1)[1] for p in leaves if p.startswith("viewer:")]
+    return found + [v for child in node.get("children", []) for v in window_panes(child)]
+
+
+def test_the_window_shows_the_viewers_that_are_used_and_each_shows_what_its_name_says(ctx):
+    """MagicLumenSynth#883: the maintainer's four, in one row: Side A, then Preview (which follows
+    Selected) and Program as tabs of one pane, Program in front, then Side B. Each side's Viewer
+    is wired after the side's last stage, so it shows the side with its effects; Program shows
+    what the Projector is given. The Destinations' spares keep their Viewers, which is what keeps
+    them among its outputs, hidden from the window: an unshown Viewer keeps nothing running."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        h.set_time(0.1)
+        h.run_frame()
+        viewers, layout = h.viewers(), h.layout()
+        names = {i["id"]: i["name"] for i in h.patch()["instances"]}
+        assert h.status()["errors"] == {}
+    assert set(viewers) == set(WINDOW) | set(SPARES)
+    assert [names[v] for v in WINDOW] == ["Side A", "Preview", "Program", "Side B"]
+    main, = layout["windows"]
+    assert window_panes(main["root"]) == list(WINDOW)
+    row = main["root"]["children"][0]
+    assert row["split"] == "row" and row["children"][1] == {"tabs": ["viewer:view_preview", "viewer:view_out"],
+                                                             "active": "viewer:view_out"}
+    assert {f"viewer:{v}" for v in SPARES} <= {x["pane"] for x in layout["hidden"]}
+    assert {v: viewers[v]["shows"] for v in ("view_a", "view_b", "view_out")} == {
+        "view_a": ("side_a_blur", "picture"), "view_b": ("side_b_blur", "picture"), "view_out": ("destinations", "output1")}
+    assert viewers["view_preview"]["follows"] == "selected"
+
+
+@pytest.mark.parametrize("side, away", [("side_a", 1.0), ("side_b", 0.0)])
+def test_a_sides_viewer_shows_the_side_with_its_effects_as_a_preview(ctx, side, away):
+    """The maintainer's condition for #883. With the crossfader at the other side's end the side is
+    off air and idle; shown, its Viewer runs it as a preview, its effects included: the picture
+    the Viewer shows is the side after its Kaleidoscope and Blur, not the blend before them."""
+    viewer = {"side_a": "view_a", "side_b": "view_b"}[side]
+    stages = {f"{side}_blend", f"{side}_fx", f"{side}_kaleido", f"{side}_blur"}
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        assert h.apply_control_message("/lumensynth/crossfader/mode", ["alpha"])
+        assert h.apply_control_message("/lumensynth/crossfader/crossfade", [away])
+        assert h.apply_control_message(f"/lumensynth/{side}/kaleidoscope", [1.0])
+        for k in range(1, 6):
+            h.set_time(k / 30)
+            h.run_frame()
+        assert not stages & set(h.status()["ran"])
+        h.watch([viewer])
+        for k in range(6, 10):
+            h.set_time(k / 30)
+            h.run_frame()
+        assert stages <= set(h.status()["ran"]) and not stages & on_air.live(h.graph)
+        shown = h.read_output(*h.viewers()[viewer]["shows"])
+        np.testing.assert_array_equal(shown, h.read_output(f"{side}_blur"))
+        assert shown[..., :3].max() > 0.1
+        assert np.abs(shown - h.read_output(f"{side}_fx")).max() > 0.05      # the Kaleidoscope's picture
+
+
+def test_the_windows_viewers_keep_no_fx_chain_running(ctx):
+    """FX (slot 7) is off A2's and B2's Preview, and the one Viewer that follows Selected starts
+    on the send's Preview, the Mirrors mix, which is on air: with every Viewer of the window
+    shown, nothing runs but what ran without them, and the Viewers. (With FX lined up on A2 and
+    B2 and a Viewer on each picker's Preview, the window kept the first chain and the return
+    running.)"""
+    patch = bundled.read(NAME)
+    pickers = {i["id"]: i["params"] for i in patch["instances"] if re.fullmatch(r"side_[ab]_src[12]", i["id"])}
+    assert len(pickers) == 4 and all(p["preview"] != 7 and p["program"] != 7 for p in pickers.values())
+    with host(ctx) as h:
+        h.load_patch(patch)
+        for k in range(1, 4):
+            h.set_time(k / 30)
+            h.run_frame()
+        unshown = set(h.status()["ran"])
+        h.watch(WINDOW)
+        for k in range(4, 7):
+            h.set_time(k / 30)
+            h.run_frame()
+        assert h.viewers()["view_preview"]["shows"] == ("mirrors_mix", "picture")
+        assert set(h.status()["ran"]) == unshown | set(WINDOW)
+        assert not {i for chain in FX_CHAINS for i in chain} & unshown
 
 
 def osc_addresses(tosc):

@@ -261,30 +261,37 @@ two Shadertoy shaders carried in the patch's `shaders`, three Patterns) are the 
 re-entering after them. Its outputs Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip and FX (labels, #551)
 are every source picker's inputs 1-7; FX send feeds the FX return (`fx_loop`): four chains
 (Feedback and Twirl, Kaleidoscope and RGB shift, Edges and Delay, a MilkDrop preset) on a Bus
-router's inputs, only the one on Program running. No slot starts on a MilkDrop generator, and every
+router's inputs, only the one on Program running. The chains are sent through a Bus router of
+their own, `fx_loop_send`: FX send, or the Mirrors mix by a wire of its own (#882). No slot starts on a MilkDrop generator, and every
 Bus router's Preview only selects (Keep Preview off).
 Two sides, `side_a` and `side_b`, copies of one Group, each fed by two source-picker Bus
-routers (`side_a_src1`, `side_a_src2`: Program, Preview on a Viewer, Take) just outside it, since a
+routers (`side_a_src1`, `side_a_src2`: Program, Preview, Take) just outside it, since a
 Group refuses a Bus router fed from outside it; inside, Color/Geometry, a Mixer, Edges, Delay RGB,
 Feedback, Twirl, RGB shift and a Kaleidoscope. Then `composition`
 (the crossfader Mixer in Difference, a Compositor laying the `logo` Group over it, Feedback, pan and
-zoom) and `mirrors` (two Geometry mirrors and a Kaleidoscope, each over a Mixer in Add).
+zoom) and `mirrors` (two Geometry mirrors and a Kaleidoscope, each over a Mixer in Add). After
+the Mirrors mix, `fx_loop_return`, a Compositor in the FX return Group, lays the chain on Program
+over the whole picture: its second opacity is the strip's FX return level, 0 as the patch opens
+(#882).
 Last, `destinations`, a Matrix router after the processors (#631): its inputs are the program (the
-mirrors), the crossfader (before the logo, the composition's effects and the mirrors), each side alone, the logo and the Source
+mirrors under the FX return's level), the crossfader (before the logo, the composition's effects and the mirrors), each side alone, the logo and the Source
 matrix's Cam 1, Cam 2 and PTZ; its Output labels Projector (the one Output, Full Screen), NDI
-(an NDI program feed), Clean (a clean feed) and Record (spares, each on a Viewer). Its Salvos are Show (the routing at
+(an NDI program feed), Clean (a clean feed) and Record (spares, each on a Viewer, hidden from the window). Its Salvos are Show (the routing at
 load: the program on the Projector), Clean, Safe: Logo and Safe: Cam 1, these three switching the
 Projector and NDI; a Safe one idles the sides, the composition and the mirrors, since a
-Matrix output that reaches no Output (a spare on its Viewer) keeps nothing on air.
+Matrix output that reaches no Output (a spare on its Viewer) keeps nothing on air. The window
+shows four Viewers (#883): Side A and Side B, each wired after its side's Blur, and between them
+Program (the Projector's picture) with Preview, which follows Selected, as a tab behind it.
 `tests/test_lumensynth_performance_instrument.py` checks the sides and the input Groups are one
 design each, the Matrix's wiring and that its Re-entries close their loops on it, that a generator
-runs only while routed, the Destinations' routing, labels and Salvos and that Safe: Cam 1 idles the
+runs only while routed, the FX return's level (the Projector's picture at 0, at 1 and in Add and
+Screen, and what its send gives the chains), what the window's Viewers show and keep running, the Destinations' routing, labels and Salvos and that Safe: Cam 1 idles the
 processing, every Group Control answers at `/lumensynth/<group>/<control>`, and that
 the crossfader in Difference is black when both sides pick the same sources. The generated TouchOSC layout is `performance_instrument.tosc`
 beside it (#534): a tab row with each tab's level under it, the Master at the right under the
 Composition tab, Tap and the crossfader; one page the four chains share (A1, A2, B1, B2), one each
-the sides' effects and kaleidoscopes share, and a page each for the logo, the mirrors and the
-composition; over them a top row: a slot tab per Matrix output, sharing the Nest page (the output's
+the sides' effects and kaleidoscopes share, and a page each for the logo, the mirrors, the FX
+return and the composition; over them a top row: a slot tab per Matrix output, sharing the Nest page (the output's
 crosspoint as the rig's 5x5 grid of the Sources, the Re-entries under it, and 14 faders following
 what is routed), Perform, and Setup (a page for each input Group, and Routing); each module's
 controls grouped under its name, an effect's with a Bypass.
