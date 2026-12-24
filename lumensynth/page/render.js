@@ -239,7 +239,9 @@ function drawInstance(inst, s, u, shared) {
                                 Object.fromEntries(inst.params.filter(p => CFG.router.buses.includes(p.id)).map(p => [p.id, Math.round(p.value)])),
                                 (inst.pending || []).length > 0);
     u.presets.update(inst.presets || []);
-    u.measures.update((s.measures || []).filter(m => m.group === inst.name));
+    const measured = (s.measures || []).filter(m => m.group === inst.name);
+    u.measures.update(measured);
+    if (u.transport) u.transport.update(inst, measured, u.rowEls);
   }
   dimIdle(inst, !!s.thumbs_paused);
   showTally(u, inst);

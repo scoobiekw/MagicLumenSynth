@@ -616,7 +616,7 @@ class Graph:
         self.holds = {}         # instance id -> frames it held so
         self._draws = 0         # passes drawn, counted: draw numbers (drawn)
         self.drawn = {}         # instance id -> the number of its pass's last draw (what reads it holds on it)
-        self.aired = set()      # those an Output sends (on_air.seen), for the tally (#396)
+        self.aired = set()      # those an Output sends (on_air.seen), set before a frame's passes: the tally (#396)
         self.lit = set()        # those on air or previewed, the warm-up aside: the rest's tally is idle
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
@@ -859,7 +859,8 @@ class Graph:
         for readback in list(self.readbacks):     # before anything is drawn (#704, as #505 for Viewers)
             readback.collect()
         with self.values_held():
-            aired = on_air.seen(self)       # what an Output sends, for the page's tally (#396)
+            # what an Output sends: the page's tally (#396), and a Media's off_air as it ticks (#904)
+            self.aired = set(on_air.seen(self))
             if everything:
                 active = kept = set(self.instances)
                 read = None                     # every output is drawn
@@ -879,7 +880,7 @@ class Graph:
                 if inst.id not in active:
                     for service in inst.services:
                         service.idle(inst)
-        self.ran, self._fresh, self.aired, self.lit = kept, set(active), set(aired), set(lit)
+        self.ran, self._fresh, self.lit = kept, set(active), set(lit)
         self.time = time
         if self.on_air:
             self.sends.end_frame(set(self.instances))
