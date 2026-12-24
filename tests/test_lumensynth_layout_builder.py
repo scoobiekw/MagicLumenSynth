@@ -687,14 +687,14 @@ def test_a_ptz_panels_control_is_moved_removed_and_undone_like_any_other_widget(
     why = {w["id"]: w["why"] for p in state["palette"] for w in p["widgets"]}
     assert "follows its output's routing" in why[PANEL_ZOOM]            # not one to add elsewhere yet
 
-    state = builder.edit("tablet", {"do": "move", "page": "nest:sources", "id": PANEL_ZOOM, "frame": [600, 96, 40, 202]})
+    state = builder.edit("tablet", {"do": "move", "page": "nest:sources", "id": PANEL_ZOOM, "frame": [600, 96, 51, 202]})
     assert state["undo"] == "Move Zoom" and state["notes"] == [] and state["nodes"][PANEL_ZOOM][0] == fader
     moved, at = placed(state["doc"], "nest:sources")[PANEL_ZOOM]
-    assert at == [600, 96, 40, 202] and moved["settings"]["inputs"] == [3]
+    assert at == [600, 96, 51, 202] and moved["settings"]["inputs"] == [3]
     kept = owned(host.patch()[controller_layout.FIELD], "nest:sources")
     assert [s for s, o in kept.items() if o == controller_layout.EDITED] == [None]      # the page's own: every tab shows it
     served = placed(layout_tree.from_tree(builder.layout.root), "nest:sources")[PANEL_ZOOM]
-    assert served[1] == [600, 96, 40, 202] and served[0]["settings"]["inputs"] == [3]
+    assert served[1] == [600, 96, 51, 202] and served[0]["settings"]["inputs"] == [3]
     assert every(builder.layout.root)[fader][3:5] == before[fader][3:5]                 # it plays what it played
 
     state = builder.edit("tablet", {"do": "remove", "page": "nest:sources", "id": PANEL_ZOOM})
