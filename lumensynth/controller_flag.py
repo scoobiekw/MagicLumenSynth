@@ -17,7 +17,7 @@ a Matrix output; this takes a parameter off the controller altogether.
 The edit op (edits.py; compiles nothing, a step of the node graph's Undo):
     {"op": "on_controller", "param": [instance, parameter], "shown": true|false}
     {"op": "on_controller", "id": a Group's, "control": its Control's id, "shown": true|false}
-The page toggles it: right-click a parameter, or a Group's Control > On the controller. The field
+The page toggles it: right-click a parameter, or a Group's Control > Allow on controller. The field
 keeps only false, and is left out when it has none (scoobiekw/MagicLumenSynth#835).
 """
 FIELD = "on_controller"             # an instance's field: {parameter id: false}; a Control's own flag

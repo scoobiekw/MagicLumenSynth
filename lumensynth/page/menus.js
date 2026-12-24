@@ -1278,7 +1278,7 @@ const menubar = (() => {
         + ((STATE && STATE.graph && STATE.graph.groups) || []).reduce((n, g) => n + (g.controls || []).length, 0);
       if (!shown) {
         dialog("Nothing to export yet", "The TouchOSC layout holds each Bus router's and Matrix's basic controls, the Perform view's "
-          + "controls and the Controls each Group shows. Right-click a parameter > Show in Perform view (or Show on Group), then export again.");
+          + "controls and the Controls each Group shows. Right-click a parameter > Show in Perform view (or Show in Group controls), then export again.");
         return;
       }
       if (!winApi()) { location.href = a.url; return; }

@@ -401,7 +401,7 @@ function buildBody(inst, u) {
       box.append(groups[g]);
     }
     const [row, update] = control(inst, p);
-    row.addEventListener("contextmenu", e => controlMenu(e, inst, p));     // Show on Group
+    row.addEventListener("contextmenu", e => controlMenu(e, inst, p));     // where it shows
     if (CFG.midi_learn.types.includes(p.type)) {
       row.classList.add("learnable");
       row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", p.id)));

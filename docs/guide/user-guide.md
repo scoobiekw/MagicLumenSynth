@@ -139,7 +139,7 @@ name you already use comes in renamed, so nothing is overwritten.
 A **Group** shows several boxes as one. Select them and press <kbd>Ctrl</kbd>+<kbd>G</kbd>. Double-click the
 Group to work inside it, and press <kbd>Esc</kbd> to come out.
 
-Right-click a parameter inside and choose **Show on Group** to put it on the Group's own panel. It is then one
+Right-click a parameter inside and choose **Show in Group controls** to put it on the Group's own panel. It is then one
 of the Group's **Controls**.
 
 Right-click a Group and choose **Save to Group library** to use it again. The library comes with some:
