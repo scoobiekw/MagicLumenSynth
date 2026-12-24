@@ -36,6 +36,10 @@
     {"id": "channel_swap", "type": "choice", "choices": ["rgb", "rbg", "grb", "gbr", "brg", "bgr"], "default": "rgb", "group": "Channels"}
   ],
   "mix": true,
+  "rests": {"in_black": 0, "in_white": 1, "levels_gamma": 1, "out_black": 0, "out_white": 1,
+            "gain_r": 1, "gain_g": 1, "gain_b": 1, "offset_r": 0, "offset_g": 0, "offset_b": 0,
+            "hue_shift": 0, "saturation": 1, "value": 1, "brightness": 0, "contrast": 1, "gamma": 1,
+            "tint_amount": 0, "posterize": 0, "threshold": false, "invert": false, "channel_swap": "rgb"},
   "renamed": {"amount": "mix"},
   "passes": [
     {"fragment": "color.frag"}

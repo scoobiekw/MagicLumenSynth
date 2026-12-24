@@ -126,7 +126,17 @@ the host reads the manifest and runs the passes. A manifest says:
                     module's GLSL doesn't see it.
   rests             "<float parameter id>" on a mixed module: it is also at rest (no pass, its
                     input passed through, as at Mix 0: graph.py) while that parameter is at the
-                    low end of its range (a Blur's Amount at 0).
+                    low end of its range (a Blur's Amount at 0). Or {"<parameter id>": <value>,
+                    ...}, its neutral values (Color's and Geometry's,
+                    scoobiekw/MagicLumenSynth#887): it is at rest while every one of them is at its
+                    value, at any Mix. Name each parameter that changes the picture: a float
+                    (a number; a rate is 0, and rests only while it stands at 0), a toggle (true
+                    or false) or a choice (one of its choices). Only where the pass then draws
+                    its input bit for bit, which it must make sure of itself (an early return
+                    with the input's texel as it is: a colour space there and back, or a
+                    resample, isn't exact); not for a module with a memory (a history, or a pass
+                    that reads its own target). At Half size, or with a field wired to one of
+                    them, it draws.
   cuts              true, or [{"parameter": "<id>", "at": n | "in": [values]}, ...], on a module
                     with one output, a picture, and no memory (scoobiekw/MagicLumenSynth#884):
                     while its inputs' "unread" leave one wired input in its picture, and each
@@ -394,6 +404,7 @@ class Manifest:
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
     vertex: str = ""            # its own pass's vertex stage, includes resolved (none: the host's)
     rests: str = None           # a mixed module's float parameter: at rest also while it is at its range's low end
+    neutral: tuple = ()         # ((parameter id, its neutral value), ...): at rest also while each is at its value
     cuts: tuple = None          # ((parameter or per-port declaration's id, (values, ...)), ...): what must hold
                                 # for it to cut to the one input its picture is ("cuts"); None: it never cuts
     missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
@@ -450,6 +461,11 @@ class Manifest:
         if p is None:
             return False
         return values(p) <= p.range[0]
+
+    @cached_property
+    def neutral_rates(self):
+        """The rate parameters among its neutral values: at rest only while each stands (speed 0)."""
+        return tuple(p for p in self.parameters if p.rate and any(pid == p.id for pid, _ in self.neutral))
 
     def cut_to(self, values, wires):
         """The input port its picture is, exactly, for an instance's parameter `values` (by id) and
@@ -869,9 +885,10 @@ def _check_mix(raw, inputs, outputs, params, where):
 
 
 def _rests(raw, mix, params, where):
-    """A mixed module's "rests": the float parameter whose range's low end rests it, or None."""
+    """A mixed module's "rests": the float parameter whose range's low end rests it, or None (also
+    for its other form, an object: _neutral)."""
     rests = raw.get("rests")
-    if rests is None:
+    if rests is None or isinstance(rests, dict):
         return None
     p = next((p for p in params if p.id == rests), None)
     if not mix or p is None or p.type != "float" or p.rate or p.per_port is not None or p.per_item is not None:
@@ -883,6 +900,38 @@ def _remembers(histories, prepasses):
     """Whether a module has a memory: a history, or a pass that reads its own target (which holds
     what the frame before left in it)."""
     return bool(histories) or any(p.target in _reads(p.fragment) for p in prepasses)
+
+
+def _neutral(raw, mix, params, histories, prepasses, where):
+    """A mixed module's neutral values ("rests" as an object), ((parameter id, value), ...): each
+    names a float (a number in its range; a rate: 0), a toggle (true or false) or a choice (one of
+    its choices) of the module, not a per-port or per-item one."""
+    found = raw.get("rests")
+    if not isinstance(found, dict):
+        return ()
+    if not mix or not found:
+        raise ManifestError(f"{where}: rests gives the neutral values of a mixed module's parameters")
+    if _remembers(histories, prepasses):
+        raise ManifestError(f"{where}: rests gives neutral values only for a module with no memory "
+                            "(no history, no pass that reads its own target)")
+    out = []
+    for pid, value in found.items():
+        p = next((p for p in params if p.id == pid), None)
+        if p is None or p is MIX or p.per_port is not None or p.per_item is not None:
+            raise ManifestError(f"{where}: rests names a parameter of the module, not {pid!r}")
+        if p.type == "float":
+            good = (isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and (value == 0 if p.rate else p.range[0] <= value <= p.range[1]))
+            value = float(value) if good else value
+        elif p.type == "toggle":
+            good = isinstance(value, bool)
+        else:
+            good = p.type == "choice" and value in p.choices
+        if not good:
+            raise ManifestError(f"{where}: rests gives {pid} a neutral value it can take (a float in its range, "
+                                f"a rate 0, a toggle true or false, a choice one of its choices), not {value!r}")
+        out.append((pid, value))
+    return tuple(out)
 
 
 def _cuts(raw, inputs, outputs, params, histories, prepasses, where):
@@ -1145,6 +1194,7 @@ def load_manifest(folder):
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
                     outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex,
                     rests=_rests(raw, mix, params, where),
+                    neutral=_neutral(raw, mix, params, histories, prepasses, where),
                     cuts=_cuts(raw, inputs, outputs, params, histories, prepasses, where))
 
 

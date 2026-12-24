@@ -36,7 +36,11 @@ reads through it never reads its own frame being drawn); never in the warm-up, w
 once. Its services idle as a bypassed instance's do. An Effect with a memory (histories: a
 Feedback's trails, a Delay's frames) that was at Mix 0 on any frame, run or not (advance), starts
 it empty when it next draws: its histories are cleared (Ring.clear) and its services reset, so
-nothing of the picture from before comes back.
+nothing of the picture from before comes back. An Effect whose manifest gives its neutral values
+("rests" as an object: a Color, a Geometry; scoobiekw/MagicLumenSynth#887) is at rest the same way,
+at any Mix, on a frame where every one of them is at its value as its pass would see it (a rate
+standing at 0, no field wired to one) and it draws at full size: its pass, which returns its
+input's texel as it is then, would draw its input bit for bit.
 
 A module that cuts (manifest "cuts": a Mixer landed on one side, a Compositor showing one layer
 alone; scoobiekw/MagicLumenSynth#884) is read the same way on a frame its picture is one of its
@@ -224,7 +228,8 @@ void main()
     lumen_effect();
     vec4 dry = lumen_dry_plug == 1
         ? lumen_picture(texelFetch(lumen_dry, ivec2(gl_FragCoord.xy), 0), lumen_dry_kind) : vec4(0.0);
-    {out} = mix(dry, {out}, lumen_mix);
+    if ({out} != dry)       // where the effect left the input as it came, it stays so bit for bit, at any
+        {out} = mix(dry, {out}, lumen_mix);     // mix (a x (1 - mix) + a x mix needn't round back to a)
 }}
 """
 
@@ -1294,21 +1299,37 @@ class Graph:
 
     def resting(self, inst):
         """Whether inst is an Effect at rest this frame (#541; the module docstring): mixed, its Mix
-        0 (or its "rests" parameter at its low end), its main input wired from a picture that is
-        drawn (_draws_picture), no other output of it read, on no feedback wire."""
+        0 (or its "rests" parameter at its low end, or every neutral value in place: _neutral), its
+        main input wired from a picture that is drawn (_draws_picture), no other output of it
+        read, on no feedback wire."""
         held = self._resting
         if held is not None and inst.id in held:
             return held[inst.id]
         m = inst.manifest
         found = False
         if m.mix and not self._warming and inst.error is None and inst.id not in self.looped \
-                and _still(inst):
+                and (_still(inst) or self._neutral(inst)):
             wired = inst.wires.get(m.inputs[0].id) if m.inputs else None
             found = (wired is not None and self._draws_picture(wired)
                      and not any((inst.id, p.id) in self.read_out for p in m.outputs[1:]))
         if held is not None:
             held[inst.id] = found
         return found
+
+    def _neutral(self, inst):
+        """Whether inst's pass would draw its input bit for bit this frame (manifest "rests" as an
+        object, scoobiekw/MagicLumenSynth#887): every parameter it names is at its neutral value
+        as the pass would see it (Graph.values: modulated, gliding, a rate's position) with no
+        field wired to it, each rate among them stands (a speed of 0 too), and it draws at full
+        size (at Half size its picture is its input made smaller and scaled up again)."""
+        m = inst.manifest
+        if not m.neutral:
+            return False
+        values, wires = self.values(inst), inst.wires
+        for pid, at in m.neutral:
+            if values[pid] != at or pid in wires:
+                return False
+        return not any(inst.values.modulated(p) for p in m.neutral_rates) and not self.halved(inst)
 
     def cuts_to(self, inst):
         """The input port a module that cuts (manifest "cuts", scoobiekw/MagicLumenSynth#884: a
@@ -1347,8 +1368,9 @@ class Graph:
         return False
 
     def by_values(self, inst):
-        """Whether inst has no pass this frame only because of where its values stand (a module
-        that cuts, landed on one input), not by a switch (Bypass, Mix 0, a Router's cut). Its picture is then that input as the wire carries it, at the canvas size: a
+        """Whether inst has no pass this frame only because of where its values stand (its neutral
+        values, a module that cuts landed on one input), not by a switch (Bypass, Mix 0, a Router's
+        cut). Its picture is then that input as the wire carries it, at the canvas size: a
         full-size frame behind it isn't its to pass on (services.full_frame_into), or an Output's
         frame would change size as a value moved."""
         if self.bypassed(inst):

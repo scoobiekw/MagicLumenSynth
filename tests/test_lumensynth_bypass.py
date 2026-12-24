@@ -105,9 +105,13 @@ def test_a_bypassed_effect_passes_its_input_on_untouched_and_does_no_work(ctx):
         frame(host, 0.4)                    # as it was before the bypass: it keeps the picture it drew then
         assert runs(host, "color1") == before and host.graph.held == {"red", "color1"}
         assert not np.allclose(host.read_output("out1"), red)
-        assert host.apply_control_message("/lumensynth/color1/invert", [0])
+        assert host.apply_control_message("/lumensynth/color1/channel_swap", ["bgr"])
         frame(host, 0.5)
-        assert runs(host, "color1") == before + 1
+        assert runs(host, "color1") == before + 1                           # a change: its pass again
+        assert host.apply_control_message("/lumensynth/color1/channel_swap", ["rgb"])
+        assert host.apply_control_message("/lumensynth/color1/invert", [0])
+        frame(host, 0.6)
+        assert runs(host, "color1") == before + 1           # every value neutral: at rest, no pass (#887)
         assert np.allclose(host.read_output("out1"), red)
 
 
