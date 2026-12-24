@@ -17,6 +17,7 @@ class Node {
     this.props = {};
     this.children = [];
     this.vals = {};
+    this.text = undefined;          // the text the layout gives it, whatever its value is now
     this.el = null;
     this.env = null;
     this.pictureId = null;          // the instance whose thumbnail it shows (a script picks it from its THUMB)
@@ -34,6 +35,7 @@ class Node {
     }
     this.frameObj = null;
     for (const [key, , , def] of raw[3]) {
+      if (key === "text") this.text = String(def);
       if (fresh || !(key in this.vals)) this.vals[key] = key === "touch" ? false : key === "text" ? String(def) : (tonum(def) ?? 0);
     }
     this.messages = {OSC: raw[4][1].map(m => ({

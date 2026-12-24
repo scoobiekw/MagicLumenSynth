@@ -436,6 +436,34 @@ def test_a_layout_change_is_sent_to_every_page(host, osc):
 
 
 
+@in_a_browser
+def test_a_page_left_open_shows_the_labels_of_the_app_started_again_with_another_patch(host, osc):
+    """A page keeps each control's values by its id, a label's text among them, and another patch's
+    menu tile has the same id: "Router A" stood on the tile of Cam 1. While it runs the app tells
+    which labels changed (touchosc_wire.retext); started again it can't. A text a script or feedback
+    gave a label that is still the same one stays."""
+    def serving(port, *labels):
+        lay = Layout(layout(*labels))
+        controller = web_controller.WebController(host, osc, CODE, ServedLayout(lay.make, lambda: lay.sig))
+        assert controller.start(port, bind="127.0.0.1"), controller.error
+        return controller
+
+    text = "window.__lumen.root.children.map(n => n.values.text).join()"
+    controller = serving(0, label("tile", "Router A"), label("same", "One"))
+    try:
+        port = controller.port
+        with page_probe.Browser(f"http://127.0.0.1:{port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+            wait_for_the_layout(b)
+            assert b.evaluate(text) == "Router A,One"
+            b.evaluate("window.__lumen.root.children[1].values.text = 'set since'")
+            controller.stop()
+            controller = serving(port, label("tile", "Cam 1"), label("same", "One"), label("new", "PTZ"))
+            until_true(b, "window.__lumen.root.children.length === 3", why="the page never took the new layout")
+            assert b.evaluate(text) == "Cam 1,set since,PTZ"
+    finally:
+        controller.stop()
+
+
 def test_touchosc_and_the_page_get_one_layout_made_once_at_the_same_version(host, osc):
     """#721: the app's one served layout, for both: made once, and the iPad and the page have the same
     version of it."""

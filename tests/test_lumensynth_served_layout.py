@@ -128,6 +128,18 @@ def test_a_label_with_a_script_of_its_own_keeps_it():
     assert s.retexted == {"b"}
 
 
+def test_a_label_that_followed_a_name_in_the_patch_before_is_retexted_too():
+    """The starter patch's tab "Router A" follows that Router's name by a script; another patch's
+    tile with the same id, Cam 1, has none, and showed "Router A" still."""
+    follows = label("tab", "Router A").replace("</properties>", "<property type='s'><key>script</key><value>-- follows</value></property></properties>")
+    s, lay = served(follows, label("same", "One"))
+    s.refresh()
+    lay.set(layout(label("tab", "Cam 1"), label("same", "One")))
+    s.refresh()
+    tab, same = s.root[5]
+    assert script_of(tab) == wire.text_script("Cam 1") and script_of(same) == ""
+
+
 def test_a_layout_that_fails_is_made_again_only_once_the_patch_changes_or_later():
     """Making a layout that fails (a node the wire format can't send) logged and returned, and the
     watch made it again at every poll while an iPad was connected: enough to slow the frames."""

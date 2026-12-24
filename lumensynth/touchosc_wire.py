@@ -553,15 +553,15 @@ def _prop(n, key):
     return next((p for p in n[2] if p[1] == key), None)
 
 
-def texts(root):
+def texts(root, scripted=False):
     """{id: text} of the tree's labels without a script of their own: those whose text only the
-    layout sets."""
+    layout sets. `scripted`: of those with one too."""
     out = {}
 
     def walk(n):
         if n[1] == TYPES["LABEL"]:
             script, text = _prop(n, "script"), next((v for v in n[3] if v[0] == "text"), None)
-            if text is not None and (script is None or script[2] == ""):
+            if text is not None and (scripted or script is None or script[2] == ""):
                 out[n[0]] = text[3]
         for c in n[5]:
             walk(c)
