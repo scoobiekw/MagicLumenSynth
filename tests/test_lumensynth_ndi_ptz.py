@@ -82,6 +82,20 @@ def test_a_speed_left_on_in_a_patch_is_zeroed_as_it_connects():
     assert m.commands == {} and m.adopt == {"pan_speed": 0.0, "focus_speed": 0.0}
 
 
+def test_a_speed_left_on_stops_at_about_the_end_of_its_range_until_it_is_let_go_or_turned():
+    at = {"pan_mode": "speed", "tilt_mode": "speed", "zoom_mode": "speed", "focus_mode": "manual"}
+    c, on = started(**at), {**at, "pan_speed": -0.1, "focus_speed": -1.0}
+    last, sent = {}, 0
+    for n in range(1, 10 * 500):
+        got = c.step(params(**on), FULL, 0.1, n / 10).commands
+        last.update({k: (n / 10, args) for k, (_, args) in got.items()})
+        sent += n > 4600 and len(got)
+    assert last["pan_tilt"][1] == (0.0, 0.0) and last["pan_tilt"][0] == pytest.approx(120, abs=1)
+    assert last["focus_speed"][1] == (0.0,) and last["focus_speed"][0] == pytest.approx(450, abs=1) and not sent
+    m = c.step(params(**{**on, "pan_speed": 0.1}), FULL, 0.1, 501.0)
+    assert m.commands["pan_tilt"][1][0] < 0                 # the other way is free (NDI: +pan is left)
+
+
 def test_the_first_move_goes_straight_there_once_pan_and_tilt_are_both_set():
     c = started()
     m = c.step(params(pan=0.5, tilt=-0.25), FULL, 0.02, 0.02)

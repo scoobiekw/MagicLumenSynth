@@ -180,7 +180,8 @@ function drawInstance(inst, s, u, shared) {
         + (inst.ndi_ptz && inst.ndi_ptz.supported ? " · PTZ" : "")
         + (inst.ndi_ptz && inst.ndi_ptz.error ? ` · PTZ: ${inst.ndi_ptz.error}` : "")
         + (inst.ndi_ptz && inst.ndi_ptz.waiting && inst.ndi_ptz.waiting.length
-           ? ` · set ${inst.ndi_ptz.waiting.join(" and ")} too: its position isn't known` : "");
+           ? ` · set ${inst.ndi_ptz.waiting.join(" and ")} too: its position isn't known` : "")
+        + (inst.ndi_ptz && inst.ndi_ptz.yields ? " · the PTZ module in its Group moves this camera: use its controls" : "");
     const any = inst.any_source || "any";       // an Audio In's: "settings"
     fillLists("sources", inst.id, JSON.stringify(inst.sources), () => [any, ...inst.sources].map(n => new Option(n)));
   }

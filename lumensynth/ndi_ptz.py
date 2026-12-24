@@ -77,6 +77,10 @@ SLOWEST = 0.02          # NDI pan/tilt speed: the least that moves the Tongveo's
 REPEAT = 0.25           # seconds: a speed command is sent again this often while it lasts
 LEFT = 1.0              # seconds after which a speed drive no frame has sent again is stopped (Worker)
 RATE = 20.0             # calls a second, at most (command_rate)
+# Seconds a speed may drive one way: about its whole range at its slowest, so by then it is at its end stop, and
+# nothing reads that back over NDI. It stops there until it is let go or turned. (A speed left on drove a
+# Tongveo's focus and pan against their ends the day its lens control hung, 2026-12-24.)
+DRIVE_MOST = {"pan_tilt": 120.0, "zoom": 20.0, "focus_speed": 450.0}
 ASK_EVERY = 0.5         # seconds between asking the receiver whether its source takes PTZ
 PRESETS = 99            # NDI's presets are 0..99
 FOCUS_SPEED = 0.5       # the one NDI focus speed that moves the Tongveo's focus
@@ -154,6 +158,7 @@ class Control:
         self.held = {}                      # an axis's parameter while its position isn't known
         self.last = {}                      # a setting as last sent (or as it was on connecting)
         self.fired = {}                     # the Triggers' counts as last seen
+        self.since = {}                     # kind -> (the way a speed drives it, since when)
         self.driving = {}                   # kind -> (args, time sent) of a speed drive going on
         self.waiting = set()                # pan or tilt: set it too, so the other can go
         self.runs = dict.fromkeys(RUN_RATES, 0.0)   # zoom and focus: how far there is still to run, + to tele or far
@@ -261,6 +266,11 @@ class Control:
 
     def _drive(self, m, kind, method, args, now):
         """A speed drive: sent when it changes and every REPEAT while it lasts; one stop as it ends."""
+        way = tuple((a > 0) - (a < 0) for a in args)
+        if self.since.get(kind, (None, now))[0] != way:
+            self.since[kind] = way, now
+        elif now - self.since[kind][1] >= DRIVE_MOST[kind]:
+            args = tuple(0.0 for _ in args)
         going = self.driving.get(kind)
         if any(args):
             if going is None or going[0] != args or now - going[1] >= REPEAT:
@@ -490,6 +500,7 @@ class NdiPtz:
         self.control = Control()
         self.receiver = None                # the receiver last asked
         self.target = None                  # its PTZ, while its source takes PTZ
+        self.yields = False                 # a PTZ head in its Group has the camera over VISCA
         self.supported = None               # whether the source takes PTZ (None: no source yet)
         self._asked = -math.inf
         self._time = None
@@ -516,6 +527,15 @@ class NdiPtz:
             self.worker = self.worker_factory()
             self.worker.target(self.target)
         self.worker.rate = float(params["command_rate"])
+        at = getattr(inst, "ptz_yield", None)
+        self.yields = at is not None and 0 <= frame_time - at < LEFT
+        if self.yields:                     # one of them drives the camera, never both
+            calls = STOPS if stopped else [s for s in STOPS if s[0] in self.control.driving]
+            if calls or self.control.started:
+                self.worker.urgent(calls, clear=tuple(KIND_FEATURE))
+                self._adopt(inst, dict.fromkeys(SPEEDS, 0.0))
+                self.control = Control()
+            return
         rng = ranges(inst)
         if stopped and self.control.started:
             move = self.control.stop(rng)
@@ -544,14 +564,15 @@ class NdiPtz:
             inst.values.set(pid, [float(v)])
 
     def report(self):
-        """{"supported", "unsupported", "params", "error", "waiting"} for the page: the PTZ
+        """{"supported", "unsupported", "params", "error", "waiting", "yields"} for the page: the PTZ
         controls show while supported; unsupported lists the parameters of calls the source
-        refused; waiting, pan or tilt, the one to set so a change to the other can go."""
+        refused; waiting, pan or tilt, the one to set so a change to the other can go; yields, the PTZ head
+        in its Group has the camera, so nothing goes over NDI."""
         s = self.worker.status() if self.worker is not None and self.target is not None else {"refused": [], "error": None}
         unsupported = sorted({q for k in s["refused"] for q in FEATURES[KIND_FEATURE[k]]})
         waiting = sorted(self.control.waiting) if self.target is not None else []
         return {"supported": self.supported, "unsupported": unsupported, "params": list(PARAMS),
-                "error": s["error"], "waiting": waiting}
+                "error": s["error"], "waiting": waiting, "yields": self.yields and self.target is not None}
 
     def close(self):
         if self.worker is not None:

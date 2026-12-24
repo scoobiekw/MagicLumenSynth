@@ -118,6 +118,7 @@ FOCUS_NEAR = 0.003      # a focus driven to a position is there when it reads th
 FOCUS_DRIFT = 0.005     # in manual, `focus` is left alone until the focus reads this far from it
 FOCUS_SLOW = 0.008, 0.5 # and goes at this speed when this near it: readback lags it by 0.4-0.5 s
 FOCUS_AGAIN = 0.5       # seconds its drive is sent again after: the Tongveo misses one now and then
+FOCUS_HELD = 3.0        # seconds a focus speed may push without the focus moving: then it is at its end
 FOCUS_STALL = 1.5       # seconds without getting nearer: it can't get there
 REFOCUS = 1.0           # seconds the zoom rests before manual focus is asked for again (Settings._keep_manual)
 ZOOM_SLACK = 0.02       # the zoom's landing: its lens rests in steps of up to 1.6% of the Tongveo's range
@@ -733,6 +734,7 @@ class Settings:
         self.last = None            # parameter -> value as last sent or taken; None until taken
         self.asked_at = None
         self.fired = None           # the Triggers' counts as last seen
+        self.against = None         # a focus speed's (way, the focus as read, since when) it hasn't moved
         self.focusing = None        # the focus drive last sent, while it drives
         self.driven = 0.0           # when that was sent
         self.goal = None            # the focus position being driven to, by a camera that takes none itself
@@ -786,6 +788,12 @@ class Settings:
         if self._can("focus"):
             s = float(params["focus_speed"]) if manual else 0.0
             s = 0.0 if abs(s) < DEADZONE else s
+            if not s or at is None:
+                self.against = None
+            elif self.against is None or self.against[0] != (s > 0) or abs(at - self.against[1]) > 1e-4:
+                self.against = s > 0, at, now
+            elif now - self.against[2] >= FOCUS_HELD:       # at its end: no pushing on until it is let go or turned
+                s = 0.0
             if s or not manual:
                 self.goal = None
             elif asked and not direct:
@@ -1013,7 +1021,11 @@ class PtzService:
         if moved:
             self.drive.release(params)
         self._adopt(inst, adopt)
+        stuck = self.drive.zoom_stuck
         move = self.drive.step(params, self._ranges(inst), dt, now, actual, blind)
+        if self.drive.zoom_stuck is not None and stuck is None:
+            log.warning("PTZ %s: %s:%s acknowledges a zoom and doesn't move (at %.3f); the last commands: %s", inst.id,
+                        *self.opened, self.drive.zoom_stuck, ", ".join(f"{kind} {at - now:.1f}s" for at, kind in self.client.sent[-12:]))
         for kind, payload in move.commands.items():
             self.client.send(kind, payload)
         self._adopt(inst, move.adopt)
@@ -1052,6 +1064,8 @@ class PtzService:
         partner = self._partner(inst)
         answering = self.client is not None and self.client.status()["answering"]
         handing, began = partner is not None and not answering, self.handover.last is None
+        if partner is not None:
+            partner.ptz_yield = None if handing else self.graph.frame_time      # NDI In sends nothing meanwhile
         if partner is not None and handing == began:            # it begins, or it ends
             now = {k: Handover.for_ndi(k, params[k]) for k in Handover.TAKEN} if handing else {}
             had = {k: partner.values.targets[k] for k in now}

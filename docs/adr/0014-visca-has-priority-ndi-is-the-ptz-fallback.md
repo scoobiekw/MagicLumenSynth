@@ -65,6 +65,9 @@ within the spread. Responsiveness doesn't choose between them.
 - The VISCA address needn't be typed: a head's `address` is `auto` unless set, the IP address of the source its
   Group's NDI In receives. A source that isn't a camera doesn't answer VISCA, so NDI stays the fallback.
 - An NDI In used on its own (not in a Group with a PTZ head) is unchanged.
+- While the head's camera answers, the NDI In in its Group sends no PTZ commands of its own, only Stop (2026-12-24:
+  speeds left on there drove a Tongveo's pan and focus against their ends while VISCA drove it too, and its zoom and
+  focus stopped moving until it was turned off and on; the cause isn't proven).
 - The zoom and focus wheels (#865) play positions, which the Tongveo ignores over NDI, so NDI In runs them there by
   speed for the time a turn takes (`ndi_ptz.RUN_RATES`). With no readback they land near, not exactly, and focus is
   slow: ~11 units/s, the one NDI speed that moves it, where VISCA reaches ~49.

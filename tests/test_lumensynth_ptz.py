@@ -861,6 +861,53 @@ def test_a_head_whose_camera_answers_keeps_ndi_out_of_it(ctx):
         cam.close()
 
 
+def test_ndi_in_sends_nothing_while_the_head_beside_it_has_the_camera(ctx):
+    """Two at once drove one camera, and its lens control hung (2026-12-24)."""
+    fake, cam = FakePtz(), FakeCamera()
+    host, t0 = _beside_ndi(ctx, cam.address), time.monotonic()
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        host.watch(["ndi1"])
+        ndi = host.service("ndi1", "ndi").ptz
+        assert _frames(host, WAIT, t0, until=lambda: ndi.report()["yields"])
+        _frames(host, 0.3, t0)
+        fake.calls.clear()
+        host.apply_control_message("/lumensynth/ndi1/pan_speed", [1.0])
+        host.apply_control_message("/lumensynth/ndi1/zoom", [0.7])
+        _frames(host, 0.6, t0)
+        assert not fake.calls
+        host.apply_control_message("/lumensynth/ndi1/stop", [])             # but Stop always stops
+        assert _frames(host, 1.0, t0, until=lambda: ("pan_and_tilt", (0.0, 0.0)) in fake.methods())
+        host.apply_control_message("/lumensynth/ptz1/address", ["none"])    # VISCA is gone: NDI takes over
+        assert _frames(host, WAIT, t0, until=lambda: not ndi.report()["yields"])
+        _frames(host, 0.2, t0)
+        host.apply_control_message("/lumensynth/ptz1/pan_mode", ["speed"])
+        host.apply_control_message("/lumensynth/ptz1/pan_speed", [1.0])
+        assert _frames(host, 1.0, t0, until=lambda: any(m == "pan_and_tilt" and a[0] < 0 for m, a in fake.methods()))
+    finally:
+        host.release()
+        cam.close()
+
+
+def test_a_focus_speed_held_at_its_end_stops_pushing(ctx):
+    cam = FakeCamera(focus=724)                             # its near end
+    host, t0 = _beside_ndi(ctx, cam.address), time.monotonic()
+    try:
+        head = host.service("ptz1", "ptz")
+        host.graph.instances["ptz1"].values.set("profile", ["Tongveo"], now=True)
+        assert _frames(host, WAIT, t0, until=lambda: head.settings is not None and head.settings.last is not None)
+        host.apply_control_message("/lumensynth/ptz1/focus_mode", ["manual"])
+        host.apply_control_message("/lumensynth/ptz1/focus_speed", [-1.0])
+        assert _frames(host, 1.0, t0, until=lambda: visca.focus_drive(-1, 7) in cam.commands_since())
+        assert _frames(host, 5.0, t0, until=lambda: cam.commands_since()[-1] == visca.focus_drive(0))
+        host.apply_control_message("/lumensynth/ptz1/focus_speed", [1.0])   # the other way is free
+        assert _frames(host, 1.0, t0, until=lambda: visca.focus_drive(1, 7) in cam.commands_since())
+    finally:
+        host.release()
+        cam.close()
+
+
 class _Found:
     """An NDI receiver that found the source it was asked for, on this computer's NDI."""
     size = (8, 4)
