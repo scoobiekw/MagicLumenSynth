@@ -286,6 +286,41 @@ def test_the_fx_return_runs_only_the_chain_on_program_and_a_take_swaps_it(ctx):
         assert "fx_loop_preset" in ran and not (set(FX_CHAINS[0]) & ran)
 
 
+def test_each_fx_chain_has_controls_worth_a_panel_and_the_nest_page_plays_what_it_did(ctx):
+    """scoobiekw/MagicLumenSynth#889: the FX return Group's Controls are, chain by chain, each
+    Effect's most played parameters, a position as an X and its Y (one XY pad), and MilkDrop's
+    Zoom, Rotation, Warp, Decay and Bypass beside its send; the level and its blend come last.
+    The controllers lay them out as one panel a chain (touchosc_export.picked_chains). The seven
+    the Group had keep their ids, so their addresses stand. The new ones carry no Performance
+    mark: the Nest page, which plays a Group's marked Controls whatever is on Program, keeps one
+    fader an Effect, as it had, and no Popout."""
+    patch = bundled.read(NAME)
+    fx = groups(patch)["fx_loop"]
+    controls = {c["id"]: tuple(c["param"]) for c in fx["controls"]}
+    of = {m: n for n, chain in enumerate(FX_CHAINS, 1) for m in chain}
+    assert [of.get(iid, 0) for iid, _ in controls.values()] == [1] * 10 + [2] * 10 + [3] * 9 + [4] * 6 + [0, 0]
+    assert {k: controls[k] for k in ("trails", "twirl", "segments", "rgb_turn", "edge_level", "echo", "send_mix")} == {
+        "trails": ("fx_loop_fb", "decay"), "twirl": ("fx_loop_twirl", "angle"), "segments": ("fx_loop_kaleido", "segments"),
+        "rgb_turn": ("fx_loop_rgb", "rotate"), "edge_level": ("fx_loop_edges", "threshold"),
+        "echo": ("fx_loop_delay", "delay"), "send_mix": ("fx_loop_preset", "source_mix")}
+    assert [controls[k][1] for k in ("preset_zoom", "preset_rotation", "preset_warp", "preset_decay", "preset_bypass")] == [
+        "zoom", "rot", "warp", "decay", "bypass"]
+    for x, y in (("fb_x", "fb_y"), ("twirl_x", "twirl_y"), ("kaleido_x", "kaleido_y")):
+        assert controls[x][0] == controls[y][0] and (controls[x][1][-2:], controls[y][1][-2:]) == ("_x", "_y")
+    with host(ctx) as h:
+        h.load_patch(patch)
+        assert h.status()["errors"] == {}
+        marked = [k for k, (iid, pid) in controls.items() if pid in h.performance_marked(iid)]
+        assert marked == ["trails", "twirl", "segments", "rgb_turn", "edge_level", "echo", "return"]
+        for k in controls:
+            assert h.resolve(f"/lumensynth/fx_loop/{k}") is not None, k
+        _, pages, tabs, _, left_out = touchosc_export.plan(h.patch(), dict(h.graph.instances))
+        page = pages[next(i for text, i, _ in tabs if text == "FX return")]
+        assert left_out == [] and page["panels"]["router"] == "fx_loop_router"
+        shown = {n: {ip[0].id for item, _ in items for slot in item[1:] for ip in slot.present} for n, items in page["panels"]["chains"]}
+        assert shown == {n: set(chain) for n, chain in enumerate(FX_CHAINS, 1)}
+
+
 def test_every_group_control_answers_at_its_groups_address(ctx):
     """#533's acceptance: every side Control (and every other Group's) is reachable at
     /lumensynth/<group>/<control>, and moves the parameter it stands for."""

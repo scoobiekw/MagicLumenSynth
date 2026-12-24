@@ -372,6 +372,27 @@ def test_a_row_of_choices_made_a_grid_is_served_as_its_lines_and_a_grid_made_a_r
     assert names(again[3])[first + "_line2"][0] == lines[1][0]            # the same ids each time it is made
 
 
+def test_the_fx_return_tabs_chain_panels_stay_as_generated_whatever_is_edited_around_them(instrument):
+    """scoobiekw/MagicLumenSynth#889: the panels of the chains a Bus router picks between are the
+    generator's, as a Popout's panel is: the document lists the tab's rows, not what a panel
+    holds. So a patch with an edited strip, or with the FX return tab's own row moved, is served
+    the panels as they were made, each still shown by its router's Program."""
+    root, _, fresh = instrument
+    before = names(root)
+    panels = [n for n in before if "_chain" in n]
+    assert len([n for n in panels if n.endswith("_routes")]) == 4 and not [
+        w for w, _ in controller_layout.placed(fresh["pages"][0]) if "/fx_loop_fb/" in w["id"]]
+    where = controller_layout.scopes(fresh["pages"][0])
+    assert where["perform/fader/side_a_blend/opacity2"] == [None] and len(where["perform/choice/fx_loop_return/mode2"]) == 1
+    for wid, change in (("perform/fader/side_a_blend/opacity2", shifted(0, -8)),         # a level on the strip
+                        ("perform/choice/fx_loop_return/mode2", shifted(8, 0))):         # the tab's own blend row
+        doc, section = edit(fresh, 0, wid, change)
+        shown, notes, tree = arranged(root, section)
+        after = names(tree)
+        assert notes == [] and frames(shown) == frames(doc)
+        assert all(after[n] == before[n] for n in panels)
+
+
 def test_a_row_of_buttons_turned_is_served_as_a_column_and_a_grid_fitted_as_its_lines(instrument):
     root, _, fresh = instrument
     inputs, row = "perform/choice/side_a_src1/program", "perform/choice/mirror1/mirror"

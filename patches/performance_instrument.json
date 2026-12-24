@@ -418,6 +418,13 @@
       "params": {
         "decay": 0.7,
         "zoom": 1.02
+      },
+      "performance": {
+        "zoom": false,
+        "rotate": false,
+        "hue_walk": false,
+        "offset_x": false,
+        "offset_y": false
       }
     },
     {
@@ -426,22 +433,44 @@
       "name": "FX loop twirl",
       "params": {
         "angle": 90.0
+      },
+      "performance": {
+        "radius": false,
+        "centre_x": false,
+        "centre_y": false
       }
     },
     {
       "id": "fx_loop_kaleido",
       "module": "kaleidoscope",
-      "name": "FX loop kaleidoscope"
+      "name": "FX loop kaleidoscope",
+      "performance": {
+        "rotate": false,
+        "spin": false,
+        "zoom": false,
+        "centre_x": false,
+        "centre_y": false
+      }
     },
     {
       "id": "fx_loop_rgb",
       "module": "rgb_shift",
-      "name": "FX loop RGB shift"
+      "name": "FX loop RGB shift",
+      "performance": {
+        "distance_r": false,
+        "distance_g": false,
+        "distance_b": false
+      }
     },
     {
       "id": "fx_loop_edges",
       "module": "edges",
-      "name": "FX loop edges"
+      "name": "FX loop edges",
+      "performance": {
+        "softness": false,
+        "width": false,
+        "glow": false
+      }
     },
     {
       "id": "fx_loop_delay",
@@ -450,6 +479,12 @@
       "params": {
         "delay": 0.5,
         "max_length": 32
+      },
+      "performance": {
+        "taps": false,
+        "hue_turn": false,
+        "regeneration": false,
+        "freeze": false
       }
     },
     {
@@ -471,7 +506,13 @@
         "source_mix": 0.5,
         "zoom": 1.02
       },
-      "version": "1.1.3022104589"
+      "version": "1.1.3022104589",
+      "performance": {
+        "zoom": false,
+        "rot": false,
+        "warp": false,
+        "decay": false
+      }
     },
     {
       "id": "fx_loop_return",
@@ -5181,11 +5222,75 @@
           ]
         },
         {
+          "id": "fb_zoom",
+          "name": "Feedback zoom",
+          "param": [
+            "fx_loop_fb",
+            "zoom"
+          ]
+        },
+        {
+          "id": "fb_rotate",
+          "name": "Feedback rotate",
+          "param": [
+            "fx_loop_fb",
+            "rotate"
+          ]
+        },
+        {
+          "id": "fb_hue",
+          "name": "Feedback hue",
+          "param": [
+            "fx_loop_fb",
+            "hue_walk"
+          ]
+        },
+        {
+          "id": "fb_x",
+          "name": "Feedback X",
+          "param": [
+            "fx_loop_fb",
+            "offset_x"
+          ]
+        },
+        {
+          "id": "fb_y",
+          "name": "Feedback Y",
+          "param": [
+            "fx_loop_fb",
+            "offset_y"
+          ]
+        },
+        {
           "id": "twirl",
           "name": "Twirl",
           "param": [
             "fx_loop_twirl",
             "angle"
+          ]
+        },
+        {
+          "id": "twirl_radius",
+          "name": "Twirl radius",
+          "param": [
+            "fx_loop_twirl",
+            "radius"
+          ]
+        },
+        {
+          "id": "twirl_x",
+          "name": "Twirl X",
+          "param": [
+            "fx_loop_twirl",
+            "centre_x"
+          ]
+        },
+        {
+          "id": "twirl_y",
+          "name": "Twirl Y",
+          "param": [
+            "fx_loop_twirl",
+            "centre_y"
           ]
         },
         {
@@ -5197,11 +5302,75 @@
           ]
         },
         {
+          "id": "kaleido_rotate",
+          "name": "Kaleido rotate",
+          "param": [
+            "fx_loop_kaleido",
+            "rotate"
+          ]
+        },
+        {
+          "id": "kaleido_spin",
+          "name": "Kaleido spin",
+          "param": [
+            "fx_loop_kaleido",
+            "spin"
+          ]
+        },
+        {
+          "id": "kaleido_zoom",
+          "name": "Kaleido zoom",
+          "param": [
+            "fx_loop_kaleido",
+            "zoom"
+          ]
+        },
+        {
+          "id": "kaleido_x",
+          "name": "Kaleido X",
+          "param": [
+            "fx_loop_kaleido",
+            "centre_x"
+          ]
+        },
+        {
+          "id": "kaleido_y",
+          "name": "Kaleido Y",
+          "param": [
+            "fx_loop_kaleido",
+            "centre_y"
+          ]
+        },
+        {
           "id": "rgb_turn",
           "name": "RGB turn",
           "param": [
             "fx_loop_rgb",
             "rotate"
+          ]
+        },
+        {
+          "id": "rgb_red",
+          "name": "RGB red",
+          "param": [
+            "fx_loop_rgb",
+            "distance_r"
+          ]
+        },
+        {
+          "id": "rgb_green",
+          "name": "RGB green",
+          "param": [
+            "fx_loop_rgb",
+            "distance_g"
+          ]
+        },
+        {
+          "id": "rgb_blue",
+          "name": "RGB blue",
+          "param": [
+            "fx_loop_rgb",
+            "distance_b"
           ]
         },
         {
@@ -5213,6 +5382,30 @@
           ]
         },
         {
+          "id": "edge_softness",
+          "name": "Edge softness",
+          "param": [
+            "fx_loop_edges",
+            "softness"
+          ]
+        },
+        {
+          "id": "edge_width",
+          "name": "Edge width",
+          "param": [
+            "fx_loop_edges",
+            "width"
+          ]
+        },
+        {
+          "id": "edge_glow",
+          "name": "Edge glow",
+          "param": [
+            "fx_loop_edges",
+            "glow"
+          ]
+        },
+        {
           "id": "echo",
           "name": "Echo",
           "param": [
@@ -5221,11 +5414,83 @@
           ]
         },
         {
+          "id": "delay_taps",
+          "name": "Delay taps",
+          "param": [
+            "fx_loop_delay",
+            "taps"
+          ]
+        },
+        {
+          "id": "delay_hue",
+          "name": "Delay hue",
+          "param": [
+            "fx_loop_delay",
+            "hue_turn"
+          ]
+        },
+        {
+          "id": "delay_regen",
+          "name": "Delay regen",
+          "param": [
+            "fx_loop_delay",
+            "regeneration"
+          ]
+        },
+        {
+          "id": "delay_freeze",
+          "name": "Delay freeze",
+          "param": [
+            "fx_loop_delay",
+            "freeze"
+          ]
+        },
+        {
           "id": "send_mix",
           "name": "MilkDrop send",
           "param": [
             "fx_loop_preset",
             "source_mix"
+          ]
+        },
+        {
+          "id": "preset_zoom",
+          "name": "Preset zoom",
+          "param": [
+            "fx_loop_preset",
+            "zoom"
+          ]
+        },
+        {
+          "id": "preset_rotation",
+          "name": "Preset rotation",
+          "param": [
+            "fx_loop_preset",
+            "rot"
+          ]
+        },
+        {
+          "id": "preset_warp",
+          "name": "Preset warp",
+          "param": [
+            "fx_loop_preset",
+            "warp"
+          ]
+        },
+        {
+          "id": "preset_decay",
+          "name": "Preset decay",
+          "param": [
+            "fx_loop_preset",
+            "decay"
+          ]
+        },
+        {
+          "id": "preset_bypass",
+          "name": "Preset bypass",
+          "param": [
+            "fx_loop_preset",
+            "bypass"
           ]
         },
         {

@@ -527,6 +527,13 @@ case("CAMERA", "shows its panel while the tab's output routes its input, its con
      around=[node("cam", "GROUP", children=[
          node("pan", "XY", color=BASE), node("head_card", "BOX", color=(*BASE, 0.13), interactive=False),
          label("pan_name", interactive=False, color=WHITE)])])
+case("CAMERA", "a chain's panel shows while its Bus router has its input on Program, with no tab to tell it (#889)",
+     node("p_chain2_routes", tag="/lumensynth/r/program=1\ninput 2", visible=False), [
+         init(), expect({"p_chain2.visible": False}),
+         hear("/lumensynth/r/program", 2), expect({"p_chain2.visible": True, "f.color": list(BASE)}, took=[True], sent=[]),
+         hear("/lumensynth/r/program", 3), expect({"p_chain2.visible": False}, took=[True]),
+         hear("/lumensynth/r/preview", 2), expect({"p_chain2.visible": False}, took=[False], sent=[])],
+     around=[node("p_chain2", "GROUP", children=[node("f", "FADER", color=BASE)])])
 
 FX_A, FX_B = "/lumensynth/side_a_fx/mix", "/lumensynth/side_b_fx/mix"
 case("DOUBLE_TAP", "two taps send back where it was, then the reset",

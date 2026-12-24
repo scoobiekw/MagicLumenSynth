@@ -375,6 +375,11 @@ it is and whether it is there:
   controls; a Nest control moved in the builder stands in that one place whatever is routed;
 - the panel a Nest page's Popout opens is generated: its button (kind `popout`) moves and is
   deleted as any widget, what the panel holds isn't listed;
+- the panels of the chains a Group's Bus router picks between (the Performance instrument's FX
+  return tab: under the router's row, the Controls of the chain on Program, #889) are generated
+  too: the tab's rows are widgets, what a panel holds isn't listed, and the panels stay where the
+  generator put them, under the rows, while any of the generator's widgets is left on the tab
+  (Clear, or the last of them deleted, takes the panels too; Regenerate brings them back);
 - a PTZ camera's panel on a Nest page is one group in the generated layout, shown while its
   input is routed: it goes where its card goes, and a control moved off the card gets a group of
   its own, no bigger than the control and its name, shown for the same input (TouchOSC draws a
@@ -553,6 +558,8 @@ Not built yet:
 - a copy of what follows its page's tabs or routing (a Perform side's cards, a Nest control) on
   another page than its own;
 - what a Nest page's Popout opens: its controls aren't listed, moved or taken away one by one;
+- the panels of the chains a Group's Bus router picks between (#889): the same, and no widget
+  can be made to show for one chain alone;
 - typing a text on the controller (a text is shown);
 - one tab alone of what Perform shows on every tab (its strip).
 

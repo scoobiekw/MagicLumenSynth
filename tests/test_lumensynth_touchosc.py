@@ -1747,6 +1747,97 @@ def test_an_effects_bypass_a_group_already_shows_is_not_made_again(instrument):
     assert len(sending) == 1 and info["left_out"] == []
 
 
+# --- A Group whose Bus router picks between chains (scoobiekw/MagicLumenSynth#889)
+
+FX_CHAINS = [["fx_loop_fb", "fx_loop_twirl"], ["fx_loop_kaleido", "fx_loop_rgb"], ["fx_loop_edges", "fx_loop_delay"],
+             ["fx_loop_preset"]]             # the FX return's, by its Bus router's inputs
+
+
+def chain_panels(blob):
+    """(the page whose Bus router picks between chains, {input: (the box that shows its panel, the panel)})."""
+    for page in pages(blob):
+        name = prop(page, "name")
+        holder = next((n for n in page.findall("children/node") if prop(n, "name") == f"{name}_chains"), None)
+        if holder is not None:
+            kids = {prop(n, "name"): n for n in holder.findall("children/node")}
+            return page, {int(k.rsplit("_chain", 1)[1]): (kids[f"{k}_routes"], n) for k, n in kids.items()
+                          if not k.endswith("_routes")}
+    return None, {}
+
+
+def test_a_bus_router_picking_between_chains_of_its_groups_effects_is_told_by_the_wiring(instrument):
+    """The FX return's Bus router has a chain of the Group's own Effects on each input, each chain's
+    head fed from outside it: found by the wires, whatever anything is called. The Logo's picker
+    (clips: nothing feeds them) and the input Groups' (a camera and its standby clips) aren't."""
+    patch = instrument.patch()
+    pp = touchosc_export._Patch(patch, dict(instrument.graph.instances))
+    found = {g["id"]: touchosc_export.picked_chains(pp, g) for g in patch["groups"]}
+    assert {gid: f for gid, f in found.items() if f} == {"fx_loop": ("fx_loop_router", FX_CHAINS)}
+    for i in patch["instances"]:                        # by another name, the same
+        if i["id"].startswith("fx_loop"):
+            i["name"] = "Thing"
+    fx = next(g for g in patch["groups"] if g["id"] == "fx_loop")
+    assert touchosc_export.picked_chains(touchosc_export._Patch(patch, dict(instrument.graph.instances)), fx) == (
+        "fx_loop_router", FX_CHAINS)
+
+
+def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_on_program_alone(instrument):
+    """#889: the tab holds the Bus router's row and the Group's other rows, and under them one
+    panel for each chain, the one on Program shown: a group of that chain's controls and no
+    other's, beside a box that hears the router's Program and shows it (CAMERA_SCRIPT, as the
+    Nest page's camera panel). One chain at a time has the page's width: columns 100 wide where all
+    side by side had 48, an XY pad for each position."""
+    blob, info = instrument_layout(instrument)
+    page, panels = chain_panels(blob)
+    assert [text for text, name, _, _ in tab_row(blob) if name == prop(page, "name")] == ["FX return"]
+    own = {a.split("/")[2] for n in played(page) for a in paths(n)}
+    assert own == {"fx_loop_router", "fx_loop_return"}                     # the rows: the router's, the level's blend
+    assert sorted(panels) == [1, 2, 3, 4] and info["left_out"] == []
+    program = "/lumensynth/fx_loop_router/program"
+    for n, (box, group) in panels.items():
+        inside = [c for c in group.findall("children/node") if c.get("type") in TOUCHED]
+        assert {a.split("/")[2] for c in inside for a in paths(c)} == set(FX_CHAINS[n - 1])
+        assert prop(group, "visible") == ("1" if n == 1 else "0")          # chain 1 is on Program as the patch opens
+        assert prop(box, "script") == touchosc_export.CAMERA_SCRIPT and prop(box, "tag") == f"{program}=1\ninput {n}"
+        assert paths(box) == [program] and [m.findtext("send") for m in box.findall("messages/osc")] == ["0"]
+        assert prop(box, "visible") == "0" and prop(box, "interactive") == "0"
+        faders = [c for c in inside if c.get("type") == "FADER"]
+        assert faders and all(frame(c)[2] == 40 and frame(c)[3] >= 176 for c in faders)
+        columns = sorted(frame(c)[0] for c in faders)
+        assert min(b - a for a, b in zip(columns, columns[1:])) == 100      # the widest a page has (PITCH_MAX)
+    pads = {n: [paths(c)[:2] for c in group.findall("children/node") if c.get("type") == "XY"] for n, (_, group) in panels.items()}
+    assert [[a.split("/")[2:4] for a in pad] for pad in pads[1]] == [
+        [["fx_loop_fb", "offset_x"], ["fx_loop_fb", "offset_y"]], [["fx_loop_twirl", "centre_x"], ["fx_loop_twirl", "centre_y"]]]
+    assert len(pads[2]) == 1 and pads[3] == pads[4] == []
+    sending = [a for n in tree(blob).iter("node") for a in paths(n) if a.endswith("/bypass") and "/fx_loop_" in a]
+    assert sorted(sending) == sorted(f"/lumensynth/{i}/bypass" for chain in FX_CHAINS for i in chain)   # each once: the
+    # Nest page makes no second (the panel's new Controls carry no Performance mark, so it plays what it did)
+    assert instrument.apply_control_message(program, [3])                # made with another chain on Program: that one shown
+    instrument.set_time(0.2)
+    instrument.run_frame()
+    _, panels = chain_panels(instrument_layout(instrument)[0])
+    assert [n for n, (_, group) in panels.items() if prop(group, "visible") == "1"] == [3]
+    assert {prop(box, "tag").split("\n")[0] for box, _ in panels.values()} == {f"{program}=3"}
+
+
+def test_a_group_whose_chains_have_no_control_or_whose_own_arent_rows_keeps_its_page(instrument):
+    """The panel is for chains with Controls to show: with none of a chain's Controls in the Group
+    its page is laid out as any other Group's, and a Group whose own Controls don't make lines over
+    the panel (a fader of its own beside the chains') keeps every Control side by side."""
+    patch = instrument.patch()
+    fx = next(g for g in patch["groups"] if g["id"] == "fx_loop")
+    chains = {i for chain in FX_CHAINS for i in chain}
+    kept = fx["controls"]
+    fx["controls"] = [c for c in kept if c["param"][0] not in chains]
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
+    assert chain_panels(blob) == (None, {}) and "FX return" in info["pages"] and info["left_out"] == []
+    fx["controls"] = kept[:6] + kept[-2:] + [{"id": "under", "name": "Under", "param": ["fx_loop_return", "opacity1"]}]
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
+    assert chain_panels(blob) == (None, {}) and info["left_out"] == []
+    sent_to = {a.removesuffix("/norm") for n in tree(blob).iter("node") for a in paths(n)}
+    assert {"/lumensynth/fx_loop_return/opacity1", "/lumensynth/fx_loop_fb/decay"} <= sent_to
+
+
 def test_every_perform_view_entry_has_a_control_however_many_spill_off_the_strip(instrument):
     """Perform view entries beyond the strip's room go on Perform pages, whose tabs narrow the
     strip: drawn again till what spills stops changing, so none is lost on the way."""
@@ -1788,7 +1879,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output10" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 10)} <= addressed
-    assert info["laid_out"] == 302                      # 314 before the FX return's level and Aux, and its Color and Geometry gone (#882); 305 before the Colours page, three each of three patterns (#867); 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 330                      # 302 before each FX chain's Controls for its panel (#889); 314 before the FX return's level and Aux, and its Color and Geometry gone (#882); 305 before the Colours page, three each of three patterns (#867); 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -2159,7 +2250,7 @@ def test_each_module_stands_on_a_card_of_its_own(instrument, styled):
     a Bypass's card dims and shades its controls while it is on (BYPASS_SCRIPT)."""
     blob, _ = styled(instrument)
     seen = 0
-    for page in pages(blob) + setup_pages(blob):
+    for page in pages(blob) + setup_pages(blob) + [panel for _, panel in chain_panels(blob)[1].values()]:   # a chain's panel too (#889)
         kids = page.findall("children/node")
         cards = {prop(n, "name"): frame(n) for n in kids if (prop(n, "name") or "").endswith("_card")}
         boxes = list(cards.values())
