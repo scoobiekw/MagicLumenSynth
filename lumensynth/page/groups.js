@@ -8,7 +8,7 @@ function groupEdit(edits) {
   api("/api/edit", {edits}).then(r => { if (!r.ok) menubar.dialog("Group", r.error || "That edit can't apply"); });
 }
 // Right-click a parameter: where it shows, each a tick that says the place (the Perform view, its Group's
-// controls, the controller's pages, the Nest page), then its settings to copy and its OSC address.
+// controls, the controller's pages, the Source panel), then its settings to copy and its OSC address.
 function controlMenu(e, inst, p) {
   const g = ((STATE && STATE.graph && STATE.graph.groups) || []).find(g => g.members.includes(inst.id));
   e.preventDefault();
@@ -35,14 +35,14 @@ function performItem(iid, pid) {            // in the Perform view or not (#403)
 }
 function markItem(inst, pid) {             // its Performance mark (#552): not the Perform view; undoable
   const marked = (inst.performance || []).includes(pid);
-  return {label: "Show on Nest page when routed", checked: marked,
-          title: "A fader for it on the controller's Nest page, while a Matrix output there plays this source. For the few parameters you play live",
+  return {label: "Show on Source panel", checked: marked,
+          title: "A fader for it on the controller's Source panel, while the tab open there plays this source. For the few parameters you play live",
           fn: () => api("/api/edit", {edits: [{op: "mark_for_performance", param: [inst.id, pid], marked: !marked}]})
-            .then(r => { if (!r.ok) menubar.dialog("Show on Nest page when routed", r.error || "That edit can't apply"); })};
+            .then(r => { if (!r.ok) menubar.dialog("Show on Source panel", r.error || "That edit can't apply"); })};
 }
 function controllerItem(what, shown, group) {     // whether the controller layout shows it (#835; controller_flag.py): a parameter's, or a Group's Control's
   return {label: "Allow on controller", checked: shown,
-          title: "Unticked, the web controller and TouchOSC leave it out. Ticked, it shows where something puts it: the Perform view, the Nest page or "
+          title: "Unticked, the web controller and TouchOSC leave it out. Ticked, it shows where something puts it: the Perform view, the Source panel or "
             + (group ? "its Group's page, which shows its Group controls" : "a Group's page. This box is in no Group, so it has no page of its own"),
           fn: () => api("/api/edit", {edits: [{op: "on_controller", ...what, shown: !shown}]})
             .then(r => { if (!r.ok) menubar.dialog("Allow on controller", r.error || "That edit can't apply"); })};

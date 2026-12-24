@@ -453,12 +453,12 @@ A Layout document's page is generated (rebuilt from the patch whenever what it s
 _Avoid_: auto page, custom page, locked page
 
 **Page template**:
-A Layout document's page that several tabs share: each tab names a Group (Side A, Side B) or a Matrix router output (the Nest page's), and the page's widgets bind to "this tab's" one, so one edit changes every tab. A widget may also show on some of the page's tabs only, with an address for each (the Perform page, whose tabs each show their own modules' cards).
+A Layout document's page that several tabs share: each tab names a Group (Side A, Side B) or a Matrix router output (the Source panel's), and the page's widgets bind to "this tab's" one, so one edit changes every tab. A widget may also show on some of the page's tabs only, with an address for each (the Perform page, whose tabs each show their own modules' cards).
 _Avoid_: shared page, copy, Group (the tab's context, not the page)
 
 **Destination panel**:
-A Widget kind bound to one Matrix router output, as the Nest page's pickers play: that output's Filter's Sources as a 5x5 grid, the routed one lit, Take and the Feedback hold as the Matrix requires, the Sources after 25 in a row, and the routed input's Performance marks. The Nest page read from today's layout has those as widgets of their own instead (a crosspoint for each place, a mark fader or mark XY pad for each mark), so each can be moved.
-_Avoid_: router panel (the hardware), Nest picker (one use of it), Matrix grid (the pane's)
+A Widget kind bound to one Matrix router output, as the Source panel's pickers play: that output's Filter's Sources as a 5x5 grid, the routed one lit, Take and the Feedback hold as the Matrix requires, the Sources after 25 in a row, and the routed input's Performance marks. The Source panel read from today's layout has those as widgets of their own instead (a crosspoint for each place, a mark fader or mark XY pad for each mark), so each can be moved.
+_Avoid_: router panel (the hardware), Source panel picker (one use of it), Matrix grid (the pane's)
 
 **Unbound widget**:
 A widget of an edited page whose instance, parameter or Group is gone: it stays where it was, greyed, its old address shown in the builder and inert on stage, and binds again if the address comes back. Not stored: it is what its binding resolves to.
@@ -498,7 +498,7 @@ The Perform pane: the parameters picked for the show, from any instance, set lar
 _Avoid_: favourites, dashboard, macro panel
 
 **Performance mark**:
-An instance's own choice of the few parameters it offers to play live, kept per parameter: the TouchOSC export draws faders for the marked parameters of whatever generator a Matrix output routes, under that output's grid (scoobiekw/MagicLumenSynth#548). A fresh instance has its module's marks (a manifest's `"perform": true`; for a shader, its dialect's rule: MilkDrop's Zoom, Rotation, Warp, Move, Stretch, Decay, Time speed and Audio response, every ISF input, Shadertoy's time speed and mouse position); right-click a parameter > Show on Nest page when routed changes one, with Undo, and the patch keeps only the changes. Unlike the Perform view it is per instance, in the module's order, and shows nothing by itself.
+An instance's own choice of the few parameters it offers to play live, kept per parameter: the TouchOSC export draws faders for the marked parameters of whatever generator a Matrix output routes, under that output's grid (scoobiekw/MagicLumenSynth#548). A fresh instance has its module's marks (a manifest's `"perform": true`; for a shader, its dialect's rule: MilkDrop's Zoom, Rotation, Warp, Move, Stretch, Decay, Time speed and Audio response, every ISF input, Shadertoy's time speed and mouse position); right-click a parameter > Show on Source panel changes one, with Undo, and the patch keeps only the changes. Unlike the Perform view it is per instance, in the module's order, and shows nothing by itself.
 _Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favourite
 
 **On air**, **previewed**, **idle**:
@@ -630,7 +630,7 @@ A named set of 1 to n Crosspoints of one Matrix router, saved with the patch and
 _Avoid_: preset (one module's settings), look, scene
 
 **Filter** (a Matrix router's):
-Which inputs each of its outputs offers on that output's own panel (the TouchOSC layout's Nest page): a Source left unchecked for an output isn't drawn there, the rest packed from the first button, so each slot tab offers its own set and 25 buttons serve a bigger Matrix. Kept in the patch; it routes nothing and refuses no Crosspoint. The Matrix pane's Filter mode edits it (scoobiekw/MagicLumenSynth#640).
+Which inputs each of its outputs offers on that output's own panel (the TouchOSC layout's Source panel): a Source left unchecked for an output isn't drawn there, the rest packed from the first button, so each slot tab offers its own set and 25 buttons serve a bigger Matrix. Kept in the patch; it routes nothing and refuses no Crosspoint. The Matrix pane's Filter mode edits it (scoobiekw/MagicLumenSynth#640).
 _Avoid_: Visible point (the whole grid's, in the app), mask
 
 **Filter set**:
@@ -649,16 +649,16 @@ _Avoid_: output name (an Output is a module), alias, tag
 What a Router's input shows as: the Output label of the Matrix output wired into it (after the Matrix's name when the output has none: "Matrix 1 · Output 2"); else the name of the Group the source is in (when the Router isn't in it too); else the source's own name; with nothing wired, its number. The page's Router rows and Matrix grid and a TouchOSC export's buttons show it.
 _Avoid_: source name, input name
 
-**Nest page**:
+**Source panel**:
 The page of an exported TouchOSC layout that plays a Matrix router feeding the sides' source pickers, as the maintainer's rig's NestDrop pages did (scoobiekw/MagicLumenSynth#548): one tab on the master row per output it feeds (its Output label), all sharing the page; the output's Crosspoint as a 5x5 grid of the Matrix's first 25 inputs, a row of the inputs after them, and faders for the Performance marks of whatever the output routes, which follow the routing.
-_Avoid_: deck page, queue
+_Avoid_: Nest page (its name until 2026-12-24, from the NestDrop decks; ids and served scripts still say nest), deck page, queue
 
 **Popout**:
-The panel the Nest page's Colours (or More) button opens over its sources: the controls marked for performance of what the tab's output routes that the page's faders can't play (its colours, each with its opacity, choices, buttons). It follows the routing and the tab, and closes on something that has none; the faders stay in reach under it. All inputs of one kind (every Pattern) share one panel's controls.
+The panel the Source panel's Colours (or More) button opens over its sources: the controls marked for performance of what the tab's output routes that the page's faders can't play (its colours, each with its opacity, choices, buttons). It follows the routing and the tab, and closes on something that has none; the faders stay in reach under it. All inputs of one kind (every Pattern) share one panel's controls.
 _Avoid_: dialog, overlay
 
 **Colours page**:
-A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Nest page's Matrix, a card per source, which the Nest page has no room for, then of every other module in no Group (a pattern wired to nothing yet). It is for setting up a source before it is routed; the one routed has its colours on the Nest page's Popout too. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
+A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Source panel's Matrix, a card per source, which the Source panel has no room for, then of every other module in no Group (a pattern wired to nothing yet). It is for setting up a source before it is routed; the one routed has its colours on the Source panel's Popout too. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
 _Avoid_: palette page
 
 **Colour picker**:
@@ -670,11 +670,11 @@ Eight colours kept in the patch, so each look has its own set, offered under eve
 _Avoid_: palette (the controllers' own tab colours), swatches
 
 **Router page**:
-A page of its own, in the controller's Routing ▾ menu, for each Router outside the Groups that isn't a Nest page's Matrix, holding what is played with it during a show: a Matrix's Salvos and its outputs in use as a modal XY router panel (pick a destination, then a source), a Bus router's Program and Preview; and its Take, a Matrix's only where Use take was on when the layout was made. Spare outputs (nothing wired from them, no Output label) are left off. Its tile is the Router's short label (the Destinations' page is "Dest").
+A page of its own, in the controller's Routing ▾ menu, for each Router outside the Groups that isn't a Source panel's Matrix, holding what is played with it during a show: a Matrix's Salvos and its outputs in use as a modal XY router panel (pick a destination, then a source), a Bus router's Program and Preview; and its Take, a Matrix's only where Use take was on when the layout was made. Spare outputs (nothing wired from them, no Output label) are left off. Its tile is the Router's short label (the Destinations' page is "Dest").
 _Avoid_: Routing page (it was Setup's dump of every Router's controls, before Routing settings)
 
 **Routing settings**:
-The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Nest page's Matrix included), and for one that picks between its Group's chains (the FX return's), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
+The controller's Setup page for what is set once before a show, not played: a line per Router outside the Groups (Source panel's Matrix included), and for one that picks between its Group's chains (the FX return's), its short label, its Quantize (Now, Beat, Bar) and a Matrix's Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
 _Avoid_: Routing (the top bar's menu of Router pages)
 
 **Bus**:

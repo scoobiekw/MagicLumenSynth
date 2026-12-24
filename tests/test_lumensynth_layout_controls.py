@@ -142,7 +142,7 @@ def test_what_a_kind_cant_play_is_refused_and_says_why(rig):
                       (drawn(rig, rig.fresh)[SATURATION][0]["bind"], "plays that already")):
         with pytest.raises(Error, match=why.replace("(", r"\(")):
             do(rig, None, do="bind", id=SATURATION, bind=bind)
-    nest = next(p for p in rig.fresh["pages"] if p["title"] == "Nest")
+    nest = next(p for p in rig.fresh["pages"] if p["title"] == "Source panel")
     mark = next(w for w in nest["widgets"] if w["kind"] == "mark_fader")
     with pytest.raises(Error, match="routing"):
         do(rig, None, page=nest["id"], do="bind", id=mark["id"], bind={"address": HUE})

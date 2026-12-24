@@ -15,7 +15,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 | Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
 | Master | the composition's level, magenta, at the right | the level named Master, as the others, under its Group's tab |
 | Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, the lowest control, 20 clear under it |
-| Faders | 18-40 wide; 43-80 pitch | 30-52 wide; 48-100 pitch on a page (as wide as it has room for), 55-73 on the Nest page |
+| Faders | 18-40 wide; 43-80 pitch | 30-52 wide; 48-100 pitch on a page (as wide as it has room for), 55-73 on the Source panel |
 | XY pads | square, 113-240 (Cam pages: 240, bottom right) | as tall as the faders they stand with, square where they fit |
 | Smallest touch target | 17 x 20 (a page's toggles) | 20 px either way; on Perform and Setup a button or a row's step 44 (a standard iPad's 44 pt) |
 
@@ -25,7 +25,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    the rig's master pager along the bottom (research of 2026-12-20, "Choice C"): there its tabs sat
    10 px under the crossfader, in the iPad's bottom gesture area (#686). The bar, as iPadOS puts its
    own tab bar, holds four labelled items 44 high: **Perform** at the left, one tap; **Inputs ▾**
-   (the Nest page's slot tabs, and the Colours page), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
+   (the Source panel's slot tabs, and the Colours page), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
    at the far right (Setup's tabs), each a menu of colour tiles (at least 44 either way) that
    closes when a page is picked or the screen under the bar is pressed. While a menu's page shows,
    its own tab shows in the bar too, and stays there after, so going back is one tap (the
@@ -69,7 +69,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 3. **An X and its Y are one XY pad**, on the addresses the two faders had (feedback drives both
    axes): floats of one instance whose ids differ only in a last `x` and `y` (`position_x` and
    `position_y`, `dx` and `dy`, `iMouse.x` and `iMouse.y`, `offset_x` and `offset_y`), and a PTZ
-   head's `pan` (X) and `tilt` (Y), whichever comes first. On every page: the Perform pages, Setup's, and the Nest page,
+   head's `pan` (X) and `tilt` (Y), whichever comes first. On every page: the Perform pages, Setup's, and the Source panel,
    where the pads stand just after the routed input's own last fader (a PTZ camera's controls there
    are its Setup page's, laid out as there with no name over them, its preset buttons beside them), moving as the routed input changes, so an input with fewer faders gives its pads their
    room; as tall as the faders, square where they fit (the faders close up to 43 for the input that
@@ -77,7 +77,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    places, a pad takes one). Its name under it: "X / Y".
    A Perform or Setup page's fader has its name inside its foot, white, sized to its column, as the
    strip's levels show theirs, so the fader runs its column's full height (the maintainer's choice
-   over the rig's name under it); the Nest page's faders keep theirs under them for now. A page
+   over the rig's name under it); the Source panel's faders keep theirs under them for now. A page
    fader is half its column wide, up to 40, with as much room between, and a button a 44 px square,
    as the rig's effect pages (20 wide on 40; the maintainer: narrower, more space between).
    Pads are as big as their page allows (the maintainer: "Big XY pads, long faders preferred"): a
@@ -134,9 +134,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
       (`/lumensynth/<matrix>/salvo/loaded`). A **Safe** Salvo (its name starts with the word Safe)
       can't be hit by accident: at the far right, at least two touch targets from the others, red,
       and it loads only when held (0.6 s, its ring filling), as a Feedback crosspoint does.
-    - The Nest page: the Source matrix's Salvos in a row under the Re-entries, 44 px tall, in the
+    - The Source panel: the Source matrix's Salvos in a row under the Re-entries, 44 px tall, in the
       grid's columns where they fit; the faders start under it, their bottoms the rig's.
-    - Every Matrix outside the Groups other than the Nest page's (the Destinations) gets a
+    - Every Matrix outside the Groups other than the Source panel's (the Destinations) gets a
       **Router page** in Routing ▾ (GLOSSARY.md): its Salvos, if any, along the top, two targets
       tall; under them (or from the top) a **modal XY panel**: only the destinations in use at first,
       each showing the source routed there; a press swaps them for the sources (the one it shows
@@ -153,8 +153,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     both, each 44 px either way on a full-height page, always full in their own colour. A tap picks
     one; a hold (0.6 s) turns it into the colour shown and stores that. The pad and the fader are
     drawn in the colour picked, not the tab's. A picker is 194 to 300 wide, wider with the page's
-    columns. The colours of what feeds the Nest page are on a page of their own, **Colours** in
-    Inputs ▾: the Nest page's one set of controls has no room for them.
+    columns. The colours of what feeds the Source panel are on a page of their own, **Colours** in
+    Inputs ▾: the Source panel's one set of controls has no room for them.
 13. **A tab shows the chain that is on air** (#889, the maintainer's ask: "Router control to choose
     chain. Panel for selected fx chains controls"). Where a Group's Bus router picks between
     chains of the Group's own Effects (each input in use fed by a run of its members, the first
@@ -165,7 +165,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     Controls of the chain on Program, laid out as a page of that chain alone would be, so its
     columns spread to the page's width. It follows Program whoever changes it (the row, the other
     controller, the app, a Take), by the feedback of the router's Program (CAMERA_SCRIPT, as the
-    Nest page's camera panel is shown). A Group with no such router, one whose chains have no
+    Source panel's camera panel is shown). A Group with no such router, one whose chains have no
     Control, or one with a Control of its own that isn't a row keeps its page as rule 9 lays it out.
 
 ## Not yet

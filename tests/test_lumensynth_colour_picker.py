@@ -189,7 +189,7 @@ def test_a_patch_with_no_marked_colour_has_no_colours_page(host):
     assert not pickers(doc) and "Colours" not in info["master"]
 
 
-# --- the Nest page's popout
+# --- the Source panel's popout
 
 def many_patterns(more=5):
     """The Performance instrument with `more` patterns besides its three, on its Sources' free inputs."""
@@ -203,7 +203,7 @@ def many_patterns(more=5):
 
 
 def popout(root):
-    """(the Nest page's popout's button, {panel's name: its GROUP}) of a layout's tree."""
+    """(the Source panel's popout's button, {panel's name: its GROUP}) of a layout's tree."""
     nodes = list(every(root))
     button = next(n for n in nodes if prop(n, "script") == touchosc_export.POPOUT_SCRIPT)
     panels = {line.split()[1] for line in prop(button, "tag").split("\n")[2:]}

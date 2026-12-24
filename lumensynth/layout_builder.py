@@ -6,7 +6,7 @@ store, and what it did, for Undo.
     {"do": "move", "page": id, "id": widget id, "frame": [x, y, w, h]}
         where the widget stands on the canvas now, and how big (a container resized scales its
         widgets with it; a container takes its widgets
-        with it; a Nest control stands there whatever its output routes)
+        with it; a Source panel control stands there whatever its output routes)
     {"do": "remove", "page": id, "id": widget id}       a container goes with its widgets
     {"do": "add", "page": id, "bind": as "bind"'s, "at": its corner, [x, y], or "centre": [x, y]}
         a control of a parameter of the patch, or of a pad's pair, whether the generator made one
@@ -14,8 +14,8 @@ store, and what it did, for Undo.
     {"do": "add", "page": id, "from": widget id, "at" or "centre": [x, y]}
         a copy of a widget the generator makes, of any page, added to this one where every tab
         shows it, on the canvas and at most a third of it either way; or of a module's card, whole
-        and as big as it is, with a widget for each of its controls, then edited singly. A Nest
-        control, or one that plays something else on each tab (or a card with one), is added to its
+        and as big as it is, with a widget for each of its controls, then edited singly. A Source
+        panel control, or one that plays something else on each tab (or a card with one), is added to its
         own page alone, on the tabs its original shows on
     {"do": "add", "page": id, "whole": a Group's or a module's id, "at" or "centre": [x, y]}
         all of it, as a card holding a widget for each of its controls that on_controller leaves on
@@ -185,7 +185,7 @@ def _called(w):
     words = _plays(w)
     if words:
         return words[-1].replace("_", " ").capitalize()
-    last = w["id"].rsplit("/", 1)[-1]               # a Nest mark, a crosspoint: which of them
+    last = w["id"].rsplit("/", 1)[-1]               # a Source panel mark, a crosspoint: which of them
     if w["kind"] == controller_layout.CONTAINER and not w["id"].startswith(ADDED):
         return last.replace("_", " ").capitalize()  # a module's card: its instance
     return (w["kind"].replace("_", " ") + (f" {last}" if last.isdigit() else "")).capitalize()
@@ -205,7 +205,7 @@ def _move(doc, page, op):
         if w["kind"] == controller_layout.CONTAINER and resized:        # a card resized: its widgets with it
             controller_layout.scaled(w["widgets"], width / w["frame"][2] if w["frame"][2] else 1, height / w["frame"][3] if w["frame"][3] else 1)
         w["frame"] = [x - ox, y - oy, width, height]
-        if "moves" in (w.get("settings") or {}):    # a Nest control: one place now, whatever is routed
+        if "moves" in (w.get("settings") or {}):    # a Source panel control: one place now, whatever is routed
             w["settings"] = {k: v for k, v in w["settings"].items() if k != "moves"}
     controller_layout.mark_edited(page, scopes)
     return f"{'Resize' if resized else 'Move'} {_called(parts[0][0])}"
@@ -736,7 +736,7 @@ def _as_copy(w, kinds, follows):
     widget}) each is a copy of, where a control like it isn't found by what it plays ("of":
     layout_tree._sources). `follows`: it may play something else on each tab."""
     w.pop("tabs", None)
-    base, settings = w["id"].rstrip("~"), {k: v for k, v in (w.get("settings") or {}).items() if k != "moves"}     # a Nest control stands in one place
+    base, settings = w["id"].rstrip("~"), {k: v for k, v in (w.get("settings") or {}).items() if k != "moves"}     # a Source panel control stands in one place
     if base in kinds and (w["kind"] in (controller_layout.CONTAINER, *layout_tree.NAMING) or follows and layout_tree.uncopied(kinds[base])):
         settings["of"] = kinds[base]["id"]
     w.pop("settings", None)

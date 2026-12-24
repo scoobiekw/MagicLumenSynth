@@ -218,7 +218,7 @@ def order(doc, fresh, page, op):
 
 
 def _routed(page):
-    """Whether `page`'s tabs are a Matrix's outputs (a Nest page's), which nothing else can be a tab beside."""
+    """Whether `page`'s tabs are a Matrix's outputs (a Source panel's), which nothing else can be a tab beside."""
     return any("output" in t for t in page.get("tabs", []))
 
 

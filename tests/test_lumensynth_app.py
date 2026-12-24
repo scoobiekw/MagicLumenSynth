@@ -2050,7 +2050,7 @@ def test_the_perform_view_is_in_the_state_gets_its_pane_and_the_page_builds_it(a
 
 
 def test_an_instances_performance_marks_are_in_the_state_and_the_page_toggles_them(app):
-    # scoobiekw/MagicLumenSynth#552: right-click a parameter > Show on Nest page when routed (not the Perform view)
+    # scoobiekw/MagicLumenSynth#552: right-click a parameter > Show on Source panel (not the Perform view)
     mixer = next(i for i in app.json("/api/state")["instances"] if i["module_id"] == "mixer")
     assert mixer["performance"] == ["crossfade"]
     mark = {"op": "mark_for_performance", "param": [mixer["id"], "crossfade"], "marked": False}
@@ -2061,7 +2061,7 @@ def test_an_instances_performance_marks_are_in_the_state_and_the_page_toggles_th
         assert app.post("/api/edit", {"edits": [{**mark, "marked": True}]})["ok"]
     assert instance(app.json("/api/state"), mixer["id"])["performance"] == ["crossfade"]
     page = app.get("/")[0].decode()
-    for hook in ('"Show on Nest page when routed"', '"mark_for_performance"', "markItem(inst, p.id)"):
+    for hook in ('"Show on Source panel"', '"mark_for_performance"', "markItem(inst, p.id)"):
         assert hook in page, hook
 
 

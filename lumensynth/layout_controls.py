@@ -146,7 +146,7 @@ class Maker:
 
     def gone(self, widget, tabs=()):
         """The address, or the Matrix, that `widget` plays when nothing it plays is in the patch,
-        else None. `tabs`: its page's: a Nest control ("{matrix}") plays their Matrix's outputs."""
+        else None. `tabs`: its page's: a Source panel control ("{matrix}") plays their Matrix's outputs."""
         named = [m for m in ((widget.get("settings") or {}).get("matrix"), (widget.get("bind") or {}).get("matrix")) if isinstance(m, str)]
         ids = [m for m in named if not m.startswith("{")] or [t["matrix"] for t in tabs if named and t.get("matrix")]
         if ids:

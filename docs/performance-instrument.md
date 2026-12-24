@@ -344,7 +344,7 @@ Composition tab, as tall as the others, the levels running down to the crossfade
 (#532). The room once kept for the looks (#528) went to the levels, as the maintainer asked. The tabs are A1, A2, A FX, A Kaleido, B1, B2,
 B FX, B Kaleido, Logo, Mirrors, FX return (#882: the chains' Bus router and, under its row, the Controls of the chain on Program, #889; the level under the tab), Composition; under them, along the bottom, a master row, as the rig's outer pager: a
 slot tab for each output of the Source matrix (Cam 1, Cam 2, PTZ, Deck 1, Deck 2, Clip, FX, FX
-send, Aux; #548), then Dest, then Perform, then Setup. The slot tabs share one **Nest page**, the rig's Nest One:
+send, Aux; #548), then Dest, then Perform, then Setup. The slot tabs share one **Source panel**, the rig's Nest One:
 the output's crosspoint as a 5x5 grid of the Sources, named by their labels (#551), where the rig
 has its 25 queue buttons (rows 34 high on a 50 pitch, the rig's 40 on 60, so a row of the
 Re-entries fits under them), and under them the rig's 14 faders (closer together where X/Y pads stand beside them), playing what the output routes:
@@ -364,12 +364,12 @@ blend mode), then an FX mix over the effects, then the kaleidoscope's mix; and t
 layer 1 opacity is the Master. Each colour section has an Invert. As in the rig, every tab has a colour of its own (#568),
 which its level, its page's controls and the strip's take share, and an X with its Y is one XY pad on every page
 (`docs/touchosc-style.md` gives the rules the tests check). The instrument patch lays out all 290 of its controls (and the
-effects' Bypasses, and the Nest page's faders and pads) in 803 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
+effects' Bypasses, and the Source panel's faders and pads) in 803 TouchOSC nodes (the hand-made layout had 884). Labels are baked in, each named after its control,
 for #526 to drive. The Destinations Matrix (#638) has a page of its own under the Dest tab (#632), as a router's
 panel: its Salvos (Show, Clean; Safe: Logo and Safe: Cam 1 apart at the right, red, held to load)
 over a modal XY panel: the destinations (Projector, NDI, Clean, Record), each showing its source;
 pick one, then punch a source, and it goes back to the destinations. A Source matrix Salvo would
-have a row of its own on the Nest page.
+have a row of its own on the Source panel.
 
 ## 5. Build order
 
@@ -392,7 +392,7 @@ Sub-issues of #523, the tracking issue:
 | 1 | #533 The instrument patch from what exists | (#531 for its FX chain) |
 | 2 | #534 Paged TouchOSC export with the strip | #533, #526 |
 | 2 | #526 Feedback sends labels | |
-| 2 | #548 The Source matrix and the Nest page | #534, #551, #552, #553 |
+| 2 | #548 The Source matrix and the Source panel | #534, #551, #552, #553 |
 | 2 | #551 Matrix input and output labels | |
 | 2 | #552 Parameters marked for performance | |
 | 2 | #553 Confirm a crosspoint that feeds back | |

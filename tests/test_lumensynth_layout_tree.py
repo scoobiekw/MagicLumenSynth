@@ -145,7 +145,7 @@ def test_a_card_moved_takes_its_controls_with_it(instrument):
 
 
 def test_a_nest_pad_moved_stands_there_whatever_its_output_routes(instrument):
-    """A Nest control stands where its tag says for each routed input ("moves"): moved in the
+    """A Source panel control stands where its tag says for each routed input ("moves"): moved in the
     builder it has one place, and its tag says that for every input."""
     root, _, fresh = instrument
     wid = "nest:sources/mark_xy/1"
@@ -656,7 +656,7 @@ def test_the_app_exports_the_layout_as_the_patchs_document_arranges_it(tmp_path)
     assert again == plain                                   # nothing edited: the file as before
 
 
-# --- a PTZ camera's panel on the Nest page (scoobiekw/MagicLumenSynth#840): a group the layout
+# --- a PTZ camera's panel on the Source panel (scoobiekw/MagicLumenSynth#840): a group the layout
 # shows while a tab's output routes the camera's input, by the box beside it, <group>_routes
 
 ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"

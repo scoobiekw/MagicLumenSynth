@@ -22,14 +22,14 @@ output: its label, #551). Colours and text have no control, so they are left out
 nothing is left out for want of room. docs/touchosc-style.md has the rules the layout keeps
 (the rig's): tab rows under what they pick, a colour per tab, X/Y pairs as XY pads (#568).
 
-A Matrix feeding the sides' source pickers gets a Nest page instead (#548, see "The Nest page"):
+A Matrix feeding the sides' source pickers gets a Source panel instead (#548, see "The Source panel"):
 a tab per output it feeds on the master row, the output's crosspoint as the rig's 5x5 grid, and faders
 that follow what it routes. The inputs' Groups and the Routing settings go under Setup, a master
 tab with a tab row of its own. Perform, the bar's way back to the show, takes the colour of the
 Master's tab (Composition's), where there is one.
 
 A Matrix's Salvos (matrix.py) are buttons that load them, lit for the one loaded last, a Safe one
-set apart and held (#632, see "A Matrix's Salvo buttons"): on the Nest page a row under its grid;
+set apart and held (#632, see "A Matrix's Salvo buttons"): on the Source panel a row under its grid;
 on the page of its own that any other Matrix outside the Groups gets (the Destinations), over a
 modal XY router panel (pick a destination, then a source).
 
@@ -1421,7 +1421,7 @@ def salvo_frames(names, frame, columns=None):
     each as wide as the room shares out, up to SALVO_MAX, and BUTTON at the least. More than one
     line holds at that: as many lines as they need in the frame's height, BUTTON wide cells filled
     from the top left, the Safe ones from the bottom right, two cells (SAFE_GAP or more) free
-    between. `columns`: [(x, w)] of a grid over them (the Nest page's): where they fit with a
+    between. `columns`: [(x, w)] of a grid over them (the Source panel's): where they fit with a
     column free between the two kinds, one a column, so they line up with it."""
     x, y, w, h = frame
     plain = [n for n in names if not is_safe(n)]
@@ -1461,7 +1461,7 @@ def salvo_buttons(name, inst, frame, colour, columns=None):
     return out
 
 
-# --- The Nest page (MagicLumenSynth#548)
+# --- The Source panel (MagicLumenSynth#548)
 #
 # As the rig's Nest One and Nest Two pages (NestDrop's 5x5 queue over its deck's faders), for each
 # output of a Matrix that feeds the sides' source pickers: one page the master row's slot tabs share
@@ -1824,7 +1824,7 @@ end
 """
 
 
-NEST_PRESETS = 8                        # a PTZ camera's preset buttons on the Nest page (#668): presets 1-8
+NEST_PRESETS = 8                        # a PTZ camera's preset buttons on the Source panel (#668): presets 1-8
 NEST_PRESET_ROWS = 4                    # in rows of this many columns' worth, down the faders' height
 NEST_PRESET_COLUMNS = 2
 NEST_CAMERA_LEAVES = ("preset", "recall", "store")      # a camera's Controls its preset buttons stand for
@@ -2181,14 +2181,14 @@ def nest_name_size(text):
 
 
 def nest_salvo_row():
-    """The Nest page's row of Salvo buttons (#632), (x, y, w, h): under the Re-entries' row, across
+    """The Source panel's row of Salvo buttons (#632), (x, y, w, h): under the Re-entries' row, across
     the grid's width, a touch target (BUTTON) tall."""
     x0, y0, w, h, dx, dy = NEST_BUTTON
     return (_nest(x0), _nest(y0 + NEST_GRID * dy + h) + GAP, _nest((NEST_GRID - 1) * dx + w), BUTTON)
 
 
 def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, shapes=None, popout=False):
-    """The Nest page's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
+    """The Source panel's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
     row], [`re_entries` buttons on the row under them, across the grid's width], [`faders` faders],
     [their names], [XY pads], [their names]), the last two one list per shape. `shapes`
     [(faders, pads)] is what each input plays (default: the one, `faders`, `pads`); the faders
@@ -2240,7 +2240,7 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
 
 
 def nest_popout_button(salvos):
-    """The frame of the Nest page's popout's button: the last column of the faders' row, at its top."""
+    """The frame of the Source panel's popout's button: the last column of the faders' row, at its top."""
     return (_nest(NEST_PAGE_W - NEST_FADER[0] - NEST_POPOUT_W), _nest_faders_top(salvos), _nest(NEST_POPOUT_W), 2 * BUTTON)
 
 
@@ -2284,7 +2284,7 @@ def _nest_more(pp, inst, port):
 
 
 def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
-    """The Nest page's popout: its button, <page>_popout (POPOUT_SCRIPT), and a panel over the sources for
+    """The Source panel's popout: its button, <page>_popout (POPOUT_SCRIPT), and a panel over the sources for
     each kind of input in `more` {input number: _nest_more's}, hidden, the inputs of a kind (the same
     controls, a choice's steps too: many patterns) sharing one's controls, a target each, as a page shares its tabs'."""
     kinds = {}
@@ -2335,7 +2335,7 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
 
 
 def nest_camera(pp, name, inst, port, camera, salvos):
-    """A PTZ `camera`'s panel on the Nest page (the maintainer's choice: its Setup page's layout,
+    """A PTZ `camera`'s panel on the Source panel (the maintainer's choice: its Setup page's layout,
     without the name over it): (its frame, [(item, frame in it)] laid out as there, the preset
     buttons' frames on the page). Its frame is its controls' alone, clear of the grid's touches.
     It holds the camera's Controls of the Group feeding Matrix `inst`'s `port` (of a camera in no
@@ -2388,7 +2388,7 @@ def nest_camera(pp, name, inst, port, camera, salvos):
 
 
 def nest_items(played, most=NEST_FADERS):
-    """What an input plays on the Nest page as (faders, XY pads): `played` [(name, (instance,
+    """What an input plays on the Source panel as (faders, XY pads): `played` [(name, (instance,
     parameter))] with each X and its Y (xy_pair, either first) made one pad, ((name, ip), (name, ip))
     the X first, in order; at most `most` of them, a pad counting as one."""
     used, faders, pads = set(), [], []
@@ -2408,7 +2408,7 @@ def nest_items(played, most=NEST_FADERS):
 
 
 def _played(pp, inst, port):
-    """What a Matrix input plays on the Nest page's faders: [(name, (instance, parameter))], its
+    """What a Matrix input plays on the Source panel's faders: [(name, (instance, parameter))], its
     floats marked for performance (performance_marks.py); nest_items caps them. An input fed from a
     Group the Matrix isn't in: that Group's Controls whose parameters are marked, by Control name."""
     src = inst.wires.get(port)
@@ -2433,7 +2433,7 @@ THUMB = "thumb"                         # a served control's pictures (#768): se
 
 def thumb_word(inst, instances):
     """Router `inst`'s pictures, for a THUMB property: "<input number>=<picture> ..." of each input
-    whose picture is known. A Nest button carries its Matrix's, and shows the picture of whichever
+    whose picture is known. A Source panel button carries its Matrix's, and shows the picture of whichever
     input it shows (its tab's, packed by a Filter: the page's port of NEST_BUTTON_SCRIPT works that
     out); a Bus router's row of inputs one per tab, "|" between them (CHOICE_SCRIPT's port).
 
@@ -2465,7 +2465,7 @@ def thumb_word(inst, instances):
 
 
 def nest_places(inst, port, re_entries):
-    """What a Nest page's 25 grid places offer on output `port`'s slot tab, [input number or 0
+    """What a Source panel's 25 grid places offer on output `port`'s slot tab, [input number or 0
     (none)] (#640): with no Filter on it, inputs 1-25 in their places, as the rig's; with one, its
     checked Sources (matrix.shown_inputs) packed from the first place: every wired input but the
     Re-entries' row's (`re_entries`), past 25 too, so 25 places serve a bigger Matrix. As
@@ -2480,7 +2480,7 @@ def nest_places(inst, port, re_entries):
 
 
 def recall_buttons(name, inst, frame, colour, columns=None):
-    """A Nest page's row of Matrix `inst`'s Salvos (salvo_buttons) then its Filter sets (#640): a
+    """A Source panel's row of Matrix `inst`'s Salvos (salvo_buttons) then its Filter sets (#640): a
     button each that loads it (SALVO_SCRIPT, on the Filter set addresses), lit while the host says
     it was loaded last. Named <name>_salvo<k> and <name>_filterset<k>, in the patch's order."""
     salvos, sets = list(matrix.salvos(inst)), list(matrix.filter_sets(inst))
@@ -2505,13 +2505,13 @@ def _marked(inst):
 
 
 def frame_line(n, frame):
-    """A Nest control's tag line "at <input>=<x> <y> <w> <h>": its frame while the output routes
+    """A Source panel control's tag line "at <input>=<x> <y> <w> <h>": its frame while the output routes
     input n (NEST_FADER_SCRIPT and PRESET_SCRIPT move it there, its name or ring and label too)."""
     return f"at {n}=" + " ".join(str(v) for v in frame)
 
 
 def _nest_nodes(pp, name, inst, ports, colour):
-    """The Nest page's controls for Matrix `inst`, played by the slot tabs of its outputs `ports`
+    """The Source panel's controls for Matrix `inst`, played by the slot tabs of its outputs `ports`
     (in tab order): the grid, the Re-entries' row and the faders (see above)."""
     crosspoints = [PARAM_ADDRESS.format(instance=inst.id, param=port) for port in ports]
     loops = matrix.feedback(inst, pp.instances, every_route=True)
@@ -2682,7 +2682,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   layout). Every other Group gets a tab each, the one holding the level named Master last. A Bus router outside the Groups that feeds one Group's members (a
 #   side's source picker) goes with that Group.
 # - Under it all, the master row along the screen's bottom (as the rig's outer pager, #568): the
-#   Nest page's slot tabs (#548), Perform (the pages and the strip), then Setup: a page of its own for each Group feeding the source
+#   Source panel's slot tabs (#548), Perform (the pages and the strip), then Setup: a page of its own for each Group feeding the source
 #   pickers, directly or through the Matrix (the inputs: UVC Camera 1, ..., the FX return), then
 #   Routing settings (the Quantize and Use take of the Bus routers and Matrices outside the Groups):
 #   set up apart from the performance, no map to keep in mind, over a tab row of their own.
@@ -2698,7 +2698,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 # - A Group whose Bus router picks between chains of its members (#889: the FX return's four chains)
 #   has that router's row and, under it, the controls of the chain on Program alone, in the room
 #   the other chains' would take: a group per chain, shown by what is routed (CAMERA_SCRIPT, as the
-#   Nest page's PTZ camera panel is), whoever changes Program.
+#   Source panel's PTZ camera panel is), whoever changes Program.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
 # <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
 # follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT, CROSSPOINT_SCRIPT and NEST_BUTTON_SCRIPT for the inputs), so a
@@ -2736,7 +2736,7 @@ TOP_H = 56                              # the top bar (#727): Perform, Inputs �
 BAR_Y, BAR_ITEM_H = 6, 44               # 44 tall (a standard iPad's touch target), as iPadOS puts its tab bar
 CLEAR = 20                              # the screen's bottom kept clear for the Home indicator (#686): nothing under
 BODY_H = SIZE[1] - TOP_H - CLEAR        # a page under the bar (a Matrix's, Setup's), over that margin
-NEST_H = 718                            # the Nest page: the rig's positions scaled, its grid's top clear of the bar
+NEST_H = 718                            # the Source panel: the rig's positions scaled, its grid's top clear of the bar
 NEST_Y = SIZE[1] - CLEAR - NEST_H - 4   # (its names' foot in the margin's top: text, nothing to touch)
 PAGE_H = 324                            # in Perform, the pages, under the bar, over the tab row
 SETUP_PAGE_H = BODY_H                   # a Setup page: Setup's tabs are its menu's (the bar's Setup ▾)
@@ -4496,7 +4496,7 @@ def chain_rank(patch):
 
 def _nests(pp, pickers):
     """{Matrix id: [its wired outputs, in order]} for each Matrix outside the Groups that feeds one
-    of the sides' source pickers (`pickers`): a Nest page each (#548), a slot tab per output."""
+    of the sides' source pickers (`pickers`): a Source panel each (#548), a slot tab per output."""
     out = {}
     for i in pp.patch["instances"]:
         inst = pp.instances.get(i["id"])
@@ -4511,8 +4511,8 @@ def _nests(pp, pickers):
 
 def plan(patch, instances):
     """(strip slots, pages, tabs, master tabs, left out). A page is {"targets": n, "top": whether it
-    is a master tab's (full height), "items": [(item, frame)]}, a Nest page's with "nest": (Matrix id,
-    [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Nest's) with
+    is a master tab's (full height), "items": [(item, frame)]}, a Source panel's with "nest": (Matrix id,
+    [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Source panel's) with
     "matrix": (its id, [the Slots of its crosspoints in use, Take, Use take, Quantize]), the page
     of a Group whose Bus router picks between chains with "panels" (_chain_panels, #889); a
     tab is (text, page index, target 1..n), a master tab (text, page index, "slot" | "matrix" | "colours" |
@@ -4580,7 +4580,7 @@ def plan(patch, instances):
     placed = {g["id"] for gs in copies for g in gs}
     pickers = {rid for gs in copies for g in gs for rid in gathered.get(g["id"], [])}
     nests = _nests(pp, pickers)                     # the Matrices feeding the pickers: {id: [their outputs fed]}
-    for mid in nests:                               # their crosspoints are on the Nest page; a variadic Matrix's
+    for mid in nests:                               # their crosspoints are on the Source panel; a variadic Matrix's
         seen.update((mid, p.id) for p in instances[mid].manifest.parameters    # spare output (nothing wired
                     if _crosspoint(instances[mid], p))                          # from it): none to route
     def feeding(into):
@@ -4699,10 +4699,10 @@ def plan(patch, instances):
         return out
 
     # Routing ▾ and Setup's Routing settings (GLOSSARY.md): a Router outside the Groups that isn't a
-    # Nest's gets a page of its own in Routing ▾, what is played in a show (a Matrix's crosspoints in
+    # Source panel's gets a page of its own in Routing ▾, what is played in a show (a Matrix's crosspoints in
     # use, a Bus router's Program and Preview, and Take, a Matrix's only where Use take is on); each
-    # Router's Quantize and Use take, set once, a line each on the Routing settings page (with a Nest
-    # Matrix's Take while its Use take is on: the Nest page has no room). touchosc_serve's
+    # Router's Quantize and Use take, set once, a line each on the Routing settings page (with a Source panel
+    # Matrix's Take while its Use take is on: the Source panel has no room). touchosc_serve's
     # patch_signature keeps each Matrix's Use take, so the layout is made again as it flips
     own_pages, settings = {}, []
     for i in patch["instances"]:
@@ -4721,7 +4721,7 @@ def plan(patch, instances):
                 play = {"program", "preview", "take"}
             own_pages[inst.id] = basic_slots(inst, before=False, pids=play)
         nest_take = (matrix.TAKE,) if i["id"] in nests and inst.values.targets.get(matrix.USE_TAKE) else ()
-        line = basic_slots(inst, before=False, pids=SETTINGS + nest_take)    # a Nest's Take: no room on its page
+        line = basic_slots(inst, before=False, pids=SETTINGS + nest_take)    # a Source panel's Take: no room on its page
         if line:
             settings.append((inst.id, line))
     matrix_tabs = []                                # a master tab each, in Routing ▾
@@ -4741,7 +4741,7 @@ def plan(patch, instances):
     if settings:
         pages.append({"targets": 1, "top": True, "items": [], "settings": settings})
         top.append((SETTINGS_TAB, len(pages) - 1, "routing", 1))
-    colours = []                                    # Inputs ▾'s Colours page (GLOSSARY.md): the Nest page has no room for them
+    colours = []                                    # Inputs ▾'s Colours page (GLOSSARY.md): the Source panel has no room for them
     picked = [s for colour, *opacity in _input_colours(pp, nests) if usable(colour)     # laid out elsewhere: its opacity isn't here alone
               for s in (colour, *filter(usable, opacity))]
     order = {}                                      # its cards in _input_colours' order, not along the signal
@@ -4751,7 +4751,7 @@ def plan(patch, instances):
         pages[n]["colours"] = True
         colours.append((COLOURS_TAB + (f" {k + 1}" if k else ""), n, "colours", 1))
     slots = []
-    for mid, ports in nests.items():                # a Nest page each (last, so the others keep their names),
+    for mid, ports in nests.items():                # a Source panel each (last, so the others keep their names),
         pages.append({"targets": len(ports), "top": True, "nest": (mid, ports), "items": []})
         slots += [(matrix.output_label(instances[mid], port), len(pages) - 1, "slot", t)   # its slot tabs first,
                   for t, port in enumerate(ports, 1)]                                  # in patch order
@@ -5211,7 +5211,7 @@ def _panel_nodes(pp, page, panels, colour):
     """A page's chains' panels (_chain_panels, #889): (their nodes, what they lay out). One group,
     <page>_chains, holds for each chain with Controls its group, <page>_chain<input>, and the box
     that shows it while the router's Program is that input, <page>_chain<input>_routes
-    (CAMERA_SCRIPT, the tag as a Nest page's camera's: the one crosspoint is the router's
+    (CAMERA_SCRIPT, the tag as a Source panel's camera's: the one crosspoint is the router's
     Program). They are inside a group so the tab row's "target" isn't theirs (TAB_SCRIPT tells a
     page's own children): the script would give a bypassed card's shade the tab's colour. The
     panel of the chain on Program as the layout is made starts shown."""
@@ -5753,7 +5753,7 @@ def _settings_page_nodes(pp, name, lines, colour):
     """Setup's Routing settings page (GLOSSARY.md): a line per Router, [(its id, [its Slots of SETTINGS])],
     top to bottom: its short label (following it), its Quantize as a row of Now, Beat, Bar in one
     column under "Quantize", its Use take, a Matrix's, as an on/off button named inside, beside it, and
-    a Nest page's Matrix's Take after that while its Use take is on."""
+    a Source panel's Matrix's Take after that while its Use take is on."""
     out = []
     quantize_w = 3 * SETTINGS_STEP_W
     x_q = MARGIN + SETTINGS_NAME_W
@@ -5775,7 +5775,7 @@ def _settings_page_nodes(pp, name, lines, colour):
 
 def _master_steps(top, names, pages, palette=PALETTE):
     """The master row's steps (text, page name, t, n): Setup first, when there is any (the inputs'
-    pages and the Routing settings, set up apart, under a tab row of their own), then the Nest page's slot tabs
+    pages and the Routing settings, set up apart, under a tab row of their own), then the Source panel's slot tabs
     (as the rig's Nest One, Nest Two) and a tab for each Matrix's own page (Destinations: after
     the sources, as the rig's Stageflow comes after its sources' pages), then Perform (shown at the start), last: Setup and Perform
     each in a corner of the screen, the quickest places to hit (Fitts's law); and their colours."""
@@ -5958,7 +5958,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
     for n, page in enumerate(pages):
         colour = page_colour.get(n, palette["setup"])
         children = []
-        if "nest" in page:                          # the Nest page: its outputs' crosspoints laid out
+        if "nest" in page:                          # the Source panel: its outputs' crosspoints laid out
             mid, ports = page["nest"]
             children = _nest_nodes(pp, names[n], instances[mid], ports, colour)
             laid |= {(mid, p.id) for p in instances[mid].manifest.parameters    # its slot tabs' (a spare

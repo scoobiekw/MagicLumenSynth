@@ -671,11 +671,11 @@ def test_an_edit_is_kept_by_the_patch_shown_by_the_served_layout_and_undone(runn
     assert builder.editor is None
 
 
-PANEL_ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"         # the PTZ camera's panel on the Nest page: its Zoom
+PANEL_ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"         # the PTZ camera's panel on the Source panel: its Zoom
 
 
 def test_a_ptz_panels_control_is_moved_removed_and_undone_like_any_other_widget(running):
-    """scoobiekw/MagicLumenSynth#840: the camera's panel on the Nest page is widgets of the
+    """scoobiekw/MagicLumenSynth#840: the camera's panel on the Source panel is widgets of the
     document, so the builder moves and removes its controls, and both controllers are served it:
     the control where the document has it, still shown only while its input is routed."""
     host, builder = running
@@ -1601,7 +1601,7 @@ def test_the_page_adds_a_modules_card_whole_from_add(served):
         name = source["id"].rsplit("/", 1)[1].replace("_", " ") + " · the whole card"
         offered = "[...document.querySelectorAll('#elist button')]"
         assert any(t.startswith(name) and "(container)" not in t for t in b.evaluate(f"{offered}.map(e => e.textContent)"))
-        assert b.evaluate(f"{offered}.some(e => e.disabled)")                           # a Nest card's controls belong to their own page
+        assert b.evaluate(f"{offered}.some(e => e.disabled)")                           # a Source panel card's controls belong to their own page
         b.evaluate(f"{offered}.find(e => e.textContent.startsWith({json.dumps(name)})).click()")
         until_true(b, f"({BUILDER}.selected || '').startsWith('added/container/')", why="the added card never came back selected")
         card = b.evaluate(f"{BUILDER}.selected")

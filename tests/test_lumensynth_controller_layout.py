@@ -344,7 +344,7 @@ def test_settings_of_the_wrong_shape_warn_of_nothing_and_stop_nothing():
 
 
 def test_widgets_that_follow_the_routing_overlap_only_for_an_input_they_share():
-    """A Nest page's marks: each shows for the inputs that have it, and may stand elsewhere for one."""
+    """A Source panel's marks: each shows for the inputs that have it, and may stand elsewhere for one."""
     def mark(id_, frame, inputs, **settings):
         return widget(id_, "mark_fader", frame, bind={"matrix": "m", "output": "output1"}, settings={"inputs": inputs, **settings})
     fader = mark("fader 7", (356, 455, 23, 256), [17, 18])
@@ -495,7 +495,7 @@ def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
 def test_its_pages_are_the_top_bars_perform_then_each_menus(instrument):
     _, info, doc = instrument
     assert [(p["menu"], p["title"]) for p in doc["pages"]] == (
-        [("perform", "Perform"), ("inputs", "Nest"), ("routing", "Dest"), ("inputs", "Colours")] + [("setup", t) for t in info["setup"]])
+        [("perform", "Perform"), ("inputs", "Source panel"), ("routing", "Dest"), ("inputs", "Colours")] + [("setup", t) for t in info["setup"]])
     assert [p["source"] for p in doc["pages"][:5]] == ["perform", "nest:sources", "routing:destinations", "colours:inputs", "setup:uvc1_color"]
     perform, nest = doc["pages"][:2]
     assert [t["label"] for t in perform["tabs"]] == info["pages"]
@@ -547,7 +547,7 @@ def test_a_page_templates_control_binds_an_address_for_each_tab_on_its_modules_c
 
 
 def test_the_nest_pages_places_and_marks_are_widgets_of_their_own(instrument):
-    """The maintainer, 2026-12-22: the Nest page's source buttons and faders are editable too. Each
+    """The maintainer, 2026-12-22: the Source panel's source buttons and faders are editable too. Each
     plays whatever its tab's Matrix output routes; frames as the rig's positions scaled put them."""
     _, _, doc = instrument
     nest = doc["pages"][1]
@@ -576,7 +576,7 @@ def test_the_nest_pages_places_and_marks_are_widgets_of_their_own(instrument):
 
 
 def panels(page):
-    """{Matrix input: the widgets of the PTZ camera panel a Nest `page` shows while its output routes it}."""
+    """{Matrix input: the widgets of the PTZ camera panel a Source panel `page` shows while its output routes it}."""
     out = {}
     for w, _ in controller_layout.placed(page):
         shown = w.get("settings", {}).get("inputs")
@@ -587,7 +587,7 @@ def panels(page):
 
 
 def routed_groups(root):
-    """{Matrix input: [the groups of generated layout `root` shown while a Nest tab's output routes it]}:
+    """{Matrix input: [the groups of generated layout `root` shown while a Source panel tab's output routes it]}:
     each beside the box that shows it, <group>_routes (touchosc_export.CAMERA_SCRIPT). Not the panels
     of the chains a Bus router picks between (#889), shown the same way by its Program."""
     out = {}
@@ -678,11 +678,11 @@ def test_a_router_page_is_its_salvos_and_an_xy_router(instrument):
     joystick = [w for w, _, p in by_id(doc).values() if w["kind"] == "joystick"]
     assert [(w["bind"], w["settings"]["modes"]) for w in joystick] == [
         ({"x": "/lumensynth/ndi_ptz_head/pan_speed", "y": "/lumensynth/ndi_ptz_head/tilt_speed"},
-         {"x": "/lumensynth/ndi_ptz_head/pan_mode", "y": "/lumensynth/ndi_ptz_head/tilt_mode"})] * 2    # the Nest page's panel, and Setup
+         {"x": "/lumensynth/ndi_ptz_head/pan_mode", "y": "/lumensynth/ndi_ptz_head/tilt_mode"})] * 2    # the Source panel's panel, and Setup
 
 
 def sent(root):
-    """Every parameter address a control of the generated layout plays, outside the Nest pickers
+    """Every parameter address a control of the generated layout plays, outside the Source panel pickers
     and marks: what its faders, pads and buttons send, and what its rows of choices pick."""
     types = {v: k for k, v in touchosc_wire.TYPES.items()}
     nest = (touchosc_export.NEST_BUTTON_SCRIPT, touchosc_export.NEST_FADER_SCRIPT, touchosc_export.PRESET_SCRIPT)
@@ -720,7 +720,7 @@ def test_every_parameter_the_layout_plays_is_bound_by_a_widget_and_no_other(inst
 
 PLAYED = ("FADER", "XY", "RADIO", "BUTTON", "RADIAL", "ENCODER")     # the node types a hand plays
 NOT_READ_YET = (re.compile(r"_popout\d+$"), re.compile(r"_chains$"))   # the names of the groups the reader doesn't read yet
-# (docs/controller-layout-document.md, "Not built yet"): what a Nest page's popout opens, and the panels of the
+# (docs/controller-layout-document.md, "Not built yet"): what a Source panel's popout opens, and the panels of the
 # chains a Group's Bus router picks between (#889)
 
 
@@ -758,7 +758,7 @@ def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(i
     without a word: the builder can't select it, and nothing fails. (A PTZ camera's panel went so
     when the generator gained it, 2026-12-22, until scoobiekw/MagicLumenSynth#840 read it.) So
     every control a hand plays is held by a widget, but for the navigation and what NOT_READ_YET
-    names: what a Nest page's popout opens, and the FX return tab's panels of its chains."""
+    names: what a Source panel's popout opens, and the FX return tab's panels of its chains."""
     found = unread(instrument[0])
     assert found["lost"] == [] and all("_popout" in name or name.startswith("fx_loop_") for name in found["not read yet"])
     assert found["navigation"]

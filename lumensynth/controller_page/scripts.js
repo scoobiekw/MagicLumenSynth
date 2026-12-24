@@ -1382,7 +1382,7 @@ B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while
   };
 };
 
-B.POPOUT = (self, env) => {        // a Nest page's button for the panel of what its tab's output routes (its colours, ...)
+B.POPOUT = (self, env) => {        // a Source panel's button for the panel of what its tab's output routes (its colours, ...)
   let crosspoints = [], routed = {}, panels = {}, names = {}, labels = null, active = 1, open = false, pointed = null;
   function parse() {
     crosspoints = [];

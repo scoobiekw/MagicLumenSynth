@@ -15,7 +15,7 @@ kept from then on. The web controller's page does as TouchOSC does.
 
 A control may carry a THUMB property (#768, touchosc_export.thumb_word: "<input>=<instance id> ...",
 one such block per tab with "|" between them): the instances whose static thumbnails (thumbs.py)
-the web controller draws on it, a Nest button's or a Bus router's row of inputs. An input fed by a
+the web controller draws on it, a Source panel button's or a Bus router's row of inputs. An input fed by a
 Matrix output is "<input>=@<Matrix id>:<output port>" (#788), and the block names that Matrix's
 inputs' pictures as "@<Matrix id>:<its input>=..." too: the page follows the output's crosspoint
 (feedback the web controller sends it, whether or not a control listens) to the input it routes. TouchOSC can't

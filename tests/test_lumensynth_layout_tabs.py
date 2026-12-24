@@ -229,7 +229,7 @@ def test_performs_strip_isnt_one_tabs_and_a_widget_of_other_tabs_isnt_either(ins
 
 @pytest.mark.parametrize("others", [False, True])
 def test_a_nest_page_whose_widgets_every_tab_shows_has_one_tab_edited_alone(instrument, others):
-    """A Nest page's controls are all its page's own, each playing the picked output: a tab with its
+    """A Source panel's controls are all its page's own, each playing the picked output: a tab with its
     own goes without the page's (its "without"), also where what every tab shows is edited too."""
     root, fresh = instrument
     page = page_of(fresh, NEST)
