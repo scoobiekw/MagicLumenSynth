@@ -491,6 +491,9 @@ edit mode, to edit with the mouse. It edits whatever Allow editing says, which i
 with the web controller off the page is served to this computer alone. The turn, and the rule below
 on an Output on air, are the same for it.
 
+**Window > Controller** opens it in a window there too, to play alone (`&host=play`): the host refuses its edits
+whatever Allow editing says (`Builder.barred`), and it is sent each edit as a tablet is.
+
 An edit doesn't generate the layout again: what the generator made is kept while the rest of the patch
 is the same, and a copy of it is arranged (`served_layout.ServedLayout`'s `generated`, `layout_tree.Read`).
 

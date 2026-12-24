@@ -16,6 +16,8 @@ for a while (FAILS within FAIL_WINDOW s).
     GET /?k=CODE&host=1        the same page as the layout editor's window on this computer (window.py, #688): it
                                starts in edit mode, and may edit whatever Allow editing says. Only a page
                                this computer opens over 127.0.0.1 is taken for it (&host=1 on its /ws too)
+    GET /?k=CODE&host=play     the same page as the Controller window on this computer (#906): it only plays, and the
+                               host refuses its edits whatever Allow editing says (&host=play on its /ws too)
     GET /ws?k=CODE&c=PAGE      a WebSocket (RFC 6455; the framing is viewer_feed.py's). PAGE: the page's
                                own id, made once each time it loads: its new socket replaces an old
                                one of its own the host hasn't seen go yet (Wi-Fi dropped, #686)
@@ -187,6 +189,11 @@ def editor_url(port, code):
     return f"http://127.0.0.1:{port}/?k={quote(code)}&host=1"
 
 
+def player_url(port, code):
+    """The Controller window's page: the controller's, opened on this computer to play alone (Client.plays)."""
+    return f"http://127.0.0.1:{port}/?k={quote(code)}&host=play"
+
+
 def manifest(code):
     """The Home Screen manifest: it starts at the link, code and all (a Home Screen app has
     storage of its own, so the code can't come from the browser's)."""
@@ -318,9 +325,10 @@ def changes_of(old, new):
 class Client:
     """One page's WebSocket: what it was last sent, and a lock for writing."""
 
-    def __init__(self, sock, peer, code, page="", local=False):
+    def __init__(self, sock, peer, code, page="", local=False, plays=False):
         self.sock, self.peer, self.code, self.page = sock, peer, code, page
-        self.local = local              # the layout editor's window, on this computer
+        self.local = local              # a window on this computer: the layout editor's or the Controller window
+        self.plays = plays              # the Controller window: it only plays, never edits
         self.last = {}                  # lower-case address -> args last sent
         self.version = None             # the layout version it has
         self.lock = threading.Lock()    # last and version: the feedback thread reads them
@@ -393,7 +401,7 @@ class WebController:
         self.lock = threading.Lock()
         self.server = None
         self.port = None
-        self.alone = False              # serving this computer alone, for the layout editor: the web controller is off
+        self.alone = False              # serving this computer alone, for its own windows: the web controller is off
         self.error = ""
         self._stop = threading.Event()
         self._fails = {}                # ip -> [times of wrong codes]
@@ -441,12 +449,12 @@ class WebController:
         return True
 
     def start_alone(self, port):
-        """Serve on `port` to this computer alone, for the layout editor while the web controller is
-        off. True if it serves."""
+        """Serve on `port` to this computer alone, for its own windows (the layout editor, the Controller
+        window) while the web controller is off. True if it serves."""
         return self.start(port, bind="127.0.0.1", alone=True)
 
-    def editor_open(self):
-        """Whether a layout editor's window has its socket open."""
+    def window_open(self):
+        """Whether a window on this computer (the layout editor, the Controller window) has its socket open."""
         with self.lock:
             return any(c.local and not c.closed for c in self.clients)
 
@@ -642,15 +650,15 @@ class WebController:
 
     @staticmethod
     def _places(clients):
-        """How many of MAX_CLIENTS `clients` take: the layout editor's window takes none."""
+        """How many of MAX_CLIENTS `clients` take: a window on this computer takes none."""
         return sum(not c.local for c in clients)
 
-    def attach(self, sock, peer, code, page="", local=False):
+    def attach(self, sock, peer, code, page="", local=False, plays=False):
         """Serve one page's WebSocket (after the handshake) until it closes. False: too many. A
         socket of the same `page` before it is closed: the page lost it (its Wi-Fi went, it slept)
-        and the host never heard it go, and it would hold a place for IDLE s. `local`: the layout
-        editor's window, on this computer."""
-        client = Client(sock, peer, code, page, local)
+        and the host never heard it go, and it would hold a place for IDLE s. `local`: a window
+        on this computer; `plays`: the Controller window, which never edits."""
+        client = Client(sock, peer, code, page, local, plays)
         with self.lock:
             old = [c for c in self.clients if page and c.page == page]
             self.clients = [c for c in self.clients if c not in old]
@@ -849,14 +857,15 @@ class WebController:
             return
         with self.lock:
             clients = [c for c in self.clients if not c.closed and c.may_edit is not None]
-        barred = {local: builder.barred(next(c for c in clients if c.local == local)) for local in {c.local for c in clients}}
+        kinds = {(c.local, c.plays): c for c in clients}        # one of each kind says it for the rest
+        barred = {kind: builder.barred(c) for kind, c in kinds.items()}
         holder = builder.editor
-        if holder is not None and barred.get(holder.local):     # looked at first: stop() waits for an edit being made
+        if holder is not None and barred.get((holder.local, holder.plays)):     # looked at first: stop() waits for an edit being made
             holder, why = builder.stop()
             if holder is not None:
                 holder.tell(None, error=why)
         for c in clients:
-            may = not barred[c.local]
+            may = not barred[c.local, c.plays]
             if may != c.may_edit:
                 c.may_edit = may
                 c.send({"edit": may})
@@ -1040,13 +1049,17 @@ def _handler(controller):
                 return self._send(200, page.encode(), "text/html; charset=utf-8")
             self._send(200, json.dumps(manifest(controller.code)).encode(), "application/manifest+json")
 
+        def _local(self, asked):
+            """Whether the page is a window on this computer (`asked`: its query, parsed)."""
+            return "host" in asked and self.client_address[0] == "127.0.0.1"
+
         def _socket(self, code):
             key = self.headers.get("Sec-WebSocket-Key")
             if not key or "websocket" not in (self.headers.get("Upgrade") or "").lower():
                 return self._send(400, b"a WebSocket", "text/plain")
             asked = parse_qs(urlsplit(self.path).query)
             page = (asked.get("c") or [""])[0][:32]
-            local = "host" in asked and self.client_address[0] == "127.0.0.1"
+            local = self._local(asked)
             if not local and controller.full(page):
                 return self._send(503, b"too many controllers", "text/plain")
             self.send_response(101)
@@ -1061,7 +1074,8 @@ def _handler(controller):
                 self.wfile.write(close_frame(CLOSE_CODE))
                 return
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page, local)
+            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page, local,
+                              plays=asked.get("host") == ["play"])
             self.close_connection = True
 
         def _viewers(self, code):
@@ -1078,7 +1092,8 @@ def _handler(controller):
             self.end_headers()
             self.wfile.flush()
             self.close_connection = True
-            client = controller.feed.attach(self.connection, f"{self.client_address[0]}:{self.client_address[1]}", code)
+            client = controller.feed.attach(self.connection, f"{self.client_address[0]}:{self.client_address[1]}", code,
+                                            self._local(parse_qs(urlsplit(self.path).query)))
             if client is None:
                 self.wfile.write(close_frame(CLOSE_FULL))
                 return

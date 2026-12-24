@@ -162,10 +162,10 @@ def wc(host, feed):
 class Viewers(Page):
     """A /viewers page: Page's WebSocket at /viewers; binary frames too."""
 
-    def __init__(self, port, code=CODE):
+    def __init__(self, port, code=CODE, query=""):
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
         key = base64.b64encode(os.urandom(16)).decode()
-        self.sock.sendall((f"GET /viewers?k={code} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+        self.sock.sendall((f"GET /viewers?k={code}{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
                            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         head = b""
         while b"\r\n\r\n" not in head:
@@ -234,6 +234,20 @@ def test_the_page_gets_the_sources_and_jpeg_pictures_of_what_it_shows(host, wc, 
     finally:
         page.close()
         reader.release()
+
+
+def test_the_controller_windows_pictures_take_no_tablets_place(wc):
+    # scoobiekw/MagicLumenSynth#906
+    pages = [Viewers(wc.port, query="&host=play")] + [Viewers(wc.port) for _ in range(controller_feed.MAX_CLIENTS)]
+    try:
+        for p in pages:
+            assert isinstance(p.until(lambda m: "sources" in m), dict)      # let in: a dict, not ("close", why)
+        assert len(wc.status()["viewers"]) == controller_feed.MAX_CLIENTS
+        pages.append(Viewers(wc.port))
+        assert pages[-1].until(lambda m: False) == ("close", web_controller.CLOSE_FULL)
+    finally:
+        for p in pages:
+            p.close()
 
 
 def test_viewers_need_the_pairing_code_and_a_new_code_or_stopping_closes_them(host, wc):

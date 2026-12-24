@@ -306,7 +306,9 @@ def test_a_viewer_on_a_software_renderer_only_has_to_get_frames():
     assert window.check(report) == 0
 
 
-def test_the_layout_editor_opens_one_window_and_shows_only_this_computers_page(monkeypatch):
+@pytest.fixture
+def opened(monkeypatch):
+    """What the windows of the controller's page did, in order, on a stand-in for pywebview."""
     done = []
 
     class Closed(list):
@@ -317,7 +319,7 @@ def test_the_layout_editor_opens_one_window_and_shows_only_this_computers_page(m
     class Editor:
         def __init__(self, title, url, **size):
             done.append(url)
-            assert size["maximized"]                    # else its edit bar can be below a small screen
+            self.maximized = size.get("maximized", False)
             self.events = types.SimpleNamespace(closed=Closed())
 
         def load_url(self, url):
@@ -326,19 +328,44 @@ def test_the_layout_editor_opens_one_window_and_shows_only_this_computers_page(m
         def maximize(self):
             done.append("full")
 
+        def restore(self):
+            done.append("restored")
+
         def show(self):
             done.append("front")
     monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(create_window=Editor))
-    api = window.WindowApi("http://127.0.0.1:1")
+    return done
+
+
+def test_the_layout_editor_opens_one_window_and_shows_only_this_computers_page(opened):
+    done, api = opened, window.WindowApi("http://127.0.0.1:1")
     api.layout_editor("http://example.com/?k=A&host=1")
     assert done == []
     first, second = "http://127.0.0.1:9110/?k=A&host=1", "http://127.0.0.1:9110/?k=B&host=1"
     for url in (first, first, second):                  # the second: a new pairing code since
         api.layout_editor(url)
     assert done == [first, "full", "front", ("load", second), "full", "front"]
-    api._editor.events.closed[0]()
+    assert api._pages["layout editor"][0].maximized     # else its edit bar can be below a small screen
+    api._pages["layout editor"][0].events.closed[0]()
     api.layout_editor(second)
     assert done[-1] == second
+
+
+def test_the_controller_window_opens_beside_the_layout_editor_and_each_closes_alone(opened):
+    # scoobiekw/MagicLumenSynth#906
+    done, api = opened, window.WindowApi("http://127.0.0.1:1")
+    api.controller("http://example.com/?k=A&host=play")
+    assert done == []
+    edits, plays = "http://127.0.0.1:9110/?k=A&host=1", "http://127.0.0.1:9110/?k=A&host=play"
+    api.layout_editor(edits)
+    api.controller(plays)
+    api.controller(plays)
+    assert done == [edits, plays, "restored", "front"]      # one window, brought back if it was minimised
+    api._pages["layout editor"][0].events.closed[0]()
+    assert list(api._pages) == ["controller"]
+    api.layout_editor(edits)
+    api._pages["controller"][0].events.closed[0]()
+    assert list(api._pages) == ["layout editor"]
 
 
 def test_a_pane_window_reports_its_frame_where_sync_windows_would_reopen_it():

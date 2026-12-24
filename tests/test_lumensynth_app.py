@@ -369,6 +369,13 @@ def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pa
     with urllib.request.urlopen(opened["url"], timeout=5) as r:
         assert r.status == 200
     assert app.json("/api/settings")["controller_serving"]["running"] is False          # to the tablets it is off
+    played = app.post("/api/controller/window", {})         # and so is the Controller window (#906)
+    assert played == {"ok": True, "url": opened["url"].replace("&host=1", "&host=play")}
+    window = Page(app.controller_port, code=fresh["controller"]["code"], query="&host=play")
+    try:
+        assert window.until(lambda m: "hello" in m, timeout=10)["hello"]["edit"] is False
+    finally:
+        window.close()
     try:
         serving = app.post("/api/settings", {"controller": {"on": True}})["controller_serving"]     # on: to every network
         assert serving["running"] and serving["urls"]

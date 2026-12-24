@@ -95,8 +95,7 @@ class WindowApi:
         self._patches = patches
         self._window = None
         self._full = None
-        self._editor = None             # the layout editor's window, and the page it shows
-        self._editor_url = None
+        self._pages = {}                # "layout editor", "controller" -> (its window, the page it shows)
         self._panes = {}                # pane window id -> its pywebview window
         self._closing = set()           # pane windows sync_windows is closing
         self._closed, self._stopped = closed, stopped
@@ -194,25 +193,40 @@ class WindowApi:
     def layout_editor(self, url):
         """Show the layout editor (`url`: App.layout_editor's, on this computer) in a window of its
         own, or bring the one open to the front."""
+        w = self._controller_page("layout editor", url, width=1320, height=900, maximized=True, min_size=(1060, 600))    # its bar fits
+        if w is not None:
+            w.maximize()
+            w.show()
+
+    def controller(self, url):
+        """Show the Controller window (`url`: App.controller_window's, on this computer), which only
+        plays, or bring the one open to the front."""
+        w = self._controller_page("controller", url, width=1040, height=820, min_size=(480, 380))    # about the layout's 1024 x 768
+        if w is not None:
+            w.restore()
+            w.show()
+
+    def _controller_page(self, name, url, **size):
+        """Open `url`, a page of the web controller's on this computer, in the window `name`. The
+        window, showing `url`, when it was open already; None when it was opened now, or `url` is
+        another computer's."""
         import webview
         if urllib.parse.urlsplit(str(url)).hostname != "127.0.0.1":
-            return
+            return None
         with self._lock:
-            open_now, moved, self._editor_url = self._editor, url != self._editor_url, url
-            if open_now is None:
-                made = self._editor = webview.create_window(f"{TITLE} - layout editor", str(url), width=1320, height=900, maximized=True,
-                                                            min_size=(1060, 600), background_color="#101010")     # its bar fits
+            open_now, was = self._pages.get(name, (None, None))
+            made = open_now or webview.create_window(f"{TITLE} - {name}", str(url), background_color="#101010", **size)
+            self._pages[name] = made, url
         if open_now is not None:
-            if moved:                               # a new pairing code since: the page there is refused
+            if url != was:                          # a new pairing code since: the page there is refused
                 open_now.load_url(str(url))
-            open_now.maximize()
-            open_now.show()
-            return
+            return open_now
 
         def closed():
             with self._lock:
-                self._editor = None
+                self._pages.pop(name, None)
         made.events.closed += closed
+        return None
 
     def full_preview_close(self):
         full, self._full = self._full, None
