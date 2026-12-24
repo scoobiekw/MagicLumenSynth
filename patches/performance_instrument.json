@@ -5236,7 +5236,7 @@
           ]
         },
         {
-          "id": "picture",
+          "id": "program",
           "dir": "out",
           "port": [
             "fx_loop_router",
@@ -5244,7 +5244,7 @@
           ]
         },
         {
-          "id": "picture_2",
+          "id": "picture",
           "dir": "out",
           "port": [
             "fx_loop_return",
