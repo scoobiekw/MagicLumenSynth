@@ -642,9 +642,13 @@ class CameraReceiver(CpuReceiver):
                     looked = now
                 time.sleep(0.01)
         finally:
-            with CAPTURES:                  # on this thread, so close() waits CLOSE_WAIT at most
-                self.cap.release()
-            CAMERAS.give_back(self.source, self)
+            try:
+                with CAPTURES:              # on this thread, so close() waits CLOSE_WAIT at most
+                    self.cap.release()
+            except Exception:               # cv2.error: the driver let go badly, and that's all there
+                pass                        # is to do; the camera is given back, or it never reopens
+            finally:
+                CAMERAS.give_back(self.source, self)
 
     def _unplugged(self):
         """Whether the camera has gone from the list (fewer cameras of its name than it opened with)."""
@@ -996,9 +1000,11 @@ class PyavCameraReceiver(Receiver):
 
     def close(self):
         CAMERAS.settle(self.source, self, False)
-        if self.pool.close():
-            self.container.close()
-        CAMERAS.give_back(self.source, self)
+        try:
+            if self.pool.close():
+                self.container.close()
+        finally:
+            CAMERAS.give_back(self.source, self)
         self.release()
 
 
