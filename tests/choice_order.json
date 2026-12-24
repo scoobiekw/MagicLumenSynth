@@ -80,6 +80,7 @@
   },
   "media": {
     "loop": ["loop", "ping_pong", "once"],
+    "off_air": ["stop", "pause", "continue"],
     "fit": ["fit", "fill", "stretch", "native"]
   },
   "mixer": {
