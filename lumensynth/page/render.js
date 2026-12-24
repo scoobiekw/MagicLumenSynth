@@ -21,7 +21,8 @@ function settingsTabs() {
           {name: "Performing", sections: ["Blackout", "Keys"]},
           {name: "Files and memory", sections: ["Shaders folder", "History memory"]},
           {name: "TouchOSC", sections: ["Colour palette", "Serve to TouchOSC"]},
-          {name: "Web controller", sections: ["Web controller"]}];
+          {name: "Web controller", sections: ["Web controller"]},
+          {name: "Now playing page", sections: ["Now playing page"]}];
 }
 // The tab File > Settings opens at: the one holding `section` when that names one (a place that
 // points at it: File > Settings > Clock sources), else `kept`, the one opened last, while it is
@@ -312,6 +313,7 @@ function render(s) {
   afterLayout("shaders", () => shaderManagerPanel.update(s));      // it asks whether it's on screen: read once per frame
   dmxPanel.update(s);
   oscMonitorPanel.update();
+  nowPlayingPanel.update();
   audioPanel.update();
   mappingPane.update(s);
   canvasPane.update(s);

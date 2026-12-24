@@ -45,6 +45,7 @@ One thread draws the frames and owns OpenGL. Everything else talks to it.
 | Modules | `manifest.py`, `modules/` |
 | Editing the patch live | `edits.py`, `graph_history.py`, `groups.py`, `swap.py` |
 | Control from outside | `osc.py`, `oscquery.py`, `midi.py`, `midimap.py`, `dmx.py`, `web_controller.py` |
+| Now playing, and its read-only page | `now_playing.py`, `now_playing_page.py` |
 | The TouchOSC layout | `touchosc_export.py`, `touchosc_serve.py` |
 | The window's page | `page.html`, `page/`, `window.py` |
 | Pictures in and out | `receives.py`, `sends.py`, `media.py`, `mapping.py`, `projectors.py` |

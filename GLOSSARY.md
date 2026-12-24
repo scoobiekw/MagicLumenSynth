@@ -444,6 +444,10 @@ _Avoid_: OSC feedback (the values sent back to controllers over UDP on 9011)
 The controller page the host serves to tablets and phones on TCP 9110 (`web_controller.py`, MagicLumenSynth#684; 9013 until 0.3.22), opened from the QR code in File > Settings > Web controller: the Perform view, Tap and the PTZ cameras, over a WebSocket. Its link carries a **pairing code**; a page without it is refused. Its control messages go the OSC server's way; its feedback is its own (one sender thread), not OSC feedback.
 _Avoid_: web remote, browser controller
 
+**Now playing**:
+The list of the running Media with their total run time and time remaining (`now_playing.py`, MagicLumenSynth#905): those on air first, then those playing on off air. It shows in the Now playing pane (View > Now playing) and on the **Now playing page**, which others in the production open on their own devices (TCP 9111, `now_playing_page.py`; File > Settings > Now playing page). The page can only be read: it has a server and a code of its own, and takes no controller's place. Its lines are Media; people may call them clips, but a **Clip** is a span on a Show.
+_Avoid_: clip list, cue list, viewer page (a **Viewer** is a module)
+
 **Controller window**:
 The Web controller's page in a window on the computer the app runs on (**Window > Controller**, MagicLumenSynth#906; a tab when the app is in a browser), to play with the mouse or a touch screen. It only plays: the host refuses its edits whatever Allow editing says. Served to this computer alone while the web controller is off, and takes no tablet's place, as the layout editor's window.
 _Avoid_: operator mode, controller pane (a pane is one of the app's own: **Layout**)

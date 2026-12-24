@@ -162,37 +162,43 @@ def seen(graph):
     Like live(), but following every Router's output ports, not only a Matrix's, so a Bus router
     passes on only the input its wired output shows: its Preview input, previewed to be ready for a
     Take (or when a Viewer shows it), isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
-    found, done = set(), set()
+    return {iid for iid, _ in sent(graph)}
+
+
+def sent(graph):
+    """seen, with the way there: {(instance id, output port; None for an Output's own): {input port:
+    the (instance id, output port) wire it takes its picture from this frame}} of everything an
+    Output sends (now_playing.py walks it for where a Media shows)."""
+    found = {}
     todo = [(inst.id, None) for inst in graph.instances.values() if inst.send is not None]
     while todo:
         key = todo.pop()
-        if key in done or key[0] not in graph.instances:
+        if key in found or key[0] not in graph.instances:
             continue
-        done.add(key)
-        found.add(key[0])
-        todo += [w for w in _feeds(graph, graph.instances[key[0]], key[1]) if w not in done]
+        found[key] = feeds = _feeds(graph, graph.instances[key[0]], key[1])
+        todo += [w for w in feeds.values() if w not in found]
     return found
 
 
 def _feeds(graph, inst, port):
-    """The (instance id, output port) wires inst's output `port` (None: every output) takes its
-    picture from this frame: _reads, by port."""
+    """{input port: the (instance id, output port) wire} inst's output `port` (None: every output)
+    takes its picture from this frame: _reads, by port."""
     if viewers.is_viewer(inst):
-        return []
+        return {}
     if graph.passes_through(inst):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
-        return [tuple(inst.wires[main])] if main in inst.wires else []
+        return {main: tuple(inst.wires[main])} if main in inst.wires else {}
     if routers.of(inst) is not None:
         chosen = graph.selected(inst)
         shown = set(chosen.values()) if port is None else {chosen.get(port)}
         inputs = inst.manifest.input_ids
-        return [tuple(w) for p, w in inst.wires.items() if p in shown or p not in inputs]
+        return {p: tuple(w) for p, w in inst.wires.items() if p in shown or p not in inputs}
     unread = inst.manifest.unread
     out = set()
     if unread:
         values = graph.values(inst)
         out = {p for p, pid, low, high in unread if low <= values[pid] <= high}
-    return [tuple(w) for p, w in inst.wires.items() if p not in out]
+    return {p: tuple(w) for p, w in inst.wires.items() if p not in out}
 
 
 def previewed(graph, watching=()):

@@ -26,6 +26,7 @@ hide it.
 | **DMX**, **Audio** | What those inputs receive |
 | **Shader manager** | Your shaders, plugins and presets |
 | **OSC monitor** | The messages arriving, and what each did |
+| **Now playing** | The clips that are running, and their [time remaining](performing.md#now-playing-time-remaining-for-the-crew) |
 
 The layout is saved in the patch, so a show opens the same way on another computer. **View > Reset layout** goes
 back to the default.

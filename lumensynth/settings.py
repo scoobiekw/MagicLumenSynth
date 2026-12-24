@@ -99,6 +99,14 @@ CONTROLLER = "controller.json"
 DEFAULT_CONTROLLER = {"on": False, "code": ""}
 CONTROLLER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I: it may be typed
 CONTROLLER_CODE_LENGTH = 6
+NOW_PLAYING = "now_playing.json"
+# File > Settings > Now playing page (now_playing_page.py, scoobiekw/MagicLumenSynth#905): the
+# read-only page's own port, whether it is served on every network (off by default), and its own
+# code, kept as the web controller's is. Its length is another than CONTROLLER_CODE_LENGTH, so
+# neither code can ever be the other. The port is here, not in ports.json, as the layout server's
+# is: a ports.json with a port an older version doesn't know is read there as no ports at all.
+DEFAULT_NOW_PLAYING = {"on": False, "port": 9111, "code": ""}
+VIEW_CODE_LENGTH = 8
 # Audio in (audio.py's AudioIn): the device by name and PortAudio host API ("" device: none,
 # nothing captures) and its kind, an input or an output device (what it plays: audio.KINDS), the
 # input trim in dB, and the four band edges in Hz (low, mid and high lie between them).
@@ -636,6 +644,57 @@ def write_controller(folder, doc):
     if not doc["code"]:
         doc["code"] = read_controller(folder)["code"]
     write_json(os.path.join(folder, CONTROLLER), doc)
+    return doc
+
+
+def new_view_code():
+    """A fresh code for the Now playing page's link."""
+    return "".join(secrets.choice(CONTROLLER_CODE_ALPHABET) for _ in range(VIEW_CODE_LENGTH))
+
+
+def check_now_playing(doc):
+    """The Now playing page's setting as it will be kept (DEFAULT_NOW_PLAYING; a key left out keeps
+    its default, a "" code is none yet). Raises ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_NOW_PLAYING):
+        raise ValueError(f"the Now playing page's setting must have {sorted(DEFAULT_NOW_PLAYING)}")
+    doc = {**DEFAULT_NOW_PLAYING, **doc}
+    if not isinstance(doc["on"], bool):
+        raise ValueError("the Now playing page is on (true) or off (false)")
+    try:
+        port = None if isinstance(doc["port"], bool) else int(str(doc["port"]).strip())
+    except ValueError:
+        port = None
+    if port is None or not PORT_RANGE[0] <= port <= PORT_RANGE[1]:
+        raise ValueError(f"the Now playing page's port must be a whole number from {PORT_RANGE[0]} to {PORT_RANGE[1]}, "
+                         f"not {doc['port']!r}")
+    code = doc["code"]
+    if not isinstance(code, str) or (code and (len(code) != VIEW_CODE_LENGTH or set(code) - set(CONTROLLER_CODE_ALPHABET))):
+        raise ValueError(f"the Now playing page's code is {VIEW_CODE_LENGTH} of {CONTROLLER_CODE_ALPHABET}, not {code!r}")
+    return {"on": doc["on"], "port": port, "code": code}
+
+
+def read_now_playing(folder):
+    """The Now playing page's setting (now_playing.json), else DEFAULT_NOW_PLAYING, always with a
+    code: made and kept the first time, as read_controller's is."""
+    try:
+        doc = check_now_playing(read_json(os.path.join(folder, NOW_PLAYING), {}))
+    except (OSError, ValueError):
+        doc = dict(DEFAULT_NOW_PLAYING)
+    if not doc["code"]:
+        doc["code"] = new_view_code()
+        try:
+            write_json(os.path.join(folder, NOW_PLAYING), doc)
+        except OSError:
+            pass
+    return doc
+
+
+def write_now_playing(folder, doc):
+    """Keep the Now playing page's setting (check_now_playing's; raises ValueError for one that won't do)."""
+    doc = check_now_playing(doc)
+    if not doc["code"]:
+        doc["code"] = read_now_playing(folder)["code"]
+    write_json(os.path.join(folder, NOW_PLAYING), doc)
     return doc
 
 

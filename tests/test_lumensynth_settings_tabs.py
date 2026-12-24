@@ -19,12 +19,13 @@ from lumensynth.app import App as InProcess  # noqa: E402
 
 SECTIONS = ["Ports", "OSC feedback goes to", "Clock sources", "Pulse", "Frame rate", "Quality", "Thumbnails", "Blackout", "Keys",
             "History memory", "Shaders folder", "Colour palette",
-            "Serve to TouchOSC", "Web controller"]
+            "Serve to TouchOSC", "Web controller", "Now playing page"]
 # every field the dialog had before its tabs, by id
 FIELDS = ["port_http", "port_osc", "port_feedback", "port_rtpmidi", "port_oscquery", "port_controller", "feedbackTargets", "sources",
           "frameRate", "headroom", "quality", "thumbsOnAir", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder",
           "toscPalette", "tosc_layers1", "tosc_layers13", "tosc_slots10", "tosc_master", "tosc_perform", "tosc_setup",
           "toscRig", "toscServe", "toscServePort", "toscServeNow", "controllerOn", "controllerNow", "controllerNewCode",
+          "nowPlayingOn", "nowPlayingPort", "nowPlayingNow", "nowPlayingNewCode",
           "pulseOn", "pulseHost", "pulsePort", "pulse_tap", "pulse_half", "pulse_double", "pulse_resync"]
 
 DOM = """
@@ -93,14 +94,15 @@ def run(tmp_path, steps):
 def test_every_section_and_field_is_in_exactly_one_tab(tmp_path):
     [r] = run(tmp_path, "await settingsDialog(); out.push(report());")
     assert [t["name"] for t in r["tabs"]] == ["Connections", "Rendering", "Performing", "Files and memory", "TouchOSC",
-                                              "Web controller"]
+                                              "Web controller", "Now playing page"]
     assert [p["tab"] for p in r["panels"]] == [t["name"] for t in r["tabs"]]
     found = [s for p in r["panels"] for s in p["sections"]]
     assert sorted(found) == sorted(SECTIONS)                    # each once: none lost, none twice
     assert {p["tab"]: p["sections"] for p in r["panels"]} == {
         "Connections": ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"], "Rendering": ["Frame rate", "Quality", "Thumbnails"],
         "Performing": ["Blackout", "Keys"], "Files and memory": ["History memory", "Shaders folder"],
-        "TouchOSC": ["Colour palette", "Serve to TouchOSC"], "Web controller": ["Web controller"]}
+        "TouchOSC": ["Colour palette", "Serve to TouchOSC"], "Web controller": ["Web controller"],
+        "Now playing page": ["Now playing page"]}
     fields = [f for p in r["panels"] for f in p["fields"]]
     for f in FIELDS:
         assert fields.count(f) == 1, f
@@ -115,7 +117,7 @@ await settingsDialog(); out.push(report());""")
     shown = lambda r: [p["tab"] for p in r["panels"] if not p["hidden"]]       # noqa: E731
     assert shown(first) == ["Connections"] and first["tabs"][0]["active"] and first["tabs"][0]["current"] == "true"
     assert shown(clicked) == ["Rendering"] and clicked["kept"] == "Rendering"
-    assert [t["current"] for t in clicked["tabs"]] == ["false", "true", "false", "false", "false", "false"]
+    assert [t["current"] for t in clicked["tabs"]] == ["false", "true", "false", "false", "false", "false", "false"]
     assert shown(again) == ["Rendering"]
 
 
@@ -167,9 +169,9 @@ def test_save_sends_every_setting_whichever_tab_is_open(tmp_path):
 await settingsDialog(); click("Performing");
 await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted);""")
     assert set(sent) == {"ports", "frame_rate", "history", "quality", "thumbnails", "blackout", "pulse", "touchosc",
-                         "controller"}
+                         "controller", "now_playing"}
     assert set(sent["ports"]) == {"http", "osc", "feedback", "rtpmidi", "oscquery", "controller"}
-    assert sent["controller"] == {"on": False}
+    assert sent["controller"] == {"on": False} and sent["now_playing"] == {"on": False, "port": 9111}
 
 
 def test_the_master_clocks_source_line_leads_to_clock_sources():

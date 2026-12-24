@@ -38,6 +38,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import ethernet  # noqa: E402
 from lumensynth import page_source  # noqa: E402
+from lumensynth import pairing  # noqa: E402
 from lumensynth import qr  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
@@ -281,7 +282,7 @@ def test_the_page_its_manifest_and_socket_need_the_pairing_code(wc):
 def test_the_home_screens_icon_needs_no_code_and_is_no_guess(wc):
     """Safari asks for the Home Screen's icon without the link's code (#686): it is served, and
     asking for it many times never locks the tablet out."""
-    for _ in range(web_controller.FAILS + 1):
+    for _ in range(pairing.FAILS + 1):
         for path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
             status, body, kind = get(wc, path)
             assert status == 200 and kind == "image/png" and body.startswith(b"\x89PNG"), path
@@ -300,12 +301,12 @@ def test_the_builds_bundle_the_home_screens_icon(script, sep):
 
 def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(web_controller.time, "monotonic", lambda: clock[0])
-    for _ in range(web_controller.FAILS):
+    monkeypatch.setattr(pairing.time, "monotonic", lambda: clock[0])
+    for _ in range(pairing.FAILS):
         assert not wc.paired("10.0.0.9", "NOPE22")
     assert not wc.paired("10.0.0.9", CODE)
     assert wc.paired("10.0.0.8", CODE)                                        # another tablet is fine
-    clock[0] += web_controller.FAIL_WINDOW + 1
+    clock[0] += pairing.FAIL_WINDOW + 1
     assert wc.paired("10.0.0.9", CODE)
 
 
@@ -692,7 +693,7 @@ def test_a_new_code_closes_the_pages_paired_with_the_old_one(wc, page):
 
 def test_a_page_left_open_with_the_old_code_is_told_so_and_never_locks_its_tablet_out(wc):
     wc.set_code("XYZ789")
-    for _ in range(web_controller.FAILS + 5):         # a backgrounded tab, reconnecting again and again
+    for _ in range(pairing.FAILS + 5):         # a backgrounded tab, reconnecting again and again
         old = Page(wc.port, code=CODE)
         assert old.status == 101 and old.until(lambda m: False) == ("close", web_controller.CLOSE_CODE)
         old.close()

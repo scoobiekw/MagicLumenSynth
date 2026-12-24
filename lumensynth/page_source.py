@@ -11,6 +11,10 @@ The web controller's page is kept the same way (#688): web_controller.html, and 
 `controller_page/`, one file per part. It has two runs of tags, the controller and the Viewer
 pop-out, each served as one strict script inside a block of its own, so the two never meet
 (both name a `$` and a `CODE`): controller_text().
+
+The Now playing page others open (page/now_playing.html, scoobiekw/MagicLumenSynth#905) names the
+one script and the one style sheet it shares with the app's pane: now_playing_text(). A style sheet
+in `page/` is named by a `<link>` tag, and served in its place as a <style>.
 """
 import os
 import re
@@ -18,6 +22,7 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "page.html")
 SCRIPT_DIR = os.path.join(HERE, "page")
+NOW_PLAYING = os.path.join(SCRIPT_DIR, "now_playing.html")
 CONTROLLER = os.path.join(HERE, "web_controller.html")
 CONTROLLER_DIR = os.path.join(HERE, "controller_page")
 
@@ -28,6 +33,14 @@ def _tag(folder):
 
 _TAG = _tag("page")
 _CONTROLLER_TAG = _tag("controller_page")
+
+
+_STYLE = re.compile(r'<link rel="stylesheet" href="(page/[\w-]+\.css)">\n')
+
+
+def _styled(html):
+    """`html` with each `<link>` of a style sheet in `page/` replaced by the sheet."""
+    return _STYLE.sub(lambda m: "<style>\n" + _read(os.path.join(HERE, m.group(1))) + "</style>\n", html)
 
 
 def _read(path):
@@ -51,7 +64,12 @@ def scripts(html=None):
 
 def page_text():
     """page.html with its run of script tags replaced by one script holding the files."""
-    return _joined(_read(PAGE), _TAG, count=1)
+    return _joined(_styled(_read(PAGE)), _TAG, count=1)
+
+
+def now_playing_text():
+    """now_playing.html with its style sheet and its script in their tags' place."""
+    return _joined(_styled(_read(NOW_PLAYING)), _TAG)
 
 
 def controller_scripts():
