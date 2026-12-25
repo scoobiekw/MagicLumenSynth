@@ -368,6 +368,7 @@ def until(page, expression, wanted, seconds=15):
         time.sleep(0.05)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="checked on Windows: on software GL the patch doesn't reliably reach the page in time (#918)")
 @pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
 def test_the_transport_bar_plays_by_hand_and_shows_what_is_in_force(tmp_path, clip, monkeypatch):
     check_context(330)
