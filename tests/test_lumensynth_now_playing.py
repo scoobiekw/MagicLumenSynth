@@ -327,7 +327,8 @@ def test_nothing_but_the_page_and_its_times_is_served_and_nothing_can_be_sent(se
         assert ask(served.port, f"{path}?k={VIEW}")[0] == 404, path
     for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS"):
         for path in ("/", "/now", "/api/control", "/ws"):
-            assert ask(served.port, f"{path}?k={VIEW}", method, b'{"osc": [["/lumensynth/m1/pause", [1]]]}')[0] == 501
+            # no body: it is refused unread, and Windows may then drop the connection before the answer is read
+            assert ask(served.port, f"{path}?k={VIEW}", method)[0] == 501
     text = page_source.now_playing_text()
     assert "WebSocket" not in text and "POST" not in text
 
