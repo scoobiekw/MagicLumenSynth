@@ -4360,12 +4360,10 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     top = y
     if grid is not None:
         placed.append((("grid", grid["items"][0][0][1]), (MARGIN + width - GRID_W, top, GRID_W, height + MARGIN - top)))
-    groups = []
+    whole = {}                                      # one card a module, wherever its Controls stand in the Group's list
     for it in body:
-        if groups and groups[-1][0] == _member(it[1]):
-            groups[-1][1].append(it)
-        else:
-            groups.append((_member(it[1]), [it]))
+        whole.setdefault(_member(it[1]), []).append(it)
+    groups = list(whole.items())
     rank = rank or {}
     groups.sort(key=lambda g: rank.get(g[0], len(rank)))     # left to right as the signal runs (#590)
     bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
@@ -4394,6 +4392,11 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         if side is not None:                        # its one choice row a grid at its right end, the
             inner = []                              # maintainer's choice: its faders and pad the full height
         head_y = top + b * band
+        lowest = PANEL_BODY if any(it[0] in ("fader", "colour", "button") for it in group) else 0      # its own rows leave
+        fits = max(0, (body_h - lowest) // (LINE_H + GAP))                  # its controls a height to play; the rest of
+        fits += fits < len(inner) and bypass is not None and _beside_bypass(inner, group, min(end - x, len(group) * pitch) - GAP) > 0
+        rest += inner[fits:]                                                # them go on to the next page
+        inner = inner[:fits]
         aside = _beside_bypass(inner, group, min(end - x, len(group) * pitch) - GAP) if bypass is not None else 0
         beside = inner.pop(0) if aside else None    # in the name's row, its own row's height the faders'
         body_top = head_y + head_h + below
@@ -4708,7 +4711,12 @@ def plan(patch, instances):
                 slots.sort(key=lambda s: cards[s.key][0])
                 for s in slots:
                     s.member = cards[s.key][1]
-                rest_pages.append((text, add(slots, len(gs), rank=order)))
+                ids = add(slots, len(gs), rank=order)
+                alike = next((made for named, made in rest_pages if named == text), None)
+                if alike is None:
+                    rest_pages.append((text, ids))
+                else:                               # numbered on from the pages of its name ("A FX", "A FX 2")
+                    alike += ids
         for gi, g in enumerate(gs):
             for n in range(1, len(parts[g["id"]][0]) + 1):
                 if (gi, n) in chain_page:
@@ -5464,7 +5472,8 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
         levels.append((columns[0], columns[-1] + 1, master))
     for k0, k1, s in levels:
         x = MARGIN + (k0 + k1) * step / 2
-        frame = (round(x - LEVEL_W / 2), LEVEL_Y, LEVEL_W, level_h)
+        level_w = min(LEVEL_W, int(step) - 4)       # clear of the next tab's, however many tabs there are
+        frame = (round(x - level_w / 2), LEVEL_Y, level_w, level_h)
         out.append(_fader_nodes(pp, s.key, s, frame, colours[k0]))
         if k1 - k0 > 1 or not _names(tabs[k0][0], s.text):
             out.append(label(s.key + "_name", s.text, (frame[0] - 10, LEVEL_Y + level_h - LABEL_H, LEVEL_W + 20, LABEL_H), 11))
