@@ -319,8 +319,8 @@ the boxes collapsed.
 - A collapsed Group's box shows its name, its ports and a thumbnail of its main output, like a
   module's box, with a small stacked-box badge.
 - Copy, Paste and Duplicate work on Groups (a Group copied is its members plus its record).
-- Not in this step: Groups inside Groups (allow later; the format above nests by listing a
-  Group id in `members`).
+- Not in this step: Groups inside Groups. Designed since in `docs/adr/0018`, which nests by an
+  `"in"` field on the inner Group, not by listing a Group id in `members`.
 
 **Step 3 — Group library.**
 
