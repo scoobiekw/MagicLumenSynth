@@ -174,7 +174,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Bypass, its faders and an XY pad for its position. It follows Program whoever changes it (this
   controller, the other one, the app, a Take), so what is under the hand is always what is on air.
   The layout builds the panel for any Group whose Bus router picks between chains of its own
-  Effects (it reads the wiring, not the names); a chain's Controls are the Group's Controls on
+  Effects (it reads the wiring, not the names). A panel has every Effect the chain's picture runs
+  through, so one that feeds two chains is on both; an input with nothing on it has no panel, and
+  Controls beyond a panel's room go on a tab after it (FX return 2). A chain's Controls are the Group's Controls on
   that chain's Effects, so add or drop one in the Group's Controls. The router's buttons are named
   after each chain's last Effect (Twirl, RGB shift, Delay, Preset), as every Bus router's inputs
   are. With FX return routed in a slot, the Source panel plays one fader an Effect, as it did: the

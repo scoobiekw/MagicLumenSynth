@@ -155,8 +155,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     Inputs ▾: the Source panel's one set of controls has no room for them.
 13. **A tab shows the chain that is on air** (#889, the maintainer's ask: "Router control to choose
     chain. Panel for selected fx chains controls"). Where a Group's Bus router picks between
-    chains of the Group's own Effects (each input in use fed by a run of its members, the first
-    taking its picture from outside the run: told by the wiring, never by a name), the Group's tab
+    chains of the Group's own Effects (an input's chain: every member its picture runs through; two
+    or more taking a picture from outside themselves: told by the wiring, never by a name, and no
+    way of wiring one takes the others' panels away), the Group's tab
     has the router's row along the top, the page's full width (room for many chains; the
     maintainer's ask), and down the right its Take and the Group's blend mode as a column of Alpha,
     Add, Diff and IDiff. Beside the column is one panel: the
