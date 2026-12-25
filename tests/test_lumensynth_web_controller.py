@@ -995,6 +995,31 @@ def test_on_a_tablet_the_layout_widens_into_its_side_margins(wc, page, caplog):
 
 
 @in_a_browser
+@pytest.mark.parametrize("home, screen, window, below", [
+    (True, (810, 1080), (1080, 778), 0),        # the maintainer's iPad: 32 empty under the page already
+    (True, (810, 1080), (810, 1048), 0),        # upright
+    (True, (810, 1080), (1080, 810), 20),       # a page as tall as the screen keeps its room
+    (True, (810, 1080), (1080, 798), 8),        # a strip smaller than the room: the rest of it
+    (True, (810, 1080), (760, 720), 20),        # in a window: not the screen's edge
+    (False, (810, 1080), (1080, 778), 20),      # in a browser's tab
+])
+def test_the_strip_ipados_leaves_under_a_home_screen_page_stands_in_for_the_room_at_the_edge(wc, page, home, screen, window, below):
+    synced(page)
+    with page_probe.Browser("about:blank", size=(1080, 810), gpu=False) as b:
+        b.call("Emulation.setTouchEmulationEnabled", enabled=True)
+        b.call("Emulation.setDeviceMetricsOverride", width=window[0], height=window[1], screenWidth=screen[0], screenHeight=screen[1],
+               deviceScaleFactor=1, mobile=True)
+        b.call("Page.enable")
+        if home:
+            b.call("Page.addScriptToEvaluateOnNewDocument", source="Object.defineProperty(navigator, 'standalone', {value: true})")
+        b.call("Page.navigate", url=f"http://127.0.0.1:{wc.port}/?k={CODE}")
+        wait_for_the_layout(b)
+        assert b.evaluate("[screen.width, screen.height, innerWidth, innerHeight]") == [*screen, *window]
+        room, stage = b.evaluate("['screen', 'stage'].map(id => document.getElementById(id).getBoundingClientRect().bottom)")
+        assert window[1] - room == pytest.approx(below, abs=0.5) and stage <= room + 0.5
+
+
+@in_a_browser
 def test_a_faders_ends_read_full_0_and_1_and_the_handle_stays_under_the_finger(ctx):
     """The user, 2026-12-24: "Many are short throw, but it needs to be able to read 0 or 1 fully". Half a
     handle at each end of a fader is 0 or 1, the middle stays the middle, and between them the value runs
