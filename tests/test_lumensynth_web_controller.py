@@ -742,12 +742,18 @@ def test_a_sync_after_a_move_hears_the_move(page, host):
     assert full["values"][FADE + "/norm"] == [pytest.approx(0.6)]
 
 
-def test_moves_sent_just_before_a_page_goes_still_land(wc, host):
+def test_moves_waiting_for_a_frame_still_land_once_their_page_is_gone(wc, host):
+    """They are read as they come, not one a frame: what a closed socket hadn't been read of is lost."""
     p = Page(wc.port)
     p.until(lambda m: "hello" in m)
-    with frames_at(host, 10):
+    client = wc.clients[0]
+    with frames_at(host, 1):
         for v in (0.1, 0.2, 0.9):
             p.send({"osc": [[FADE + "/norm", [v]]]})
+        end = time.monotonic() + 0.9
+        while client.received < 3 and time.monotonic() < end:
+            time.sleep(0.005)
+        assert client.received == 3             # all of them, within a frame
         p.close()
         end = time.monotonic() + 3
         while value(host, "crossfade") != pytest.approx(0.9) and time.monotonic() < end:
