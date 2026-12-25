@@ -781,6 +781,8 @@ function routerBuses(inst) {
     const addr = CFG.control.param.replace("{instance}", inst.id).replace("{param}", bus);
     const make = () => {
       const row = Object.assign(document.createElement("div"), {className: "param bus-row"});
+      const p = inst.params.find(q => q.id === bus);
+      if (p) row.addEventListener("contextmenu", e => controlMenu(e, inst, p));     // as every parameter's row
       row.append(Object.assign(document.createElement("span"), {className: "label", textContent: CFG.router.names[bus] || bus}));
       const picks = Object.assign(document.createElement("span"), {className: "bus-picks"});
       const buttons = inst.inputs.map((_, i) => {
@@ -1037,6 +1039,7 @@ function layersList(inst, rows) {
       const p = inst.params.find(q => q.id === pid);
       if (!p) continue;
       const [row, update] = control(inst, {...p, name: pid.replace(/\d+$/, "")});
+      row.addEventListener("contextmenu", e => controlMenu(e, inst, p));     // as every parameter's row (parameters.js)
       row.classList.add("learnable");
       row.append(midiLearn(CFG.control.param.replace("{instance}", inst.id).replace("{param}", pid)));
       rows[pid] = update;

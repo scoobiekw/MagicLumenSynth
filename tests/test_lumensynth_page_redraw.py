@@ -331,3 +331,20 @@ def test_page_profile_help_runs():
     p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "page_profile.py"), "--help"],
                        capture_output=True, text=True)
     assert p.returncode == 0 and "--patch" in p.stdout and "own_copy.ps1" in p.stdout
+
+
+@needs_browser
+@on_windows
+def test_a_compositors_layers_and_a_bus_routers_buses_have_the_parameters_menu(app):
+    """Right-click offers Show in Group controls there as on any row (2026-12-25: these two lists are
+    built apart from the others, without it, so a layer's opacity and blend couldn't be added)."""
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, len(app.state()["instances"]))
+        for iid, rows, pids in (("side_a_blend", ".layers .param", ("opacity1", "mode1")), ("fx_loop_router", ".bus-row", ("program",))):
+            reveal(page, iid)
+            seen = page.evaluate(
+                f"(() => {{ const out = []; for (const row of updaters[{iid!r}].box.querySelectorAll({rows!r})) {{"
+                " row.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));"
+                " out.push(document.body.innerText); } return out; })()")
+            for pid in pids:
+                assert any("Show in Group controls (" in t and f"/lumensynth/{iid}/{pid})" in t for t in seen), (iid, pid)
