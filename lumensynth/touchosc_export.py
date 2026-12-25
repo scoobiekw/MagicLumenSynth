@@ -2744,7 +2744,8 @@ CLEAR = 20                              # the screen's bottom kept clear for the
 BODY_H = SIZE[1] - TOP_H - CLEAR        # a page under the bar (a Matrix's, Setup's), over that margin
 NEST_H = 718                            # the Source panel: the rig's positions scaled, its grid's top clear of the bar
 NEST_Y = SIZE[1] - CLEAR - NEST_H - 4   # (its names' foot in the margin's top: text, nothing to touch)
-PAGE_H = 324                            # in Perform, the pages, under the bar, over the tab row
+PAGE_H = 344                            # in Perform, the pages, under the bar, over the tab row (20 from the levels, for
+                                        # taller faders: the maintainer, 2026-12-24)
 SETUP_PAGE_H = BODY_H                   # a Setup page: Setup's tabs are its menu's (the bar's Setup ▾)
 TAB_Y, TAB_H = TOP_H + PAGE_H + 4, 44   # the tab row (a tab row's steps: 44, a standard iPad's touch target)
 LEVEL_Y = TAB_Y + TAB_H + 8             # the levels, each under its tab, down to the crossfader's row

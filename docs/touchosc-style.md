@@ -11,7 +11,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 | What | Rig (800 x 600) | Export (1024 x 768) |
 |---|---|---|
 | Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | a **top bar** 56 high (#727, the maintainer's choice over the rig's): Perform, Inputs ▾, Routing ▾, Setup ▾; nothing under y 748 |
-| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 324 high under the bar, its tab row (44) under them |
+| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 344 high under the bar, its tab row (44) under them |
 | Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
 | Master | the composition's level, magenta, at the right | the level named Master, as the others, under its Group's tab |
 | Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, the lowest control, 20 clear under it: Timing, the crossfader, Tap; ÷2 and ×2 in the Timing popout (#903) |

@@ -97,10 +97,23 @@ const WIDEN = 1.15, tablet = window.matchMedia("(pointer: coarse)");
 // leaves that strip empty at the bottom, where no page can draw (WebKit bug 313800; the maintainer's iPad: 778 of
 // 810). The strip keeps the controls clear of the edge's gesture, so EDGE (web_controller.html's --edge) gives way to it
 const EDGE = 20;
+let strip = 0;                      // how much of that the screen has now
+// The layout keeps its own lowest CLEAR units empty for the same reason (touchosc_export.py's): over such a strip they
+// go below the page, unless a control of an edited page stands there (a menu's close button, all across, may)
+const CLEAR = 20;
+function used() {
+  if (strip < EDGE || !root) return H;
+  let low = H - CLEAR;
+  const under = (n, y) => { for (const c of n.children) { const top = y + c.frame.y;
+    if (c.interactive && c.type !== "GROUP" && c.frame.w < W) low = Math.max(low, top + c.frame.h);
+    under(c, top); } };
+  under(root, 0);
+  return Math.min(H, low);
+}
 function clearOfTheEdge() {
   const lies = innerWidth > innerHeight, sides = [screen.width, screen.height].sort((a, b) => a - b);    // iPadOS gives them upright
   const home = navigator.standalone || window.matchMedia("(display-mode: standalone)").matches;
-  const strip = home && innerWidth === sides[lies ? 1 : 0] ? Math.max(0, sides[lies ? 0 : 1] - innerHeight) : 0;
+  strip = home && innerWidth === sides[lies ? 1 : 0] ? Math.max(0, sides[lies ? 0 : 1] - innerHeight) : 0;
   if (tablet.matches) document.documentElement.style.setProperty("--edge", Math.max(0, EDGE - strip) + "px");
   else document.documentElement.style.removeProperty("--edge");
 }
@@ -113,9 +126,9 @@ function fit() {
   let w = s.clientWidth, h = s.clientHeight;
   if (v) { w = Math.min(w, v.offsetLeft + v.width - r.left); h = Math.min(h, v.offsetTop + v.height - r.top); }
   w = Math.max(1, w); h = Math.max(1, h);
-  const k = Math.min(w / W, h / H);
+  const tall = used(), k = Math.min(w / W, h / tall);
   const kx = tablet.matches ? Math.min(w / W, k * WIDEN) : k;
-  stage.style.transform = `translate(${(w - W * kx) / 2}px,${(h - H * k) / 2}px) scale(${kx},${k})`;
+  stage.style.transform = `translate(${(w - W * kx) / 2}px,${(h - tall * k) / 2}px) scale(${kx},${k})`;
   placeViewersButton();
 }
 // The Viewers button sits in the margin right of the layout; where there is none (a 4:3 iPad, the layout

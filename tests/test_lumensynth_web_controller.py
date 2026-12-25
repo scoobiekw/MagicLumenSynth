@@ -995,6 +995,32 @@ def test_on_a_tablet_the_layout_widens_into_its_side_margins(wc, page, caplog):
 
 
 @in_a_browser
+def test_over_that_strip_the_instruments_own_empty_foot_goes_below_the_page(ctx):
+    """The maintainer's iPad, 1080 x 778 of 810: the crossfader's row ends at the page's foot, and all of
+    it shows; a control standing in the layout's foot (an edited page's) keeps the whole layout in."""
+    with Host((8, 6), ctx=ctx) as host:
+        host.load_patch(bundled.read("Performance instrument: two sides, a crossfader and mirrors"))
+        controller = web_controller.WebController(host, OscServer(host), CODE)
+        assert controller.start(0, bind="127.0.0.1"), controller.error
+        try:
+            with page_probe.Browser("about:blank", size=(1080, 810), gpu=False) as b:
+                b.call("Emulation.setTouchEmulationEnabled", enabled=True)
+                b.call("Emulation.setDeviceMetricsOverride", width=1080, height=778, screenWidth=810, screenHeight=1080, deviceScaleFactor=1, mobile=True)
+                b.call("Page.enable")
+                b.call("Page.addScriptToEvaluateOnNewDocument", source="Object.defineProperty(navigator, 'standalone', {value: true})")
+                b.call("Page.navigate", url=f"http://127.0.0.1:{controller.port}/?k={CODE}")
+                wait_for_the_layout(b)
+                fade = "[...document.querySelectorAll('.n.i')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()).filter(r => r.width < 1000).map(r => r.bottom)"
+                assert 776 < b.evaluate(f"Math.max(...{fade})") <= 778.5
+                b.evaluate("""(() => { let n = null; const f = c => { if (c.type === "FADER" && c.messages.OSC.some(m => m.address.endsWith("/crossfade/norm"))) n = c; c.children.forEach(f); };
+                    f(__lumen.root); n.props.frame.y += 20; window.dispatchEvent(new Event("resize")); })()""")
+                time.sleep(1.2)
+                assert b.evaluate("document.getElementById('stage').getBoundingClientRect().bottom") <= 778.5
+        finally:
+            controller.stop()
+
+
+@in_a_browser
 def test_a_page_left_open_over_an_update_loads_the_new_one_once(wc, page, monkeypatch):
     """The user, 2026-12-24: the iPad kept its page in memory and ran the old one against a new build. A dropped
     connection to the same build never reloads it: that would blank a controller mid-show."""
@@ -1042,8 +1068,15 @@ def test_the_strip_ipados_leaves_under_a_home_screen_page_stands_in_for_the_room
         b.call("Page.navigate", url=f"http://127.0.0.1:{wc.port}/?k={CODE}")
         wait_for_the_layout(b)
         assert b.evaluate("[screen.width, screen.height, innerWidth, innerHeight]") == [*screen, *window]
-        room, stage = b.evaluate("['screen', 'stage'].map(id => document.getElementById(id).getBoundingClientRect().bottom)")
-        assert window[1] - room == pytest.approx(below, abs=0.5) and stage <= room + 0.5
+        room, stage, k = b.evaluate("(() => { const at = id => document.getElementById(id).getBoundingClientRect(); return [at('screen').bottom, at('stage').bottom, at('stage').height / 768]; })()")
+        assert window[1] - room == pytest.approx(below, abs=0.5)
+        if below:
+            assert stage <= room + 0.5
+        else:                                                         # and the layout's own empty foot goes below it
+            foot = stage - touchosc_export.CLEAR * k
+            assert foot <= room + 0.5 and (window[1] > window[0] or foot == pytest.approx(room, abs=1))
+            lowest = b.evaluate("Math.max(...[...document.querySelectorAll('.n.i')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().bottom))")
+            assert lowest <= room + 0.5                                # no control is cut off
 
 
 @in_a_browser
