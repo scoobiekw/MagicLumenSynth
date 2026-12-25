@@ -381,9 +381,12 @@ def test_three_side_by_side_is_dragged_by_its_bar_and_one_large_stays(host, wc, 
         time.sleep(0.3)
         b.evaluate("window.__lumen.viewers.setBig(0)")
         large = box()
+        assert large[2] - large[0] > 0.9 * 1024                       # so wide that iPadOS blurs down to it if it is fixed
+        assert b.evaluate("getComputedStyle(document.getElementById('viewers')).position") == "absolute"
         drag(-60, 200)
         assert box() == large and large[1] == pytest.approx(home[1], abs=1)
         b.evaluate("window.__lumen.viewers.setBig(-1)")
-        assert box()[0] == pytest.approx(6, abs=1)                    # back to three: where it was left
+        assert box()[0] == pytest.approx(6, abs=1)                    # back to three: where it was left, and shown
+        assert b.evaluate("document.getElementById('viewers').offsetHeight") > 0
         drag(0, 0), drag(0, 0)
         assert box() == pytest.approx(home, abs=1)

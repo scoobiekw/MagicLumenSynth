@@ -49,7 +49,9 @@ body.off #note{display:block}
 #vbtn{position:fixed;right:calc(max(6px,env(safe-area-inset-right)) + 22px);top:max(2px,env(safe-area-inset-top),var(--bar,0px));z-index:7;
   font:600 12px system-ui,-apple-system,sans-serif;color:#ddd;background:#000c;border:1px solid #555;border-radius:9px;padding:3px 10px;touch-action:manipulation}
 #vbtn.open{background:#2bd67b;color:#000;border-color:#2bd67b}
-#viewers{position:fixed;right:max(6px,env(safe-area-inset-right));top:calc(max(2px,env(safe-area-inset-top),var(--bar,0px)) + 28px);z-index:7;display:none;
+/* absolute, not fixed: iPadOS 26 blurs the page from its status bar down to a fixed panel about as wide as the screen,
+   which one large is, and the blur and a line at its top edge stayed when it went back to three */
+#viewers{position:absolute;right:max(6px,env(safe-area-inset-right));top:calc(max(2px,env(safe-area-inset-top),var(--bar,0px)) + 28px);z-index:7;display:none;
   width:min(calc(100vw - 12px),760px);background:#101010f0;border:1px solid #444;border-radius:10px;padding:6px;touch-action:manipulation}
 #viewers.open{display:block}
 #viewers .vhead{display:flex;align-items:center;gap:8px;color:#aaa;font-size:12px;margin:0 2px 6px}

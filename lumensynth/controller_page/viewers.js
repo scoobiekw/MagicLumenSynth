@@ -25,7 +25,11 @@ const tiles = pick.map((_, i) => {
   const b = document.createElement("button"); b.type = "button"; b.addEventListener("click", () => setBig(i)); $("vpick").append(b);
   return {el, canvas, sel, b, ctx: canvas.getContext("2d"), at: 0, seq: 0};
 });
-function setBig(i) { big = i; if (i >= 0) lastBig = i; store(); layoutTiles(); }
+function setBig(i) {
+  const shrinks = open && big >= 0 && i < 0;
+  big = i; if (i >= 0) lastBig = i; store(); layoutTiles();
+  if (shrinks) { pane.style.display = "none"; void pane.offsetWidth; pane.style.display = ""; }     // drawn afresh: nothing of the large one stays
+}
 $("vthree").addEventListener("click", () => setBig(-1));
 $("vone").addEventListener("click", () => setBig(lastBig));
 function fillPick() { tiles.forEach((t, i) => { t.b.textContent = label(pick[i]); }); }
