@@ -124,6 +124,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    maintainer's choice over the rig's Bypass under the panel), so no row is kept under the group
    and its faders and pads take that height; a group too narrow for both has the Bypass as its
    name bar, the name over it; every name row on such a page is as tall.
+   A choice of two or three steps over nothing but faders stands in that row too, a wider gap after
+   the Bypass, no wider than its names need, where the group has room (the maintainer's ask); the
+   faders take the height its own row had.
    Each group owns its columns, on its own card (rule 2): the packing of one group's buttons under
    another's last button (the Luma key's Black and White under Colour's Invert) went with the
    cards (#727). A Bus's line is its own: no other row joins it.

@@ -2774,6 +2774,8 @@ STEP_MAX = 80                           # a row's widest step, where its line ha
 BAND_MIN = 280                          # a page this tall or more holds groups in bands, one under another
 BYPASS_W, NAME_MIN = 72, 60                # an effect's Bypass beside its name, the least room left for the name
 HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's controls), the room between groups
+HEAD_CHOICES, HEAD_NAME, HEAD_GAP = 3, 120, 36     # the most steps of a choice that stands beside its effect's Bypass, the
+                                        # room kept for the effect's name before them, the gap after the Bypass (_beside_bypass)
 CARD_PAD = 3                            # a card's edge round its instance's controls: cards 8 apart (#727)
 CARD_FILL, CARD_EDGE = 0.13, 0.5        # a card: its Group's colour this opaque, its outline this (#727)
 MIN_BODY = 150                          # the least height left for faders under a page's rows
@@ -4419,6 +4421,8 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         if side is not None:                        # its one choice row a grid at its right end, the
             inner = []                              # maintainer's choice: its faders and pad the full height
         head_y = top + b * band
+        aside = _beside_bypass(inner, group, min(end - x, len(group) * pitch) - GAP) if bypass is not None else 0
+        beside = inner.pop(0) if aside else None    # in the name's row, its own row's height the faders'
         body_top = head_y + head_h + below
         x0, column, mine = x, None, []
         rows_h = len(inner) * (LINE_H + GAP)
@@ -4478,7 +4482,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         if k < len(group) and x0 > MARGIN:          # doesn't fit beside the others: the next band, or the next page
             if b + 1 < bands:
                 b, x = b + 1, MARGIN
-                groups[n] = (groups[n][0], inner + ([side] if side is not None else []) + group)
+                groups[n] = (groups[n][0], ([beside] if aside else []) + inner + ([side] if side is not None else []) + group)
                 continue
             rest += [it for _, g in groups[n:] for it in g]
             break
@@ -4487,6 +4491,10 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
         name = (("head", (inner + group or [side])[0][1]), bar)
         if bypass is None:
             own = mine + [name]
+        elif aside:                                 # its name, its Bypass, its short choice (_beside_names closes them up)
+            own = mine + [(name[0], (x0, head_y, HEAD_NAME, head_h)),
+                          (("bypass", bypass), (x0 + HEAD_NAME + GAP, head_y, BYPASS_W, head_h)),
+                          (beside, (x0 + HEAD_NAME + GAP + BYPASS_W + HEAD_GAP, head_y, aside, LINE_H))]
         elif bar[2] >= BYPASS_W + GAP + NAME_MIN:   # its name, its Bypass beside it at the row's right end
             own = mine + [(name[0], (x0, head_y, bar[2] - BYPASS_W - GAP, head_h)),
                           (("bypass", bypass), (x0 + bar[2] - BYPASS_W, head_y, BYPASS_W, head_h))]
@@ -4507,6 +4515,20 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     order = {id(s): i for i, s in enumerate(slots)}
     left = sorted({id(s): s for it in rest for s in it[1:]}.values(), key=lambda s: order[id(s)])
     return placed, left, b + 1, short
+
+
+def _beside_bypass(inner, group, width):
+    """How wide the first of a group's own rows (`inner`) is in its name's row, beside its Bypass: a
+    choice of HEAD_CHOICES steps at most over nothing but faders, with room for it in the group's
+    `width` (the maintainer: two choices need no row of their own). 0: it keeps its row."""
+    if not inner or not group or any(it[0] != "fader" for it in group):
+        return 0
+    steps = _steps(inner[0][1])
+    if inner[0][1].kind != "choice" or len(steps) > HEAD_CHOICES:
+        return 0
+    room = width - HEAD_NAME - GAP - BYPASS_W - HEAD_GAP
+    wide = NAME_W + len(steps) * max([STEP_MAX] + [_fits(text) for _, text in steps])
+    return min(wide, room) if room >= NAME_W + len(steps) * STEP_MAX else 0
 
 
 def _picker_width(height, pitch):
@@ -5164,6 +5186,9 @@ def _beside_names(pp, items):
         tw = min(w, TEXT_PX[12] * max(map(len, texts)) + 2 * GAP)
         out[k] = (head, (x, y, tw, h))
         out[j] = (it, (x + tw + GAP, f[1], f[2], f[3]))
+        for i, (other, o) in enumerate(items):      # and its short choice after it (_beside_bypass)
+            if other[0] == "row" and (o[0], o[1]) == (f[0] + f[2] + HEAD_GAP, f[1]):
+                out[i] = (other, (x + tw + GAP + f[2] + HEAD_GAP, *o[1:]))
     return out
 
 

@@ -1912,6 +1912,11 @@ def test_no_way_of_adding_an_effect_takes_the_other_chains_panels_away(instrumen
             for p in ("threshold", "softness", "width", "source", "smoothing", "paint", "sharpness")]
         panels, tabs = laid_out(row)
         assert sorted(panels) == [1, 2, 3, 4, 5, 6] and tabs == ["FX return"]
+        at = {prop(n, "name"): frame(n) for n in chain_panels(touchosc_export.for_patch(
+            instrument.patch(), dict(instrument.graph.instances), "Rig")[0])[1][6][1].iter("node")}
+        source, bypass, fader = at["map_source"], at["map_bypass"], at["map_threshold"]
+        assert source[1] == bypass[1] and source[0] > bypass[0] + bypass[2]        # two choices: beside the Bypass,
+        assert source[2] < 260 and fader[1] < bypass[1] + bypass[3] + 20           # no wider than they need, the faders right under
         many = json.loads(json.dumps(patch))            # more Controls than a panel holds
         for n in range(6):
             many["instances"].append({"id": f"more{n}", "module": "color"})
