@@ -338,3 +338,52 @@ def test_the_pop_out_toggles_between_three_side_by_side_and_one_large(host, wc, 
             time.sleep(0.2)
         b.evaluate("document.getElementById('vbtn').click()")
         assert b.evaluate(shown) == [False, False, True] and b.evaluate(on) == [False, True]
+
+
+@in_a_browser
+def test_three_side_by_side_is_dragged_by_its_bar_and_one_large_stays(host, wc, feed):
+    """Three side by side covered the Bus router: its bar drags it anywhere on the screen, never off
+    it, kept over a reload and a turned screen; two taps on the bar put it back. One large doesn't move."""
+    url = f"http://127.0.0.1:{wc.port}/?k={CODE}"
+
+    def box(of="viewers"):
+        return b.evaluate(f"(() => {{ const r = document.getElementById('{of}').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }})()")
+
+    def opened():
+        deadline = time.monotonic() + 30
+        while not b.evaluate("!!(window.__lumen && window.__lumen.viewers)"):
+            assert time.monotonic() < deadline, "the page never started"
+            time.sleep(0.2)
+        b.evaluate("window.__lumen.viewers.setOpen(true)")
+
+    def drag(dx, dy):
+        x, y = box("vhead")[0] + 30, box("vhead")[1] + 8
+        b.drag((x, y), (x + dx, y + dy))
+
+    with page_probe.Browser(url, size=(1024, 768), gpu=False) as b:
+        b.call("Emulation.setDeviceMetricsOverride", width=1024, height=768, deviceScaleFactor=1, mobile=False)
+        opened()
+        home = box()
+        drag(-120, 300)
+        moved = box()
+        assert [m - h for m, h in zip(moved, home)] == pytest.approx([-120, 300, -120, 300], abs=1.5)
+        drag(-3000, 3000)                                             # past the corner: held whole on the screen
+        left, _top, _right, bottom = box()
+        assert left == pytest.approx(6, abs=1) and bottom == pytest.approx(762, abs=1)
+        b.evaluate("location.reload()")
+        time.sleep(1)
+        opened()
+        assert box()[0] == pytest.approx(6, abs=1) and box()[3] == pytest.approx(762, abs=1)
+        b.call("Emulation.setDeviceMetricsOverride", width=768, height=600, deviceScaleFactor=1, mobile=False)
+        time.sleep(0.3)
+        assert box()[0] >= 0 and box()[3] <= 600                      # a smaller screen still shows all of it
+        b.call("Emulation.setDeviceMetricsOverride", width=1024, height=768, deviceScaleFactor=1, mobile=False)
+        time.sleep(0.3)
+        b.evaluate("window.__lumen.viewers.setBig(0)")
+        large = box()
+        drag(-60, 200)
+        assert box() == large and large[1] == pytest.approx(home[1], abs=1)
+        b.evaluate("window.__lumen.viewers.setBig(-1)")
+        assert box()[0] == pytest.approx(6, abs=1)                    # back to three: where it was left
+        drag(0, 0), drag(0, 0)
+        assert box() == pytest.approx(home, abs=1)

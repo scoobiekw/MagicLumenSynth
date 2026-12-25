@@ -89,6 +89,10 @@ function moves(m) {                 // nodes standing elsewhere, nothing else ch
   version = m.version;
   placeViewersButton();
 }
+// A tablet's status bar and bottom edge leave less than 4:3, so a layout that kept its shape stood between
+// two empty margins: on a touch screen it widens into them, up to WIDEN (more would show in its words).
+// Never under a mouse: the builder, which only a computer has, measures by one scale
+const WIDEN = 1.15, tablet = window.matchMedia("(pointer: coarse)");
 function fit() {
   // Chrome on the iPad (scoobiekw/MagicLumenSynth#711): its toolbar shows and hides over the page, so the
   // layout is scaled to what is seen (the visual viewport), never to the screen behind the toolbar
@@ -98,7 +102,8 @@ function fit() {
   if (v) { w = Math.min(w, v.offsetLeft + v.width - r.left); h = Math.min(h, v.offsetTop + v.height - r.top); }
   w = Math.max(1, w); h = Math.max(1, h);
   const k = Math.min(w / W, h / H);
-  stage.style.transform = `translate(${(w - W * k) / 2}px,${(h - H * k) / 2}px) scale(${k})`;
+  const kx = tablet.matches ? Math.min(w / W, k * WIDEN) : k;
+  stage.style.transform = `translate(${(w - W * kx) / 2}px,${(h - H * k) / 2}px) scale(${kx},${k})`;
   placeViewersButton();
 }
 // The Viewers button sits in the margin right of the layout; where there is none (a 4:3 iPad, the layout

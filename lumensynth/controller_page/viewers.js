@@ -11,10 +11,11 @@ try { saved = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch (e)
 const pick = Array.isArray(saved.tiles) && saved.tiles.length === 3 ? saved.tiles.map(String) : DEFAULTS.slice();
 let fps = [4, 8, 12, 15].includes(saved.fps) ? saved.fps : 8;
 const bigAt = Number.isInteger(saved.big) && saved.big >= -1 && saved.big < 3 ? saved.big : -1;
+let place = Array.isArray(saved.place) && saved.place.length === 2 && saved.place.every(v => v >= 0 && v <= 1) ? saved.place : null;   // where three side by side was dragged to
 let open = false, big = bigAt, lastBig = big >= 0 ? big : 0, vws = null, backoff = 250, retry = 0, pingTimer = 0, heard = 0, paired = true;
 let sources = [], selected = null;
 const pane = $("viewers"), btn = $("vbtn");
-function store() { try { localStorage.setItem(STORE, JSON.stringify({tiles: pick, fps, big})); } catch (e) { /* private mode */ } }
+function store() { try { localStorage.setItem(STORE, JSON.stringify({tiles: pick, fps, big, place})); } catch (e) { /* private mode */ } }
 const tiles = pick.map((_, i) => {
   const el = document.createElement("div"); el.className = "vtile stale";
   const canvas = document.createElement("canvas"), sel = document.createElement("select");
@@ -117,6 +118,48 @@ function setOpen(on) {
   if (on) { fillSelects(); layoutTiles(); }
   follow();
 }
+// three side by side dragged by its bar, off whatever it covers: kept as a share of the screen's room each way
+// (the stylesheet's --vx, --vy), so a turned or smaller screen still shows all of it. Two taps put it back
+const DRAG = 6, TAPS = 350;         // px before a press is a drag; ms between the two taps
+let grab = null, tapped = -TAPS;
+function putPane() {
+  pane.classList.toggle("moved", !!place);
+  if (place) { pane.style.setProperty("--vx", place[0]); pane.style.setProperty("--vy", place[1]); }
+}
+function room() {                   // where its corner is at the start and the end of its room, as the stylesheet has it
+  const at = v => { place = [v, v]; putPane(); const r = pane.getBoundingClientRect(); return [r.left, r.top]; };
+  const was = place, ends = [at(0), at(1)];
+  place = was; putPane();
+  return ends;
+}
+$("vhead").addEventListener("pointerdown", e => {
+  if (grab || big >= 0 || e.target.closest("button,select")) return;
+  const r = pane.getBoundingClientRect();
+  grab = {id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top, ends: null};
+  try { $("vhead").setPointerCapture(e.pointerId); } catch (err) { /* gone already */ }
+  e.preventDefault();
+});
+$("vhead").addEventListener("pointermove", e => {
+  if (!grab || e.pointerId !== grab.id) return;
+  const by = [e.clientX - grab.x, e.clientY - grab.y];
+  if (!grab.ends) {
+    if (Math.hypot(...by) < DRAG) return;
+    grab.ends = room(); pane.classList.add("moving");
+  }
+  const [from, to] = grab.ends;
+  place = [grab.left, grab.top].map((v, i) => to[i] > from[i] ? Math.max(0, Math.min(1, (v + by[i] - from[i]) / (to[i] - from[i]))) : 0);
+  putPane();
+});
+function letGo(e) {
+  if (!grab || e.pointerId !== grab.id) return;
+  const dragged = !!grab.ends, now = performance.now();
+  grab = null; pane.classList.remove("moving");
+  if (!dragged && e.type === "pointerup" && now - tapped < TAPS) { place = null; putPane(); tapped = -TAPS; }
+  else tapped = dragged ? -TAPS : now;
+  store();
+}
+for (const kind of ["pointerup", "pointercancel", "lostpointercapture"]) $("vhead").addEventListener(kind, letGo);
+putPane();
 btn.addEventListener("click", () => setOpen(!open));
 $("vclose").addEventListener("click", () => setOpen(false));
 $("vfps").value = String(fps);

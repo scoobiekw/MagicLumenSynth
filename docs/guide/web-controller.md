@@ -90,6 +90,9 @@ page, or one tab, the way the app lays it out now, and throws your changes to it
 Press **Viewers** at the top right to see live pictures. **3 × 1** shows three side by side, and **1 large** shows one.
 Each picture's menu picks what it shows. Tap a picture for a larger one.
 
+If **3 × 1** covers a control you need, drag it by its top bar. Each tablet remembers where you put it. Double-tap the bar to
+put it back.
+
 Three pictures at the usual 8 frames a second use about 2.3 Mbit/s of Wi-Fi. Nothing is sent while the strip is closed.
 
 ## On an iPad, for a show

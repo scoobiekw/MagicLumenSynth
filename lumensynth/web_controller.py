@@ -48,6 +48,7 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     megabytes; versions count again from 0 when the app starts again). With "parts", the page
                     takes {"moves"} and {"parts"} while it edits.
       {"ping": t}       answered at once with {"pong": t}, so the page can time the round trip;
+      {"view": {...}}   its screen, window, insets and where the layout stands, for the log (VIEW_PARTS)
       {"rtt": ms, "awake"?: bool}   the round trip it measured, and whether it holds a Screen Wake
                     Lock, shown in File > Settings.
       {"touch": ms}     touch to Output, from a probe's answer: shown in File > Settings (the median
@@ -170,6 +171,7 @@ REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'
                 "<p>Open this controller from the QR code in MagicLumenSynth's File &gt; Settings &gt; Web controller. "
                 "Its link carries the pairing code; a link without it, or with an old one, is refused.</p>")
 SCRIPT = "script"
+VIEW_PARTS = ("display", "window", "seen", "inset", "room", "layout", "home")    # of a page's {"view"}, for the log
 STATE_PARTS = ("nodes", "names", "pages", "unbound", "forms", "can")    # of the builder's state, by id: told entry by entry
 FAILED = "The edit failed: the app's log says why"
 ASKED_KEPT = 16                 # pages whose last edit's number is kept (WebController._once)
@@ -348,6 +350,7 @@ class Client:
         self.may_edit = None            # whether it was last told it may edit the layout (None: no hello yet)
         self.answering = False          # an edit of its page's is being done and answered (WebController._edit)
         self.received = 0               # control messages taken
+        self.viewed = False             # whether it has said how its screen is laid out (logged once)
         self.rtt = None                 # ms: the page's last ping round trip
         self.thumbs = None              # the thumbnails' versions last sent ({id: n})
         self.awake = None               # whether the page holds a Screen Wake Lock (None: not told)
@@ -720,6 +723,12 @@ class WebController:
             client.send({"pong": msg["ping"]})
         if _number(msg.get("rtt")):
             client.rtt = round(float(msg["rtt"]), 1)
+        view = msg.get("view")
+        if isinstance(view, dict) and not client.viewed:
+            client.viewed = True                # once a connection: a page can't fill the log
+            said = ", ".join(f"{k} {[round(float(v)) for v in view[k]]}" for k in VIEW_PARTS
+                             if isinstance(view.get(k), list) and len(view[k]) <= 4 and all(_number(v) for v in view[k]))
+            log.info("web controller: %s screen: %s", client.peer, said)
         if isinstance(msg.get("awake"), bool):
             client.awake = msg["awake"]
         if _number(msg.get("touch")) and 0 <= msg["touch"] < 60000:

@@ -959,6 +959,42 @@ def test_the_layout_fits_after_the_tablet_turns_and_turns_back(wc, page):
 
 
 @in_a_browser
+def test_on_a_tablet_the_layout_widens_into_its_side_margins(wc, page, caplog):
+    """The status bar and the bottom edge left the 4:3 layout a margin each side on a 4:3 iPad. On a touch
+    screen it widens to fill them, by 15 % at most; with a mouse it keeps its shape. The page tells
+    the host's log how its screen is laid out, once."""
+    synced(page)
+    caplog.set_level("INFO", logger="lumensynth.web_controller")
+    with page_probe.Browser("about:blank", size=(1024, 768), gpu=False) as b:
+        b.call("Emulation.setTouchEmulationEnabled", enabled=True)
+        b.call("Emulation.setDeviceMetricsOverride", width=1024, height=768, deviceScaleFactor=1, mobile=True)
+        b.call("Page.navigate", url=f"http://127.0.0.1:{wc.port}/?k={CODE}")
+        wait_for_the_layout(b)
+        assert b.evaluate("matchMedia('(pointer: coarse)').matches")
+        box = "(() => { const r = document.getElementById('stage').getBoundingClientRect(); return [r.left, r.right, r.width / 1024, r.height / 768]; })()"
+
+        def sized(w, h):
+            b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=True)
+            time.sleep(1.3)
+            return b.evaluate(box)
+
+        left, right, kx, ky = sized(1024, 700)
+        assert (left, right) == pytest.approx((0, 1024), abs=1) and 1 < kx / ky < 1.15
+        left, right, kx, ky = sized(1400, 700)                        # wide: as far as it may, in the middle
+        assert kx / ky == pytest.approx(1.15, abs=0.002) and left == pytest.approx(1400 - right, abs=1) and left > 100
+        _left, _right, kx, ky = sized(768, 1024)
+        assert kx == pytest.approx(ky, abs=0.002)
+        b.call("Emulation.setTouchEmulationEnabled", enabled=False)
+        _left, _right, kx, ky = sized(1400, 700)
+        assert kx == pytest.approx(ky, abs=0.002)
+        deadline = time.monotonic() + 5
+        while not (said := [r.getMessage() for r in caplog.records if " screen: " in r.getMessage()]):
+            assert time.monotonic() < deadline, "the page never said how its screen is"
+            time.sleep(0.1)
+        assert len(said) == 1 and "display [" in said[0] and "layout [" in said[0]
+
+
+@in_a_browser
 def test_the_viewers_button_never_covers_a_control(wc, page):
     """On a 4:3 iPad the layout fills the width, and the Viewers button sat on Setup: where the margin
     right of the layout has no room, the button moves into the top row, left of its rightmost control.
