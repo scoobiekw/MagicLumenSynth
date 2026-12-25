@@ -2777,6 +2777,8 @@ HEAD_H, GROUP_GAP = 20, 14              # a group's name over it (an instance's 
 CARD_PAD = 3                            # a card's edge round its instance's controls: cards 8 apart (#727)
 CARD_FILL, CARD_EDGE = 0.13, 0.5        # a card: its Group's colour this opaque, its outline this (#727)
 MIN_BODY = 150                          # the least height left for faders under a page's rows
+PANEL_BODY = 110                        # the least height of a fader itself in a chain's panel (_chain_panels): under one row
+                                        # of choices and its effect's Bypass it is about 146
 GRID_COLUMNS, GRID_MOST = 2, 16         # a row of choices alone on its line: a grid at the page's right,
 GRID_W, GRID_GAP = 150, 2               # 2 steps a line, up to 8 lines (a blend mode's), this wide, its lines
                                         # as close as a tab row's steps; one a page
@@ -3999,15 +4001,22 @@ def _chain_panels(found, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
     top = max((f[1] + f[3] + top - MARGIN + GAP for _, f in rows), default=top)
     room = height + MARGIN - top
     panels = []
+
+    def fitted(some):
+        """`some` laid out in a panel, or None where they don't all stand there at a height to play."""
+        items, left = _arrange(some, room, width, taken, rank)
+        return None if left or any(item[0] in ("fader", "xy") and f[3] < PANEL_BODY for item, f in items) else items
     for k, mine in enumerate(theirs):
-        fits = len(mine)                            # the first of them that stand here at a height to play
-        while fits:
-            items, left = _arrange(mine[:fits], room, width, taken, rank)
-            if not left and not any(item[0] in ("fader", "xy") and f[3] < MIN_BODY for item, f in items):
-                break
-            fits -= 1
-        panels.append((k + 1, items if fits else []))
-        more += [s for s in mine[fits:] if s not in more]
+        items = fitted(mine) if mine else []
+        if items is None:                           # too many: each that still has room, whatever before it had none
+            items, held = [], []
+            for s in mine:
+                tried = fitted(held + [s])
+                if tried is None:
+                    more += [s] if s not in more else []
+                else:
+                    items, held = tried, held + [s]
+        panels.append((k + 1, items))
     shown = {id(s) for _, items in panels for item, _ in items for s in item[1:]}
     more = [s for s in more if id(s) not in shown]  # in another chain's panel already
     return placed, {"router": rid, "more": more, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
