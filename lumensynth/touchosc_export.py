@@ -306,6 +306,60 @@ function onValueChanged(key)
 end
 """
 
+SWITCH_SCRIPT = """\
+-- A row that switches its card on for MagicLumenSynth (after CHOICE_SCRIPT, "switches" on its
+-- Control): while the card's Bypass (SWITCH) is on none is picked, so any step can be, and
+-- picking one lets the Bypass go. The Bypass tells it (SWITCHED_SCRIPT's notify "switched").
+local SWITCH = "%(bypass)s"
+local pick, told, received = onValueChanged, onReceiveNotify, onReceiveOSC
+local bypassed = false
+
+local function none()
+  quiet = true
+  self.values.x = -1
+  quiet = false
+end
+
+function onReceiveNotify(key, value)
+  if key == "switched" then
+    bypassed = value
+    if bypassed then none() elseif current ~= nil then select(current) end
+    return
+  end
+  told(key, value)
+end
+
+function onReceiveOSC(message, connections)
+  local took = received(message, connections)
+  if bypassed then none() end
+  return took
+end
+
+function onValueChanged(key)
+  if key ~= "x" or quiet or self.values.x < 0 then return end
+  pick(key)
+  current = choices[math.floor(self.values.x) + 1]
+  if not bypassed then return end
+  bypassed = false
+  local b = self.parent:findByName(SWITCH)
+  if b ~= nil then b.values.x = 0 end
+end
+"""
+
+SWITCHED_SCRIPT = """\
+-- A Bypass that a row of choices lifts for MagicLumenSynth (after BYPASS_SCRIPT): it tells the
+-- row (ROW) whether it is on, whoever changed it (SWITCH_SCRIPT).
+local ROW = "%(row)s"
+local switched = onValueChanged
+
+function onValueChanged(key)
+  switched(key)
+  if key ~= "x" then return end
+  local row = self.parent:findByName(ROW)
+  if row ~= nil then row:notify("switched", self.values.x > 0.5) end
+end
+"""
+
 OFF_SCRIPT = """\
 -- A grid's Bypass for MagicLumenSynth: the row's "off" choice as a button beside its name, the
 -- grid offering only the others (Geometry's Mirror). The tag is "off <address> <row> <choice>":
@@ -3718,9 +3772,13 @@ class Slot:
     its text comes from a name feedback sends (#526), (that label's address, the name, the text
     before it in `text`), else None; None when no text of it does (the Perform view's own names).
     `member`: the instance whose card it is on, if not its first target's (_aligned).
-    `reveal`: whether its Control has Reveal in Mask's place (_Patch.marked)."""
+    `reveal`: whether its Control has Reveal in Mask's place (_Patch.marked).
+    `switch`: the instance whose Bypass its picks lift (groups.py, "switches"), or None.
+    `lift`: on a card with such a row, (that instance, the row's key, the module the card is named after)."""
 
     reveal = False
+    switch = lift = None
+    row = None                          # a Bypass's: the row that lifts it
 
     def __init__(self, key, text, params, names=None, member=None):
         self.key, self.text, self.params, self.names, self.member = key, text, params, names, member
@@ -3785,6 +3843,17 @@ class _Patch:
         self.by_id = {g["id"]: g for g in self.groups}
         self.wires = patch.get("wires", [])
         self.reveals = {tuple(c["param"]) for g in self.groups for c in g.get("controls", []) if groups.reveals(c)}
+        self.switches = {}                      # a switching row's parameter -> the instance whose Bypass it lifts
+        self.lifts = {}                         # the row's module and that instance, one card -> its Slot.lift
+        for g in self.groups:
+            for iid, pid in (c["param"] for c in g.get("controls", []) if groups.switches(c)):
+                if iid not in instances or instances[iid].manifest.parameter(pid) is None:
+                    continue
+                mixers = {w["to"][0] for w in self.wires if w["from"][0] == iid and w["to"][0] in g["members"]
+                          and w["to"][0] in instances and instances[w["to"][0]].manifest.id == "mixer"}
+                over = mixers.pop() if len(mixers) == 1 else iid
+                self.switches[(iid, pid)] = instances[over]
+                self.lifts[iid] = self.lifts[over] = (instances[over], f"{iid}_{pid}", iid)
         self.control_names = {tuple(c["param"]): str(c.get("name") or groups.readable(c["id"]))
                               for g in self.groups for c in g.get("controls", [])}
         self.short_of = short_labels.labels(short_labels.of_patch(patch), self.groups, patch.get("name"))
@@ -3803,7 +3872,14 @@ class _Patch:
                       for c in o.get("controls", []) if page(c) == g["id"]]
 
     def marked(self, slot):
-        """`slot`, told whether its Control has Reveal in Mask's place."""
+        """`slot`, told whether its Control has Reveal in Mask's place, whose Bypass its picks lift, and
+        the card it is on where a switching row's Mixer shares its module's."""
+        if len(slot.params) == 1 and slot.params[0] is not None:
+            inst, p = slot.params[0]
+            slot.switch = self.switches.get((inst.id, p.id))
+            slot.lift = self.lifts.get(inst.id)
+            if slot.lift is not None:
+                slot.member = slot.lift[2]
         slot.reveal = any((ip[0].id, ip[1].id) in self.reveals for ip in slot.present)
         return slot
 
@@ -4149,7 +4225,7 @@ def _steps(slot, bypassed=False):
     if slot.kind == "inputs":
         n = max(_inputs_in_use(i) for i, _ in slot.present)
         return [(str(k), str(k)) for k in range(1, n + 1)]
-    choices = [c for c in p.choices if c not in p.retired_choices and not (bypassed and c == OFF)]
+    choices = [c for c in p.choices if c not in p.retired_choices and not ((bypassed or slot.switch) and c == OFF)]
     if "luma_mask" in choices:                      # a blend mode: BLEND_STEPS, in their order
         # the Mixer's crossfader keeps its five: its 50 modes (#811) differ only on Linear and Equal power
         steps = [masks.REVEAL if c == "mask" and slot.reveal and masks.REVEAL in choices else c for c in BLEND_STEPS]
@@ -4160,7 +4236,7 @@ def _steps(slot, bypassed=False):
 def _offable(slot):
     """Whether a row of choices starts with OFF (Geometry's Mirror): as a group's own grid, its
     other choices make the grid and OFF is a Bypass beside its name (the maintainer's choice)."""
-    if slot.kind != "choice" or not slot.present:
+    if slot.kind != "choice" or not slot.present or slot.switch:
         return False
     p = slot.present[0][1]
     return bool(p.choices) and p.choices[0] == OFF and OFF not in p.retired_choices
@@ -4222,6 +4298,11 @@ def _bypass_slot(slots, taken=frozenset()):
     """A group's Bypass, for each target the first effect (manifest "mix") among its controls'
     instances, or None for a group with no effect; not one `taken` (laid out already, as a Control
     or on the strip) or among `slots`."""
+    lift = next((s.lift for s in slots if s.lift is not None), None)
+    if lift is not None:                            # a row's picks lift it, wherever on the page the row is
+        made = Slot(f"{_member(slots[0])}_bypass", "Bypass", [(lift[0], lift[0].manifest.parameter(BYPASS.id))])
+        made.row = lift[1]
+        return made
     params = [None] * len(slots[0].params)
     shown = set(taken) | {(ip[0].id, ip[1].id) for slot in slots for ip in slot.present}
     for slot in slots:
@@ -4266,8 +4347,8 @@ def _fit(slots, height, width, taken, rank, bands=None):
 def _grids(slot, height, bypassed=False):
     """Whether a row of choices may be a grid `height` tall: GRID_COLUMNS steps a line, more than one
     line, each tall enough to touch (LINE_H); `bypassed`: its OFF a Bypass instead of a step."""
-    if slot.kind != "choice" or any(ip and _crosspoint(*ip) for ip in slot.params):
-        return False
+    if slot.kind != "choice" or slot.switch or any(ip and _crosspoint(*ip) for ip in slot.params):
+        return False                                # (one that lifts its Bypass is one row: SWITCH_SCRIPT)
     steps = len(_steps(slot, bypassed))
     n = -(-steps // GRID_COLUMNS)
     return 1 < n and steps <= GRID_MOST and (height - HEAD_H + GRID_GAP) / n - GRID_GAP >= LINE_H
@@ -5065,7 +5146,8 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
                    + (osc(ac[1] + LABELS, "ANY", receive=True, send=False) if counts and labelled else ""))   # every Group's: kept
     props = _shared_props(slot, colour, mask=False) + [prop("steps", "i", len(steps)), prop("orientation", "i", 0 if down else 1),
                                                        prop("tag", "s", tag),
-                                                       prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS})]
+                                                       prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS}
+                                                            + (SWITCH_SCRIPT % {"bypass": f"{_member(slot)}_bypass"} if slot.switch else ""))]
     if counts and pp.thumbs:                        # a Bus router's inputs: each tab's pictures (#768)
         pictures = "|".join("" if ip is None else thumb_word(ip[0], pp.instances) for ip in slot.params)
         if pictures.strip("|"):
@@ -5163,11 +5245,16 @@ def _beside_names(pp, items):
     return out
 
 
+def _headed(slot):
+    """The instance a card is named after, for each target (None for one without it)."""
+    return [None if ip is None else slot.lift[2] if slot.lift else ip[0].id for ip in slot.params]
+
+
 def _head_text(pp, slot):
     """A group's name: its instance's short label (#581), without its Group's name in front
     ("Side A feedback", "Feedback"); on a shared page, what its targets' say alike ("S1 colour",
     "S2 colour": "Colour")."""
-    texts = [pp.short(inst.id) for inst, _ in slot.present]
+    texts = [pp.short(iid) for iid in _headed(slot) if iid is not None]
     words = [t.split() for t in texts]
 
     def alike(at):                          # the words all say alike, from the end (-1) or the start (0)
@@ -5228,15 +5315,16 @@ def _drawn(pp, page, item, frame, colour):
         return _button_nodes(name, slot, frame, colour, text_inside=True)
     if kind == "head":
         text = _head_text(pp, slot)                 # following each tab's short label (#581) where it ends
-        names = pp.shorts([None if ip is None else ip[0].id for ip in slot.params])     # with the text drawn
+        names = pp.shorts(_headed(slot))            # with the text drawn
         ends = all(n is None or n[1].lower().endswith(text.lower()) for n in names)    # ("S1 colour": "Colour")
         return [label(f"{name}_group", text, frame, 12, follow=followed([names], [text]) if ends else None)]
     if kind == "bypass":                            # beside its group's name, its page's colour, as the rig's
-        nodes = _button_nodes(name, slot, frame, colour, text_inside=True, extra=BYPASS_SCRIPT)
+        nodes = _button_nodes(name, slot, frame, colour, text_inside=True,
+                              extra=BYPASS_SCRIPT + (SWITCHED_SCRIPT % {"row": slot.row} if slot.row else ""))
         return nodes[:1] + [n.replace(prop("outline", "b", False), prop("outline", "b", False) + prop("outlineStyle", "i", 0))
                             for n in nodes[1:]]     # "Bypassed" in a white box, while on (BYPASS_SCRIPT)
     if kind == "name_bar":                          # a narrow group's: its name drawn over it (head)
-        return _button_nodes(name, slot, frame, colour, extra=BYPASS_SCRIPT)
+        return _button_nodes(name, slot, frame, colour, extra=BYPASS_SCRIPT + (SWITCHED_SCRIPT % {"row": slot.row} if slot.row else ""))
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')

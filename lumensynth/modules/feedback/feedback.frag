@@ -125,7 +125,7 @@ vec4 input_texel(ivec2 i)            // the edge mode on texels too, so a wrap o
 {
     ivec2 n = ivec2(resolution);
     int edge = edging();
-    if (edge == 1) i = (i % n + n) % n;
+    if (edge == 1) i = (i + n) % n;         // a tap past the seam (GLSL's % isn't defined below 0)
     else if (edge == 2) {
         for (int k = 0; k < 2; k++) {
             if (i[k] >= n[k]) i[k] = 2 * n[k] - 1 - i[k];

@@ -1627,6 +1627,24 @@ def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(instrument):
     assert grids >= 7                                   # the blend modes' five lines, Mirror's two
 
 
+def test_each_mirror_is_one_card_with_one_switch(instrument_export):
+    """The Mirrors page (the maintainer's ask, 2026-12-25): each mirror and its Mixer are one card,
+    whose one Bypass is the Mixer's (in Add a bypassed mirror would double the picture); its fold
+    or shape row lifts it and has no Off of its own."""
+    blob, _ = instrument_export
+    page = page_with(blob, "mirror1_mirror")
+    kids = {prop(n, "name"): n for n in page.findall("children/node")}
+    assert [n for n in kids if n.endswith("_bypass")] == ["mirror1_bypass", "mirror2_bypass", "mirror3_bypass"]
+    for n, row in ((1, "mirror1_mirror"), (2, "mirror2_mirror"), (3, "mirror3_shape")):
+        assert f"/lumensynth/mirror{n}_mix/bypass" in ET.tostring(kids[f"mirror{n}_bypass"], encoding="unicode")
+        assert "off" not in prop(kids[row], "tag").split() and f'SWITCH = "mirror{n}_bypass"' in prop(kids[row], "script")
+        assert f'ROW = "{row}"' in prop(kids[f"mirror{n}_bypass"], "script")
+        card = frame(kids[f"mirror{n}_bypass_card"])
+        for c in (f"mirror{n}_mix_crossfade", f"mirror{n}_rotate"):
+            f = frame(kids[c])
+            assert card[0] <= f[0] and f[0] + f[2] <= card[0] + card[2], c
+
+
 def test_mirrors_off_is_a_bypass_beside_its_name_over_three_pairs(instrument_export):
     """On A1, A2, B1 and B2 (the maintainer's ask) Geometry's Mirror offers no Off step: its six
     folds are three lines of two, as tall together as the group's faders, and Off is a Bypass in

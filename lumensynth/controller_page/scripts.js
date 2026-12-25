@@ -36,6 +36,9 @@ B.CHOICE = (self, env, text) => {
     const block = thumbBlock(String(self.props.thumb || "").split("|")[active - 1]);
     self.pictures = choices.map(c => tonum(c) === null ? null : pictureIn(block, String(tonum(c))));
   }
+  env.isQuiet = () => quiet;        // for SWITCH, whose Lua shares these with CHOICE's
+  env.again = () => { if (current !== null) select(current); };
+  env.picked = () => { current = choices[Math.floor(self.values.x)] ?? current; };
   self.repicture = pictured;        // a Matrix output it shows rerouted (#788)
   function parse() {
     const w = words(self.tag);
@@ -165,6 +168,38 @@ B.SPARE = (self, env) => {            // the empty cell after a grid's last choi
       shown = self.values.x;
     }
     pick(key);
+  };
+};
+
+B.SWITCH = (self, env, text) => {     // a row that lets its card's Bypass go when a step is picked ("switches")
+  const button = /local SWITCH = "([^"]*)"/.exec(text)[1];
+  const pick = env.onValueChanged, told = env.onReceiveNotify, received = env.onReceiveOSC;
+  let bypassed = false, own = false;
+  const show = x => { own = true; self.values.x = x; own = false; };
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "switched") { told(key, value); return; }
+    bypassed = value;
+    if (bypassed) show(-1); else env.again();
+  };
+  env.onReceiveOSC = message => { const took = received(message); if (bypassed) show(-1); return took; };
+  env.onValueChanged = key => {
+    if (key !== "x" || own || env.isQuiet() || self.values.x < 0) return;
+    pick(key);
+    env.picked();
+    if (!bypassed) return;
+    bypassed = false;
+    const b = self.parent.findByName(button);
+    if (b) b.values.x = 0;
+  };
+};
+
+B.SWITCHED = (self, env, text) => {   // that Bypass: it tells the row whether it is on
+  const row = /local ROW = "([^"]*)"/.exec(text)[1], changed = env.onValueChanged;
+  env.onValueChanged = key => {
+    changed(key);
+    if (key !== "x") return;
+    const r = self.parent.findByName(row);
+    if (r) r.notify("switched", self.values.x > 0.5);
   };
 };
 
@@ -1543,6 +1578,8 @@ B.TEXT = (self, env, text) => {      // touchosc_wire.text_script: a label renam
 const MARKERS = [
   ["CHOICE", "-- A row of choices for MagicLumenSynth."],
   ["SPARE", "-- A grid's last line of one choice for MagicLumenSynth"],
+  ["SWITCH", "-- A row that switches its card on for MagicLumenSynth"],
+  ["SWITCHED", "-- A Bypass that a row of choices lifts for MagicLumenSynth"],
   ["OFF", "-- A grid's Bypass for MagicLumenSynth:"],
   ["TARGET", "-- A control on a page shared by several Groups"],
   ["MEMORY", "-- Remembered values (after TARGET_SCRIPT)"],

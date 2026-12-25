@@ -330,3 +330,21 @@ def test_a_preset_recalled_with_weight_travels_there(ctx, tmp_path):
         host.set_time(host.time + 0.25)
         host.run_frame()
         assert np.allclose(host.read_output("geometry1"), still(ctx, position_x=0.5 * EASED), atol=1e-4)
+
+
+@pytest.mark.parametrize("edge", ["repeat", "mirror"])
+def test_repeat_and_mirror_carry_on_left_of_and_above_the_frame(ctx, edge):
+    """At a size that isn't a power of two: GLSL's % isn't defined below 0, and there one graphics
+    card wraps by 2^32, which shifted the tiles left of and above the frame (2026-12-25)."""
+    w, h = 96, 54
+    at = {"position_x": 0.5, "position_y": 0.5}         # half a frame right and down
+    with Host((w, h), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch({"format": 3, "instances": [{"id": "p", "module": "pattern"},
+                                                    {"id": "g", "module": "geometry", "params": {**at, "edge": edge}}],
+                         "wires": [{"from": ["p", "picture"], "to": ["g", "picture"]}]})
+        host.set_time(0.1)
+        host.run_frame()
+        source, moved = host.read_output("p"), host.read_output("g")
+    wide = np.concatenate([source[:, ::-1] if edge == "mirror" else source, source], 1)
+    tall = np.concatenate([wide[::-1] if edge == "mirror" else wide, wide], 0)
+    assert np.allclose(moved, tall[h // 2:h // 2 + h, w // 2:w // 2 + w], atol=1e-4)

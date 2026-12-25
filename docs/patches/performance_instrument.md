@@ -278,7 +278,10 @@ the composition's level of the crossfader's picture (the logo stays over it).
   StageFlow's did. A Mixer's crossfade follows Resolume's curve (its `curve`'s default, Full
   middle): `mirror<n>` at 0.5 is the mirror
   at full over the composition at full; past 0.5 the composition fades, and at 1 the mirror
-  alone is on air. Mirror 1 starts at 0.5, Mirrors 2 and 3 at 0.
+  alone is on air. All three start at 0.5 and switched off.
+- **One switch a mirror**: the Bypass of its Mixer, which passes the composition on as it was (in
+  Add, a bypassed Geometry would lay the picture over itself). Picking a fold or a shape on the
+  controllers switches the mirror on ("switches" on that Control); the level is only its strength.
 - **One level over the three**: the Mirrors mix after them, the strip's Mirrors level, fades from
   the composition without them to the composition with them, so at 0 no mirror is on air,
   whatever the three are at (none of them runs then), and at 0.5 and up all three are.
@@ -320,7 +323,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - Turn up side A's `kaleidoscope` and its `segments`, and side B's `delay`.
 - Turn up side A's `twirl` and watch it swing on the beat; then side B's `rgb_shift`, and turn
   its `rgb_rotate`.
-- Raise `mirrors/mirror1` to 0.5, then change its fold.
+- On the Mirrors tab raise Mirrors, then pick a fold for Mirror 1: that switches it on. Its Bypass switches it off again.
 - Load the Safe: Cam 1 Salvo (`/lumensynth/destinations/salvo/load "Safe: Cam 1"`): the Projector
   shows Cam 1 and the processing stops; load Show to bring the program back.
 - Open `patches/performance_instrument.tosc` (File > Export TouchOSC layout for this patch makes

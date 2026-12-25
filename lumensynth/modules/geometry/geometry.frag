@@ -36,6 +36,7 @@ uniform int edge;                       // black, clamp, repeat, mirror, zoom
 layout(location = 0) out vec4 picture;
 
 const float TAU = 6.28318530718;
+const int FAR = 8192;                   // pictures, even: added before a %, which GLSL doesn't define below 0
 
 vec2 turn(vec2 v, float a)
 {
@@ -50,9 +51,9 @@ vec4 tap(ivec2 i, ivec2 size)           // one source texel, through the edge mo
     } else if (edge == 1 || edge == 4) {        // zoom: nothing is outside but a tap's half pixel
         i = clamp(i, ivec2(0), size - 1);
     } else if (edge == 2) {
-        i = ((i % size) + size) % size;
+        i = (i + FAR * size) % size;
     } else {
-        ivec2 m = ((i % (2 * size)) + 2 * size) % (2 * size);
+        ivec2 m = (i + FAR * size) % (2 * size);
         i = ivec2(m.x >= size.x ? 2 * size.x - 1 - m.x : m.x, m.y >= size.y ? 2 * size.y - 1 - m.y : m.y);
     }
     return lumen_picture(texelFetch(in_picture, i, 0), kind_picture);

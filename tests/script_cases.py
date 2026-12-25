@@ -29,7 +29,8 @@ BASE = [0.2, 0.3, 0.4]
 def script(name):
     """A *_SCRIPT by name, as the export puts it in a control (CHOICE's with its MAX filled in)."""
     text = getattr(tx, name + "_SCRIPT")
-    return text % {"max": tx.MAX_INPUTS} if name == "CHOICE" else text
+    filled = {"CHOICE": {"max": tx.MAX_INPUTS}, "SWITCH": {"bypass": "m_bypass"}, "SWITCHED": {"row": "fold"}}
+    return text % filled[name] if name in filled else text
 
 
 def node(name, type="BUTTON", tag="", color=(1, 1, 1), frame=(0, 0, 100, 40), visible=True, interactive=True,
@@ -646,6 +647,22 @@ case("CHOICE+SPARE", "a grid's last line of one choice, picked as its script sta
      node("blend_line2", "RADIO", tag="grid /a/blend add", steps=2, x=0), [
          init(), hear("/a/blend", "add"), hand("x", 1), expect(x=0, sent=[])],
      around=[node("blend", "RADIO")])
+
+FOLD = "/lumensynth/m/mirror"
+case("CHOICE+SWITCH", "none picked while bypassed; a pick, even of the one it had, sends it and lets the Bypass go",
+     node("fold", "RADIO", tag=f"names {FOLD} left right quad", steps=3), [
+         init(), hear(FOLD, "right"), expect(took=[True], x=1), notify("switched", True), expect(x=-1, sent=[]),
+         hear(FOLD, "quad"), expect(took=[True], x=-1, sent=[]), hand("x", 2),
+         expect({"m_bypass.x": 0}, x=2, sent=[[FOLD, ["quad"]]]),
+         notify("switched", False), expect(x=2, sent=[]), notify("switched", True), expect(x=-1),
+         notify("switched", False), expect(x=2, sent=[]), hand("x", 0), notify("switched", True), notify("switched", False),
+         expect(x=0, sent=[[FOLD, ["left"]]])],
+     around=[node("m_bypass", x=1)])
+case("BYPASS+SWITCHED", "a Bypass tells the row that lifts it, whoever changed it",
+     node("m_bypass", color=BASE), [
+         init(), hand("x", 1), expect({"fold.notified": [["switched", True]]}, x=1),
+         hand("x", 0), expect({"fold.notified": [["switched", False]]}, x=0)],
+     around=[node("fold", "RADIO"), label("m_bypass_label")])
 
 case("OFF", "lit while the host's choice is off; pressed, off; let go, the choice last heard",
      node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror horizontal", messages=(True, False)), [
