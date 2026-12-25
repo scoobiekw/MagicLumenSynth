@@ -684,6 +684,22 @@ def test_a_latency_probe_is_answered_once_its_frame_has_gone_and_touch_shows_in_
     assert client["touch_ms"] == 20 and client["awake"] is True
 
 
+def test_a_slow_touch_is_logged_with_where_its_time_went(page, wc, caplog):
+    """The user, 2026-12-25: a fader lags now and then on the iPad. Each slow one leaves a line, one at
+    most every SLOW_EVERY seconds; a quick one, or one that doesn't say where its time went, leaves none."""
+    page.until(lambda m: "hello" in m)
+    with caplog.at_level("INFO", logger="lumensynth.web_controller"):
+        for msg in ({"touch": 30, "spent": [5, 10, 20]}, {"touch": 400}, {"touch": 400, "spent": [1, "x", 3]},
+                    {"touch": 212, "spent": [8, 380, 14]}, {"touch": 500, "spent": [480, 10, 15]}):
+            page.send(msg)
+        page.send({"rtt": 5, "awake": True})
+        end = time.monotonic() + 3
+        while wc.status()["clients"][0]["awake"] is None and time.monotonic() < end:
+            time.sleep(0.01)
+    said = [r.getMessage() for r in caplog.records if "slow touch" in r.getMessage()]
+    assert len(said) == 1 and "212 ms to Output (its page 8 ms, the network there and back 380 ms, the app 14 ms)" in said[0]
+
+
 def test_a_new_code_closes_the_pages_paired_with_the_old_one(wc, page):
     page.until(lambda m: "hello" in m)
     wc.set_code("XYZ789")

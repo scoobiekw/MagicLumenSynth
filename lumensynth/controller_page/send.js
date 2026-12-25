@@ -27,7 +27,7 @@ document.addEventListener("pointermove", e => { if (touchAt === null && e.button
 function shown(m) {                 // the probe's answer: touch to Output, the network's way back taken off
   if (!probe || probe.t !== m.shown) return;
   const now = getMillis(), net = Math.max(0, now - probe.sent - m.wait);
-  wsSend({touch: (probe.sent - probe.t) + net / 2 + m.wait});
+  wsSend({touch: (probe.sent - probe.t) + net / 2 + m.wait, spent: [probe.sent - probe.t, net, m.wait]});     // in this page, there and back, in the app
   probe = null;
 }
 function flush() {

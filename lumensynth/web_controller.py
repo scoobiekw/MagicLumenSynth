@@ -51,8 +51,9 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
       {"view": {...}}   its screen, window, insets and where the layout stands, for the log (VIEW_PARTS)
       {"rtt": ms, "awake"?: bool}   the round trip it measured, and whether it holds a Screen Wake
                     Lock, shown in File > Settings.
-      {"touch": ms}     touch to Output, from a probe's answer: shown in File > Settings (the median
-                    of the last TOUCH_KEPT).
+      {"touch": ms, "spent"?: [ms, ms, ms]}     touch to Output, from a probe's answer: shown in File >
+                    Settings (the median of the last TOUCH_KEPT). "spent": in the page, on the network
+                    there and back, in the app; a slow one is logged with them (SLOW_TOUCH).
       {"edit": "begin" | "take" | "end" | {"do": ...}}   the builder (layout_builder.py, #688): start
                     editing the layout, start by taking the turn from the page that has it (#841),
                     stop, or one edit (layout_builder.edit's, or {"do": "undo" | "redo"}).
@@ -161,6 +162,8 @@ FEEDBACK_HZ = 30
 LAYOUT_EVERY = 0.5              # s between looks at whether the layout changed (touchosc_serve.POLL's), and who may edit it
 MAX_BATCH = 256                 # control messages in one frame from a page
 IDLE = 20.0                     # s a page may say nothing before it counts as gone (it pings every 2 s)
+SLOW_TOUCH = 150                # ms from touch to Output (or on the network, there and back) worth a line in the log,
+SLOW_EVERY = 5.0                # seconds between two such lines of a page's
 TOUCH_KEPT = 20                 # touch-to-Output samples a page's median is of
 SEND_WAIT = 5.0                 # s a send may block (a page whose Wi-Fi went) before that page is dropped
 CLOSE_GOING, CLOSE_FULL, CLOSE_CODE, CLOSE_REPLACED = 1001, 1013, 4001, 4002
@@ -355,6 +358,7 @@ class Client:
         self.rtt = None                 # ms: the page's last ping round trip
         self.thumbs = None              # the thumbnails' versions last sent ({id: n})
         self.awake = None               # whether the page holds a Screen Wake Lock (None: not told)
+        self.slow_said = None           # when its last slow touch was logged (time.monotonic)
         self.touches = []               # ms: its last TOUCH_KEPT touch-to-Output samples
 
     def send(self, obj):
@@ -735,6 +739,7 @@ class WebController:
             client.awake = msg["awake"]
         if _number(msg.get("touch")) and 0 <= msg["touch"] < 60000:
             client.touches = client.touches[-(TOUCH_KEPT - 1):] + [round(float(msg["touch"]), 1)]
+            self._slow(client, msg)
         if "edit" in msg and self.builder is not None:
             self._edit(client, msg["edit"], msg["n"] if _number(msg.get("n")) else None)
         sync = msg.get("sync")
@@ -863,6 +868,19 @@ class WebController:
             if may != c.may_edit:
                 c.may_edit = may
                 c.send({"edit": may})
+
+    @staticmethod
+    def _slow(client, msg):
+        """A line in the log for a slow touch, with where its time went ("spent"), at most one every
+        SLOW_EVERY seconds a page: a delay now and then is gone before anyone looks."""
+        spent, now = msg.get("spent"), time.monotonic()
+        if not (isinstance(spent, list) and len(spent) == 3 and all(_number(v) for v in spent)):
+            return
+        if max(msg["touch"], spent[1]) < SLOW_TOUCH or client.slow_said is not None and now - client.slow_said < SLOW_EVERY:
+            return
+        client.slow_said = now
+        log.info("web controller: %s slow touch: %.0f ms to Output (its page %.0f ms, the network there and back %.0f ms, the app %.0f ms)",
+                 client.peer, msg["touch"], *spent)
 
     def _probe(self, client, t, came):
         """Answer a latency probe once the frame its messages landed in has gone to Output: the next
