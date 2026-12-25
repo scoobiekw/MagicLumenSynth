@@ -1465,11 +1465,12 @@ def test_the_page_moves_resizes_removes_and_undoes_a_widget_by_touch(served):
         until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the page never started editing")
         assert b.evaluate(f"{BUILDER}.here.page.id + '/' + {BUILDER}.here.tab.id") == "perform/side_a_src1"
         x, y, w, h = b.evaluate(frame)
+        assert (x + 45) % 8 != 4                                      # no tie between two grid lines
         node = builder.reading["nodes"][HUE][0]
         served_at = layout_tree._prop(every(builder.layout.root)[node], "frame")
-        canvas_drag(b, [x + w / 2, y + h / 2], [x + w / 2 + 43, y + h / 2 + 2])              # a move snaps to the 8 px grid
+        canvas_drag(b, [x + w / 2, y + h / 2], [x + w / 2 + 45, y + h / 2 + 2])              # a move snaps to the 8 px grid
         until_true(b, f"{BUILDER}.state.undo === 'Move Hue shift'", why="the move never came back from the host")
-        moved = [snapped(x + 43), snapped(y + 2), w, h]
+        moved = [snapped(x + 45), snapped(y + 2), w, h]
         assert b.evaluate(frame) == moved and b.evaluate(f"{BUILDER}.selected") == HUE
         assert layout_tree._prop(every(builder.layout.root)[node], "frame")[0] == served_at[0] + moved[0] - x   # the served layout's
         canvas_drag(b, [moved[0] + w, moved[1] + h], [moved[0] + w + 17, moved[1] + h - 30])     # by its bottom right corner

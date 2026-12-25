@@ -959,6 +959,188 @@ def test_the_layout_fits_after_the_tablet_turns_and_turns_back(wc, page):
 
 
 @in_a_browser
+def test_on_a_tablet_the_layout_widens_into_its_side_margins(wc, page, caplog):
+    """The status bar and the bottom edge left the 4:3 layout a margin each side on a 4:3 iPad. On a touch
+    screen it widens to fill them, by 15 % at most; with a mouse it keeps its shape. The page tells
+    the host's log how its screen is laid out, once."""
+    synced(page)
+    caplog.set_level("INFO", logger="lumensynth.web_controller")
+    with page_probe.Browser("about:blank", size=(1024, 768), gpu=False) as b:
+        b.call("Emulation.setTouchEmulationEnabled", enabled=True)
+        b.call("Emulation.setDeviceMetricsOverride", width=1024, height=768, deviceScaleFactor=1, mobile=True)
+        b.call("Page.navigate", url=f"http://127.0.0.1:{wc.port}/?k={CODE}")
+        wait_for_the_layout(b)
+        assert b.evaluate("matchMedia('(pointer: coarse)').matches")
+        box = "(() => { const r = document.getElementById('stage').getBoundingClientRect(); return [r.left, r.right, r.width / 1024, r.height / 768]; })()"
+
+        def sized(w, h):
+            b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=True)
+            time.sleep(1.3)
+            return b.evaluate(box)
+
+        left, right, kx, ky = sized(1024, 700)
+        assert (left, right) == pytest.approx((0, 1024), abs=1) and 1 < kx / ky < 1.15
+        left, right, kx, ky = sized(1400, 700)                        # wide: as far as it may, in the middle
+        assert kx / ky == pytest.approx(1.15, abs=0.002) and left == pytest.approx(1400 - right, abs=1) and left > 100
+        _left, _right, kx, ky = sized(768, 1024)
+        assert kx == pytest.approx(ky, abs=0.002)
+        b.call("Emulation.setTouchEmulationEnabled", enabled=False)
+        _left, _right, kx, ky = sized(1400, 700)
+        assert kx == pytest.approx(ky, abs=0.002)
+        deadline = time.monotonic() + 5
+        while not (said := [r.getMessage() for r in caplog.records if " screen: " in r.getMessage()]):
+            assert time.monotonic() < deadline, "the page never said how its screen is"
+            time.sleep(0.1)
+        assert len(said) == 1 and "display [" in said[0] and "layout [" in said[0]
+
+
+@in_a_browser
+def test_over_that_strip_the_instruments_own_empty_foot_goes_below_the_page(ctx):
+    """The maintainer's iPad, 1080 x 778 of 810: the crossfader's row ends at the page's foot, and all of
+    it shows; a control standing in the layout's foot (an edited page's) keeps the whole layout in."""
+    with Host((8, 6), ctx=ctx) as host:
+        host.load_patch(bundled.read("Performance instrument: two sides, a crossfader and mirrors"))
+        controller = web_controller.WebController(host, OscServer(host), CODE)
+        assert controller.start(0, bind="127.0.0.1"), controller.error
+        try:
+            with page_probe.Browser("about:blank", size=(1080, 810), gpu=False) as b:
+                b.call("Emulation.setTouchEmulationEnabled", enabled=True)
+                b.call("Emulation.setDeviceMetricsOverride", width=1080, height=778, screenWidth=810, screenHeight=1080, deviceScaleFactor=1, mobile=True)
+                b.call("Page.enable")
+                b.call("Page.addScriptToEvaluateOnNewDocument", source="Object.defineProperty(navigator, 'standalone', {value: true})")
+                b.call("Page.navigate", url=f"http://127.0.0.1:{controller.port}/?k={CODE}")
+                wait_for_the_layout(b)
+                fade = "[...document.querySelectorAll('.n.i')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()).filter(r => r.width < 1000).map(r => r.bottom)"
+                assert 776 < b.evaluate(f"Math.max(...{fade})") <= 778.5
+                b.evaluate("""(() => { const f = (c, y) => { const at = y + c.frame.y; if (c.type === "FADER" && at + c.frame.h === 748) c.frame.y += 20; c.children.forEach(n => f(n, at)); };
+                    f(__lumen.root, 0); window.dispatchEvent(new Event("resize")); })()""")
+                time.sleep(1.2)
+                assert b.evaluate("document.getElementById('stage').getBoundingClientRect().bottom") <= 778.5
+        finally:
+            controller.stop()
+
+
+@in_a_browser
+def test_a_page_left_open_over_an_update_loads_the_new_one_once(wc, page, monkeypatch):
+    """The user, 2026-12-24: the iPad kept its page in memory and ran the old one against a new build. A dropped
+    connection to the same build never reloads it: that would blank a controller mid-show."""
+    synced(page)
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+
+        def reconnected():
+            """Drop the page's connection; whether the page that comes back is a new one."""
+            b.evaluate("window.stayed = true")
+            for client in list(wc.clients):
+                web_controller._close(client, web_controller.CLOSE_REPLACED)
+            time.sleep(2.5)
+            wait_for_the_layout(b)
+            return not b.evaluate("window.stayed === true")
+
+        assert reconnected() is False                                  # the same build
+        build = page_source.controller_build
+        monkeypatch.setattr(page_source, "controller_build", lambda text=None: "updated")
+        assert reconnected() is True
+        assert reconnected() is False                                  # now it is that build
+        monkeypatch.setattr(page_source, "controller_build", lambda text=None: build() if text else "another")
+        assert reconnected() is True                                   # served a page that never matches: once only
+        assert reconnected() is False
+
+
+@in_a_browser
+@pytest.mark.parametrize("home, screen, window, below", [
+    (True, (810, 1080), (1080, 778), 0),        # the maintainer's iPad: 32 empty under the page already
+    (True, (810, 1080), (810, 1048), 0),        # upright
+    (True, (810, 1080), (1080, 810), 20),       # a page as tall as the screen keeps its room
+    (True, (810, 1080), (1080, 798), 8),        # a strip smaller than the room: the rest of it
+    (True, (810, 1080), (760, 720), 20),        # in a window: not the screen's edge
+    (False, (810, 1080), (1080, 778), 20),      # in a browser's tab
+])
+def test_the_strip_ipados_leaves_under_a_home_screen_page_stands_in_for_the_room_at_the_edge(wc, page, home, screen, window, below):
+    synced(page)
+    with page_probe.Browser("about:blank", size=(1080, 810), gpu=False) as b:
+        b.call("Emulation.setTouchEmulationEnabled", enabled=True)
+        b.call("Emulation.setDeviceMetricsOverride", width=window[0], height=window[1], screenWidth=screen[0], screenHeight=screen[1],
+               deviceScaleFactor=1, mobile=True)
+        b.call("Page.enable")
+        if home:
+            b.call("Page.addScriptToEvaluateOnNewDocument", source="Object.defineProperty(navigator, 'standalone', {value: true})")
+        b.call("Page.navigate", url=f"http://127.0.0.1:{wc.port}/?k={CODE}")
+        wait_for_the_layout(b)
+        assert b.evaluate("[screen.width, screen.height, innerWidth, innerHeight]") == [*screen, *window]
+        room, stage, k = b.evaluate("(() => { const at = id => document.getElementById(id).getBoundingClientRect(); return [at('screen').bottom, at('stage').bottom, at('stage').height / 768]; })()")
+        assert window[1] - room == pytest.approx(below, abs=0.5)
+        if below:
+            assert stage <= room + 0.5
+        else:                                                         # and the layout's own empty foot goes below it
+            foot = stage - touchosc_export.CLEAR * k
+            assert foot <= room + 0.5 and (window[1] > window[0] or foot == pytest.approx(room, abs=1))
+            lowest = b.evaluate("Math.max(...[...document.querySelectorAll('.n.i')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect().bottom))")
+            assert lowest <= room + 0.5                                # no control is cut off
+
+
+@in_a_browser
+def test_a_faders_ends_read_full_0_and_1_and_the_handle_stays_under_the_finger(ctx):
+    """The user, 2026-12-24: "Many are short throw, but it needs to be able to read 0 or 1 fully". Half a
+    handle at each end of a fader is 0 or 1, the middle stays the middle, and between them the value runs
+    on with no jump, tall or short, whichever way it is turned. The crossfader has its own ends (the Mixer's)."""
+    with Host((8, 6), ctx=ctx) as host:
+        host.load_patch(bundled.read("Performance instrument: two sides, a crossfader and mirrors"))
+        controller = web_controller.WebController(host, OscServer(host), CODE)
+        assert controller.start(0, bind="127.0.0.1"), controller.error
+        try:
+            with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+                wait_for_the_layout(b)
+                got = b.evaluate("""(() => {
+                    const all = []; const each = n => { all.push(n); n.children.forEach(each); }; each(__lumen.root);
+                    const faders = all.filter(n => n.type === "FADER" && n.interactive && n.el);
+                    const fades = n => n.messages.OSC.some(m => m.address.endsWith("/crossfade/norm"));
+                    const plain = faders.filter(n => !fades(n) && n.turned === undefined && n.props.cursor !== false
+                        && !n.tag.includes("spring:") && !(n.props.script || "").includes("Nest page"));
+                    const long = n => (n.orientation % 2 ? n.frame.w : n.frame.h);
+                    plain.sort((a, b) => long(a) - long(b));
+                    const read = (n, us) => us.map(u => {
+                        const o = n.orientation, r = {left: 100, top: 100, width: n.frame.w, height: n.frame.h};
+                        n.el.getBoundingClientRect = () => r;
+                        const at = o === 0 || o === 3 ? 1 - u : u, across = o % 2;
+                        const e = {bubbles: true, pointerId: 7, clientX: 100 + r.width * (across ? at : 0.5), clientY: 100 + r.height * (across ? 0.5 : at)};
+                        n.el.dispatchEvent(new PointerEvent("pointerdown", e));
+                        const x = n.vals.x;
+                        n.el.dispatchEvent(new PointerEvent("pointerup", e));
+                        return x;
+                    });
+                    const us = Array.from({length: 101}, (_, k) => k / 100), out = {};
+                    for (const [name, n] of [["short", plain[0]], ["tall", plain[plain.length - 1]]]) {
+                        const f = {...n.props.frame}, was = n.props.orientation;
+                        out[name] = [0, 1, 2, 3].map(o => {
+                            const turn = o % 2 !== (was ?? 0) % 2;
+                            n.props.orientation = o; n.props.frame = turn ? {...f, w: f.h, h: f.w} : {...f}; n.frameObj = null;
+                            const thick = o % 2 ? n.frame.h : n.frame.w;          // the handle as it is drawn (draw.js)
+                            return {end: Math.min(thick * 1.15, long(n) / 3) / long(n) / 2, xs: read(n, us)};
+                        });
+                    }
+                    const fade = faders.find(fades);
+                    out.crossfader = read(fade, [0.03, 0.25, 0.97]);
+                    return out;
+                })()""")
+        finally:
+            controller.stop()
+    for name in ("short", "tall"):
+        for way in got[name]:
+            end, xs = way["end"], way["xs"]
+            assert 0.01 < end <= 1 / 6 + 1e-6, (name, end)
+            for k, x in enumerate(xs):
+                u = k / 100
+                if u < end - 1e-6:
+                    assert x == 0, (name, u, x)
+                elif u > 1 - end + 1e-6:
+                    assert x == 1, (name, u, x)
+            assert xs[50] == pytest.approx(0.5, abs=1e-6)
+            assert all(0 <= b - a <= 0.0151 for a, b in zip(xs, xs[1:])), (name, xs)      # no jump
+    assert got["crossfader"] == pytest.approx([0.03, 0.25, 0.97], abs=1e-6)
+
+
+@in_a_browser
 def test_the_viewers_button_never_covers_a_control(wc, page):
     """On a 4:3 iPad the layout fills the width, and the Viewers button sat on Setup: where the margin
     right of the layout has no room, the button moves into the top row, left of its rightmost control.

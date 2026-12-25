@@ -49,11 +49,21 @@ body.off #note{display:block}
 #vbtn{position:fixed;right:calc(max(6px,env(safe-area-inset-right)) + 22px);top:max(2px,env(safe-area-inset-top),var(--bar,0px));z-index:7;
   font:600 12px system-ui,-apple-system,sans-serif;color:#ddd;background:#000c;border:1px solid #555;border-radius:9px;padding:3px 10px;touch-action:manipulation}
 #vbtn.open{background:#2bd67b;color:#000;border-color:#2bd67b}
-#viewers{position:fixed;right:max(6px,env(safe-area-inset-right));top:calc(max(2px,env(safe-area-inset-top),var(--bar,0px)) + 28px);z-index:7;display:none;
+/* absolute, not fixed: iPadOS 26 blurs the page from its status bar down to a fixed panel about as wide as the screen,
+   which one large is, and the blur and a line at its top edge stayed when it went back to three */
+#viewers{position:absolute;right:max(6px,env(safe-area-inset-right));top:calc(max(2px,env(safe-area-inset-top),var(--bar,0px)) + 28px);z-index:7;display:none;
   width:min(calc(100vw - 12px),760px);background:#101010f0;border:1px solid #444;border-radius:10px;padding:6px;touch-action:manipulation}
 #viewers.open{display:block}
 #viewers .vhead{display:flex;align-items:center;gap:8px;color:#aaa;font-size:12px;margin:0 2px 6px}
 #viewers .vhead span{flex:1}
+/* three side by side moves by its bar (viewers.js): --vx, --vy are how far along the screen's room it is, 0..1,
+   so it stays whole on the screen at any size; one large keeps the place above */
+#viewers:not(.big) .vhead{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+#viewers.moving .vhead{cursor:grabbing}
+#viewers.moved:not(.big){--vl:max(6px,env(safe-area-inset-left));--vr:max(6px,env(safe-area-inset-right));
+  --vt:max(2px,env(safe-area-inset-top),var(--bar,0px));--vb:max(6px,env(safe-area-inset-bottom));
+  right:auto;left:var(--vl);top:var(--vt);
+  transform:translate(max(0px,calc(var(--vx)*(100vw - var(--vl) - var(--vr) - 100%))),max(0px,calc(var(--vy)*(100dvh - var(--vt) - var(--vb) - 100%))))}
 #viewers select{font:13px system-ui,-apple-system,sans-serif;background:#222;color:#eee;border:1px solid #555;border-radius:6px;padding:2px 4px;max-width:100%}
 #viewers .vclose{font:600 14px system-ui;background:#333;color:#eee;border:0;border-radius:6px;padding:2px 10px}
 #viewers .vtiles{display:flex;gap:6px}
@@ -164,7 +174,7 @@ html.shelf #screen{right:calc(env(safe-area-inset-right) + var(--shelf))}
 <div class="badge"><i></i><span id="conn">Connecting…</span></div>
 <div id="note">Not connected: reconnecting…</div>
 <button id="vbtn" type="button">Viewers</button>
-<div id="viewers"><div class="vhead"><span>Viewers</span>
+<div id="viewers"><div class="vhead" id="vhead"><span title="Drag to move three side by side; double-tap to put it back">⠿ Viewers</span>
   <div class="vmode" role="group" aria-label="Layout"><button type="button" id="vthree">3 × 1</button><button type="button" id="vone">1 large</button></div>
   <select id="vfps" aria-label="Frames a second"><option value="4">4 fps</option><option value="8">8 fps</option><option value="12">12 fps</option><option value="15">15 fps</option></select>
   <button class="vclose" id="vclose" type="button">✕</button></div><div class="vpick" id="vpick" role="group" aria-label="Which one large"></div><div class="vtiles" id="vtiles"></div></div>

@@ -48,6 +48,7 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     megabytes; versions count again from 0 when the app starts again). With "parts", the page
                     takes {"moves"} and {"parts"} while it edits.
       {"ping": t}       answered at once with {"pong": t}, so the page can time the round trip;
+      {"view": {...}}   its screen, window, insets and where the layout stands, for the log (VIEW_PARTS)
       {"rtt": ms, "awake"?: bool}   the round trip it measured, and whether it holds a Screen Wake
                     Lock, shown in File > Settings.
       {"touch": ms}     touch to Output, from a probe's answer: shown in File > Settings (the median
@@ -61,7 +62,8 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     its socket is asked again on the page's next one, after "begin", with the "n" it
                     had: made if it wasn't, else only answered (_once).
     host -> page
-      {"hello": {"protocol", "version", "epoch", "edit"}}   on connect; the page answers with a sync
+      {"hello": {"protocol", "version", "epoch", "edit", "page"}}   on connect; the page answers with a sync,
+                                   or loads itself again when "page" is another build of it (page_source.controller_build)
                     and "have". "edit": whether this page may edit the layout now (Builder.barred:
                     the setting, and no Output on air).
       {"edit": bool}    whether it may now, when that changed (tell_editing, #841, #844): the setting
@@ -170,6 +172,7 @@ REFUSED_PAGE = ("<!DOCTYPE html><meta name=viewport content='width=device-width'
                 "<p>Open this controller from the QR code in MagicLumenSynth's File &gt; Settings &gt; Web controller. "
                 "Its link carries the pairing code; a link without it, or with an old one, is refused.</p>")
 SCRIPT = "script"
+VIEW_PARTS = ("display", "window", "seen", "inset", "room", "layout", "home")    # of a page's {"view"}, for the log
 STATE_PARTS = ("nodes", "names", "pages", "unbound", "forms", "can")    # of the builder's state, by id: told entry by entry
 FAILED = "The edit failed: the app's log says why"
 ASKED_KEPT = 16                 # pages whose last edit's number is kept (WebController._once)
@@ -348,6 +351,7 @@ class Client:
         self.may_edit = None            # whether it was last told it may edit the layout (None: no hello yet)
         self.answering = False          # an edit of its page's is being done and answered (WebController._edit)
         self.received = 0               # control messages taken
+        self.viewed = False             # whether it has said how its screen is laid out (logged once)
         self.rtt = None                 # ms: the page's last ping round trip
         self.thumbs = None              # the thumbnails' versions last sent ({id: n})
         self.awake = None               # whether the page holds a Screen Wake Lock (None: not told)
@@ -465,7 +469,6 @@ class WebController:
 
     def stop(self):
         """Stop serving; every page is told so and closed. Also clears an error a start left."""
-        self._stop.set()
         self.error = ""
         if self._listener is not None:
             try:
@@ -481,6 +484,7 @@ class WebController:
         self._close_clients(CLOSE_GOING)
         if self.feed is not None:
             self.feed.close(CLOSE_GOING)
+        self._stop.set()                # after the pages were told: a page's own thread drops its socket at once on this
         if server is not None:
             server.shutdown()
             server.server_close()
@@ -656,7 +660,8 @@ class WebController:
         try:
             sock.settimeout(SEND_WAIT)
             may = self.builder is not None and not self.builder.barred(client)
-            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch, "edit": may}})
+            client.send({"hello": {"protocol": PROTOCOL, "version": self.layout.version, "epoch": self.layout.epoch, "edit": may,
+                                   "page": page_source.controller_build()}})
             client.may_edit = may               # after it: what changed since is told next (tell_editing)
             self._serve(client)
         finally:
@@ -720,6 +725,12 @@ class WebController:
             client.send({"pong": msg["ping"]})
         if _number(msg.get("rtt")):
             client.rtt = round(float(msg["rtt"]), 1)
+        view = msg.get("view")
+        if isinstance(view, dict) and not client.viewed:
+            client.viewed = True                # once a connection: a page can't fill the log
+            said = ", ".join(f"{k} {[round(float(v)) for v in view[k]]}" for k in VIEW_PARTS
+                             if isinstance(view.get(k), list) and len(view[k]) <= 4 and all(_number(v) for v in view[k]))
+            log.info("web controller: %s screen: %s", client.peer, said)
         if isinstance(msg.get("awake"), bool):
             client.awake = msg["awake"]
         if _number(msg.get("touch")) and 0 <= msg["touch"] < 60000:
@@ -1028,7 +1039,8 @@ def _handler(controller):
                 return self._send(200, data, "image/jpeg", THUMB_CACHE if asked == version else "no-store")
             if url.path == "/":
                 # its manifest link carries the code (a known-good one)
-                page = page_source.controller_text().replace("__CODE__", quote(controller.code))
+                text = page_source.controller_text()
+                page = text.replace("__CODE__", quote(controller.code)).replace("__BUILD__", page_source.controller_build(text))
                 return self._send(200, page.encode(), "text/html; charset=utf-8")
             self._send(200, json.dumps(manifest(controller.code)).encode(), "application/manifest+json")
 

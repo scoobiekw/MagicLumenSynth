@@ -516,11 +516,11 @@ def test_the_strips_controls_are_where_the_export_put_them(instrument):
                     "bind": {"address": "/lumensynth/crossfader/crossfade"}, "label": "Crossfader",
                     "colour": {"role": "strip"}, "settings": {"orientation": "horizontal", "double_tap": "reset"}}
     level, frame, _ = widgets["perform/fader/side_a_blend/opacity2"]
-    assert (frame, level["colour"], "tabs" in level) == ([24, 436, 52, 254], {"role": "layer", "index": 0}, False)
+    assert (frame, level["colour"], "tabs" in level) == ([24, 456, 52, 234], {"role": "layer", "index": 0}, False)
     tap = widgets["perform/button/tap"][0]
     assert tap["settings"] == {"mode": "momentary", "readout": "/lumensynth/bpm"} and tap["label"] == "Tap"
     row = widgets["perform/tab_row/tabs"][0]
-    assert row["frame"] == [8, 384, 1008, 44] and row["settings"]["tabs"] == [t["id"] for t in doc["pages"][0]["tabs"]]
+    assert row["frame"] == [8, 404, 1008, 44] and row["settings"]["tabs"] == [t["id"] for t in doc["pages"][0]["tabs"]]
 
 
 def test_a_page_templates_control_binds_an_address_for_each_tab_on_its_modules_card(instrument):
@@ -530,11 +530,11 @@ def test_a_page_templates_control_binds_an_address_for_each_tab_on_its_modules_c
     fader, frame, _ = widgets["perform/fader/side_a_s1_color/saturation"]
     assert fader["bind"] == {"address": {t: f"/lumensynth/{i}/saturation" for t, i in zip(
         sides, ["side_a_s1_color", "side_a_s2_color", "side_b_s1_color", "side_b_s2_color"])}}
-    assert (fader["colour"], frame) == ({"role": "tab"}, [22, 196, 28, 176])
+    assert (fader["colour"], frame) == ({"role": "tab"}, [21, 196, 26, 196])
     assert "label" not in fader and "tabs" not in fader         # named by its parameter, shown where its card is
     card = widgets["perform/container/side_a_s1_color"][0]
-    assert (card["frame"], card["settings"], card["tabs"]) == ([5, 143, 174, 232], {"card": True}, sides)
-    assert fader in card["widgets"] and fader["frame"] == [17, 53, 28, 176]
+    assert (card["frame"], card["settings"], card["tabs"]) == ([5, 143, 162, 252], {"card": True}, sides)
+    assert fader in card["widgets"] and fader["frame"] == [16, 53, 26, 196]
     name = next(w for w in card["widgets"] if w["kind"] == "label")
     assert name["settings"]["text"] == "Colour" and name["settings"]["follow"]["side_b_src2"] == "/lumensynth/side_b_s2_color/short_label"
     bypass = next(w for w in card["widgets"] if w.get("settings", {}).get("role") == "bypass")

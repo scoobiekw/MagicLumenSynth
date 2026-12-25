@@ -16,6 +16,7 @@ The Now playing page others open (page/now_playing.html, scoobiekw/MagicLumenSyn
 one script and the one style sheet it shares with the app's pane: now_playing_text(). A style sheet
 in `page/` is named by a `<link>` tag, and served in its place as a <style>.
 """
+import hashlib
 import os
 import re
 
@@ -75,6 +76,11 @@ def now_playing_text():
 def controller_scripts():
     """The script files web_controller.html names, in order, as paths under lumensynth/."""
     return _CONTROLLER_TAG.findall(_read(CONTROLLER))
+
+
+def controller_build(text=None):
+    """Which web controller page this is: the same for the same page, another after an update that changed it."""
+    return hashlib.sha256((controller_text() if text is None else text).encode("utf-8")).hexdigest()[:12]
 
 
 def controller_text():

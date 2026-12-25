@@ -6,6 +6,18 @@ const builder = {hello() {}, heard() {}, drawn() {}, offered() {}, keeps() { ret
 const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its new socket replaces its old one
 const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
 const BUSY = 14000;                 // the same while an edit's answer is due: the host answers no ping until it is done (under SETTLE_WAIT)
+// The app was updated while this page stayed open: a tablet keeps a Home Screen page in memory and connects it to the
+// new app, where it would run its old scripts. Once per build, so a page that comes back the same doesn't go round
+const BUILD = "__BUILD__";
+function outdated(build) {
+  if (!build || build === BUILD) return false;
+  try {
+    if (sessionStorage.getItem("lumen.loaded") === build) return false;
+    sessionStorage.setItem("lumen.loaded", build);
+  } catch (e) { return false; }     // no way to tell a second time: leave the page as it is
+  location.reload();
+  return true;
+}
 function arranged(m) { if (m.layout) layout(m.layout); else if (m.update) update(m.update); else if (m.parts) regrouped(m.parts); else moves(m.moves); }
 function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function send(obj) { wsSend(obj); }
@@ -34,6 +46,19 @@ function abandon() {                // give up on the socket now, without waitin
   ws = null;
   if (me) { me.onclose = me.onmessage = null; try { me.close(); } catch (e) { /* closed */ } }
 }
+// The screen as this browser has it, for the host's log: a tablet's own browser can't be asked otherwise why
+// the layout leaves part of the screen empty
+function tellView() {
+  const v = window.visualViewport, s = $("screen").getBoundingClientRect(), r = $("stage").getBoundingClientRect();
+  const probe = document.createElement("i");
+  probe.style.cssText = "position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+  document.body.append(probe);
+  const c = getComputedStyle(probe), inset = [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft].map(parseFloat);
+  probe.remove();
+  wsSend({view: {display: [window.screen.width, window.screen.height], window: [innerWidth, innerHeight], seen: v ? [v.width, v.height, v.offsetTop] : [],
+    inset, room: [s.left, s.top, s.right, s.bottom], layout: [r.left, r.top, r.right, r.bottom],
+    home: [matchMedia("(display-mode: standalone)").matches ? 1 : 0]}});
+}
 function connect() {
   clearTimeout(retry);
   if (!paired || (ws && ws.readyState <= 1)) return;
@@ -59,10 +84,12 @@ function connect() {
     if (m.editing !== undefined) { builder.heard(m); return; }
     if (m.edit !== undefined) { builder.offered(m.edit); return; }
     if (m.hello) {
+      if (outdated(m.hello.page)) return;
       online = true; document.body.className = "on"; badge("Connected");
       builder.hello(m.hello);
       answers.length = 0;
       askSync(true, {have: version, epoch, parts: true});       // it takes {"moves"} and {"parts"}
+      setTimeout(tellView, 2000);
       return;
     }
     if ((m.layout || m.update || m.moves || m.parts) && !builder.keeps(m)) { arranged(m); builder.drawn(); }

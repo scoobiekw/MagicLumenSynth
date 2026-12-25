@@ -89,7 +89,36 @@ function moves(m) {                 // nodes standing elsewhere, nothing else ch
   version = m.version;
   placeViewersButton();
 }
+// A tablet's status bar and bottom edge leave less than 4:3, so a layout that kept its shape stood between
+// two empty margins: on a touch screen it widens into them, up to WIDEN (more would show in its words).
+// Never under a mouse: the builder, which only a computer has, measures by one scale
+const WIDEN = 1.15, tablet = window.matchMedia("(pointer: coarse)");
+// From the Home Screen, iPadOS 26 makes the page shorter than the screen by the status bar it lies under, and
+// leaves that strip empty at the bottom, where no page can draw (WebKit bug 313800; the maintainer's iPad: 778 of
+// 810). The strip keeps the controls clear of the edge's gesture, so EDGE (web_controller.html's --edge) gives way to it
+const EDGE = 20;
+let strip = 0;                      // how much of that the screen has now
+// The layout keeps its own lowest CLEAR units empty for the same reason (touchosc_export.py's): over such a strip they
+// go below the page, unless a control of an edited page stands there (a menu's close button, all across, may)
+const CLEAR = 20;
+function used() {
+  if (strip < EDGE || !root) return H;
+  let low = H - CLEAR;
+  const under = (n, y) => { for (const c of n.children) { const top = y + c.frame.y;
+    if (c.interactive && c.type !== "GROUP" && c.frame.w < W) low = Math.max(low, top + c.frame.h);
+    under(c, top); } };
+  under(root, 0);
+  return Math.min(H, low);
+}
+function clearOfTheEdge() {
+  const lies = innerWidth > innerHeight, sides = [screen.width, screen.height].sort((a, b) => a - b);    // iPadOS gives them upright
+  const home = navigator.standalone || window.matchMedia("(display-mode: standalone)").matches;
+  strip = home && innerWidth === sides[lies ? 1 : 0] ? Math.max(0, sides[lies ? 0 : 1] - innerHeight) : 0;
+  if (tablet.matches) document.documentElement.style.setProperty("--edge", Math.max(0, EDGE - strip) + "px");
+  else document.documentElement.style.removeProperty("--edge");
+}
 function fit() {
+  clearOfTheEdge();
   // Chrome on the iPad (scoobiekw/MagicLumenSynth#711): its toolbar shows and hides over the page, so the
   // layout is scaled to what is seen (the visual viewport), never to the screen behind the toolbar
   if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
@@ -97,8 +126,9 @@ function fit() {
   let w = s.clientWidth, h = s.clientHeight;
   if (v) { w = Math.min(w, v.offsetLeft + v.width - r.left); h = Math.min(h, v.offsetTop + v.height - r.top); }
   w = Math.max(1, w); h = Math.max(1, h);
-  const k = Math.min(w / W, h / H);
-  stage.style.transform = `translate(${(w - W * k) / 2}px,${(h - H * k) / 2}px) scale(${k})`;
+  const tall = used(), k = Math.min(w / W, h / tall);
+  const kx = tablet.matches ? Math.min(w / W, k * WIDEN) : k;
+  stage.style.transform = `translate(${(w - W * kx) / 2}px,${(h - tall * k) / 2}px) scale(${kx},${k})`;
   placeViewersButton();
 }
 // The Viewers button sits in the margin right of the layout; where there is none (a 4:3 iPad, the layout

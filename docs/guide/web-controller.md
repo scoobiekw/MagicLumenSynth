@@ -28,6 +28,8 @@ old link everywhere. Anyone with the link can play your patch, so don't show the
 The page has your Perform view, the Groups' Controls, routers, the crossfader and Tap. Each PTZ camera has a joystick, a
 rocker for its zoom and one for its focus (tap **+** or **−** for a small step, hold to keep moving), and its presets. The dot at the top right is green while it is connected, and red when it isn't.
 
+A fader's handle follows your finger. Touch anywhere in the last half handle at either end for full 0 or full 1.
+
 To choose what appears, change the [Perform view](performing.md#the-perform-view) and the
 [Groups' Controls](user-guide.md#groups) in the app.
 
@@ -89,6 +91,9 @@ page, or one tab, the way the app lays it out now, and throws your changes to it
 
 Press **Viewers** at the top right to see live pictures. **3 × 1** shows three side by side, and **1 large** shows one.
 Each picture's menu picks what it shows. Tap a picture for a larger one.
+
+If **3 × 1** covers a control you need, drag it by its top bar. Each tablet remembers where you put it. Double-tap the bar to
+put it back.
 
 Three pictures at the usual 8 frames a second use about 2.3 Mbit/s of Wi-Fi. Nothing is sent while the strip is closed.
 

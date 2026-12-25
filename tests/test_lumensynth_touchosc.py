@@ -10,6 +10,7 @@ Every message a control can send must be one the rig answers (apply_control_mess
 every control that follows the host must find its address in what feedback sends (controls()).
 The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llvmpipe) and macOS."""
 import functools
+import json
 import os
 import re
 import shutil
@@ -1847,10 +1848,10 @@ def test_the_fx_return_tabs_router_has_the_full_width_and_its_blend_stands_at_th
         assert all(frame(c)[0] + frame(c)[2] < x for c in group.findall("children/node"))
 
 
-def test_a_group_whose_chains_have_no_control_or_whose_own_arent_rows_keeps_its_page(instrument):
+def test_a_group_whose_chains_have_no_control_keeps_its_page_and_one_fader_of_its_own_costs_no_panel(instrument):
     """The panel is for chains with Controls to show: with none of a chain's Controls in the Group
-    its page is laid out as any other Group's, and a Group whose own Controls don't make lines over
-    the panel (a fader of its own beside the chains') keeps every Control side by side."""
+    its page is laid out as any other Group's. A Control of the Group's own that makes no line over the
+    panels (a fader) goes on a page after them."""
     patch = instrument.patch()
     fx = next(g for g in patch["groups"] if g["id"] == "fx_loop")
     chains = {i for chain in FX_CHAINS for i in chain}
@@ -1860,9 +1861,62 @@ def test_a_group_whose_chains_have_no_control_or_whose_own_arent_rows_keeps_its_
     assert chain_panels(blob) == (None, {}) and "FX return" in info["pages"] and info["left_out"] == []
     fx["controls"] = kept[:6] + kept[-2:] + [{"id": "under", "name": "Under", "param": ["fx_loop_return", "opacity1"]}]
     blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
-    assert chain_panels(blob) == (None, {}) and info["left_out"] == []
+    assert sorted(chain_panels(blob)[1]) == [1] and info["left_out"] == []      # the one chain with Controls left
+    assert [t for t in info["pages"] if t.startswith("FX return")] == ["FX return", "FX return 2"]
     sent_to = {a.removesuffix("/norm") for n in tree(blob).iter("node") for a in paths(n)}
     assert {"/lumensynth/fx_loop_return/opacity1", "/lumensynth/fx_loop_fb/decay"} <= sent_to
+
+
+def test_no_way_of_adding_an_effect_takes_the_other_chains_panels_away(instrument):
+    """The user, 2026-12-24: adding a Polarizer, fed by a Color Map another chain ends in, laid the whole
+    FX return tab out side by side. A chain's panel shows every member its picture runs through, so one
+    that two chains share is on both; an input nothing feeds yet has no panel; and what a chain has beyond
+    its panel's room goes on a page after it."""
+    was = instrument.patch()
+    fx = lambda patch: next(g for g in patch["groups"] if g["id"] == "fx_loop")  # noqa: E731
+
+    def laid_out(patch):
+        instrument.load_patch(patch)
+        instrument.set_time(0.1)
+        instrument.run_frame()
+        blob, info = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig")
+        page, panels = chain_panels(blob)
+        for holder in page.iter("node"):                # a script finds its neighbours by name
+            names = [prop(n, "name") for n in holder.findall("children/node")]
+            assert len(names) == len(set(names)), [x for x in names if names.count(x) > 1]
+        assert info["left_out"] == []
+        return {n: {a.split("/")[2] for c in group.findall("children/node") if c.get("type") in TOUCHED for a in paths(c)}
+                for n, (_, group) in panels.items()}, [t for t in info["pages"] if t.startswith("FX return")]
+    try:
+        patch = json.loads(json.dumps(was))             # input 5: a new effect alone; input 6: another fed by it as well
+        patch["instances"] += [{"id": "map", "module": "color"}, {"id": "mix", "module": "mixer"}]
+        head = next(w["from"] for w in patch["wires"] if w["to"][0] == "fx_loop_kaleido")
+        patch["wires"] += [{"from": head, "to": ["map", "picture"]}, {"from": ["map", "picture"], "to": ["fx_loop_router", "input5"]},
+                           {"from": head, "to": ["mix", "a"]}, {"from": ["map", "picture"], "to": ["mix", "b"]},
+                           {"from": ["mix", "picture"], "to": ["fx_loop_router", "input6"]}]
+        fx(patch)["members"] += ["map", "mix"]
+        fx(patch)["controls"] += [{"id": "map_hue", "name": "Hue", "param": ["map", "in_black"]},
+                                  {"id": "mix_fade", "name": "Fade", "param": ["mix", "crossfade"]}]
+        panels, tabs = laid_out(patch)
+        assert {n: panels[n] for n in range(1, 5)} == {n: set(c) for n, c in enumerate(FX_CHAINS, 1)}
+        assert (panels[5], panels[6], tabs) == ({"map"}, {"map", "mix"}, ["FX return"])
+        gap = json.loads(json.dumps(patch))             # input 5 not wired yet
+        gap["wires"] = [w for w in gap["wires"] if w["to"] != ["fx_loop_router", "input5"]]
+        panels, tabs = laid_out(gap)
+        assert sorted(panels) == [1, 2, 3, 4, 6] and tabs == ["FX return"]
+        many = json.loads(json.dumps(patch))            # more Controls than a panel holds
+        for n in range(6):
+            many["instances"].append({"id": f"more{n}", "module": "color"})
+            many["wires"].append({"from": [f"more{n - 1}" if n else "mix", "picture"], "to": [f"more{n}", "picture"]})
+            fx(many)["members"].append(f"more{n}")
+            fx(many)["controls"] += [{"id": f"m{n}_{p}", "name": f"{p} {n}", "param": [f"more{n}", p]}
+                                     for p in ("in_black", "in_white", "levels_gamma", "out_black")]
+        next(w for w in many["wires"] if w["to"] == ["fx_loop_router", "input6"])["from"] = ["more5", "picture"]
+        panels, tabs = laid_out(many)
+        assert {n: panels[n] for n in range(1, 6)} == {**{n: set(c) for n, c in enumerate(FX_CHAINS, 1)}, 5: {"map"}}
+        assert "more0" in panels[6] and tabs[:2] == ["FX return", "FX return 2"]
+    finally:
+        instrument.load_patch(was)
 
 
 def test_every_perform_view_entry_has_a_control_however_many_spill_off_the_strip(instrument):

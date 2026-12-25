@@ -11,7 +11,7 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
 | What | Rig (800 x 600) | Export (1024 x 768) |
 |---|---|---|
 | Master pager (the outer tabs) | tab bar 30 high **along the bottom**; pages 800 x 570 above it | a **top bar** 56 high (#727, the maintainer's choice over the rig's): Perform, Inputs ▾, Routing ▾, Setup ▾; nothing under y 748 |
-| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 324 high under the bar, its tab row (44) under them |
+| Resolume page's inner pager (Comp) | 296 high from the top, its tab bar 30 high **under its pages** | Perform's pages 344 high under the bar, its tab row (44) under them |
 | Levels | a fader per inner tab, 40 x 200, right under the tab bar, in the tab's colour | a fader under each tab, in its colour |
 | Master | the composition's level, magenta, at the right | the level named Master, as the others, under its Group's tab |
 | Crossfader, Tap, ÷2, ×2 | along the bottom of the Resolume page | along the bottom, the lowest control, 20 clear under it: Timing, the crossfader, Tap; ÷2 and ×2 in the Timing popout (#903) |
@@ -155,8 +155,9 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     Inputs ▾: the Source panel's one set of controls has no room for them.
 13. **A tab shows the chain that is on air** (#889, the maintainer's ask: "Router control to choose
     chain. Panel for selected fx chains controls"). Where a Group's Bus router picks between
-    chains of the Group's own Effects (each input in use fed by a run of its members, the first
-    taking its picture from outside the run: told by the wiring, never by a name), the Group's tab
+    chains of the Group's own Effects (an input's chain: every member its picture runs through; two
+    or more taking a picture from outside themselves: told by the wiring, never by a name, and no
+    way of wiring one takes the others' panels away), the Group's tab
     has the router's row along the top, the page's full width (room for many chains; the
     maintainer's ask), and down the right its Take and the Group's blend mode as a column of Alpha,
     Add, Diff and IDiff. Beside the column is one panel: the

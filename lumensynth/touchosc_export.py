@@ -2744,7 +2744,8 @@ CLEAR = 20                              # the screen's bottom kept clear for the
 BODY_H = SIZE[1] - TOP_H - CLEAR        # a page under the bar (a Matrix's, Setup's), over that margin
 NEST_H = 718                            # the Source panel: the rig's positions scaled, its grid's top clear of the bar
 NEST_Y = SIZE[1] - CLEAR - NEST_H - 4   # (its names' foot in the margin's top: text, nothing to touch)
-PAGE_H = 324                            # in Perform, the pages, under the bar, over the tab row
+PAGE_H = 344                            # in Perform, the pages, under the bar, over the tab row (20 from the levels, for
+                                        # taller faders: the maintainer, 2026-12-24)
 SETUP_PAGE_H = BODY_H                   # a Setup page: Setup's tabs are its menu's (the bar's Setup ▾)
 TAB_Y, TAB_H = TOP_H + PAGE_H + 4, 44   # the tab row (a tab row's steps: 44, a standard iPad's touch target)
 LEVEL_Y = TAB_Y + TAB_H + 8             # the levels, each under its tab, down to the crossfader's row
@@ -3884,40 +3885,44 @@ class _Patch:
 
 
 def picked_chains(pp, g):
-    """(a Bus router of Group g, [each of its inputs' chain: its member ids, the head first]) where
-    one of g's Bus routers picks between chains of its members (#889), else None. Told by the
-    wiring alone: every input in use is fed by a chain, a run of members each feeding the next
-    alone, no member in two, whose head takes a picture from outside the chain (an effect's
-    input, so a picker of clips, which take none, isn't one); two chains or more."""
+    """(a Bus router of Group g, [each of its inputs' chain: its member ids, in signal order]) where
+    one of g's Bus routers picks between chains of its members (#889), else None. Told by the wiring
+    alone. An input's chain is every member its picture runs through: a member two inputs use is in
+    both their chains, and an input nothing of the Group's feeds has an empty one, so no way of wiring
+    one effect takes the others' panels away. It picks between effects when two chains or more take a
+    picture from outside themselves (a picker of clips or of cameras, which take none, doesn't)."""
     members = set(g.get("members", []))
     into, out_of = {}, {}
     for w in pp.wires:
-        into.setdefault(w["to"][0], []).append(w["from"][0])
+        into.setdefault(w["to"][0], []).append(w)
         out_of.setdefault(w["from"][0], set()).add(w["to"][0])
 
     def plain(iid):
         inst = pp.instances.get(iid)
         return iid in members and inst is not None and not basics(inst)
+
+    def takes_a_picture(chain):
+        return any(w["from"][0] not in chain and any(p.id == w["to"][1] and p.kind == "picture" for p in pp.instances[m].manifest.inputs)
+                   for m in chain for w in into.get(m, []))
     for rid in g.get("members", []):
         inst = pp.instances.get(rid)
         if inst is None or not is_bus_router(inst):
             continue
-        chains, used = [], set()
+        after, step = {rid}, {rid}                  # what the router feeds (the level its picture returns at): no chain's
+        while step:
+            step = {i for m in step for i in out_of.get(m, ()) if plain(i)} - after
+            after |= step
+        chains = []
         for n in range(1, routers.inputs_in_use(inst) + 1):
             src = inst.wires.get(routers.input_port(n))
-            chain, cur = [], src[0] if src is not None else None
-            while cur is not None and plain(cur) and cur not in used and out_of.get(cur) == {chain[0] if chain else rid}:
-                chain.insert(0, cur)
-                used.add(cur)
-                before = [i for i in dict.fromkeys(into.get(cur, [])) if plain(i) and i not in used
-                          and out_of.get(i) == {cur}]
-                cur = before[0] if len(before) == 1 else None
-            if not chain or not any(i not in chain for i in into.get(chain[0], [])):
-                break
-            chains.append(chain)
-        else:
-            if len(chains) > 1:
-                return rid, chains
+            far, step, k = {}, [src[0]] if src is not None else [], 0     # each member's distance from the router
+            while step:
+                step = [i for i in dict.fromkeys(step) if plain(i) and i not in after and i not in far]
+                far.update((i, k) for i in step)
+                step, k = [w["from"][0] for i in step for w in into.get(i, [])], k + 1
+            chains.append(sorted(far, key=lambda i: -far[i]))
+        if sum(takes_a_picture(c) for c in chains) > 1:
+            return rid, chains
     return None
 
 
@@ -3928,17 +3933,17 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
     other Controls, and at the right a column of its Take over the Group's first blend mode, its
     CHAIN_BLENDS one under another; {"router": its id, "frame": the panels' on the page,
     "chains": [(input, [(item, frame in the panel)])]}), each chain's `slots` laid out alone in the room left, so
-    its controls are as big as a page of one chain's would have them.
-    None where there is no such router, or its chains have no Control, or the layout doesn't hold
-    (a Control of the Group's that isn't a row, a chain too big for the panel): the Group's page
-    is then laid out as any other's, every Control side by side."""
+    its controls are as big as a page of one chain's would have them; "more": the slots that have no
+    room here (a Control of the Group's that isn't a row, what a chain has beyond its panel), for a page
+    of their own after this one: one Control too many never costs the others their panels.
+    None where there is no such router, or its chains have no Control."""
     found = picked_chains(pp, g)
     if found is None:
         return None
     rid, chains = found
-    of = {m: k for k, chain in enumerate(chains) for m in chain}
-    shared = [s for s in slots if _member(s) not in of]
-    theirs = [[s for s in slots if of.get(_member(s)) == k] for k in range(len(chains))]
+    inside = {m for chain in chains for m in chain}
+    shared = [s for s in slots if _member(s) not in inside]
+    theirs = [[s for s in slots if _member(s) in chain] for chain in chains]
     if not any(theirs):
         return None
     basic = {s.present[0][1].id: s for s in shared if _member(s) == rid and s.present[0][1].id in BUS_BASICS}
@@ -3958,19 +3963,27 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
             y += LINE_H + GAP
         if blend is not None:
             placed.append((("blend", blend), (x, y, w, height + MARGIN - y)))
-    rows, left = _arrange(shared, height + MARGIN - top, width, taken, rank) if shared else ([], [])
-    if left or any(item[0] not in ("row", "program", "preview", "quantize", "take") for item, _ in rows):
-        return None
+    lines = [s for s in shared if s.kind == "choice"]
+    rows, more = _arrange(lines, PAIR_H * 2, width, taken, rank) if lines else ([], [])      # over the panels: two lines at most
+    if any(item[0] not in ("row", "program", "preview", "quantize", "take") for item, _ in rows):
+        rows, more = [], lines
+    more = more + [s for s in shared if s not in lines]
     placed += [(item, (x, y + top - MARGIN, w, h)) for item, (x, y, w, h) in rows]
     top = max((f[1] + f[3] + top - MARGIN + GAP for _, f in rows), default=top)
     room = height + MARGIN - top
     panels = []
     for k, mine in enumerate(theirs):
-        items, left = _arrange(mine, room, width, taken, rank) if mine else ([], [])
-        if left or any(item[0] in ("fader", "xy") and f[3] < MIN_BODY for item, f in items):
-            return None
-        panels.append((k + 1, items))
-    return placed, {"router": rid, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
+        fits = len(mine)                            # the first of them that stand here at a height to play
+        while fits:
+            items, left = _arrange(mine[:fits], room, width, taken, rank)
+            if not left and not any(item[0] in ("fader", "xy") and f[3] < MIN_BODY for item, f in items):
+                break
+            fits -= 1
+        panels.append((k + 1, items if fits else []))
+        more += [s for s in mine[fits:] if s not in more]
+    shown = {id(s) for _, items in panels for item, _ in items for s in item[1:]}
+    more = [s for s in more if id(s) not in shown]  # in another chain's panel already
+    return placed, {"router": rid, "more": more, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
 
 
 def _every_item(page):
@@ -4684,6 +4697,8 @@ def plan(patch, instances):
                 seen.update((ip[0].id, ip[1].id) for item, _ in _every_item(pages[-1])
                             if item[0] in ("bypass", "name_bar") for ip in item[1].present)
                 tabs.append((_group_tab(pp, g, 0), len(pages) - 1, 1))
+                if chosen[1]["more"]:
+                    tabs += [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(chosen[1]["more"], 1), 1)]
             elif slots:
                 tabs += [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
     for g in inputs:                                # a Setup tab each: an input is set up apart
@@ -5239,7 +5254,8 @@ def _panel_nodes(pp, page, panels, colour):
     for n, items in panels["chains"]:
         if not items:
             continue
-        nodes, played = _items_nodes(pp, page, items, colour)
+        nodes, played = _items_nodes(pp, page, items, colour)      # an effect two chains share is in both groups, by one name:
+                                                                    # a control's script looks for its parts in its own
         laid |= played
         inner.append(node("BOX", f"{page}_chain{n}_routes", (0, 0, 1, 1),
                           [prop("color", "c", colour), prop("background", "b", False), prop("interactive", "b", False),
