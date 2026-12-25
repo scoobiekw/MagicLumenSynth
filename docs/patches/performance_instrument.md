@@ -323,7 +323,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - Turn up side A's `kaleidoscope` and its `segments`, and side B's `delay`.
 - Turn up side A's `twirl` and watch it swing on the beat; then side B's `rgb_shift`, and turn
   its `rgb_rotate`.
-- On the Mirrors tab raise Mirrors, then pick a fold for Mirror 1: that switches it on. Its Bypass switches it off again.
+- On the Mirrors tab raise Mirrors, then tap Mirror 1's fold and pick one from its list: that switches it on. Its Bypass switches it off again.
 - Load the Safe: Cam 1 Salvo (`/lumensynth/destinations/salvo/load "Safe: Cam 1"`): the Projector
   shows Cam 1 and the processing stops; load Show to bring the program back.
 - Open `patches/performance_instrument.tosc` (File > Export TouchOSC layout for this patch makes

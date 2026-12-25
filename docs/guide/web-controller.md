@@ -63,7 +63,7 @@ display or received over NDI or OMT: when one starts, editing stops at once, and
 | Move a control | Drag it. The arrow keys nudge it |
 | Resize it | Select it, then drag a corner |
 | Turn a fader or a row of buttons | **Turn** |
-| Make a fader a wheel, or a row of buttons a grid | **Kind…** |
+| Make a fader a wheel, or a row of buttons a grid or a dropdown | **Kind…** |
 | Change what it plays, its name or its colour | **Edit…** |
 | Change one tab and leave the others | Press **All tabs**, so it says **This tab** |
 | Go to another page or tab | **Play**, tap the page or tab, then **Arrange** |

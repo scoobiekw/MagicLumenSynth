@@ -523,12 +523,12 @@ def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
                     widget("input", kind="choice", frame=(8, 400, 600, 44), bind={"address": "/lumensynth/made/input"},
                            settings={"labels": "inputs", "steps": 6}))
     mode = placed(fresh, "p")["mode"][0]
-    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(mode)] == [("Fit in 3 × 2", 3), ("Fit in 2 × 3", 2), ("Column, 1 × 6", 1)]
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(mode) if not f.get("popout")] == [("Fit in 3 × 2", 3), ("Fit in 2 × 3", 2), ("Column, 1 × 6", 1)]
     section, did = layout_builder.edit(None, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": 3})
     grid = placed(section, "p")["mode"][0]
     assert did == "Make Mode a grid" and grid["settings"] == {**modes, "columns": 3} and grid["kind"] == "choice"
     assert grid["frame"] == [8, 300, 300, 90]                           # its steps as big as they were: two lines of three, 2 apart
-    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(grid)] == [("Row, 6 × 1", None), ("Fit in 2 × 3", 2), ("Column, 1 × 6", 1)]
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(grid) if not f.get("popout")] == [("Row, 6 × 1", None), ("Fit in 2 × 3", 2), ("Column, 1 × 6", 1)]
     with pytest.raises(controller_layout.LayoutDocumentError, match="Mode is a grid 3 across already"):
         layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice", "columns": 3})
     section, did = layout_builder.edit(section, fresh, {"do": "kind", "page": "p", "id": "mode", "kind": "choice"})
@@ -551,11 +551,41 @@ def test_a_choice_is_a_row_or_a_grid_of_so_many_columns():
                   widget("count", kind="choice", frame=(8, 500, 300, 44), bind={"address": "/lumensynth/made/count"}, label="Count",
                          settings={"labels": "numbers", "choices": list("1234567")}),
                   widget("bare", kind="choice", frame=(8, 600, 300, 44), bind={"address": "/lumensynth/made/bare"}, settings={"labels": "names", "steps": 6}))
-    offered = {wid: [f.get("columns") for f in layout_builder.forms(w)] for wid, (w, _) in placed(few, "p").items()}
+    offered = {wid: [f.get("columns") for f in layout_builder.forms(w) if not f.get("popout")] for wid, (w, _) in placed(few, "p").items()}
     assert offered == {"four": [2, 1], "three": [2, 1], "count": [1], "bare": [1]}             # a column whatever its steps are
     for wid, columns, why in (("four", 4, "columns"), ("three", 3, "columns"), ("count", 3, "Count's steps aren't names: it is a row or a column"), ("bare", 2, "columns")):
         with pytest.raises(controller_layout.LayoutDocumentError, match=why):
             layout_builder.edit(None, few, {"do": "kind", "page": "p", "id": wid, "kind": "choice", "columns": columns})
+
+
+def test_a_choice_is_a_dropdown_from_its_kind_and_a_row_again(running):
+    """Kind offers a choice as one button that opens its choices (the maintainer, 2026-12-25), drawn
+    with its panel over the page wherever it is moved to, and back; not one of two choices."""
+    h, builder = running
+    me = object()
+    state = builder.begin(me)
+    wid = next(i for i, (w, _) in placed(state["doc"], "perform").items() if w["kind"] == "choice"
+               and isinstance(w["bind"]["address"], str) and len(w["settings"].get("choices") or []) > 2 and not w["settings"].get("popout"))
+    was, to = placed(state["doc"], "perform")[wid][0], {"page": "perform", "id": wid}
+    assert {"kind": "choice", "label": "Dropdown", "popout": True} in layout_builder.forms(was)
+    assert not any(f.get("popout") for f in layout_builder.forms({**was, "settings": {**was["settings"], "choices": ["a", "b"]}}))
+
+    def drawn():
+        found = [n for n in every(builder.layout.root).values() if layout_tree._name(n).endswith("_picker_panel")
+                 and any(was["bind"]["address"] in (layout_tree._prop(k, "tag") or "").split() for k in n[5])]
+        return found
+    assert not drawn()
+    builder.edit(me, {"do": "kind", **to, "kind": "choice", "popout": True})
+    assert len(drawn()) == 1
+    builder.edit(me, {"do": "move", **to, "frame": [40, 80, 160, 70]})
+    panel, = drawn()
+    button = next(n for n in every(builder.layout.root).values() if layout_tree._prop(n, "tag") == layout_tree._name(panel) and n not in panel[5])
+    assert layout_tree._rect(button)[2:] == [160, 70] and layout_tree._rect(panel)[:2] == [0, 0] and panel[5]
+    assert sorted(c for k in panel[5] if layout_tree._TYPES[k[1]] == "RADIO" for c in layout_tree._words(k)[2:]) == sorted(was["settings"]["choices"])
+    with pytest.raises(layout_builder.Error, match="already"):
+        builder.edit(me, {"do": "kind", **to, "kind": "choice", "popout": True})
+    builder.edit(me, {"do": "kind", **to, "kind": "choice"})
+    assert not drawn()
 
 
 def test_a_row_of_buttons_turns_to_a_column_and_fits_the_grids_that_hold_its_steps():
@@ -568,14 +598,14 @@ def test_a_row_of_buttons_turns_to_a_column_and_fits_the_grids_that_hold_its_ste
                     widget("go", kind="button", frame=(900, 64, 64, 64), bind={"address": "/lumensynth/made/go"}, label="Go"))
     assert "choice" in layout_builder.TURNS
     pick = placed(fresh, "p")["pick"][0]
-    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(pick)] == \
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(pick) if not f.get("popout")] == \
            [("Fit in 5 × 2", 5), ("Fit in 4 × 3", 4), ("Fit in 3 × 4", 3), ("Fit in 2 × 5", 2), ("Column, 1 × 10", 1)]       # 10 × 1 is what it is
     turn = {"do": "turn", "page": "p", "id": "pick"}
     section, did = layout_builder.edit(None, fresh, turn)
     column, frame = placed(section, "p")["pick"]
     assert did == "Turn Pick" and column["settings"] == {**ten, "columns": 1}
     assert frame == [496, 64, 48, 640]                                  # 10 × 1 as 1 × 10: its width and height change places about its centre
-    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(column)][0] == ("Row, 10 × 1", None)
+    assert [(f["label"], f.get("columns")) for f in layout_builder.forms(column) if not f.get("popout")][0] == ("Row, 10 × 1", None)
     section, did = layout_builder.edit(section, fresh, turn)
     assert placed(section, "p")["pick"] == (pick, [200, 360, 640, 48])   # and back: a row again, where it was
     section, did = layout_builder.edit(None, fresh, {"do": "kind", "page": "p", "id": "pick", "kind": "choice", "columns": 5})

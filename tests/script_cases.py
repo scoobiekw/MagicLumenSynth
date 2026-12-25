@@ -664,6 +664,17 @@ case("BYPASS+SWITCHED", "a Bypass tells the row that lifts it, whoever changed i
          hand("x", 0), expect({"fold.notified": [["switched", False]]}, x=0)],
      around=[node("fold", "RADIO"), label("m_bypass_label")])
 
+case("CHOICE+PICK", "a pick shows on its picker's button; let go, its panel closes, on the choice it had too",
+     node("fold_line2", "RADIO", tag=f"grid {FOLD} left right quad", steps=3), [
+         init(), hear(FOLD, "right"), expect({"fold_picked.notified": [["picked", "right"]], "group.visible": True}, took=[True], x=1),
+         hand("touch", True), hand("x", 2), expect({"fold_picked.notified": [["picked", "quad"]], "group.visible": True}, sent=[[FOLD, ["quad"]]]),
+         hand("touch", False), expect({"group.visible": False}, sent=[])],
+     elsewhere=[label("fold_picked")])
+case("PICKED", "what its choice is on, from the host and from a pick; nothing for a choice it hasn't",
+     label("fold_picked", tag=f"{FOLD}\nleft=L→R\nquad=Quad", text="L→R"), [
+         hear(FOLD, "quad"), expect(took=[True], text="Quad"), notify("picked", "LEFT"), expect(text="L→R"),
+         hear(FOLD, "other"), expect(took=[True], text="L→R"), hear("/lumensynth/m/other", "quad"), expect(took=[False], text="L→R")])
+
 case("OFF", "lit while the host's choice is off; pressed, off; let go, the choice last heard",
      node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror horizontal", messages=(True, False)), [
          init(), hear("/a/mirror", "off"), expect(took=[True], x=1, sent=[]),

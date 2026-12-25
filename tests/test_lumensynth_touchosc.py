@@ -1632,15 +1632,19 @@ def test_each_mirror_is_one_card_with_one_switch(instrument_export):
     whose one Bypass is the Mixer's (in Add a bypassed mirror would double the picture); its fold
     or shape row lifts it and has no Off of its own."""
     blob, _ = instrument_export
-    page = page_with(blob, "mirror1_mirror")
+    page = page_with(blob, "mirror1_mirror_picker")
     kids = {prop(n, "name"): n for n in page.findall("children/node")}
     assert [n for n in kids if n.endswith("_bypass")] == ["mirror1_bypass", "mirror2_bypass", "mirror3_bypass"]
     for n, row in ((1, "mirror1_mirror"), (2, "mirror2_mirror"), (3, "mirror3_shape")):
         assert f"/lumensynth/mirror{n}_mix/bypass" in ET.tostring(kids[f"mirror{n}_bypass"], encoding="unicode")
-        assert "off" not in prop(kids[row], "tag").split() and f'SWITCH = "mirror{n}_bypass"' in prop(kids[row], "script")
+        panel = kids[row + "_picker_panel"]         # its folds, behind one button (the maintainer: rows take too much room)
+        lines = [k for k in panel.findall("children/node") if k.get("type") == "RADIO"]
+        assert prop(lines[0], "name") == row and prop(panel, "visible") == "0" and prop(kids[row + "_picker"], "tag") == row + "_picker_panel"
+        assert not any("off" in prop(k, "tag").split() for k in lines)
+        assert all(f'SWITCH = "mirror{n}_bypass"' in prop(k, "script") for k in lines)
         assert f'ROW = "{row}"' in prop(kids[f"mirror{n}_bypass"], "script")
         card = frame(kids[f"mirror{n}_bypass_card"])
-        for c in (f"mirror{n}_mix_crossfade", f"mirror{n}_rotate"):
+        for c in (f"mirror{n}_mix_crossfade", f"mirror{n}_rotate", row + "_picker", f"mirror{n}_mix_mode_picker"):
             f = frame(kids[c])
             assert card[0] <= f[0] and f[0] + f[2] <= card[0] + card[2], c
 

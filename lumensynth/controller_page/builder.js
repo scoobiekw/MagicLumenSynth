@@ -353,7 +353,7 @@ function fillKind() {                   // what the selected control can become 
   if (!it) return;
   menu.append(Object.assign(document.createElement("p"), {textContent: `${state.names[it.id] || it.w.kind}, as:`}));
   for (const form of state.forms[it.id] || [])
-    choice(menu, form.label, () => ask({do: "kind", ...to(it), kind: form.kind, ...(form.columns ? {columns: form.columns} : {})}));
+    choice(menu, form.label, () => ask({do: "kind", ...to(it), kind: form.kind, ...(form.columns ? {columns: form.columns} : {}), ...(form.popout ? {popout: true} : {})}));
 }
 // ---- pages and tabs: the page shown and its tab, what the top bar shows them by, and new ones
 const goTo = go => {                    // as a tile of the bar does (scripts.js MENU)

@@ -35,7 +35,7 @@ store, and what it did, for Undo.
         width and height change places about its centre, on the grid and kept on the canvas. A
         choice too: its row of buttons a column (10 × 1 as 1 × 10) and back, a grid's lines its
         columns (5 × 2 as 2 × 5)
-    {"do": "kind", "page": id, "id": widget id, "kind": kind, "columns": n or absent}
+    {"do": "kind", "page": id, "id": widget id, "kind": kind, "columns": n or absent, "popout": true: a dropdown}
         another kind that plays the same thing (`forms` lists them): a float as a fader, a
         wheel or a zoom rocker; a choice as a row, or with "columns" a grid that many across (1: a
         column), its frame made to fit with its steps the size they were. Its binding,
@@ -297,6 +297,14 @@ def _shape(w, columns):
     return max(lines[:-1] or lines), len(lines), controller_layout.GRID_GAP
 
 
+def _opens(w):
+    """Whether choice `w` can be a dropdown: one button that opens its choices (touchosc_export._picker_nodes):
+    three or more, named, and the same on every tab."""
+    settings = w.get("settings") or {}
+    return (isinstance(settings.get("choices"), list) and len(settings["choices"]) > 2 and settings.get("labels", "names") in ("names", "grid")
+            and not settings.get("preview") and isinstance((w.get("bind") or {}).get("address"), str))
+
+
 def forms(w):
     """What widget `w` can become and still play the same thing (the builder's swap), but what it
     is: [{"kind", "label": the bar's text, "columns": a choice's as a grid}]."""
@@ -305,10 +313,13 @@ def forms(w):
         return [{"kind": k, "label": k.replace("_", " ").capitalize()} for k in controller_layout.FLOATS if k != w["kind"]]
     if w["kind"] == "choice":
         count = _count(w) if isinstance(settings.get("choices"), list) else None      # a Router's inputs: as many as it offers
+        if settings.get("popout"):
+            return [{"kind": "choice", "label": f"Row, {count} × 1"}]
+        opens = [{"kind": "choice", "label": "Dropdown", "popout": True}] if _opens(w) else []
         row = [{"kind": "choice", "label": f"Row, {count} × 1" if count else "Row"}] if _grid(w) else []
         fits = [{"kind": "choice", "label": f"Fit in {n} × {math.ceil(count / n)}", "columns": n} for n in _fits(w) if n != _grid(w)]
         column = [{"kind": "choice", "label": f"Column, 1 × {count}" if count else "Column", "columns": 1}] if _grid(w) != 1 else []
-        return row + fits + column
+        return opens + row + fits + column
     return []
 
 
@@ -325,9 +336,21 @@ def _reformed(frame, was, now, corner, canvas):
 
 def _kind(doc, page, op):
     parts = _parts(page, op)
-    first, kind, columns, reform = parts[0][0], op.get("kind"), op.get("columns"), None
+    first, kind, columns, reform, resize = parts[0][0], op.get("kind"), op.get("columns"), None, None
     name, settings = _called(first), first.get("settings") or {}
-    if first["kind"] == "choice" and kind == "choice":
+    if first["kind"] == "choice" and kind == "choice" and (op.get("popout") or settings.get("popout")):
+        now = bool(op.get("popout"))
+        if now == bool(settings.get("popout")):
+            raise Error(f"{name} is a dropdown already")
+        if now and not _opens(first):
+            raise Error(f"{name} can't be a dropdown: that takes three named choices or more, the same on every tab")
+
+        def made(old, frame):
+            return {k: v for k, v in old.items() if k not in ("popout", "columns")} | ({"popout": True} if now else {})
+        did = f"Make {name} " + ("a dropdown" if now else "a row")
+        count = len(settings["choices"])
+        resize = (touchosc_export.PICK_W, touchosc_export.PICK_MIN) if now else (count * touchosc_export.STEP_MAX, touchosc_export.LINE_H)
+    elif first["kind"] == "choice" and kind == "choice":
         count = len(settings["choices"]) if isinstance(settings.get("choices"), list) else 0
         grid = columns is not None and (isinstance(columns, bool) or columns != 1)     # a row and a column are one control: any steps
         if grid and settings.get("labels") == "inputs":
@@ -365,6 +388,9 @@ def _kind(doc, page, op):
         w.update(kind=kind, settings=made(w.get("settings") or {}, w["frame"]))
         if not w["settings"]:
             del w["settings"]
+        if resize:
+            size = [min(v, most) for v, most in zip(resize, doc["canvas"])]
+            w["frame"] = [*(max(0, min(v + o, most - s)) - o for v, o, s, most in zip(w["frame"], (ox, oy), size, doc["canvas"])), *size]
         if reform:
             w["frame"] = _reformed(w["frame"], *reform, (ox, oy), doc["canvas"])
     controller_layout.mark_edited(page, scopes)

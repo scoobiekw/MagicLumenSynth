@@ -209,6 +209,13 @@ class Maker:
         elif kind == "choice":
             if len(set(slot.addresses())) == 1 and e._crosspoint(*slot.params[0]):
                 slot = e.Slot(slot.key, slot.text, slot.params[:1], slot.names)     # one crosspoint on every tab: its row holds to confirm a Feedback one
+            if settings.get("popout"):
+                slot.popout = True
+                nodes = e._picker_nodes(self.pp, name, slot, frame, colour, text) + [e._picker_panel(self.pp, name, slot, frame, colour)]
+                nodes = [touchosc_wire.node_of(n) for n in nodes]
+                for n in nodes:
+                    n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
+                return nodes
             nodes = e._row_nodes(self.pp, name, slot, frame, colour, named=False)
             nodes.append(e.label(name + "_name", text, (x, y - e.HEAD_H, w, e.HEAD_H), 12, follow=follow))
         elif kind == "colour_pad":
