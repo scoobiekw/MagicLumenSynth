@@ -169,6 +169,31 @@ def test_each_edge_mode_fills_the_outside_as_named(host):
     assert marker(frame(host, edge="repeat")) == [(0, 4)]
 
 
+def test_edge_zoom_never_shows_an_edge(ctx):
+    """The user, 2026-12-25: panned or turned past the picture's edge, it zooms in to match rather than
+    tiling. In a wide frame, as a turn needs more there."""
+    with Host((32, 18), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        full = patch(edge="zoom")
+        full["instances"][0]["params"]["split"] = False         # opaque all over: a hole is an edge
+        host.load_patch(full)
+        poses = [dict(position_x=x, position_y=y, rotate=r, scale=s) for x, y in ((0, 0), (0.3, 0), (-1, 1), (0.5, -0.2))
+                 for r in (0, 30, 90, -135) for s in (0.4, 1, 3)]
+        poses += [dict(position_x=0.2, position_y=0, rotate=50, scale=1, pivot_x=0, pivot_y=1),
+                  dict(position_x=0, position_y=0, rotate=20, scale=1, scale_x=0.3, mirror="quad", tiles=3)]
+        for pose in poses:
+            assert np.allclose(frame(host, **pose)[..., 3], 1, atol=1e-3), pose
+        assert np.min(frame(host, edge="black")[..., 3]) == 0, "the last pose does have edges to hide"
+
+
+def test_edge_zoom_zooms_only_as_far_as_it_must(host):
+    out = frame(host, edge="zoom", position_x=0.5, position_y=0.5)       # half a frame's pan: twice as large
+    assert marker(out) == [(0, 0)] and white(out[2, 2]) and not white(out[5, 5]) and out[5, 5, 3] == pytest.approx(1)
+    assert np.allclose(frame(host, position_x=0, position_y=0), source(host), atol=1e-5)        # and back out
+    # zoomed in already, there's picture to pan over: no further zoom, so as with any other edge
+    there = {"scale": 2, "position_x": 0.2, "position_y": -0.1}
+    assert np.allclose(frame(host, **there), frame(host, edge="black", **there), atol=1e-5)
+
+
 def test_spin_at_one_turn_per_bar_has_turned_90_degrees_after_one_beat(ctx):
     with Host((N, N), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
         host.load_patch(patch(spin=1))                          # 120 BPM, 4/4: a beat is 0.5 s

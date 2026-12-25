@@ -31,7 +31,7 @@ uniform int mirror;                     // off, left_to_right, right_to_left, to
                                         // kaleidoscope
 uniform float segments;
 uniform float tiles;
-uniform int edge;                       // black, clamp, repeat, mirror
+uniform int edge;                       // black, clamp, repeat, mirror, zoom
 
 layout(location = 0) out vec4 picture;
 
@@ -47,7 +47,7 @@ vec4 tap(ivec2 i, ivec2 size)           // one source texel, through the edge mo
 {
     if (edge == 0) {
         if (any(lessThan(i, ivec2(0))) || any(greaterThanEqual(i, size))) return vec4(0.0);
-    } else if (edge == 1) {
+    } else if (edge == 1 || edge == 4) {        // zoom: nothing is outside but a tap's half pixel
         i = clamp(i, ivec2(0), size - 1);
     } else if (edge == 2) {
         i = ((i % size) + size) % size;
@@ -56,6 +56,18 @@ vec4 tap(ivec2 i, ivec2 size)           // one source texel, through the edge mo
         i = ivec2(m.x >= size.x ? 2 * size.x - 1 - m.x : m.x, m.y >= size.y ? 2 * size.y - 1 - m.y : m.y);
     }
     return lumen_picture(texelFetch(in_picture, i, 0), kind_picture);
+}
+
+// Edge zoom: how much further in the picture must be for the frame, moved, turned and scaled as it
+// is, to lie inside it: the frame's place in the source is a turned rectangle, and the box round it
+// must fit. It zooms about the source's middle, so any position has an answer (one frame's pan: 3x).
+float needed(vec2 res, vec2 pivot, vec2 sized, float angle)
+{
+    vec2 a = turn(vec2(0.5 * res.x / sized.x, 0.0), angle), b = turn(vec2(0.0, 0.5 * res.y / sized.y), angle);
+    vec2 reach = (abs(a) + abs(b)) / res;
+    vec2 middle = (turn((0.5 * res - pivot) / sized, angle) + pivot) / res - vec2(position_x, -position_y) - 0.5;
+    vec2 z = 2.0 * (abs(middle) + reach);
+    return max(1.0, max(z.x, z.y));
 }
 
 void main()
@@ -71,9 +83,11 @@ void main()
     // position -> rotate -> scale about the pivot, undone for this output pixel
     // (GL's y runs up: the contract's y is flipped into it)
     vec2 pivot = vec2(pivot_x, 1.0 - pivot_y) * res;
-    vec2 d = (gl_FragCoord.xy - pivot) / (scale * vec2(scale_x, scale_y));
-    d = turn(d, (rotate / 360.0 + spin) * TAU);      // undoing a clockwise turn: counter-clockwise in GL
+    vec2 sized = scale * vec2(scale_x, scale_y);
+    float angle = (rotate / 360.0 + spin) * TAU;
+    vec2 d = turn((gl_FragCoord.xy - pivot) / sized, angle);      // undoing a clockwise turn: counter-clockwise in GL
     vec2 s = (d + pivot - vec2(position_x, -position_y) * res) / res;    // 0..1 across the source
+    if (edge == 4) s = (s - 0.5) / needed(res, pivot, sized, angle) + 0.5;
     // the mirror fold
     if (mirror == 1 && s.x > 0.5) s.x = 1.0 - s.x;
     else if (mirror == 2 && s.x < 0.5) s.x = 1.0 - s.x;
