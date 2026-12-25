@@ -142,7 +142,7 @@ def test_what_a_kind_cant_play_is_refused_and_says_why(rig):
                       (drawn(rig, rig.fresh)[SATURATION][0]["bind"], "plays that already")):
         with pytest.raises(Error, match=why.replace("(", r"\(")):
             do(rig, None, do="bind", id=SATURATION, bind=bind)
-    nest = next(p for p in rig.fresh["pages"] if p["title"] == "Nest")
+    nest = next(p for p in rig.fresh["pages"] if p["title"] == "Source panel")
     mark = next(w for w in nest["widgets"] if w["kind"] == "mark_fader")
     with pytest.raises(Error, match="routing"):
         do(rig, None, page=nest["id"], do="bind", id=mark["id"], bind={"address": HUE})
@@ -520,3 +520,21 @@ def test_a_nest_control_is_added_to_one_output_alone(rig):
     (w, _), = added(rig, section, NEST)
     _, nodes, notes = serve(rig, section)
     assert w["tabs"] == ["output2"] and notes == [] and len(nodes[w["id"]]) == 2             # it and its name, once
+
+
+def test_a_strip_edited_before_the_timing_popout_keeps_its_tempo_buttons_working(rig):
+    """#903 put ÷2, ×2 and Resync in the Timing popout, which the generator alone draws: a Perform
+    page edited before it still has them on its strip, where they were, sending what they sent."""
+    doc = copy.deepcopy(rig.fresh)
+    page = next(p for p in doc["pages"] if p["id"] == "perform")
+    controller_layout.mark_edited(page, [None])
+    page["widgets"] = [w for w in page["widgets"] if not w["id"].endswith("/timing")]
+    for k, address in enumerate(("halve_tempo", "double_tempo", "resync")):
+        page["widgets"].append({"id": f"perform/button/{address}", "kind": "button", "frame": [794 + 76 * k, 696, 70, 52],
+                                "bind": {"address": f"/lumensynth/{address}"}})
+    tree = copy.deepcopy(rig.root)
+    assert layout_tree.arrange(tree, controller_layout.stored(doc), maker=rig.maker) == []
+    shown = {w["id"]: w for w, _ in controller_layout.placed(layout_tree.from_tree(tree)["pages"][0])}
+    for k, address in enumerate(("halve_tempo", "double_tempo", "resync")):
+        w = shown[f"perform/button/{address}"]
+        assert (w["kind"], w["bind"], w["frame"]) == ("button", {"address": f"/lumensynth/{address}"}, [794 + 76 * k, 696, 70, 52])

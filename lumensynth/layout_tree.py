@@ -9,7 +9,7 @@ keeps their behaviour: their scripts, tags and messages are the generator's stil
 document decides is where a widget stands, how big it is, and whether it is there:
 
 - a widget moved or resized has its nodes moved and scaled with it (its name, ring and box too; a
-  Nest control's place for each routed input, its "moves"; a PTZ camera's panel there goes with
+  Source panel control's place for each routed input, its "moves"; a PTZ camera's panel there goes with
   its card, and a control moved off that card gets a group of its own, shown for the same input);
 - a widget of the generator's that an edited tab or page no longer has is taken out;
 - a widget the generator doesn't make is a copy of the nodes of the generator's widget of its kind
@@ -43,7 +43,7 @@ from . import touchosc_wire
 log = logging.getLogger(__name__)
 
 PAGE = "page"                           # from_tree's nodes: (PAGE, a page's id) is where its widgets are children
-GOES = "goes"                           # and (GOES, a page's id), where the top bar's tiles find it: (["go"], None, []), one per tab of a Nest page
+GOES = "goes"                           # and (GOES, a page's id), where the top bar's tiles find it: (["go"], None, []), one per tab of a Source panel
 GROUPS = "groups"                       # and (GROUPS, a page's id), the groups its tabs show: ([(group, its corner, its tabs in order)], None, [])
 
 
@@ -81,11 +81,22 @@ def _wheel_of(nodes):
     return next((n for n in nodes if touchosc_export.WHEEL_SCRIPT in (_prop(n, "script") or "")), None)
 
 
+def _nudgers(nodes):
+    """What plays the fader `nodes` starts with in its place, where the generator made it a wheel or
+    a zoom rocker: ([the wheel, or the rocker's buttons], [the buttons' signs])."""
+    if not nodes:
+        return [], []
+    base = _name(nodes[0])
+    played = [n for n in nodes if _name(n) in (base + "_wheel", base + "_up", base + "_down")
+              and any(s in (_prop(n, "script") or "") for s in (touchosc_export.WHEEL_SCRIPT, touchosc_export.ROCKER_SCRIPT))]
+    signs = {_name(n) + "_label" for n in played}
+    return played, [n for n in nodes if _name(n) in signs]
+
+
 def _ids(nodes):
-    """The ids of a widget's `nodes`, the control played first: a wheel, then the fader it nudges."""
-    wheel = _wheel_of(nodes)
-    first = [wheel] if wheel is not None and _name(wheel) == _name(nodes[0]) + "_wheel" else []
-    return [n[0] for n in first + [n for n in nodes if n is not wheel or not first]]
+    """The ids of a widget's `nodes`, the controls played first: a wheel or a rocker's buttons, then the fader they nudge."""
+    first = _nudgers(nodes)[0]
+    return [n[0] for n in first + [n for n in nodes if not any(n is m for m in first)]]
 
 
 def _label_text(n):
@@ -136,7 +147,7 @@ def _steps_of(radio):
 
 
 def _routed(nodes):
-    """[(Matrix input, the group shown while a Nest page's tab's output routes it, the box that
+    """[(Matrix input, the group shown while a Source panel's tab's output routes it, the box that
     shows it)] among `nodes`, a page's: each group beside its box, <group>_routes
     (touchosc_export.CAMERA_SCRIPT), whose tag's last line says "input <n>"."""
     named = {_name(n): n for n in nodes}
@@ -275,6 +286,9 @@ class _Reader:
             w.update(kind="crosspoint", settings={"matrix": address.split("/")[2], "output": address.rsplit("/", 1)[1],
                                                   "input": int(number)})
             key = f"{address.removeprefix('/lumensynth/')}/{number}"
+        elif type_ == "BUTTON" and script == e.TIMING_SCRIPT:       # its panel is the renderers' and isn't read
+            w.update(kind="popout", settings={"panel": _name(n)})
+            key = _name(n)
         elif type_ == "BUTTON":
             values = self.targets(n, tabs)
             if not values:
@@ -323,7 +337,7 @@ class _Reader:
         return self.made(w, (follows[0].removeprefix("/lumensynth/") if follows else text) or _name(n), tabs)
 
     def routed(self, n, ox, oy):
-        """The widget of a Nest page's control, which plays whatever its tab's Matrix output routes:
+        """The widget of a Source panel's control, which plays whatever its tab's Matrix output routes:
         a place of the grid or the Re-entries' row (a crosspoint), or one of the routed input's
         Performance marks (a fader, an XY pad), or camera presets, or the button of the popout with
         the rest of them (its panels are the renderers' and aren't read). Those show for the
@@ -464,7 +478,7 @@ def from_tree(root, palette=None, nodes=None):
     """The Layout document of a generated layout: `root`, touchosc_wire.tree of the XML
     touchosc_export.xml_for_patch made (with `palette`, as it was given). Every page is generated
     and has its widgets and tabs written out (`stored` leaves stubs): Perform, one page with a tab
-    for each of its tab row's; the Nest page, one page with a tab for each output, each place of
+    for each of its tab row's; the Source panel, one page with a tab for each output, each place of
     its grid, each Re-entry and each mark a widget of its own that plays what its tab's output
     routes, and a PTZ camera's panel there the widgets its Setup page has, each showing for the
     camera's input; each Router page and each of Setup's pages. A module's card is a container holding its
@@ -491,7 +505,7 @@ def from_tree(root, palette=None, nodes=None):
 
     # Perform: its pages under one tab row, and the strip under them
     perform = kids["perform"]
-    subpages = {_name(n): n for n in perform[5] if _TYPES[n[1]] == "GROUP"}
+    subpages = {_name(n): n for n in perform[5] if _TYPES[n[1]] == "GROUP" and _name(n) != f"{touchosc_export.TIMING}_panel"}
     row = next((n for n in perform[5] if _TYPES[n[1]] == "RADIO" and touchosc_export.TAB_SCRIPT in (_prop(n, "script") or "")), None)
     steps = _steps_of(row) if row is not None else []
     texts = {_name(n): _label_text(n) for n in perform[5] if _TYPES[n[1]] == "LABEL"}
@@ -527,16 +541,16 @@ def from_tree(root, palette=None, nodes=None):
         instance = first_instance(group)
         nest = any((_prop(n, "script") or "").startswith(touchosc_export.NEST_BUTTON_SCRIPT) for n in group[5])
         source = f"{'nest' if nest else source}:{instance or title.lower()}"
-        if menu == "inputs" and not nest:           # the Colours page: one whatever feeds the Nest pages
+        if menu == "inputs" and not nest:           # the Colours page: one whatever feeds the Source panels
             source = COLOURS
-        page = {"id": source, "title": "Nest" if nest else title, "menu": menu,
+        page = {"id": source, "title": "Source panel" if nest else title, "menu": menu,
                 "colour": _role(colour, palette, other_order), "ownership": controller_layout.GENERATED, "source": source}
         while any(p["id"] == page["id"] for p in doc["pages"]):     # a second page of one module's (its controls over two)
             page["id"] += "+"
         if source == COLOURS:                       # a second Colours page is found by its own
             page["source"] = page["id"]
         tab_ids = []
-        if len(targets) > 1 or nest:                # a Nest page's widgets play its tab's output, had it one tab
+        if len(targets) > 1 or nest:                # a Source panel's widgets play its tab's output, had it one tab
             button = next((n for n in group[5] if (_prop(n, "script") or "").startswith(touchosc_export.NEST_BUTTON_SCRIPT)), None)
             outputs = _words(button)[0].split("|") if button is not None else []
             page["tabs"] = []
@@ -631,7 +645,7 @@ def _move(entry, was, now, widget, to=None):
     first = nodes[0]
     tag = _prop(first, "tag") or ""
     follows = any(line.startswith("at ") for line in tag.split("\n"))
-    if follows:                                     # a Nest control: it stands where its tag says for each input
+    if follows:                                     # a Source panel control: it stands where its tag says for each input
         x, y, w, h = _rect(first)
         was = [x + ox, y + oy, w, h]
     sx, sy = (now[2] / was[2] if was[2] else 1), (now[3] / was[3] if was[3] else 1)
@@ -790,16 +804,17 @@ def _setting(widget, key):
 
 
 def _as_fader(entry):
-    """Put a control the generator makes a wheel (a PTZ camera's zoom, #865) back to a fader over
-    the whole of its frame, as it makes any other, for `entry` to be made what the document has."""
+    """Put a control the generator makes a zoom rocker (a PTZ camera's zoom) or a wheel back to a fader
+    over the whole of its frame, as it makes any other, for `entry` to be made what the document has."""
     home, _, nodes = entry
-    wheel = _wheel_of(nodes)
-    if wheel is None:
+    played, signs = _nudgers(nodes)
+    if not played:
         return
-    nodes[:] = [n for n in nodes if n is not wheel]
-    home[5][:] = [n for n in home[5] if n is not wheel]
+    gone = {id(n) for n in played + signs}
+    nodes[:] = [n for n in nodes if id(n) not in gone]
+    home[5][:] = [n for n in home[5] if id(n) not in gone]
     fader = nodes[0]
-    _set(fader, "frame", _placed(_union([_rect(fader), _rect(wheel)])))
+    _set(fader, "frame", _placed(_union([_rect(n) for n in (fader, *played)])))
     for key in ("interactive", "cursor", "grid", "outline"):
         _set(fader, key, True)
 
@@ -963,7 +978,7 @@ def uncopied(w):
     if w["kind"] == "salvo":                        # it names what it loads itself
         return ""
     if w["kind"] == "crosspoint" or "inputs" in (w.get("settings") or {}):
-        return "a Nest control follows its output's routing: it can only be added to its own page"
+        return "a Source panel control follows its output's routing: it can only be added to its own page"
     if any(isinstance(v, dict) for v in (w.get("bind") or {}).values()):
         return "it plays a different parameter on each tab: it can only be added to its own page"
     if not w.get("bind"):
@@ -1151,7 +1166,7 @@ def _homes(page, w, shown, nodes, source):
     return [g for g in groups if set(g[2]) & set(on)]
 
 
-# A PTZ camera's panel on a Nest page (scoobiekw/MagicLumenSynth#840) is a group, shown by the box
+# A PTZ camera's panel on a Source panel (scoobiekw/MagicLumenSynth#840) is a group, shown by the box
 # beside it while a tab's output routes the camera's input (_routed). TouchOSC draws a group's
 # controls inside its frame, and the generator keeps that frame clear of the grid's touches, so
 # the group goes where its card goes, and a control moved off it gets a group of its own.
@@ -1724,7 +1739,7 @@ def _shows(drawn, made, nodes):
 # A page's group that several tabs share is one set of controls for them all, which its tab row points
 # at the tab picked (TAB_SCRIPT). Where the document has its tabs differ (a widget moved on one tab
 # alone, scoobiekw/MagicLumenSynth#837), the group is copied for the tabs that do, and their steps of
-# the row show the copy: so whatever stands in it, a card, a heading, a Nest control, is drawn as it
+# the row show the copy: so whatever stands in it, a card, a heading, a Source panel control, is drawn as it
 # stands on each tab, and plays as it did.
 
 class _Unit:
@@ -1798,7 +1813,7 @@ def _sources(drawn, made, kinds, alike, nodes, plans):
 
 
 def _plain(home, corner, nodes):
-    """A copy of a widget's entry of `nodes`, its nodes as generated but a wheel a fader (_as_fader)."""
+    """A copy of a widget's entry of `nodes`, its nodes as generated but a wheel or a rocker a fader (_as_fader)."""
     entry = (home, corner, copy.deepcopy(nodes))
     _as_fader(entry)
     return entry

@@ -569,6 +569,10 @@ class SendService(Service):
         wired = inst.wires.get(port)
         return wired is None or ((inst.id, port) not in self.graph.feedback and self.graph.through(wired) is None)
 
+    def sends(self, params):
+        """Whether it sends with these values: an Output that doesn't isn't on air (on_air.py)."""
+        return True
+
     def idle(self, inst):
         self._cleared = None        # its sender may close meanwhile: send the clear frame again
 
@@ -605,10 +609,19 @@ class FullScreenService(SendService):
     """A Full Screen output (screens.py): encodes its picture as Video Out does, shares it over
     Spout under a name of its own, and asks for its window on its display while On and on air."""
 
+    def sends(self, params):
+        return bool(params["on"])
+
+    def idle(self, inst):
+        super().idle(inst)
+        self.graph.sends.status.pop(inst.id, None)      # it sends nothing now, whatever its last frame said
+
     def after(self, inst, params, on_air):
         self._encode(inst, params)
         sends = self.graph.sends
-        if params["on"]:
+        if not params["on"]:                    # a full preview of it draws it still
+            sends.status.pop(inst.id, None)
+        else:
             name = screens.sender_name(inst.id)
             if not on_air:                      # the warm-up: its sender stays, or opens at its first send
                 sends.open("spout", name, inst.id)

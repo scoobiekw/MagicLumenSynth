@@ -244,7 +244,7 @@ def perform_group(blob):
     return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == "perform")
 
 
-TEMPO = ["half_tempo", "double_tempo", "resync"]     # tap tempo's ÷2, ×2 and Pulse's Resync (#532)
+TIMING = touchosc_export.TIMING             # the Timing popout's button (#903)
 
 
 def strip(blob):
@@ -272,13 +272,13 @@ def test_the_patch_layout_holds_the_routing_basics_the_perform_view_and_the_grou
     blob, info = patch_layout(host)
     basics = 2 * len(touchosc_export.BUS_BASICS)                        # the rig's two Bus routers
     assert (info["laid_out"], info["left_out"], info["pages"], info["master"], info["setup"]) == \
-        (basics, [], [], ["Setup", "Router A", "Router B", "Perform"], ["Routing settings"])
+        (basics, [], [], ["Router A", "Router B", "Perform"], [])    # no Matrix: nothing for Routing settings
     named = [n for t, n, _, _, _ in controls(blob) if t in ("BUTTON", "RADIO", "FADER")]
     assert not any(n.startswith("mixer_") for n in named)               # no Mixer unless picked
     iid, pid = picked_for_the_show(host)
     host.apply_edits([{"op": "show_in_perform", "param": [iid, pid]}])     # in both: laid out once
     blob, info = patch_layout(host)
-    shown = [p for p in SHOW if p[1] not in ("program", "take", "quantize")]      # routera's: already basics
+    shown = [p for p in SHOW if p[1] not in ("program", "take")]                  # routera's: already basics
     assert (info["laid_out"], info["left_out"]) == (basics + len(shown) + 1, [])
     named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
     assert f"{iid}_{pid}" in named and "mixer_crossfade" in named
@@ -313,7 +313,8 @@ def test_a_matrix_outside_the_groups_gets_a_router_page_and_a_line_of_routing_se
     """Routing ▾ and Routing settings (GLOSSARY.md): a Matrix outside the Groups, Salvos or not, has
     a page of its own in Routing ▾ (its tile its short label), its outputs in use as a modal XY router
     panel from the top (no Salvos), the spare ones left off, Take only while Use take is on; its
-    Quantize and Use take on a line of Setup's Routing settings."""
+    Use take on a line of Setup's Routing settings. No Router's Quantize is there: the controller has
+    the global one alone (#903)."""
     m = wired_matrix(host)
     blob, info = patch_layout(host)
     assert "Matrix 1" in info["master"] and info["setup"] == ["Routing settings"]
@@ -326,11 +327,9 @@ def test_a_matrix_outside_the_groups_gets_a_router_page_and_a_line_of_routing_se
     here = addressed(page)
     assert "/lumensynth/matrix1/take" not in here and not {a for a in here if a.endswith(("/quantize", "/use_take"))}
     settings = addressed(routing_settings(blob))
-    assert {"/lumensynth/matrix1/quantize", "/lumensynth/matrix1/use_take",
-            "/lumensynth/routera/quantize", "/lumensynth/routerb/quantize"} <= settings
-    assert not {a for a in settings if a.endswith(("/take", "/program", "/preview"))}
+    assert settings == {"/lumensynth/matrix1/use_take"}
     texts = {prop(n, "name"): text_of(n) for n in routing_settings(blob).iter("node") if n.get("type") == "LABEL"}
-    assert {"Matrix 1", "Router A", "Router B", "Quantize"} <= set(texts.values())
+    assert "Matrix 1" in texts.values() and not {"Router A", "Router B", "Quantize"} & set(texts.values())
     m.values.targets[matrix.USE_TAKE] = True                    # Use take on: its Take on its page
     blob, _ = patch_layout(host)
     assert "/lumensynth/matrix1/take" in addressed(router_page(blob, "Matrix 1"))
@@ -378,7 +377,7 @@ def test_with_a_perform_view_the_patch_layout_is_its_entries_in_order_and_leaves
     assert (info["laid_out"], info["left_out"]) == (2 * len(touchosc_export.BUS_BASICS) + 2, [])  # routera's Take: a basic
     named = [n for t, n, _, _, _ in controls(blob) if t in ("FADER", "BUTTON", "RADIO")]
     # the Perform view's in order, but its first float is the crossfader, along the bottom by Tap
-    assert strip(blob) == ["routera_take", "mixer_bypass", "tap", "mixer_crossfade", *TEMPO]
+    assert strip(blob) == ["routera_take", "mixer_bypass", TIMING, "tap", "mixer_crossfade"]
     assert named.count("routera_take") == 1                                          # on the strip, not its page too
     assert prop_of("mixer_bypass", "buttonType", blob) == "2"          # on/off, following the host
     labels = [n for n in tree(blob).iter("node") if prop(n, "name") == "mixer_crossfade_name"]
@@ -457,11 +456,12 @@ def coloured(h):
 
 def pages(blob):
     """Perform's pages, page1, page2, ... (its tab row shows one at a time)."""
-    return [n for n in perform_group(blob).findall("children/node") if n.get("type") == "GROUP"]
+    return [n for n in perform_group(blob).findall("children/node")
+            if n.get("type") == "GROUP" and prop(n, "name") != f"{TIMING}_panel"]
 
 
 def top_pages(blob):
-    """The master pager's pages beside Perform (the Nest page, Setup): the root's Groups but the top
+    """The master pager's pages beside Perform (the Source panel, Setup): the root's Groups but the top
     bar and its menus (#727)."""
     return [n for n in tree(blob).find("node").findall("children/node")
             if n.get("type") == "GROUP" and prop(n, "name") != "perform" and not is_bar(n)]
@@ -511,9 +511,9 @@ def own_messages(n):
 
 
 def played(page):
-    """A page's controls, but a wheel: the bar beside it plays its value."""
+    """A page's controls, but a wheel and a rocker's buttons: the bar beside them plays their value."""
     return [n for n in page.findall("children/node")
-            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] not in (["targets"], ["wheel"])]
+            if n.get("type") in ("FADER", "BUTTON", "RADIO", "XY") and (prop(n, "tag") or "").split()[:1] not in (["targets"], ["wheel"], ["rocker"])]
 
 
 def paths(n):
@@ -544,7 +544,7 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measure
 def test_a_modules_parameter_marked_off_the_controller_is_nowhere_on_the_layout_but_still_answers(instrument):
     """scoobiekw/MagicLumenSynth#688: an instance's "on_controller": {parameter: false} is a
     Control's flag for a module's own parameter. UVC Camera 1's Brightness has a fader on its
-    Setup page and is its first Performance mark on the Nest page: flagged, it has neither, it is
+    Setup page and is its first Performance mark on the Source panel: flagged, it has neither, it is
     not counted as left out (that is what didn't fit), and nothing else moves."""
     address = "/lumensynth/uvc1_color/brightness"
     def played(blob):
@@ -643,14 +643,14 @@ def setup_pages(blob):
 
 
 def nest_page(blob):
-    """The Nest page (#548): the master row's Group its slot tabs share."""
+    """The Source panel (#548): the master row's Group its slot tabs share."""
     page = tab_row(blob, "master")[1][1]
     return next(n for n in tree(blob).find("node").findall("children/node") if prop(n, "name") == page)
 
 
 def test_the_master_pager_is_setup_the_slots_and_perform_picked_from_the_top_bar(instrument):
     """The master pager's steps: Setup, then as the rig's Nest One, Nest Two, ...: a step per output
-    of the Source matrix (its label), sharing the Nest page, then the Destinations Matrix's own page
+    of the Source matrix (its label), sharing the Source panel, then the Destinations Matrix's own page
     (#632; its short label), the Colours page (#867), then Perform, shown at the start. Hidden (#727): the top bar picks them."""
     blob, _ = instrument_layout(instrument)
     top = tab_row(blob, "master")
@@ -689,13 +689,13 @@ def test_each_input_has_a_page_of_its_own_under_setup(instrument):
                                                             if g["id"] == "ndi_ptz")["members"])   # its own alone
     assert all(len(n.findall("messages/osc")) <= 3 for n in played(ptz))       # one target: no blocks (a row of
     # inputs: its value, its count and its labels)
-    routing = addressed(by_name[tabs[-1][1]])          # the Matrix's crosspoints are the Nest page's, not here
+    routing = addressed(by_name[tabs[-1][1]])          # the Matrix's crosspoints are the Source panel's, not here
     assert not [a for a in routing if "/lumensynth/sources/output" in a]
-    assert {"/lumensynth/sources/use_take", "/lumensynth/sources/quantize"} <= routing
+    assert "/lumensynth/sources/use_take" in routing
     assert "/lumensynth/sources/take" not in routing
 
 
-# --- The Nest page (scoobiekw/MagicLumenSynth#548)
+# --- The Source panel (scoobiekw/MagicLumenSynth#548)
 
 RIG_GRID = [(20 + 160 * c, 25 + 50 * r, 120, 34) for r in range(5) for c in range(5)]     # the rig's 25, slimmer rows
 RIG_FADERS = [(20 + 57 * k, 335, 18, 200) for k in range(14)]                               # the rig's 14 faders
@@ -742,7 +742,7 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
 
 
 def test_the_served_nest_grid_names_each_sources_picture_and_touchosc_never_gets_it(instrument):
-    """The served layout's Nest buttons (#768) carry a THUMB property: each wired input's feeding
+    """The served layout's Source panel buttons (#768) carry a THUMB property: each wired input's feeding
     instance, whose thumbnail the web controller draws on the button showing it. A Bus router's input
     fed by a Matrix output names that output, and the Matrix's inputs' pictures (#788): the page shows
     the one it routes. TouchOSC is served the layout without it, exactly the layout it had,
@@ -818,8 +818,8 @@ def find_named(root, name):
 
 
 def test_an_empty_nest_place_is_live_and_wakes_when_a_source_is_wired_there(instrument):
-    """An input with nothing wired in at export (#651) still gets a scripted button on the Nest
-    page: dim and untouchable, its label empty but there, listening to every slot tab's crosspoint
+    """An input with nothing wired in at export (#651) still gets a scripted button on the Source
+    panel: dim and untouchable, its label empty but there, listening to every slot tab's crosspoint
     and to the Matrix's /inputs/labels, its tag carrying the colour it wakes in. Feedback names an
     unwired input by its number, which the script reads as empty; wire a Source there and feedback
     names it, as the layout made now does, and a press's message routes it."""
@@ -942,7 +942,7 @@ def test_feedback_lists_each_crosspoints_feedback_inputs_as_the_wires_change(ins
     """#660: after each Matrix output's crosspoint address, /loops lists the inputs that, routed
     there, feed back (matrix.feedback, counting any route as the export does), an empty message
     where none does. Unwire a Re-entry and it leaves every output's list; wire it again and it is
-    back, with no export, so the Nest page's place takes its hold."""
+    back, with no export, so the Source panel's place takes its hold."""
     crosspoints = [f"/lumensynth/sources/output{k}" for k in range(1, 10)]
     loops = matrix.feedback(instrument.graph.instances["sources"], instrument.graph.instances, every_route=True)
     fed = dict(instrument.controls())
@@ -996,13 +996,13 @@ def test_a_re_entry_wired_after_export_takes_its_hold_from_feedback(instrument):
 
 
 def camera_panel(blob):
-    """The Nest page's panel of the PTZ input's camera: (its number, its GROUP)."""
+    """The Source panel's panel of the PTZ input's camera: (its number, its GROUP)."""
     n = next(k for k in nest_kids(blob) if re.search(r"_camera\d+$", k))
     return int(n.rsplit("_camera", 1)[1]), nest_kids(blob)[n]
 
 
 def test_the_ptz_inputs_nest_controls_are_its_setup_pages_head_without_the_name(instrument):
-    """The maintainer's choice: the camera's controls on the Nest page are those of its Setup page's
+    """The maintainer's choice: the camera's controls on the Source panel are those of its Setup page's
     head, of the same kinds in the same places from the left, on a card with no name over it; its
     presets as buttons 1-8 beside it (PRESET_SCRIPT: a tap recalls, a hold stores) in place of Setup's
     Preset and Recall. None of its Group's colour or geometry. No control overlaps another."""
@@ -1087,7 +1087,7 @@ def test_a_ptz_camera_with_more_controls_than_fit_keeps_its_faders_tall(instrume
 
 def test_a_ptz_groups_nest_controls_need_no_performance_marks(instrument):
     """A patch saved before its PTZ head's parameters were marked for performance has them on the
-    Nest page as on its Setup page all the same, and none of its colour's or geometry's marked ones."""
+    Source panel as on its Setup page all the same, and none of its colour's or geometry's marked ones."""
     patch = instrument.patch()
     for i in patch["instances"]:
         if i["id"].startswith("ndi_ptz"):
@@ -1098,7 +1098,7 @@ def test_a_ptz_groups_nest_controls_need_no_performance_marks(instrument):
 
 
 def placed(script, tag, enabled, parts):
-    """A Nest control's script run with a frame, and parts (<name><suffix>) with frames of their own."""
+    """A Source panel control's script run with a frame, and parts (<name><suffix>) with frames of their own."""
     c = Control(script, tag, enabled)
     c.lua.execute("self.name = 'c'; self.visible = true; self.frame = {x = 0, y = 0, w = 0, h = 0}; parts = {}")
     for suffix in parts:
@@ -1116,31 +1116,35 @@ def route(c, crosspoint, n):
     c.g.onReceiveOSC(c.lua.eval(f"{{'{crosspoint}', {{{{value = {n}}}}}}}"))
 
 
-def test_a_ptz_cameras_zoom_and_focus_are_wheels_two_drags_long(instrument):
-    """scoobiekw/MagicLumenSynth#865: on the Nest page's panel and the Setup page the PTZ head's zoom
-    and focus positions are wheels (WHEEL_SCRIPT): two drags from end to end take each from one
-    end of its range to the other. No other control of the layout is one."""
+def test_a_ptz_cameras_zoom_and_focus_are_rockers(instrument):
+    """On the Source panel's panel and the Setup page the PTZ head's zoom and focus positions are
+    rockers (ROCKER_SCRIPT): + over \u2212, each a button's size, a press 2 % of the zoom's range or 1 %
+    of the focus's, and again while held, and the value's bar at their side. No other control of the layout is one, and none a wheel."""
     pytest.importorskip("lupa.lua51")
     blob, _ = instrument_layout(instrument)
     head, xml = "/lumensynth/ndi_ptz_head", tree(blob)
-    wheels = [n for n in xml.iter("node") if touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or "")]
-    beside = {id(n): group for group in xml.iter("children") for n in group}
+    assert not any(touchosc_export.WHEEL_SCRIPT in (prop(n, "script") or "") for n in xml.iter("node"))
+    buttons = [n for n in xml.iter("node") if touchosc_export.ROCKER_SCRIPT in (prop(n, "script") or "")]
+    beside = {id(n): {prop(m, "name"): m for m in group} for group in xml.iter("children") for n in group}
     plays = []
-    for wheel in wheels:
-        name = prop(wheel, "name").removesuffix("_wheel")
-        value = next(n for n in beside[id(wheel)] if prop(n, "name") == name)
-        assert prop(wheel, "tag") == f"wheel {name} 0.5 1" and not wheel.findall("messages/osc")     # a drag: half the range
+    for up in (n for n in buttons if prop(n, "name").endswith("_up")):
+        name, those = prop(up, "name").removesuffix("_up"), beside[id(up)]
+        value, down = those[name], those[name + "_down"]
+        step = "0.01" if name.endswith("_focus") else "0.02"            # sharp is a finer thing to find than a framing
+        assert prop(up, "tag") == f"rocker {name} {step} 100" and prop(down, "tag") == f"rocker {name} -{step} 100"
+        assert not up.findall("messages/osc") and not down.findall("messages/osc")
         assert prop(value, "interactive") == "0" and all(m.findtext("send") == "1" for m in value.findall("messages/osc"))
-        (x, y, w, h), (bx, by, _, bh) = frame(wheel), frame(value)
-        assert w >= 25 and x + w < bx and (by, bh) == (y, h) and h >= touchosc_export.MIN_BODY      # its value's bar at its side
+        (x, y, w, h), (dx, dy, dw, dh), (bx, by, _, bh) = frame(up), frame(down), frame(value)
+        assert min(w, h, dw, dh) >= touchosc_export.BUTTON and dx == x and y + h <= dy      # up over down
+        assert x + w < bx and (by, by + bh) == (y, dy + dh)                                 # their value's bar at their side
         plays += paths(value)
-    assert sorted(plays) == [f"{head}/focus/norm"] * 2 + [f"{head}/zoom/norm"] * 2
+    assert len(buttons) == 8 and sorted(plays) == [f"{head}/focus/norm"] * 2 + [f"{head}/zoom/norm"] * 2
     assert not any("focus_speed" in a for n in xml.iter("node") for a in paths(n))
 
 
-def test_a_ptz_cameras_focus_wheel_says_auto_while_the_camera_focuses(instrument):
+def test_a_ptz_cameras_focus_rocker_says_auto_while_the_camera_focuses(instrument):
     """scoobiekw/MagicLumenSynth#865: focus is set by hand in manual alone, so in auto a shade with
-    AUTO on it lies over the wheel, clear of its name; it lets touches through."""
+    AUTO on it lies over the rocker, clear of its name; it lets touches through."""
     def shades():
         xml = tree(instrument_layout(instrument)[0])
         return [n for n in xml.iter("node") if touchosc_export.AUTO_SCRIPT in (prop(n, "script") or "")], xml
@@ -1152,7 +1156,7 @@ def test_a_ptz_cameras_focus_wheel_says_auto_while_the_camera_focuses(instrument
     for n in found:
         base = prop(n, "name").removesuffix("_auto")
         assert text_of(names[base + "_auto_label"]) == "AUTO" and not overlap(frame(n), frame(names[base + "_name"]))
-        x, y, w, h = frame(names[base + "_wheel"])
+        x, y, w, h = frame(names[base + "_up"])
         assert frame(n)[:2] == (x, y) and frame(n)[2] > w
     instrument.apply_control_message(mode, ["manual"])
     instrument.set_time(0.2)
@@ -1305,7 +1309,7 @@ def test_the_destinations_page_is_a_modal_xy_router_panel(instrument):
     crosspoint's feedback and the inputs' labels). A press picks one (XY_DEST_SCRIPT: notify "pick"),
     and in their place come its Sources (the wired inputs, by label; XY_PANEL_SCRIPT points them at
     it), the one it shows lit; a source's punch routes it there and goes back to the Destinations,
-    as Back does without routing. Its Quantize and Use take on Routing settings, not here, and no Take
+    as Back does without routing. Its Use take on Routing settings, not here, and no Take
     with Use take off. Buttons two touch targets tall."""
     blob, _ = instrument_layout(instrument)
     page = destinations_page(blob)
@@ -1343,7 +1347,7 @@ def test_the_destinations_page_is_a_modal_xy_router_panel(instrument):
     kids = {prop(n, "name"): n for n in page.findall("children/node")}
     assert salvo_bottom < frame(dests)[1]
     assert not {k for k in kids if k.startswith(("destinations_take", "destinations_quantize", "destinations_use_take"))}
-    assert {"/lumensynth/destinations/quantize", "/lumensynth/destinations/use_take"} <= addressed(routing_settings(blob))
+    assert {"/lumensynth/destinations/use_take"} <= addressed(routing_settings(blob))
     assert instrument.apply_control_message(crosspoints[1], [wired[-1]])      # what a source's punch sends
     instrument.set_time(0.2)
     instrument.run_frame()
@@ -1351,7 +1355,7 @@ def test_the_destinations_page_is_a_modal_xy_router_panel(instrument):
 
 
 def test_the_nest_matrixs_take_is_on_routing_settings_while_its_use_take_is_on(instrument):
-    """The Nest page has no room for a Take: the Source matrix's is on its Routing settings line,
+    """The Source panel has no room for a Take: the Source matrix's is on its Routing settings line,
     beside its Use take, while that is on; off, nowhere."""
     assert "/lumensynth/sources/take" not in addressed(routing_settings(instrument_layout(instrument)[0]))
     instrument.graph.instances["sources"].values.targets[matrix.USE_TAKE] = True
@@ -1375,7 +1379,7 @@ def test_a_matrix_without_salvos_keeps_its_page(instrument):
 
 
 def test_the_nest_page_has_a_row_of_the_source_matrixs_salvos_over_the_faders(instrument):
-    """With Salvos on the Source matrix, the Nest page has a row of them under the Re-entries, a
+    """With Salvos on the Source matrix, the Source panel has a row of them under the Re-entries, a
     touch target tall, in the grid's columns where they fit (the Safe one in the last, a column
     free before it); the faders start under it, their bottoms where the rig has them. A press loads
     the Salvo over OSC."""
@@ -1455,7 +1459,7 @@ def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     """As on the rig's Resolume page: under each tab its level (a side's layer 1 and 2 opacities,
     its FX and kaleidoscope mixes, the logo, the mirrors), the Master at the right under the
     composition's tab, as tall as the others, all down to the crossfader's row (the looks' bars gone,
-    as the maintainer asked), the crossfader along the bottom by Tap, ÷2, ×2 and Resync on its right."""
+    as the maintainer asked), the crossfader along the bottom, Timing on its left and Tap, with the tempo, on its right."""
     blob, _ = instrument_layout(instrument)
     root = perform_group(blob)
     nodes = {prop(n, "name"): n for n in root.findall("children/node")}
@@ -1474,7 +1478,7 @@ def test_the_strip_holds_the_perform_view_tap_and_the_tempo_buttons(instrument):
     assert x <= mx and mx + mw <= x + w and x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
     assert (mw, mh) == frame(nodes["side_a_blend_opacity2"])[2:]                    # the Master as the others
     assert frame(root) == (0, 0, *touchosc_export.SIZE)
-    assert strip(blob)[-6:] == ["comp_opacity1", "tap", "crossfader_crossfade", *TEMPO]   # the crossfader's blend:
+    assert strip(blob)[-4:] == ["comp_opacity1", TIMING, "tap", "crossfader_crossfade"]   # the crossfader's blend:
     comp_page = next(page for text, page, _, _ in tab_row(blob) if text == "Composition")
     comp = next(p for p in pages(blob) if prop(p, "name") == comp_page)                 # on Composition's page
     assert "crossfader_mode" not in nodes and any(prop(n, "name") == "crossfader_mode" for n in comp.iter("node"))
@@ -1589,7 +1593,7 @@ def test_a_control_placed_on_a_page_that_isnt_a_groups_stays_on_its_own(instrume
 
 def test_a_control_placed_on_one_copy_of_a_design_keeps_the_copies_one_design(instrument):
     """A Control placed on side A's page (MagicLumenSynth#654) doesn't split the sides' design: A1,
-    A2, B1 and B2 still share one page and the Nest page stays."""
+    A2, B1 and B2 still share one page and the Source panel stays."""
     patch = instrument.patch()
     fold = next(c for g in patch["groups"] for c in g["controls"] if c["param"] == ["mirror1", "mirror"])
     fold["touchosc_page"] = "side_a"
@@ -1785,7 +1789,7 @@ def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_o
     """#889: the tab holds the Bus router's row and the Group's other rows, and under them one
     panel for each chain, the one on Program shown: a group of that chain's controls and no
     other's, beside a box that hears the router's Program and shows it (CAMERA_SCRIPT, as the
-    Nest page's camera panel). One chain at a time has the page's width but its blend column: columns 88 wide or more where all
+    Source panel's camera panel). One chain at a time has the page's width but its blend column: columns 88 wide or more where all
     side by side had 48, an XY pad for each position."""
     blob, info = instrument_layout(instrument)
     page, panels = chain_panels(blob)
@@ -1811,7 +1815,7 @@ def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_o
     assert len(pads[2]) == 1 and pads[3] == pads[4] == []
     sending = [a for n in tree(blob).iter("node") for a in paths(n) if a.endswith("/bypass") and "/fx_loop_" in a]
     assert sorted(sending) == sorted(f"/lumensynth/{i}/bypass" for chain in FX_CHAINS for i in chain)   # each once: the
-    # Nest page makes no second (the panel's new Controls carry no Performance mark, so it plays what it did)
+    # Source panel makes no second (the panel's new Controls carry no Performance mark, so it plays what it did)
     assert instrument.apply_control_message(program, [3])                # made with another chain on Program: that one shown
     instrument.set_time(0.2)
     instrument.run_frame()
@@ -1822,8 +1826,7 @@ def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_o
 
 def test_the_fx_return_tabs_router_has_the_full_width_and_its_blend_stands_at_the_right(instrument):
     """The maintainer's layout: the router's Program over its Preview the page's width, for many chains;
-    down the right its Take over Alpha, Add, Diff and IDiff, each tall enough to touch; its Quantize
-    with the Routing settings; the panels clear of the column."""
+    down the right its Take over Alpha, Add, Diff and IDiff, each tall enough to touch; the panels clear of the column."""
     blob, info = instrument_layout(instrument)
     page, panels = chain_panels(blob)
     name = prop(page, "name")
@@ -1832,7 +1835,7 @@ def test_the_fx_return_tabs_router_has_the_full_width_and_its_blend_stands_at_th
                                                        "fx_loop_return_mode2"))
     assert frame(program)[0] == frame(preview)[0] == 8 and frame(program)[2] == frame(preview)[2] == 1008
     assert not any("quantize" in k for k in kids)
-    assert "/lumensynth/fx_loop_router/quantize" in addressed(routing_settings(blob)) and info["left_out"] == []
+    assert info["left_out"] == []
     assert prop(blend, "tag").split() == ["grid", "/lumensynth/fx_loop_return/mode2", "alpha", "add", "difference", "difference_inverted"]
     assert prop(blend, "orientation") == "0" and prop(blend, "steps") == "4"
     x, y, w, h = frame(blend)
@@ -1878,7 +1881,7 @@ def test_every_perform_view_entry_has_a_control_however_many_spill_off_the_strip
 
 
 def test_two_matrices_feeding_the_pickers_have_their_slot_tabs_in_patch_order(instrument):
-    """A second Matrix feeding a picker gets a Nest page of its own; its slot tabs follow the
+    """A second Matrix feeding a picker gets a Source panel of its own; its slot tabs follow the
     first's on the top row, as they come in the patch."""
     patch = instrument.patch()
     patch["instances"].append({"id": "more", "module": "matrix"})
@@ -1903,7 +1906,7 @@ def test_the_spare_output_of_the_source_matrix_is_not_counted_as_laid_out(instru
                  for n in tree(blob).iter("node") for m_ in n.findall("messages/osc")}
     assert "/lumensynth/sources/output10" not in addressed and info["left_out"] == []
     assert {f"/lumensynth/sources/output{k}" for k in range(1, 10)} <= addressed
-    assert info["laid_out"] == 330                      # 302 before each FX chain's Controls for its panel (#889); 314 before the FX return's level and Aux, and its Color and Geometry gone (#882); 305 before the Colours page, three each of three patterns (#867); 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
+    assert info["laid_out"] == 322                      # 330 before the Routers' Quantizes gave way to the global one (#903); 302 before each FX chain's Controls for its panel (#889); 314 before the FX return's level and Aux, and its Color and Geometry gone (#882); 305 before the Colours page, three each of three patterns (#867); 303 before NDI PTZ's Gain and Max speed; 305 before Routing settings: the Matrices' Take only with Use take on; 325 before the input Groups' standby-clip routers went (their Program, Preview, Take, Quantize); the slots' Luma keys (4 x 4); the Mirrors mix's level on the Mirrors page; #654: the Composition's Hue rotate and Saturation; #632: the Destinations' spare output5 not; #631: its outputs, Take, Use take and Quantize; 280 before #548's review: output9 counted; #568's Inverts;
                                                         # #586: each side's kaleidoscope source X, Y, zoom and spin for its centre;
                                                         # #595: the Composition's Kuwahara (paint, paint_mix) gone
                                                         # the FX return's chains behind a Bus router, for MilkDrop's controls
@@ -1970,11 +1973,10 @@ def test_a_take_on_a_shared_page_takes_its_tabs_colour_and_stops_its_blink(instr
         assert "armed = false" in retarget and "base = self.color" in retarget
 
 
-def test_a_bus_row_is_its_program_over_its_preview_unnamed_then_quantize_and_take(instrument):
+def test_a_bus_row_is_its_program_over_its_preview_unnamed_then_take(instrument):
     """#727: the Program row unnamed, its steps named after what feeds each, the Preview under it
     2/3 its height (the maintainer's), with no names (the row above says them), which tells them
-    apart; then Quantize, unnamed, its steps a touch target each, the choice always shown; its
-    Take beside. The sources take the room: 10 of them would still share the line."""
+    apart; its Take beside, and no Quantize (#903). The sources take the room: 10 of them would still share the line."""
     blob, _ = instrument_layout(instrument)
     page = pages(blob)[0]
     kids = {prop(n, "name"): n for n in page.findall("children/node")}
@@ -1983,15 +1985,11 @@ def test_a_bus_row_is_its_program_over_its_preview_unnamed_then_quantize_and_tak
     vx, vy, vw, vh = frame(preview)
     assert (vx, vw) == (px, pw) and vy > py + ph and vh == ph * 2 // 3
     assert not [n for n in kids if n.startswith("page1_m0_preview_")]                  # no names
-    assert "page1_m0_program_name" not in kids and "page1_m0_quantize_name" not in kids
+    assert "page1_m0_program_name" not in kids and not any("quantize" in n for n in kids)
     assert [text_of(kids[f"page1_m0_program_{i}"]) for i in (1, 4)] == ["Cam 1", "Deck 1"]
-    quantize = kids["page1_m0_quantize"]
-    qx, qy, qw, qh = frame(quantize)
-    assert qx > px + pw and qy == py and qh >= 44 and 44 <= qw / int(prop(quantize, "steps")) <= 48
-    assert int(prop(quantize, "steps")) == 3 and prop(quantize, "script").startswith("-- A row of choices")
-    assert frame(take)[0] > qx + qw and frame(take)[1] == py
+    assert frame(take)[0] > px + pw and frame(take)[1] == py
     assert pw / int(prop(program, "steps")) >= 76                                       # the sources: wide
-    room = touchosc_export.SIZE[0] - 2 * touchosc_export.MARGIN - qw - frame(take)[2] - 2 * touchosc_export.GAP
+    room = touchosc_export.SIZE[0] - 2 * touchosc_export.MARGIN - frame(take)[2] - touchosc_export.GAP
     assert room / 10 >= 70 and touchosc_export.FULL_STEPS > 10
 
 
@@ -2051,6 +2049,36 @@ def test_no_control_name_is_wider_than_its_label(instrument):
     assert "Source zoom" in [text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"]
 
 
+def test_timing_opens_a_panel_with_the_one_quantize_and_the_tempo(instrument):
+    """The Timing popout (#903): its button at the crossfader's left shows the global Quantize; its panel,
+    hidden, lies over Perform's pages alone, so the tab row and what is under it stay in reach, and
+    holds the global Quantize, the tempo's buttons and the bar. No other Quantize is in the layout."""
+    blob, _ = instrument_layout(instrument)
+    kids = {prop(n, "name"): n for n in perform_group(blob).findall("children/node")}
+    timing, tap, fader, panel = (kids[k] for k in (TIMING, "tap", "crossfader_crossfade", f"{TIMING}_panel"))
+    assert frame(timing)[0] + frame(timing)[2] < frame(fader)[0] and frame(fader)[0] + frame(fader)[2] < frame(tap)[0]
+    assert frame(timing)[1] == frame(tap)[1] == frame(fader)[1]
+    assert paths(kids[f"{TIMING}_shows"]) == ["/lumensynth/quantize/label"]
+    assert ("/lumensynth/quantize/label", ["Beat"]) in instrument.controls()
+    assert prop(timing, "tag") == prop(panel, "name") and prop(panel, "visible") == "0"
+    assert prop(perform_group(blob).findall("children/node")[-1], "name") == f"{TIMING}_panel"      # over the rest
+    x, y, w, h = frame(panel)
+    assert (x, w) == (0, touchosc_export.SIZE[0]) and y >= touchosc_export.TOP_H and y + h <= touchosc_export.TAB_Y
+    inside = {prop(n, "name"): n for n in panel.findall("children/node")}
+    assert prop(inside[f"{TIMING}_quantize"], "tag") == "names /lumensynth/quantize immediate next_beat next_bar"
+    assert prop(inside[f"{TIMING}_bar"], "tag") == "numbers /lumensynth/beats_per_bar 2 3 4 5 6 7 8"
+    sends = {paths(n)[0] for n in inside.values() if n.get("type") == "BUTTON" and paths(n)}
+    assert sends == {f"/lumensynth/{a}" for a in ("tempo_down", "tempo_up", "halve_tempo", "double_tempo", "resync")}
+    for n in inside.values():                       # each in the panel, a full touch target
+        nx, ny, nw, nh = frame(n)
+        assert nx >= 0 and ny >= 0 and nx + nw <= w and ny + nh <= h
+        if n.get("type") in ("BUTTON", "RADIO"):
+            assert nh >= 44 and nw / int(prop(n, "steps") or 1) >= 44
+    every = {a for n in tree(blob).iter("node") for a in paths(n)} | \
+        {prop(n, "tag").split()[1] for n in tree(blob).iter("node") if n.get("type") == "RADIO"}
+    assert {a for a in every if a.endswith("/quantize")} == {"/lumensynth/quantize"}
+
+
 def test_the_tap_shows_the_tempo_the_host_sends(instrument):
     """Tap's label is the master tempo, the host's feedback on /lumensynth/bpm."""
     blob, _ = instrument_layout(instrument)
@@ -2065,13 +2093,13 @@ def frame(n):
 
 
 def frames_at(n):
-    """A Nest control's frame for each input it moves for, from its tag's "at" lines (frame_line)."""
+    """A Source panel control's frame for each input it moves for, from its tag's "at" lines (frame_line)."""
     return {int(m[1]): tuple(float(v) for v in m[2].split())
             for m in re.finditer(r"^at (\d+)=(.*)$", prop(n, "tag") or "", re.M)}
 
 
 def blocks_of(n):
-    """The inputs a Nest fader or pad plays, from its tag's "<input>=<name>" lines."""
+    """The inputs a Source panel fader or pad plays, from its tag's "<input>=<name>" lines."""
     if prop(n, "script") == touchosc_export.POPOUT_SCRIPT:      # its lines are "<input> <panel> ..."
         return [int(m[1]) for m in re.finditer(r"^(\d+) ", prop(n, "tag") or "", re.M)]
     return [int(m[1]) for m in re.finditer(r"^(\d+)=", prop(n, "tag") or "", re.M)]
@@ -2094,13 +2122,13 @@ def parents(blob):
 
 
 def per_input(n):
-    """A Nest fader, pad or preset, or the popout's button: shown, and placed (frames_at), per input routed."""
+    """A Source panel fader, pad or preset, or the popout's button: shown, and placed (frames_at), per input routed."""
     script = prop(n, "script") or ""
     return script.startswith(touchosc_export.NEST_FADER_SCRIPT) or script in (touchosc_export.PRESET_SCRIPT, touchosc_export.POPOUT_SCRIPT)
 
 
 def test_no_control_overlaps_another_or_leaves_its_page(instrument):
-    """docs/touchosc-style.md rule 4; on the Nest page, for each input the output may route, the
+    """docs/touchosc-style.md rule 4; on the Source panel, for each input the output may route, the
     controls it shows where they stand for it."""
     blob, _ = instrument_layout(instrument)
     seen = 0
@@ -2118,7 +2146,7 @@ def test_no_control_overlaps_another_or_leaves_its_page(instrument):
                 for b in boxes[i + 1:]:
                     assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
         seen += len(inputs)
-    assert seen > 20                                    # the Nest page's inputs
+    assert seen > 20                                    # the Source panel's inputs
 
 
 # --- The rig's style, docs/touchosc-style.md (scoobiekw/MagicLumenSynth#568)
@@ -2242,7 +2270,7 @@ def test_a_top_bar_picks_the_page_and_nothing_sits_under_the_crossfader(instrume
 
 
 def test_the_bar_s_menus_hold_a_tile_per_page_and_close(instrument, styled):
-    """Rule 1 (#727): Inputs holds the Nest page's slot tabs, Routing the Destinations' page, Setup
+    """Rule 1 (#727): Inputs holds the Source panel's slot tabs, Routing the Destinations' page, Setup
     its tabs, each a tile at least 44 either way in its page's colour, that picks its page of the
     hidden master pager (MENU_SCRIPT's "go"), Setup's through its own hidden tab row; a press under
     the bar closes a menu. Each menu starts hidden."""
@@ -2341,7 +2369,7 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument, styled):
 
 def test_the_master_row_and_setup_colour_their_pages_as_the_rigs_outer_pager(instrument, styled):
     """Rule 2 on the master row (Setup grey, the slot tabs and the Destinations' in the rig's outer
-    pager's colours, Perform the Master's tab's, the way back to the show) and Setup's tab row: the Nest page in its first slot tab's colour,
+    pager's colours, Perform the Master's tab's, the way back to the show) and Setup's tab row: the Source panel in its first slot tab's colour,
     the Destinations' page and each input's page in its tab's (a Safe Salvo red)."""
     blob, _ = styled(instrument)
     master = [box for box, _ in tab_colours_of(blob, "master")]
@@ -2416,7 +2444,7 @@ def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument, sty
     """Rule 3: no page holds an X fader beside its Y fader (position_x and position_y, dx and dy,
     a PTZ head's pan and tilt...); each pad sends and follows both addresses, x then y, a block per
     tab or routed input; the PTZ head's pan and tilt are one pad on its Setup page and on the
-    Nest page (its routed input's)."""
+    Source panel (its routed input's)."""
     blob, _ = styled(instrument)
     faders = {norm_param(a) for n in tree(blob).iter("node") if n.get("type") == "FADER"
               for a in paths(n) if a.endswith("/norm")}
@@ -2444,7 +2472,7 @@ def overlap(a, b):
 
 
 def test_the_nest_pads_stand_as_tall_as_the_faders_just_after_each_inputs_own():
-    """Rule 3 on the Nest page: each input's XY pads just after its own last fader, so an input with fewer faders gives its pads their room; the pads as tall as the
+    """Rule 3 on the Source panel: each input's XY pads just after its own last fader, so an input with fewer faders gives its pads their room; the pads as tall as the
     faders, square where they fit. The faders close up (to the rig's layer pages' pitch at most)
     for the input that needs it, and only that input's pads narrow, never below a touch target.
     None of an input's overlap or leave the page."""
@@ -3023,7 +3051,7 @@ def resets_of(n):
 
 
 def test_every_fader_and_xy_pad_double_taps_to_its_parameters_reset(instrument):
-    """Each fader and XY pad (pages, strip, Nest) runs DOUBLE_TAP_SCRIPT after its own and lists in
+    """Each fader and XY pad (pages, strip, Source panel) runs DOUBLE_TAP_SCRIPT after its own and lists in
     its tag the parameter each block of its messages plays; a double-tap sends the reset of the
     block enabled (the tab picked, the input routed), which the host answers."""
     pytest.importorskip("lupa.lua51")
@@ -3078,7 +3106,7 @@ def test_a_faders_touchosc_default_is_its_value_in_the_patch_as_saved(instrument
     assert pads and all(0 <= default_of(m, k) <= 1 for m in pads for k in ("x", "y"))
 
 
-# --- The Source matrix's Filter on the Nest page (#640)
+# --- The Source matrix's Filter on the Source panel (#640)
 
 NEST_LUA_PRELUDE = ("Color = function(r, g, b) return {r, g, b} end\n"
                     "self.parent = {findByName = function(_, name) return nil end}\n")

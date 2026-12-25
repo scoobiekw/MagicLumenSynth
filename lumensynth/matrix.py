@@ -48,7 +48,7 @@ recall: one was confirmed when it was made. Modulating a crosspoint (its depth) 
 Its Filter (#640) says which Sources each output's own panel offers: kept in the patch with the
 Matrix ("filter": {output port: [the input numbers left unchecked]}), an output with none
 unchecked offering every input, as before. It routes nothing and refuses no crosspoint: a
-controller's single-destination panel (the TouchOSC layout's Nest page) lists only an output's
+controller's single-destination panel (the TouchOSC layout's Source panel) lists only an output's
 checked Sources, packed from its first button, so 25 buttons serve a bigger Matrix and each slot
 tab offers its own set. The page's Matrix pane edits it (its Filter mode: a cell checks or unchecks
 instead of routing), over OSC /lumensynth/<matrix>/filter/<output> <input> <1 checked | 0>, and

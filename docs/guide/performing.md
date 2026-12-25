@@ -12,8 +12,10 @@ A **Bus router** has many inputs and two buses:
 **Take** swaps them. Press <kbd>1</kbd> to <kbd>9</kbd> to put an input on Preview, then
 <kbd>Space</kbd> to Take. <kbd>Shift</kbd> with a number cuts straight to Program.
 
-**Quantize** says when a Take lands: at once, on the next beat, or on the next bar. The button is armed
-until then.
+**Quantize** says when a Take lands: at once (Now), on the next beat, or on the next bar. The button is
+armed until then. There is one global Quantize, in the Master clock pane and under **Timing** on the
+controller, and each router and mixer follows it until you give it a Quantize of its own in the Parameters
+pane; **Global** there goes back to following.
 
 A **Matrix router** sends any input to any output. Click its grid to route. With **use take** on, your
 changes wait until you press **Take**, then land together. A **Salvo** is a saved set of routes.
@@ -63,6 +65,29 @@ The app follows the best tempo source it can find, in the order you set with **O
 | **Tap** | You, with <kbd>T</kbd> or the Tap button. Always last |
 
 **÷2** and **×2** halve and double the tempo. **Resync** makes the nearest beat the start of a bar.
+
+On the controller these are behind **Timing**, left of the crossfader, with the global Quantize, the beats
+in a bar, and buttons that move the tempo by 1 BPM.
+
+## Now playing: time remaining for the crew
+
+**View > Now playing** shows a pane of the clips that are running: the name of each, where it shows, its total run time, and,
+largest, the time remaining at the speed it plays at now. A clip is a **Media** box, called by its own name if you gave it one
+and by its file's name if you didn't.
+
+- Clips on air come first. One playing on out of sight is marked **Off air**. One waiting off air isn't listed.
+- A clip that **Loops** counts to the end of the loop, and a **Ping-pong** to where it turns.
+- The last 30 seconds have a thick frame and the words **LAST 30**. The last 10 turn the whole line white. A loop shorter
+  than that is never marked.
+
+To let others in the production read it on their own phones or computers:
+
+1. Turn on **Serve** in **File > Settings > Now playing page** (**Share…** in the pane opens it).
+2. Have them scan the QR code, on the same network as this computer.
+
+They can only read it. The link has a code of its own, which can't open or play the web controller. **New code** stops the
+links given out so far. The page is on port 9111 unless you change it there. If it loses the connection it says so, and after
+15 seconds shows no times rather than wrong ones. A phone's screen may sleep: set its auto-lock to stay on.
 
 ## Movement: Modulators
 

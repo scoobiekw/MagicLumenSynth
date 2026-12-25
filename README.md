@@ -202,6 +202,11 @@ with the reason (an unknown address, a value the parameter can't take...). A str
 is one line with its latest value and a count. The page's own edits aren't listed, and nothing is
 kept while the pane is closed.
 
+**View > Now playing** shows a pane of the running Media with their run time and time remaining, and
+**File > Settings > Now playing page** serves the same list, read-only, to others in the production
+(scoobiekw/MagicLumenSynth#905): off by default, on TCP 9111 (kept in `now_playing.json`), with a code
+of its own that the web controller refuses.
+
 **Tests:**
 
 ```bash
@@ -352,6 +357,9 @@ The page shows the Perform view's faders and choices, the crossfader, Tap, and a
 and presets for each PTZ camera. It is served on TCP 9110 on every network, apart from the app's own
 page, and serves the controller alone; its link carries a pairing code, and a page without it is
 refused (New code there closes the old link). At most four pages at once.
+
+**Window > Controller** opens the page in a window on this computer, to play it with the mouse or a touch screen, whether
+or not the web controller is on. It only plays: the host refuses its edits (scoobiekw/MagicLumenSynth#906).
 
 **Window > Layout editor** rearranges the layout in a window on this computer, with the mouse, whether or
 not the web controller is on. **Allow editing** in its settings lets a browser on another computer do it too
@@ -512,6 +520,7 @@ frames resume (`lumensynth/stall.py`).
 | `tools/list_displays.py` | Pre-flight for projectors: the displays as the projector windows number them, with size, refresh and scaling, and what would get in the way of a blend |
 | `tools/dmx_send.py` | Stands in for a lighting console: sends Art-Net or sACN (a fader, or a pixel map for DMX In), to check DMX in by hand |
 | `tools/merge_order.py` | Trial-merges the open PRs with main and with each other: which files conflict, and an order to merge them in |
+| `tools/narrowed_ranges.py` | Lists the Ranges (Min/Max) a saved patch narrows, as **Edit > Copy narrowed ranges** does, and with `--write` puts chosen ones in the module manifests, naming the bundled patches that changes |
 | `tools/frame_profile.py` | Where a frame's time goes: times the frame thread, the GL calls and the GPU on a patch, in a copy of its own (`docs/research/render-performance.md`); `tools/profile_patches/` holds the patches it is run on that aren't bundled |
 | `tools/feedback_load.py` | What controllers' feedback costs the frames: a Host renders a patch at 60 fps while a process of its own plays tablets (each fed back) and OSCQuery clients, scenario by scenario (#683) |
 | `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's licence |

@@ -201,6 +201,10 @@ class Screens:
                 blocked &= set(wants)                   # the host has switched them off
                 for owner in [o for o in windows if o not in wants or windows[o].sender != wants[o].sender]:
                     windows.pop(owner).close()
+                with self._lock:                        # off, or off air: on no display now, whatever else it said
+                    for owner, status in self.status.items():
+                        if owner not in wants and status["showing"]:
+                            status.update(showing=False, warning=None)
                 guard = self._guard
                 if guard is not None and not ours and now < guard[0]:
                     for owner, want in wants.items():

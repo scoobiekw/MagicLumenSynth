@@ -95,6 +95,9 @@ function control(inst, p) {
     const unit = Object.assign(document.createElement("span"), {className: "unit", textContent: p.unit});
     slider.oninput = () => send(addr + "/norm", slider.value / 1000);
     slider.ondblclick = reset;
+    // a PTZ camera's speed runs only while its slider is held, as on the controllers (one typed in stays)
+    if (["ptz", "ndi_in"].includes(inst.module_id) && p.id.endsWith("_speed") && p.id !== "max_speed")
+      slider.onchange = () => { slider.blur(); send(addr, 0); };
     box.onchange = () => { const v = parseFloat(box.value); if (Number.isFinite(v)) send(addr, v); };
     const val = document.createElement("span"); val.className = "val"; val.append(box, unit);
     row.append(slider, val);

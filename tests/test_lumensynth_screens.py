@@ -118,6 +118,8 @@ def test_a_window_opens_on_its_display_and_closes_when_no_longer_shown(monkeypat
         while ("close", "Magic LumenSynth Full Screen fs1") not in g.log and time.monotonic() < end:
             time.sleep(0.02)
         assert ("close", "Magic LumenSynth Full Screen fs1") in g.log
+        st = settle(s, "fs1", lambda st: not st["showing"])     # and says so: it is watched on no display (App.editing_refused)
+        assert st["error"] is None and st["warning"] is None
     finally:
         s.release()
     assert g.log[-1] == ("terminate",)

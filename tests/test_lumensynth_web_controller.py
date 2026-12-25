@@ -38,6 +38,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import ethernet  # noqa: E402
 from lumensynth import page_source  # noqa: E402
+from lumensynth import pairing  # noqa: E402
 from lumensynth import qr  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
@@ -281,7 +282,7 @@ def test_the_page_its_manifest_and_socket_need_the_pairing_code(wc):
 def test_the_home_screens_icon_needs_no_code_and_is_no_guess(wc):
     """Safari asks for the Home Screen's icon without the link's code (#686): it is served, and
     asking for it many times never locks the tablet out."""
-    for _ in range(web_controller.FAILS + 1):
+    for _ in range(pairing.FAILS + 1):
         for path in ("/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
             status, body, kind = get(wc, path)
             assert status == 200 and kind == "image/png" and body.startswith(b"\x89PNG"), path
@@ -300,12 +301,12 @@ def test_the_builds_bundle_the_home_screens_icon(script, sep):
 
 def test_an_address_that_keeps_guessing_is_refused_even_the_right_code(wc, monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(web_controller.time, "monotonic", lambda: clock[0])
-    for _ in range(web_controller.FAILS):
+    monkeypatch.setattr(pairing.time, "monotonic", lambda: clock[0])
+    for _ in range(pairing.FAILS):
         assert not wc.paired("10.0.0.9", "NOPE22")
     assert not wc.paired("10.0.0.9", CODE)
     assert wc.paired("10.0.0.8", CODE)                                        # another tablet is fine
-    clock[0] += web_controller.FAIL_WINDOW + 1
+    clock[0] += pairing.FAIL_WINDOW + 1
     assert wc.paired("10.0.0.9", CODE)
 
 
@@ -565,16 +566,33 @@ def test_the_pictures_buttons_show_are_versioned_in_feedback_and_served_as_jpegs
         controller.stop()
 
 
-def test_the_layout_editor_takes_no_tablets_place_and_always_gets_in(wc):
-    pages = [Page(wc.port, query="&host=1")] + [Page(wc.port) for _ in range(web_controller.MAX_CLIENTS)]
+@pytest.mark.parametrize("query", ["&host=1", "&host=play"])         # the layout editor's window, the Controller window (#906)
+def test_this_computers_windows_take_no_tablets_place_and_always_get_in(wc, query):
+    pages = [Page(wc.port, query=query)] + [Page(wc.port) for _ in range(web_controller.MAX_CLIENTS)]
     try:
         assert all(p.status == 101 for p in pages) and connected(wc, web_controller.MAX_CLIENTS)
         pages.pop(0).close()
-        pages.append(Page(wc.port, query="&host=1"))
+        pages.append(Page(wc.port, query=query))
         assert pages[-1].status == 101 and Page(wc.port).status == 503
     finally:
         for p in pages:
             p.close()
+
+
+def test_a_control_moved_in_the_controller_window_moves_on_a_tablet_and_back(wc, host):
+    # scoobiekw/MagicLumenSynth#906
+    window, tablet = Page(wc.port, query="&host=play"), Page(wc.port)
+    try:
+        for p in (window, tablet):
+            synced(p)
+        for sender, other, x in ((window, tablet, 0.25), (tablet, window, 0.75)):
+            sender.send({"osc": [[FADE + "/norm", [x]]]})
+            assert other.until(lambda m: FADE + "/norm" in m.get("values", {})
+                               and m["values"][FADE + "/norm"][0] == pytest.approx(x, abs=0.01), timeout=10)
+            assert value(host, "crossfade") == pytest.approx(x, abs=0.01)
+    finally:
+        window.close()
+        tablet.close()
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="a Mac has no 127.0.0.2")
@@ -675,7 +693,7 @@ def test_a_new_code_closes_the_pages_paired_with_the_old_one(wc, page):
 
 def test_a_page_left_open_with_the_old_code_is_told_so_and_never_locks_its_tablet_out(wc):
     wc.set_code("XYZ789")
-    for _ in range(web_controller.FAILS + 5):         # a backgrounded tab, reconnecting again and again
+    for _ in range(pairing.FAILS + 5):         # a backgrounded tab, reconnecting again and again
         old = Page(wc.port, code=CODE)
         assert old.status == 101 and old.until(lambda m: False) == ("close", web_controller.CLOSE_CODE)
         old.close()

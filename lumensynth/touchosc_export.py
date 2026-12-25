@@ -22,14 +22,14 @@ output: its label, #551). Colours and text have no control, so they are left out
 nothing is left out for want of room. docs/touchosc-style.md has the rules the layout keeps
 (the rig's): tab rows under what they pick, a colour per tab, X/Y pairs as XY pads (#568).
 
-A Matrix feeding the sides' source pickers gets a Nest page instead (#548, see "The Nest page"):
+A Matrix feeding the sides' source pickers gets a Source panel instead (#548, see "The Source panel"):
 a tab per output it feeds on the master row, the output's crosspoint as the rig's 5x5 grid, and faders
 that follow what it routes. The inputs' Groups and the Routing settings go under Setup, a master
 tab with a tab row of its own. Perform, the bar's way back to the show, takes the colour of the
 Master's tab (Composition's), where there is one.
 
 A Matrix's Salvos (matrix.py) are buttons that load them, lit for the one loaded last, a Safe one
-set apart and held (#632, see "A Matrix's Salvo buttons"): on the Nest page a row under its grid;
+set apart and held (#632, see "A Matrix's Salvo buttons"): on the Source panel a row under its grid;
 on the page of its own that any other Matrix outside the Groups gets (the Destinations), over a
 modal XY router panel (pick a destination, then a source).
 
@@ -61,7 +61,9 @@ from . import short_labels
 from .bus_router import is_bus_router
 from .controller_layout import MADE
 from .controller_layout import TOUCH
+from .host import BEATS_PER_BAR
 from .host import BPM_ADDRESS
+from .host import CLOCK_SOURCE
 from .host import DOUBLE_TEMPO
 from .host import FILTER_SET_ADDRESS
 from .host import FILTER_SET_LOADED
@@ -71,6 +73,7 @@ from .host import LABEL
 from .host import LOOPS
 from .host import PARAM_ADDRESS
 from .host import PENDING
+from .host import QUANTIZE_ADDRESS
 from .host import RESYNC
 from .host import ROUTER_INPUTS
 from .host import ROUTER_LABELS
@@ -78,6 +81,8 @@ from .host import SALVO_ADDRESS
 from .host import SALVO_LOADED
 from .host import SHORT_LABEL
 from .host import TAP
+from .host import TEMPO_DOWN
+from .host import TEMPO_UP
 from .host import armable
 from .manifest import BYPASS
 from .manifest import MIX
@@ -1421,7 +1426,7 @@ def salvo_frames(names, frame, columns=None):
     each as wide as the room shares out, up to SALVO_MAX, and BUTTON at the least. More than one
     line holds at that: as many lines as they need in the frame's height, BUTTON wide cells filled
     from the top left, the Safe ones from the bottom right, two cells (SAFE_GAP or more) free
-    between. `columns`: [(x, w)] of a grid over them (the Nest page's): where they fit with a
+    between. `columns`: [(x, w)] of a grid over them (the Source panel's): where they fit with a
     column free between the two kinds, one a column, so they line up with it."""
     x, y, w, h = frame
     plain = [n for n in names if not is_safe(n)]
@@ -1461,7 +1466,7 @@ def salvo_buttons(name, inst, frame, colour, columns=None):
     return out
 
 
-# --- The Nest page (MagicLumenSynth#548)
+# --- The Source panel (MagicLumenSynth#548)
 #
 # As the rig's Nest One and Nest Two pages (NestDrop's 5x5 queue over its deck's faders), for each
 # output of a Matrix that feeds the sides' source pickers: one page the master row's slot tabs share
@@ -1824,7 +1829,7 @@ end
 """
 
 
-NEST_PRESETS = 8                        # a PTZ camera's preset buttons on the Nest page (#668): presets 1-8
+NEST_PRESETS = 8                        # a PTZ camera's preset buttons on the Source panel (#668): presets 1-8
 NEST_PRESET_ROWS = 4                    # in rows of this many columns' worth, down the faders' height
 NEST_PRESET_COLUMNS = 2
 NEST_CAMERA_LEAVES = ("preset", "recall", "store")      # a camera's Controls its preset buttons stand for
@@ -1994,9 +1999,10 @@ function onReceiveNotify(key, value)
   active = value[1]
   local p = panel()
   if p ~= nil and value[3] ~= nil then
-    for i = 1, #p.children do           -- its controls, a wheel's bar and its card (as opaque as it was), not their names
+    for i = 1, #p.children do           -- its controls, a wheel's or a rocker's bar and its card (as opaque as it was), not their names
       local c = p.children[i]
-      if c.interactive or string.find(c.name, "_card") ~= nil or p:findByName(c.name .. "_wheel") ~= nil then
+      if c.interactive or string.find(c.name, "_card") ~= nil or p:findByName(c.name .. "_wheel") ~= nil
+         or p:findByName(c.name .. "_up") ~= nil then
         c.color = Color(value[3], value[4], value[5], c.color.a)
       end
     end
@@ -2181,14 +2187,14 @@ def nest_name_size(text):
 
 
 def nest_salvo_row():
-    """The Nest page's row of Salvo buttons (#632), (x, y, w, h): under the Re-entries' row, across
+    """The Source panel's row of Salvo buttons (#632), (x, y, w, h): under the Re-entries' row, across
     the grid's width, a touch target (BUTTON) tall."""
     x0, y0, w, h, dx, dy = NEST_BUTTON
     return (_nest(x0), _nest(y0 + NEST_GRID * dy + h) + GAP, _nest((NEST_GRID - 1) * dx + w), BUTTON)
 
 
 def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, shapes=None, popout=False):
-    """The Nest page's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
+    """The Source panel's frames, the rig's positions scaled (NEST_SCALE): ([25 grid buttons, row by
     row], [`re_entries` buttons on the row under them, across the grid's width], [`faders` faders],
     [their names], [XY pads], [their names]), the last two one list per shape. `shapes`
     [(faders, pads)] is what each input plays (default: the one, `faders`, `pads`); the faders
@@ -2240,7 +2246,7 @@ def nest_frames(re_entries=NEST_GRID, faders=NEST_FADERS, pads=0, salvos=False, 
 
 
 def nest_popout_button(salvos):
-    """The frame of the Nest page's popout's button: the last column of the faders' row, at its top."""
+    """The frame of the Source panel's popout's button: the last column of the faders' row, at its top."""
     return (_nest(NEST_PAGE_W - NEST_FADER[0] - NEST_POPOUT_W), _nest_faders_top(salvos), _nest(NEST_POPOUT_W), 2 * BUTTON)
 
 
@@ -2284,7 +2290,7 @@ def _nest_more(pp, inst, port):
 
 
 def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
-    """The Nest page's popout: its button, <page>_popout (POPOUT_SCRIPT), and a panel over the sources for
+    """The Source panel's popout: its button, <page>_popout (POPOUT_SCRIPT), and a panel over the sources for
     each kind of input in `more` {input number: _nest_more's}, hidden, the inputs of a kind (the same
     controls, a choice's steps too: many patterns) sharing one's controls, a target each, as a page shares its tabs'."""
     kinds = {}
@@ -2335,7 +2341,7 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
 
 
 def nest_camera(pp, name, inst, port, camera, salvos):
-    """A PTZ `camera`'s panel on the Nest page (the maintainer's choice: its Setup page's layout,
+    """A PTZ `camera`'s panel on the Source panel (the maintainer's choice: its Setup page's layout,
     without the name over it): (its frame, [(item, frame in it)] laid out as there, the preset
     buttons' frames on the page). Its frame is its controls' alone, clear of the grid's touches.
     It holds the camera's Controls of the Group feeding Matrix `inst`'s `port` (of a camera in no
@@ -2388,7 +2394,7 @@ def nest_camera(pp, name, inst, port, camera, salvos):
 
 
 def nest_items(played, most=NEST_FADERS):
-    """What an input plays on the Nest page as (faders, XY pads): `played` [(name, (instance,
+    """What an input plays on the Source panel as (faders, XY pads): `played` [(name, (instance,
     parameter))] with each X and its Y (xy_pair, either first) made one pad, ((name, ip), (name, ip))
     the X first, in order; at most `most` of them, a pad counting as one."""
     used, faders, pads = set(), [], []
@@ -2408,7 +2414,7 @@ def nest_items(played, most=NEST_FADERS):
 
 
 def _played(pp, inst, port):
-    """What a Matrix input plays on the Nest page's faders: [(name, (instance, parameter))], its
+    """What a Matrix input plays on the Source panel's faders: [(name, (instance, parameter))], its
     floats marked for performance (performance_marks.py); nest_items caps them. An input fed from a
     Group the Matrix isn't in: that Group's Controls whose parameters are marked, by Control name."""
     src = inst.wires.get(port)
@@ -2433,7 +2439,7 @@ THUMB = "thumb"                         # a served control's pictures (#768): se
 
 def thumb_word(inst, instances):
     """Router `inst`'s pictures, for a THUMB property: "<input number>=<picture> ..." of each input
-    whose picture is known. A Nest button carries its Matrix's, and shows the picture of whichever
+    whose picture is known. A Source panel button carries its Matrix's, and shows the picture of whichever
     input it shows (its tab's, packed by a Filter: the page's port of NEST_BUTTON_SCRIPT works that
     out); a Bus router's row of inputs one per tab, "|" between them (CHOICE_SCRIPT's port).
 
@@ -2465,7 +2471,7 @@ def thumb_word(inst, instances):
 
 
 def nest_places(inst, port, re_entries):
-    """What a Nest page's 25 grid places offer on output `port`'s slot tab, [input number or 0
+    """What a Source panel's 25 grid places offer on output `port`'s slot tab, [input number or 0
     (none)] (#640): with no Filter on it, inputs 1-25 in their places, as the rig's; with one, its
     checked Sources (matrix.shown_inputs) packed from the first place: every wired input but the
     Re-entries' row's (`re_entries`), past 25 too, so 25 places serve a bigger Matrix. As
@@ -2480,7 +2486,7 @@ def nest_places(inst, port, re_entries):
 
 
 def recall_buttons(name, inst, frame, colour, columns=None):
-    """A Nest page's row of Matrix `inst`'s Salvos (salvo_buttons) then its Filter sets (#640): a
+    """A Source panel's row of Matrix `inst`'s Salvos (salvo_buttons) then its Filter sets (#640): a
     button each that loads it (SALVO_SCRIPT, on the Filter set addresses), lit while the host says
     it was loaded last. Named <name>_salvo<k> and <name>_filterset<k>, in the patch's order."""
     salvos, sets = list(matrix.salvos(inst)), list(matrix.filter_sets(inst))
@@ -2505,13 +2511,13 @@ def _marked(inst):
 
 
 def frame_line(n, frame):
-    """A Nest control's tag line "at <input>=<x> <y> <w> <h>": its frame while the output routes
+    """A Source panel control's tag line "at <input>=<x> <y> <w> <h>": its frame while the output routes
     input n (NEST_FADER_SCRIPT and PRESET_SCRIPT move it there, its name or ring and label too)."""
     return f"at {n}=" + " ".join(str(v) for v in frame)
 
 
 def _nest_nodes(pp, name, inst, ports, colour):
-    """The Nest page's controls for Matrix `inst`, played by the slot tabs of its outputs `ports`
+    """The Source panel's controls for Matrix `inst`, played by the slot tabs of its outputs `ports`
     (in tab order): the grid, the Re-entries' row and the faders (see above)."""
     crosspoints = [PARAM_ADDRESS.format(instance=inst.id, param=port) for port in ports]
     loops = matrix.feedback(inst, pp.instances, every_route=True)
@@ -2682,7 +2688,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 #   layout). Every other Group gets a tab each, the one holding the level named Master last. A Bus router outside the Groups that feeds one Group's members (a
 #   side's source picker) goes with that Group.
 # - Under it all, the master row along the screen's bottom (as the rig's outer pager, #568): the
-#   Nest page's slot tabs (#548), Perform (the pages and the strip), then Setup: a page of its own for each Group feeding the source
+#   Source panel's slot tabs (#548), Perform (the pages and the strip), then Setup: a page of its own for each Group feeding the source
 #   pickers, directly or through the Matrix (the inputs: UVC Camera 1, ..., the FX return), then
 #   Routing settings (the Quantize and Use take of the Bus routers and Matrices outside the Groups):
 #   set up apart from the performance, no map to keep in mind, over a tab row of their own.
@@ -2698,7 +2704,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
 # - A Group whose Bus router picks between chains of its members (#889: the FX return's four chains)
 #   has that router's row and, under it, the controls of the chain on Program alone, in the room
 #   the other chains' would take: a group per chain, shown by what is routed (CAMERA_SCRIPT, as the
-#   Nest page's PTZ camera panel is), whoever changes Program.
+#   Source panel's PTZ camera panel is), whoever changes Program.
 # Labels are baked in at export, each named after its control (<control>_name, <control>_label,
 # <row>_<step>), and those showing a Control's name, a Matrix output's label or a Router's inputs'
 # follow feedback (#526: LABEL_SCRIPT; CHOICE_SCRIPT, CROSSPOINT_SCRIPT and NEST_BUTTON_SCRIPT for the inputs), so a
@@ -2720,9 +2726,9 @@ BLEND_STEPS = ("alpha", "mask", "add", "add_50", "difference", "difference_50",
 CHAIN_BLENDS = ("alpha", "add", "difference", "difference_inverted")     # beside a panel of chains (_chain_panels)
 CHAIN_COLUMN_W = 96                     # the column they stand in, a Take over them
 BLEND_ROOM = 10                         # the steps a blend mode's row is as wide as (its ten modes before)
-BUS_BASICS = ("program", "preview", "take", "quantize")
-MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE, "quantize")       # after its crosspoints
-SETTINGS = ("quantize", matrix.USE_TAKE)  # a Router's basics set once: on Setup's Routing settings page
+BUS_BASICS = ("program", "preview", "take")       # not its Quantize: the controller has the global one alone (#903)
+MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE)   # after its crosspoints
+SETTINGS = (matrix.USE_TAKE,)           # a Router's basics set once: on Setup's Routing settings page
 SETTINGS_TAB = "Routing settings"
 COLOURS_TAB = "Colours"
 CONTROLS = ("float", "choice", "toggle", "trigger", "color")             # the parameter types with a control
@@ -2736,7 +2742,7 @@ TOP_H = 56                              # the top bar (#727): Perform, Inputs �
 BAR_Y, BAR_ITEM_H = 6, 44               # 44 tall (a standard iPad's touch target), as iPadOS puts its tab bar
 CLEAR = 20                              # the screen's bottom kept clear for the Home indicator (#686): nothing under
 BODY_H = SIZE[1] - TOP_H - CLEAR        # a page under the bar (a Matrix's, Setup's), over that margin
-NEST_H = 718                            # the Nest page: the rig's positions scaled, its grid's top clear of the bar
+NEST_H = 718                            # the Source panel: the rig's positions scaled, its grid's top clear of the bar
 NEST_Y = SIZE[1] - CLEAR - NEST_H - 4   # (its names' foot in the margin's top: text, nothing to touch)
 PAGE_H = 324                            # in Perform, the pages, under the bar, over the tab row
 SETUP_PAGE_H = BODY_H                   # a Setup page: Setup's tabs are its menu's (the bar's Setup ▾)
@@ -2778,10 +2784,22 @@ SALVO_AREA = HEAD_H + 2 * BUTTON        # a Matrix page's Salvos: their names ov
 XY_PER_LINE = 8                         # a Matrix page's sources a line (an XY router panel's)
 BYPASS_H = BUTTON                       # an effect group's Bypass button: its name bar, over it
 MASTER = "master"                       # the Perform view's level of this name: at the right, under its Group's tab
-CROSSFADER_X = 196
-TEMPO_BUTTONS = (("half_tempo", "÷2", HALVE_TEMPO), ("double_tempo", "×2", DOUBLE_TEMPO),
-                 ("resync", "Resync", RESYNC))  # tap tempo's ÷2, ×2 and Pulse's Resync (#532)
-TEMPO_W = 70
+TAP_W = 176                             # Tap, at the crossfader's right, with the tempo
+TEMPO_BUTTONS = (("tempo_down", "−1", TEMPO_DOWN), ("tempo_up", "+1", TEMPO_UP), ("half_tempo", "÷2", HALVE_TEMPO),
+                 ("double_tempo", "×2", DOUBLE_TEMPO), ("resync", "Resync", RESYNC))   # in the Timing popout (#532, #903)
+TIMING = "timing"                       # the popout's button, at the crossfader's left; its panel, timing_panel
+TIMING_W = 120
+TIMING_STEPS = (("immediate", "Now"), ("next_beat", "Beat"), ("next_bar", "Bar"))
+TIMING_BARS = range(2, 9)               # the beats in a bar it offers
+TIMING_NAME_W, TIMING_LINE_H = 150, 64  # its lines: their names' width, their height
+TIMING_SCRIPT = """\
+-- Shows and hides a panel for MagicLumenSynth (the Timing popout's button and its Close, #903): its tag names the panel.
+function onValueChanged(key)
+  if key ~= "x" or self.values.x < 0.5 then return end
+  local p = self.parent:findByName(self.tag) or root:findByName(self.tag, true)
+  if p ~= nil then p.visible = not p.visible end
+end
+"""
 TAP_COLOUR = (0.45, 0.45, 0.5)
 XY = re.compile(r"^(.*)([xy])$")
 XY_PAIRS = {"pan": "tilt"}              # pairs named otherwise: a PTZ head's pan (X) and tilt (Y)
@@ -3410,9 +3428,10 @@ def rocker(fader, frame, colour, step, repeat, lying, visible=True):
     return out
 
 
-WHEEL_SENSITIVITY = MADE["wheel"]["sensitivity"]     # how much of the range a drag from end to end covers: two for all of it
 WHEEL_BAR = 6                           # how thick the bar is that shows a wheel's or a zoom rocker's value beside it
-CAMERA_WHEELS = ("zoom", "focus")       # a PTZ camera's positions the generator makes wheels (is_camera_wheel)
+CAMERA_ROCKERS = {"zoom": 0.02, "focus": 0.01}       # a PTZ camera's positions the generator makes zoom rockers
+                                        # (is_camera_rocker): how much of its range a press moves each, sharp being finer to
+                                        # find than a framing; held, end to end in about 5 s and 10 s
 WHEEL_LINES = 24                        # the lines across a wheel in TouchOSC (a fader's grid; the page draws its own, turning)
 WHEEL_SCRIPT = """\
 -- A wheel for MagicLumenSynth (#688): an endless control seen edge-on, dragged along its length
@@ -3579,7 +3598,7 @@ end
 def auto_shade(name, slot, frame):
     """What says that a camera focuses for itself, over the control `name` of `slot` at `frame`
     (AUTO_SCRIPT), clear of its name in its foot; [] for a control that plays no camera's focus."""
-    modes = [ip[0].manifest.parameter(f"{ip[1].id}_mode") if is_camera_wheel(ip) else None for ip in slot.params]
+    modes = [ip[0].manifest.parameter(f"{ip[1].id}_mode") if is_camera_rocker(ip) else None for ip in slot.params]
     modes = [p if p is not None and "auto" in (p.choices or ()) else None for p in modes]
     if not any(modes):
         return []
@@ -3596,10 +3615,10 @@ def auto_shade(name, slot, frame):
             label(name + "_auto_label", "AUTO", room, 12, visible=shown)]
 
 
-def is_camera_wheel(ip):
+def is_camera_rocker(ip):
     """Whether `ip`, an (instance, parameter), is a PTZ camera's zoom or focus position (the PTZ
-    module's, NDI In's): one with a speed and a mode beside it. The generator makes it a wheel (#865)."""
-    if ip is None or ip[1].id not in CAMERA_WHEELS or ip[1].type != "float":
+    module's, NDI In's): one with a speed and a mode beside it. The generator makes it a zoom rocker."""
+    if ip is None or ip[1].id not in CAMERA_ROCKERS or ip[1].type != "float":
         return False
     return all(ip[0].manifest.parameter(f"{ip[1].id}_{part}") is not None for part in ("speed", "mode"))
 
@@ -3908,8 +3927,7 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
     its Preview, the page's full width (room for many chains); under it the rows of the Group's
     other Controls, and at the right a column of its Take over the Group's first blend mode, its
     CHAIN_BLENDS one under another; {"router": its id, "frame": the panels' on the page,
-    "chains": [(input, [(item, frame in the panel)])], "quantize": the router's Quantize's Slot, for
-    Setup's Routing settings, or None}), each chain's `slots` laid out alone in the room left, so
+    "chains": [(input, [(item, frame in the panel)])]}), each chain's `slots` laid out alone in the room left, so
     its controls are as big as a page of one chain's would have them.
     None where there is no such router, or its chains have no Control, or the layout doesn't hold
     (a Control of the Group's that isn't a row, a chain too big for the panel): the Group's page
@@ -3952,8 +3970,7 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
         if left or any(item[0] in ("fader", "xy") and f[3] < MIN_BODY for item, f in items):
             return None
         panels.append((k + 1, items))
-    return placed, {"router": rid, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels,
-                    "quantize": basic.get("quantize")}
+    return placed, {"router": rid, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
 
 
 def _every_item(page):
@@ -4496,7 +4513,7 @@ def chain_rank(patch):
 
 def _nests(pp, pickers):
     """{Matrix id: [its wired outputs, in order]} for each Matrix outside the Groups that feeds one
-    of the sides' source pickers (`pickers`): a Nest page each (#548), a slot tab per output."""
+    of the sides' source pickers (`pickers`): a Source panel each (#548), a slot tab per output."""
     out = {}
     for i in pp.patch["instances"]:
         inst = pp.instances.get(i["id"])
@@ -4511,8 +4528,8 @@ def _nests(pp, pickers):
 
 def plan(patch, instances):
     """(strip slots, pages, tabs, master tabs, left out). A page is {"targets": n, "top": whether it
-    is a master tab's (full height), "items": [(item, frame)]}, a Nest page's with "nest": (Matrix id,
-    [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Nest's) with
+    is a master tab's (full height), "items": [(item, frame)]}, a Source panel's with "nest": (Matrix id,
+    [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Source panel's) with
     "matrix": (its id, [the Slots of its crosspoints in use, Take, Use take, Quantize]), the page
     of a Group whose Bus router picks between chains with "panels" (_chain_panels, #889); a
     tab is (text, page index, target 1..n), a master tab (text, page index, "slot" | "matrix" | "colours" |
@@ -4580,7 +4597,7 @@ def plan(patch, instances):
     placed = {g["id"] for gs in copies for g in gs}
     pickers = {rid for gs in copies for g in gs for rid in gathered.get(g["id"], [])}
     nests = _nests(pp, pickers)                     # the Matrices feeding the pickers: {id: [their outputs fed]}
-    for mid in nests:                               # their crosspoints are on the Nest page; a variadic Matrix's
+    for mid in nests:                               # their crosspoints are on the Source panel; a variadic Matrix's
         seen.update((mid, p.id) for p in instances[mid].manifest.parameters    # spare output (nothing wired
                     if _crosspoint(instances[mid], p))                          # from it): none to route
     def feeding(into):
@@ -4658,7 +4675,6 @@ def plan(patch, instances):
 
     master = next((pp.group_of.get(e["param"][0]) for e in perform.of(patch)
                    if (e.get("name") or "").lower() == MASTER), None)
-    set_once = []                                   # Quantizes off their Group's page: on the Routing settings
     for g in pp.groups:
         if g["id"] not in placed and g["id"] != master:
             slots = own(g)
@@ -4667,8 +4683,6 @@ def plan(patch, instances):
                 pages.append({"targets": 1, "top": False, "items": chosen[0], "more": False, "panels": chosen[1]})
                 seen.update((ip[0].id, ip[1].id) for item, _ in _every_item(pages[-1])
                             if item[0] in ("bypass", "name_bar") for ip in item[1].present)
-                if chosen[1]["quantize"] is not None:
-                    set_once.append((chosen[1]["router"], [chosen[1]["quantize"]]))
                 tabs.append((_group_tab(pp, g, 0), len(pages) - 1, 1))
             elif slots:
                 tabs += [(_group_tab(pp, g, k), i, 1) for k, i in enumerate(add(slots, 1))]
@@ -4699,10 +4713,10 @@ def plan(patch, instances):
         return out
 
     # Routing ▾ and Setup's Routing settings (GLOSSARY.md): a Router outside the Groups that isn't a
-    # Nest's gets a page of its own in Routing ▾, what is played in a show (a Matrix's crosspoints in
+    # Source panel's gets a page of its own in Routing ▾, what is played in a show (a Matrix's crosspoints in
     # use, a Bus router's Program and Preview, and Take, a Matrix's only where Use take is on); each
-    # Router's Quantize and Use take, set once, a line each on the Routing settings page (with a Nest
-    # Matrix's Take while its Use take is on: the Nest page has no room). touchosc_serve's
+    # Matrix's Use take, set once, a line each on the Routing settings page (with a Source panel
+    # Matrix's Take while its Use take is on: the Source panel has no room). touchosc_serve's
     # patch_signature keeps each Matrix's Use take, so the layout is made again as it flips
     own_pages, settings = {}, []
     for i in patch["instances"]:
@@ -4721,7 +4735,7 @@ def plan(patch, instances):
                 play = {"program", "preview", "take"}
             own_pages[inst.id] = basic_slots(inst, before=False, pids=play)
         nest_take = (matrix.TAKE,) if i["id"] in nests and inst.values.targets.get(matrix.USE_TAKE) else ()
-        line = basic_slots(inst, before=False, pids=SETTINGS + nest_take)    # a Nest's Take: no room on its page
+        line = basic_slots(inst, before=False, pids=SETTINGS + nest_take)    # a Source panel's Take: no room on its page
         if line:
             settings.append((inst.id, line))
     matrix_tabs = []                                # a master tab each, in Routing ▾
@@ -4737,11 +4751,10 @@ def plan(patch, instances):
                 pages[k]["router"] = rid
         matrix_tabs += [(_group_tab(pp, {"id": rid, "name": instances[rid].name}, k), n, "matrix", 1)
                         for k, n in enumerate(ids)]
-    settings += set_once
     if settings:
         pages.append({"targets": 1, "top": True, "items": [], "settings": settings})
         top.append((SETTINGS_TAB, len(pages) - 1, "routing", 1))
-    colours = []                                    # Inputs ▾'s Colours page (GLOSSARY.md): the Nest page has no room for them
+    colours = []                                    # Inputs ▾'s Colours page (GLOSSARY.md): the Source panel has no room for them
     picked = [s for colour, *opacity in _input_colours(pp, nests) if usable(colour)     # laid out elsewhere: its opacity isn't here alone
               for s in (colour, *filter(usable, opacity))]
     order = {}                                      # its cards in _input_colours' order, not along the signal
@@ -4751,7 +4764,7 @@ def plan(patch, instances):
         pages[n]["colours"] = True
         colours.append((COLOURS_TAB + (f" {k + 1}" if k else ""), n, "colours", 1))
     slots = []
-    for mid, ports in nests.items():                # a Nest page each (last, so the others keep their names),
+    for mid, ports in nests.items():                # a Source panel each (last, so the others keep their names),
         pages.append({"targets": len(ports), "top": True, "nest": (mid, ports), "items": []})
         slots += [(matrix.output_label(instances[mid], port), len(pages) - 1, "slot", t)   # its slot tabs first,
                   for t, port in enumerate(ports, 1)]                                  # in patch order
@@ -4890,7 +4903,7 @@ def _size_for(text, width, sizes):
 def _fader_nodes(pp, name, slot, frame, colour, orientation=0, spring=False, bar=False):
     """A fader. `spring`: one that goes back to its parameter's saved value when let go, whatever
     it plays (the builder's setting; a speed, is_spring, always springs, to 0). `bar`: one that
-    takes no touch, showing the value a wheel beside it plays."""
+    takes no touch, showing the value a wheel or a zoom rocker beside it plays."""
     msgs = _blocks(slot.addresses("/norm"), lambda a, e: osc(a, "ANY", partial("VALUE", "FLOAT", "x", 0, 1),
                                                              receive=True, enabled=e))
     remember = [("x", slot.addresses("/norm"))] if len(slot.params) > 1 else []
@@ -5174,11 +5187,14 @@ def _drawn(pp, page, item, frame, colour):
         fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
         under = _under(name, text, (fx - NAME_OVER, y + h - LABEL_H, fw + 2 * NAME_OVER, LABEL_H),  # NAME_OVER at most (the
                        _follow([slot], [text]))     # maintainer's choice over the rig's name under it)
-        if not all(is_camera_wheel(ip) for ip in slot.present):
+        if not all(is_camera_rocker(ip) for ip in slot.present):
             return [_fader_nodes(pp, name, slot, (fx, y, fw, h), colour), under]
-        bar, room = wheel_frames((fx, y, fw, h), False)     # a PTZ camera's zoom or focus: a wheel (#865)
+        fw = min(w, BUTTON + 1 + WHEEL_BAR)             # a PTZ camera's zoom or focus: a rocker, + over \u2212, each a
+        fx = x + (w - fw) // 2                          # button wide, its name in its foot as a fader's
+        bar, room = wheel_frames((fx, y, fw, h), False)
         return [_fader_nodes(pp, name, slot, bar, colour, bar=True),
-                wheel(name, room, colour, WHEEL_SENSITIVITY, False, visible=slot.params[0] is not None),
+                *rocker(name, room, colour, CAMERA_ROCKERS[slot.present[0][1].id], MADE["zoom_rocker"]["repeat"], False,
+                        visible=slot.params[0] is not None),
                 under, *auto_shade(name, slot, (fx, y, fw, h))]
     if kind == "xy":
         ys = item[2]
@@ -5211,7 +5227,7 @@ def _panel_nodes(pp, page, panels, colour):
     """A page's chains' panels (_chain_panels, #889): (their nodes, what they lay out). One group,
     <page>_chains, holds for each chain with Controls its group, <page>_chain<input>, and the box
     that shows it while the router's Program is that input, <page>_chain<input>_routes
-    (CAMERA_SCRIPT, the tag as a Nest page's camera's: the one crosspoint is the router's
+    (CAMERA_SCRIPT, the tag as a Source panel's camera's: the one crosspoint is the router's
     Program). They are inside a group so the tab row's "target" isn't theirs (TAB_SCRIPT tells a
     page's own children): the script would give a bypassed card's shade the tab's colour. The
     panel of the chain on Program as the layout is made starts shown."""
@@ -5362,8 +5378,8 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
     """The part under the pages, as the rig's: the tab row, a colour per tab (perform_colours);
     under each tab its level (the Perform view's of the tab's text, else of an instance that tab
     alone plays), in its tab's colour; the level named Master at the right, under its Group's
-    tabs, as the others; a line of the Perform view's choices and buttons; Tap, the
-    crossfader (the Perform view's first number), ÷2, ×2 and Resync along the bottom. ([nodes],
+    tabs, as the others; a line of the Perform view's choices and buttons; Timing (_timing), the
+    crossfader (the Perform view's first number) and Tap along the bottom. ([nodes],
     the Perform view's slots it had no room for)."""
     out = []
     w = SIZE[0] - 2 * MARGIN
@@ -5419,19 +5435,63 @@ def _strip(pp, strip, tabs, page_names, holds, palette=PALETTE, more=None):
         else:
             out += _button_nodes(s.key, s, (x, LINES_Y, rw, LINE_H), colour, text_inside=True)
         x += rw + GAP
-    tap = (MARGIN, BOTTOM_Y, CROSSFADER_X - MARGIN - GAP * 2, BOTTOM_H)      # its label, the tempo
+    tap = (SIZE[0] - MARGIN - TAP_W, BOTTOM_Y, TAP_W, BOTTOM_H)      # its label, the tempo
+    opens, panel = _timing((MARGIN, BOTTOM_Y, TIMING_W, BOTTOM_H))
+    out += opens
     out += button("tap", "Tap", TAP, tap, TAP_COLOUR)[:1] + [
         label("tap_label", "Tap", (tap[0] + GAP, tap[1] + 2, 60, 18), 11),
         readout("tap_bpm", BPM_ADDRESS, (tap[0], tap[1] + 10, tap[2], tap[3] - 10), "", 24)]
-    end = SIZE[0] - MARGIN - len(TEMPO_BUTTONS) * (TEMPO_W + GAP)
     if crossfader is not None:
-        frame = (CROSSFADER_X, BOTTOM_Y, end - CROSSFADER_X - GAP, BOTTOM_H)
+        left = MARGIN + TIMING_W + 2 * GAP
+        frame = (left, BOTTOM_Y, tap[0] - 2 * GAP - left, BOTTOM_H)
         out += [_fader_nodes(pp, crossfader.key, crossfader, frame, colour, orientation=1),
                 label(crossfader.key + "_name", crossfader.text, frame, 14)]
+    return out + [panel], overflow                  # last: over everything of Perform's
+
+
+def _timing(frame):
+    """The Timing popout (#903): its button at `frame`, showing the global Quantize, and its panel, hidden,
+    over Perform's pages: the tab row, the levels, Tap and the crossfader stay in reach. A line each: the
+    global Quantize; the tempo's steps, ÷2, ×2, Resync, the tempo and what leads the clock; the beats in a
+    bar. ([the button's nodes], the panel)."""
+    x, y, w, h = frame
+    panel = f"{TIMING}_panel"
+
+    def opens(name, text, at, size):
+        return [node("BUTTON", name, at, [prop("color", "c", TAP_COLOUR), prop("buttonType", "i", 0), prop("tag", "s", panel),
+                                          prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
+                label(f"{name}_label", text, at if name != TIMING else (at[0], at[1] + 2, at[2], 18), size)]
+    out = opens(TIMING, "Timing", frame, 11) + [
+        readout(f"{TIMING}_shows", QUANTIZE_ADDRESS + LABEL, (x, y + 14, w, h - 14), "", 20)]
+    pw, body = SIZE[0], (PAGE_H - BUTTON - 2 * GAP - 2 * MARGIN - 3 * TIMING_LINE_H) // 2
+    kids = [node("BUTTON", f"{panel}_shield", (0, 0, pw, PAGE_H),       # the page under it takes no touch
+                 [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False),
+                  prop("outline", "b", False)], values=value("x", 0) + value("touch", "false")),
+            node("BOX", f"{panel}_back", (0, 0, pw, PAGE_H), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
+                                                              prop("background", "b", True), prop("outline", "b", False)]),
+            label(f"{panel}_heading", "Timing", (MARGIN, GAP, pw - 2 * MARGIN - TAKE_W - GAP, BUTTON), 16),
+            *opens(f"{panel}_close", "Close", (pw - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON), 16)]
+    x0, wide = MARGIN + TIMING_NAME_W, pw - 2 * MARGIN - TIMING_NAME_W
+
+    def line(k, name, text):
+        top = BUTTON + 2 * GAP + MARGIN + k * (TIMING_LINE_H + body)
+        kids.append(label(f"{panel}_{name}_name", text, (MARGIN, top, TIMING_NAME_W - GAP, TIMING_LINE_H), 16))
+        return top
+    top = line(0, "quantize", "Quantize")
+    kids.extend(row(f"{TIMING}_quantize", "names", QUANTIZE_ADDRESS, TIMING_STEPS, (x0, top, wide, TIMING_LINE_H), TAP_COLOUR))
+    top = line(1, "tempo", "Tempo")
+    each = wide * 0.7 / len(TEMPO_BUTTONS)
     for n, (name, text, address) in enumerate(TEMPO_BUTTONS):
-        frame = (end + GAP + n * (TEMPO_W + GAP), BOTTOM_Y, TEMPO_W, BOTTOM_H)
-        out += button(name, text, address, frame, TAP_COLOUR)[:1] + [label(name + "_label", text, frame, 16)]
-    return out, overflow
+        at = (round(x0 + n * each), top, round(each) - GAP, TIMING_LINE_H)
+        kids.extend(button(name, text, address, at, TAP_COLOUR)[:1] + [label(name + "_label", text, at, 18)])
+    left = round(x0 + len(TEMPO_BUTTONS) * each)
+    kids += [readout(f"{TIMING}_bpm", BPM_ADDRESS, (left, top, pw - MARGIN - left, 40), "", 26),
+             readout(f"{TIMING}_source", CLOCK_SOURCE, (left, top + 40, pw - MARGIN - left, TIMING_LINE_H - 40), "", 13)]
+    top = line(2, "bar", "Beats in a bar")
+    kids.extend(row(f"{TIMING}_bar", "numbers", BEATS_PER_BAR, [(str(n), str(n)) for n in TIMING_BARS],
+                    (x0, top, wide, TIMING_LINE_H), TAP_COLOUR))
+    return out, node("GROUP", panel, (0, TOP_H, pw, PAGE_H), [prop("background", "b", False), prop("interactive", "b", True),
+                                                                prop("visible", "b", False)], children=kids)
 
 
 def _tab_targets(pages, tabs):
@@ -5745,37 +5805,29 @@ def _matrix_page_nodes(pp, name, inst, slots, colour):
 
 
 SETTINGS_NAME_W = 200                   # the Routing settings page: a Router's name at a line's left,
-SETTINGS_STEP_W = 130                   # its Quantize's steps this wide, its Use take beside them
 SETTINGS_PITCH = LINE_H + 2 * GAP       # a line each Router
 
 
 def _settings_page_nodes(pp, name, lines, colour):
     """Setup's Routing settings page (GLOSSARY.md): a line per Router, [(its id, [its Slots of SETTINGS])],
-    top to bottom: its short label (following it), its Quantize as a row of Now, Beat, Bar in one
-    column under "Quantize", its Use take, a Matrix's, as an on/off button named inside, beside it, and
-    a Nest page's Matrix's Take after that while its Use take is on."""
+    top to bottom: its short label (following it), its Use take, a Matrix's, as an on/off button named
+    inside, beside it, and a Source panel's Matrix's Take after that while its Use take is on."""
     out = []
-    quantize_w = 3 * SETTINGS_STEP_W
-    x_q = MARGIN + SETTINGS_NAME_W
-    x_u = x_q + quantize_w + 2 * GROUP_GAP
-    out.append(label(f"{name}_quantize_heading", "Quantize", (x_q, MARGIN, quantize_w, HEAD_H), 12))
+    x_u = MARGIN + SETTINGS_NAME_W
     for k, (rid, slots) in enumerate(lines):
-        y = MARGIN + HEAD_H + GAP + k * SETTINGS_PITCH
+        y = MARGIN + k * SETTINGS_PITCH
         text = _group_tab(pp, {"id": rid, "name": pp.instances[rid].name}, 0)
         out.append(label(f"{name}_{rid}_name", str(text), (MARGIN, y, SETTINGS_NAME_W - GAP, LINE_H),
                          big_text_size(str(text), SETTINGS_NAME_W - GAP), follow=followed([[text.follow]], [str(text)])))
         for slot in slots:
-            if slot.kind == "choice":
-                out += _row_nodes(pp, slot.key, slot, (x_q, y, quantize_w, LINE_H), colour, named=False)
-            else:
-                x = x_u if slot.kind == "toggle" else x_u + TAKE_MAX + 2 * GROUP_GAP
-                out += _button_nodes(slot.key, slot, (x, y, TAKE_MAX, LINE_H), colour, text_inside=True)
+            x = x_u if slot.kind == "toggle" else x_u + TAKE_MAX + 2 * GROUP_GAP
+            out += _button_nodes(slot.key, slot, (x, y, TAKE_MAX, LINE_H), colour, text_inside=True)
     return out
 
 
 def _master_steps(top, names, pages, palette=PALETTE):
     """The master row's steps (text, page name, t, n): Setup first, when there is any (the inputs'
-    pages and the Routing settings, set up apart, under a tab row of their own), then the Nest page's slot tabs
+    pages and the Routing settings, set up apart, under a tab row of their own), then the Source panel's slot tabs
     (as the rig's Nest One, Nest Two) and a tab for each Matrix's own page (Destinations: after
     the sources, as the rig's Stageflow comes after its sources' pages), then Perform (shown at the start), last: Setup and Perform
     each in a corner of the screen, the quickest places to hit (Fitts's law); and their colours."""
@@ -5958,7 +6010,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
     for n, page in enumerate(pages):
         colour = page_colour.get(n, palette["setup"])
         children = []
-        if "nest" in page:                          # the Nest page: its outputs' crosspoints laid out
+        if "nest" in page:                          # the Source panel: its outputs' crosspoints laid out
             mid, ports = page["nest"]
             children = _nest_nodes(pp, names[n], instances[mid], ports, colour)
             laid |= {(mid, p.id) for p in instances[mid].manifest.parameters    # its slot tabs' (a spare

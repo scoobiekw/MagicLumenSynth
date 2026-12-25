@@ -857,6 +857,29 @@ const menubar = (() => {
         + "pick this computer (listed as MagicLumenSynth) or type its address and this port. Names and colours changed "
         + "here follow on it at once; a control added or removed sends it the whole layout again. "
         + `Default: off, port ${serveDefault.port}.`}));
+    // A served page's links, each network's: the first one's QR code, and a click shows another's
+    const linkRows = (into, serving, id) => {
+      const code = Object.assign(document.createElement("div"), {className: "qr", id: `${id}Qr`}), marks = [];
+      const show = k => {               // the k-th link's QR code: a click on the link or its button
+        code.innerHTML = serving.qrs[k];
+        marks.forEach((m, j) => { m.disabled = j === k; m.textContent = j === k ? "QR code shown" : "Show QR code"; });
+      };
+      into.append(code);
+      serving.urls.forEach((url, k) => {
+        const p = document.createElement("p"), link = Object.assign(document.createElement("span"), {className: "selectable", textContent: url,
+          ...(k === 0 ? {id: `${id}Url`} : {})});
+        p.append(link);
+        if (serving.urls.length > 1) {
+          link.classList.add("link");
+          link.title = "Show this link's QR code";
+          marks.push(Object.assign(document.createElement("button"), {className: "small", type: "button"}));
+          link.onclick = marks[k].onclick = () => show(k);
+          p.append(" ", marks[k]);
+        }
+        into.append(p);
+      });
+      show(0);
+    };
     // The web controller (#684, web_controller.py): served on every network or not, at once; its
     // link, with the pairing code, as a QR code and as text (st.controller_serving: the host's,
     // null before frames run). Ticking the box serves, or stops, there and then, without Save, so the
@@ -895,26 +918,7 @@ const menubar = (() => {
       if (!wc) return line("Not serving: no patch is running.");
       if (wc.error) return line(wc.error);
       if (!wc.running) return line(`Not serving. Its pairing code is ${wcKept.code}.`);
-      const code = Object.assign(document.createElement("div"), {className: "qr", id: "controllerQr"}), marks = [];
-      const show = k => {               // the k-th link's QR code: a click on the link or its button
-        code.innerHTML = wc.qrs[k];
-        marks.forEach((m, j) => { m.disabled = j === k; m.textContent = j === k ? "QR code shown" : "Show QR code"; });
-      };
-      wcBox.append(code);
-      wc.urls.forEach((url, k) => {
-        const p = document.createElement("p"), link = Object.assign(document.createElement("span"), {className: "selectable", textContent: url,
-          ...(k === 0 ? {id: "controllerUrl"} : {})});
-        p.append(link);
-        if (wc.urls.length > 1) {
-          link.classList.add("link");
-          link.title = "Show this link's QR code";
-          marks.push(Object.assign(document.createElement("button"), {className: "small", type: "button"}));
-          link.onclick = marks[k].onclick = () => show(k);
-          p.append(" ", marks[k]);
-        }
-        wcBox.append(p);
-      });
-      show(0);
+      linkRows(wcBox, wc, "controller");
       // each tablet: its round trip, touch to Output (the median of its last touches) and whether its
       // screen is kept awake (scoobiekw/MagicLumenSynth#686)
       const told = c => [c.rtt_ms !== null && c.rtt_ms !== undefined ? `${Math.round(c.rtt_ms)} ms` : "",
@@ -954,6 +958,48 @@ const menubar = (() => {
       + "Its port is under Connections > Ports. Default: off. "
       + "The link carries the port and the pairing code, so a link kept on a tablet (its Home Screen's too) opens nothing once "
       + `either changes: scan again. The port as it comes is ${st.defaults.controller}; until 0.3.22 it was 9013.`}));
+    // The Now playing page (now_playing_page.py, scoobiekw/MagicLumenSynth#905): read-only, on a port and
+    // with a code of its own, served or not at once, as the web controller is; its port waits for Save
+    const npKept = st.now_playing, npBox = Object.assign(document.createElement("div"), {id: "nowPlayingNow"});
+    const npOn = Object.assign(document.createElement("input"), {type: "checkbox", id: "nowPlayingOn", checked: npKept.on});
+    const npPort = Object.assign(document.createElement("input"), {type: "number", id: "nowPlayingPort", min: 1024, max: 65535, value: npKept.port});
+    const npTable = document.createElement("table");
+    tr = npTable.insertRow();
+    tr.insertCell().textContent = "Serve";
+    tr.insertCell().append(npOn);
+    tr.insertCell().textContent = "a page of the running clips and their time remaining, for others on this computer's networks to read";
+    tr = npTable.insertRow();
+    tr.insertCell().textContent = "Port (TCP)";
+    tr.insertCell().append(npPort);
+    const sayNowPlaying = np => {
+      npBox.textContent = "";
+      const line = text => npBox.append(Object.assign(document.createElement("p"), {textContent: text}));
+      if (!np) return line("Not serving: no patch is running.");
+      if (np.error) return line(np.error);
+      if (!np.running) return line("Not serving.");
+      linkRows(npBox, np, "nowPlaying");
+      line(np.viewers ? `Open on ${np.viewers} device${np.viewers === 1 ? "" : "s"}.` : "Nobody has it open yet.");
+    };
+    sayNowPlaying(st.now_playing_serving);
+    const npNew = Object.assign(document.createElement("button"), {textContent: "New code", id: "nowPlayingNewCode",
+      title: "The link given out so far stops working: whoever has it must scan the QR code again"});
+    const changeNowPlaying = async (path, body) => {
+      npOn.disabled = npNew.disabled = true;      // one change at a time, as the web controller's
+      const r = await api(path, body).catch(e => ({ok: false, error: `The app didn't answer: ${e.message}`}));
+      npOn.disabled = npNew.disabled = false;
+      error.textContent = r.ok ? "" : r.error;
+      if (r.ok) { Object.assign(npKept, r.now_playing); sayNowPlaying(r.now_playing_serving); }
+      return r.ok;
+    };
+    npOn.onchange = async () => {
+      if (!await changeNowPlaying("/api/settings", {now_playing: {on: npOn.checked, port: npPort.value}})) npOn.checked = npKept.on;
+    };
+    npNew.onclick = () => changeNowPlaying("/api/now_playing/code", {});
+    section("Now playing page", npTable, npBox, npNew, Object.assign(document.createElement("p"), {textContent:
+      "Give this QR code to the people who call cues by the clips: it opens on any phone or computer on the same network. "
+      + "They can only read it. Its code is not the web controller's, and can't open or play the controller. New code stops "
+      + "the links given out so far. Ticking Serve starts it at once, and unticking stops it, without Save; a changed port "
+      + `waits for Save. Default: off, port ${st.now_playing_default.port}.`}));
     const palette = () => Object.fromEntries(PALETTE_ROWS.map(([key]) =>
       [key, Array.isArray(rigPalette[key]) ? swatches[key].map(el => el.value) : swatches[key][0].value]));
     box.append(error);                              // under the tabs: seen whichever is open
@@ -969,16 +1015,17 @@ const menubar = (() => {
                                             pulse: {on: pulseOn.checked, host: pulseHost.value, port: pulsePort.value,
                                                     addresses: Object.fromEntries(Object.entries(pulseAddresses).map(([k, el]) => [k, el.value]))},
                                             touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}},
-                                            controller: {on: wcOn.checked}});
+                                            controller: {on: wcOn.checked}, now_playing: {on: npOn.checked, port: npPort.value}});
       const serveError = r.touchosc_serving && r.touchosc_serving.error ? ` But: ${r.touchosc_serving.error}.` : "";
       const wcError = r.controller_serving && r.controller_serving.error ? ` But: ${r.controller_serving.error}.` : "";
-      const saved = "Saved. The frame rate, Viewers' fps, quality, thumbnails, Blackout fade, Pulse, history budget, TouchOSC serving and the web controller are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError + wcError;
+      const npError = r.now_playing_serving && r.now_playing_serving.error ? ` But: ${r.now_playing_serving.error}.` : "";
+      const saved = "Saved. The frame rate, Viewers' fps, quality, thumbnails, Blackout fade, Pulse, history budget, TouchOSC serving, the web controller and the Now playing page are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError + wcError + npError;
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
       const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality", thumbnails: "Thumbnails",
-                  blackout: "Blackout", pulse: "Pulse", touchosc: "Colour palette", controller: "Web controller"}[r.field];
+                  blackout: "Blackout", pulse: "Pulse", touchosc: "Colour palette", controller: "Web controller", now_playing: "Now playing page"}[r.field];
       if (at) openTab(settingsTabAt(at));           // at the tab of the setting at fault
       show();
     };
@@ -1001,6 +1048,8 @@ const menubar = (() => {
       serveOn.checked = serveDefault.on;
       servePort.value = serveDefault.port;
       wcOn.checked = false;
+      npOn.checked = st.now_playing_default.on;
+      npPort.value = st.now_playing_default.port;
       if (sf) shaders.input.value = sf.default;
       show();
     };
@@ -1336,6 +1385,13 @@ const menubar = (() => {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
+    copy_narrowed_ranges: async () => {
+      const r = await done(await api("/api/narrowed_ranges"));
+      if (!r || !r.ok) return;
+      if (!r.text) return dialog("Narrowed ranges", "This patch narrows no parameter's Min/Max.");
+      const copied = await copyText(r.text);
+      dialog(copied ? "Narrowed ranges copied" : "Narrowed ranges: select the text to copy it", r.text);
+    },
     graph_fit: () => { if (window.graphFit) window.graphFit(); },
     graph_find: () => { if (window.graphFind) window.graphFind(); },
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
@@ -1357,6 +1413,12 @@ const menubar = (() => {
     full_preview: a => {
       if (winApi()) return winApi().full_preview(a.output, a.mode, a.screen === undefined ? null : a.screen);
       window.open(`/full?output=${encodeURIComponent(a.output)}`, "lumensynth-full");
+    },
+    controller: async () => {
+      const r = await done(await api("/api/controller/window", {}));
+      if (!r || !r.ok) return;
+      if (winApi()) return winApi().controller(r.url);
+      window.open(r.url, "lumensynth-controller");
     },
     layout_editor: async () => {
       const r = await done(await api("/api/controller/editor", {}));

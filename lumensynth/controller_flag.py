@@ -3,7 +3,7 @@ controller layout shows. All of them, until the instance says otherwise per para
 "on_controller" field:
     "on_controller": {"zoom": false, "rotate": false}
 Only false says anything, so a patch saved without it is as it was. A flagged parameter is left
-off the layout the generator makes (touchosc_export.py: its pages, the strip and a Nest page's
+off the layout the generator makes (touchosc_export.py: its pages, the strip and a Source panel's
 marks) and out of what a Layout document's builder adds with its module whole
 (docs/controller-layout-document.md); it is still a parameter everywhere else, and still answers
 over OSC and MIDI. A flag for a parameter the module no longer has is kept, unused, as the

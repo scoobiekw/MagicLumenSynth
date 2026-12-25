@@ -8,8 +8,8 @@ is answered by an acknowledgement (`90 4y FF`) and later a completion (`90 5y FF
 doesn't know it). Every reply (0x0111) carries a sequence number, but not always its message's: the
 Tongveo answers pipelined inquiries each with the latest one sent. So replies are matched to what
 was sent in order, as cameras answer: an acknowledgement to the oldest command awaiting one, an
-inquiry's answer to the oldest inquiry awaiting one of its length (any before it are lost), an
-error to the oldest message of either. A control message (0x0200, payload 01) resets the
+inquiry's answer to the inquiry awaiting one of its length (only one of each length is asked at a
+time; any before it are lost), an error to the oldest message of either. A control message (0x0200, payload 01) resets the
 sequence; its reply is 0x0201.
 
 What the cameras really do (docs/ptz-calibration.md; the Tongveo measured on #274): the
@@ -269,6 +269,7 @@ class Client:
         self._next_poll = 0.0
         self._urgent = []               # commands to send now, ahead of everything (Stop)
         self._once = []                 # readbacks to ask for once (ask)
+        self._asking = []               # readbacks due, each waiting for its turn (_step)
         self._closed = False
         self._sock = None
         self._thread = threading.Thread(target=self._run, name=f"visca {address[0]}:{address[1]}", daemon=True)
@@ -398,10 +399,19 @@ class Client:
             self._next_poll = now + POLL
             with self.lock:
                 once, self._once = self._once, []
-            for name in (*self.inquiries, *once):
-                if name not in self.unread:
-                    self._send(INQUIRY, READBACK[name][0])
-                    self._pending.append((INQUIRY, name, now))
+            self._asking += [n for n in (*self.inquiries, *once) if n not in self._asking]
+        # Answers of one length look alike, so only one of each length is awaited at a time: with zoom and
+        # focus asked together, one lost answer had each take the other's from then on.
+        awaited = {READBACK[e[1]][2] for e in self._pending if e[0] == INQUIRY}
+        for name in list(self._asking):
+            length = READBACK[name][2]
+            if name in self.unread:
+                self._asking.remove(name)
+            elif length not in awaited:
+                awaited.add(length)
+                self._asking.remove(name)
+                self._send(INQUIRY, READBACK[name][0])
+                self._pending.append((INQUIRY, name, now))
 
     def _timeout(self):
         """Seconds to wait for a reply before stepping again: until the next readback or the next

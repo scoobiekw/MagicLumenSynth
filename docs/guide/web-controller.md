@@ -25,13 +25,21 @@ old link everywhere. Anyone with the link can play your patch, so don't show the
 
 ## What is on the page
 
-The page has your Perform view, the Groups' Controls, routers, the crossfader and Tap. Each PTZ camera has a joystick, a zoom
-rocker and its presets. The dot at the top right is green while it is connected, and red when it isn't.
+The page has your Perform view, the Groups' Controls, routers, the crossfader and Tap. Each PTZ camera has a joystick, a
+rocker for its zoom and one for its focus (tap **+** or **−** for a small step, hold to keep moving), and its presets. The dot at the top right is green while it is connected, and red when it isn't.
 
 To choose what appears, change the [Perform view](performing.md#the-perform-view) and the
 [Groups' Controls](user-guide.md#groups) in the app.
 
 To move the controls, or add others, use the [layout editor](#the-layout-editor).
+
+## Play it on this computer
+
+**Window > Controller** opens the same page in a window on the computer the app runs on, to play with the mouse or a touch
+screen. It works whether or not the web controller is on, and doesn't count as one of the four pages.
+
+You can't change the layout in it, whatever **Allow editing** says. It can stay open beside the layout editor, and shows
+each edit as you make it. If the app runs in a browser instead of its own window, the controller opens as a tab.
 
 ## The layout editor
 

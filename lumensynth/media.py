@@ -148,12 +148,15 @@ class Transport:
         self.playing = False
         return True
 
-    def measures(self):
+    def measures(self, show_rate=1.0):
         """{"total", "remaining", "position", "progress"}: total is lo..hi and remaining the way
         to the end it is heading for, both in seconds at the current speed (stopped: at speed
-        1); position is seconds into the file; progress 0..1 from lo to hi."""
-        speed = abs(self.rate) or 1.0
-        to_end = self.hi - self.position if self.heading() > 0 else self.position - self.lo
+        1); position is seconds into the file; progress 0..1 from lo to hi. `show_rate`: the show's
+        Transport's, for a Media that follows it (it plays at both speeds, and the other way in a
+        show running backwards)."""
+        speed = (abs(self.rate) or 1.0) * (abs(show_rate) or 1.0)
+        forwards = (self.heading() > 0) == (show_rate >= 0)
+        to_end = self.hi - self.position if forwards else self.position - self.lo
         span = self.span
         return {"total": span / speed, "remaining": max(0.0, to_end) / speed, "position": self.position,
                 "progress": (self.position - self.lo) / span if span > 0 else 0.0}

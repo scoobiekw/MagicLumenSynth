@@ -96,7 +96,7 @@ function onCanvas(el) {
   const s = stage.getBoundingClientRect(), k = s.width / W || 1, r = el.getBoundingClientRect();
   return [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k].map(Math.round);
 }
-// where a widget stands now: the document's frame, but for a Nest control, which stands where its output's routing puts it
+// where a widget stands now: the document's frame, but for a Source panel control, which stands where its output's routing puts it
 // (all its controls: a wheel and the bar beside it)
 const PLAYED = new Set(["FADER", "XY", "RADIO", "BUTTON"]);
 function frameOf(it) {
@@ -107,7 +107,7 @@ function frameOf(it) {
   const x = Math.min(...at.map(f => f[0])), y = Math.min(...at.map(f => f[1]));
   return [x, y, Math.max(...at.map(f => f[0] + f[2])) - x, Math.max(...at.map(f => f[1] + f[3])) - y];
 }
-function barTab(tabs) {                 // of a page whose tabs are the top bar's tiles (a Nest page): the one its hidden row, "master", has picked
+function barTab(tabs) {                 // of a page whose tabs are the top bar's tiles (a Source panel): the one its hidden row, "master", has picked
   const master = root && root.children.find(n => n.name === "master");
   const [, t, n] = master ? ((master.tag || "").split(" ")[Math.round(master.vals.x) + 1] || "").split(":") : [];
   return +n === tabs.length ? tabs[t - 1] || null : null;

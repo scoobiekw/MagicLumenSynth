@@ -20,11 +20,32 @@ picture you aren't showing.
 NDI needs the NDI 6 Runtime on the computer ([Windows](https://ndi.link/NDIRedistV6),
 [macOS](https://ndi.link/NDIRedistV6Apple)). OMT downloads what it needs the first time you use it, about 36 MB.
 
+### Play a clip
+
+A **Media**'s transport bar, in the Parameters pane, has five buttons: to start, play backwards, pause, play forwards
+and stop. The one in force is lit. Drag along the bar under them to move the play head, and drag its two ends to set
+the in and out points. Playing backwards keeps the size of **Speed**. H.264 and H.265 files play backwards slowly, and
+the button says so.
+
+**Off air** says what the clip does while its picture reaches no Output. A clip in a fade is still on air.
+
+| Off air | While it is off air | When it is on air again |
+|---|---|---|
+| **stop** | Waits at its start | Plays from the start |
+| **pause** | Holds its place | Carries on from there |
+| **continue** (the default) | Plays on, unseen | Is as far along as the time that passed |
+
+A clip you paused yourself stays paused. On a Bus Router's Preview, **stop** and **pause** hold the clip, so a Take
+starts it where you cued it. **Off air** doesn't apply to an audio file, or with **follow** on.
+
 ### Move a PTZ camera
 
 The **PTZ** module drives a pan, tilt and zoom camera over VISCA. When the camera doesn't answer there, it uses NDI,
 through the NDI In in the same Group. Its **address** is `auto` to begin with: it takes the address of the NDI source
 you choose in that NDI In. Type an address for a camera without one. **Learn** finds how far the camera can move.
+
+A **speed** slider moves the camera only while you hold it. If the module says the zoom doesn't move, the camera is
+answering but its lens isn't: turn the camera off and on.
 
 The camera's **profile** holds how far each control goes, so a fader's whole travel is the camera's whole range. Sony and
 Tongveo are built in. A camera that doesn't fit the Sony profile a new PTZ starts with, but fits one other profile you

@@ -15,7 +15,7 @@ The builder it serves has two uses (the maintainer, 2026-12-22): a quick change 
 layout, and a whole layout built by hand, any module's any control dragged from a palette onto
 the canvas, with pages, tabs and containers to arrange them. So a widget binds any parameter's
 address, wherever it stands, and nothing in the format belongs to the generator alone: every
-control is a widget of its own, to move, resize and bind singly, the Nest page's too.
+control is a widget of its own, to move, resize and bind singly, the Source panel's too.
 
 ## The section
 
@@ -50,7 +50,7 @@ patch; a later version may hold a list of named layouts, each this shape.
 ```json
 {
   "id": "nest",
-  "title": "Nest",
+  "title": "Source panel",
   "menu": "inputs",
   "colour": {"role": "slot", "index": 3},
   "ownership": "edited",
@@ -91,8 +91,8 @@ generator never touches it.
 - **New tab** (`{"do": "new_tab"}`): an empty tab after the others, on Perform or on a page of the
   user's own. A page without tabs, the generator's too, gets two: all it showed on the first, and
   a tab row across the top (what stood there moves down with the rest of the page, shrunk where it
-  would leave the canvas), which moves, turns and resizes as any widget but isn't deleted while the page has tabs. Not on a Nest
-  page, whose tabs are its Matrix's outputs, nor on a page holding an XY router panel. A tab the user made has an id
+  would leave the canvas), which moves, turns and resizes as any widget but isn't deleted while the page has tabs. Not on a Source
+  panel, whose tabs are its Matrix's outputs, nor on a page holding an XY router panel. A tab the user made has an id
   `tab:<n>`.
 - **A tab's name and colour** (`{"do": "tab", "tab", "key", "value"}`): of any tab. The generator's
   tab is edited by it, as by an edit to a widget on it. **Delete tab** (`"delete_tab"`): one the user
@@ -141,10 +141,10 @@ and has its own label and colour:
 ```
 
 A tab gives a Group (`"group"`) or a Matrix router destination (`"matrix"` and `"output"`, as the
-Nest page's tabs do). A widget's binding then says `{group}`, `{matrix}` or `{output}` where the
+Source panel's tabs do). A widget's binding then says `{group}`, `{matrix}` or `{output}` where the
 tab's value goes, so one widget serves every tab and one edit changes them all. A tab row widget
 picks the tab; the picked tab's colour is the page's widgets' `tab` role. A page with tabs and no
-tab row has a tile for each tab in its menu, as the Nest page's slot tabs have today.
+tab row has a tile for each tab in its menu, as the Source panel's slot tabs have today.
 
 Where the tabs' addresses share no pattern (a Group's copies' members have ids of their own:
 `side_a_s1_color`, `side_b_s2_color`), a binding gives an address for each tab instead,
@@ -169,8 +169,8 @@ Perform tab leaves the others to the generator:
   card) then becomes two (`split`), the edited tab's keeping the id and the other tabs' taking `~`
   after it.
 - **A tab goes `without`** a widget its page shows on every tab when it has its own of it, or none:
-  the tab's `"without": ["nest:sources/mark_fader/1"]` lists the ids. All of a Nest page's widgets
-  are its page's own, each playing the picked tab's output, so this is how one Nest tab is edited
+  the tab's `"without": ["nest:sources/mark_fader/1"]` lists the ids. All of a Source panel's widgets
+  are its page's own, each playing the picked tab's output, so this is how one Source panel tab is edited
   alone; the widget stays the page's on the rest, generated or edited as the page is. Perform's
   strip is one control for all of its tabs and is only edited for them all.
 - **Stored** (`stored`): a page generated all through is a stub; an edited one is whole; one of
@@ -227,18 +227,18 @@ the builder and inert on stage, and binds again if the address comes back.
 | `colour_pad` | a colour | `picker` (`true`: a Colour picker, with a Saturation fader at its right and the patch's eight Saved colours under both, all inside its frame; without it, as pads made before there was one, the pad alone) | XY pad with the colour pad script: the hue across, black through the full colour to white upwards; it is drawn in the colour it shows; a picker's fader and eight buttons beside it, each with a script of its own |
 | `text` | a text, shown and not typed | | label showing the host's feedback |
 | `preset` | recalls a Preset, or the routed PTZ camera's preset (`bind.matrix`, `bind.output`) | `slot`, `store_on_hold` | button with the preset script |
-| `crosspoint` | one Crosspoint of a Matrix | `matrix`, `output`, and `input` (that input, as a Re-entry's button) or `place` (the output's Filter's Source in that place, 1 on, as a Nest grid's button); the Feedback hold comes from the Matrix | button with the crosspoint script |
+| `crosspoint` | one Crosspoint of a Matrix | `matrix`, `output`, and `input` (that input, as a Re-entry's button) or `place` (the output's Filter's Source in that place, 1 on, as a Source panel grid's button); the Feedback hold comes from the Matrix | button with the crosspoint script |
 | `salvo` | loads a Salvo or a Filter set | `matrix`, `salvo` or `filter_set`; a Safe Salvo holds | button with the Salvo script |
-| `mark_fader` | a Performance mark of whatever a Matrix output routes (`bind.matrix`, `bind.output`): the routed input's `mark`th, a fader | `mark`, `double_tap`; what follows the routing (below) | fader with the Nest script |
-| `mark_xy` | the same, of the routed input's XY pairs: an XY pad, or a joystick where the pair is a camera's | `mark`, `double_tap` | XY pad with the Nest script |
+| `mark_fader` | a Performance mark of whatever a Matrix output routes (`bind.matrix`, `bind.output`): the routed input's `mark`th, a fader | `mark`, `double_tap`; what follows the routing (below) | fader with the Source panel script |
+| `mark_xy` | the same, of the routed input's XY pairs: an XY pad, or a joystick where the pair is a camera's | `mark`, `double_tap` | XY pad with the Source panel script |
 | `tab_row` | picks a template page's tab, or a page | `tabs` (ids), `orientation` | radio with the tab script |
 | `label` | nothing | `text`, `size`, `follow` (a name to follow) | label |
-| `destination_panel` | one Matrix destination whole (below): its grid, Re-entries and marks as one widget the renderer arranges, where they aren't placed singly | `matrix`, `output`, `grid`, `re_entries`, `marks` | the Nest controls it is drawn as today |
+| `destination_panel` | one Matrix destination whole (below): its grid, Re-entries and marks as one widget the renderer arranges, where they aren't placed singly | `matrix`, `output`, `grid`, `re_entries`, `marks` | the Source panel controls it is drawn as today |
 | `xy_router` | a Matrix's outputs in use (`bind.matrix`), each showing what it routes; tapping one opens its Sources to pick from (a Router page's XY router panel) | `outputs`, `inputs` | the two groups it is drawn as today |
 | `container` | nothing itself: it holds widgets (`widgets`), each still its own, which move, copy and hide with it; a container may hold containers | `card` (drawn as a module's card, `touchosc-style.md` rule 2: tinted, edged, shaded while its Bypass is on) | boxes under its widgets |
 | `viewer_tile` | a Viewer's picture (#767) | `viewer` (`side_a`, `side_b`, `selected`) | web only: a labelled placeholder |
 | `thumbnail_button` | a button with a picture (#768) | what it shows; else a button's | button, no picture |
-| `popout` | opens the panel of what the tab's output routes that the Nest page's faders can't play | `inputs`, those that have one | button with the popout script, its panels |
+| `popout` | opens the panel of what the tab's output routes that the Source panel's faders can't play | `inputs`, those that have one | button with the popout script, its panels |
 | `group_picker` | swaps a Group from a library folder (#755) | `folder`, `columns` | buttons, no pictures |
 
 New kinds are added to this list; a kind TouchOSC can't express gets a labelled placeholder or
@@ -246,7 +246,7 @@ nothing there.
 
 ### What follows the routing
 
-A Nest page's widgets play whatever their tab's Matrix output routes, so their settings say when
+A Source panel's widgets play whatever their tab's Matrix output routes, so their settings say when
 they show and where:
 
 - `inputs`: the Matrix inputs the widget shows for (the ones that have that mark, the camera with
@@ -266,12 +266,12 @@ Widgets that follow the routing overlap only for an input they share.
 ### Destination panel
 
 Bound to one Matrix router destination (`matrix`, `output`, or `{matrix}`/`{output}` on a
-template page), as the Performance instrument's Nest pickers are: a single-destination router
+template page), as the Performance instrument's Source panel pickers are: a single-destination router
 showing the Matrix's Filter for that output. Its Sources fill a 5x5 grid from the first place,
 the input the output routes lit, Take and the Feedback hold as the Matrix requires; the Sources
 after the grid's 25 in a row under it (`re_entries`); with `marks`, the faders and XY pads of the
 Performance marks of whatever the output routes, which follow the routing. The generator builds
-the Nest page from destination panels.
+the Source panel from destination panels.
 
 ### Colours
 
@@ -347,7 +347,7 @@ document itself (ADR 0016's order of work, step 1):
   instance), so a page keeps its id while the patch around it changes.
 - **Perform** is one page: a tab for each of its tab row's, named by the first instance it plays
   (`side_a_src1`), its widgets on the tabs that show them, the strip on all.
-- **The Nest page** is one page, a tab for each output it routes, and every control a widget of
+- **The Source panel** is one page, a tab for each output it routes, and every control a widget of
   its own (the maintainer, 2026-12-22): a `crosspoint` for each place of the grid and each
   Re-entry, a `mark_fader` or `mark_xy` for each mark, and a `preset` for each of a camera's. A
   PTZ camera's own panel there (its controls laid out as on its Setup page, shown while its
@@ -372,15 +372,15 @@ of the generated layout and keeps their behaviour; the document decides where it
 it is and whether it is there:
 
 - a widget moved or resized is drawn so, with its name, ring and box, and a card with its
-  controls; a Nest control moved in the builder stands in that one place whatever is routed;
-- the panel a Nest page's Popout opens is generated: its button (kind `popout`) moves and is
+  controls; a Source panel control moved in the builder stands in that one place whatever is routed;
+- the panel a Source panel's Popout opens is generated: its button (kind `popout`) moves and is
   deleted as any widget, what the panel holds isn't listed;
 - the panels of the chains a Group's Bus router picks between (the Performance instrument's FX
   return tab: under the router's row, the Controls of the chain on Program, #889) are generated
   too: the tab's rows are widgets, what a panel holds isn't listed, and the panels stay where the
   generator put them, under the rows, while any of the generator's widgets is left on the tab
   (Clear, or the last of them deleted, takes the panels too; Regenerate brings them back);
-- a PTZ camera's panel on a Nest page is one group in the generated layout, shown while its
+- a PTZ camera's panel on a Source panel is one group in the generated layout, shown while its
   input is routed: it goes where its card goes, and a control moved off the card gets a group of
   its own, no bigger than the control and its name, shown for the same input (TouchOSC draws a
   group's controls inside its frame, and a bigger group would lie over the grid). A panel an
@@ -407,9 +407,9 @@ it is and whether it is there:
 - a fader made a wheel keeps the generator's fader the same way, as the bar that shows the
   value; the wheel, made beside it, moves that value by each move of the finger
   (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset. The generator makes two
-  wheels itself, a PTZ camera's zoom and focus positions (#865), the same way; an edited page's
-  fader for one is still that widget (a float's id says `fader` whichever kind it is) and is
-  drawn as a fader;
+  zoom rockers itself, a PTZ camera's zoom and focus positions, the same way (a press moves
+  zoom 2 % and focus 1 %); an edited page's fader or wheel (#865) for one is still that widget (a float's id
+  says `fader` whichever kind it is) and is drawn as it was left;
 - a choice made a grid or a row has its rows of steps made again from the generator's: a line's
   row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step; made a column
   it is one row with TouchOSC's orientation turned (read back as `columns` 1), its steps'
@@ -429,10 +429,10 @@ it is and whether it is there:
   row points at the tab picked. Where the document has some of its tabs differ, the group is copied
   for them (`layout_tree._units`): one more group for each way it is shown, with a name and ids of
   its own that stay the same each time the layout is made, and their steps of the tab row show the
-  copy, pointed at the same tab in the same colour. So every kind, a card, a heading, a Nest
-  control, stands where it does on each tab, and plays, follows and remembers as it did. Tabs that
+  copy, pointed at the same tab in the same colour. So every kind, a card, a heading, a Source
+  panel control, stands where it does on each tab, and plays, follows and remembers as it did. Tabs that
   look alike share a group; the copies count to rule 7's node budget (a Perform side's is some 130
-  nodes, the Nest page's 200);
+  nodes, the Source panel's 200);
 - a control put down outside its page's group has the group reach it (TouchOSC draws nothing of a
   control outside its group), under the strip and what else lies over it.
 
@@ -443,11 +443,11 @@ tell every control its tab's colour and target again.
 Not drawn yet, each noted when the layout is made (`ServedLayout.notes`, and the log), the
 generator's layout standing there meanwhile:
 
-- a Nest control written by hand onto another page than its own;
+- a Source panel control written by hand onto another page than its own;
 - a setting the builder doesn't offer (below), written into the section by hand;
 - a control of Perform's strip that a section written by hand has stand differently on some tabs:
   it is one control for them all;
-- a tab added to a Nest page by hand: its tabs are its Matrix's outputs.
+- a tab added to a Source panel by hand: its tabs are its Matrix's outputs.
 
 So the web controller does not yet draw the document by itself, kind by kind, as ADR 0016 has
 it: that comes with the kinds' own renderers, and this is what makes an edit visible on both
@@ -490,6 +490,9 @@ frame thread, and only while a page is open that the setting lets edit.
 edit mode, to edit with the mouse. It edits whatever Allow editing says, which is for browsers on other computers, and
 with the web controller off the page is served to this computer alone. The turn, and the rule below
 on an Output on air, are the same for it.
+
+**Window > Controller** opens it in a window there too, to play alone (`&host=play`): the host refuses its edits
+whatever Allow editing says (`Builder.barred`), and it is sent each edit as a tablet is.
 
 An edit doesn't generate the layout again: what the generator made is kept while the rest of the patch
 is the same, and a copy of it is arranged (`served_layout.ServedLayout`'s `generated`, `layout_tree.Read`).
@@ -553,13 +556,14 @@ changes under it (an edit in the app, a module added).
 
 Not built yet:
 
-- binding a control that plays what its page's routing says (a Nest control, a crosspoint, a
+- binding a control that plays what its page's routing says (a Source panel control, a crosspoint, a
   Salvo, a Preset), or one control to a parameter of a different type;
-- a copy of what follows its page's tabs or routing (a Perform side's cards, a Nest control) on
+- a copy of what follows its page's tabs or routing (a Perform side's cards, a Source panel control) on
   another page than its own;
-- what a Nest page's Popout opens: its controls aren't listed, moved or taken away one by one;
+- what a Source panel's Popout opens: its controls aren't listed, moved or taken away one by one;
 - the panels of the chains a Group's Bus router picks between (#889): the same, and no widget
   can be made to show for one chain alone;
+- what Timing opens (#903): its button moves, its panel stays as generated;
 - typing a text on the controller (a text is shown);
 - one tab alone of what Perform shows on every tab (its strip).
 
@@ -597,8 +601,8 @@ panel, with only what the control can play in it.
 - It shows on every tab of the page, or, one that follows the tabs, on those it has a parameter
   for; with **This tab** picked, on the tab shown alone, which plays its own parameter.
 - A copy (`"from"`: the generator's widget) of what follows its page's tabs or its output's
-  routing, a Perform side's control or card or a Nest control (a crosspoint too), is added to that
-  page alone, on the tabs its original shows on; a Salvo's button goes on any page. Its `"of"` setting names the original. A Nest control's copy
+  routing, a Perform side's control or card or a Source panel control (a crosspoint too), is added to that
+  page alone, on the tabs its original shows on; a Salvo's button goes on any page. Its `"of"` setting names the original. A Source panel control's copy
   stands in the one place it was put, whatever its output routes. On any other page the row
   is greyed and says so.
 
@@ -700,7 +704,7 @@ out:
   (`groups.on_controller`: the flag that was `"touchosc": false`, still read under that name).
 - **A module** brings its parameters but those its instance marks off, per parameter:
   `"on_controller": {"zoom": false}` on the instance (`controller_flag.py`). The generator leaves
-  such a parameter off its pages, the strip and a Nest page's marks; it is not counted as left
+  such a parameter off its pages, the strip and a Source panel's marks; it is not counted as left
   out, and it still answers over OSC and MIDI.
 
 Built: **a module's card whole** (the Library's "Copy from Setup" places, "uvc1 geo · the whole card"; `{"do": "add", "from": the
@@ -736,9 +740,9 @@ a step of Undo ("Leave Rings zoom off the controller"); the edit is `{"op": "on_
 (edits.py). It changes the generated pages at once, and what is added whole after it; an edited
 page's widgets stay.
 
-## Worked example: an edited Nest page
+## Worked example: an edited Source panel
 
-The Nest page as the generator would build it for a Matrix `matrix1` feeding the sides' pickers,
+The Source panel as the generator would build it for a Matrix `matrix1` feeding the sides' pickers,
 then edited: the user moved the Salvo row under the faders, added a Viewer tile for Side A and a
 label. Its two tabs are the Matrix's outputs 1 and 2 (Nest One, Nest Two), so the destination
 panel and its Salvo row serve both. A generated Perform page and an empty tray are shown with it.
@@ -759,7 +763,7 @@ panel and its Salvo row serve both. A generated Perform page and an empty tray a
     },
     {
       "id": "nest",
-      "title": "Nest",
+      "title": "Source panel",
       "menu": "inputs",
       "colour": {"role": "slot", "index": 3},
       "ownership": "edited",
@@ -814,8 +818,8 @@ panel and its Salvo row serve both. A generated Perform page and an empty tray a
 Read it as the renderers will:
 
 - The top bar shows Perform (the generated page, rebuilt from the patch as today) and an Inputs ▾
-  menu with one tile, Nest, in slot colour 3.
-- On the Nest page the tab row picks Nest One or Nest Two. With Nest One picked, the panel plays
+  menu with one tile, Source panel, in slot colour 3.
+- On the Source panel the tab row picks Nest One or Nest Two. With Nest One picked, the panel plays
   `matrix1`'s output 1: its Filter's Sources in the 5x5 grid, the routed one lit, the Sources
   after 25 in a row, and under them up to 7 faders and the XY pads of the routed input's
   Performance marks. Everything in `tab` colour takes slot colour 3; with Nest Two picked, slot

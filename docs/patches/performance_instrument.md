@@ -119,7 +119,7 @@ send on Mirrors and asks nothing: the crosspoint is saved in it.
 | Group | Its Controls (`/lumensynth/<group>/<control>`) |
 |---|---|
 | **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
-| **ndi_ptz** | the same without `x`, `y` and `zoom`, plus the camera's own: `pan`, `tilt`, `ptz_zoom`; `focus_mode` (autofocus) and `focus` (where the focus is, near to far: set it with autofocus off; with it on, it follows the camera, and its wheel says AUTO). On both controllers `ptz_zoom` and `focus` are wheels: two full drags take either from one end of its range to the other; `exposure_mode`, and `iris`, `shutter` and `gain` (with the exposure on manual; iris and shutter also in their priority mode); `max_speed` (how fast it pans, tilts and zooms); `preset`, `recall`. Its Nest page plays the camera only, laid out as the head on its Setup page, with buttons 1-8 for its presets (a tap recalls, a hold stores); its colour and geometry are on its Setup page |
+| **ndi_ptz** | the same without `x`, `y` and `zoom`, plus the camera's own: `pan`, `tilt`, `ptz_zoom`; `focus_mode` (autofocus) and `focus` (where the focus is, near to far: set it with autofocus off; with it on, it follows the camera, and its wheel says AUTO). On both controllers `ptz_zoom` and `focus` are wheels: two full drags take either from one end of its range to the other; `exposure_mode`, and `iris`, `shutter` and `gain` (with the exposure on manual; iris and shutter also in their priority mode); `max_speed` (how fast it pans, tilts and zooms); `preset`, `recall`. Its Source panel plays the camera only, laid out as the head on its Setup page, with buttons 1-8 for its presets (a tap recalls, a hold stores); its colour and geometry are on its Setup page |
 | **fx_loop** (FX return) | each chain's, a panel of the FX return tab: Feedback's `trails` (its decay), `fb_zoom`, `fb_rotate`, `fb_hue`, `fb_x`, `fb_y`; Twirl's `twirl` (its angle), `twirl_radius`, `twirl_x`, `twirl_y`; the Kaleidoscope's `segments`, `kaleido_rotate`, `kaleido_spin`, `kaleido_zoom`, `kaleido_x`, `kaleido_y`; RGB shift's `rgb_turn` (its rotate), `rgb_red`, `rgb_green`, `rgb_blue`; Edges' `edge_level` (its threshold), `edge_softness`, `edge_width`, `edge_glow`; Delay's `echo` (in beats), `delay_taps`, `delay_hue`, `delay_regen`, `delay_freeze`; MilkDrop's `send_mix` (how strongly it draws the sent picture in), `preset_zoom`, `preset_rotation`, `preset_warp`, `preset_decay`, `preset_bypass`; then `return` (the FX return's level over the whole picture: the strip's FX return) and `return_blend` (its blend: Alpha, Add, Screen and the Compositor's others); which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; what the chains are sent is the Source matrix's FX send, `/lumensynth/sources/output8` (29, Mirrors, where it starts: the whole picture) |
 | **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror`, `s1_black`, `s1_white`, `s1_threshold`, `s1_softness` (its Luma key) and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `invert`, `x`, `y`, `zoom`, `rotate`; on its TouchOSC page also the logo's blend, the Composition's `logo_mode` (`/lumensynth/composition/logo_mode`) |
@@ -144,8 +144,8 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - **Inputs outside the sides.** A camera's colour and geometry are set once for the room and the
   plate, not twice, once per side. The sides pick from the conditioned pictures.
 - **One Matrix, single-destination outputs.** Each output is one slot of the pickers, so a slot
-  keeps its place on the controller while what plays there changes: the TouchOSC layout's Nest
-  page shows an output's crosspoint as the rig's 25 buttons, and the faders under them follow what
+  keeps its place on the controller while what plays there changes: the TouchOSC layout's Source
+  panel shows an output's crosspoint as the rig's 25 buttons, and the faders under them follow what
   is routed. Clips and generators enter raw: each side's source Color and Geometry condition what
   a layer picks. The Matrix comes before everything it feeds in the patch, so the Re-entries'
   wires are the ones that close their loops (one frame behind) and nothing upstream waits.
@@ -177,7 +177,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Effects (it reads the wiring, not the names); a chain's Controls are the Group's Controls on
   that chain's Effects, so add or drop one in the Group's Controls. The router's buttons are named
   after each chain's last Effect (Twirl, RGB shift, Delay, Preset), as every Bus router's inputs
-  are. With FX return routed in a slot, the Nest page plays one fader an Effect, as it did: the
+  are. With FX return routed in a slot, the Source panel plays one fader an Effect, as it did: the
   panel's other Controls carry no Performance mark (`"performance"` on the chains' Effects), so
   they stay off it.
 - **The FX return's level comes after the Mirrors** (scoobiekw/MagicLumenSynth#882). As a Source
@@ -322,7 +322,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - Load the Safe: Cam 1 Salvo (`/lumensynth/destinations/salvo/load "Safe: Cam 1"`): the Projector
   shows Cam 1 and the processing stops; load Show to bring the program back.
 - Open `patches/performance_instrument.tosc` (File > Export TouchOSC layout for this patch makes
-  it again) in TouchOSC: the master row's Cam 1 ... FX send and Aux tabs, along the bottom, share the Nest page, the output's
+  it again) in TouchOSC: the master row's Cam 1 ... FX send and Aux tabs, along the bottom, share the Source panel, the output's
   25 Sources as the rig's grid with the Re-entries under them and the routed generator's faders
   under those; Perform is the strip and the sides' pages, the FX return's among them, its level under its tab; Setup holds the inputs and Routing.
 - Colour the moire patterns (Spiral, Circles, Zone plate): Inputs ▾ > **Colours** has a card for each, a
@@ -336,7 +336,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   packed from the first button, and Deck 1's its own list: so 25 buttons can serve more than 25
   Sources (a Source wired past 25 that isn't a Re-entry joins the list). It only hides: every
   Source still routes. Type a name and **Save filter set** to keep it in the patch; a button per
-  Filter set appears on the Nest page, over the faders, and loads it (`/lumensynth/sources/filterset/load
+  Filter set appears on the Source panel, over the faders, and loads it (`/lumensynth/sources/filterset/load
   <name>`); over OSC, `/lumensynth/sources/filter/output4 13 0` leaves Plasma off Deck 1's panel and
   `.../filter/clear` shows everything again.
 

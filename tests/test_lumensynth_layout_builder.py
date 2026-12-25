@@ -671,11 +671,11 @@ def test_an_edit_is_kept_by_the_patch_shown_by_the_served_layout_and_undone(runn
     assert builder.editor is None
 
 
-PANEL_ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"         # the PTZ camera's panel on the Nest page: its Zoom
+PANEL_ZOOM = "nest:sources/fader/ndi_ptz_head/zoom"         # the PTZ camera's panel on the Source panel: its Zoom
 
 
 def test_a_ptz_panels_control_is_moved_removed_and_undone_like_any_other_widget(running):
-    """scoobiekw/MagicLumenSynth#840: the camera's panel on the Nest page is widgets of the
+    """scoobiekw/MagicLumenSynth#840: the camera's panel on the Source panel is widgets of the
     document, so the builder moves and removes its controls, and both controllers are served it:
     the control where the document has it, still shown only while its input is routed."""
     host, builder = running
@@ -687,14 +687,14 @@ def test_a_ptz_panels_control_is_moved_removed_and_undone_like_any_other_widget(
     why = {w["id"]: w["why"] for p in state["palette"] for w in p["widgets"]}
     assert "follows its output's routing" in why[PANEL_ZOOM]            # not one to add elsewhere yet
 
-    state = builder.edit("tablet", {"do": "move", "page": "nest:sources", "id": PANEL_ZOOM, "frame": [600, 96, 40, 202]})
+    state = builder.edit("tablet", {"do": "move", "page": "nest:sources", "id": PANEL_ZOOM, "frame": [600, 96, 51, 202]})
     assert state["undo"] == "Move Zoom" and state["notes"] == [] and state["nodes"][PANEL_ZOOM][0] == fader
     moved, at = placed(state["doc"], "nest:sources")[PANEL_ZOOM]
-    assert at == [600, 96, 40, 202] and moved["settings"]["inputs"] == [3]
+    assert at == [600, 96, 51, 202] and moved["settings"]["inputs"] == [3]
     kept = owned(host.patch()[controller_layout.FIELD], "nest:sources")
     assert [s for s, o in kept.items() if o == controller_layout.EDITED] == [None]      # the page's own: every tab shows it
     served = placed(layout_tree.from_tree(builder.layout.root), "nest:sources")[PANEL_ZOOM]
-    assert served[1] == [600, 96, 40, 202] and served[0]["settings"]["inputs"] == [3]
+    assert served[1] == [600, 96, 51, 202] and served[0]["settings"]["inputs"] == [3]
     assert every(builder.layout.root)[fader][3:5] == before[fader][3:5]                 # it plays what it played
 
     state = builder.edit("tablet", {"do": "remove", "page": "nest:sources", "id": PANEL_ZOOM})
@@ -1158,9 +1158,56 @@ def test_the_layout_editors_window_edits_on_this_computer_whatever_allow_editing
         assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]["undo"] == "Remove Saturation"
         tablet.send({"edit": "take"})
         assert "Allow editing" in tablet.until(lambda m: "editing" in m, timeout=10)["error"]
-        assert controller.editor_open() and len(controller.status()["clients"]) == 1      # the tablets'
+        assert controller.window_open() and len(controller.status()["clients"]) == 1      # the tablets'
     finally:
         tablet.close()
+        editor.close()
+
+
+def test_the_controller_window_is_refused_every_edit_whatever_allow_editing_says(served):
+    # scoobiekw/MagicLumenSynth#906: by the host, not only by a page that hides the button
+    host, builder, controller = served
+    builder.offered = lambda: True
+    window, editor = Page(controller.port, query="&host=play"), Page(controller.port, query="&host=1")
+    before = json.dumps(builder.layout.root)
+    try:
+        assert window.until(lambda m: "hello" in m)["hello"]["edit"] is False
+        assert editor.until(lambda m: "hello" in m)["hello"]["edit"] is True
+        remove = {"do": "remove", "page": "perform", "id": SATURATION}
+        for asked in ("begin", "take", remove, {"do": "undo"}):
+            window.send({"edit": asked})
+            answer = window.until(lambda m: "editing" in m, timeout=10)
+            assert answer["editing"] is None and "only plays" in answer["error"] and "held" not in answer
+        assert builder.editor is None and json.dumps(builder.layout.root) == before
+        editor.send({"edit": "begin"})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]
+        window.send({"edit": "take"})                   # nor does it take the turn from the editor
+        assert window.until(lambda m: "editing" in m, timeout=10)["editing"] is None
+        controller.tell_editing()                       # what one may do is not told to the other
+        assert window.until(lambda m: "edit" in m, timeout=web_controller.LAYOUT_EVERY * 3) is None
+        editor.send({"edit": remove})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]["undo"] == "Remove Saturation"
+    finally:
+        window.close()
+        editor.close()
+
+
+def test_the_controller_window_follows_the_editors_edits_and_stays_when_it_closes(served):
+    # scoobiekw/MagicLumenSynth#906
+    host, builder, controller = served
+    window, editor = Page(controller.port, query="&host=play"), Page(controller.port, query="&host=1")
+    try:
+        synced(window, parts=True)
+        synced(editor, parts=True)
+        editor.send({"edit": "begin"})
+        assert editor.until(lambda m: "editing" in m, timeout=10)["editing"]
+        editor.send({"edit": {"do": "remove", "page": "perform", "id": SATURATION}})
+        assert window.until(lambda m: "layout" in m, timeout=10)["layout"]["version"] == builder.layout.version
+        editor.close()
+        window.send({"ping": 1})
+        assert window.until(lambda m: "pong" in m, timeout=10) and controller.window_open()
+    finally:
+        window.close()
         editor.close()
 
 
@@ -1240,6 +1287,21 @@ def test_the_layout_editors_page_starts_in_edit_mode_by_itself(served):
         wait_for_the_layout(b)
         until_true(b, f"{BUILDER}.on && {BUILDER}.items.length > 20", why="the editor's window never started editing")
         assert b.evaluate("getComputedStyle(document.getElementById('edone')).display") == "none"
+
+
+@in_a_browser
+def test_the_controller_windows_page_plays_and_offers_no_editing(served):
+    # scoobiekw/MagicLumenSynth#906: no Edit button, no bar, no key, though Allow editing is on
+    host, builder, controller = served
+    builder.offered = lambda: True
+    with page_probe.Browser(web_controller.player_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+        until_true(b, "document.getElementById('conn').textContent.endsWith('ms')", why="the page never heard back from the host")
+        for name in ("ebtn", "ebar"):
+            assert b.evaluate(f"getComputedStyle(document.getElementById('{name}')).display") == "none"
+        b.evaluate("document.getElementById('ebtn').click()")       # and if it is reached all the same, nothing starts
+        time.sleep(1)
+        assert not b.evaluate(f"{BUILDER}.on") and builder.editor is None
 
 
 @in_a_browser
@@ -1601,7 +1663,7 @@ def test_the_page_adds_a_modules_card_whole_from_add(served):
         name = source["id"].rsplit("/", 1)[1].replace("_", " ") + " · the whole card"
         offered = "[...document.querySelectorAll('#elist button')]"
         assert any(t.startswith(name) and "(container)" not in t for t in b.evaluate(f"{offered}.map(e => e.textContent)"))
-        assert b.evaluate(f"{offered}.some(e => e.disabled)")                           # a Nest card's controls belong to their own page
+        assert b.evaluate(f"{offered}.some(e => e.disabled)")                           # a Source panel card's controls belong to their own page
         b.evaluate(f"{offered}.find(e => e.textContent.startsWith({json.dumps(name)})).click()")
         until_true(b, f"({BUILDER}.selected || '').startsWith('added/container/')", why="the added card never came back selected")
         card = b.evaluate(f"{BUILDER}.selected")

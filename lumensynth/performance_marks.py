@@ -18,7 +18,7 @@ for one are.
 
 The edit op (edits.py; compiles nothing, a step of the node graph's Undo):
     {"op": "mark_for_performance", "param": [instance, parameter], "marked": true|false}
-The Parameters pane toggles it: right-click a parameter > Show on Nest page when routed.
+The Parameters pane toggles it: right-click a parameter > Show on Source panel.
 """
 from .manifest import ManifestError
 

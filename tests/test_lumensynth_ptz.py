@@ -201,6 +201,68 @@ def test_zoom_speed_mode_drives_and_stops():
     assert m.commands["zoom"] == visca.zoom_stop()
 
 
+def test_a_zoom_set_in_speed_mode_goes_there_and_a_push_of_the_rocker_takes_over():
+    """A controller's zoom buttons and fader set `zoom`; in speed mode the head used to put it back."""
+    for profile in (TONGVEO, SONY):             # one zoom is driven there, the other sent there
+        d, now = contact(profile), 0.1
+        speed = {**DEFAULTS, "zoom_mode": "speed", "max_speed": 1.0}
+        assert d.step(speed, FULL, 1 / 60, now, HERE).commands == {}
+        m = d.step({**speed, "zoom": 0.5}, FULL, 1 / 60, now + 0.02, HERE)
+        assert "zoom" in m.commands and "zoom" not in m.adopt
+        m = d.step({**speed, "zoom": 0.5}, FULL, 1 / 60, now + 0.04, {**HERE, "zoom": 0.05})
+        assert "zoom" not in m.adopt            # still on its way: not put back to where it is
+        m = d.step({**speed, "zoom": 0.5, "zoom_speed": 1.0}, FULL, 1 / 60, now + 0.06, {**HERE, "zoom": 0.1})
+        assert d.sent["zoom"] == visca.zoom_drive(1, 7) and m.adopt["zoom"] == pytest.approx(0.1)
+        d.step({**speed, "zoom": 0.1}, FULL, 1 / 60, now + 0.08, {**HERE, "zoom": 0.1})
+        m = d.step({**speed, "zoom": 0.1}, FULL, 1 / 60, now + 0.1, {**HERE, "zoom": 0.3})      # moved by something else
+        assert m.commands == {} and m.adopt["zoom"] == pytest.approx(0.3)
+
+
+def test_a_zoom_set_in_speed_mode_to_where_the_camera_was_found_goes_there():
+    d, there = contact(), {**HERE, "zoom": 0.2}             # found at 0, then sent to 0.2
+    speed = {**DEFAULTS, "zoom_mode": "speed", "max_speed": 1.0}
+    d.step(speed, FULL, 1 / 60, 0.1, HERE)
+    for n in range(120):
+        m = d.step({**speed, "zoom": 0.2}, FULL, 1 / 60, 0.2 + n / 60, there)
+    assert m.commands == {} and "zoom" not in m.adopt
+    m = d.step(speed, FULL, 1 / 60, 2.3, there)             # all the way out again
+    assert m.commands["zoom"][:4] == b"\x81\x01\x04\x07" and "zoom" not in m.adopt
+
+
+def test_a_zoom_set_in_speed_mode_arrives():
+    d, lens, now, zoom = Drive(TONGVEO), Lens(at=0.0), 0.0, 0.0
+    p = {**DEFAULTS, "zoom_mode": "speed", "max_speed": 1.0}
+    for n in range(60 * 12):
+        now += 1 / 60
+        if n == 30:
+            zoom = 0.4
+        lens.advance(now, 1 / 60)
+        m = d.step({**p, "zoom": zoom}, FULL, 1 / 60, now, {**HERE, "zoom": lens.at / 1437})
+        zoom = m.adopt.get("zoom", zoom)
+        if "zoom" in m.commands:
+            lens.send(m.commands["zoom"], now)
+    assert lens.at / 1437 == pytest.approx(0.4, abs=0.02) and zoom == pytest.approx(0.4, abs=0.02)
+
+
+def test_a_zoom_that_doesnt_move_is_asked_again_then_given_up():
+    d, p = contact(), {**DEFAULTS, "zoom": 0.5}
+    drives, zoom = 0, 0.5
+    for n in range(1, 60 * 6):
+        m = d.step({**p, "zoom": zoom}, FULL, 1 / 60, n / 60, HERE)
+        zoom = m.adopt.get("zoom", zoom)
+        drives += m.commands.get("zoom", b"")[:4] == b"\x81\x01\x04\x07" and m.commands["zoom"] != visca.zoom_stop()
+    assert 3 <= drives <= 6 and zoom == 0.0 and d.zoom_stuck == 0.0
+    d.step({**p, "zoom": 0.0}, FULL, 1 / 60, 7.0, {**HERE, "zoom": 0.1})
+    assert d.zoom_stuck is None
+
+
+def test_a_speed_left_on_in_a_patch_is_zeroed_when_the_camera_is_found():
+    d = Drive(TONGVEO)
+    left = {**DEFAULTS, "pan_mode": "speed", "pan_speed": -0.09, "zoom_mode": "speed", "zoom_speed": 1.0}
+    m = d.step(left, FULL, 0.0, 0.0, HERE)
+    assert m.commands == {} and m.adopt == {**HERE, "pan_speed": 0.0, "zoom_speed": 0.0}
+
+
 class Lens:
     """A zoom as the Tongveo's behaves: `lag` seconds before a command takes effect, readback in
     steps, and an absolute move that comes to rest before the next one starts."""
@@ -402,6 +464,25 @@ def test_the_client_reads_back_and_its_commands_move_the_camera():
             client.send("pan_tilt", visca.pan_tilt_absolute(1400, 2000))
             assert wait_for(lambda: client.status()["readback"]["pan"] == 1400)
             assert cam.controls and cam.controls[0][1] == b"\x01"     # it reset the sequence first
+        finally:
+            client.close()
+
+
+def test_a_lost_answer_never_puts_the_focus_in_the_zooms_place():
+    """Their answers look alike: one lost used to have each take the other's from then on."""
+    with FakeCamera(zoom=850, focus=724) as cam:
+        client = visca.Client(("127.0.0.1", cam.port), inquiries=("pan_tilt", "zoom", "focus"))
+        try:
+            assert wait_for(lambda: {"zoom", "focus"} <= set(client.status()["readback"]))
+            seen = set()
+            for _ in range(3):
+                cam.lose.append(visca.ZOOM_INQUIRY)
+                end = time.monotonic() + 0.9
+                while time.monotonic() < end:
+                    rb = client.status()["readback"]
+                    seen.add((rb["zoom"], rb["focus"]))
+                    time.sleep(0.01)
+            assert not cam.lose and seen == {(850, 724)}
         finally:
             client.close()
 
@@ -775,6 +856,53 @@ def test_a_head_whose_camera_answers_keeps_ndi_out_of_it(ctx):
         host.apply_control_message("/lumensynth/ptz1/pan_speed", [0.5])
         _frames(host, 0.2, t0)
         assert host.graph.values(host.graph.instances["ndi1"])["pan_speed"] == 0.0
+    finally:
+        host.release()
+        cam.close()
+
+
+def test_ndi_in_sends_nothing_while_the_head_beside_it_has_the_camera(ctx):
+    """Two at once drove one camera, and its lens control hung (2026-12-24)."""
+    fake, cam = FakePtz(), FakeCamera()
+    host, t0 = _beside_ndi(ctx, cam.address), time.monotonic()
+    try:
+        host.service("ndi1", "ndi")._ptz = lambda inst, params: host.service("ndi1", "ndi").ptz.tick(
+            inst, params, types.SimpleNamespace(source="Cam", ptz_target=lambda: fake), host.graph.frame_time)
+        host.watch(["ndi1"])
+        ndi = host.service("ndi1", "ndi").ptz
+        assert _frames(host, WAIT, t0, until=lambda: ndi.report()["yields"])
+        _frames(host, 0.3, t0)
+        fake.calls.clear()
+        host.apply_control_message("/lumensynth/ndi1/pan_speed", [1.0])
+        host.apply_control_message("/lumensynth/ndi1/zoom", [0.7])
+        _frames(host, 0.6, t0)
+        assert not fake.calls
+        host.apply_control_message("/lumensynth/ndi1/stop", [])             # but Stop always stops
+        assert _frames(host, 1.0, t0, until=lambda: ("pan_and_tilt", (0.0, 0.0)) in fake.methods())
+        host.apply_control_message("/lumensynth/ptz1/address", ["none"])    # VISCA is gone: NDI takes over
+        assert _frames(host, WAIT, t0, until=lambda: not ndi.report()["yields"])
+        _frames(host, 0.2, t0)
+        host.apply_control_message("/lumensynth/ptz1/pan_mode", ["speed"])
+        host.apply_control_message("/lumensynth/ptz1/pan_speed", [1.0])
+        assert _frames(host, 1.0, t0, until=lambda: any(m == "pan_and_tilt" and a[0] < 0 for m, a in fake.methods()))
+    finally:
+        host.release()
+        cam.close()
+
+
+def test_a_focus_speed_held_at_its_end_stops_pushing(ctx):
+    cam = FakeCamera(focus=724)                             # its near end
+    host, t0 = _beside_ndi(ctx, cam.address), time.monotonic()
+    try:
+        head = host.service("ptz1", "ptz")
+        host.graph.instances["ptz1"].values.set("profile", ["Tongveo"], now=True)
+        assert _frames(host, WAIT, t0, until=lambda: head.settings is not None and head.settings.last is not None)
+        host.apply_control_message("/lumensynth/ptz1/focus_mode", ["manual"])
+        host.apply_control_message("/lumensynth/ptz1/focus_speed", [-1.0])
+        assert _frames(host, 1.0, t0, until=lambda: visca.focus_drive(-1, 7) in cam.commands_since())
+        assert _frames(host, 5.0, t0, until=lambda: cam.commands_since()[-1] == visca.focus_drive(0))
+        host.apply_control_message("/lumensynth/ptz1/focus_speed", [1.0])   # the other way is free
+        assert _frames(host, 1.0, t0, until=lambda: visca.focus_drive(1, 7) in cam.commands_since())
     finally:
         host.release()
         cam.close()

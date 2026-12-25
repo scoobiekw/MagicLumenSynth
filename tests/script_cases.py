@@ -196,6 +196,12 @@ case("POPOUT", "a tab picked shows its own output's, in its colour; Close closes
 case("POPOUT_CLOSE", "a press tells the popout's button", node("ctl", tag="pop"), [
     press(), expect({"pop.notified": [["close"]]}), release(), expect({"pop.notified": []})], elsewhere=[node("pop")])
 
+case("TIMING", "a press shows the panel its tag names, and another hides it", node("timing", tag="timing_panel"), [
+    press(), expect({"timing_panel.visible": True}, sent=[]), release(), expect({"timing_panel.visible": True}),
+    press(), expect({"timing_panel.visible": False})], around=[node("timing_panel", "GROUP", visible=False)])
+case("TIMING", "the panel's Close hides it", node("ctl", tag="timing_panel"), [
+    press(), expect({"timing_panel.visible": False}), release(), expect(sent=[])], elsewhere=[node("timing_panel", "GROUP")])
+
 case("XY_SOURCE", "a punch routes its input and goes back to the destinations", node("ctl", tag=f"{OUT2} 3 0"), [
     init(), press(), expect({"group.notified": [["back"]]}, sent=[[OUT2, [3]]])])
 case("XY_SOURCE", "held, it confirms and goes back", node("ctl", tag=f"{OUT2} 3 0.6"), [
@@ -527,6 +533,13 @@ case("CAMERA", "shows its panel while the tab's output routes its input, its con
      around=[node("cam", "GROUP", children=[
          node("pan", "XY", color=BASE), node("head_card", "BOX", color=(*BASE, 0.13), interactive=False),
          label("pan_name", interactive=False, color=WHITE)])])
+case("CAMERA", "a rocker's value's bar, which takes no touch, is in the tab's colour as its buttons are; another such bar isn't",
+     node("cam_routes", tag=f"{OUT1}=3\ninput 3", messages=(True,)), [
+         init(), target(1, 1, (1, 0.8, 0.6)),
+         expect({"zoom.color": [1, 0.8, 0.6], "zoom_up.color": [1, 0.8, 0.6], "meter.color": list(BASE)})],
+     around=[node("cam", "GROUP", children=[
+         node("zoom", "FADER", color=BASE, interactive=False), node("zoom_up", color=BASE),
+         node("meter", "FADER", color=BASE, interactive=False)])])
 case("CAMERA", "a chain's panel shows while its Bus router has its input on Program, with no tab to tell it (#889)",
      node("p_chain2_routes", tag="/lumensynth/r/program=1\ninput 2", visible=False), [
          init(), expect({"p_chain2.visible": False}),

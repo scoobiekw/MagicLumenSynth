@@ -1366,7 +1366,7 @@ B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while
     active = value[0];
     const p = panel();
     if (p && value[2] !== undefined) {
-      for (const c of p.children) if (c.interactive || c.name.includes("_card") || p.findByName(c.name + "_wheel")) c.color = Color(value[2], value[3], value[4], c.color.a);
+      for (const c of p.children) if (c.interactive || c.name.includes("_card") || p.findByName(c.name + "_wheel") || p.findByName(c.name + "_up")) c.color = Color(value[2], value[3], value[4], c.color.a);
     }
     show();
   };
@@ -1382,7 +1382,7 @@ B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while
   };
 };
 
-B.POPOUT = (self, env) => {        // a Nest page's button for the panel of what its tab's output routes (its colours, ...)
+B.POPOUT = (self, env) => {        // a Source panel's button for the panel of what its tab's output routes (its colours, ...)
   let crosspoints = [], routed = {}, panels = {}, names = {}, labels = null, active = 1, open = false, pointed = null;
   function parse() {
     crosspoints = [];
@@ -1463,6 +1463,14 @@ B.POPOUT_CLOSE = (self, env) => {
     if (key !== "x" || self.values.x < 0.5) return;
     const b = self.parent.parent.findByName(self.tag) || root.findByName(self.tag, true);
     if (b) b.notify("close");
+  };
+};
+
+B.TIMING = (self, env) => {        // the Timing popout's button and its Close
+  env.onValueChanged = key => {
+    if (key !== "x" || self.values.x < 0.5) return;
+    const p = self.parent.findByName(self.tag) || root.findByName(self.tag, true);
+    if (p) p.visible = !p.visible;
   };
 };
 
@@ -1566,6 +1574,7 @@ const MARKERS = [
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],
   ["POPOUT", "-- A Nest page's popout button for MagicLumenSynth"],
   ["POPOUT_CLOSE", "-- A Nest page's popout's Close for MagicLumenSynth"],
+  ["TIMING", "-- Shows and hides a panel for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],
   ["XY_BACK", "-- A modal XY router panel's Back"],

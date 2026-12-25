@@ -9,13 +9,15 @@ Its own small HTTP server, on every network, while File > Settings > Web control
 the controller page and nothing else: the app's page server stays on 127.0.0.1, since its /api
 can quit the app and change settings. Every request carries the pairing code (?k=CODE, in the QR
 code's link); one without it is refused, and an address that keeps guessing is refused outright
-for a while (FAILS within FAIL_WINDOW s).
+for a while (pairing.py).
 
     GET /?k=CODE               the controller page (web_controller.html, its scripts in controller_page/: page_source.py)
     GET /manifest.json?k=CODE  for Add to Home Screen: standalone, landscape, starting at the link
     GET /?k=CODE&host=1        the same page as the layout editor's window on this computer (window.py, #688): it
                                starts in edit mode, and may edit whatever Allow editing says. Only a page
                                this computer opens over 127.0.0.1 is taken for it (&host=1 on its /ws too)
+    GET /?k=CODE&host=play     the same page as the Controller window on this computer (#906): it only plays, and the
+                               host refuses its edits whatever Allow editing says (&host=play on its /ws too)
     GET /ws?k=CODE&c=PAGE      a WebSocket (RFC 6455; the framing is viewer_feed.py's). PAGE: the page's
                                own id, made once each time it loads: its new socket replaces an old
                                one of its own the host hasn't seen go yet (Wi-Fi dropped, #686)
@@ -100,7 +102,6 @@ and Salvo, a Router's inputs). This adapter keeps those its layout listens on; o
 for every page at once, lists the Host once a tick, diffs for each page and sends what changed. At
 most MAX_CLIENTS pages at once (the maintainer expects two: a main tablet and a backup).
 """
-import hmac
 import io
 import json
 import logging
@@ -132,6 +133,7 @@ from .layout_builder import Held
 from .messages import PREFIX
 from .osc import SYNC
 from .osc import address_key
+from .pairing import Pairing
 from .served_layout import Moves
 from .served_layout import Parts
 from .served_layout import ServedLayout
@@ -159,7 +161,6 @@ MAX_BATCH = 256                 # control messages in one frame from a page
 IDLE = 20.0                     # s a page may say nothing before it counts as gone (it pings every 2 s)
 TOUCH_KEPT = 20                 # touch-to-Output samples a page's median is of
 SEND_WAIT = 5.0                 # s a send may block (a page whose Wi-Fi went) before that page is dropped
-FAILS, FAIL_WINDOW = 10, 60.0   # wrong pairing codes from one address before it is refused for a while
 CLOSE_GOING, CLOSE_FULL, CLOSE_CODE, CLOSE_REPLACED = 1001, 1013, 4001, 4002
 #                               WebSocket close codes: stopping, too many, new code, the page's new socket
 ROUTE_PROBE = "10.255.255.255"  # an address no packet goes to: asks which network the default route takes
@@ -182,9 +183,21 @@ def controller_url(host, port, code):
     return f"http://{host}:{port}/?k={quote(code)}"
 
 
+def addresses():
+    """This computer's address on each of its networks, the one to give others first."""
+    ips, first, cabled = lan_addresses(), route_to(ROUTE_PROBE), wired()
+    # Ethernet, then the network the default route leaves by: a virtual adapter's (Hyper-V, WSL) is rarely the tablet's
+    return sorted(ips, key=lambda ip: (ip not in cabled, ip != first)) or ["127.0.0.1"]
+
+
 def editor_url(port, code):
     """The layout editor's page: the controller's, opened on this computer to edit (Client.local)."""
     return f"http://127.0.0.1:{port}/?k={quote(code)}&host=1"
+
+
+def player_url(port, code):
+    """The Controller window's page: the controller's, opened on this computer to play alone (Client.plays)."""
+    return f"http://127.0.0.1:{port}/?k={quote(code)}&host=play"
 
 
 def manifest(code):
@@ -318,9 +331,10 @@ def changes_of(old, new):
 class Client:
     """One page's WebSocket: what it was last sent, and a lock for writing."""
 
-    def __init__(self, sock, peer, code, page="", local=False):
+    def __init__(self, sock, peer, code, page="", local=False, plays=False):
         self.sock, self.peer, self.code, self.page = sock, peer, code, page
-        self.local = local              # the layout editor's window, on this computer
+        self.local = local              # a window on this computer: the layout editor's or the Controller window
+        self.plays = plays              # the Controller window: it only plays, never edits
         self.last = {}                  # lower-case address -> args last sent
         self.version = None             # the layout version it has
         self.lock = threading.Lock()    # last and version: the feedback thread reads them
@@ -384,7 +398,8 @@ class WebController:
 
     def __init__(self, host, osc, code, layout=None, title=lambda: None, thumb=lambda iid: None, feed=None,
                  builder=None):
-        self.host, self.osc, self.code, self.title, self.thumb = host, osc, code, title, thumb
+        self.host, self.osc, self.title, self.thumb = host, osc, title, thumb
+        self.pairing = Pairing(code)
         self.builder = builder
         self.asked = {}                 # page id -> (the number of the last edit it asked, what went wrong or None): _once
         self.feed = feed                # the Viewer pop-out's pictures (controller_feed.ControllerFeed), or None
@@ -393,11 +408,9 @@ class WebController:
         self.lock = threading.Lock()
         self.server = None
         self.port = None
-        self.alone = False              # serving this computer alone, for the layout editor: the web controller is off
+        self.alone = False              # serving this computer alone, for its own windows: the web controller is off
         self.error = ""
         self._stop = threading.Event()
-        self._fails = {}                # ip -> [times of wrong codes]
-        self.old_code = None            # the code before New code: refused, but never counted as a guess
         self.feedback_frames = 0
         # what the layout's version listens on, and its {"layout"} message once made
         self.follow_lock = threading.Lock()
@@ -441,12 +454,12 @@ class WebController:
         return True
 
     def start_alone(self, port):
-        """Serve on `port` to this computer alone, for the layout editor while the web controller is
-        off. True if it serves."""
+        """Serve on `port` to this computer alone, for its own windows (the layout editor, the Controller
+        window) while the web controller is off. True if it serves."""
         return self.start(port, bind="127.0.0.1", alone=True)
 
-    def editor_open(self):
-        """Whether a layout editor's window has its socket open."""
+    def window_open(self):
+        """Whether a window on this computer (the layout editor, the Controller window) has its socket open."""
         with self.lock:
             return any(c.local and not c.closed for c in self.clients)
 
@@ -477,9 +490,7 @@ class WebController:
 
     def set_code(self, code):
         """Pair with `code` from now on: the pages paired with the old one are closed."""
-        if code != self.code:
-            self.old_code = self.code
-        self.code = code
+        self.pairing.renew(code)
         self._close_clients(CLOSE_CODE, lambda c: c.code != code)
         if self.feed is not None:
             self.feed.close(CLOSE_CODE, lambda c: c.code != code)
@@ -496,10 +507,7 @@ class WebController:
         """The page's link on each of this computer's networks (the first is the QR code's)."""
         if not self.port:
             return []
-        ips, first, cabled = lan_addresses(), route_to(ROUTE_PROBE), wired()
-        # Ethernet, then the network the default route leaves by: a virtual adapter's (Hyper-V, WSL) is rarely the tablet's
-        ips.sort(key=lambda ip: (ip not in cabled, ip != first))
-        return [controller_url(ip, self.port, self.code) for ip in ips or ["127.0.0.1"]]
+        return [controller_url(ip, self.port, self.code) for ip in addresses()]
 
     def status(self):
         """{"running", "port", "error", "urls", "clients": [{"peer", "rtt_ms", "touch_ms", "awake",
@@ -515,33 +523,16 @@ class WebController:
             out["viewers"] = self.feed.status() if running else []
         return out
 
-    # ------------------------------------------------------------ pairing
+    # ------------------------------------------------------------ pairing (pairing.py)
+    @property
+    def code(self):
+        return self.pairing.code
+
     def paired(self, ip, code):
-        """Whether `code` is the pairing code; a wrong one counts against `ip`, and an `ip` with
-        FAILS wrong ones in the last FAIL_WINDOW s is refused whatever it sends."""
-        now = time.monotonic()
-        with self.lock:
-            fails = [t for t in self._fails.get(ip, ()) if now - t < FAIL_WINDOW]
-            if len(fails) >= FAILS:
-                self._fails[ip] = fails
-                return False
-            ok = isinstance(code, str) and hmac.compare_digest(code.upper().encode(), self.code.encode())
-            if not ok and self.is_old(code):    # a page left open from before New code: not a guess
-                return False
-            if not ok:
-                fails.append(now)
-            if fails:
-                self._fails[ip] = fails
-            else:
-                self._fails.pop(ip, None)
-            if len(self._fails) > 1000:             # a sweep of addresses: keep the latest
-                self._fails = dict(list(self._fails.items())[-100:])
-        return ok
+        return self.pairing.paired(ip, code)
 
     def is_old(self, code):
-        """Whether `code` is the one New code replaced."""
-        return bool(self.old_code) and isinstance(code, str) and hmac.compare_digest(code.upper().encode(),
-                                                                                       self.old_code.encode())
+        return self.pairing.is_old(code)
 
     # ------------------------------------------------------------ the layout
     def _on_layout(self, version):
@@ -642,15 +633,15 @@ class WebController:
 
     @staticmethod
     def _places(clients):
-        """How many of MAX_CLIENTS `clients` take: the layout editor's window takes none."""
+        """How many of MAX_CLIENTS `clients` take: a window on this computer takes none."""
         return sum(not c.local for c in clients)
 
-    def attach(self, sock, peer, code, page="", local=False):
+    def attach(self, sock, peer, code, page="", local=False, plays=False):
         """Serve one page's WebSocket (after the handshake) until it closes. False: too many. A
         socket of the same `page` before it is closed: the page lost it (its Wi-Fi went, it slept)
-        and the host never heard it go, and it would hold a place for IDLE s. `local`: the layout
-        editor's window, on this computer."""
-        client = Client(sock, peer, code, page, local)
+        and the host never heard it go, and it would hold a place for IDLE s. `local`: a window
+        on this computer; `plays`: the Controller window, which never edits."""
+        client = Client(sock, peer, code, page, local, plays)
         with self.lock:
             old = [c for c in self.clients if page and c.page == page]
             self.clients = [c for c in self.clients if c not in old]
@@ -849,14 +840,15 @@ class WebController:
             return
         with self.lock:
             clients = [c for c in self.clients if not c.closed and c.may_edit is not None]
-        barred = {local: builder.barred(next(c for c in clients if c.local == local)) for local in {c.local for c in clients}}
+        kinds = {(c.local, c.plays): c for c in clients}        # one of each kind says it for the rest
+        barred = {kind: builder.barred(c) for kind, c in kinds.items()}
         holder = builder.editor
-        if holder is not None and barred.get(holder.local):     # looked at first: stop() waits for an edit being made
+        if holder is not None and barred.get((holder.local, holder.plays)):     # looked at first: stop() waits for an edit being made
             holder, why = builder.stop()
             if holder is not None:
                 holder.tell(None, error=why)
         for c in clients:
-            may = not barred[c.local]
+            may = not barred[c.local, c.plays]
             if may != c.may_edit:
                 c.may_edit = may
                 c.send({"edit": may})
@@ -1040,13 +1032,17 @@ def _handler(controller):
                 return self._send(200, page.encode(), "text/html; charset=utf-8")
             self._send(200, json.dumps(manifest(controller.code)).encode(), "application/manifest+json")
 
+        def _local(self, asked):
+            """Whether the page is a window on this computer (`asked`: its query, parsed)."""
+            return "host" in asked and self.client_address[0] == "127.0.0.1"
+
         def _socket(self, code):
             key = self.headers.get("Sec-WebSocket-Key")
             if not key or "websocket" not in (self.headers.get("Upgrade") or "").lower():
                 return self._send(400, b"a WebSocket", "text/plain")
             asked = parse_qs(urlsplit(self.path).query)
             page = (asked.get("c") or [""])[0][:32]
-            local = "host" in asked and self.client_address[0] == "127.0.0.1"
+            local = self._local(asked)
             if not local and controller.full(page):
                 return self._send(503, b"too many controllers", "text/plain")
             self.send_response(101)
@@ -1061,7 +1057,8 @@ def _handler(controller):
                 self.wfile.write(close_frame(CLOSE_CODE))
                 return
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page, local)
+            controller.attach(sock, f"{self.client_address[0]}:{self.client_address[1]}", code, page, local,
+                              plays=asked.get("host") == ["play"])
             self.close_connection = True
 
         def _viewers(self, code):
@@ -1078,7 +1075,8 @@ def _handler(controller):
             self.end_headers()
             self.wfile.flush()
             self.close_connection = True
-            client = controller.feed.attach(self.connection, f"{self.client_address[0]}:{self.client_address[1]}", code)
+            client = controller.feed.attach(self.connection, f"{self.client_address[0]}:{self.client_address[1]}", code,
+                                            self._local(parse_qs(urlsplit(self.path).query)))
             if client is None:
                 self.wfile.write(close_frame(CLOSE_FULL))
                 return

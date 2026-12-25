@@ -1,7 +1,7 @@
 """What runs (#69): only what is on air or watched does GPU work.
 
 An instance is on air, and runs every frame, only if its picture reaches
-  an Output (Video Out: an instance with a send), or
+  an Output (Video Out: an instance with a send) that isn't switched off (a Full Screen's On), or
   a watched instance (a Tracker: its service says, Service.watched), which measures every frame,
 following wires upstream, feedback wires included (a loop's memory is part of the picture). A
 Router passes on only its selected inputs, so the chains on its other inputs stay idle even
@@ -145,6 +145,11 @@ def _upstream(graph, keys):
     return reach([k for k in keys if k[0] in graph.instances], sources)
 
 
+def _outputs(graph):
+    """The ids of the Outputs that send: every one but a Full Screen switched off."""
+    return [inst.id for inst in graph.instances.values() if inst.send is not None and inst.send.sends(graph.values(inst))]
+
+
 def live(graph):
     """The ids of the instances on air: they run every frame (see the module docstring)."""
     return {iid for iid, _ in live_outputs(graph)}
@@ -153,8 +158,8 @@ def live(graph):
 def live_outputs(graph):
     """live, by output (as upstream_outputs): a Matrix's outputs that lead nowhere on air aren't
     among them, though the Matrix is on air for its others."""
-    return upstream_outputs(graph, [inst.id for inst in graph.instances.values()
-                                    if inst.send is not None or any(s.watched for s in inst.services)])
+    return upstream_outputs(graph, _outputs(graph) + [inst.id for inst in graph.instances.values()
+                                                      if any(s.watched for s in inst.services)])
 
 
 def seen(graph):
@@ -162,37 +167,43 @@ def seen(graph):
     Like live(), but following every Router's output ports, not only a Matrix's, so a Bus router
     passes on only the input its wired output shows: its Preview input, previewed to be ready for a
     Take (or when a Viewer shows it), isn't seen until the Take. Watched instances (a Tracker) aren't seen."""
-    found, done = set(), set()
-    todo = [(inst.id, None) for inst in graph.instances.values() if inst.send is not None]
+    return {iid for iid, _ in sent(graph)}
+
+
+def sent(graph):
+    """seen, with the way there: {(instance id, output port; None for an Output's own): {input port:
+    the (instance id, output port) wire it takes its picture from this frame}} of everything an
+    Output sends (now_playing.py walks it for where a Media shows)."""
+    found = {}
+    todo = [(iid, None) for iid in _outputs(graph)]
     while todo:
         key = todo.pop()
-        if key in done or key[0] not in graph.instances:
+        if key in found or key[0] not in graph.instances:
             continue
-        done.add(key)
-        found.add(key[0])
-        todo += [w for w in _feeds(graph, graph.instances[key[0]], key[1]) if w not in done]
+        found[key] = feeds = _feeds(graph, graph.instances[key[0]], key[1])
+        todo += [w for w in feeds.values() if w not in found]
     return found
 
 
 def _feeds(graph, inst, port):
-    """The (instance id, output port) wires inst's output `port` (None: every output) takes its
-    picture from this frame: _reads, by port."""
+    """{input port: the (instance id, output port) wire} inst's output `port` (None: every output)
+    takes its picture from this frame: _reads, by port."""
     if viewers.is_viewer(inst):
-        return []
+        return {}
     if graph.passes_through(inst):
         main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
-        return [tuple(inst.wires[main])] if main in inst.wires else []
+        return {main: tuple(inst.wires[main])} if main in inst.wires else {}
     if routers.of(inst) is not None:
         chosen = graph.selected(inst)
         shown = set(chosen.values()) if port is None else {chosen.get(port)}
         inputs = inst.manifest.input_ids
-        return [tuple(w) for p, w in inst.wires.items() if p in shown or p not in inputs]
+        return {p: tuple(w) for p, w in inst.wires.items() if p in shown or p not in inputs}
     unread = inst.manifest.unread
     out = set()
     if unread:
         values = graph.values(inst)
         out = {p for p, pid, low, high in unread if low <= values[pid] <= high}
-    return [tuple(w) for p, w in inst.wires.items() if p not in out]
+    return {p: tuple(w) for p, w in inst.wires.items() if p not in out}
 
 
 def previewed(graph, watching=()):

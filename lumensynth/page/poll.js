@@ -88,6 +88,8 @@ async function boot() {
   $("stageWhite").ondblclick = () => send(CFG.control.stage_white, CFG.stage_white_default);     // back to default
   for (let n = 1; n <= CFG.max_beats_per_bar; n++) $("beatsPerBar").append(new Option(n, n));
   $("beatsPerBar").onchange = e => send(CFG.control.beats_per_bar, Number(e.target.value));
+  for (const [when, name] of Object.entries(CFG.quantizes)) $("globalQuantize").append(new Option(name, when));
+  $("globalQuantize").onchange = e => send(CFG.control.quantize, e.target.value);
   $("tap").onclick = () => send(CFG.control.tap);
   $("clockOrder").onclick = () => menubar.settings("Clock sources");
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);

@@ -1,0 +1,24 @@
+  /* Now playing (#905): the app's pane and the page others open (now_playing.html) alike. Sized by
+     the width it has, so the time remaining reads across a desk on a phone and on a big screen. */
+  .np-list { container-type: inline-size; }
+  .np-line { border: 1px solid var(--line); border-left: 6px solid var(--good); border-radius: 6px; padding: 8px 10px 10px; margin-bottom: 8px; }
+  .np-line.still { border-left-color: var(--dim); } .np-line.still .np-bar span { background: var(--dim); }
+  .np-line.off { border-style: dashed; border-left-color: var(--dim); opacity: .75; }
+  .np-name { font-size: clamp(16px, 5cqi, 34px); font-weight: 600; line-height: 1.2; padding-bottom: .12em; overflow-wrap: anywhere;
+             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .np-where, .np-state { font-size: clamp(13px, 3.6cqi, 22px); color: var(--dim); }
+  .np-state { font-weight: 600; color: var(--warn); } .np-state:empty, .np-where:empty { display: none; }
+  .np-times { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 14px; font-variant-numeric: tabular-nums; }
+  .np-remaining { font-size: clamp(42px, 17cqi, 150px); line-height: 1.05; font-weight: 700; }
+  .np-total { font-size: clamp(14px, 4.4cqi, 30px); color: var(--dim); }
+  .np-last { font-size: clamp(14px, 4.4cqi, 30px); font-weight: 800; border: 2px solid; border-radius: 4px; padding: 0 8px; margin-left: auto; align-self: center; }
+  .np-last:empty { display: none; }
+  .np-bar { height: clamp(8px, 2cqi, 16px); background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .np-bar span { display: block; height: 100%; width: 0; background: var(--good); }
+  /* the last 30 and 10 seconds: a word and a frame, then the whole line turned light, whatever the colours do for you */
+  .np-line.last30 { border: 3px solid var(--warn); border-left-width: 14px; } .np-line.last30 .np-last { color: var(--warn); }
+  .np-line.last10 { border: 3px solid #fff; border-left-width: 22px; background: #fff; color: #000; }
+  .np-line.last10 :is(.np-where, .np-state, .np-total, .np-last) { color: #000; }
+  .np-line.last10 .np-bar { background: #bbb; } .np-line.last10 .np-bar span { background: #000; }
+  .np-none { color: var(--dim); font-size: clamp(14px, 4cqi, 24px); padding: 12px 0; }
+  .np-lost .np-line { opacity: .5; }

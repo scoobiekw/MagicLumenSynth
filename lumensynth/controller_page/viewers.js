@@ -3,6 +3,7 @@
 // each tile's source and the rate are this tablet's own (localStorage)
 const $ = id => document.getElementById(id);
 const CODE = new URLSearchParams(location.search).get("k") || "";
+const SEAT = new URLSearchParams(location.search).get("host");     // a window on this computer (base.js): it takes no tablet's place
 const SELECTED = "@selected", STORE = "lumen.viewers", DEFAULTS = ["side_a", "side_b", SELECTED];
 const STALE = 3000;                 // ms with no picture before a tile dims
 let saved = {};
@@ -80,7 +81,7 @@ function wanted() { return open && paired && document.visibilityState === "visib
 function connect() {
   clearTimeout(retry);
   if (!wanted() || (vws && vws.readyState <= 1)) return;
-  vws = new WebSocket(`ws://${location.host}/viewers?k=${encodeURIComponent(CODE)}`);
+  vws = new WebSocket(`ws://${location.host}/viewers?k=${encodeURIComponent(CODE)}${SEAT ? `&host=${encodeURIComponent(SEAT)}` : ""}`);
   vws.binaryType = "arraybuffer";
   const me = vws;
   me.onopen = () => {

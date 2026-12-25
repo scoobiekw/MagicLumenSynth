@@ -369,6 +369,13 @@ def test_file_settings_serves_the_web_controller_at_once_with_its_qr_code_and_pa
     with urllib.request.urlopen(opened["url"], timeout=5) as r:
         assert r.status == 200
     assert app.json("/api/settings")["controller_serving"]["running"] is False          # to the tablets it is off
+    played = app.post("/api/controller/window", {})         # and so is the Controller window (#906)
+    assert played == {"ok": True, "url": opened["url"].replace("&host=1", "&host=play")}
+    window = Page(app.controller_port, code=fresh["controller"]["code"], query="&host=play")
+    try:
+        assert window.until(lambda m: "hello" in m, timeout=10)["hello"]["edit"] is False
+    finally:
+        window.close()
     try:
         serving = app.post("/api/settings", {"controller": {"on": True}})["controller_serving"]     # on: to every network
         assert serving["running"] and serving["urls"]
@@ -821,7 +828,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     # (layout.py), the Router's buses and the labels of quantize and follows choices
     config = app.json("/api/config")
     panes = config["layout"]
-    assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor"]   # no main view: Viewers
+    assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor", "now_playing"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
     assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Mapping pane (#66)
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
@@ -829,6 +836,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
     labels = config["choice_labels"]
     assert {"immediate", "next_beat", "next_bar", "its_wire", "selected"} <= set(labels)
+    assert config["quantizes"] == {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}
     page, _ = app.get("/")
     for copy in (b'"viewer:"', b'"next_bar"', b'"next_beat"', b'"immediate"', b'=== "selected"',
                  b'["program", "preview"]', b'pane: "clock"'):
@@ -2050,7 +2058,7 @@ def test_the_perform_view_is_in_the_state_gets_its_pane_and_the_page_builds_it(a
 
 
 def test_an_instances_performance_marks_are_in_the_state_and_the_page_toggles_them(app):
-    # scoobiekw/MagicLumenSynth#552: right-click a parameter > Show on Nest page when routed (not the Perform view)
+    # scoobiekw/MagicLumenSynth#552: right-click a parameter > Show on Source panel (not the Perform view)
     mixer = next(i for i in app.json("/api/state")["instances"] if i["module_id"] == "mixer")
     assert mixer["performance"] == ["crossfade"]
     mark = {"op": "mark_for_performance", "param": [mixer["id"], "crossfade"], "marked": False}
@@ -2061,7 +2069,7 @@ def test_an_instances_performance_marks_are_in_the_state_and_the_page_toggles_th
         assert app.post("/api/edit", {"edits": [{**mark, "marked": True}]})["ok"]
     assert instance(app.json("/api/state"), mixer["id"])["performance"] == ["crossfade"]
     page = app.get("/")[0].decode()
-    for hook in ('"Show on Nest page when routed"', '"mark_for_performance"', "markItem(inst, p.id)"):
+    for hook in ('"Show on Source panel"', '"mark_for_performance"', "markItem(inst, p.id)"):
         assert hook in page, hook
 
 

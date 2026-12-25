@@ -88,7 +88,7 @@ def test_the_two_sides_are_copies_of_one_group_design():
 def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
     """UVC Camera 1 and 2, NDI PTZ, NDI Phone and NDI Guest: source, colour and geometry (no Bus
     router of standby clips: the Source matrix reaches the clips), alike but for the source module (Camera In, NDI In) and NDI PTZ, whose head has the camera's
-    own controls in place of its Geometry's X, Y and Zoom, and alone play its Nest page."""
+    own controls in place of its Geometry's X, Y and Zoom, and alone play its Source panel."""
     patch = bundled.read(NAME)
     by_id = {i["id"]: i for i in patch["instances"]}
     shapes = []
@@ -110,7 +110,7 @@ def test_the_input_groups_are_copies_of_one_design_but_for_their_source():
 
 
 def test_the_ptz_inputs_nest_page_plays_the_camera_only(ctx):
-    """Its colour and geometry stay on its Setup page; the other cameras' Nest pages keep theirs."""
+    """Its colour and geometry stay on its Setup page; the other cameras' Source panels keep theirs."""
     with host(ctx) as h:
         h.load_patch(bundled.read(NAME))
         plays = {gid: [c["param"] for c in groups(h.patch())[gid]["controls"]        # its Controls marked for performance
@@ -292,7 +292,7 @@ def test_each_fx_chain_has_controls_worth_a_panel_and_the_nest_page_plays_what_i
     Zoom, Rotation, Warp, Decay and Bypass beside its send; the level and its blend come last.
     The controllers lay them out as one panel a chain (touchosc_export.picked_chains). The seven
     the Group had keep their ids, so their addresses stand. The new ones carry no Performance
-    mark: the Nest page, which plays a Group's marked Controls whatever is on Program, keeps one
+    mark: the Source panel, which plays a Group's marked Controls whatever is on Program, keeps one
     fader an Effect, as it had, and no Popout."""
     patch = bundled.read(NAME)
     fx = groups(patch)["fx_loop"]
@@ -875,7 +875,7 @@ def targets(h, page, module, pid):
 @pytest.mark.parametrize("side", SIDES)
 def test_an_effect_swapped_on_one_side_leaves_the_controllers_pages_as_they_were(ctx, side):
     """Edges deleted from one side and a new one put in its place: the sides were no longer copies to
-    the letter, so A1..B Kaleido, the Nest page and the inputs' Setup tabs all fell apart. They stay,
+    the letter, so A1..B Kaleido, the Source panel and the inputs' Setup tabs all fell apart. They stay,
     the new Edges' Controls going where the old one's were."""
     other = next(s for s in SIDES if s != side)
     old = f"{side}_edges"
