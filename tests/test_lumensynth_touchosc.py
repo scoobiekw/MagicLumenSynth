@@ -1982,6 +1982,18 @@ def test_a_group_that_borrows_another_chains_picture_shows_its_own_controls_alon
     assert controls_of(patch) <= sent and left_out == []
 
 
+def test_two_alike_chains_on_the_perform_view_have_a_panel_each(instrument):
+    """Not taken for copies of one design, as the two sides are, which share pages of their own."""
+    patch = picker()
+    next(i for i in patch["instances"] if i["id"] == "edges1")["module"] = "twirl"
+    patch["groups"][0]["controls"] = [{"id": p, "name": p, "param": ["twirl1", p]} for p in ("angle", "radius")]
+    patch["groups"][1]["controls"] = [{"id": p, "name": p, "param": ["edges1", p]} for p in ("angle", "radius")]
+    patch["perform"] = [{"param": [i, "angle"], "name": i} for i in ("twirl1", "edges1")]
+    panels, tabs, sent, left_out = laid_out(instrument, patch)
+    assert panels == {1: {"twirl1"}, 2: {"edges1"}, 3: {"mix3"}} and controls_of(patch) <= sent and left_out == []
+    assert [t for t in tabs if t != "Setup"].count("Fx") == 1 and not {"One", "Two"} & set(tabs)
+
+
 def test_a_group_on_the_routers_input_that_is_played_elsewhere_too_keeps_its_tab(instrument):
     """The composition brought round as an input, a Group two routers pick: its Controls are wanted
     whatever this router's Program is. The other chains keep their panels; a Viewer on one costs it nothing."""

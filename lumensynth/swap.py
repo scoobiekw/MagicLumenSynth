@@ -121,11 +121,12 @@ def swap_edits(patch, gid, doc, name=None):
 
 
 def feeding(patch, target):
-    """The id of the Group whose output port feeds `target` ([instance, input]), or None."""
+    """The id of the Group whose output port feeds `target` ([instance, input]), or None. Not the Group
+    `target` is in: a member of it that also feeds something outside has an output port too."""
     wire = next((w for w in patch["wires"] if list(w["to"]) == list(target)), None)
     if wire is None:
         return None
-    return next((g["id"] for g in groups_module.of(patch) for p in g.get("ports", [])
+    return next((g["id"] for g in groups_module.of(patch) if target[0] not in g["members"] for p in g.get("ports", [])
                  if p["dir"] == groups_module.OUT and list(p["port"]) == list(wire["from"])), None)
 
 

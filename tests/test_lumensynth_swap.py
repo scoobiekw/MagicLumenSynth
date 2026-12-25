@@ -222,6 +222,18 @@ def test_the_group_feeding_an_input_is_found_by_its_output_port():
     assert swap.feeding(patch, ["router1", "input3"]) is None
 
 
+def test_the_routers_own_group_never_counts_as_feeding_it():
+    """Its loose chain has an output port of the Group where something outside borrows its picture:
+    a Look there would have swapped the Group away, the router with it."""
+    patch = edits.apply(rig(), [{"op": "add_instance", "instance": {"id": "color1", "module": "color"}},
+                                {"op": "add_wire", "from": ["grey", "picture"], "to": ["color1", "picture"]},
+                                {"op": "group", "ids": ["router1", "grey"], "id": "picker"}])
+    assert [p["port"] for p in groups.find(patch, "picker")["ports"] if p["dir"] == "out"] == [["grey", "picture"]]
+    assert swap.feeding(patch, ["router1", "input2"]) is None
+    after = edits.apply(patch, swap.look_edits(patch, copy.deepcopy(LOOKS["Grid"]), ["router1", "input2"], "Grid"))
+    assert {"router1", "grey", "color1"} <= set(by_id(after)) and groups.find(after, "picker") is not None
+
+
 def test_look_onto_an_input_fed_by_a_group_swaps_that_group():
     patch = rig()
     gid = groups.of(patch)[0]["id"]

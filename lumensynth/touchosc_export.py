@@ -4624,9 +4624,12 @@ def plan(patch, instances):
     flat = {gid: [s for ch in chains for s in ch] + [s for _, run in rest for s in run]
             for gid, (chains, rest) in parts.items()}
     performed = {pp.group_of[e["param"][0]] for e in perform.of(patch) if e["param"][0] in pp.group_of}
+    picked = {g["id"]: picked_chains(pp, g) for g in pp.groups}
+    chained = {pp.group_of[m] for gid, found in picked.items() if found for chain in found[1] for m in chain} - {
+        gid for gid, found in picked.items() if found}
     designs = {}
     for g in pp.groups:
-        if flat[g["id"]] and g["id"] in performed:
+        if flat[g["id"]] and g["id"] in performed and g["id"] not in chained:       # two alike chains of a router: a panel each
             own = [x for x in flat[g["id"]] if (x[2][0].id, x[2][1].id) not in pp.placed]   # #654: a Control
             design = _signature(own)                                                 # placed on one copy
             if parts[g["id"]][0]:               # with source chains (a side): its copy edited since is one still,
@@ -4716,7 +4719,7 @@ def plan(patch, instances):
 
     master = next((pp.group_of.get(e["param"][0]) for e in perform.of(patch)
                    if (e.get("name") or "").lower() == MASTER), None)
-    picked = {g["id"]: picked_chains(pp, g) for g in pp.groups if g["id"] not in placed and g["id"] != master}
+    picked = {gid: found for gid, found in picked.items() if gid not in placed and gid != master}
     chains_of = {}                                  # {Group id: the other Groups that are its router's chains}
     for gid, found in picked.items():
         theirs = {pp.group_of[m] for chain in (found[1] if found else []) for m in chain} - {gid}
