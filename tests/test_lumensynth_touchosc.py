@@ -33,6 +33,7 @@ from lumensynth import groups  # noqa: E402
 from lumensynth import matrix  # noqa: E402
 from lumensynth import page_source  # noqa: E402
 from lumensynth import rig  # noqa: E402
+from lumensynth import routers  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
 from lumensynth import touchosc_wire  # noqa: E402
@@ -1915,6 +1916,143 @@ def test_no_way_of_adding_an_effect_takes_the_other_chains_panels_away(instrumen
         panels, tabs = laid_out(many)
         assert {n: panels[n] for n in range(1, 6)} == {**{n: set(c) for n, c in enumerate(FX_CHAINS, 1)}, 5: {"map"}}
         assert "more0" in panels[6] and tabs[:2] == ["FX return", "FX return 2"]
+    finally:
+        instrument.load_patch(was)
+
+
+# --- A Group beside the router as its chain (docs/adr/0018, scoobiekw/MagicLumenSynth#543)
+
+def picker(**groups_of):
+    """A made-up patch: a Media sent to five chains into a Bus router in a Group with a level after
+    it. Chains 1 and 2 are Groups (a Twirl and an RGB shift; an Edges), 3 is loose in the router's
+    Group and borrows chain 1's picture, 4 is an instance in no Group, 5 is not wired. `groups_of`:
+    more Groups, {id: [members]}."""
+    def wire(a, b, port="picture"):
+        return {"from": [a, "picture"], "to": [b, port]}
+    records = {"one": ["twirl1", "rgb1"], "two": ["edges1"], "fx": ["mix3", "bus", "level"], **groups_of}
+    controls = {"one": [("twirl1", "angle"), ("rgb1", "distance_r")], "two": [("edges1", "threshold")],
+                "fx": [("mix3", "crossfade"), ("level", "mode2")]}
+    return {"format": 5, "instances": [
+        {"id": "clip", "module": "media"}, {"id": "twirl1", "module": "twirl"}, {"id": "rgb1", "module": "rgb_shift"},
+        {"id": "edges1", "module": "edges"}, {"id": "mix3", "module": "mixer"}, {"id": "loose4", "module": "color"},
+        {"id": "bus", "module": "router", "params": {"program": 1, "preview": 2}},
+        {"id": "level", "module": "compositor"}, {"id": "out", "module": "color"}],
+        "wires": [wire("clip", "twirl1"), wire("twirl1", "rgb1"), wire("rgb1", "bus", "input1"),
+                  wire("clip", "edges1"), wire("edges1", "bus", "input2"),
+                  wire("clip", "mix3", "a"), wire("rgb1", "mix3", "b"), wire("mix3", "bus", "input3"),
+                  wire("clip", "loose4"), wire("loose4", "bus", "input4"),
+                  wire("clip", "level", "layer1"), {"from": ["bus", "program"], "to": ["level", "layer2"]}, wire("level", "out")],
+        "groups": [{"id": gid, "name": gid.capitalize(), "members": members, "ports": [], "controls": [
+            {"id": pid, "name": pid, "param": [iid, pid]} for iid, pid in controls.get(gid, [])]} for gid, members in records.items()]}
+
+
+def laid_out(h, patch):
+    """`patch` opened in `h`: ({input: the instances its panel plays}, the Group tabs, every (instance,
+    parameter) a control plays, what was left out)."""
+    h.load_patch(patch)
+    h.set_time(0.1)
+    h.run_frame()
+    blob, info = touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Rig")
+    panels = {n: {a.split("/")[2] for c in group.findall("children/node") if c.get("type") in TOUCHED for a in paths(c)}
+              for n, (_, group) in chain_panels(blob)[1].items()}
+    sent = {tuple(a.removesuffix("/norm").split("/")[2:4]) for n in tree(blob).iter("node") for a in paths(n)}
+    return panels, info["pages"], sent, info["left_out"]
+
+
+def controls_of(patch):
+    return {tuple(c["param"]) for g in patch["groups"] for c in g["controls"]}
+
+
+def test_a_group_on_the_routers_input_is_its_chain_beside_loose_ones(instrument):
+    """A panel each, a Group's without a tab of its own; the loose chain that borrows a Group's
+    picture doesn't show that Group's Controls; none is lost, wherever the Groups stand in the patch."""
+    patch = picker()
+    for records in (patch["groups"], patch["groups"][::-1]):
+        panels, tabs, sent, left_out = laid_out(instrument, {**patch, "groups": records})
+        assert panels == {1: {"twirl1", "rgb1"}, 2: {"edges1"}, 3: {"mix3"}}
+        assert [t for t in tabs if t in ("One", "Two", "Fx")] == ["Fx"] and controls_of(patch) <= sent and left_out == []
+
+
+def test_a_group_that_borrows_another_chains_picture_shows_its_own_controls_alone(instrument):
+    patch = picker(three=["mix3"])
+    patch["groups"][2]["members"].remove("mix3")
+    patch["groups"][3]["controls"] = [patch["groups"][2]["controls"].pop(0)]
+    panels, tabs, sent, left_out = laid_out(instrument, patch)
+    assert panels == {1: {"twirl1", "rgb1"}, 2: {"edges1"}, 3: {"mix3"}} and "Three" not in tabs
+    assert controls_of(patch) <= sent and left_out == []
+
+
+def test_a_group_on_the_routers_input_that_is_played_elsewhere_too_keeps_its_tab(instrument):
+    """The composition brought round as an input, a Group two routers pick: its Controls are wanted
+    whatever this router's Program is. The other chains keep their panels; a Viewer on one costs it nothing."""
+    patch = picker()
+    patch["instances"] += [{"id": "watch", "module": "viewer"}, {"id": "other", "module": "color"}]
+    patch["wires"] += [{"from": ["edges1", "picture"], "to": ["watch", "picture"]}]
+    assert laid_out(instrument, patch)[0] == {1: {"twirl1", "rgb1"}, 2: {"edges1"}, 3: {"mix3"}}
+    patch["wires"] += [{"from": ["rgb1", "picture"], "to": ["other", "picture"]}]
+    panels, tabs, sent, left_out = laid_out(instrument, patch)
+    assert panels == {2: {"edges1"}, 3: {"mix3"}} and "One" in tabs and "Two" not in tabs
+    patch["wires"][-1]["to"] = ["level", "layer3"]          # past the router, in its own Group: played whatever it picks
+    panels, tabs, sent, left_out = laid_out(instrument, patch)
+    assert panels == {2: {"edges1"}, 3: {"mix3"}} and "One" in tabs
+    assert controls_of(patch) <= sent and left_out == []
+
+
+def test_a_group_behind_a_loose_member_or_with_a_router_of_its_own_keeps_its_tab(instrument):
+    patch = picker()
+    patch["wires"][2]["to"] = ["mix3", "b"]                 # One feeds chain 3 alone, through its loose Mixer
+    del patch["wires"][6]
+    panels, tabs, sent, left_out = laid_out(instrument, patch)
+    assert panels == {2: {"edges1"}, 3: {"mix3"}} and "One" in tabs and controls_of(patch) <= sent and left_out == []
+    patch = picker()
+    patch["instances"].append({"id": "inner", "module": "router"})
+    patch["groups"][0]["members"].append("inner")
+    patch["wires"][2:3] = [{"from": ["rgb1", "picture"], "to": ["inner", "input1"]},
+                           {"from": ["inner", "program"], "to": ["bus", "input1"]}]
+    panels, tabs, sent, left_out = laid_out(instrument, patch)
+    assert panels == {2: {"edges1"}, 3: {"mix3"}} and "One" in tabs
+    assert controls_of(patch) | {("inner", "program")} <= sent and left_out == []
+
+
+def test_the_instruments_chains_as_groups_have_the_panels_they_had_and_follow_a_swap(instrument):
+    """The FX return ungrouped, each chain a Group and the router and level FX return again: the tab,
+    its panels and its buttons play what they did. The cameras stay under Setup, and one also wired to
+    the router stays there too. A Swap changes that chain's panel alone; its button names the Group."""
+    was, before = instrument.patch(), instrument_layout(instrument)
+    fx = next(g for g in was["groups"] if g["id"] == "fx_loop")
+    batch = [{"op": "ungroup", "id": "fx_loop"}]
+    for n, chain in enumerate(FX_CHAINS, 1):
+        batch.append({"op": "group", "ids": chain, "id": f"chain{n}", "name": f"Chain {n}",
+                      "controls": [c for c in fx["controls"] if c["param"][0] in chain]})
+    batch.append({"op": "group", "ids": ["fx_loop_router", "fx_loop_return"], "id": "fx_loop", "name": "FX return",
+                  "controls": [c for c in fx["controls"] if c["param"][0] == "fx_loop_return"]})
+
+    def seen(blob):
+        page, panels = chain_panels(blob)
+        return ({n: sorted((frame(c), paths(c)) for c in group.findall("children/node") if c.get("type") in TOUCHED)
+                 for n, (_, group) in panels.items()}, {t for t, *_ in tab_row(blob)},
+                [t for t, *_ in tab_row(blob, "setup_tabs")])
+    try:
+        instrument.apply_edits(batch)
+        now = instrument.patch()
+        assert (now["instances"], now["wires"]) == (was["instances"], was["wires"])
+        blob, info = instrument_layout(instrument)
+        assert seen(blob) == seen(before[0]) and info["left_out"] == [] and info["laid_out"] == before[1]["laid_out"]
+
+        camera = next(m for g in now["groups"] if g["id"] == "uvc1" for m in g["members"] if m == "uvc1_geo")
+        instrument.apply_edits([{"op": "add_wire", "from": [camera, "picture"], "to": ["fx_loop_router", "input5"]}])
+        assert seen(instrument_layout(instrument)[0]) == seen(blob)
+        instrument.undo()
+
+        assert instrument.apply_control_message("/lumensynth/chain3/swap", ["Layer FX"])
+        blob, info = instrument_layout(instrument)
+        panels, tabs, setup = seen(blob)
+        assert {n: p for n, p in panels.items() if n != 3} == {n: p for n, p in seen(before[0])[0].items() if n != 3}
+        swapped = next(g for g in instrument.patch()["groups"] if g["id"] == "chain3")
+        assert {a.split("/")[2] for _, addresses in panels[3] for a in addresses} == {c["param"][0] for c in swapped["controls"]}
+        assert not {t for t in tabs if t.startswith("Chain")} and info["left_out"] == []
+        router = instrument.graph.instances["fx_loop_router"]
+        assert routers.shown_input_labels(router, instrument.graph.instances, groups.of(instrument.patch()))[2] == "Chain 3"
     finally:
         instrument.load_patch(was)
 

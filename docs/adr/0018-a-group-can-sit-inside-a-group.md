@@ -1,9 +1,9 @@
 # 0018. A Group can sit inside a Group, one level deep, and says so in its own record
 
-Status: **proposed** (2026-12-24), a draft. The maintainer chose the plan's stage A first
-([docs/research/inner-groups.md](../research/inner-groups.md)): a Bus router fed from outside its Group, and a
-Group beside the router as its chain on the controllers, on a branch of its own. The nesting itself (stage B) is
-decided after stage A has been played. Context:
+Status: **proposed** (2026-12-24), a draft, but for two sections that are built: "A Bus router fed from outside its
+Group" and, for a Group beside the router, "The controllers". They are the plan's stage A
+([docs/research/inner-groups.md](../research/inner-groups.md)), which the maintainer chose first. The nesting
+itself (stage B) is decided after stage A has been played. Context:
 scoobiekw/MagicLumenSynth#543, part of #523;
 Groups (`lumensynth/groups.py`, #243), the Group library (#244), Swap (#246), a Group's tab with a
 panel per chain (#889). The points marked *maintainer* are their answers of 2026-12-24.
@@ -15,7 +15,7 @@ chain it picks between. A chain can't be saved, swapped or removed as one thing 
 Group can't hold a Group. The maintainer likes the loose modules and wants both: "i like flexibility
 of current model, but subgroups also needed".
 
-A second refusal is in the way of other designs: a Group may not hold a Bus router fed from outside it.
+A second refusal was in the way of other designs: a Group might not hold a Bus router fed from outside it.
 
 How the maintainer's own patches are wired (read on 2026-12-24) matters here. Every chain starts from one
 neutral Color called "FX in", inside the Group; and one chain (a Polarizer) takes a second picture from
@@ -99,9 +99,17 @@ Program shows nothing until another is picked, as with a loose chain today.
 ### The controllers
 
 - **A Group on a router's input, inner or beside, is that input's chain**: its panel is that Group's Controls.
-  The walk up the wires (`picked_chains`) takes the whole Group it meets and stops there, so a
+  `picked_chains` takes the whole Group that is wired straight into the input, so a
   picture borrowed from another chain never brings that chain's controls along. An input fed by loose
-  modules is worked out as now, and one router can have both.
+  modules is worked out as before, and one router can have both.
+- **Not every Group on an input is a chain.** One keeps the tab it has, and gets no panel, where
+  something besides this router and its chains plays its picture (a camera also on a Matrix, the
+  composition brought round again, a Group two routers pick; a Viewer doesn't count), or where it is a side or has
+  a Bus router of its own. A panel shows only while its chain is on Program, and those Controls are wanted
+  at other times too.
+- **Nor is a Group behind a loose module** (Group, then a loose Color, then the input). The first draft let the
+  walk go on up to the first Group it met. That would take the tab of whatever Group fed the loose chains (a
+  composition wired straight to them), and give a chain the panel of the one it borrowed from.
 - An inner Group never has a tab of its own. Where its outer Group has no chain picker, its Controls are laid
   out on the outer Group's page after that Group's own.
 - The router's button is the inner Group's short label. The web controller and a TouchOSC connected to
@@ -134,7 +142,7 @@ Program shows nothing until another is picked, as with a loose chain today.
 
 ### A Bus router fed from outside its Group
 
-- **Allowed.** The rule only guarded the retired Look alias (`/lumensynth/<router>/look <n> <name>`),
+- **Allowed** (built). The rule only guarded the retired Look alias (`/lumensynth/<router>/look <n> <name>`),
   which replaces whatever chain feeds an input. The guard moves to the alias: it refuses when that chain
   reaches outside the router's Group, and still swaps a Group that feeds the input. When #898 removes
   the alias, the guard goes with it.

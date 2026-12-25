@@ -145,7 +145,7 @@ A Group inside another, its **outer Group** (proposed in docs/adr/0018, not buil
 _Avoid_: subgroup, nested Group, child, slot (a Group to swap into, wherever it sits)
 
 **Chain** (of a Bus router):
-What feeds one input of a Bus router that picks between effects: the loose modules of its Group that the input's picture runs through or, as proposed in docs/adr/0018, a Group on that input. The controllers show one panel a chain, that of the chain on Program.
+What feeds one input of a Bus router that picks between effects: the loose modules of the router's Group that the input's picture runs through, or a Group beside it wired straight into that input (docs/adr/0018). The controllers show one panel a chain, that of the chain on Program.
 _Avoid_: branch, slot, FX (one effect), Look (retired)
 
 **Send**:

@@ -159,8 +159,8 @@ the composition's level of the crossfader's picture (the logo stays over it).
   its source picks and their addresses (`side_a_src1`) alone. (A Group may hold a Bus Router fed
   from outside it; it once refused one.) They cut at once (Quantize immediate), as the rig's source
   pickers do.
-- **The Matrix outside any Group**: a Group refuses a Matrix whose Salvos route ports wired across its
-  edge, and this one feeds the source pickers.
+- **The Matrix outside any Group**: it feeds the source pickers of both sides. (A Group refuses a Matrix
+  with Salvos that route ports wired across its edge, should you store some on it.)
 - **The FX send and return sit between two routers, the chains of effects between them.** The
   Source matrix's FX send is the first: it picks what is sent. In the **fx_loop** Group (named FX
   return) it feeds four chains, each into an input of the second, a Bus router, `fx_loop_router`:

@@ -376,7 +376,8 @@ it is and whether it is there:
 - the panel a Source panel's Popout opens is generated: its button (kind `popout`) moves and is
   deleted as any widget, what the panel holds isn't listed;
 - the panels of the chains a Group's Bus router picks between (the Performance instrument's FX
-  return tab: under the router's row, the Controls of the chain on Program, #889) are generated
+  return tab: under the router's row, the Controls of the chain on Program, #889; a chain may be a Group
+  beside the router's) are generated
   too: the tab's rows are widgets, what a panel holds isn't listed, and the panels stay where the
   generator put them, under the rows, while any of the generator's widgets is left on the tab
   (Clear, or the last of them deleted, takes the panels too; Regenerate brings them back);

@@ -89,6 +89,7 @@ from .manifest import MIX
 from .messages import PREFIX
 from .params import to_norm
 from .touchosc_palette import PALETTE
+from .viewers import VIEWER
 
 SIZE = (1024, 768)                      # landscape tablet
 LABELS = ROUTER_LABELS[len(ROUTER_INPUTS):]    # "/labels", after a Router's inputs count: their labels (#526)
@@ -3884,11 +3885,32 @@ class _Patch:
         return out
 
 
+def _grouped_chains(pp, g, rid, beside, loose):
+    """`beside`, {input number: the id of the other Group wired straight into it} for Bus router `rid`
+    of Group g, those that are that input's chain (docs/adr/0018): where all that Group feeds is the
+    router, g's `loose` chains' members and the router's other such Groups (which borrow its
+    picture), and Viewers. A Group played elsewhere too (a camera also on a Matrix, the
+    composition, one that two routers pick), one with a Bus router of its own and a side (gathered)
+    keep the page they have; so does one behind a loose member, which may feed the chains, not be one."""
+    sides = pp.gathered()
+    found = {n: gid for n, gid in beside.items() if gid not in sides and not any(
+        m in pp.instances and is_bus_router(pp.instances[m]) for m in pp.by_id[gid]["members"])}
+    fits = {rid, *loose, *(iid for iid, inst in pp.instances.items() if inst.manifest.id == VIEWER)}
+    while True:
+        inside = fits | {m for gid in found.values() for m in pp.by_id[gid]["members"]}
+        kept = {n: gid for n, gid in found.items()
+                if all(w["to"][0] in inside for w in pp.wires if pp.group_of.get(w["from"][0]) == gid)}
+        if kept == found:
+            return found
+        found = kept                                # one that goes may be all another of them fed
+
+
 def picked_chains(pp, g):
-    """(a Bus router of Group g, [each of its inputs' chain: its member ids, in signal order]) where
-    one of g's Bus routers picks between chains of its members (#889), else None. Told by the wiring
-    alone. An input's chain is every member its picture runs through: a member two inputs use is in
-    both their chains, and an input nothing of the Group's feeds has an empty one, so no way of wiring
+    """(a Bus router of Group g, [each of its inputs' chain: its instances' ids, in signal order]) where
+    one of g's Bus routers picks between chains (#889), else None. Told by the wiring
+    alone. An input's chain is a Group beside g, whole (_grouped_chains; its members in patch order),
+    or every member of g its picture runs through: a member two inputs use is in
+    both their chains, and an input neither feeds has an empty one, so no way of wiring
     one effect takes the others' panels away. It picks between effects when two chains or more take a
     picture from outside themselves (a picker of clips or of cameras, which take none, doesn't)."""
     members = set(g.get("members", []))
@@ -3921,13 +3943,19 @@ def picked_chains(pp, g):
                 far.update((i, k) for i in step)
                 step, k = [w["from"][0] for i in step for w in into.get(i, [])], k + 1
             chains.append(sorted(far, key=lambda i: -far[i]))
-        if sum(takes_a_picture(c) for c in chains) > 1:
+        fed = {n: inst.wires.get(routers.input_port(n), (None,))[0] for n in range(1, len(chains) + 1)}
+        beside = {n: pp.group_of[src] for n, src in fed.items() if pp.group_of.get(src, g["id"]) != g["id"]}
+        picks = [pp.by_id[beside[n]]["members"] if n in beside else c for n, c in enumerate(chains, 1)]
+        for n, gid in _grouped_chains(pp, g, rid, beside, {m for chain in chains for m in chain}).items():
+            chains[n - 1] = list(pp.by_id[gid]["members"])
+        if sum(takes_a_picture(c) for c in picks) > 1:
             return rid, chains
     return None
 
 
-def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN):
-    """Group g's page where one of its Bus routers picks between chains (picked_chains, #889):
+def _chain_panels(found, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN):
+    """A Group's page where one of its Bus routers picks between chains (`found`: picked_chains, #889),
+    `slots` its Controls and those of the Groups that are its chains:
     (the items of what every chain shares, [(item, frame)] as _arrange's: the router's Program over
     its Preview, the page's full width (room for many chains); under it the rows of the Group's
     other Controls, and at the right a column of its Take over the Group's first blend mode, its
@@ -3937,7 +3965,6 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
     room here (a Control of the Group's that isn't a row, what a chain has beyond its panel), for a page
     of their own after this one: one Control too many never costs the others their panels.
     None where there is no such router, or its chains have no Control."""
-    found = picked_chains(pp, g)
     if found is None:
         return None
     rid, chains = found
@@ -4544,7 +4571,8 @@ def plan(patch, instances):
     is a master tab's (full height), "items": [(item, frame)]}, a Source panel's with "nest": (Matrix id,
     [its outputs, one per slot tab]), a Matrix's own page's (one with Salvos, not a Source panel's) with
     "matrix": (its id, [the Slots of its crosspoints in use, Take, Use take, Quantize]), the page
-    of a Group whose Bus router picks between chains with "panels" (_chain_panels, #889); a
+    of a Group whose Bus router picks between chains with "panels" (_chain_panels, #889), which holds the
+    Groups that are such chains too; a
     tab is (text, page index, target 1..n), a master tab (text, page index, "slot" | "matrix" | "colours" |
     "input" | "routing", target 1..n): a slot tab, the Colours page's ("colours": True, Inputs ▾'s) and a Router's
     (Routing ▾'s) are on the master row (MASTER_KINDS), an input's or the Routing settings' on Setup's tab row. A Bus router's own page
@@ -4688,10 +4716,16 @@ def plan(patch, instances):
 
     master = next((pp.group_of.get(e["param"][0]) for e in perform.of(patch)
                    if (e.get("name") or "").lower() == MASTER), None)
+    picked = {g["id"]: picked_chains(pp, g) for g in pp.groups if g["id"] not in placed and g["id"] != master}
+    chains_of = {}                                  # {Group id: the other Groups that are its router's chains}
+    for gid, found in picked.items():
+        theirs = {pp.group_of[m] for chain in (found[1] if found else []) for m in chain} - {gid}
+        chains_of[gid] = [x for x in pp.groups if x["id"] in theirs and x["id"] in picked]
+    panelled = {x["id"] for theirs in chains_of.values() for x in theirs}       # on that Group's page: no tab of their own
     for g in pp.groups:
-        if g["id"] not in placed and g["id"] != master:
-            slots = own(g)
-            chosen = _chain_panels(pp, g, slots, frozenset(seen), rank) if slots else None
+        if g["id"] in picked and g["id"] not in panelled:
+            slots = [s for x in [g, *chains_of[g["id"]]] for s in own(x)]
+            chosen = _chain_panels(picked[g["id"]], slots, frozenset(seen), rank) if slots else None
             if chosen is not None:                  # the chain on Program's controls alone (#889)
                 pages.append({"targets": 1, "top": False, "items": chosen[0], "more": False, "panels": chosen[1]})
                 seen.update((ip[0].id, ip[1].id) for item, _ in _every_item(pages[-1])
