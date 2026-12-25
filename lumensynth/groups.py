@@ -46,8 +46,8 @@ and rename and place, which take a Group's id as they take an instance's. Every 
 with prune: a member that went (removed from the page or over OSC) leaves its Group with its
 ports and Controls, and a Group left with no members goes.
 
-A Group may not take a Matrix whose Salvos route a port wired across its edge, nor a Bus router
-fed from outside it (a Look loaded onto it would replace instances outside the Group).
+A Group may not take a Matrix whose Salvos route a port wired across its edge. It may hold a Bus
+router fed from outside it (docs/adr/0018), so what feeds it can be a Group beside it, swapped alone.
 """
 import copy
 import re
@@ -152,8 +152,7 @@ def _position(patch, members):
 
 
 def router_problems(patch, members):
-    """{instance id: why} for each Matrix among `members` with Salvos wired across their edge,
-    and each Bus router among them fed from outside them."""
+    """{instance id: why} for each Matrix among `members` with Salvos wired across their edge."""
     inside, found = set(members), {}
     for inst in patch["instances"]:
         if inst["id"] not in inside:
@@ -164,9 +163,6 @@ def router_problems(patch, members):
         if inst.get("module") == "matrix" and inst.get(SALVOS) and across:
             found[inst["id"]] = (f"{shown} has Salvos that route ports wired outside its Group: group it with what "
                                  "it's wired to, or leave it out")
-        elif inst.get("module") == "router" and any(w["to"][0] == inst["id"] for w in across):
-            found[inst["id"]] = (f"{shown} is fed from outside its Group, and a Look loaded onto it would replace "
-                                 "boxes outside the Group: group it with its inputs, or leave it out")
     return found
 
 
