@@ -12,6 +12,7 @@ The GL tests skip without an OpenGL 3.3 context; CI runs them on Linux (Mesa llv
 import functools
 import json
 import os
+import random
 import re
 import shutil
 import sys
@@ -1881,6 +1882,48 @@ def test_a_control_added_last_joins_its_modules_card(instrument):
     assert len(names) == len(set(names)) and info["left_out"] == [], names
     at = {prop(n, "name"): frame(n) for n in page.iter("node")}
     assert at["comp_color_saturation"][0] < at["comp_color_invert"][0] < at["comp_geo_position_x"][0]
+
+
+def _broken(blob):
+    """What is wrong to look at in a layout's pages and strip, [(what, page, control)]: a control or card off
+    its page, two cards over each other, two controls over each other, a card's name twice in a line of cards."""
+    out = []
+
+    def over(a, b):
+        return all(min(a[i] + a[i + 2], b[i] + b[i + 2]) - max(a[i], b[i]) > 1 for i in (0, 1))
+    for page in [n for n in tree(blob).iter("node") if re.fullmatch(r"page\d+(_chain\d+)?|perform", prop(n, "name") or "")]:
+        name, (_, _, w, h) = prop(page, "name"), frame(page)
+        kids = [(prop(n, "name"), n.get("type"), frame(n)) for n in page.findall("children/node")]
+        cards = [(n, f) for n, _, f in kids if n.endswith("_card")]
+        played = [(n, f) for n, kind, f in kids if kind in TOUCHED and not n.endswith(("_routes", "_shield"))]
+        if re.search(r"_xy\d|_popout", " ".join(n for n, _, _ in kids)):    # Performance's pads over its faders
+            continue
+        out += [("off the page", name, n) for n, f in cards + played if f[0] < 0 or f[1] < 0 or f[0] + f[2] > w + 1 or f[1] + f[3] > h + 1]
+        for some in (cards, played):
+            out += [("over each other", name, f"{a} {b}") for k, (a, f) in enumerate(some) for b, g in some[k + 1:] if over(f, g)]
+    return out
+
+
+def test_however_controls_are_added_to_a_group_its_pages_stay_whole(instrument):
+    """The user, 2026-12-25: three layouts had broken as Controls and modules were added. Whatever a Group is
+    given, all of a module's parameters or a handful of any of them, in any order, no control or card runs
+    off its page or over another, and each tab has its own name."""
+    was, instances, rnd = instrument.patch(), dict(instrument.graph.instances), random.Random(688)
+    assert _broken(touchosc_export.for_patch(was, instances, "Rig")[0]) == []
+    for g in was["groups"]:
+        if g["id"] == "side_b":                     # as Side A
+            continue
+        have = {tuple(c["param"]) for c in g["controls"]}
+        free = [(m, p.id) for m in g["members"] for p in instances[m].manifest.parameters if (m, p.id) not in have]
+        most = max(g["members"], key=lambda m: sum(i == m for i, _ in free))
+        for some in ([x for x in free if x[0] == most], rnd.sample(free, min(20, len(free)))):
+            patch = json.loads(json.dumps(was))
+            controls = next(x for x in patch["groups"] if x["id"] == g["id"])["controls"]
+            controls += [{"id": f"more{n}", "name": p, "param": [m, p]} for n, (m, p) in enumerate(some)]
+            rnd.shuffle(controls)
+            blob, info = touchosc_export.for_patch(patch, instances, "Rig")
+            assert _broken(blob) == [], g["id"]
+            assert len(set(info["pages"])) == len(info["pages"]), info["pages"]
 
 
 def test_no_way_of_adding_an_effect_takes_the_other_chains_panels_away(instrument):
