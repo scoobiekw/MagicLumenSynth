@@ -140,6 +140,18 @@ _Avoid_: duplicate (two copies of one file aren't always shadowed: different nam
 Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, Ctrl+Shift+G to ungroup. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
 _Avoid_: module group (a Group has no manifest), subpatch, macro, block, category (the add menu's headings)
 
+**Inner Group**:
+A Group inside another, its **outer Group** (proposed in docs/adr/0018, not built): one box among the outer Group's loose modules, opened, swapped, saved or removed on its own. One level only: an inner Group holds no Groups. Its id, addresses and Controls are its own, not the outer Group's.
+_Avoid_: subgroup, nested Group, child, slot (a Group to swap into, wherever it sits)
+
+**Chain** (of a Bus router):
+What feeds one input of a Bus router that picks between effects: the loose modules of its Group that the input's picture runs through or, as proposed in docs/adr/0018, a Group on that input. The controllers show one panel a chain, that of the chain on Program.
+_Avoid_: branch, slot, FX (one effect), Look (retired)
+
+**Send**:
+The output port that feeds a Bus router's chains: the instrument's FX send (a Source matrix output), or a neutral Color named FX in after it. Told by the wiring, as the port that feeds the most of the router's inputs; a chain added from the Group library is wired from it (proposed in docs/adr/0018, not built).
+_Avoid_: bus (a Bus router's Program or Preview), aux (the Source matrix's Aux output)
+
 **Swap**:
 A Trigger on every Group, `/lumensynth/<group>/swap <name>`, that replaces the Group's inside with a Group from the Group library (or drag one onto it), as one live edit and one undo step. The Group keeps its id, name, position and the wires on its Group ports (by port id, else in order, so an FX send and return stay wired whatever the library Group's ports are called), so its Controls' addresses and MIDI maps keep working; Controls take the library Group's values.
 _Avoid_: load (what Looks did: it renamed every instance), replace, recall (a Preset's)
