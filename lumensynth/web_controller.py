@@ -469,7 +469,6 @@ class WebController:
 
     def stop(self):
         """Stop serving; every page is told so and closed. Also clears an error a start left."""
-        self._stop.set()
         self.error = ""
         if self._listener is not None:
             try:
@@ -485,6 +484,7 @@ class WebController:
         self._close_clients(CLOSE_GOING)
         if self.feed is not None:
             self.feed.close(CLOSE_GOING)
+        self._stop.set()                # after the pages were told: a page's own thread drops its socket at once on this
         if server is not None:
             server.shutdown()
             server.server_close()
