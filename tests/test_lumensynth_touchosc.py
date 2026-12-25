@@ -1867,6 +1867,22 @@ def test_a_group_whose_chains_have_no_control_keeps_its_page_and_one_fader_of_it
     assert {"/lumensynth/fx_loop_return/opacity1", "/lumensynth/fx_loop_fb/decay"} <= sent_to
 
 
+def test_a_control_added_last_joins_its_modules_card(instrument):
+    """The user, 2026-12-25: the Composition's Invert, added after its Feedback and Geometry in the
+    Group's Controls, came out as a second Color card. A module has one card on a page, wherever its
+    Controls stand in the Group's list."""
+    patch = instrument.patch()
+    group = next(g for g in patch["groups"] if g["id"] == "composition")
+    assert [c["param"][0] for c in group["controls"]][-1] != "comp_color"
+    group["controls"].append({"id": "invert", "name": "Invert", "param": ["comp_color", "invert"]})
+    blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Rig")
+    page = next(p for p in pages(blob) if any(prop(n, "name") == "comp_color_invert" for n in p.iter("node")))
+    names = [text_of(n) for n in page.iter("node") if (prop(n, "name") or "").endswith("_group")]
+    assert len(names) == len(set(names)) and info["left_out"] == [], names
+    at = {prop(n, "name"): frame(n) for n in page.iter("node")}
+    assert at["comp_color_saturation"][0] < at["comp_color_invert"][0] < at["comp_geo_position_x"][0]
+
+
 def test_no_way_of_adding_an_effect_takes_the_other_chains_panels_away(instrument):
     """The user, 2026-12-24: adding a Polarizer, fed by a Color Map another chain ends in, laid the whole
     FX return tab out side by side. A chain's panel shows every member its picture runs through, so one

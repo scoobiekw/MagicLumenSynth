@@ -4360,12 +4360,10 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     top = y
     if grid is not None:
         placed.append((("grid", grid["items"][0][0][1]), (MARGIN + width - GRID_W, top, GRID_W, height + MARGIN - top)))
-    groups = []
+    whole = {}                                      # one card a module, wherever its Controls stand in the Group's list
     for it in body:
-        if groups and groups[-1][0] == _member(it[1]):
-            groups[-1][1].append(it)
-        else:
-            groups.append((_member(it[1]), [it]))
+        whole.setdefault(_member(it[1]), []).append(it)
+    groups = list(whole.items())
     rank = rank or {}
     groups.sort(key=lambda g: rank.get(g[0], len(rank)))     # left to right as the signal runs (#590)
     bypasses = [_bypass_slot([s for it in g for s in it[1:]], taken) for _, g in groups]
