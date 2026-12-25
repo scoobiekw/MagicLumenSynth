@@ -995,6 +995,33 @@ def test_on_a_tablet_the_layout_widens_into_its_side_margins(wc, page, caplog):
 
 
 @in_a_browser
+def test_a_page_left_open_over_an_update_loads_the_new_one_once(wc, page, monkeypatch):
+    """The user, 2026-12-24: the iPad kept its page in memory and ran the old one against a new build. A dropped
+    connection to the same build never reloads it: that would blank a controller mid-show."""
+    synced(page)
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        wait_for_the_layout(b)
+
+        def reconnected():
+            """Drop the page's connection; whether the page that comes back is a new one."""
+            b.evaluate("window.stayed = true")
+            for client in list(wc.clients):
+                web_controller._close(client, web_controller.CLOSE_REPLACED)
+            time.sleep(2.5)
+            wait_for_the_layout(b)
+            return not b.evaluate("window.stayed === true")
+
+        assert reconnected() is False                                  # the same build
+        build = page_source.controller_build
+        monkeypatch.setattr(page_source, "controller_build", lambda text=None: "updated")
+        assert reconnected() is True
+        assert reconnected() is False                                  # now it is that build
+        monkeypatch.setattr(page_source, "controller_build", lambda text=None: build() if text else "another")
+        assert reconnected() is True                                   # served a page that never matches: once only
+        assert reconnected() is False
+
+
+@in_a_browser
 @pytest.mark.parametrize("home, screen, window, below", [
     (True, (810, 1080), (1080, 778), 0),        # the maintainer's iPad: 32 empty under the page already
     (True, (810, 1080), (810, 1048), 0),        # upright

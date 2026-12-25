@@ -6,6 +6,18 @@ const builder = {hello() {}, heard() {}, drawn() {}, offered() {}, keeps() { ret
 const PAGE = Math.random().toString(36).slice(2, 12);     // this page's id: its new socket replaces its old one
 const STALE = 6000;                 // ms with no pong: the socket is dead, though the browser may not say so for long
 const BUSY = 14000;                 // the same while an edit's answer is due: the host answers no ping until it is done (under SETTLE_WAIT)
+// The app was updated while this page stayed open: a tablet keeps a Home Screen page in memory and connects it to the
+// new app, where it would run its old scripts. Once per build, so a page that comes back the same doesn't go round
+const BUILD = "__BUILD__";
+function outdated(build) {
+  if (!build || build === BUILD) return false;
+  try {
+    if (sessionStorage.getItem("lumen.loaded") === build) return false;
+    sessionStorage.setItem("lumen.loaded", build);
+  } catch (e) { return false; }     // no way to tell a second time: leave the page as it is
+  location.reload();
+  return true;
+}
 function arranged(m) { if (m.layout) layout(m.layout); else if (m.update) update(m.update); else if (m.parts) regrouped(m.parts); else moves(m.moves); }
 function wsSend(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function send(obj) { wsSend(obj); }
@@ -72,6 +84,7 @@ function connect() {
     if (m.editing !== undefined) { builder.heard(m); return; }
     if (m.edit !== undefined) { builder.offered(m.edit); return; }
     if (m.hello) {
+      if (outdated(m.hello.page)) return;
       online = true; document.body.className = "on"; badge("Connected");
       builder.hello(m.hello);
       answers.length = 0;
