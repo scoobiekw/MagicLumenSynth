@@ -2151,7 +2151,7 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
     entry = nodes[wid]
     if remade:
         try:
-            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], _name(old[0]), wid, old)
+            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], _name(old[0]).removesuffix("_picker"), wid, old)
         except ValueError as e:
             notes.append(f"{what}: {e}")
             return None

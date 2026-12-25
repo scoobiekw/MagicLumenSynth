@@ -226,6 +226,8 @@ def _columns(columns):
 def _turn(doc, page, op):
     parts = _parts(page, op)
     first, _, (ox, oy), _ = parts[0]
+    if (first.get("settings") or {}).get("popout"):
+        raise Error(f"{_called(first)} is a dropdown: it has no way to turn (Kind makes it a row or a column)")
     if first["kind"] not in TURNS:
         raise Error(f"{_called(first)} has no direction to turn: a fader, a wheel, a row of buttons or a tab row has")
     if first["kind"] == "choice":                   # a row a column, a column a row, a grid its lines its columns (5 × 2: 2 × 5)
@@ -314,7 +316,7 @@ def forms(w):
     if w["kind"] == "choice":
         count = _count(w) if isinstance(settings.get("choices"), list) else None      # a Router's inputs: as many as it offers
         if settings.get("popout"):
-            return [{"kind": "choice", "label": f"Row, {count} × 1"}]
+            return [{"kind": "choice", "label": f"Row, {count} × 1"}, {"kind": "choice", "label": f"Column, 1 × {count}", "columns": 1}]
         opens = [{"kind": "choice", "label": "Dropdown", "popout": True}] if _opens(w) else []
         row = [{"kind": "choice", "label": f"Row, {count} × 1" if count else "Row"}] if _grid(w) else []
         fits = [{"kind": "choice", "label": f"Fit in {n} × {math.ceil(count / n)}", "columns": n} for n in _fits(w) if n != _grid(w)]
@@ -340,16 +342,19 @@ def _kind(doc, page, op):
     name, settings = _called(first), first.get("settings") or {}
     if first["kind"] == "choice" and kind == "choice" and (op.get("popout") or settings.get("popout")):
         now = bool(op.get("popout"))
+        if columns not in (None, 1) or isinstance(columns, bool) or now and columns is not None:
+            raise Error(f"{name} is a dropdown: make it a row or a column first" if not now else "a dropdown has no columns")
         if now == bool(settings.get("popout")):
             raise Error(f"{name} is a dropdown already")
         if now and not _opens(first):
             raise Error(f"{name} can't be a dropdown: that takes three named choices or more, the same on every tab")
 
         def made(old, frame):
-            return {k: v for k, v in old.items() if k not in ("popout", "columns")} | ({"popout": True} if now else {})
-        did = f"Make {name} " + ("a dropdown" if now else "a row")
+            return {k: v for k, v in old.items() if k not in ("popout", "columns")} | ({"popout": True} if now else _columns(columns)({}, frame))
+        did = f"Make {name} " + ("a dropdown" if now else _formed(columns))
         count = len(settings["choices"])
-        resize = (touchosc_export.PICK_W, touchosc_export.PICK_MIN) if now else (count * touchosc_export.STEP_MAX, touchosc_export.LINE_H)
+        across, down = (1, count) if columns == 1 else (count, 1)
+        resize = (touchosc_export.PICK_W, touchosc_export.PICK_MIN) if now else (across * touchosc_export.STEP_MAX, down * touchosc_export.LINE_H)
     elif first["kind"] == "choice" and kind == "choice":
         count = len(settings["choices"]) if isinstance(settings.get("choices"), list) else 0
         grid = columns is not None and (isinstance(columns, bool) or columns != 1)     # a row and a column are one control: any steps

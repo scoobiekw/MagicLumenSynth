@@ -584,8 +584,19 @@ def test_a_choice_is_a_dropdown_from_its_kind_and_a_row_again(running):
     assert sorted(c for k in panel[5] if layout_tree._TYPES[k[1]] == "RADIO" for c in layout_tree._words(k)[2:]) == sorted(was["settings"]["choices"])
     with pytest.raises(layout_builder.Error, match="already"):
         builder.edit(me, {"do": "kind", **to, "kind": "choice", "popout": True})
-    builder.edit(me, {"do": "kind", **to, "kind": "choice"})
+    with pytest.raises(layout_builder.Error, match="is a dropdown: it has no way to turn"):
+        builder.edit(me, {"do": "turn", **to})
+    with pytest.raises(layout_builder.Error, match="make it a row or a column first"):
+        builder.edit(me, {"do": "kind", **to, "kind": "choice", "columns": 2})
+    builder.edit(me, {"do": "kind", **to, "kind": "choice", "columns": 1})
     assert not drawn()
+    # a dropdown moved keeps its names: its mirror's Bypass finds the choices by them (SWITCHED_SCRIPT)
+    fold = {"page": "perform", "id": "perform/choice/mirror1/mirror"}
+    x, y, w, high = placed(state["doc"], "perform")[fold["id"]][0]["frame"]
+    builder.edit(me, {"do": "move", **fold, "frame": [x, y, w - 8, high]})
+    called = {layout_tree._name(n) for n in every(builder.layout.root).values()}
+    assert {"mirror1_mirror", "mirror1_mirror_picker", "mirror1_mirror_picker_panel", "mirror1_mirror_picked"} <= called
+    assert not any("picker_picker" in n for n in called)
 
 
 def test_a_row_of_buttons_turns_to_a_column_and_fits_the_grids_that_hold_its_steps():
