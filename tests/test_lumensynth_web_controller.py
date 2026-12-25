@@ -4,6 +4,7 @@ playing the page, on 127.0.0.1; its settings (settings.read_controller) and the 
 (qr.py, read back with OpenCV's QR detector); and two controllers at 60 messages a second on the
 Performance instrument holding the frame rate."""
 import base64
+import contextlib
 import ctypes
 import http.client
 import io
@@ -682,6 +683,76 @@ def test_a_latency_probe_is_answered_once_its_frame_has_gone_and_touch_shows_in_
         time.sleep(0.01)
     client = wc.status()["clients"][0]
     assert client["touch_ms"] == 20 and client["awake"] is True
+
+
+@contextlib.contextmanager
+def frames_at(host, hz):
+    """The host as its app runs it: a batch waits for the start of the next frame, `hz` a second."""
+    begun, stop = threading.Condition(), threading.Event()
+
+    def run():
+        due = time.perf_counter()
+        while not stop.is_set():
+            due += 1 / hz
+            time.sleep(max(0, due - time.perf_counter()))
+            with begun:
+                begun.notify_all()
+
+    def at_next_frame(fn, wait=1):
+        with begun:
+            begun.wait(wait)
+        return fn()
+    thread = threading.Thread(target=run, daemon=True)
+    host.at_next_frame = at_next_frame
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+        del host.at_next_frame
+
+
+def test_a_fader_dragged_faster_than_the_frames_never_falls_behind(page, wc, host):
+    """The user, 2026-12-25: faders lagged on the iPad, not in TouchOSC. A page sends up to 60 moves a second
+    and the host took one a frame, 30 a second: each second of dragging left it a second behind."""
+    page.until(lambda m: "hello" in m)
+    with frames_at(host, 30):
+        start = time.perf_counter()
+        for i in range(60):
+            time.sleep(max(0, start + i / 60 - time.perf_counter()))
+            page.send({"osc": [[FADE + "/norm", [i / 100]]]})
+        sent = time.perf_counter()
+        page.send({"osc": [[FADE + "/norm", [0.75]]], "t": 1.0})
+        shown = page.until(lambda m: "shown" in m, timeout=5)
+        behind = time.perf_counter() - sent
+        client = wc.clients[0]
+    assert shown and behind < 0.4 and shown["wait"] < 400
+    assert client.received == 61 and value(host, "crossfade") == pytest.approx(0.75)
+
+
+def test_a_sync_after_a_move_hears_the_move(page, host):
+    """What a page asks for is as its moves before it left it, however many wait for the frame."""
+    page.until(lambda m: "hello" in m)
+    with frames_at(host, 10):
+        for v in (0.1, 0.2, 0.3, 0.6):
+            page.send({"osc": [[FADE + "/norm", [v]]]})
+        page.send({"sync": [FADE.split("/")[2]]})
+        full = page.until(lambda m: m.get("full") and "values" in m, timeout=5)
+    assert full["values"][FADE + "/norm"] == [pytest.approx(0.6)]
+
+
+def test_moves_sent_just_before_a_page_goes_still_land(wc, host):
+    p = Page(wc.port)
+    p.until(lambda m: "hello" in m)
+    with frames_at(host, 10):
+        for v in (0.1, 0.2, 0.9):
+            p.send({"osc": [[FADE + "/norm", [v]]]})
+        p.close()
+        end = time.monotonic() + 3
+        while value(host, "crossfade") != pytest.approx(0.9) and time.monotonic() < end:
+            time.sleep(0.02)
+    assert value(host, "crossfade") == pytest.approx(0.9)
 
 
 def test_a_slow_touch_is_logged_with_where_its_time_went(page, wc, caplog):

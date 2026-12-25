@@ -35,8 +35,9 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
     page -> host
       {"osc": [[address, [args]], ...], "t"?: ms}   control messages, OSC's vocabulary (the layout's own
                     addresses, as TouchOSC sends them). They go the OSC server's way, on the frame
-                    thread at the start of the next frame (Host.at_next_frame, OscServer.handle_many),
-                    so they act exactly as OSC does, the OSC input switch included.
+                    thread at the start of the next frame, with all others of the page's that wait
+                    by then (WebController._play, Host.at_next_frame, OscServer.handle_many), so they act
+                    exactly as OSC does, the OSC input switch included.
                     /lumensynth/sync is the OSC tablets' own and is dropped: send "sync".
                     With "t" (the page's clock at the touch that sent them, at most PROBE_EVERY), a
                     latency probe: answered with {"shown": t, "wait": ms} once the frame they landed
@@ -47,7 +48,8 @@ The WebSocket carries text frames of JSON, one object each (protocol PROTOCOL):
                     layout too unless the page has that version of this run's layouts, "epoch" (a layout is
                     megabytes; versions count again from 0 when the app starts again). With "parts", the page
                     takes {"moves"} and {"parts"} while it edits.
-      {"ping": t}       answered at once with {"pong": t}, so the page can time the round trip;
+      {"ping": t}       answered with {"pong": t} once its moves before it are applied, so the page can
+                    time the round trip;
       {"view": {...}}   its screen, window, insets and where the layout stands, for the log (VIEW_PARTS)
       {"rtt": ms, "awake"?: bool}   the round trip it measured, and whether it holds a Screen Wake
                     Lock, shown in File > Settings.
@@ -160,7 +162,8 @@ PROTOCOL = 2                    # 2: the TouchOSC layout's tree (#685); 1 drew t
 MAX_CLIENTS = 4                 # a main and a backup, with room to spare
 FEEDBACK_HZ = 30
 LAYOUT_EVERY = 0.5              # s between looks at whether the layout changed (touchosc_serve.POLL's), and who may edit it
-MAX_BATCH = 256                 # control messages in one frame from a page
+MAX_BATCH = 256                 # control messages in one WebSocket frame from a page
+MOST_WAITING = 256              # its WebSocket frames waiting for the host's next frame, before it is read no further
 IDLE = 20.0                     # s a page may say nothing before it counts as gone (it pings every 2 s)
 SLOW_TOUCH = 150                # ms from touch to Output (or on the network, there and back) worth a line in the log,
 SLOW_EVERY = 5.0                # seconds between two such lines of a page's
@@ -360,6 +363,14 @@ class Client:
         self.awake = None               # whether the page holds a Screen Wake Lock (None: not told)
         self.slow_said = None           # when its last slow touch was logged (time.monotonic)
         self.touches = []               # ms: its last TOUCH_KEPT touch-to-Output samples
+        self.moves = threading.Condition()      # guards the two below; told when either changes
+        self.waiting = []               # [(control messages, probe or None, when it came)] for the next frame
+        self.playing = False            # a thread is taking them there (WebController._play)
+
+    def settle(self):
+        """Wait until every move it sent has been applied: what else it says comes after them."""
+        with self.moves:
+            self.moves.wait_for(lambda: not self.playing)
 
     def send(self, obj):
         data = json.dumps(obj, separators=(",", ":")).encode()
@@ -725,6 +736,8 @@ class WebController:
 
     def handle(self, client, msg):
         """One message from a page (see the module docstring)."""
+        if msg.keys() - {"osc", "t"}:
+            client.settle()                     # in order: it hears of its moves before it, an edit lands after them
         if "ping" in msg:
             client.send({"pong": msg["ping"]})
         if _number(msg.get("rtt")):
@@ -757,15 +770,36 @@ class WebController:
         messages = messages_of(msg.get("osc"))
         if messages:
             client.received += len(messages)
-            came = time.monotonic()
-            try:                            # the OSC server's way: on the frame thread, as one batch
-                self.host.at_next_frame(lambda: self.osc.handle_many(messages))
+            with client.moves:
+                client.moves.wait_for(lambda: len(client.waiting) < MOST_WAITING)
+                client.waiting.append((messages, msg["t"] if _number(msg.get("t")) else None, time.monotonic()))
+                if client.playing:
+                    return
+                client.playing = True
+            threading.Thread(target=self._play, args=(client,), daemon=True, name="web controller moves").start()
+
+    def _play(self, client):
+        """Take a page's moves to the frames until none waits, each frame all that came since the last,
+        as the OSC server does. One message a frame, a drag's 60 a second at 30 frames a second fell a
+        second behind for each second of it, which TouchOSC's never did (2026-12-25)."""
+        while True:
+            with client.moves:
+                batch, client.waiting = client.waiting, []
+                if not batch:
+                    client.playing = False
+                client.moves.notify_all()
+            if not batch:
+                return
+            messages = [m for some, _, _ in batch for m in some]
+            try:
+                self.host.at_next_frame(lambda messages=messages: self.osc.handle_many(messages))
             except Exception:
                 log.exception("web controller: a page's messages")
-                return
-            if _number(msg.get("t")):
-                threading.Thread(target=self._probe, args=(client, msg["t"], came), daemon=True,
-                                 name="web controller probe").start()
+                continue
+            for _, t, came in batch:
+                if t is not None:
+                    threading.Thread(target=self._probe, args=(client, t, came), daemon=True,
+                                     name="web controller probe").start()
 
     def _edit(self, client, asked, n=None):
         """A page's {"edit"} (the module docstring): done by the builder, then the page is brought
