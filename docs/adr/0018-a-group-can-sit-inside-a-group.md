@@ -1,7 +1,9 @@
 # 0018. A Group can sit inside a Group, one level deep, and says so in its own record
 
-Status: **proposed** (2026-12-24), a draft for the maintainer, who decides whether and when to build it
-after the evaluation and plan in [docs/research/inner-groups.md](../research/inner-groups.md). Context:
+Status: **proposed** (2026-12-24), a draft. The maintainer chose the plan's stage A first
+([docs/research/inner-groups.md](../research/inner-groups.md)): a Bus router fed from outside its Group, and a
+Group beside the router as its chain on the controllers, on a branch of its own. The nesting itself (stage B) is
+decided after stage A has been played. Context:
 scoobiekw/MagicLumenSynth#543, part of #523;
 Groups (`lumensynth/groups.py`, #243), the Group library (#244), Swap (#246), a Group's tab with a
 panel per chain (#889). The points marked *maintainer* are their answers of 2026-12-24.
