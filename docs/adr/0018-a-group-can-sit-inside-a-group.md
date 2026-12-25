@@ -1,9 +1,10 @@
 # 0018. A Group can sit inside a Group, one level deep, and says so in its own record
 
-Status: accepted as a design (2026-12-24); **building deferred by the maintainer the same day**
-("let's defer this, plan and study"): no ticket of it starts until they say so. Context: scoobiekw/MagicLumenSynth#543, part of #523;
+Status: **proposed** (2026-12-24), a draft for the maintainer, who decides whether and when to build it
+after the evaluation and plan in [docs/research/inner-groups.md](../research/inner-groups.md). Context:
+scoobiekw/MagicLumenSynth#543, part of #523;
 Groups (`lumensynth/groups.py`, #243), the Group library (#244), Swap (#246), a Group's tab with a
-panel per chain (#889). The choices marked *maintainer* were made by them on 2026-12-24.
+panel per chain (#889). The points marked *maintainer* are their answers of 2026-12-24.
 
 ## Context
 
@@ -18,7 +19,7 @@ How the maintainer's own patches are wired (read on 2026-12-24) matters here. Ev
 neutral Color called "FX in", inside the Group; and one chain (a Polarizer) takes a second picture from
 another chain (a Colour map).
 
-## Decision
+## Proposed decision
 
 ### What it is
 
@@ -95,8 +96,8 @@ Program shows nothing until another is picked, as with a loose chain today.
 
 ### The controllers
 
-- **An inner Group on a router's input is that input's chain**: its panel is that Group's Controls.
-  The walk up the wires (`picked_chains`) takes the whole inner Group it meets and stops there, so a
+- **A Group on a router's input, inner or beside, is that input's chain**: its panel is that Group's Controls.
+  The walk up the wires (`picked_chains`) takes the whole Group it meets and stops there, so a
   picture borrowed from another chain never brings that chain's controls along. An input fed by loose
   modules is worked out as now, and one router can have both.
 - An inner Group never has a tab of its own. Where its outer Group has no chain picker, its Controls are laid
@@ -141,10 +142,8 @@ Program shows nothing until another is picked, as with a loose chain today.
 
 ### The performance instrument
 
-Its four FX chains become inner Groups `fx_chain1` to `fx_chain4`, named so the router's buttons read as they
-do now. Deferred with the rest, so not before the show of 2026-12-30. FX return's Control addresses then
-move after 2026-12-28, the day until which patches may break freely: to be agreed with the maintainer
-when that ticket starts.
+Its four FX chains could become inner Groups `fx_chain1` to `fx_chain4`, named so the router's buttons read as
+they do now. FX return's Control addresses would move to the chains. Whether and when is open (the plan's step 6).
 
 ## Considered options
 
@@ -156,14 +155,16 @@ when that ticket starts.
 - *Outer Controls that point into an inner Group.* Two lists to keep, and the next Swap removes the
   parameter they point at.
 - *A mark on the module that is the send.* One more thing to set up; the wiring already tells.
-- *Chains as Groups beside FX return*, as #897 does for the sides. It works without nesting, but the chains
-  would be spread over the top level, away from the router that picks them.
+- *Chains as Groups beside FX return*, as #897 does for the sides. Swapping one already works today. It needs
+  the Bus router rule above gone and the controllers to take a Group on a router's input as its chain, both of which
+  nesting needs too. So the plan builds that first, as a stage that can be the last. What it lacks: the chains'
+  boxes are spread over the top level, and FX return can't be saved or copied with them.
 - *Any depth.* See "One level".
 
 ## Consequences
 
 - Code that asks what is in a Group must say which it means: `members` (direct) or everything inside.
-  The ticket that adds nesting goes through every reader of `members`.
+  The step that adds nesting goes through every reader of `members`.
 - Swapping a chain makes the controller layout again, as every Swap does today. #892 measures that cost on
   the instrument, and #894 moves it off the frame's lock if it stalls.
 - Linked Groups (#245) are not decided here. Each record keeps its own `library`, so an inner Group could be

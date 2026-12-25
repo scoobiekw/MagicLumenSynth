@@ -141,15 +141,15 @@ Several instances shown as one box in the node graph (Ctrl+G), with the Group po
 _Avoid_: module group (a Group has no manifest), subpatch, macro, block, category (the add menu's headings)
 
 **Inner Group**:
-A Group inside another, its **outer Group** (docs/adr/0018, designed 2026-12-24, building deferred): one box among the outer Group's loose modules, opened, swapped, saved or removed on its own. One level only: an inner Group holds no Groups. Its id, addresses and Controls are its own, not the outer Group's.
+A Group inside another, its **outer Group** (proposed in docs/adr/0018, not built): one box among the outer Group's loose modules, opened, swapped, saved or removed on its own. One level only: an inner Group holds no Groups. Its id, addresses and Controls are its own, not the outer Group's.
 _Avoid_: subgroup, nested Group, child, slot (a Group to swap into, wherever it sits)
 
 **Chain** (of a Bus router):
-What feeds one input of a Bus router that picks between effects: the loose modules of its Group that the input's picture runs through or, once built (docs/adr/0018), an inner Group. The controllers show one panel a chain, that of the chain on Program.
+What feeds one input of a Bus router that picks between effects: the loose modules of its Group that the input's picture runs through or, as proposed in docs/adr/0018, a Group on that input. The controllers show one panel a chain, that of the chain on Program.
 _Avoid_: branch, slot, FX (one effect), Look (retired)
 
 **Send**:
-The output port that feeds a Bus router's chains: the instrument's FX send (a Source matrix output), or a neutral Color named FX in after it. Told by the wiring, as the port that feeds the most of the router's inputs; a chain added from the Group library is wired from it (docs/adr/0018, building deferred).
+The output port that feeds a Bus router's chains: the instrument's FX send (a Source matrix output), or a neutral Color named FX in after it. Told by the wiring, as the port that feeds the most of the router's inputs; a chain added from the Group library is wired from it (proposed in docs/adr/0018, not built).
 _Avoid_: bus (a Bus router's Program or Preview), aux (the Source matrix's Aux output)
 
 **Swap**:
