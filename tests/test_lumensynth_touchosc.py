@@ -1904,6 +1904,13 @@ def test_no_way_of_adding_an_effect_takes_the_other_chains_panels_away(instrumen
         gap["wires"] = [w for w in gap["wires"] if w["to"] != ["fx_loop_router", "input5"]]
         panels, tabs = laid_out(gap)
         assert sorted(panels) == [1, 2, 3, 4, 6] and tabs == ["FX return"]
+        row = json.loads(json.dumps(patch))             # a row of choices among the faders: a panel with room keeps them all
+        next(i for i in row["instances"] if i["id"] == "map")["module"] = "edges"
+        fx(row)["controls"] = [c for c in fx(row)["controls"] if c["id"] != "map_hue"] + [
+            {"id": f"map_{p}", "name": p, "param": ["map", p]}
+            for p in ("threshold", "softness", "width", "source", "smoothing", "paint", "sharpness")]
+        panels, tabs = laid_out(row)
+        assert sorted(panels) == [1, 2, 3, 4, 5, 6] and tabs == ["FX return"]
         many = json.loads(json.dumps(patch))            # more Controls than a panel holds
         for n in range(6):
             many["instances"].append({"id": f"more{n}", "module": "color"})
