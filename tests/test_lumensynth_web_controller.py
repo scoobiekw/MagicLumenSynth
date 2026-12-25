@@ -1012,8 +1012,8 @@ def test_over_that_strip_the_instruments_own_empty_foot_goes_below_the_page(ctx)
                 wait_for_the_layout(b)
                 fade = "[...document.querySelectorAll('.n.i')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()).filter(r => r.width < 1000).map(r => r.bottom)"
                 assert 776 < b.evaluate(f"Math.max(...{fade})") <= 778.5
-                b.evaluate("""(() => { let n = null; const f = c => { if (c.type === "FADER" && c.messages.OSC.some(m => m.address.endsWith("/crossfade/norm"))) n = c; c.children.forEach(f); };
-                    f(__lumen.root); n.props.frame.y += 20; window.dispatchEvent(new Event("resize")); })()""")
+                b.evaluate("""(() => { const f = (c, y) => { const at = y + c.frame.y; if (c.type === "FADER" && at + c.frame.h === 748) c.frame.y += 20; c.children.forEach(n => f(n, at)); };
+                    f(__lumen.root, 0); window.dispatchEvent(new Event("resize")); })()""")
                 time.sleep(1.2)
                 assert b.evaluate("document.getElementById('stage').getBoundingClientRect().bottom") <= 778.5
         finally:
