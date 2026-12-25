@@ -1926,6 +1926,40 @@ def _broken(blob):
     return out
 
 
+def _one_group(ctx, folder, modules):
+    """The layout of one Group of `modules` [(module, [parameters])], each parameter a Control named after itself."""
+    made = [(f"m{n}", module, params) for n, (module, params) in enumerate(modules, 1)]
+    patch = {"format": 5, "canvas": [W, H], "wires": [],
+             "instances": [{"id": i, "module": module, "name": f"{module.capitalize()} {i[1:]}"} for i, module, _ in made],
+             "groups": [{"id": "group1", "name": "Deck", "members": [i for i, _, _ in made], "ports": [], "controls": [
+                 {"id": f"{i}_{p}", "name": p.capitalize(), "param": [i, p]} for i, _, params in made for p in params]}]}
+    with Host((W, H), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(folder)) as h:
+        h.load_patch(patch)
+        h.set_time(0.1)
+        h.run_frame()
+        blob, info = touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Rig")
+    assert _broken(blob) == [] and info["left_out"] == []
+    return blob
+
+
+def test_choices_named_alike_with_no_card_to_tell_them_apart_say_whose_they_are(ctx, tmp_path):
+    """The user, 2026-12-25: three mirrors' "Edge" beside each other, each named just that."""
+    def said(modules):
+        page = pages(_one_group(ctx, tmp_path, modules))[0]
+        return {prop(n, "name"): text_of(n) for n in page.iter("node") if (prop(n, "name") or "").endswith("edge_name")}
+    assert set(said([("geometry", ["edge"]), ("geometry", ["edge"])]).values()) == {"Geometry 1 Edge", "Geometry 2 Edge"}
+    assert set(said([("geometry", ["edge"])]).values()) == {"Edge"}
+
+
+def test_a_page_too_full_for_its_group_still_widens_its_faders(ctx, tmp_path):
+    """The user, 2026-12-25: a Control that went to a second page left the first one's faders at their narrowest,
+    beside room for wider ones."""
+    colour = ("color", ["hue_shift", "saturation", "brightness", "contrast", "gamma"])
+    place = ("geometry", ["scale", "scale_x", "scale_y", "rotate", "spin"])
+    first, *more = pages(_one_group(ctx, tmp_path, [colour, place, colour, place]))
+    assert more and min(frame(n)[2] for n in first.iter("node") if n.get("type") == "FADER") > touchosc_export.PITCH / 2
+
+
 def test_however_controls_are_added_to_a_group_its_pages_stay_whole(instrument):
     """The user, 2026-12-25: three layouts had broken as Controls and modules were added. Whatever a Group is
     given, all of a module's parameters or a handful of any of them, in any order, no control or card runs

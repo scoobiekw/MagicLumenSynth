@@ -43,6 +43,7 @@ together send its parameter's /reset (Host.reset: back to the patch as saved), i
 parameter of each block of its messages (reset_word). Its TouchOSC default is that saved value,
 normalized (for_patch's `saved`), so the editor's own reset agrees.
 """
+import copy
 import itertools
 import math
 import re
@@ -3831,6 +3832,7 @@ class Slot:
 
     reveal = False
     popout = False                      # a choice as one button that opens its choices (_popped)
+    whose = None                        # its module's name, on a choice named as another module's in its Group (_whose)
     card = None                         # the instance its card is named after, where not its own
     switch = lift = None
     row = None                          # a Bypass's: the row that lifts it
@@ -4381,10 +4383,14 @@ def _arrange(slots, height=PAGE_H - 2 * MARGIN, width=SIZE[0] - 2 * MARGIN, take
 def _fit(slots, height, width, taken, rank, bands=None):
     """_arrange's layout and the bands it takes: (placed, left out, bands); `bands`: in just so
     many (a page continuing another, so its faders stand as tall). A page too full for all its
-    slots keeps the narrowest columns: it is full already. Of the pitches that fit, the widest whose
+    slots has the widest columns that leave out just what the narrowest do. Of the pitches that fit, the widest whose
     clusters all have their XY pad at full height (big pads, as the maintainer asked), else the widest."""
     placed, left, used, _ = _place(slots, height, width, taken, rank, PITCH, bands)
-    if left:
+    if left:                                        # too full: as wide as leaves out no more
+        for pitch in range(PITCH_MAX, PITCH, -PITCH_STEP):
+            p, rest, b, short = _place(slots, height, width, taken, rank, pitch, used)
+            if rest == left and b <= used and not short:
+                return p, left, used
         return placed, left, used
     for n in [bands] if bands else range(1, used + 1):
         fits = []
@@ -4859,8 +4865,17 @@ def plan(patch, instances):
         return list(range(start, len(pages)))
 
     def own(g):
-        return [s for s in (Slot(f"{ip[0].id}_{ip[1].id}", text, [ip], [pp.named(ip)]) for _, text, ip in flat[g["id"]])
-                if usable(s)]
+        slots = [s for s in (Slot(f"{ip[0].id}_{ip[1].id}", text, [ip], [pp.named(ip)]) for _, text, ip in flat[g["id"]])
+                 if usable(s)]
+        named = {}
+        for s in slots:
+            if s.kind == "choice":
+                named.setdefault(s.text.lower(), []).append(s)
+        for alike in named.values():
+            if len({_member(s) for s in alike}) > 1:
+                for s in alike:
+                    s.whose = pp.short(s.present[0][0].id)
+        return slots
 
     for gs in copies:
         short = _short_names([pp.short(g["id"]) for g in gs])
@@ -5460,10 +5475,24 @@ def _drawn(pp, page, item, frame, colour):
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
 
 
+def _whose(slot):
+    """A choice with no card to say whose it is, named as another module's in its Group (two mirrors'
+    "Edge"), with its module's name before its own; a rename still reaches it (Slot.names)."""
+    front = f"{slot.whose} "
+    if slot.text.lower().startswith(front.lower()):
+        return slot
+    out = copy.copy(slot)
+    out.text, out.names = front + slot.text, [n and (*n[:2], front) for n in slot.names]
+    return out
+
+
 def _items_nodes(pp, page, items, colour):
     """(the nodes of a page's `items` [(item, frame)], the (instance id, parameter id) they lay out)."""
     nodes, cards, laid = [], [], set()
+    headed = {_member(item[1]) for item, _ in items if item[0] == "head"}
     for item, frame in _beside_names(pp, items):
+        if item[0] == "row" and item[1].whose and _member(item[1]) not in headed:
+            item = ("row", _whose(item[1]))
         nodes += _item_nodes(pp, page, item, frame, colour)
         if item[0] == "card" and len(item) > 2:
             cards.append((item, frame))
