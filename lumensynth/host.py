@@ -4008,7 +4008,8 @@ class Host:
         """The deprecated Look alias: the library Group `name` onto a Router input (n, or its
         port id): a Swap of the Group feeding it, else its chain replaced by the Group, as one live
         edit (swap.look_edits). Raises ValueError (ManifestError included): no such library Group
-        or input, or one the host can't run; nothing changes."""
+        or input, one the host can't run, or a chain to replace that reaches outside the Router's
+        Group; nothing changes."""
         doc = self.group_library.read(name)
         with self.lock:
             if self.graph is None:

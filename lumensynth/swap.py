@@ -17,7 +17,8 @@ was rewired keeps its order. The Group records the library Group it now holds ("
 Looks are retired into this (looks.py): the Look alias, /lumensynth/<router>/look <n> <name>
 (deprecated), swaps the Group whose output port feeds Router input n (feeding); where none does,
 it replaces the input's chain as loading a Look did and places the library Group there as a
-Group, so the next load swaps it (look_edits).
+Group, so the next load swaps it (look_edits). It never replaces an instance outside the Group
+its Router is in.
 """
 from . import group_library
 from . import groups as groups_module
@@ -120,20 +121,26 @@ def swap_edits(patch, gid, doc, name=None):
 
 
 def feeding(patch, target):
-    """The id of the Group whose output port feeds `target` ([instance, input]), or None."""
+    """The id of the Group whose output port feeds `target` ([instance, input]), or None. Not the Group
+    `target` is in: a member of it that also feeds something outside has an output port too."""
     wire = next((w for w in patch["wires"] if list(w["to"]) == list(target)), None)
     if wire is None:
         return None
-    return next((g["id"] for g in groups_module.of(patch) for p in g.get("ports", [])
+    return next((g["id"] for g in groups_module.of(patch) if target[0] not in g["members"] for p in g.get("ports", [])
                  if p["dir"] == groups_module.OUT and list(p["port"]) == list(wire["from"])), None)
 
 
 def look_edits(patch, doc, target, name):
     """The Look alias's live edits: the library Group `doc` (called `name`) onto `target`
     ([router, input]): a Swap of the Group feeding it, else its chain replaced by the Group placed
-    there. Raises ManifestError."""
+    there. Raises ManifestError, also where that chain reaches outside the Group the Router is in."""
     gid = feeding(patch, target)
     if gid is not None:
         return swap_edits(patch, gid, doc, name)
+    gone, around = replaced(patch, target), groups_module.owner(patch, target[0])
+    outside = [iid for iid in gone if around is not None and iid not in around["members"]]
+    if outside:
+        raise ManifestError(f"the chain on {target[0]}/{target[1]} reaches outside {around.get('name')}, and loading {name} "
+                            f"there would remove {', '.join(outside)}: group the chain, then swap that Group")
     placed, _ = group_library.place_edits(patch, doc, name=name, into=list(target))
-    return [{"op": REMOVE, "id": iid} for iid in replaced(patch, target)] + placed
+    return [{"op": REMOVE, "id": iid} for iid in gone] + placed

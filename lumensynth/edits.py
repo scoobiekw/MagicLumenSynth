@@ -357,7 +357,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
     perform.prune(patch)
     mapping.with_colours(patch["instances"])    # a Mapping added without a colour gets one (#461)
     if groups.FIELD in patch:
-        groups.check(original, patch)       # e.g. a grouped Bus router wired from outside: refused
+        groups.check(original, patch)       # e.g. a grouped Matrix with Salvos wired from outside: refused
     return patch
 
 

@@ -158,7 +158,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     Inputs ▾: the Source panel's one set of controls has no room for them.
 13. **A tab shows the chain that is on air** (#889, the maintainer's ask: "Router control to choose
     chain. Panel for selected fx chains controls"). Where a Group's Bus router picks between
-    chains of the Group's own Effects (an input's chain: every member its picture runs through; two
+    chains (an input's chain: every member of the Group its picture runs through, or another Group
+    wired straight into the input, whole, which then has no tab of its own (docs/adr/0018); two
     or more taking a picture from outside themselves: told by the wiring, never by a name, and no
     way of wiring one takes the others' panels away), the Group's tab
     has the router's row along the top, the page's full width (room for many chains; the
@@ -167,7 +168,10 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     Controls of the chain on Program, laid out as a page of that chain alone would be, so its
     columns spread to the page's width. It follows Program whoever changes it (the row, the other
     controller, the app, a Take), by the feedback of the router's Program (CAMERA_SCRIPT, as the
-    Source panel's camera panel is shown). A Group with no such router, one whose chains have no
+    Source panel's camera panel is shown). A Group on an input keeps its tab, and has no panel, where
+    its picture is played elsewhere too (a Matrix, the composition, a second router: its Controls
+    are wanted whatever is on Program; a Viewer or another chain borrowing it doesn't count), or
+    where it is a side or has a Bus router of its own. A Group with no such router, one whose chains have no
     Control, or one with a Control of its own that isn't a row keeps its page as rule 9 lays it out.
 
 ## Not yet

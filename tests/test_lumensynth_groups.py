@@ -232,12 +232,16 @@ def test_a_matrix_with_salvos_wired_across_the_edge_cant_be_grouped():
     grouped(patch, ["geometry1", "matrix1"])            # its Salvos name only ports inside
 
 
-def test_a_bus_router_fed_from_outside_cant_be_grouped():
+def test_a_bus_router_can_be_grouped_without_what_feeds_it():
+    """docs/adr/0018: its input is a Group port, so what feeds it can be a Group of its own beside it."""
     patch = chain()
     patch["instances"].append({"id": "router1", "module": "router"})
     patch["wires"].append({"from": ["geometry1", "picture"], "to": ["router1", "input1"]})
-    with pytest.raises(ManifestError, match="Look"):
-        grouped(patch, ["router1"])
+    after = grouped(grouped(patch, ["router1"]), THREE)
+    assert after["instances"] == edits.apply(patch, [])["instances"] and after["wires"] == patch["wires"]
+    assert groups.find(after, "group1")["ports"] == [{"id": "input1", "dir": "in", "port": ["router1", "input1"]}]
+    after = edits.apply(after, [{"op": "add_wire", "from": ["media1", "picture"], "to": ["router1", "input2"]}])    # and wired later
+    assert [p["id"] for p in groups.find(after, "group1")["ports"]] == ["input1", "input2"]
 
 
 # --- Copy, Paste and Duplicate (looks.py)
@@ -546,13 +550,13 @@ def test_malformed_or_clashing_group_records_are_dropped_not_raised():
     assert [(g["id"], g["members"], g["controls"]) for g in patch["groups"]] == [("ok", ["color1"], [])]
 
 
-def test_wiring_a_grouped_bus_router_from_outside_later_is_refused():
+def test_wiring_a_grouped_matrix_with_salvos_from_outside_later_is_refused():
     patch = chain()
-    patch["instances"].append({"id": "router1", "module": "router"})
-    patch["wires"].append({"from": ["geometry1", "picture"], "to": ["router1", "input1"]})
-    patch = grouped(patch, ["geometry1", "router1"])
-    with pytest.raises(ManifestError, match="Look"):
-        edits.apply(patch, [{"op": "add_wire", "from": ["media1", "picture"], "to": ["router1", "input2"]}])
+    patch["instances"].append({"id": "matrix1", "module": "matrix", "salvos": {"A": {"output1": 1}}})
+    patch["wires"].append({"from": ["geometry1", "picture"], "to": ["matrix1", "input1"]})
+    patch = grouped(patch, ["geometry1", "matrix1"])
+    with pytest.raises(ManifestError, match="Salvo"):
+        edits.apply(patch, [{"op": "add_wire", "from": ["media1", "picture"], "to": ["matrix1", "input2"]}])
     edits.apply(patch, [{"op": "place", "id": "group1", "position": [0, 0]}])     # other edits still apply
 
 

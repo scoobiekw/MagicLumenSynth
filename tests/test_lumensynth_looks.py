@@ -10,6 +10,7 @@ import json
 import os
 import sys
 
+import numpy as np
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,8 +20,10 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import groups  # noqa: E402
 from lumensynth.group_library import BUILT_IN  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import ManifestError  # noqa: E402
 from test_lumensynth_patches import assert_same_render  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -185,6 +188,49 @@ def test_refused_loads_leave_the_patch_as_it_was(ctx, tmp_path):
         assert host.group_library.names() == library()                # only the built-in ones
         with pytest.raises(ValueError, match="settings folder"):
             host.save_look("router1", 1, "Fringes")
+
+
+def test_a_grouped_router_fed_from_outside_plays_as_before(ctx, tmp_path):
+    """docs/adr/0018: grouping is a view, so Program, Preview and Take are the ungrouped patch's."""
+    shown = []
+    for group in (False, True):
+        with make_host(ctx, tmp_path) as host:
+            host.load_patch(rig())
+            if group:
+                host.apply_edits([{"op": "group", "ids": ["router1"], "id": "picker"}])
+                assert groups.find(host.patch(), "picker")["members"] == ["router1"]
+            before = buses(host, 1.0)
+            assert host.apply_control_message("/lumensynth/router1/take", [1])
+            shown.append([*before, *buses(host, 1.5)])
+    assert not np.array_equal(shown[0][0], shown[0][1])
+    for alone, in_a_group in zip(*shown):
+        assert_same_render(in_a_group, alone)
+
+
+def test_a_look_never_removes_an_instance_outside_its_routers_group(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as host:
+        host.load_patch(rig())
+        host.apply_edits([{"op": "group", "ids": ["router1", "fringes"], "id": "picker", "name": "Picker"}])
+        before = host.patch()
+        for input_ in (1, 2):                           # part of the chain is outside, then all of it
+            with pytest.raises(ManifestError, match="outside Picker"):
+                host.load_look("router1", input_, "Grid")
+        assert not host.apply_control_message("/lumensynth/router1/look", [2, "Grid"])
+        assert host.patch() == before
+
+        host.apply_edits([{"op": "group", "ids": ["grey"], "id": "chain2"}])     # a Group feeding the input: swapped
+        host.load_look("router1", 2, "Grid")
+        assert "grey" not in ids(host) and {"router1", "left", "right", "fringes"} <= ids(host)
+        assert groups.find(host.patch(), "chain2")["library"]["name"] == "Grid"
+
+
+def test_a_look_replaces_a_chain_inside_its_routers_group(ctx, tmp_path):
+    with make_host(ctx, tmp_path) as host:
+        host.load_patch(rig())
+        host.apply_edits([{"op": "group", "ids": ["router1", "grey"], "id": "picker"}])
+        host.load_look("router1", 2, "Grid")
+        assert "grey" not in ids(host) and {"router1", "left", "right", "fringes"} <= ids(host)
+        assert groups.find(host.patch(), "picker")["members"] == ["router1"]
 
 
 def test_a_midi_note_learned_for_a_look_loads_it_onto_its_input(ctx, tmp_path):

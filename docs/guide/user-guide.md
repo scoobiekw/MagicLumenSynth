@@ -153,3 +153,16 @@ Right-click a Group and choose **Save to Group library** to use it again. The li
 **Swap** replaces what is inside a Group with one from the library, live. The Group keeps its wires, name and
 addresses, so your controllers go on working. Drag a library Group onto a Group to do it, or use **Swap** in the
 Group library pane.
+
+### A Group for each effect chain
+
+Where a [Bus router](performing.md#choose-a-picture-the-bus-router) picks between chains of effects, make each chain a
+Group of its own and you can Swap one without touching the others. Put the router in a Group too, with what comes after
+it but not the chains. On the controllers, that Group's tab shows the router's buttons and, under them, the Controls of the chain on
+Program. A chain that is a Group has no tab of its own there, and its button has the Group's name. Chains of loose
+boxes inside the router's Group work the same way, and one router can have both.
+
+- Ungrouping a Group drops its Controls: put the ones you want on the new Groups again.
+- A Swap keeps the Group's name, so its button keeps it too. Rename the Group if you want the button to say what is in it now.
+- A Group keeps a tab of its own if something besides the router plays its picture, if it has a Bus router
+  inside, or if a loose box stands between it and the router.
