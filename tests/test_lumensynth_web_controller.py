@@ -995,6 +995,67 @@ def test_on_a_tablet_the_layout_widens_into_its_side_margins(wc, page, caplog):
 
 
 @in_a_browser
+def test_a_faders_ends_read_full_0_and_1_and_the_handle_stays_under_the_finger(ctx):
+    """The user, 2026-12-24: "Many are short throw, but it needs to be able to read 0 or 1 fully". Half a
+    handle at each end of a fader is 0 or 1, the middle stays the middle, and between them the value runs
+    on with no jump, tall or short, whichever way it is turned. The crossfader has its own ends (the Mixer's)."""
+    with Host((8, 6), ctx=ctx) as host:
+        host.load_patch(bundled.read("Performance instrument: two sides, a crossfader and mirrors"))
+        controller = web_controller.WebController(host, OscServer(host), CODE)
+        assert controller.start(0, bind="127.0.0.1"), controller.error
+        try:
+            with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+                wait_for_the_layout(b)
+                got = b.evaluate("""(() => {
+                    const all = []; const each = n => { all.push(n); n.children.forEach(each); }; each(__lumen.root);
+                    const faders = all.filter(n => n.type === "FADER" && n.interactive && n.el);
+                    const fades = n => n.messages.OSC.some(m => m.address.endsWith("/crossfade/norm"));
+                    const plain = faders.filter(n => !fades(n) && n.turned === undefined && n.props.cursor !== false
+                        && !n.tag.includes("spring:") && !(n.props.script || "").includes("Nest page"));
+                    const long = n => (n.orientation % 2 ? n.frame.w : n.frame.h);
+                    plain.sort((a, b) => long(a) - long(b));
+                    const read = (n, us) => us.map(u => {
+                        const o = n.orientation, r = {left: 100, top: 100, width: n.frame.w, height: n.frame.h};
+                        n.el.getBoundingClientRect = () => r;
+                        const at = o === 0 || o === 3 ? 1 - u : u, across = o % 2;
+                        const e = {bubbles: true, pointerId: 7, clientX: 100 + r.width * (across ? at : 0.5), clientY: 100 + r.height * (across ? 0.5 : at)};
+                        n.el.dispatchEvent(new PointerEvent("pointerdown", e));
+                        const x = n.vals.x;
+                        n.el.dispatchEvent(new PointerEvent("pointerup", e));
+                        return x;
+                    });
+                    const us = Array.from({length: 101}, (_, k) => k / 100), out = {};
+                    for (const [name, n] of [["short", plain[0]], ["tall", plain[plain.length - 1]]]) {
+                        const f = {...n.props.frame}, was = n.props.orientation;
+                        out[name] = [0, 1, 2, 3].map(o => {
+                            const turn = o % 2 !== (was ?? 0) % 2;
+                            n.props.orientation = o; n.props.frame = turn ? {...f, w: f.h, h: f.w} : {...f}; n.frameObj = null;
+                            const thick = o % 2 ? n.frame.h : n.frame.w;          // the handle as it is drawn (draw.js)
+                            return {end: Math.min(thick * 1.15, long(n) / 3) / long(n) / 2, xs: read(n, us)};
+                        });
+                    }
+                    const fade = faders.find(fades);
+                    out.crossfader = read(fade, [0.03, 0.25, 0.97]);
+                    return out;
+                })()""")
+        finally:
+            controller.stop()
+    for name in ("short", "tall"):
+        for way in got[name]:
+            end, xs = way["end"], way["xs"]
+            assert 0.01 < end <= 1 / 6 + 1e-6, (name, end)
+            for k, x in enumerate(xs):
+                u = k / 100
+                if u < end - 1e-6:
+                    assert x == 0, (name, u, x)
+                elif u > 1 - end + 1e-6:
+                    assert x == 1, (name, u, x)
+            assert xs[50] == pytest.approx(0.5, abs=1e-6)
+            assert all(0 <= b - a <= 0.0151 for a, b in zip(xs, xs[1:])), (name, xs)      # no jump
+    assert got["crossfader"] == pytest.approx([0.03, 0.25, 0.97], abs=1e-6)
+
+
+@in_a_browser
 def test_the_viewers_button_never_covers_a_control(wc, page):
     """On a 4:3 iPad the layout fills the width, and the Viewers button sat on Setup: where the margin
     right of the layout has no room, the button moves into the top row, left of its rightmost control.

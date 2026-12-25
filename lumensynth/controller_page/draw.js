@@ -66,7 +66,7 @@ function draw(node) {
         el.firstChild.innerHTML = svg(node, wheel(long, thick, vertical, (flip ? -1 : 1) * node.turned, c, r) + outline);
         return;
       }
-      const knob = p.cursor !== false ? Math.min(thick * 1.15, long / 3) : 0;
+      const knob = handle(node);
       const at = (knob / 2) + (long - knob) * (flip ? 1 - x : x);       // the handle's middle, from the start
       let s = back;
       if (p.grid !== false && (p.gridSteps ?? 13) > 1) {
