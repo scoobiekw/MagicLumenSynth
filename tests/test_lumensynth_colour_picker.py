@@ -102,7 +102,7 @@ def test_the_instrument_has_a_picker_for_each_patterns_colour_and_background_on_
     assert set(found) == {f"/lumensynth/{i}/{p}" for i in PATTERNS for p in ("color", "background")}
     assert {page for _, _, page in found.values()} == {"colours:inputs"}
     page = next(p for p in doc["pages"] if p["id"] == "colours:inputs")
-    assert (page["title"], page["menu"], info["left_out"]) == ("Colours", "inputs", [])
+    assert (page["title"], page["menu"], info["left_out"]) == ("Colors", "inputs", [])
     assert all(w["settings"] == {"picker": True} for w, _, _ in found.values())
     beside = {w["bind"]["address"] for w, _ in controller_layout.placed(page) if w["kind"] == "fader"}
     assert beside == {f"/lumensynth/{i}/background_opacity" for i in PATTERNS}      # a Background shows once it is up
@@ -118,8 +118,8 @@ def test_more_colours_than_a_page_holds_go_on_a_second_that_is_edited_on_its_own
     root, info, fresh, offered = generated(run(host, patch))
     found = pickers(fresh)
     assert set(found) == {f"/lumensynth/{i}/{p}" for i in (*PATTERNS, *more) for p in ("color", "background")}
-    assert info["left_out"] == [] and [t for t in info["master"] if t.startswith("Colours")] == ["Colours", "Colours 2"]
-    pages = [p for p in fresh["pages"] if p["title"].startswith("Colours")]
+    assert info["left_out"] == [] and [t for t in info["master"] if t.startswith("Colors")] == ["Colors", "Colors 2"]
+    pages = [p for p in fresh["pages"] if p["title"].startswith("Colors")]
     assert len({p["id"] for p in pages}) == len({p["source"] for p in pages}) == 2
 
 
@@ -186,7 +186,7 @@ def test_a_colour_on_the_perform_view_has_a_page_there(host):
 
 def test_a_patch_with_no_marked_colour_has_no_colours_page(host):
     _, info, doc, _ = generated(run(host, two_patterns()))
-    assert not pickers(doc) and "Colours" not in info["master"]
+    assert not pickers(doc) and "Colors" not in info["master"]
 
 
 # --- the Source panel's popout

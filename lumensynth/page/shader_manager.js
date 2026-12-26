@@ -106,7 +106,7 @@ const shaderManagerPanel = (() => {
     add.onclick = () => { if (chosen && picked.has(chosen)) place(chosen); };
     hide = el("button", {textContent: "Hide"});
     hide.onclick = () => mark("hidden");
-    star = el("button", {textContent: "Favourite"});
+    star = el("button", {textContent: "Favorite"});
     star.onclick = () => mark("favourite");
     trash = el("button", {textContent: "Delete"});
     trash.onclick = remove;
@@ -368,7 +368,7 @@ const shaderManagerPanel = (() => {
       } else {
         const e = r.entry;
         row.append(thumb(e.id));
-        if (e.favourite) row.append(el("span", {className: "star", textContent: "★ ", title: "A favourite"}));
+        if (e.favourite) row.append(el("span", {className: "star", textContent: "★ ", title: "A favorite"}));
         row.append(e.name);
         if (e.credit) row.append(el("span", {className: "unit", textContent: " " + e.credit}));
         row.title = `${e.name} (${e.id} ${e.version})${e.hidden ? "\nHidden: not in the add menu" : ""}${e.file ? "\n" + e.file : ""}`;
@@ -441,8 +441,8 @@ const shaderManagerPanel = (() => {
     const hidden = n && these.every(x => x.hidden), fav = n && these.every(x => x.favourite);
     Object.assign(hide, {disabled: !n, textContent: hidden ? "Show" : "Hide",
                          title: hidden ? `Show${many} in the add menu again` : `Leave${many} out of the add menu and its search (patches still run ${n > 1 ? "them" : "it"})`});
-    Object.assign(star, {disabled: !n, textContent: fav ? "Unfavourite" : "Favourite",
-                         title: fav ? `Take${many} out of ★ Favourites` : `Put${many} in the add menu's ★ Favourites, first in its search`});
+    Object.assign(star, {disabled: !n, textContent: fav ? "Unfavorite" : "Favorite",
+                         title: fav ? `Take${many} out of ★ Favorites` : `Put${many} in the add menu's ★ Favorites, first in its search`});
     Object.assign(trash, {disabled: !n, title: `Send${many} to the recycle bin, with ${n > 1 ? "their" : "its"} .vs, images and own folder (Restore there undoes it)`});
     folderButtons();
     details.textContent = "";
@@ -452,7 +452,7 @@ const shaderManagerPanel = (() => {
     const line = (label, text) => { if (text) { const d = el("div"); d.append(el("span", {className: "unit", textContent: label + " "}), text); details.append(d); } };
     line("Kind", e.kind + (e.folder.length ? " / " + e.folder.join(" / ") : ""));
     line("Module", `${e.id} ${e.version}`);
-    line("Marked", [e.favourite && "★ Favourite", e.hidden && "Hidden: not in the add menu"].filter(Boolean).join(", "));
+    line("Marked", [e.favourite && "★ Favorite", e.hidden && "Hidden: not in the add menu"].filter(Boolean).join(", "));
     line("Credit", e.credit);
     line("Categories", e.categories);
     line("On disk", e.file || "no: carried by a patch");

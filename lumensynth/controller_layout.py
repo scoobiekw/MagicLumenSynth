@@ -135,12 +135,12 @@ def check_colour(colour, what):
     """Raises LayoutDocumentError unless `colour` is a palette role or an rgb; `what` has it."""
     if isinstance(colour, dict) and "rgb" in colour:
         if not isinstance(colour["rgb"], str) or not touchosc_palette.HEX.fullmatch(colour["rgb"]):
-            raise LayoutDocumentError(f"{what}'s colour must be #rrggbb, not {colour['rgb']!r}")
+            raise LayoutDocumentError(f"{what}'s color must be #rrggbb, not {colour['rgb']!r}")
         return
     if not isinstance(colour, dict) or colour.get("role") not in ROLES:
-        raise LayoutDocumentError(f"{what}'s colour must have a role, one of {', '.join(ROLES)}, or an rgb")
+        raise LayoutDocumentError(f"{what}'s color must have a role, one of {', '.join(ROLES)}, or an rgb")
     if colour["role"] in INDEXED and not (_whole(colour.get("index")) and colour["index"] >= 0):
-        raise LayoutDocumentError(f"{what}'s colour, a {colour['role']} role, needs its index (0 the first)")
+        raise LayoutDocumentError(f"{what}'s color, a {colour['role']} role, needs its index (0 the first)")
 
 
 def _widget(w, where, tabs, seen):
@@ -781,7 +781,7 @@ def _page_warnings(page, width, height):
         if any(x < 0 or y < 0 or x + sw > width or y + sh > height for x, y, sw, sh in [frame, *stands[w["id"]].values()]):
             warn(4, [w["id"]], f'"{w["id"]}" leaves the {width} x {height} canvas')
         if page.get("tabs") and "colour" in w and _off_colour(w["colour"], page, shown[w["id"]]):
-            warn(2, [w["id"]], f'"{w["id"]}" is in a colour that is none of its page\'s tabs\'')
+            warn(2, [w["id"]], f'"{w["id"]}" is in a color that is none of its page\'s tabs\'')
         if w["kind"] in UNTOUCHED:
             continue
         played.append(w)

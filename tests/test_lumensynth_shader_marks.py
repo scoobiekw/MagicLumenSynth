@@ -131,7 +131,7 @@ def test_hiding_a_module_leaves_it_out_of_the_add_menu_and_showing_it_brings_it_
 def test_favourites_get_a_submenu_first_under_shaders_and_are_marked_where_they_live():
     marks = {"hidden": frozenset({"isf_glow"}), "favourites": frozenset({"milkdrop_swirl", "isf_tear", "isf_glow", "isf_gone"})}
     menu = shader_folders.menu(ENTRIES, WHERE, marks)
-    assert labels(menu)[0] == "★ Favourites" and menu[0]["favourites"] is True
+    assert labels(menu)[0] == "★ Favorites" and menu[0]["favourites"] is True
     # by name; a hidden favourite is hidden, a favourite no file has isn't offered
     assert [(i["label"], i["module"], i["favourite"]) for i in menu[0]["items"]] == [
         ("Swirl", "milkdrop_swirl", True), ("Tear", "isf_tear", True)]
@@ -218,7 +218,7 @@ def test_a_patch_using_a_hidden_module_opens_and_runs_it_and_the_add_menu_leaves
             assert shader_value(host.read_output("t")[0, 0, :3]) == pytest.approx([1.0, 1.0, 1.0], abs=0.01)
             menu = node_graph.describe(host)["menu"]
             shaders = submenu(menu, "Shaders")
-            assert labels(shaders)[0] == "★ Favourites" and modules(shaders[:1]) == ["isf_glow"]
+            assert labels(shaders)[0] == "★ Favorites" and modules(shaders[:1]) == ["isf_glow"]
             assert "isf_tear" not in modules(menu)
             assert any(m["id"] == "isf_tear" for m in node_graph.describe(host)["modules"])    # still a module
             host.apply_edits([{"op": "add_instance", "instance": {"module": "isf_tear", "position": [0, 0]}}])

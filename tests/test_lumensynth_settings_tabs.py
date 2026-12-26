@@ -18,7 +18,7 @@ from lumensynth import touchosc_palette  # noqa: E402
 from lumensynth.app import App as InProcess  # noqa: E402
 
 SECTIONS = ["Ports", "OSC feedback goes to", "Clock sources", "Pulse", "Frame rate", "Quality", "Thumbnails", "Blackout", "Keys",
-            "History memory", "Shaders folder", "Colour palette",
+            "History memory", "Shaders folder", "Color palette",
             "Serve to TouchOSC", "Web controller", "Now playing page"]
 # every field the dialog had before its tabs, by id
 FIELDS = ["port_http", "port_osc", "port_feedback", "port_rtpmidi", "port_oscquery", "port_controller", "feedbackTargets", "sources",
@@ -101,7 +101,7 @@ def test_every_section_and_field_is_in_exactly_one_tab(tmp_path):
     assert {p["tab"]: p["sections"] for p in r["panels"]} == {
         "Connections": ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"], "Rendering": ["Frame rate", "Quality", "Thumbnails"],
         "Performing": ["Blackout", "Keys"], "Files and memory": ["History memory", "Shaders folder"],
-        "TouchOSC": ["Colour palette", "Serve to TouchOSC"], "Web controller": ["Web controller"],
+        "TouchOSC": ["Color palette", "Serve to TouchOSC"], "Web controller": ["Web controller"],
         "Now playing page": ["Now playing page"]}
     fields = [f for p in r["panels"] for f in p["fields"]]
     for f in FIELDS:

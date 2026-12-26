@@ -1,7 +1,7 @@
 {
   "format": 4,
   "name": "Geometry: mirrors, tiles and edges",
-  "description": "What Geometry does to a picture: a quad mirror, mirrored tiles, a turn round an off-centre pivot, a clamped stretch and a sliding mirror, one per Viewer, from the same lopsided source.",
+  "description": "What Geometry does to a picture: a quad mirror, mirrored tiles, a turn round an off-center pivot, a clamped stretch and a sliding mirror, one per Viewer, from the same lopsided source.",
   "category": "Pictures and effects",
   "stage_white": 5200.0,
   "layout": {
@@ -163,7 +163,7 @@
     },
     {
       "id": "pivot",
-      "name": "Spin off-centre",
+      "name": "Spin off-center",
       "module": "geometry",
       "seed": 12,
       "params": {
@@ -240,7 +240,7 @@
     },
     {
       "id": "view_pivot",
-      "name": "Spin off-centre",
+      "name": "Spin off-center",
       "module": "viewer",
       "params": {
         "follows": "its_wire"

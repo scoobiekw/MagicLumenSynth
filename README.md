@@ -192,7 +192,7 @@ holds (and the FFGL folders you added), by kind and folder, searched by name, cr
 Double-click one or press **Add** to put it in the middle of the node graph, or drag it onto the
 graph or onto a wire. Pick several with Ctrl or Shift, then **Hide** them (left out of the add
 menu and its search; a patch that uses one still runs it; **Show hidden** lists them, dimmed) or make
-them **Favourite** (a ★, a **★ Favourites** submenu first under Shaders, and first in the add menu's
+them **Favorite** (a ★, a **★ Favorites** submenu first under Shaders, and first in the add menu's
 search). The marks are kept in the Shaders folder's `library.json`, so they go with it.
 To sort them into folders (the add menu's submenus), drag the rows picked onto a folder's heading
 of their kind, or use **Move to…**: each goes with its `.vs`, its images, or the folder named after
@@ -261,7 +261,7 @@ patch that is running, sized for one iPad in landscape.
 
 - **Perform** is the page you play.
 - **Inputs ▾** has a page for each output of a Matrix that feeds the source pickers (a camera, a deck),
-  and the Colours page.
+  and the Colors page.
 - **Routing ▾** has a page for each other Router outside the Groups.
 - **Setup ▾** has the Groups that feed the source pickers, and the settings you make once.
 

@@ -46,7 +46,7 @@ EXTENSIONS = {"ISF": (".fs",), "Shadertoy": (".json",), "FFGL": (".dll",) if sys
               "MilkDrop": (".milk", ".milk2")}
 WHAT = {"ISF": "ISF shaders", "Shadertoy": "Shadertoy shaders", "FFGL": "FFGL plugins", "MilkDrop": "MilkDrop presets"}
 MARKS = "library.json"              # in the Shaders folder: Hidden and Favourite, and the last import, by module id
-FAVOURITES = "★ Favourites"
+FAVOURITES = "★ Favorites"
 RESCAN = {"label": "Rescan the Shaders folder", "action": "rescan_shaders",
           "title": "Look again for shaders and plugins added to the Shaders folder or moved within it"}
 
@@ -225,7 +225,7 @@ def menu(entries, where=None, marks=None):
     starred = sorted((e for e in offered if e.get("favourite")), key=lambda e: (e["name"].lower(), e["id"]))
     if starred:
         items.append({"label": FAVOURITES, "favourites": True, "items": [_item(e) for e in starred],
-                      "title": "The ones marked Favourite in the Shader manager"})
+                      "title": "The ones marked Favorite in the Shader manager"})
     for k in KINDS:
         sub = _tree([e for e in offered if e["kind"] == k])
         if not sub and any(e["kind"] == k for e in entries):

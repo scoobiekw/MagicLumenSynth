@@ -17,7 +17,7 @@
     {"id": "turn", "perform": true, "type": "float", "unit": "°", "range": [-180, 180], "default": 0, "group": "Displace",
      "tip": "Turns every push, clockwise. On slopes, 0 pushes the picture down the slope, away from the bright parts, so a bright shape magnifies what is in it, as a drop of glass does; 90 pushes it along the contours, a swirl that goes clockwise round a bright shape; 180 up the slope, so a bright shape shrinks what is in it"},
     {"id": "split", "perform": true, "type": "float", "range": [0, 1], "default": 0, "group": "Displace",
-     "tip": "A different push for each colour, so edges part into colours: red is pushed less and blue more (at 1 red stays where it is and blue goes twice as far). 0 keeps them together"},
+     "tip": "A different push for each color, so edges part into colors: red is pushed less and blue more (at 1 red stays where it is and blue goes twice as far). 0 keeps them together"},
     {"id": "relief", "perform": true, "type": "float", "range": [0, 1], "default": 0, "group": "Displace",
      "tip": "A light from the top left across the map's slopes, with a highlight, so the picture looks like a wet or metal surface. 0 is off"},
     {"id": "edge", "type": "choice", "choices": ["clamp", "mirror", "repeat", "black"], "default": "clamp", "group": "Displace",

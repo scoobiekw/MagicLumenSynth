@@ -206,7 +206,7 @@ def declared(info):
                 taken.add((pid + ".alpha").lower())
             rgba = comps if rgb else _hsb_hex_rgba(*comps)
             out.append(DeclaredInput(pid, "color" if rgb else "hsb", label, rgba, group=group, alpha=alpha,
-                                     tip=f"{label}: a colour of the plugin's"))
+                                     tip=f"{label}: a color of the plugin's"))
             sends.append(Send("color" if rgb else "hsb", (pid,) + ((pid + ".alpha",) if alpha else ()),
                               tuple(range(i, i + n))))
             i += n

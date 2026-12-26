@@ -20,7 +20,7 @@ function settingsTabs() {
           {name: "Rendering", sections: ["Frame rate", "Quality", "Thumbnails"]},
           {name: "Performing", sections: ["Blackout", "Keys"]},
           {name: "Files and memory", sections: ["Shaders folder", "History memory"]},
-          {name: "TouchOSC", sections: ["Colour palette", "Serve to TouchOSC"]},
+          {name: "TouchOSC", sections: ["Color palette", "Serve to TouchOSC"]},
           {name: "Web controller", sections: ["Web controller"]},
           {name: "Now playing page", sections: ["Now playing page"]}];
 }

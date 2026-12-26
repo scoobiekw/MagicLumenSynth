@@ -43,7 +43,7 @@ One pattern drawn in Magic Moire Studio, blended over the pattern layers beneath
 _Avoid_: layer (a Compositor's), carrier (in the app)
 
 **Field**:
-A per-pixel quantity that is not colour, such as phase, coordinates or polarization, computed inside a pattern or passed between modules.
+A per-pixel quantity that is not color, such as phase, coordinates or polarization, computed inside a pattern or passed between modules.
 _Avoid_: signal, map, texture
 
 **Phase**:
@@ -117,16 +117,16 @@ By default the settings folder's `Shaders`, or another folder set in File > Sett
 _Avoid_: plugins folder, shader library (for other apps' folders)
 
 **Shader manager**:
-The pane (File > Shader manager…) for browsing and culling what the Shaders folder holds: by kind and folder, with search, a thumbnail for each, what's broken, and which patches, Groups and Presets use each one. From it you add one to the graph, hide it, mark it a favourite, move it between folders or delete it (docs/adr/0012).
+The pane (File > Shader manager…) for browsing and culling what the Shaders folder holds: by kind and folder, with search, a thumbnail for each, what's broken, and which patches, Groups and Presets use each one. From it you add one to the graph, hide it, mark it a favorite, move it between folders or delete it (docs/adr/0012).
 _Avoid_: shader browser, shader library, plugin manager
 
 **Hidden** (a shader, plugin or preset):
 Left out of the add menu and its search, but kept on disk: a patch that uses it still opens and runs it. Hidden, and shown again, in the Shader manager.
 _Avoid_: culled, disabled, deleted (Delete sends the file to the recycle bin)
 
-**Favourite** (a shader, plugin or preset):
-One marked in the Shader manager to be offered first: the add menu's Shaders heading has a ★ Favourites submenu, and the add menu's search lists favourites first.
-_Avoid_: starred, pinned; favourites for the Perform view (that is the Perform view)
+**Favorite** (a shader, plugin or preset):
+One marked in the Shader manager to be offered first: the add menu's Shaders heading has a ★ Favorites submenu, and the add menu's search lists favorites first.
+_Avoid_: starred, pinned; favorites for the Perform view (that is the Perform view)
 
 **Last import**:
 The modules the latest File > Scan and Import brought in, kept in the Shaders folder's `library.json` until the next import that brings any in. The Shader manager's Last import filter lists only them; the Scan and Import dialog's Review in Shader manager opens the pane with it on, for culling right after a big import.
@@ -167,7 +167,7 @@ _Avoid_: auto-layout, arrange
 ## Parameters
 
 **Parameter**:
-One setting of a module, held in real units (degrees, cycles, nanometres) with a range and a default.
+One setting of a module, held in real units (degrees, cycles, nanometers) with a range and a default.
 _Avoid_: control (a Group's Control is a Parameter shown on a Group), knob, uniform
 
 **Rate parameter**:
@@ -241,19 +241,19 @@ _Avoid_: reset (the patch as saved), clear, init, recall Default (the Default Pr
 ## Light
 
 **Light**:
-The light a light-based module models: a laser, two spectral lines, a band, or white light at a colour temperature.
+The light a light-based module models: a laser, two spectral lines, a band, or white light at a color temperature.
 _Avoid_: source (ambiguous with Resolume's sources), illuminant
 
 **Stage white**:
-The host's colour temperature for white light, set to match the venue's lighting rig; every module's white follows it unless an instance overrides it.
+The host's color temperature for white light, set to match the venue's lighting rig; every module's white follows it unless an instance overrides it.
 _Avoid_: white point, white balance
 
 **Reflected** (Interference's):
-Interference's switch for light reflected from a thin film rather than seen through it (Interference 0.3.0): the film's front surface turns the light over, half a wave at every wavelength, so where the path difference is 0 the beams cancel and the thinnest film is black, and every colour is the complement of the one seen through. A Path offset of half a wavelength does that only at that one wavelength.
+Interference's switch for light reflected from a thin film rather than seen through it (Interference 0.3.0): the film's front surface turns the light over, half a wave at every wavelength, so where the path difference is 0 the beams cancel and the thinnest film is black, and every color is the complement of the one seen through. A Path offset of half a wavelength does that only at that one wavelength.
 _Avoid_: phase flip, inverted (that is the picture's negative, not this)
 
 **Thin film**:
-A module that makes a soap film that moves: its output is the optical path difference the film's thickness makes (2 × 1.33 × thickness), a grey picture in micrometres that Interference's Path reads in nm at its default Path scale, so Interference's Light gives it a soap film's colours, black where it has thinned away with Interference's **Reflected** on (scoobiekw/MagicLumenSynth#763). The film drains under gravity, thinnest at the top (**Drain**, along the **Gravity angle**), and swirls (**Swirl**, at the size **Scale** sets). It is stateless, worked out afresh each frame, so it loops seamlessly, once every 1/**Speed** minutes, and has no wake. It is stirred two ways that add together: the **Stir field**, a field wired into Swirl, stirs it where the field is bright; and the **stir point** (**Stir X**, **Stir Y**: one XY pad on a controller) is a vortex that follows it. A still film or Newton's rings is a Preset of other modules, not this one.
+A module that makes a soap film that moves: its output is the optical path difference the film's thickness makes (2 × 1.33 × thickness), a gray picture in micrometres that Interference's Path reads in nm at its default Path scale, so Interference's Light gives it a soap film's colors, black where it has thinned away with Interference's **Reflected** on (scoobiekw/MagicLumenSynth#763). The film drains under gravity, thinnest at the top (**Drain**, along the **Gravity angle**), and swirls (**Swirl**, at the size **Scale** sets). It is stateless, worked out afresh each frame, so it loops seamlessly, once every 1/**Speed** minutes, and has no wake. It is stirred two ways that add together: the **Stir field**, a field wired into Swirl, stirs it where the field is bright; and the **stir point** (**Stir X**, **Stir Y**: one XY pad on a controller) is a vortex that follows it. A still film or Newton's rings is a Preset of other modules, not this one.
 _Avoid_: soap bubble (a bubble is curved; this is a flat film), thin-film interference (the physics Interference draws, not this module)
 
 ## Time
@@ -361,15 +361,15 @@ A surface edge feathered to blend with an overlapping projector: a share of its 
 _Avoid_: edge blend (for one edge), feather (that is a mask's)
 
 **Black level**:
-A Mapping's `black_level`: light added outside its soft edges, so the overlap's two projectors' black doesn't show as a grey band.
+A Mapping's `black_level`: light added outside its soft edges, so the overlap's two projectors' black doesn't show as a gray band.
 _Avoid_: black compensation, pedestal
 
 **Blend check**:
-A Mapping's `blend_check`: a flat white, grey or black drawn through its surfaces' soft edges in place of the picture, so an overlap shows on the wall without content in the way (#304). White or grey should look even across the overlap; black shows only **Black level**.
+A Mapping's `blend_check`: a flat white, grey or black drawn through its surfaces' soft edges in place of the picture, so an overlap shows on the wall without content in the way (#304). White or gray should look even across the overlap; black shows only **Black level**.
 _Avoid_: white mode, solid edge
 
 **Blend map**:
-A Mapping's weight per output pixel, 0 to 1, made from a **Scan set** for overlaps that **soft edges** can't describe: three projectors over one point, or a share that overlaps only part of a neighbour's side (#365). Each projector's weight is its distance to the edge of its part, over the sum of every projector's distances at that point (Raskar et al.), so the weights at one point add up to 1. It dims the picture through the same **blend curve** as a soft edge, and **Black level** stays off where it dims. It is kept in the mapping (`blend_map`, a 16-bit grey PNG), so mapping files carry it.
+A Mapping's weight per output pixel, 0 to 1, made from a **Scan set** for overlaps that **soft edges** can't describe: three projectors over one point, or a share that overlaps only part of a neighbor's side (#365). Each projector's weight is its distance to the edge of its part, over the sum of every projector's distances at that point (Raskar et al.), so the weights at one point add up to 1. It dims the picture through the same **blend curve** as a soft edge, and **Black level** stays off where it dims. It is kept in the mapping (`blend_map`, a 16-bit gray PNG), so mapping files carry it.
 _Avoid_: blend mask, alpha map, weight map
 
 **Blend helper**:
@@ -377,12 +377,12 @@ The Mapping pane's tool that sets several Mappings' input regions and soft edges
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
 
 **Canvas view**:
-The pane that shows one input picture (the one most surfaces take, unless another is picked) with every Mapping's input regions drawn over it, each Mapping outlined in its own **Mapping colour**, its **Overlaps** shaded and its gaps left dim, beside a list of the patch's Mappings (#290). It reads and edits the Mapping instances themselves: there is no module behind it, and each projector keeps its own Mapping (docs/adr/0011). The Mapping pane stays the place to edit one Mapping closely, and the two follow the same selection.
+The pane that shows one input picture (the one most surfaces take, unless another is picked) with every Mapping's input regions drawn over it, each Mapping outlined in its own **Mapping color**, its **Overlaps** shaded and its gaps left dim, beside a list of the patch's Mappings (#290). It reads and edits the Mapping instances themselves: there is no module behind it, and each projector keeps its own Mapping (docs/adr/0011). The Mapping pane stays the place to edit one Mapping closely, and the two follow the same selection.
 _Avoid_: combined mapper, stage view, advanced output
 
-**Mapping colour**:
-A Mapping's own colour (`colour`, an instance field kept in the patch, like a box's `position`), which the **Canvas view** and the coverage view of a **Scan set** draw it in. A new Mapping gets the first colour of the palette no other Mapping has. Mapping files don't carry it: it is the patch's, not the calibration's.
-_Avoid_: tint, label colour
+**Mapping color**:
+A Mapping's own color (`colour`, an instance field kept in the patch, like a box's `position`), which the **Canvas view** and the coverage view of a **Scan set** draw it in. A new Mapping gets the first color of the palette no other Mapping has. Mapping files don't carry it: it is the patch's, not the calibration's.
+_Avoid_: tint, label color
 
 **Overlap**:
 Part of an input picture that surfaces of two or more Mappings both show, where their **Soft edges** should meet so the projectors' light adds up to even. The **Canvas view** shades each one; where no Mapping shows the picture is a gap.
@@ -405,7 +405,7 @@ Several projectors scanned in turn with one camera that stays put (#363). Each p
 _Avoid_: multi-scan, batch scan
 
 **Target**:
-In camera mapping, a quad on a **Scan set**'s camera picture that one picture should fill, shared by the projectors that light it (#364). Each projector gets a surface for it: the largest rectangle of the picture that the projector covers (its input region), aimed at its part of the target, with soft edges where neighbours overlap.
+In camera mapping, a quad on a **Scan set**'s camera picture that one picture should fill, shared by the projectors that light it (#364). Each projector gets a surface for it: the largest rectangle of the picture that the projector covers (its input region), aimed at its part of the target, with soft edges where neighbors overlap.
 _Avoid_: screen (that is a display, or the real surface), zone
 
 **Mask**:
@@ -429,7 +429,7 @@ A Mapping's `edit` toggle: every surface's outline and corner handles drawn into
 _Avoid_: overlay mode, calibration mode
 
 **Test card**:
-A Mapping's `test_card` toggle: a grid, circles, colour bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71).
+A Mapping's `test_card` toggle: a grid, circles, color bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71).
 _Avoid_: test pattern, test image
 
 **Composition**:
@@ -465,7 +465,7 @@ One of the fixed set of controls a Layout document's widgets are made of (fader,
 _Avoid_: control type, component, script
 
 **Generated page**, **edited page**:
-A Layout document's page is generated (rebuilt from the patch whenever what it shows changes, as the TouchOSC export always was) or edited (kept as the user left it). Moving, resizing, binding, adding or removing a widget makes it edited; "regenerate this page" makes it generated again, throwing the edit away (an overwrite, never a merge). Its title, menu, order and colour change without either. On a page with tabs each tab is generated or edited apart, and what shows on every tab (Perform's strip) apart from them: an edit to a widget makes edited the tabs that show it, so the Composition tab edited leaves A1 generated, and a tab can be regenerated alone.
+A Layout document's page is generated (rebuilt from the patch whenever what it shows changes, as the TouchOSC export always was) or edited (kept as the user left it). Moving, resizing, binding, adding or removing a widget makes it edited; "regenerate this page" makes it generated again, throwing the edit away (an overwrite, never a merge). Its title, menu, order and color change without either. On a page with tabs each tab is generated or edited apart, and what shows on every tab (Perform's strip) apart from them: an edit to a widget makes edited the tabs that show it, so the Composition tab edited leaves A1 generated, and a tab can be regenerated alone.
 _Avoid_: auto page, custom page, locked page
 
 **Page template**:
@@ -477,7 +477,7 @@ A Widget kind bound to one Matrix router output, as the Source panel's pickers p
 _Avoid_: router panel (the hardware), Source panel picker (one use of it), Matrix grid (the pane's)
 
 **Unbound widget**:
-A widget of an edited page whose instance, parameter or Group is gone: it stays where it was, greyed, its old address shown in the builder and inert on stage, and binds again if the address comes back. Not stored: it is what its binding resolves to.
+A widget of an edited page whose instance, parameter or Group is gone: it stays where it was, grayed, its old address shown in the builder and inert on stage, and binds again if the address comes back. Not stored: it is what its binding resolves to.
 _Avoid_: broken widget, orphan
 
 **Unplaced tray**:
@@ -489,7 +489,7 @@ A Layout document's page that neither controller shows, and that keeps what is o
 
 **Library** (the layout editor's):
 The panel beside the page that holds every control a Layout document's page can have, browsed by where it sits in the patch (a Group, its modules, their controls), filtered by type, searched, and added by dragging or tapping: a Group whole, a module whole, or one control (scoobiekw/MagicLumenSynth#845). Not the Group library or the Patches library, which are always named in full.
-_Avoid_: palette (the colours), Add… list, toolbox
+_Avoid_: palette (the colors), Add… list, toolbox
 
 **OSC monitor**:
 The pane (View > OSC monitor) listing the latest control messages from outside the page: OSC messages, and MIDI and game controller controls through their mappings, each marked applied or ignored with the host's reason (`messages.ControlMonitor`, MagicLumenSynth#145). The page's own edits aren't listed. A stream to one address is one line with a count, and the host keeps them only while the pane is open.
@@ -511,11 +511,11 @@ _Avoid_: low-res, draft, downscale, render scale (the canvas's own size: Canvas 
 
 **Perform view**:
 The Perform pane: the parameters picked for the show, from any instance, set large in the order they were picked (right-click a parameter > Show in Perform view; right-click it there to move it or take it out). Like a Control it is the parameter itself, at its own OSC address, so its MIDI map and tally are its instance's. It is kept in the patch; the pane joins the layout with the first pick. File > Export TouchOSC layout lays out the same parameters.
-_Avoid_: favourites, dashboard, macro panel
+_Avoid_: favorites, dashboard, macro panel
 
 **Performance mark**:
 An instance's own choice of the few parameters it offers to play live, kept per parameter: the TouchOSC export draws faders for the marked parameters of whatever generator a Matrix output routes, under that output's grid (scoobiekw/MagicLumenSynth#548). A fresh instance has its module's marks (a manifest's `"perform": true`; for a shader, its dialect's rule: MilkDrop's Zoom, Rotation, Warp, Move, Stretch, Decay, Time speed and Audio response, every ISF input, Shadertoy's time speed and mouse position); right-click a parameter > Show on Source panel changes one, with Undo, and the patch keeps only the changes. Unlike the Perform view it is per instance, in the module's order, and shows nothing by itself.
-_Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favourite
+_Avoid_: performance parameter, perform flag (the manifest's field, not the term); the Perform view (the patch's one pick list); favorite
 
 **On air**, **previewed**, **idle**:
 What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router keeping its Preview running (Keep Preview, on by default) has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle, and a Matrix router keeps on air only the inputs its outputs that reach an Output show. Whether anyone watches an Output is another matter, and its status's `sending` doesn't say: an Output over Spout or Syphon sends every frame, received or not. Where that matters (the builder, ADR 0016) an Output counts when it is shown on a display or an NDI or OMT receiver takes it.
@@ -542,7 +542,7 @@ An Effect that shows its input unchanged this frame and so isn't drawn: what rea
 _Avoid_: bypassed (the performer's switch), idle (not on air or previewed), holding (it drew, and keeps that picture)
 
 **Key**:
-An Effect that makes part of its picture transparent: by a screen's colour (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
+An Effect that makes part of its picture transparent: by a screen's color (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
 _Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
 
 **Luma key**:
@@ -550,15 +550,15 @@ An Effect that keys by brightness alone, with few settings: black, white or both
 _Avoid_: luma keyer, black key
 
 **Matte**:
-A grey picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha (before its Mix).
+A gray picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha (before its Mix).
 _Avoid_: mask, alpha channel (where it ends up), stencil
 
 **Feedback**:
-An Effect that draws its picture back under itself, moved, faded and walked round the hue circle, so it repeats: as **Trails** (each frame the last frame's loop, faded by decay per second, so they look the same at any frame rate) or as **Copies** (exactly N copies in one frame, each a repeat on from the last). It keeps its own **Loop** (its `loop` output, a History of one frame) apart from what it shows, so an **Entry key** chooses what of the picture goes into the loop and a **Reveal key** where the repeats show through it. In Trails, **Auto gain** lets the loop steer its own gain (x0.5 .. x2 a second, on top of decay) toward a **Target** mean brightness, so it neither dies to black nor blows out to white. **Invert** and **Contrast** are a real video feedback loop's two other controls (the camera's luminance inversion and the monitor's contrast), taken with the walks on OKLCH lightness about mid-grey, hue and alpha kept: Invert is how much of each repeat is the negative of the one before (per copy in Copies and per beat of the master clock in Trails: at 1 every other copy is a negative, and Trails turn negative and back beat by beat, at any frame rate, and stand while the clock does; around 0.5 the repeats go to grey), and Contrast pushes each repeat's lights and darks apart (under 1, together), more with each repeat (per second in Trails, as the walks), so that with blur and a little zoom the loop grows rings and fronts. At their defaults (0 and 1) they change nothing. Its **Log-polar** space repeats about the pivot instead: zoom and rotate slide the picture through endless nested rings, each **Scale** times smaller, joined into a **Spiral** that steps that many rings each time round (Droste, as Escher drew it). A Feedback loop of wires still works beside it.
+An Effect that draws its picture back under itself, moved, faded and walked round the hue circle, so it repeats: as **Trails** (each frame the last frame's loop, faded by decay per second, so they look the same at any frame rate) or as **Copies** (exactly N copies in one frame, each a repeat on from the last). It keeps its own **Loop** (its `loop` output, a History of one frame) apart from what it shows, so an **Entry key** chooses what of the picture goes into the loop and a **Reveal key** where the repeats show through it. In Trails, **Auto gain** lets the loop steer its own gain (x0.5 .. x2 a second, on top of decay) toward a **Target** mean brightness, so it neither dies to black nor blows out to white. **Invert** and **Contrast** are a real video feedback loop's two other controls (the camera's luminance inversion and the monitor's contrast), taken with the walks on OKLCH lightness about mid-gray, hue and alpha kept: Invert is how much of each repeat is the negative of the one before (per copy in Copies and per beat of the master clock in Trails: at 1 every other copy is a negative, and Trails turn negative and back beat by beat, at any frame rate, and stand while the clock does; around 0.5 the repeats go to gray), and Contrast pushes each repeat's lights and darks apart (under 1, together), more with each repeat (per second in Trails, as the walks), so that with blur and a little zoom the loop grows rings and fronts. At their defaults (0 and 1) they change nothing. Its **Log-polar** space repeats about the pivot instead: zoom and rotate slide the picture through endless nested rings, each **Scale** times smaller, joined into a **Spiral** that steps that many rings each time round (Droste, as Escher drew it). A Feedback loop of wires still works beside it.
 _Avoid_: echo, ghosts (Copies), feedback loop (the wires)
 
 **Edges**:
-An Effect that draws clean lines along its picture's edges: by **Sobel** (lines on both sides of an edge), **DoG** (a difference of Gaussians: thinner lines on the dark side), **Flow DoG** (DoG steered along the way each edge runs: unbroken, inky lines) or **Canny** (one-pixel lines, weak edges kept where they join strong ones), or, from a phase or coordinates wire, along that wire's exact **Contours**. **Paint** first flattens the picture into painterly patches (an anisotropic Kuwahara filter), so texture draws no lines. The lines take one colour, the picture's own, or a hue from which way the edge faces, over transparent, black, the picture or the painted picture. **Vivid** raises the picture's own colours to full brightness, and **Glow** lights a halo round the lines in their colour, like neon (in the picture output only). Its `lines` output is the lines alone (white, alpha the line), its `strength` output how strong each edge is (grey, after Steady), which it keeps as a History of one frame for **Steady**. Its `outline` output is a coordinates wire: each pixel's distance to the nearest line (x) and that line's direction (y), so a Pattern can draw stripes parallel to every outline. Its `distance` output is that distance as a grey picture, for a field.
+An Effect that draws clean lines along its picture's edges: by **Sobel** (lines on both sides of an edge), **DoG** (a difference of Gaussians: thinner lines on the dark side), **Flow DoG** (DoG steered along the way each edge runs: unbroken, inky lines) or **Canny** (one-pixel lines, weak edges kept where they join strong ones), or, from a phase or coordinates wire, along that wire's exact **Contours**. **Paint** first flattens the picture into painterly patches (an anisotropic Kuwahara filter), so texture draws no lines. The lines take one color, the picture's own, or a hue from which way the edge faces, over transparent, black, the picture or the painted picture. **Vivid** raises the picture's own colors to full brightness, and **Glow** lights a halo round the lines in their color, like neon (in the picture output only). Its `lines` output is the lines alone (white, alpha the line), its `strength` output how strong each edge is (gray, after Steady), which it keeps as a History of one frame for **Steady**. Its `outline` output is a coordinates wire: each pixel's distance to the nearest line (x) and that line's direction (y), so a Pattern can draw stripes parallel to every outline. Its `distance` output is that distance as a gray picture, for a field.
 _Avoid_: edge detect, outline (a Mapping's), sketch
 
 **Steady**:
@@ -566,7 +566,7 @@ An Edges' anti-shimmer: each edge's strength eases in and out over time, the sam
 _Avoid_: denoise, temporal filter, smoothing (Edges' blur before it finds edges)
 
 **Flow**:
-A module that works out where its picture is moving, at each pixel, and sends that on as wires, where a Tracker's flow Measurements are one number for the whole dish. Its `x` and `y` outputs are the motion as signed grey pictures (+x right, +y down, in frame heights a second times **Gain**), its `speed` output how fast (grey, from 0), and its `flow` output x and y together as one coordinates wire; its `picture` output is the input, or (**View**) the flow as colour, the hue the direction and the brightness the speed. Motion slower than its **Noise floor** reads 0, so camera noise does; **Smoothing** is how far round each point the picture is taken as moving together, and its Steady eases the motion over time. It reads the motion from the picture's brightness (the gradient method), so a light that changes reads as motion, and very fast motion reads slow. Into a Feedback's Offset X (at a depth of the canvas's height over its width) and Offset Y (at a depth of -1: that offset is up), the trails are dragged the way the picture moves.
+A module that works out where its picture is moving, at each pixel, and sends that on as wires, where a Tracker's flow Measurements are one number for the whole dish. Its `x` and `y` outputs are the motion as signed gray pictures (+x right, +y down, in frame heights a second times **Gain**), its `speed` output how fast (gray, from 0), and its `flow` output x and y together as one coordinates wire; its `picture` output is the input, or (**View**) the flow as color, the hue the direction and the brightness the speed. Motion slower than its **Noise floor** reads 0, so camera noise does; **Smoothing** is how far round each point the picture is taken as moving together, and its Steady eases the motion over time. It reads the motion from the picture's brightness (the gradient method), so a light that changes reads as motion, and very fast motion reads slow. Into a Feedback's Offset X (at a depth of the canvas's height over its width) and Offset Y (at a depth of -1: that offset is up), the trails are dragged the way the picture moves.
 _Avoid_: optical flow (in what the performer reads), motion vectors, motion detect
 
 **Delay**:
@@ -582,11 +582,11 @@ A Delay's echo: the delayed picture, faded by this much, goes back into its Reco
 _Avoid_: feedback (the Effect), decay (a Feedback's)
 
 **Drop shadow**:
-An Effect that casts a shadow from its picture's alpha and draws the picture over it, so text or a logo reads over a busy picture behind. The shadow takes a colour and an **opacity**, falls a **distance** (frame heights) towards an **angle** (0 right, 90 down; a Modulator swings it round in time with the tempo), is grown by **Spread** (round, as a disc grows a shape: a bolder outline round thin lines) and then softened by **Blur** (a Gaussian). **Shadow only** sends the shadow alone, to composite elsewhere. It needs a picture with transparent parts (text, a logo, a Key's output): an opaque one hides its shadow.
+An Effect that casts a shadow from its picture's alpha and draws the picture over it, so text or a logo reads over a busy picture behind. The shadow takes a color and an **opacity**, falls a **distance** (frame heights) towards an **angle** (0 right, 90 down; a Modulator swings it round in time with the tempo), is grown by **Spread** (round, as a disc grows a shape: a bolder outline round thin lines) and then softened by **Blur** (a Gaussian). **Shadow only** sends the shadow alone, to composite elsewhere. It needs a picture with transparent parts (text, a logo, a Key's output): an opaque one hides its shadow.
 _Avoid_: glow (a shadow is under the picture, not lit), outline (Edges', or a Mapping's), offset (a Feedback's)
 
 **Displace**:
-An Effect that pushes its picture about by a field, where Geometry, Twirl and Kaleidoscope move the whole frame by a formula: each pixel has a **push** of its own, how far the picture moves there in frame heights (+x right, +y down), with **Amount** how far it reaches. **Push** says where it comes from: **Own slopes** (the picture's own brightness, so bright shapes magnify what is in them, as drops of glass), **Map's slopes** (the brightness of the picture wired into its **Map** input, so a Thin film, a Pattern or a generator becomes glass the picture is seen through; a field there pushes by the slopes of its value) or **Map as the push** (a coordinates wire's x and y are the push itself, weighted by its coverage: a Flow's `flow` drags the picture the way it moves). On slopes the push goes down the slope, as glass moves what is under it (each pixel shows the picture from nearer the bright part), and never further than Amount; **Turn** turns it, clockwise, so at 90° it runs along the contours, a swirl, and at 180° a bright shape shrinks what is in it. **Split** pushes red less and blue more, so edges part into colours, and **Relief** lights the slopes from the top left with a highlight, a wet or metal surface. A field into Amount pushes only where it is bright.
+An Effect that pushes its picture about by a field, where Geometry, Twirl and Kaleidoscope move the whole frame by a formula: each pixel has a **push** of its own, how far the picture moves there in frame heights (+x right, +y down), with **Amount** how far it reaches. **Push** says where it comes from: **Own slopes** (the picture's own brightness, so bright shapes magnify what is in them, as drops of glass), **Map's slopes** (the brightness of the picture wired into its **Map** input, so a Thin film, a Pattern or a generator becomes glass the picture is seen through; a field there pushes by the slopes of its value) or **Map as the push** (a coordinates wire's x and y are the push itself, weighted by its coverage: a Flow's `flow` drags the picture the way it moves). On slopes the push goes down the slope, as glass moves what is under it (each pixel shows the picture from nearer the bright part), and never further than Amount; **Turn** turns it, clockwise, so at 90° it runs along the contours, a swirl, and at 180° a bright shape shrinks what is in it. **Split** pushes red less and blue more, so edges part into colors, and **Relief** lights the slopes from the top left with a highlight, a wet or metal surface. A field into Amount pushes only where it is bright.
 _Avoid_: displacement map, distort, refract, warp (a Mapping's mesh), offset (a Feedback's)
 
 **Blur**:
@@ -594,19 +594,19 @@ An Effect that softens its picture by a Gaussian blur, cheap enough to leave in 
 _Avoid_: soften, defocus, Fast Blur (Resolume's)
 
 **Colour map**:
-An Effect that gives each part of its picture a colour by its brightness, taken from a **Ramp** (scoobiekw/MagicLumenSynth#871): Spectrum, which goes round the hue circle, a built-in ramp from a dark colour to a light one (Fire, Thermal, Ocean, Neon, Sunset), or Custom's four colours. **Cycles** is how many cycles of the ramp there are from black to white: above 1 the colours come again partway up, which solarises the picture. With **Fold** (on in a new one) every second cycle runs the ramp backwards, so no ramp has a seam; without it each cycle starts the ramp again, its last colour against its first. **Shift** (a Field-driven parameter) is where in the ramp black starts, and **Cycle** (a Rate parameter, in cycles a bar of the master clock) walks the colours through the picture. **Bands** cuts each cycle into flat steps, **Lines** draws a contour line along each band's edge, as wide on any canvas, and **Keep** brings back the picture's own brightness under the ramp's colour. It reads brightness as the Key does.
-_Avoid_: palette (the controllers' own tab colours: the control is Ramp), gradient map, false colour, solarize (what Cycles above 1 does), posterize (Color's, which steps each channel)
+An Effect that gives each part of its picture a color by its brightness, taken from a **Ramp** (scoobiekw/MagicLumenSynth#871): Spectrum, which goes round the hue circle, a built-in ramp from a dark color to a light one (Fire, Thermal, Ocean, Neon, Sunset), or Custom's four colors. **Cycles** is how many cycles of the ramp there are from black to white: above 1 the colors come again partway up, which solarises the picture. With **Fold** (on in a new one) every second cycle runs the ramp backwards, so no ramp has a seam; without it each cycle starts the ramp again, its last color against its first. **Shift** (a Field-driven parameter) is where in the ramp black starts, and **Cycle** (a Rate parameter, in cycles a bar of the master clock) walks the colors through the picture. **Bands** cuts each cycle into flat steps, **Lines** draws a contour line along each band's edge, as wide on any canvas, and **Keep** brings back the picture's own brightness under the ramp's color. It reads brightness as the Key does.
+_Avoid_: palette (the controllers' own tab colors: the control is Ramp), gradient map, false color, solarize (what Cycles above 1 does), posterize (Color's, which steps each channel)
 
 **Strobe**:
 An Effect that cuts its picture to opaque black in time with the master clock (scoobiekw/MagicLumenSynth#754): lit for the first **Pulse width** (a share, 0 to 1) of each **Speed** beats, counted from the clock's beat 0, so it stays on the beat through a change of tempo. A new one is off, since flashing light can trigger seizures. Its Mix is how deep the dark is.
 _Avoid_: flash (one lit part), blackout (every Output's fade to black), gate, blink
 
 **Watercolour**:
-An Effect that turns its picture into a watercolour (scoobiekw/MagicLumenSynth#875), in the two steps of Bousseau, Kaplan, Thollot and Sillion (2006). First a **Wash** flattens the picture into areas of even colour, a **Brush** (frame heights) across, at half size: **Quick**, a blur that snaps to the colours nearest it, or **Painted**, the anisotropic Kuwahara filter that is Edges' Paint (one copy, `shaders/LumenPaint.glsl`). Then each effect changes the **Pigment density** d, which changes a colour C as displayed by C (1 − (1 − C)(d − 1)): 1 leaves it, 2 squares it, as a second layer of pigment would. **Rim** darkens each wash's edge (d rises by the wash's gradient), **Granulation** speckles it with a fine noise, **Pooling** thickens and thins it in large soft patches that move at the **Drift** and loop, and **Grain** gathers pigment in the paper's hollows. The **paper** is made by the shader, the instance's own (its seed), and stays put while the picture moves under it: **Wobble** pushes the wash about along its slope, so edges go ragged, **Dry brush** leaves its high points bare, and **Paper** is what is under the paint, from nothing (the picture's own alpha) to white.
+An Effect that turns its picture into a watercolor (scoobiekw/MagicLumenSynth#875), in the two steps of Bousseau, Kaplan, Thollot and Sillion (2006). First a **Wash** flattens the picture into areas of even color, a **Brush** (frame heights) across, at half size: **Quick**, a blur that snaps to the colors nearest it, or **Painted**, the anisotropic Kuwahara filter that is Edges' Paint (one copy, `shaders/LumenPaint.glsl`). Then each effect changes the **Pigment density** d, which changes a color C as displayed by C (1 − (1 − C)(d − 1)): 1 leaves it, 2 squares it, as a second layer of pigment would. **Rim** darkens each wash's edge (d rises by the wash's gradient), **Granulation** speckles it with a fine noise, **Pooling** thickens and thins it in large soft patches that move at the **Drift** and loop, and **Grain** gathers pigment in the paper's hollows. The **paper** is made by the shader, the instance's own (its seed), and stays put while the picture moves under it: **Wobble** pushes the wash about along its slope, so edges go ragged, **Dry brush** leaves its high points bare, and **Paper** is what is under the paint, from nothing (the picture's own alpha) to white.
 _Avoid_: aquarelle, paint (Edges' Paint), posterize (Color's), paper texture (the paper is made, not loaded)
 
 **Spike**:
-A Kaleidoscope's Spike X and Spike Y (radial shape): they bend the rings round its centre into straight-sided shapes, a star (X) or a polygon (Y), a point or a side to each segment; 0 is round. They stand in for Resolume's Kaleido FX Spike X and Y (scoobiekw/MagicLumenSynth#589).
+A Kaleidoscope's Spike X and Spike Y (radial shape): they bend the rings round its center into straight-sided shapes, a star (X) or a polygon (Y), a point or a side to each segment; 0 is round. They stand in for Resolume's Kaleido FX Spike X and Y (scoobiekw/MagicLumenSynth#589).
 _Avoid_: star, warp
 
 **Ratio** (a Kaleidoscope's):
@@ -614,7 +614,7 @@ Stretches a Kaleidoscope's mirrored space across or up, on the frame's axes: 0.5
 _Avoid_: aspect, squash
 
 **Polar** (a Kaleidoscope's):
-A Kaleidoscope reading its picture by angle and distance from the centre instead of across and up, so the picture streaks out along the spokes, a starburst. It stands in for Resolume's Kaleido FX Polar.
+A Kaleidoscope reading its picture by angle and distance from the center instead of across and up, so the picture streaks out along the spokes, a starburst. It stands in for Resolume's Kaleido FX Polar.
 _Avoid_: tunnel, polar coordinates (a Pattern's polar grid is something else)
 
 **Clean plate**:
@@ -670,27 +670,27 @@ The page of an exported TouchOSC layout that plays a Matrix router feeding the s
 _Avoid_: Nest page (its name until 2026-12-24, from the NestDrop decks; ids and served scripts still say nest), deck page, queue
 
 **Popout**:
-The panel the Source panel's Colours (or More) button opens over its sources: the controls marked for performance of what the tab's output routes that the page's faders can't play (its colours, each with its opacity, choices, buttons). It follows the routing and the tab, and closes on something that has none; the faders stay in reach under it. All inputs of one kind (every Pattern) share one panel's controls.
+The panel the Source panel's Colors (or More) button opens over its sources: the controls marked for performance of what the tab's output routes that the page's faders can't play (its colors, each with its opacity, choices, buttons). It follows the routing and the tab, and closes on something that has none; the faders stay in reach under it. All inputs of one kind (every Pattern) share one panel's controls.
 _Avoid_: dialog, overlay
 
-**Colours page**:
-A page in the controller's Inputs ▾ menu with a Colour picker for each colour marked for performance (Performance marks) of whatever feeds a Source panel's Matrix, a card per source, which the Source panel has no room for, then of every other module in no Group (a pattern wired to nothing yet). It is for setting up a source before it is routed; the one routed has its colours on the Source panel's Popout too. A colour that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
+**Colors page**:
+A page in the controller's Inputs ▾ menu with a Color picker for each color marked for performance (Performance marks) of whatever feeds a Source panel's Matrix, a card per source, which the Source panel has no room for, then of every other module in no Group (a pattern wired to nothing yet). It is for setting up a source before it is routed; the one routed has its colors on the Source panel's Popout too. A color that has an opacity of its own (Pattern's Background) has that fader beside it. A patch with none has no such page.
 _Avoid_: palette page
 
-**Colour picker**:
-A controller's control for one colour: a pad (hue across, black to white upwards), a Saturation fader beside it and the patch's Saved colours under it. A colour pad added in the layout editor before there was one is the pad alone.
-_Avoid_: colour wheel
+**Color picker**:
+A controller's control for one color: a pad (hue across, black to white upwards), a Saturation fader beside it and the patch's Saved colors under it. A color pad added in the layout editor before there was one is the pad alone.
+_Avoid_: color wheel
 
-**Saved colours**:
-Eight colours kept in the patch, so each look has its own set, offered under every Colour picker: a tap picks one, a hold stores the colour shown now in its place. OSC: `/lumensynth/saved_colour/<1-8>` (`lumensynth/saved_colours.py`).
-_Avoid_: palette (the controllers' own tab colours), swatches
+**Saved colors**:
+Eight colors kept in the patch, so each look has its own set, offered under every Color picker: a tap picks one, a hold stores the color shown now in its place. OSC: `/lumensynth/saved_colour/<1-8>` (`lumensynth/saved_colours.py`).
+_Avoid_: palette (the controllers' own tab colors), swatches
 
 **Router page**:
 A page of its own, in the controller's Routing ▾ menu, for each Router outside the Groups that isn't a Source panel's Matrix, holding what is played with it during a show: a Matrix's Salvos and its outputs in use as a modal XY router panel (pick a destination, then a source), a Bus router's Program and Preview; and its Take, a Matrix's only where Use take was on when the layout was made. Spare outputs (nothing wired from them, no Output label) are left off. Its tile is the Router's short label (the Destinations' page is "Dest").
 _Avoid_: Routing page (it was Setup's dump of every Router's controls, before Routing settings)
 
 **Routing settings**:
-The controller's Setup page for what is set once before a show, not played: a line per Matrix outside the Groups (Source panel's included): its short label and its Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the colour of the Master's tab (Composition's) so the way back to the show is plain.
+The controller's Setup page for what is set once before a show, not played: a line per Matrix outside the Groups (Source panel's included): its short label and its Use take. Setup is for setting up; what a show plays is on Perform, Inputs ▾ and Routing ▾. Perform, top left, takes the color of the Master's tab (Composition's) so the way back to the show is plain.
 _Avoid_: Routing (the top bar's menu of Router pages)
 
 **Bus**:
@@ -723,15 +723,15 @@ _Avoid_: crossfader (the Mixer's control), A/B sides
 
 **Mask mode**:
 A blend mode of the Mixer and the Compositor, LumenSynth's own (not Magic Moire Studio's), in which the picture on top doesn't show but keeps the picture beneath it: by its alpha (mask) or its brightness (luma mask), or, inverted, cuts it out.
-_Avoid_: key (the Key module's, which makes alpha from a colour), matte
+_Avoid_: key (the Key module's, which makes alpha from a color), matte
 
 **Separable blend**:
-A blend mode of the Mixer and the Compositor, LumenSynth's own (#811), that combines each colour channel of the picture on top with the one beneath by one function, mixed in where the two overlap: multiply (light through two screens), screen, subtract, divide, overlay, lighten and darken. The two modules share one list of modes, these at its end. The Mixer's crossfade reaches the full blend in the middle, as for Add and the Differences; a Compositor layer's opacity scales its coverage, so the full blend comes at 1.
+A blend mode of the Mixer and the Compositor, LumenSynth's own (#811), that combines each color channel of the picture on top with the one beneath by one function, mixed in where the two overlap: multiply (light through two screens), screen, subtract, divide, overlay, lighten and darken. The two modules share one list of modes, these at its end. The Mixer's crossfade reaches the full blend in the middle, as for Add and the Differences; a Compositor layer's opacity scales its coverage, so the full blend comes at 1.
 _Avoid_: layer style, transfer mode, composite operation
 
 **Solid**:
-A source module that fills the canvas with one colour at an opacity. Under a picture (as A of an alpha Mixer, the picture as B) it is a background, as Magic Moire Studio's is.
-_Avoid_: background (the Solid's use, not the module), colour (the Color module), fill
+A source module that fills the canvas with one color at an opacity. Under a picture (as A of an alpha Mixer, the picture as B) it is a background, as Magic Moire Studio's is.
+_Avoid_: background (the Solid's use, not the module), color (the Color module), fill
 
 **Viewer**:
 A module that shows a picture in a pane on screen and sends it nowhere; it follows its wire, Selected, or an Output (what is wired into that Output).
@@ -756,7 +756,7 @@ Where an Action's Key bindings work: **Global** (any focus, even while typing), 
 _Avoid_: context, mode, layer
 
 **Fixed key**:
-A key that is not a Key binding and can't be changed: menu navigation, Esc and Enter in dialogs and renames, Esc to cancel a MIDI Learn, text editing in fields, Esc in a projector window. The Keys page lists them, greyed.
+A key that is not a Key binding and can't be changed: menu navigation, Esc and Enter in dialogs and renames, Esc to cancel a MIDI Learn, text editing in fields, Esc in a projector window. The Keys page lists them, grayed.
 _Avoid_: reserved key, system shortcut
 
 **Profile**:

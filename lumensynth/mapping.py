@@ -205,7 +205,7 @@ def is_mapping(inst):
 def colour(value):
     """A Mapping colour, checked: "#rrggbb", lowercase. Raises MappingError."""
     if not isinstance(value, str) or not _COLOUR.match(value.strip().lower()):
-        raise MappingError(f"a Mapping's colour is #rrggbb, not {value!r}")
+        raise MappingError(f"a Mapping's color is #rrggbb, not {value!r}")
     return value.strip().lower()
 
 
@@ -708,7 +708,7 @@ def blend_map_weights(field):
     except (KeyError, TypeError, ValueError, OSError, binascii.Error) as e:
         raise MappingError(f"a blend map that can't be read: {e}") from None
     if a.ndim != 2 or [a.shape[1], a.shape[0]] != list(field.get("size", [])):
-        raise MappingError("a blend map's picture isn't grey, or isn't its size")
+        raise MappingError("a blend map's picture isn't gray, or isn't its size")
     return (a.astype(np.float32) / (255.0 if mode == "L" else 65535.0)).clip(0.0, 1.0)
 
 

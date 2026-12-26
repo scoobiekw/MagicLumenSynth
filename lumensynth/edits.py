@@ -261,7 +261,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
         elif op == mapping.COLOUR_OP:
             inst = instance(patch, edit.get("id"))
             if inst.get("module") != mapping.MODULE:
-                raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a colour")
+                raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a color")
             try:
                 inst[mapping.COLOUR] = mapping.colour(edit.get("colour"))
             except mapping.MappingError as e:

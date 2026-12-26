@@ -45,7 +45,7 @@ each edit as you make it. If the app runs in a browser instead of its own window
 
 ## The Layout Editor
 
-![The Layout Editor: the controller's Perform page on the left, with a box round each control, and on the right the Library, open at Side A, S1 colour, listing only its faders](images/layout-editor.webp)
+![The Layout Editor: the controller's Perform page on the left, with a box round each control, and on the right the Library, open at Side A, S1 color, listing only its faders](images/layout-editor.webp)
 
 The app lays out the controls for you. The Layout Editor changes that layout. The web controller and TouchOSC both show
 the result, and it is saved with the patch.

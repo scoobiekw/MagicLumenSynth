@@ -396,7 +396,7 @@ function colours(now, act, tabs) {      // the palette's, and any other; `tabs`:
     b.title = c.label;
     if (c.rgb) b.style.background = c.rgb; else b.className += " tab";
   }
-  const own = Object.assign(document.createElement("input"), {type: "color", title: "Any colour", value: now.rgb || "#ffffff"});
+  const own = Object.assign(document.createElement("input"), {type: "color", title: "Any color", value: now.rgb || "#ffffff"});
   own.addEventListener("change", () => act({rgb: own.value}));
   swatches.append(own);
 }
@@ -477,7 +477,7 @@ function fillEdit() {                   // what the selected control plays, and 
     field("ename", (w.kind === "label" ? w.settings.text : w.label) || "", v => op({do: "label", label: v}), 60);
   }
   if (may.includes("colour")) {
-    head("Colour");
+    head("Color");
     colours(w.colour || {role: "tab"}, colour => op({do: "colour", colour}), true);
   }
   const tabs = it.page.tabs || [];
@@ -508,7 +508,7 @@ const tray = page => state.doc.unplaced.filter(u => u.page === page.id);      //
 // time, then by type. Made and filtered here, of what the page was told: nothing is asked of the host until a control is added.
 // A place: {key, label, head: the heading it is under, whole: the row that adds all of it, kids: places, rows: controls}.
 // A row: what it adds (bind, from, whole or blank) and {name, kind, colour, why: it can't be added, on: the widgets that play it, free: it is on no page}.
-const TYPES = [["", "All"], ["fader", "Faders"], ["button", "Buttons"], ["choice", "Choices"], ["colour_pad", "Colours"], ["xy", "XY pads"]];
+const TYPES = [["", "All"], ["fader", "Faders"], ["button", "Buttons"], ["choice", "Choices"], ["colour_pad", "Colors"], ["xy", "XY pads"]];
 const TYPE_OF = {wheel: "fader", zoom_rocker: "fader", mark_fader: "fader", preset: "button", salvo: "button", crosspoint: "choice", xy_router: "choice",
   joystick: "xy", mark_xy: "xy"};       // the types the other kinds are listed with; any not here, and no type of its own, under All alone
 const kindFor = type => Object.keys(PLAYS).find(k => PLAYS[k].includes(type));       // what a parameter of a type is added as
@@ -551,7 +551,7 @@ function places() {
   const labels = new Map((page && page.tabs || []).map(t => [t.id, t.label || t.id]));
   const follows = (page && has.follows[page.id] || []).map((f, k) => ({key: `follows ${k}`, label: f.label, small: f.tabs.map(t => labels.get(t) || t).join(", "), rows: rows(f), kids: []}));
   const made = state.palette.map(g => ({key: `made ${g.source}`, label: `Copy from ${g.page}`, head: "Not in the patch", kids: [], rows: g.widgets.map(w => row({
-    name: w.kind === "container" ? w.label : `${w.label} (${w.kind.replace("_", " ")})`, from: w.id, kind: w.kind, plays: w.plays, colour: w.colour || own,
+    name: w.kind === "container" ? w.label : `${w.label} (${w.kind.replace("_", " ").replace("colour", "color")})`, from: w.id, kind: w.kind, plays: w.plays, colour: w.colour || own,
     why: page && g.source === page.source ? "" : w.why}))}));
   const blank = {key: "blank", label: "Text and boxes", head: "Not in the patch", kids: [], rows: [["text", "Text", "label"], ["box", "Box", "container"]].map(
     ([is, name, kind]) => row({name, kind, blank: is, colour: own}))};

@@ -1,7 +1,7 @@
 {
   "format": 5,
   "name": "DMX In: a console's pixel map as light",
-  "description": "A lighting console's pixel map (Art-Net universe 0, 8 × 8 RGB) as a picture: its colours on a Pattern's rings through a Mixer, and shining as the light through a strained disc between polarizers. Watch universe 0 in the DMX pane.",
+  "description": "A lighting console's pixel map (Art-Net universe 0, 8 × 8 RGB) as a picture: its colors on a Pattern's rings through a Mixer, and shining as the light through a strained disc between polarizers. Watch universe 0 in the DMX pane.",
   "category": "Live input",
   "stage_white": 5200.0,
   "layout": {

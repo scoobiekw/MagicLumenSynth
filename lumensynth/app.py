@@ -1910,7 +1910,7 @@ class App:
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             return {"ok": False, "error": "ids: a list of module ids"}
         if hidden is None and favourite is None or any(v is not None and not isinstance(v, bool) for v in (hidden, favourite)):
-            return {"ok": False, "error": "say hidden or favourite: true or false"}
+            return {"ok": False, "error": "say hidden or favorite: true or false"}
         if host.folder is None:
             return {"ok": False, "error": "no Shaders folder to keep marks in"}
         try:

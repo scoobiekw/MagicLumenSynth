@@ -495,7 +495,7 @@ def test_an_edit_on_one_perform_tab_leaves_the_others_generated(instrument):
 def test_its_pages_are_the_top_bars_perform_then_each_menus(instrument):
     _, info, doc = instrument
     assert [(p["menu"], p["title"]) for p in doc["pages"]] == (
-        [("perform", "Perform"), ("inputs", "Source panel"), ("routing", "Dest"), ("inputs", "Colours")] + [("setup", t) for t in info["setup"]])
+        [("perform", "Perform"), ("inputs", "Source panel"), ("routing", "Dest"), ("inputs", "Colors")] + [("setup", t) for t in info["setup"]])
     assert [p["source"] for p in doc["pages"][:5]] == ["perform", "nest:sources", "routing:destinations", "colours:inputs", "setup:uvc1_color"]
     perform, nest = doc["pages"][:2]
     assert [t["label"] for t in perform["tabs"]] == info["pages"]
@@ -536,7 +536,7 @@ def test_a_page_templates_control_binds_an_address_for_each_tab_on_its_modules_c
     assert (card["frame"], card["settings"], card["tabs"]) == ([5, 143, 162, 252], {"card": True}, sides)
     assert fader in card["widgets"] and fader["frame"] == [16, 53, 26, 196]
     name = next(w for w in card["widgets"] if w["kind"] == "label")
-    assert name["settings"]["text"] == "Colour" and name["settings"]["follow"]["side_b_src2"] == "/lumensynth/side_b_s2_color/short_label"
+    assert name["settings"]["text"] == "Color" and name["settings"]["follow"]["side_b_src2"] == "/lumensynth/side_b_s2_color/short_label"
     bypass = next(w for w in card["widgets"] if w.get("settings", {}).get("role") == "bypass")
     assert bypass["bind"]["address"]["side_b_src2"] == "/lumensynth/side_b_s2_color/bypass"
     blend = widgets["perform/choice/side_a_blend/mode3"][0]                     # only A2 and B2 blend into the side

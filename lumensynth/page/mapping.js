@@ -182,7 +182,7 @@ const mappingPane = (() => {
     box.append(el("h2", {textContent: "Mapping"}));
     const head = el("div", {className: "map-head"});
     nameEl = el("span", {className: "name"});
-    swatchEl = el("span", {className: "swatch", title: "This Mapping's colour, as the Canvas view draws it"});
+    swatchEl = el("span", {className: "swatch", title: "This Mapping's color, as the Canvas view draws it"});
     sizeEl = el("span", {className: "dim"});
     viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
                 from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
@@ -198,7 +198,7 @@ const mappingPane = (() => {
                  keyOn = !keyOn; kSel = null; draw(); }),
                reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing (Ctrl+Z undoes a keystone, and a reset)",
                              () => mid && edit([{op: "map_keystone", id: mid, reset: true}]))};
-    checkSel = el("select", {title: "Blend check: a flat colour through the soft edges in place of the picture, to see the overlap on the wall. "
+    checkSel = el("select", {title: "Blend check: a flat color through the soft edges in place of the picture, to see the overlap on the wall. "
                                      + "White or grey should look even across the overlap; black shows only Black level"});
     checkSel.append(...["off", "white", "grey", "black"].map(c => new Option(c === "off" ? "Check: off" : `Check: ${c}`, c)));
     checkSel.onchange = () => mid && send(CFG.control.param.replace("{instance}", mid).replace("{param}", "blend_check"), checkSel.value);
@@ -246,10 +246,10 @@ const mappingPane = (() => {
                  labelled("Flip V", fields.flipV, "Mirror the picture top to bottom"), fields.turn);
     const turning = el("div", {className: "row"});
     turning.append(labelled("Rotate", fields.rotate, "Degrees; a positive angle turns clockwise"),
-                   button("↻", "Turn the selection (or the current surface) clockwise about its centre", () => transform({rotate: Number(fields.rotate.value)})),
+                   button("↻", "Turn the selection (or the current surface) clockwise about its center", () => transform({rotate: Number(fields.rotate.value)})),
                    button("↺", "Turn it anticlockwise", () => transform({rotate: -Number(fields.rotate.value)})));
     const scaling = el("div", {className: "row"});
-    scaling.append(labelled("Scale %", fields.scale, "Grow or shrink the selection (or the current surface) about its centre"),
+    scaling.append(labelled("Scale %", fields.scale, "Grow or shrink the selection (or the current surface) about its center"),
                    button("Scale", "Scale the selection by this much", () => transform({scale: Number(fields.scale.value) / 100})));
     const softRow = el("div", {className: "row"});
     softRow.append(el("span", {className: "dim", textContent: "Soft % L R T B",
@@ -286,7 +286,7 @@ const mappingPane = (() => {
     blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
                     labelled("Down", blendFields.rows, "How many rows of them"));
     overlapRow.append(el("span", {className: "dim", textContent: "Overlap px",
-                                  title: "How far neighbouring projectors overlap, in projector px: across (side by side) and down (rows). 10-20 % of a projector suits most rigs"}),
+                                  title: "How far neighboring projectors overlap, in projector px: across (side by side) and down (rows). 10-20 % of a projector suits most rigs"}),
                       labelled("↔", blendFields.ox, "Overlap across, projector px"), labelled("↕", blendFields.oy, "Overlap down, projector px"));
     fitRow.append(button("Fit overlap", "Set the overlap so the picture keeps its shape on this canvas (square pixels)", () => blendFit("overlap")),
                   button("Fit canvas", "Set the canvas size so the picture keeps its shape at this overlap: one canvas px per projector px", () => blendFit("canvas")),
@@ -419,7 +419,7 @@ const mappingPane = (() => {
                     + "white to find the ones the camera sees). Keep the camera still from the first to the last", () => setStart(false));
     resumeBtn = button("Resume", "Scan only the ticked projectors with no scan kept yet (after a cancel, or one that failed)", () => setStart(true));
     togetherBox = el("input", {type: "checkbox"});
-    covBtn = button("Coverage", "Show where each ticked projector lights the camera picture, a colour each, overlaps striped", () => {
+    covBtn = button("Coverage", "Show where each ticked projector lights the camera picture, a color each, overlaps striped", () => {
       covOn = !covOn; covAsked = null; shown = {src: null, frame: -1}; draw(); });
     legend = el("span", {className: "dim"});
     targetIn = el("input", {type: "text", size: 9, value: "Screen", title: "The target's name: the picture several projectors share. "

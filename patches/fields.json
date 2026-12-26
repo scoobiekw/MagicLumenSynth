@@ -85,7 +85,7 @@
   "instances": [
     {
       "id": "angle",
-      "name": "Angle round the centre",
+      "name": "Angle round the center",
       "module": "pattern",
       "seed": 1,
       "params": {

@@ -3178,7 +3178,7 @@ class Host:
             return inst.values.set("key_colour", [colour]) and inst.values.set("screen", ["picked"]), NOT_A_VALUE
         hue = self.service(inst.id, "tracker").pick(float(args[0]), float(args[1]))
         if hue is None:
-            return False, "no colour there"
+            return False, "no color there"
         return inst.values.set("hue", [hue]), NOT_A_VALUE
 
     def _mapping_message(self, name, args):

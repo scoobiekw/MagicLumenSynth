@@ -32,7 +32,7 @@ The app shows a shader's credit but never checks its license. Whether you may us
 **File > Shader manager…** lists them all, with a thumbnail for each. You can:
 
 - search by name, credit or category;
-- **Hide** the ones you never use, or mark **Favourites** to list first;
+- **Hide** the ones you never use, or mark **Favorites** to list first;
 - sort them into folders, which become submenus;
 - see which patches use one before you **Delete** it (it goes to the recycle bin);
 - open **Broken** to see what doesn't load, and why.

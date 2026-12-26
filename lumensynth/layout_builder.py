@@ -188,7 +188,7 @@ def _called(w):
     last = w["id"].rsplit("/", 1)[-1]               # a Source panel mark, a crosspoint: which of them
     if w["kind"] == controller_layout.CONTAINER and not w["id"].startswith(ADDED):
         return last.replace("_", " ").capitalize()  # a module's card: its instance
-    return (w["kind"].replace("_", " ") + (f" {last}" if last.isdigit() else "")).capitalize()
+    return (w["kind"].replace("_", " ").replace("colour", "color") + (f" {last}" if last.isdigit() else "")).capitalize()
 
 
 def _move(doc, page, op):
@@ -255,7 +255,7 @@ def _turn(doc, page, op):
 
 
 def _a(kind):
-    return {"xy": "an XY pad", "colour_pad": "a colour pad", "text": "a text"}.get(kind) or f"a {kind.replace('_', ' ')}"
+    return {"xy": "an XY pad", "colour_pad": "a color pad", "text": "a text"}.get(kind) or f"a {kind.replace('_', ' ')}"
 
 
 def _grid(w):
@@ -465,8 +465,8 @@ def _entry(w, address, page, offered):
     for entry in entries:
         if not layout_controls.plays(kind, entry["type"]):
             what = {"float": "a number", "choice": "a choice", "inputs": "a Router's input", "toggle": "a switch",
-                    "trigger": "a button to press", "color": "a colour", "text": "a text"}[entry["type"]]
-            mine = "a number" if kind in controller_layout.FLOATS else {"xy": "a number on each axis", "choice": "a choice", "colour_pad": "a colour", "text": "a text"}.get(kind, "a switch or a button to press")
+                    "trigger": "a button to press", "color": "a color", "text": "a text"}[entry["type"]]
+            mine = "a number" if kind in controller_layout.FLOATS else {"xy": "a number on each axis", "choice": "a choice", "colour_pad": "a color", "text": "a text"}.get(kind, "a switch or a button to press")
             raise Error(f"{entry['name']} is {what}: {_a(kind)} plays {mine}")
         if entry["type"] != entries[0]["type"]:
             raise Error(f"{entry['name']} and {entries[0]['name']} are not alike: one control plays the same kind of thing on every tab")
@@ -565,15 +565,15 @@ def _paint(page, op, offered):
     parts, colour = _parts(page, op), op.get("colour")
     first = parts[0][0]
     if "colour" not in can(first, offered):
-        raise Error(f"{_called(first)}'s colour can't be changed")
+        raise Error(f"{_called(first)}'s color can't be changed")
     controller_layout.check_colour(colour, _called(first))
     if all(w.get("colour", {"role": "tab"}) == colour for w, *_ in parts):
-        raise Error(f"{_called(first)} is that colour already")
+        raise Error(f"{_called(first)} is that color already")
     scopes = _edited(page, parts)
     for w, *_ in parts:
         w["colour"] = dict(colour)
     controller_layout.mark_edited(page, scopes)
-    return f"Colour {_called(first)}"
+    return f"Color {_called(first)}"
 
 
 def _adjust(page, op, offered):

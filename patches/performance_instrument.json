@@ -115,7 +115,7 @@
     {
       "id": "uvc1_color",
       "module": "color",
-      "name": "UVC Camera 1 colour"
+      "name": "UVC Camera 1 color"
     },
     {
       "id": "uvc1_geo",
@@ -144,7 +144,7 @@
     {
       "id": "uvc2_color",
       "module": "color",
-      "name": "UVC Camera 2 colour"
+      "name": "UVC Camera 2 color"
     },
     {
       "id": "uvc2_geo",
@@ -173,7 +173,7 @@
     {
       "id": "ndi_ptz_color",
       "module": "color",
-      "name": "NDI PTZ colour",
+      "name": "NDI PTZ color",
       "performance": {
         "brightness": false,
         "saturation": false,
@@ -225,7 +225,7 @@
     {
       "id": "ndi_phone_color",
       "module": "color",
-      "name": "NDI Phone colour"
+      "name": "NDI Phone color"
     },
     {
       "id": "ndi_phone_geo",
@@ -254,7 +254,7 @@
     {
       "id": "ndi_guest_color",
       "module": "color",
-      "name": "NDI Guest colour"
+      "name": "NDI Guest color"
     },
     {
       "id": "ndi_guest_geo",
@@ -550,7 +550,7 @@
     {
       "id": "side_a_s1_color",
       "module": "color",
-      "name": "Side A source 1 colour"
+      "name": "Side A source 1 color"
     },
     {
       "id": "side_a_s1_key",
@@ -578,7 +578,7 @@
     {
       "id": "side_a_s2_color",
       "module": "color",
-      "name": "Side A source 2 colour"
+      "name": "Side A source 2 color"
     },
     {
       "id": "side_a_s2_key",
@@ -744,7 +744,7 @@
     {
       "id": "side_b_s1_color",
       "module": "color",
-      "name": "Side B source 1 colour"
+      "name": "Side B source 1 color"
     },
     {
       "id": "side_b_s1_key",
@@ -772,7 +772,7 @@
     {
       "id": "side_b_s2_color",
       "module": "color",
-      "name": "Side B source 2 colour"
+      "name": "Side B source 2 color"
     },
     {
       "id": "side_b_s2_key",
@@ -954,7 +954,7 @@
     {
       "id": "logo_color",
       "module": "color",
-      "name": "Logo colour"
+      "name": "Logo color"
     },
     {
       "id": "logo_geo",
@@ -1005,7 +1005,7 @@
     {
       "id": "comp_color",
       "module": "color",
-      "name": "Composition colour"
+      "name": "Composition color"
     },
     {
       "id": "comp_geo",

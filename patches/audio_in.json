@@ -1,7 +1,7 @@
 {
   "format": 4,
   "name": "Audio In: sound into light",
-  "description": "An Audio In listens to the device in the Audio settings: Followers of its bass, mid and high bands move a polar grid and its colour, and its Spectrum and Wave drive an audio-reactive ISF shader. Choose a device in the Audio settings (or on Audio In) and play some music.",
+  "description": "An Audio In listens to the device in the Audio settings: Followers of its bass, mid and high bands move a polar grid and its color, and its Spectrum and Wave drive an audio-reactive ISF shader. Choose a device in the Audio settings (or on Audio In) and play some music.",
   "category": "Live input",
   "stage_white": 5200.0,
   "layout": {

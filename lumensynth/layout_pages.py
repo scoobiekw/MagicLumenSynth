@@ -188,7 +188,7 @@ def change_page(doc, fresh, page, op):
     else:
         controller_layout.check_colour(value, called)
         if value.get("role") == "tab":
-            raise Error("a page's colour is one of its own: it has no tab's to take")
+            raise Error("a page's color is one of its own: it has no tab's to take")
     if value == was:
         raise Error(f"{called}'s {key} is that already")
     if key == "colour" and was:                     # and its widgets of that colour
@@ -199,7 +199,7 @@ def change_page(doc, fresh, page, op):
         page.pop(controller_layout.SET, None)
         if kept:
             page[controller_layout.SET] = kept
-    return f"Rename page {called} {value}" if key == "title" else f"Move page {called} to {value.capitalize()}" if key == "menu" else f"Colour page {called}"
+    return f"Rename page {called} {value}" if key == "title" else f"Move page {called} to {value.capitalize()}" if key == "menu" else f"Color page {called}"
 
 
 def order(doc, fresh, page, op):
@@ -297,14 +297,14 @@ def change_tab(doc, fresh, page, op):
     elif key == "colour":
         controller_layout.check_colour(value, called)
         if value.get("role") == "tab":
-            raise Error("a tab's colour is one of its own")
+            raise Error("a tab's color is one of its own")
     else:
         raise Error(f"a tab has no {key!r} to change")
     if tab.get(key) == value:
         raise Error(f"{called}'s {key} is that already")
     controller_layout.mark_edited(page, [tab["id"]])        # or the generator would name it again
     tab[key] = value
-    return f"Rename tab {called} {value}" if key == "label" else f"Colour tab {called}"
+    return f"Rename tab {called} {value}" if key == "label" else f"Color tab {called}"
 
 
 def delete_tab(doc, fresh, page, op):

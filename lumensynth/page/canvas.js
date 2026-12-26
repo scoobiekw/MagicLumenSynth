@@ -398,7 +398,7 @@ const canvasPane = (() => {
     list.replaceChildren(...rows.map(r => {
       const li = el("li", {className: (r.selected ? "selected" : "") + (drawn.includes(r.id) ? "" : " off"),
                            title: `${r.name}: click to pick it, double-click to edit it`});
-      const sw = el("button", {className: "swatch", title: "Its colour: pick another from the palette"});
+      const sw = el("button", {className: "swatch", title: "Its color: pick another from the palette"});
       sw.style.background = r.colour;
       const palette = el("span", {className: "palette", hidden: true});
       palette.append(...CFG.mapping.palette.map(c => {

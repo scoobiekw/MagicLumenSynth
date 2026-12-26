@@ -2441,7 +2441,7 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
                                            prop("script", "s", POPOUT_SCRIPT), prop("visible", "b", on)],
                  values=value("x", 0) + value("touch", "false"),
                  messages="".join(osc(a, "ANY", receive=True, send=False) for a in [*crosspoints, labels])),
-            label(f"{button}_label", "Colours" if plain else "More", frame, 15, visible=on), *panels]
+            label(f"{button}_label", "Colors" if plain else "More", frame, 15, visible=on), *panels]
 
 
 def nest_camera(pp, name, inst, port, camera, salvos):
@@ -2834,7 +2834,7 @@ BUS_BASICS = ("program", "preview", "take")       # not its Quantize: the contro
 MATRIX_BASICS = (matrix.TAKE, matrix.USE_TAKE)   # after its crosspoints
 SETTINGS = (matrix.USE_TAKE,)           # a Router's basics set once: on Setup's Routing settings page
 SETTINGS_TAB = "Routing settings"
-COLOURS_TAB = "Colours"
+COLOURS_TAB = "Colors"
 CONTROLS = ("float", "choice", "toggle", "trigger", "color")             # the parameter types with a control
 # A colour per tab (#568, docs/touchosc-style.md): touchosc_palette's, the rig's unless File >
 # Settings > TouchOSC changed them. A tab continuing another's page ("Logo 2") keeps its colour.

@@ -23,7 +23,7 @@ through, and the **Polarization** kind, which carries one Polarizer's sample int
 ## How it's built
 
 ```
-Angle round the centre (Pattern, radial 2) ─phase─► (Fast axis) Vortex plate (Polarizer) ──► Viewer
+Angle round the center (Pattern, radial 2) ─phase─► (Fast axis) Vortex plate (Polarizer) ──► Viewer
                                                     Vortex plate ─polarization─► Sample ─► Second plate (Polarizer) ──► Viewer
 Spokes (Pattern, radial 12) ─picture─► (Coherence) Coherence from a picture (Interference) ──► Viewer
 Laser fringes (Interference) ─picture─► Light ┐
@@ -34,7 +34,7 @@ A name in brackets is a field-driven parameter's round port.
 
 | Module | Settings that matter |
 |---|---|
-| **Angle round the centre** (Pattern) | radial, Count 2 |
+| **Angle round the center** (Pattern) | radial, Count 2 |
 | **Vortex plate** (Polarizer) | Retardance 1100 nm, Fast axis 0° with **Depth 180°** on its wire, crossed polarizers, Spin 10°/s |
 | **Spokes** (Pattern) | radial, Count 12, Spin 6°/s |
 | **Coherence from a picture** (Interference) | Light band (590 nm, 60 nm wide), Fringe spacing 40, Coherence 0 with **Depth 1**; Path offset on a free sine LFO, 0.1 Hz, Depth 0.3 |
@@ -78,7 +78,7 @@ A name in brackets is a field-driven parameter's round port.
 
 - On **Vortex plate**, set the Fast axis wire's **Depth** to 90°: the axis now turns half as
   fast round the center, and there are two brushes instead of four.
-- Change **Angle round the centre**'s Count to 4: twice as many turns of the axis, eight
+- Change **Angle round the center**'s Count to 4: twice as many turns of the axis, eight
   brushes.
 - Wire **Spokes**' Picture into the Vortex plate's **Retardance** port too, and set Retardance's
   Depth to 500 nm: the retardance, and so the color, changes spoke by spoke. Until you set a

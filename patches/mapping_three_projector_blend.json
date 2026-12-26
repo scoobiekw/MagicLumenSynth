@@ -1,7 +1,7 @@
 {
   "format": 5,
   "name": "Mapping: three projectors, edge-blended",
-  "description": "A 5184 x 1080 canvas across three 1920 x 1080 projectors in a row, overlapping by 288 px (15 %). A grey ramp, a grid and circles show a blend's bands, seams and stretch; a Color per projector matches them. The Wall adds the three. A starting point for a projector test.",
+  "description": "A 5184 x 1080 canvas across three 1920 x 1080 projectors in a row, overlapping by 288 px (15 %). A gray ramp, a grid and circles show a blend's bands, seams and stretch; a Color per projector matches them. The Wall adds the three. A starting point for a projector test.",
   "category": "Projection mapping",
   "canvas": [
     5184,

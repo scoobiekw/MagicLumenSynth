@@ -285,9 +285,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - **One level over the three**: the Mirrors mix after them, the strip's Mirrors level, fades from
   the composition without them to the composition with them, so at 0 no mirror is on air,
   whatever the three are at (none of them runs then), and at 0.5 and up all three are.
-- **A Luma key on each slot** (A1, A2, B1, B2), after its Colour, so Exposure, Levels and Darken
+- **A Luma key on each slot** (A1, A2, B1, B2), after its Color, so Exposure, Levels and Darken
   set what counts as black or white before it keys: **Black** and **White** (toggles, under
-  Colour's Invert on the TouchOSC page; both on keys both) to transparent, **Threshold** (how near black or white is keyed out wholly) and **Softness** (how
+  Color's Invert on the TouchOSC page; both on keys both) to transparent, **Threshold** (how near black or white is keyed out wholly) and **Softness** (how
   much further is partly kept). Keyed out, the slot's layer shows the layers beneath it in the
   side's Compositor. It starts bypassed, so the rig looks as it did: press its Bypass (its name
   on the TouchOSC page) to key. A patch saved before it has no key: open the bundled patch again.
@@ -330,7 +330,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   it again) in TouchOSC: the bar along the top has Perform, Inputs ▾, Routing ▾ and Setup ▾. Under Inputs ▾, Cam 1 ... FX send and Aux share the Source panel: the output's
   25 Sources as the rig's grid with the Re-entries under them and the routed generator's faders
   under those; Perform is the strip and the sides' pages, the FX return's among them, its level under its tab. Routing ▾ has the Destinations, and Setup ▾ the inputs' own pages and the Routing settings.
-- Color the moire patterns (Spiral, Circles, Zone plate): Inputs ▾ > **Colours** has a card for each, a
+- Color the moire patterns (Spiral, Circles, Zone plate): Inputs ▾ > **Colors** has a card for each, a
   picker for its Color and one for its Background, with its Opacity beside it (at 0 the
   background is not seen). Pull the Saturation fader down for a dusty blue or a warm gray; tap one of
   the eight colors under a pad to use it, hold one to store the color shown there. The eight are

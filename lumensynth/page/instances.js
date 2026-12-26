@@ -699,7 +699,7 @@ function padAxisSettings(addr, value) {
   const box = Object.assign(document.createElement("span"), {className: "pad-axis", hidden: true});
   const mode = document.createElement("select");
   mode.append(new Option("position", "position"), new Option("speed", "speed"));
-  mode.title = "Position: the stick is the value. Speed: the stick moves the value, and centred holds it";
+  mode.title = "Position: the stick is the value. Speed: the stick moves the value, and centered holds it";
   const invert = Object.assign(document.createElement("input"), {type: "checkbox", title: "Invert"});
   const dz = Object.assign(document.createElement("input"), {type: "number", min: 0, max: 0.95, step: 0.05, title: "Deadzone (0..0.95)"});
   dz.style.width = "4em";
