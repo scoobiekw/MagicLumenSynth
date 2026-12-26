@@ -2838,49 +2838,32 @@ def frame_line(n, frame):
     return f"at {n}=" + " ".join(str(v) for v in frame)
 
 
-def _nest_nodes(pp, name, inst, ports, colour):
-    """The Source panel's controls for Matrix `inst`, played by the slot tabs of its outputs `ports`
-    (in tab order): the grid, the Re-entries' row and the faders (see above)."""
-    crosspoints = [PARAM_ADDRESS.format(instance=inst.id, param=port) for port in ports]
+def nest_re_entries(pp, inst, ports):
+    """The inputs of Matrix `inst` in the Source panel's row under its grid: those past the grid's 25,
+    then as many empty places as fill the row."""
     loops = matrix.feedback(inst, pp.instances, every_route=True)
-    routed = [int(round(inst.values.targets[port])) for port in ports]
     inputs = {p.number: p for p in inst.manifest.inputs}
     looped = {n for port in ports for n in loops.get(port, [])}
     after = sorted(n for n, p in inputs.items() if n > NEST_GRID * NEST_GRID and p.id in inst.wires
                    and (n in looped or not matrix.filtered(inst)))   # with a Filter, a Source past 25 is a grid's
     spare = (n for n in itertools.count(NEST_GRID * NEST_GRID + 1)
              if n not in after and not (n in inputs and inputs[n].id in inst.wires))
-    re_entries = sorted(after + [next(spare) for _ in range(NEST_GRID - len(after))])   # the row's places, live
+    return sorted(after + [next(spare) for _ in range(NEST_GRID - len(after))])         # the row's places, live
+
+
+def nest_sources(pp, name, inst, ports, colour, re_entries, frames):
+    """The Source panel's buttons for Matrix `inst`'s inputs, played by the slot tabs of its outputs
+    `ports` (in tab order), at `frames`: the grid's places, then its `re_entries`."""
+    crosspoints = [PARAM_ADDRESS.format(instance=inst.id, param=port) for port in ports]
+    loops = matrix.feedback(inst, pp.instances, every_route=True)
+    inputs = {p.number: p for p in inst.manifest.inputs}
     places = {port: nest_places(inst, port, re_entries) for port in ports}       # each tab's grid (#640)
-    played = {n: nest_items(_played(pp, inst, p.id)) for n, p in sorted(inputs.items()) if p.id in inst.wires}
-    cameras = {n: cam for n, (_, x) in played.items() if (cam := preset_camera(x)) is not None}
-    played.update({n: ([], []) for n in cameras})                   # a panel of its own instead (nest_camera)
-    more = {n: items for n, p in sorted(inputs.items()) if n in played and n not in cameras and (items := _nest_more(pp, inst, p.id))}
-    n_faders = max((len(f) for f, _ in played.values()), default=0)
-    n_pads = max((len(x) for _, x in played.values()), default=0)
-    salvos = bool(matrix.salvos(inst) or matrix.filter_sets(inst))     # the row of Salvos and Filter sets
-    shapes = [(len(f), len(x)) for f, x in played.values()]
-    grid, row, faders, under, pad_at, pad_names_at = nest_frames(len(re_entries), n_faders, n_pads, salvos, shapes or None, bool(more))
-    pad_at = dict(zip(played, pad_at)) if shapes else {}                # each input's own: after its faders
-    pad_names_at = dict(zip(played, pad_names_at)) if shapes else {}
-    panels = {n: nest_camera(pp, name, inst, inputs[n].id, cam, salvos) for n, cam in cameras.items()}
-
-    def shown_at(frames, k):                        # a control's frames per input that has it, and the one shown
-        at = {n: fs[k] for n, fs in frames.items() if k < len(fs)}
-        return at, at.get(routed[0] if routed else None, next(iter(at.values())))
-
-    pads, pad_names, pad_moves = [], [], []
-    for k in range(n_pads):
-        at, shown = shown_at(pad_at, k)
-        pads.append(shown)
-        pad_names.append(shown_at(pad_names_at, k)[1])
-        pad_moves.append(at)
-    columns = [(x, w) for x, _, w, _ in grid[:NEST_GRID]]                  # in the grid's columns where they fit
-    out = recall_buttons(name, inst, nest_salvo_row(), NEST_SALVO_COLOUR, columns) if salvos else []
+    out = []
     labels = ROUTER_INPUTS.format(instance=inst.id) + LABELS
     wake = ",".join(f"{c:.4g}" for c in colour)                         # its colour once something is wired
     row_word = ",".join(str(n) for n in re_entries)
-    places_at = [(k, k + 1, frame) for k, frame in enumerate(grid)] + [(None, n, frame) for n, frame in zip(re_entries, row)]
+    grid = NEST_GRID * NEST_GRID
+    places_at = [(k, k + 1, frame) for k, frame in enumerate(frames[:grid])] + [(None, n, frame) for n, frame in zip(re_entries, frames[grid:])]
     thumb = [prop(THUMB, "s", pictures)] if pp.thumbs and (pictures := thumb_word(inst, pp.instances)) else []
     for k, n, frame in places_at:
         if k is None:                                           # a Re-entry: its own input, unless a tab unchecks it
@@ -2915,6 +2898,63 @@ def _nest_nodes(pp, name, inst, ports, colour):
         text = routers.shown_input_label(inst, p.id, pp.instances, pp.groups, pp.patch.get("name")) if wired else ""
         out.append(label(bname + "_label", text, frame, 16))       # as feedback names it
         out.append(label(bname + "_loop", LOOP_MARK, (x + w - 18, y + 2, 16, 16), 14, visible=holds[0] > 0))
+    return out
+
+
+def preset_button(name, k, frame, colour, routes, cameras, at=None, shows=True, crosspoints=()):
+    """A PTZ camera's preset `k` (#668), a tap recalls it, a hold stores it: `routes`, "<crosspoint>=<input>"
+    per tab, `cameras` {input: the camera it plays}, `at` {input: where it stands for that one}."""
+    bname = f"{name}_preset{k}"
+    tag = "\n".join([" ".join(routes)] + [f"{n}={PREFIX}/{cam.id}" for n, cam in sorted(cameras.items())]
+                    + [frame_line(n, f) for n, f in sorted((at or {}).items())] + [f"preset {k}"])
+    x, y, w, h = frame
+    side = max(8, min(w, h) - 8)
+    return [node("BUTTON", bname, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
+                                          prop("tag", "s", tag), prop("script", "s", PRESET_SCRIPT),
+                                          prop("visible", "b", shows)],
+                 values=value("x", 0) + value("touch", "false"),
+                 messages="".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)),
+            node("RADIAL", bname + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
+                 [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
+                  prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", shows)],
+                 values=value("x", 0)),
+            label(bname + "_label", str(k), frame, 18, visible=shows)]
+
+
+def _nest_nodes(pp, name, inst, ports, colour):
+    """The Source panel's controls for Matrix `inst`, played by the slot tabs of its outputs `ports`
+    (in tab order): the grid, the Re-entries' row and the faders (see above)."""
+    crosspoints = [PARAM_ADDRESS.format(instance=inst.id, param=port) for port in ports]
+    routed = [int(round(inst.values.targets[port])) for port in ports]
+    inputs = {p.number: p for p in inst.manifest.inputs}
+    re_entries = nest_re_entries(pp, inst, ports)
+    played = {n: nest_items(_played(pp, inst, p.id)) for n, p in sorted(inputs.items()) if p.id in inst.wires}
+    cameras = {n: cam for n, (_, x) in played.items() if (cam := preset_camera(x)) is not None}
+    played.update({n: ([], []) for n in cameras})                   # a panel of its own instead (nest_camera)
+    more = {n: items for n, p in sorted(inputs.items()) if n in played and n not in cameras and (items := _nest_more(pp, inst, p.id))}
+    n_faders = max((len(f) for f, _ in played.values()), default=0)
+    n_pads = max((len(x) for _, x in played.values()), default=0)
+    salvos = bool(matrix.salvos(inst) or matrix.filter_sets(inst))     # the row of Salvos and Filter sets
+    shapes = [(len(f), len(x)) for f, x in played.values()]
+    grid, row, faders, under, pad_at, pad_names_at = nest_frames(len(re_entries), n_faders, n_pads, salvos, shapes or None, bool(more))
+    pad_at = dict(zip(played, pad_at)) if shapes else {}                # each input's own: after its faders
+    pad_names_at = dict(zip(played, pad_names_at)) if shapes else {}
+    panels = {n: nest_camera(pp, name, inst, inputs[n].id, cam, salvos) for n, cam in cameras.items()}
+
+    def shown_at(frames, k):                        # a control's frames per input that has it, and the one shown
+        at = {n: fs[k] for n, fs in frames.items() if k < len(fs)}
+        return at, at.get(routed[0] if routed else None, next(iter(at.values())))
+
+    pads, pad_names, pad_moves = [], [], []
+    for k in range(n_pads):
+        at, shown = shown_at(pad_at, k)
+        pads.append(shown)
+        pad_names.append(shown_at(pad_names_at, k)[1])
+        pad_moves.append(at)
+    columns = [(x, w) for x, _, w, _ in grid[:NEST_GRID]]                  # in the grid's columns where they fit
+    out = recall_buttons(name, inst, nest_salvo_row(), NEST_SALVO_COLOUR, columns) if salvos else []
+    out += nest_sources(pp, name, inst, ports, colour, re_entries, grid + row)
+
     def norm(ip, var, enabled):
         return osc(PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) + "/norm", "ANY",
                    partial("VALUE", "FLOAT", var, 0, 1), receive=True, enabled=enabled, var=var)
@@ -2975,23 +3015,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
     shows = bool(routed) and routed[0] in cameras
     for k in range(NEST_PRESETS if cameras else 0):  # a PTZ camera's presets (#668): a tap recalls, a hold stores
         at, frame = shown_at({n: frames for n, (_, _, frames) in panels.items()}, k)
-        k += 1
-        bname = f"{name}_preset{k}"
-        tag = "\n".join([" ".join(f"{a}={r}" for a, r in zip(crosspoints, routed))]
-                        + [f"{n}={PREFIX}/{cam.id}" for n, cam in sorted(cameras.items())]
-                        + [frame_line(n, f) for n, f in sorted(at.items())] + [f"preset {k}"])
-        out.append(node("BUTTON", bname, frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
-                                                 prop("tag", "s", tag), prop("script", "s", PRESET_SCRIPT),
-                                                 prop("visible", "b", shows)],
-                        values=value("x", 0) + value("touch", "false"),
-                        messages="".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)))
-        x, y, w, h = frame
-        side = max(8, min(w, h) - 8)
-        out.append(node("RADIAL", bname + "_ring", (x + (w - side) // 2, y + (h - side) // 2, side, side),
-                        [prop("color", "c", (1.0, 1.0, 1.0)), prop("interactive", "b", False),
-                         prop("background", "b", False), prop("grid", "b", False), prop("visible", "b", shows)],
-                        values=value("x", 0)))
-        out.append(label(bname + "_label", str(k), frame, 18, visible=shows))
+        out += preset_button(name, k + 1, frame, colour, [f"{a}={r}" for a, r in zip(crosspoints, routed)], cameras, at,
+                             shows, crosspoints)
     if more:                                        # last: its panel is drawn over the sources
         out += _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour)
     return out
