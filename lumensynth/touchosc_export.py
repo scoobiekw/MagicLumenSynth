@@ -937,7 +937,8 @@ BAR_SCRIPT = """\
 -- <top> <foot> <most> <start of a name> ...", a press on Perform opens instead the page itself over Perform's: the
 -- same controls in both places. It shows what the page has but its buttons for picking a source (the controls
 -- whose names start so), wherever the user put it: the topmost at y <top>, cut at <foot> or, where they stand
--- further apart, their own foot, down to <most>; a source whose controls take more opens the full page. While one of its
+-- further apart, their own foot, down to <most>; a source whose controls take more opens the full page.
+-- Picking another tab closes it. While one of its
 -- own panels is open (its colours, a dropdown's choices), that is what shows.
 local pages, master, shown = {}, nil, nil
 local buses, any, followed, back = {}, false, nil, nil
@@ -1125,7 +1126,9 @@ function onReceiveNotify(key, value)
 end
 
 local function follow(box, button, label)
+  local on = at
   local page, by, name, t, n = source()
+  if popped ~= nil and at ~= on then shut(true) end     -- another tab picked: that tab's own page
   if popped ~= nil and not place() then shut(true) end
   local now = page ~= nil and page[1] .. (by and " preview" or "") or ""
   if now == told then return end

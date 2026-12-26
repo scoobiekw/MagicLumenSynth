@@ -648,7 +648,8 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
     return page ? [page, by, want] : [null, false];
   }
   function follow(box, button, label) {
-    const [page, by, want] = source();
+    const on = at, [page, by, want] = source();
+    if (popped && at !== on) shut(true);     // another tab picked: that tab's own page
     if (popped && !place()) shut(true);
     const now = page ? page[0] + (by ? " preview" : "") : "";
     if (now === told) return;
