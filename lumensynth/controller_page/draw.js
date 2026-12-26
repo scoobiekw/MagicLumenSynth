@@ -24,7 +24,10 @@ const ROUND = 3;                    // corners (TouchOSC's cornerRadius 1)
 function draw(node) {
   const el = node.el, p = node.props, f = p.frame || {x: 0, y: 0, w: 0, h: 0};
   el.style.left = f.x + "px"; el.style.top = f.y + "px"; el.style.width = f.w + "px"; el.style.height = f.h + "px";
-  el.classList.toggle("h", !node.visible);
+  if (el.classList.contains("h") === node.visible) {
+    el.classList.toggle("h", !node.visible);
+    if (node.type === "GROUP") document.dispatchEvent(new Event("popout"));     // maybe one opened or closed (viewers.js)
+  }
   el.classList.toggle("i", node.interactive && node.visible && INTERACTIVE.has(node.type));
   const c = p.color || Color(1, 1, 1), w = f.w, h = f.h, bg = p.background !== false;
   const r = (p.cornerRadius ?? 1) * ROUND, style = p.outlineStyle ?? 1;
@@ -189,9 +192,11 @@ function thumbsHeard(t) {
   if (root) each(root, n => { if (moved(n.pictureId) || n.stepPictures.some(moved)) redraw(n); });
 }
 
+// what is seen of a popout: a picker's, Timing's or a button's panel, an XY's sources, a menu
+const POPOUT = /_(panel|popout\d*|pop)_back$|^menu_.*_panel$|_sources$/;
 function build(node, into) {
   const el = document.createElement("div");
-  el.className = "n";
+  el.className = POPOUT.test(node.name) && (node.type === "BOX" || node.type === "GROUP") ? "n pop" : "n";
   node.el = el;
   el.__node = node;
   if (node.type !== "GROUP") {
