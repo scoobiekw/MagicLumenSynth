@@ -1,6 +1,6 @@
 # Camera: your hand as a controller
 
-`patches/camera_hand.json` · **File > Open patch > Camera: your hand as a controller** · [All guides](README.md)
+`patches/camera_hand.json` · **File > Open patch > Live input > Camera: your hand as a controller** · [All guides](README.md)
 
 Needs a camera (the first one found). Without one the patch opens and waits, the optics at rest.
 

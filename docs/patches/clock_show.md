@@ -1,6 +1,6 @@
 # Clock: a show synced to the beat
 
-`patches/clock_show.json` · **File > Open patch > Clock: a show synced to the beat** · [All guides](README.md)
+`patches/clock_show.json` · **File > Open patch > Control and timing > Clock: a show synced to the beat** · [All guides](README.md)
 
 ## What it teaches
 

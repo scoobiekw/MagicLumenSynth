@@ -1,10 +1,15 @@
 # MagicLumenSynth
 
-MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
-modules (Pattern, Interference, Polarizer, Thin film, Solid, Countdown, Mixer, Compositor, Router, Matrix, Color, Geometry, Kaleidoscope, Key, Twirl, RGB shift, Strobe, Watercolour, Displace, Flow, Colour map, sources and outputs) patched
-together and played live, sending pictures to other visual software over Spout, Syphon, NDI and OMT, and receiving NDI, OMT,
-Spout, Syphon and cameras.
-It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
+MagicLumenSynth (shown as "Magic LumenSynth") is an app for playing light live. You patch modules
+together and play the result from a screen, a tablet or a MIDI controller:
+
+- **Sources**: patterns, a thin film, a countdown, cameras, clips, and pictures from other apps.
+- **Light**: Interference and Polarizer, which work out colours as real light makes them.
+- **Effects**: Color, Geometry, Kaleidoscope, Key, Twirl, RGB shift, Strobe, Watercolour and more.
+- **Mixing and routing**: Mixer, Compositor, Bus router and Matrix router.
+- **Outputs**: projectors and displays, and other visual software.
+
+It sends and receives pictures over Spout, Syphon, NDI and OMT. It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md). To make a
 module of your own, start with [Writing a module](docs/writing-a-module.md).
 
@@ -124,7 +129,7 @@ readback, so a lower rate leaves more of it to the show.
 workspaces in their preferences, MagicLumenSynth keeps the layout with the patch: the panes in the
 main window and in other windows (and which screen each is on), tab groups and hidden panes.
 Saving a patch saves its layout, opening a patch restores it, and opening someone else's patch
-brings their layout; **Window > Reset layout** goes back to the default. There are no layouts kept
+brings their layout; **View > Reset layout** goes back to the default. There are no layouts kept
 apart from patches (docs/adr/0008).
 
 **Presets to another computer.** Presets are kept per module in the settings folder's `presets`.
@@ -223,8 +228,8 @@ Mac builds (`release.ps1 -MacOS`). The suite still runs there by hand from
 
 ## TouchOSC layout
 
-MagicLumenSynth ships a TouchOSC layout, `MagicLumenSynth.tosc`, for its starter rig (what the
-app opens first, and File > Open patch > Starter rig). One landscape page has:
+MagicLumenSynth ships a TouchOSC layout, `MagicLumenSynth.tosc`, for its Starter rig (what the
+app opens first, and **File > Open patch > Routing and outputs > Starter rig**). One landscape page has:
 
 - **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
   Groups), **Take**, and Quantize (Now, Beat, Bar).
@@ -240,8 +245,8 @@ app opens first, and File > Open patch > Starter rig). One landscape page has:
 Buttons and faders follow MagicLumenSynth through OSC feedback, so a Take made on the page, a
 quantized cut landing or an Auto fading shows on the tablet too.
 
-**A tour.** File > Open patch > **MIDI and OSC: the TouchOSC layout's tour** is the rig with three
-Looks on each Router: its guide (`docs/patches/midi_osc_tour.md`) says what each control does.
+**A tour.** **File > Open patch > Control and timing > MIDI and OSC: the TouchOSC layout's tour** is the
+rig with three Groups on each Router: its guide (`docs/patches/midi_osc_tour.md`) says what each control does.
 
 **Getting the layout.** While MagicLumenSynth runs, open
 `http://127.0.0.1:8775/touchosc/MagicLumenSynth.tosc` in a browser on the same computer to
@@ -249,38 +254,55 @@ download it (if 8775 was taken, the app uses the next free port: see the address
 a checkout it is `lumensynth/touchosc/MagicLumenSynth.tosc`. Open it in TouchOSC on the computer
 and send it to the tablet with TouchOSC's editor sync, or copy the file to the tablet.
 
-**A layout for your own patch.** File > Export TouchOSC layout for this patch writes one for the
-patch that is running, sized for one iPad in landscape and drawn as a hand-made rig is: tall faders
-named underneath, an X and Y pair as one XY pad, rows of choices along the top. The lower part stays
-on screen: a row of tabs, and under each tab its level, the number in the Perform view (right-click
-a parameter > Show in Perform view) named as the tab, or else one of that tab's alone; a level named
-Master tall at the right, under its Group's tab, the last; the Perform view's buttons, and its
-choices that no Group holds (a Group's stay on its page, as the crossfader's blend on the
-composition's); and along the bottom Tap, showing the tempo (`/lumensynth/bpm`), and its first
-number (a crossfader). Each tab shows a page above: the Controls each Group shows (right-click > Show on
-Group), and each Bus router's Program and Preview inputs, Take and Quantize and each Matrix's input
-for each output, Take, Use take and Quantize. On a page, each module's controls stand together
-under its name, in narrow columns, and an effect's have a Bypass under them, as the rig's layer
-panels (it turns the effect off whatever its Mix). As on the rig too: a Router's Preview sits
-under its Program at half height, without names (the Program row's say them), its Take beside;
-and a geometry cluster (an XY pad) stands on the left with its rows inside it, so the faders
-beside it stand taller; a row that fits its own cluster goes inside it too. Groups of one design (the same Controls) that the
-Perform view plays get a tab per chain and per effect for each copy (A1, A2, A FX, B1, B2, B FX), but
-tabs of the same kind share one set of controls, which the tab points at its Group, as Resolume's
-`/selected` does; a control a Group lacks is hidden on that tab. Copies that differ a little stay
-one design, so an effect removed, added or replaced on one side leaves the pages as they were. A Control of one input of a module
-(a Compositor's blend mode for layer 3) goes with the chain feeding that input, so layer 2's blend
-mode sits on A2's page. Every other Group gets a tab, in patch
-order. Along the bottom, a master row: a page of its own for each Group feeding the source pickers (an
-input: a camera, a deck), then Perform (the tabs and the strip), then the Routing: inputs are set
-up apart from the performance. A Bus router outside the Groups that feeds one Group's members comes with that Group.
-A number is a fader (on its `/norm` address), a choice a row of buttons, a toggle an on/off button, a
-trigger a button, and a Router's inputs are named after what feeds them; all follow MagicLumenSynth
-through feedback as the rig's layout does. Each tab has a colour, which its level and its page's
-controls share: the maintainer's rig's, or your own from **File > Settings > TouchOSC** (kept in the
-settings folder, for every layout exported from then on). Nothing is dropped for want of room; colours and text
-have no control on it, and it says what it left out. Right-click any parameter > Copy OSC address
-for one to add by hand.
+**A layout for your own patch.** **File > Export TouchOSC layout for this patch** writes one for the
+patch that is running, sized for one iPad in landscape.
+
+*A bar along the top* picks the page:
+
+- **Perform** is the page you play.
+- **Inputs ▾** has a page for each output of a Matrix that feeds the source pickers (a camera, a deck),
+  and the Colours page.
+- **Routing ▾** has a page for each other Router outside the Groups.
+- **Setup ▾** has the Groups that feed the source pickers, and the settings you make once.
+
+An item with nothing in it is left out.
+
+*Always on Perform*, in the lower part:
+
+- A row of tabs, with a level fader under each: the number in the Perform view (right-click a
+  parameter > **Show in Perform view**) named as the tab, or else one that belongs to that tab alone.
+  A level named Master is the last, at the right, under its Group's tab.
+- The Perform view's buttons, and those of its choices that no Group holds. A Group's choices stay on
+  its page.
+- Along the bottom, **Timing** (the global Quantize, the tempo's steps and the beats in a bar), the
+  Perform view's first number as a crossfader, and **Tap**, showing the tempo (`/lumensynth/bpm`).
+
+*Above that*, a page for the tab you pick:
+
+- The Controls that tab's Group shows (right-click a parameter > **Show in Group controls**), each Bus
+  router's Program and Preview inputs and Take, and each Matrix's input for each output and Take.
+  Quantize is set once, under Timing, and Use take on Setup's **Routing settings** page.
+- Each module's controls stand together under its name. An effect has a **Bypass**, which turns it off
+  whatever its Mix.
+- A Router's Preview sits under its Program, with its Take beside them. An X and Y pair is one XY pad.
+- A number is a fader (on its `/norm` address), a choice a row of buttons, a toggle an on/off button and
+  a Trigger a button. A Router's inputs are named after what feeds them. All of them follow the app
+  through feedback.
+
+*Groups of one design* (the same Controls) that the Perform view plays get a tab for each copy, per
+chain and per effect (A1, A2, A FX, B1, B2, B FX). Tabs of the same kind share one set of controls,
+which the tab points at its Group. A control that a Group lacks is hidden on that tab. Copies that
+differ a little still count as one design, so an effect removed, added or replaced on one side leaves
+the pages as they were. A Control of one input of a module (a Compositor's blend mode for layer 3) goes
+with the chain feeding that input. Every other Group gets a tab, in patch order. A Bus router outside
+the Groups that feeds one Group's members comes with that Group.
+
+*Colours.* Each tab has a colour, which its level and its page's controls share: the built-in ones, or
+your own from **File > Settings > TouchOSC** (kept in the settings folder, for every layout exported
+from then on).
+
+Nothing is dropped for want of room. Text parameters have no control on the layout, and the export says
+which it left out. To add one by hand, right-click it > **Copy OSC address**.
 
 **Straight to TouchOSC, with nothing to export.** File > Settings > TouchOSC > **Serve to TouchOSC**
 serves that same layout to TouchOSC as TouchOSC's own editor does (off by default; TCP port 6667, as
@@ -361,16 +383,21 @@ refused (New code there closes the old link). At most four pages at once.
 **Window > Controller** opens the page in a window on this computer, to play it with the mouse or a touch screen, whether
 or not the web controller is on. It only plays: the host refuses its edits (scoobiekw/MagicLumenSynth#906).
 
-**Window > Layout editor** rearranges the layout in a window on this computer, with the mouse, whether or
-not the web controller is on. **Allow editing** in its settings lets a browser on another computer do it too
-(scoobiekw/MagicLumenSynth#688): click **Edit layout**. It takes a mouse: a tablet's page only plays. Then drag a control to move it or a corner to resize it, on an 8 px grid; Delete, Library (every
-control the patch has, by Group and module, filtered by type or searched, dragged onto the page; a Group or a module whole too), Regenerate… (back to the generated layout), Undo and Redo. Play lets
-touches through to change page or tab. Allow editing is for setting up: it goes off after 30 minutes with no
-edit, and is off whenever the app starts. One page edits at a time, never while an Output is shown on
-a display or received over NDI or OMT (one that goes on air ends the editing at once), and TouchOSC shows the same edits. They are saved with the
-patch.
+**The Layout Editor** (**Window > Layout editor**) rearranges the layout with the mouse, in a window on this
+computer, whether or not the web controller is on. The edits are saved with the patch, and TouchOSC shows
+them too. [How to use it](docs/guide/web-controller.md#the-layout-editor):
 
-The camera opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work
+- Drag a control to move it, or a corner to resize it, on an 8 px grid. **Library** has every control in
+  the patch, to drag onto the page, and **Regenerate…** goes back to the generated layout.
+- **Play** lets clicks through, to change page or tab.
+- To edit in a browser on another computer (scoobiekw/MagicLumenSynth#688), turn on **Allow editing** in the
+  web controller's settings, then click **Edit layout** there. It needs a mouse: a tablet's page only plays.
+- Allow editing is for setting up: it goes off after 30 minutes with no edit, and is off whenever the app
+  starts.
+- One page edits at a time, and never while an Output is shown on a display or received over NDI or OMT. An
+  Output that goes on air ends the editing at once.
+
+The QR code opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work
 (every iPad browser draws with Safari's engine): a drag on a control never scrolls, zooms or
 reloads the page, and the layout shrinks to fit while Chrome's toolbar is showing.
 

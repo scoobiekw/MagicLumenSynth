@@ -56,7 +56,7 @@ Press any control once. The app then knows the tablet, and sends every value bac
 
 Double-tap a fader to put it back to its value in the saved patch.
 
-To move, add or remove controls, use the app's [layout editor](web-controller.md#the-layout-editor) rather than TouchOSC's.
+To move, add or remove controls, use the app's [Layout Editor](web-controller.md#the-layout-editor) rather than TouchOSC's own editor.
 
 The [TouchOSC tour patch](../patches/midi_osc_tour.md) explains the Starter rig's own layout.
 

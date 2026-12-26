@@ -1,6 +1,6 @@
 # Mapping: three projectors, edge-blended
 
-`patches/mapping_three_projector_blend.json` · **File > Open patch > Mapping: three projectors, edge-blended** · [All guides](README.md)
+`patches/mapping_three_projector_blend.json` · **File > Open patch > Projection mapping > Mapping: three projectors, edge-blended** · [All guides](README.md)
 
 ## What it teaches
 
@@ -89,9 +89,10 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
   the projectors' native size, then redo the blend helper with your overlap: **Fit canvas**,
   then **Blend**.
 - **Unmatched projectors** (different resolutions): set each Mapping's Width and Height to its
-  own projector's. The blend helper then refuses an overlap in px and can't keep every one
-  square (#352). Set each surface's input region and soft edges by hand instead: [the run
-  sheet](../projector-test-plan.md#unmatched-projectors) has the recipe.
+  own projector's. In a single row or column, the blend helper then sizes each projector's part of
+  the canvas by its own pixels, so the picture keeps its shape. If their pixels aren't the same size
+  on the wall, type each picture's measured size in **On the wall**, in one unit such as cm; the
+  overlap is then in that unit too.
 - **A splitter** (a 4K-to-quad-1080p wall controller, or a Datapath FX4 or Matrox
   TripleHead2Go): use [Mapping: three projectors through a 4K quad
   splitter](mapping_quad_splitter_three_projectors.md).
@@ -122,5 +123,5 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
 
 - **A Group for the Wall.** The three Geometries and two Mixers could be one Group, "Wall preview
   (three)", in the Group library.
-- **The canvas view** (#290), when it lands, draws every Mapping's part and overlap in one pane:
-  the Wall's job, without the modules.
+- **The Canvas view** (**Window > Canvas**) draws every Mapping's part of the canvas and each overlap in
+  one pane, with no extra modules.

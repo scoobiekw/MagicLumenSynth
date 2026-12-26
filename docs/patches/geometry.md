@@ -1,6 +1,6 @@
 # Geometry: mirrors, tiles and edges
 
-`patches/geometry.json` · **File > Open patch > Geometry: mirrors, tiles and edges** · [All guides](README.md)
+`patches/geometry.json` · **File > Open patch > Pictures and effects > Geometry: mirrors, tiles and edges** · [All guides](README.md)
 
 ## What it teaches
 
@@ -54,11 +54,11 @@ curved fringes across the whole frame.
     **Edge repeat** fills the space with copies, so you can see the turning frame.
   - **Sliding mirror** moves Position X *before* the fold, so the picture slides while the fold
     line stays still.
-- **Edge zoom** never shows an edge: pan or turn past it and the picture zooms in as far as it
-  must, and back out again. A full turn of a wide picture zooms in and out twice.
-- The other **edge modes** say what is shown past the picture's edge: black (the default), clamp (the
+- **The edge modes** say what is shown past the picture's edge: black (the default), clamp (the
   last row or column repeated), repeat (copies) and mirror (reflections). Each Viewer uses the
   one that suits it: mirror for seamless tiles, clamp for the smear, repeat for the copies.
+- **Edge zoom**, which no Viewer here uses, never shows an edge: pan or turn past it and the picture
+  zooms in as far as it must, and back out again. A full turn of a wide picture zooms in and out twice.
 - **Spin is in turns per bar**: Geometry's Spin follows the master clock, so the turn keeps time
   with the music. Position X's LFOs are synced too.
 

@@ -1,6 +1,6 @@
 # MIDI and OSC: the TouchOSC layout's tour
 
-`patches/midi_osc_tour.json` · **File > Open patch > MIDI and OSC: the TouchOSC layout's tour** · [All guides](README.md)
+`patches/midi_osc_tour.json` · **File > Open patch > Control and timing > MIDI and OSC: the TouchOSC layout's tour** · [All guides](README.md)
 
 ## What it teaches
 
@@ -8,7 +8,7 @@
 (README, "TouchOSC layout"). This patch is built for it: every control on the layout has something
 to do, and the same addresses are what a MIDI controller learns with **MIDI Learn**.
 
-What to look for: two Bus Routers with three **Looks** each (built-in Groups from the Group
+What to look for: two Bus routers with three **Groups** each (built-in ones from the Group
 library), a Mixer between them, and Video Out. On the tablet, the Program and Preview rows show
 three buttons, the Take button lights while a Take waits for its beat or bar, and the Blackout
 takes every Output to black while the Viewers keep playing.
@@ -22,7 +22,7 @@ Spirals, Grid, Rings    ──► Router B (Take on the bar)  ──► Mixer B 
 
 | Control on the layout | Address | What it does here |
 |---|---|---|
-| Router A / B: Program, Preview | `/lumensynth/routera/program 2`, `/lumensynth/routera/preview 3` | which Look is on air, which is lined up next |
+| Router A / B: Program, Preview | `/lumensynth/routera/program 2`, `/lumensynth/routera/preview 3` | which Group is on air, which is lined up next |
 | Take | `/lumensynth/routera/take` | swap Program and Preview at the Router's Quantize: Router A on the beat, B on the bar |
 | Quantize | `/lumensynth/routera/quantize next_bar` | Now, Beat or Bar |
 | Mixer: crossfade, Auto, length, Mode | `/lumensynth/mixer/crossfade 0.5`, `/lumensynth/mixer/auto`, `/lumensynth/mixer/auto_length 8`, `/lumensynth/mixer/mode add` | A to B by hand, or Auto over 8 beats |
@@ -34,13 +34,13 @@ Spirals, Grid, Rings    ──► Router B (Take on the bar)  ──► Mixer B 
 
 - **The starter rig's ids.** The layout addresses `routera`, `routerb` and `mixer`, so this patch
   keeps those ids; any patch with the same ids works with the layout.
-- **Three Looks a Router.** The layout's input rows grow with the Router's inputs: three here, so
-  you see a row grow. Each Look is a Group from the Group library: `/lumensynth/group1/swap Spirals`
+- **Three Groups a Router.** The layout's input rows grow with the Router's inputs: three here, so
+  you see a row grow. Each one comes from the Group library: `/lumensynth/group1/swap Spirals`
   replaces what Router A's input 1 shows, with no rewiring.
 - **Two Quantizes.** Router A cuts on the beat and Router B on the bar, so you can feel the
   difference: press both Takes together and B lands later.
 - **Blackout acts at the Outputs.** It fades what leaves the app, not the patch, so the Viewers
-  and the tablet's feedback keep running and you can line up the next Look in the dark.
+  and the tablet's feedback keep running and you can line up the next Group in the dark.
 - **Presets aren't on the layout,** but any OSC sender reaches them:
   `/lumensynth/mixer/preset/save Wide` keeps the Mixer's settings, `/lumensynth/mixer/preset/recall Wide`
   brings them back, and `Default` resets a module.

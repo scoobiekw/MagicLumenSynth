@@ -1,6 +1,6 @@
 # Magic Moire Studio
 
-`patches/magic_moire_studio.json` · **File > Open patch > Magic Moire Studio** · [All guides](README.md)
+`patches/magic_moire_studio.json` · **File > Open patch > Pictures and effects > Magic Moire Studio** · [All guides](README.md)
 
 ## What it teaches
 

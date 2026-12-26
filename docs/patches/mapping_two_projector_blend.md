@@ -1,6 +1,6 @@
 # Mapping: two projectors, edge-blended
 
-`patches/mapping_two_projector_blend.json` · **File > Open patch > Mapping: two projectors, edge-blended** · [All guides](README.md)
+`patches/mapping_two_projector_blend.json` · **File > Open patch > Projection mapping > Mapping: two projectors, edge-blended** · [All guides](README.md)
 
 ## What it teaches
 
@@ -87,7 +87,7 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
   Put it back to 0.5.
 - Raise **Blend power** to 3 on both Mappings: the fades get steeper in the middle and flatter
   at the ends. The Wall stays even (the two still add up), but on real projectors that don't
-  line up perfectly, a steeper curve hides the misalignment differently. On one Mapping alone
+  line up perfectly, a steeper curve can make the misalignment easier or harder to see. On one Mapping alone
   the two fades no longer match, and the Wall shows a band.
 - Set **Blend check** to white on both Mappings (Check in the Mapping pane head): each shows
   flat white through its soft edges, and the Wall shows one even field. Now turn Blend luminance

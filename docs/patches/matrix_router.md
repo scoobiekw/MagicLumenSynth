@@ -1,6 +1,6 @@
 # Matrix router: sources to screens
 
-`patches/matrix_router.json` · **File > Open patch > Matrix router: sources to screens** · [All guides](README.md)
+`patches/matrix_router.json` · **File > Open patch > Routing and outputs > Matrix router: sources to screens** · [All guides](README.md)
 
 ## What it teaches
 

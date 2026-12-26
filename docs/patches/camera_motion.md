@@ -1,6 +1,6 @@
 # Camera: motion and flow
 
-`patches/camera_motion.json` · **File > Open patch > Camera: motion and flow** · [All guides](README.md)
+`patches/camera_motion.json` · **File > Open patch > Live input > Camera: motion and flow** · [All guides](README.md)
 
 Needs a camera. Without one the patch opens and waits.
 
@@ -16,10 +16,9 @@ moved, with optical flow:
 | `Motion/swirl` | movement round in a circle, either way | the Stir's Spin: the kaleidoscope turns |
 | `Motion/flow_y` | movement up (−) or down (+) | the Film's Path offset: the rings' colours shift |
 
-Sweep a hand across the camera and the rings flow outwards or inwards; move it up and down and
-their colours shift; stir the air in front
-of it in a circle and the kaleidoscope spins, and carries on spinning for a moment after you
-stop, like a spoon stirred in a cup.
+Sweep a hand across the camera and the rings flow outwards or inwards. Move it up and down and
+their colours shift. Stir the air in front of the camera in a circle and the kaleidoscope spins. It
+carries on for a moment after you stop, like tea after you stop stirring.
 
 What to look for: **Motion (the Tracker)** tints whatever is moving; hold still and it goes
 quiet. **Film** shows white-light rings; **Stir** folds them into an 8-segment kaleidoscope.

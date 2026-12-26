@@ -1,6 +1,6 @@
 # Effect chain: moire from a turned copy
 
-`patches/effect_chain.json` · **File > Open patch > Effect chain: moire from a turned copy** · [All guides](README.md)
+`patches/effect_chain.json` · **File > Open patch > Pictures and effects > Effect chain: moire from a turned copy** · [All guides](README.md)
 
 ## What it teaches
 

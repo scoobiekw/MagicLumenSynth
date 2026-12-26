@@ -1,6 +1,6 @@
 # Mapping: three projectors through a 4K quad splitter
 
-`patches/mapping_quad_splitter_three_projectors.json` · **File > Open patch > Mapping: three projectors through a 4K quad splitter** · [All guides](README.md)
+`patches/mapping_quad_splitter_three_projectors.json` · **File > Open patch > Projection mapping > Mapping: three projectors through a 4K quad splitter** · [All guides](README.md)
 
 ## What it teaches
 
@@ -63,9 +63,9 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
   edge.
 - **Two projectors** use tiles 1 and 2 (the top row): delete **Right projector (tile 3)**, and
   set the other two's input regions and soft edges for one overlap.
-- **Combine output (#197)** fixes these: one Mapping per projector, tiled into the 4K output, so
-  the blend helper, Keystone, the test card and Blackout work per projector again. Until it
-  lands, this patch is the way to drive the controller.
+- **The Combine module avoids these limits.** It tiles several Mappings, one per projector, into the 4K
+  output, so the blend helper, Keystone, the test card and Blackout work per projector again. This
+  patch shows the other way, with one Mapping and nothing to combine.
 
 ## Try this
 
@@ -82,8 +82,8 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
 
 ## With what's new
 
-- **Combine output** (#197), when it lands, replaces this patch's single Mapping: three
-  Mappings (as in the three-projector patch) into a Combine at 3840 × 2160, 2 × 2.
+- **Combine** can replace this patch's single Mapping: wire three Mappings (as in the
+  three-projector patch) into a Combine at 3840 × 2160, 2 × 2.
 - **Another splitter**: a Datapath FX4 or Matrox TripleHead2Go in a 1 × 3 row takes 5760 ×
   1080. Set the Mapping to that size and pin the surfaces to thirds across (x 0–⅓, ⅓–⅔, ⅔–1,
   the whole height): [the run sheet](../projector-test-plan.md#21-the-splitter) has the table.

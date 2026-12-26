@@ -1,6 +1,6 @@
 # Interference and polarization
 
-`patches/interference_and_polarization.json` · **File > Open patch > Interference and polarization** · [All guides](README.md)
+`patches/interference_and_polarization.json` · **File > Open patch > Pictures and effects > Interference and polarization** · [All guides](README.md)
 
 ## What it teaches
 

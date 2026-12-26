@@ -1,17 +1,17 @@
 # The Canvas wizard: any projection surface, the frame rate, and what the projectors take
 
-scoobiekw/MagicLumenSynth#591. For whoever walks up to a projection rig with the show computer:
-what canvas to draw so the show stays smooth, and how that canvas reaches the projectors or the
-wall controller. Smooth first, sharp second: if the computer can't draw the surface at its full
-resolution, it draws it smaller and the outputs scale it up.
+Use the Canvas wizard when you set up the show computer at a projection rig. It suggests the size to
+draw the patch at (the **canvas**) so the show stays smooth, and shows how that canvas reaches the
+projectors or the wall controller. Smooth comes first and sharp second: if the computer can't draw
+the surface at its full resolution, it draws a smaller canvas and the Outputs scale it up.
 
 ## At the venue
 
-1. Open the show patch and put its heaviest look on air: what isn't on air doesn't run, so it
-   doesn't count (GLOSSARY: On air).
-2. In File > Settings, check the **frame rate** the show runs at and the **headroom**, the share
-   of a frame the work may take (90 % by default).
-3. **File > Canvas wizard…** (also in Edit > Canvas size):
+1. Open the show patch and put its heaviest look on air. What isn't on air doesn't run, so the wizard
+   can't measure it.
+2. In **File > Settings > Rendering**, check the **frame rate** the show runs at and the **headroom**,
+   the share of each frame that drawing may use (90 % by default).
+3. Open **File > Canvas wizard…** (also in **Edit > Canvas size**) and fill in:
    1. **The surface**: its shape, width to height. A wall 12 m by 4 m is 12:4, which is 3:1;
       its size in px works too.
    2. **What feeds it**: projectors (how many across and down, each one's resolution, and the
@@ -22,36 +22,38 @@ resolution, it draws it smaller and the outputs scale it up.
       - what a frame costs now: the GPU's time and the frame thread's CPU time;
       - the surface's own px in the feed: three 1920 × 1080 projectors blended with 240 px
         overlaps light 5280 × 1080, of which a 3:1 surface is 3240 × 1080;
-      - the canvas to set. That is the surface's own px when the computer draws it at the frame
-        rate, or else the largest canvas of its shape that it does, which the outputs scale up
-        to the surface's px;
+      - the canvas to set. If the computer can draw the surface's own px at the frame rate, that is
+        the canvas. If not, it is the largest canvas of the same shape that the computer can draw in
+        time, and the Outputs scale it up;
       - each canvas of that shape, with the GPU time predicted for it;
       - each Output, and how much it scales the canvas now and at the canvas to set.
 4. **Set** the canvas. Run the wizard again: it has now measured at two canvases, so its
-   prediction is sharper (see below). Set again if the canvas it gives has changed.
+   prediction is more accurate (see below). Set the canvas again if its suggestion has changed.
 
-If the wizard says the **CPU** is over the budget, the canvas is not the problem: the frame
-thread's own work is longer than a frame at any canvas. It names the frame rate the patch keeps:
-set that in File > Settings, or lighten the patch.
+If the wizard says the **CPU** is over the budget, a smaller canvas won't help: the processor's own
+work on each frame takes too long at any size. The wizard names a frame rate the patch can keep. Set
+that in **File > Settings > Rendering**, or make the patch lighter.
 
 ## How it decides
 
-A frame is two jobs side by side: the frame thread's CPU work (Python, the modules' per-frame
-code, MilkDrop's equations) and the GPU's passes. The frame rate holds while each fits in the
+The rest of this page is the detail, for anyone who wants to know where the numbers come from.
+
+A frame is two jobs side by side: the CPU's work (on one thread, the **frame thread**) and the GPU's
+drawing. The frame rate holds while each fits in the
 budget, headroom × 1/fps (15 ms at 60 fps and 90 %). The canvas changes only the GPU's share.
 
 The GPU's time is measured as the sum of each module's passes, with timer queries read four
-frames late, so measuring never makes the frame thread wait (`live.FrameCost`). One timer round
+frames late, so measuring never makes the frame thread wait. One timer round
 the whole frame would also count the time the GPU waits for the frame thread to send it work,
 which on a patch the CPU holds back is most of the frame. The Outputs' own passes aren't counted:
 they draw at their projectors' size, not the canvas's, and while a projector window is still
 showing the last frame they wait for the screen's refresh.
 
-GPU time is a part per frame that doesn't depend on the canvas and a part in proportion to the
-pixels. Measured at one canvas, the wizard can't tell the two parts apart, so it takes all of it
-as per pixel: that overestimates a larger canvas, which errs on the side of keeping frames.
-Measured at two canvases or more (it keeps what it measured at each canvas the patch ran at), it
-draws the line through them.
+The GPU's time has two parts: one that is the same at any canvas, and one that grows with the number
+of pixels. After measuring at one canvas, the wizard can't tell them apart, so it assumes that all of
+the time grows with the pixels. That overestimates a larger canvas, which is the safe side to be wrong
+on. After measuring at two canvases or more, it can separate the two parts. It remembers what it
+measured at each canvas the patch ran at.
 
 ## Scaling to the projectors
 
@@ -65,13 +67,13 @@ draws the line through them.
   processor scales it to its input. A 3:1 surface in a UHD input is 3840 × 1280, with black
   above and below.
 
-Scaling up is the cheat: a canvas drawn smaller and scaled up keeps the frame rate and gives up
+Scaling up is a trade: a canvas drawn smaller and scaled up keeps the frame rate and gives up
 some sharpness. A canvas larger than the surface's own px costs GPU time for pixels no projector
 shows, so the wizard never offers one.
 
 ## Measured: the performance instrument patch
 
-`patches/performance_instrument.json`, headless (`tools/frame_profile.py`), on the dev PC
+`patches/performance_instrument.json`, headless (`tools/frame_profile.py`), on the development PC
 (Ryzen 7 5800X3D, RTX 2080 Ti), with nothing else on the GPU (Resolume closed, the CI runner
 idle), 2026-12-16. Its inputs (cameras, NDI) were absent, so each shows black: the patch's own
 passes, not its sources' decoding.
@@ -96,14 +98,13 @@ What it shows:
   through two canvases (the wizard's second run) puts that wait in the part per frame.
 - **Past about 10 Mpx, memory runs out.** One run at 5760 × 1920 took 200 ms frames, and
   7680 × 2560 grew past 15 GB: the patch's histories (Delay, Feedback) are kept per canvas
-  pixel (GLOSSARY: History budget).
+  pixel.
 
 ## On the show laptop
 
-The show laptop (ROG Zephyrus, RTX 2070 Super Max-Q) has not been measured: these are the dev
-PC's numbers at half the GPU's speed (the 2080 Ti reads about twice as fast), and a slower CPU
-(a laptop Core i7 against the 5800X3D: guessed at 14–18 ms for the frame thread). Run the wizard
-on the laptop itself before the show; it measures there.
+These numbers are estimates: the show laptop (ROG Zephyrus, RTX 2070 Super Max-Q) has not been
+measured. They take the development PC's figures, halve the GPU's speed, and guess 14–18 ms for the
+laptop's slower CPU. Run the wizard on the laptop itself before the show, so it measures there.
 
 | Frame rate | Budget at 90 % | Largest 3:1 canvas (GPU about 4.4 ms per Mpx) | CPU |
 |---|---|---|---|
@@ -112,5 +113,5 @@ on the laptop itself before the show; it measures there.
 | 30 fps | 30 ms | 4320 × 1440 (about 27 ms) | fits |
 
 So, for this patch on the laptop: **3240 × 1080 at 50 fps**, scaled up to the projectors or
-the wall controller, is the safe choice; 60 fps needs the patch's per-frame CPU work cut first
-(2880 × 960 is then the size), and 30 fps buys 4320 × 1440 for a slower, sharper show.
+the wall controller, should be the safe choice. 60 fps needs the patch's CPU work cut first, and the
+canvas is then 2880 × 960. 30 fps allows 4320 × 1440, for a sharper show that moves less smoothly.

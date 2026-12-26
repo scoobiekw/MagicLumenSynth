@@ -49,7 +49,7 @@ A box is an **instance** of a **module**. Right-click the background, or press <
 Type to search. The menu has these headings:
 
 - **Sources** make a picture: patterns, light, cameras, clips.
-- **Process** changes one picture: color, blur, edges, kaleidoscope, strobe.
+- **Process** changes one picture: colour, blur, edges, kaleidoscope, strobe.
 - **Mix and route** combines pictures or chooses between them.
 - **Shaders** has your own shaders, plugins and MilkDrop presets.
 - **Outputs** sends the picture somewhere.
@@ -147,7 +147,7 @@ of the Group's **Controls**.
 Right-click a Group and choose **Save to Group library** to use it again. The library comes with some:
 
 - Four looks for the Starter rig: Fringes, Rings, Spirals and Grid.
-- **Layer FX**: a key, color and geometry in one box.
+- **Layer FX**: a Key, a Color and a Geometry in one box.
 - In its **Physics** folder: Newton's rings, Fresnel lens, Double slit, Thin film (still) and Wire mesh.
 
 **Swap** replaces what is inside a Group with one from the library, live. The Group keeps its wires, name and

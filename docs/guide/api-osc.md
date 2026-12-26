@@ -34,7 +34,7 @@ sock.sendto(osc("/lumensynth/mixer/crossfade", 0.5), ("127.0.0.1", 9010))
   choose **Copy OSC address** to see it.
 - A Group's id works the same way, with its Controls in place of parameters.
 - Upper and lower case are the same.
-- A value outside the range goes to the nearest end. An unknown address changes nothing, and **View > OSC monitor** says so.
+- A value outside the range goes to the nearest end. A hue goes round instead: 370° is 10°. An unknown address changes nothing, and **View > OSC monitor** says so.
 - A choice takes its name or its number, counting from 0. A toggle takes 1 or 0, and flips with no argument.
 - A Trigger fires with any argument or none.
 

@@ -1,6 +1,6 @@
 # Kaleidoscope
 
-`patches/kaleidoscope.json` · **File > Open patch > Kaleidoscope** · [All guides](README.md)
+`patches/kaleidoscope.json` · **File > Open patch > Pictures and effects > Kaleidoscope** · [All guides](README.md)
 
 ## What it teaches
 

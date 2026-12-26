@@ -1,6 +1,6 @@
 # Camera: the camera as the light
 
-`patches/camera_light.json` · **File > Open patch > Camera: the camera as the light** · [All guides](README.md)
+`patches/camera_light.json` · **File > Open patch > Live input > Camera: the camera as the light** · [All guides](README.md)
 
 Needs a camera. Without one, the Film shows plain white-light tilt fringes and the sheet stays
 black (see below for why).

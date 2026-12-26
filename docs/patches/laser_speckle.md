@@ -1,13 +1,13 @@
 # Laser speckle: a rough surface in a laser's light
 
-`patches/laser_speckle.json` · **File > Open patch > Laser speckle: a rough surface in a laser's light** · [All guides](README.md)
+`patches/laser_speckle.json` · **File > Open patch > Pictures and effects > Laser speckle: a rough surface in a laser's light** · [All guides](README.md)
 
 ## What it teaches
 
 **Speckle**: the grainy sparkle a laser makes on any matt surface. A rough surface sends back
-light from many points at slightly different distances. In a laser's light, which is coherent
-over a long path, each patch of the surface interferes with itself bright or dark at random: a
-field of tiny spots that twinkle as anything moves. In white light, coherent over only a micron or
+light from many points at slightly different distances. A laser's light is coherent over a
+long path, so the light from each patch of the surface interferes with itself and comes out bright
+or dark at random: a field of tiny spots that twinkle as anything moves. In white light, coherent over only a micron or
 two, the same surface looks evenly lit.
 
 What to look for: the **Rough surface** Viewer is grey noise; **Laser: speckle** turns it into

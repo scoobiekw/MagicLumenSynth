@@ -1,6 +1,6 @@
 # Color: six grades of one picture
 
-`patches/color_grades.json` · **File > Open patch > Color: six grades of one picture** · [All guides](README.md)
+`patches/color_grades.json` · **File > Open patch > Pictures and effects > Color: six grades of one picture** · [All guides](README.md)
 
 ## What it teaches
 

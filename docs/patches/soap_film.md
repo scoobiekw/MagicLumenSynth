@@ -1,6 +1,6 @@
 # Soap film: a draining, swirling thin film
 
-`patches/soap_film.json` · **File > Open patch > Soap film: a draining, swirling thin film** · [All guides](README.md)
+`patches/soap_film.json` · **File > Open patch > Pictures and effects > Soap film: a draining, swirling thin film** · [All guides](README.md)
 
 ## What it teaches
 

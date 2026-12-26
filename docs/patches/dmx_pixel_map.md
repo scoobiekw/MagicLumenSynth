@@ -1,6 +1,6 @@
 # DMX In: a console's pixel map as light
 
-`patches/dmx_pixel_map.json` · **File > Open patch > DMX In: a console's pixel map as light** · [All guides](README.md)
+`patches/dmx_pixel_map.json` · **File > Open patch > Live input > DMX In: a console's pixel map as light** · [All guides](README.md)
 
 ## What it teaches
 

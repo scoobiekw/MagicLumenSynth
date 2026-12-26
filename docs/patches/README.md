@@ -9,8 +9,8 @@ way to perform. These guides say, for each patch:
   Modulators and Routers that do the work;
 - **Why it's built that way**: the reasoning behind each choice;
 - **Try this**: changes to make, to see the idea from another side;
-- **With what's new**: where a Group, the Group library, Swap or module History would teach the
-  same thing better. These are suggestions; the patches aren't rebuilt yet.
+- **With what's new**: where a newer feature (a Group, the Group library, Swap or History) would
+  teach the same thing better. These are suggestions: the patches haven't been rebuilt that way.
 
 A bundled patch opens unsaved, so change anything: **Save as** keeps your copy, and opening it
 again from the menu brings back the original. When a bundled patch opens, the app shows its
@@ -45,7 +45,7 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 19 | [Camera: the camera as the light](camera_light.md) | a picture used as light, and as a path difference | a camera |
 | 20 | [Matrix router: sources to screens](matrix_router.md) | the Matrix router and its Crosspoints | |
 | 21 | [Bus Router: Program, Preview and Take](bus_router.md) | Program, Preview, Take, and a Router as an effect switch | |
-| 22 | [MIDI and OSC: the TouchOSC layout's tour](midi_osc_tour.md) | the TouchOSC layout and MIDI Learn: Looks, Takes, Auto, the clock and the Blackout from a controller | a tablet with TouchOSC, or a MIDI controller |
+| 22 | [MIDI and OSC: the TouchOSC layout's tour](midi_osc_tour.md) | the TouchOSC layout and MIDI Learn: Groups, Takes, Auto, the clock and the Blackout from a controller | a tablet with TouchOSC, or a MIDI controller |
 | 23 | [Outputs: Full Screen and Video Out side by side](outputs_side_by_side.md) | one Matrix into a Full Screen and a Video Out; Viewers that follow an Output | a projector or second display |
 | 24 | [Mapping: two projectors, edge-blended](mapping_two_projector_blend.md) | one canvas across two projectors: Mappings, soft edges, the blend helper and Blend check, then Keystone and Bend | |
 | 25 | [Mapping: three projectors, edge-blended](mapping_three_projector_blend.md) | three projectors in a row, the middle one soft on both sides; a ramp, a grid and circles to judge a blend on; the starting point of [the projector run sheet](../projector-test-plan.md) | |
@@ -54,8 +54,8 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 28 | [Camera: clean plate, walk in to cut](camera_clean_plate.md) | a Clean plate, the Mask in a Mixer, and a Measurement trigger that Takes | a camera, a room you can walk into |
 | 29 | [Performance instrument: two sides, a crossfader and mirrors](performance_instrument.md) | a whole show in one patch: inputs conditioned once, a Matrix routing sources and generators to fixed slots, two sides as copies of one Group, a crossfader held in Difference, a logo, composition effects and a mirror stage | cameras, NDI senders, a PTZ camera and a tablet with TouchOSC, to play it fully |
 
-The camera patches open without a camera too: Camera In then shows nothing and the patch waits
-at rest, ready for one.
+The camera patches open without a camera too: Camera In shows nothing, and the patch waits until
+you connect one.
 
 ## Ideas that come up throughout
 
@@ -76,15 +76,15 @@ at rest, ready for one.
 
 ## With what's new: suggestions for the patches
 
-The patches were written before Groups, the Group library, Swap, module History and the Feedback
-module landed. They still work as they are; these would teach the same things more clearly, or
-teach the new things too. They're collected here for a later change (each guide has its own).
+The patches were made before the app had Groups, the Group library, Swap, History and the Feedback
+module. They still work as they are. These changes would teach the same things more clearly, or
+teach the new things too. Each guide has its own list; the main ones are collected here.
 
 - **The same four sources twice.** [Matrix router](matrix_router.md) and [Bus
   Router](bus_router.md) build the same Fringes, Wedge, Disc and Spiral. Each could be a Group
   in the Group library, placed in both, so a Swap on any input changes what that input is,
   live, the way the starter rig's Routers do.
-- **"Looks" as a name.** Two Bus Routers are named **Looks** ([Bus Router](bus_router.md),
+- **"Looks" as a name.** Two Bus routers are named **Looks** ([Bus Router](bus_router.md),
   [clean plate](camera_clean_plate.md)), the retired word. Renaming them (for example
   **Sources**, **Scenes**) would keep to the glossary; their OSC addresses use the id `router`,
   so nothing else changes.

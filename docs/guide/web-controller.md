@@ -28,26 +28,26 @@ old link everywhere. Anyone with the link can play your patch, so don't show the
 The page has your Perform view, the Groups' Controls, routers, the crossfader and Tap. Each PTZ camera has a joystick, a
 rocker for its zoom and one for its focus (tap **+** or **−** for a small step, hold to keep moving), and its presets. The dot at the top right is green while it is connected, and red when it isn't.
 
-A fader's handle follows your finger. Touch anywhere in the last half handle at either end for full 0 or full 1.
+A fader's handle follows your finger. To reach exactly 0 or 1, touch anywhere within half a handle's length of that end.
 
 To choose what appears, change the [Perform view](performing.md#the-perform-view) and the
 [Groups' Controls](user-guide.md#groups) in the app.
 
-To move the controls, or add others, use the [layout editor](#the-layout-editor).
+To move the controls, or add others, use the [Layout Editor](#the-layout-editor).
 
 ## Play it on this computer
 
 **Window > Controller** opens the same page in a window on the computer the app runs on, to play with the mouse or a touch
 screen. It works whether or not the web controller is on, and doesn't count as one of the four pages.
 
-You can't change the layout in it, whatever **Allow editing** says. It can stay open beside the layout editor, and shows
+You can't change the layout in it, whatever **Allow editing** says. It can stay open beside the Layout Editor, and shows
 each edit as you make it. If the app runs in a browser instead of its own window, the controller opens as a tab.
 
-## The layout editor
+## The Layout Editor
 
-![The layout editor: the controller's Perform page on the left, with a box round each control, and on the right the Library, open at Side A, S1 colour, listing only its faders](images/layout-editor.webp)
+![The Layout Editor: the controller's Perform page on the left, with a box round each control, and on the right the Library, open at Side A, S1 colour, listing only its faders](images/layout-editor.webp)
 
-The app lays out the controls for you. The layout editor changes that layout. The web controller and TouchOSC both show
+The app lays out the controls for you. The Layout Editor changes that layout. The web controller and TouchOSC both show
 the result, and it is saved with the patch.
 
 Open it with **Window > Layout editor**. It works whether or not the web controller is on. To edit in a browser on
@@ -81,7 +81,8 @@ menus.
 takes Perform's place at the top left. The hidden pages are listed at the bottom of **Pages…**: tap one to show it again. What
 you add to the patch later doesn't appear on a page by itself; find it in the Library under **Not on a page yet**.
 
-**Clear or hide one page.** **Pages… > Clear page** takes everything off the page, or off one tab when the bar says **This tab**.
+**Clear or hide one page.** **Pages… > Clear page** takes everything off the page. When the bar says **This tab**, the
+choice is **Clear tab** and empties only that tab.
 **Hide page** leaves the page out of the menus and keeps what is on it. **Undo** takes back any of these in one step.
 
 **Go back to the app's layout.** Once you edit a page, the app stops changing it when the patch changes. **Regenerate…** makes the

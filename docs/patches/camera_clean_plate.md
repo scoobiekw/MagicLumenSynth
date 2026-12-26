@@ -1,6 +1,6 @@
 # Camera: clean plate, walk in to cut
 
-`patches/camera_clean_plate.json` · **File > Open patch > Camera: clean plate, walk in to cut** · [All guides](README.md)
+`patches/camera_clean_plate.json` · **File > Open patch > Live input > Camera: clean plate, walk in to cut** · [All guides](README.md)
 
 Needs a camera pointed at a space you can walk into and out of. The most involved patch: it
 uses ideas from [Camera: your hand](camera_hand.md), [a colour key](camera_colour_key.md) and
@@ -14,7 +14,7 @@ Three things, working together as a small show:
    from it: you, not the room, its lamps or its windows.
 2. **The Mask in a Mixer**: the Tracker's Mask (you, cut out) decides *where* laser fringes are
    drawn, so you appear made of light.
-3. **A Measurement trigger**: when enough of you is in view, the patch fires the Bus Router's
+3. **A Measurement trigger**: when enough of you is in view, the patch fires the Bus router's
    **Take** by itself, and the lit picture of you goes on air. Walk out and in again to take
    the camera back.
 
@@ -68,7 +68,7 @@ The trigger shows in the **Measurements** list under `area`; **+ Trigger…** th
   Crossfade 0.5 the Mixer shows the intersection at full; at 0 or 1 it would show one picture
   alone.
 - **A laser with Drift**, so the fringes inside your outline move steadily, sharp and green.
-- **A Bus Router** holds two choices, on air (Program) and next (Preview), and **Take** swaps
+- **A Bus router** holds two choices, on air (Program) and next (Preview), and **Take** swaps
   them: a hard cut. Quantize next beat makes the cut land on the beat.
 - **A Measurement trigger** fires a Trigger when a Measurement crosses a level: here, Take when
   `Scene/area` rises past 0.15. Its **gap** (0.05) is hysteresis: it re-arms only once area has
@@ -82,7 +82,7 @@ The trigger shows in the **Measurements** list under `area`; **+ Trigger…** th
 
 - Raise the trigger's level to 0.3: you have to come closer (or more of you must be in view)
   before the cut.
-- Set the Bus Router's **Quantize** to next bar: the cut now waits for the downbeat, which
+- Set the Bus router's **Quantize** to next bar: the cut now waits for the downbeat, which
   feels more deliberate with music.
 - Change the Mixer's mode to xor: now the fringes fill everything *except* you, a silhouette
   cut out of light.
@@ -91,7 +91,7 @@ The trigger shows in the **Measurements** list under `area`; **+ Trigger…** th
 
 ## With what's new
 
-- **"Looks" is a retired name.** The Bus Router here is named **Looks**, after the retired
+- **"Looks" is a retired name.** The Bus router here is named **Looks**, after the retired
   Looks; a name such as **Scenes** would match the glossary. Its OSC address uses its id,
   `router`, which wouldn't change.
 - **The Key module** has a difference key that uses a Clean plate in the same way: the built-in

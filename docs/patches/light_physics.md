@@ -1,6 +1,6 @@
 # Light: thin film, beats and stacked retarders
 
-`patches/light_physics.json` · **File > Open patch > Light: thin film, beats and stacked retarders** · [All guides](README.md)
+`patches/light_physics.json` · **File > Open patch > Pictures and effects > Light: thin film, beats and stacked retarders** · [All guides](README.md)
 
 ## What it teaches
 

@@ -25,7 +25,7 @@ Clip 3 (moire),  Clip 4 (cells) ──► Deck B (Bus Router) ┴─► Mixer �
 
 - **Four Media**, each a 6-second loop the patch carries (`patches/media/`), named by a path
   relative to the bundled patches, so they open wherever the app is installed.
-- **Deck A** and **Deck B** are Bus Routers, Quantize immediate: a cue's Take cuts at once, as
+- **Deck A** and **Deck B** are Bus routers, Quantize immediate: a cue's Take cuts at once, as
   the timeline says, not on a beat.
 - **The Mixer** crossfades from Deck A to Deck B; **Geometry** zooms and turns; **Colour** fades
   the whole show in and out (its Value) and shifts its hue.

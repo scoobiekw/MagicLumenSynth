@@ -23,7 +23,8 @@ changes wait until you press **Take**, then land together. A **Salvo** is a save
 ## Mix pictures
 
 - The **Mixer** crossfades two pictures, A and B. Its **mode** says how they combine: alpha, add,
-  difference, multiply, screen, overlay and more. Alpha is a plain crossfade, half of each in the middle. **Auto** makes the crossfade by itself, over a number of beats.
+  difference, multiply, screen, overlay and more. Alpha is a plain crossfade: in the middle you see half of each.
+  **Auto** makes the crossfade by itself, over a number of beats.
 - The **Compositor** stacks many pictures as **layers**. Each has its own opacity and blend mode, and you can
   change their order.
 - **Key** and **Luma key** make part of a picture transparent, so another shows through.
@@ -31,7 +32,7 @@ changes wait until you press **Take**, then land together. A **Salvo** is a save
 ## Strobe
 
 A **Strobe** cuts its picture to black in time with the master clock. **Flashing light can trigger seizures in
-people with photosensitive epilepsy**, so a new Strobe is off until you turn **on** on.
+people with photosensitive epilepsy**, so a new Strobe does nothing until you switch on its **on** setting.
 
 - **speed** is how many beats one flash and its dark take: 1 flashes on every beat, 0.125 eight times a beat.
 - **pulse width** is how much of that is lit: 0 is always black, 1 never dark.
@@ -72,13 +73,13 @@ in a bar, and buttons that move the tempo by 1 BPM.
 ## Now playing: time remaining for the crew
 
 **View > Now playing** shows a pane of the clips that are running: the name of each, where it shows, its total run time, and,
-largest, the time remaining at the speed it plays at now. A clip is a **Media** box, called by its own name if you gave it one
-and by its file's name if you didn't.
+largest, the time remaining at the speed it plays at now. Each clip is a **Media** box. It is listed under
+the name you gave the box, or its file's name if you gave it none.
 
-- Clips on air come first. One playing on out of sight is marked **Off air**. One waiting off air isn't listed.
+- Clips on air come first. A clip that keeps playing off air is marked **Off air**. One that is waiting off air isn't listed.
 - A clip that **Loops** counts to the end of the loop, and a **Ping-pong** to where it turns.
-- The last 30 seconds have a thick frame and the words **LAST 30**. The last 10 turn the whole line white. A loop shorter
-  than that is never marked.
+- The last 30 seconds have a thick frame and the words **LAST 30**. The last 10 turn the whole line white. A loop
+  shorter than 30 or 10 seconds never gets that mark.
 
 To let others in the production read it on their own phones or computers:
 

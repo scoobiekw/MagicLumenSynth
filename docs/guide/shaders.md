@@ -6,7 +6,7 @@ You can add effects made for other apps. They become modules like any other, wit
 |---|---|---|
 | **ISF** shaders | `.fs` | From the [ISF library](https://editor.isf.video/shaders), VDMX or Resolume |
 | **Shadertoy** shaders | A JSON export, or pasted code | |
-| **MilkDrop** presets | `.milk` | As NestDrop and Winamp play them. They move to the audio input |
+| **MilkDrop** presets | `.milk` | As NestDrop and Winamp play them. They move with the sound from the audio input |
 | **FFGL** plugins | 64-bit DLLs | Windows only |
 
 ## Add some

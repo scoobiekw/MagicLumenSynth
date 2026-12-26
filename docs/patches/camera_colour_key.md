@@ -1,6 +1,6 @@
 # Camera: a colour key
 
-`patches/camera_colour_key.json` · **File > Open patch > Camera: a colour key** · [All guides](README.md)
+`patches/camera_colour_key.json` · **File > Open patch > Live input > Camera: a colour key** · [All guides](README.md)
 
 Needs a camera, and something green: cards, sticky notes, a green pen. Without a camera the
 patch opens and waits.
@@ -52,7 +52,7 @@ Source A, Source B (Patterns, circles) ─phase─► Light (Interference, two l
 - **Blobs over Most.** `blobs` counts separate patches (tiny specks don't count), divided by
   **Most**: with Most 6, one card reads 1/6, six cards read 1. It reads as a share, like every
   Measurement, so a Follower can scale it with Depth.
-- **Segments 3 + Depth 0.75.** Depth 0.75 of Segments' 2 to 16 range is 10.5 segments at a
+- **Segments 3 + Depth 0.48.** Depth 0.48 of Segments' 2 to 24 range is 10.5 segments at a
   full count. With one card that is about 5 segments, two about 6 or 7, six about 13: each card
   visibly adds a step. Segments 3 is the fewest that still reads as a kaleidoscope.
 - **A slow release on blobs** (1 s): a card that flickers in and out of the key doesn't make

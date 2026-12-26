@@ -1,6 +1,6 @@
 # Fields: wires into parameters
 
-`patches/fields.json` · **File > Open patch > Fields: wires into parameters** · [All guides](README.md)
+`patches/fields.json` · **File > Open patch > Control and timing > Fields: wires into parameters** · [All guides](README.md)
 
 ## What it teaches
 

@@ -1,6 +1,6 @@
 # Modulation: LFOs and a Tracker
 
-`patches/modulation.json` · **File > Open patch > Modulation: LFOs and a Tracker** · [All guides](README.md)
+`patches/modulation.json` · **File > Open patch > Control and timing > Modulation: LFOs and a Tracker** · [All guides](README.md)
 
 ## What it teaches
 

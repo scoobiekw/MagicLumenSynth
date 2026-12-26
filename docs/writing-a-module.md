@@ -603,7 +603,7 @@ How to choose:
   one in the middle changes what the later ones mean (`tests/test_choice_order.py:1`).
 - **X and Y:** name a pair `<something>_x` and `<something>_y`. TouchOSC then draws them as one XY
   pad (`lumensynth/touchosc_export.py:2480`).
-- **Colour and text** have no control on TouchOSC (`touchosc_export.py:2309`).
+- **Text** has no control on TouchOSC. Every other type does (`CONTROLS` in `touchosc_export.py`).
 
 #### Passes
 
@@ -694,7 +694,7 @@ What each kind holds:
 | `coordinates` | x | y | | coverage |
 | `polarization` | retardance, in waves | fast axis, in turns | | coverage |
 
-Shared code in `shaders/`: `MoireField.glsl` (patterns and blending), `LumenMask.glsl` and
+Shared code in `shaders/`: `MoireField.glsl` (patterns and blending), `LumenMask.glsl`,
 `LumenBlend.glsl` and `LumenReveal.glsl` (blend modes), `LumenLight.glsl` (light, with the `light` service),
 `LumenKey.glsl` (keying), `LumenSource.glsl` (received video) and `LumenPaint.glsl` (Edges' Paint and Watercolour's
 Painted wash: a shared file takes what differs between its modules from a function each defines before it).

@@ -1,6 +1,6 @@
 # Audio In: sound into light
 
-`patches/audio_in.json` · **File > Open patch > Audio In: sound into light** · [All guides](README.md)
+`patches/audio_in.json` · **File > Open patch > Live input > Audio In: sound into light** · [All guides](README.md)
 
 ## What it teaches
 
