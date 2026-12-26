@@ -20,7 +20,7 @@
     {"id": "offset_r", "type": "float", "range": [-0.6, 0.6], "default": 0, "group": "RGB"},
     {"id": "offset_g", "type": "float", "range": [-0.6, 0.6], "default": 0, "group": "RGB"},
     {"id": "offset_b", "type": "float", "range": [-0.6, 0.6], "default": 0, "group": "RGB"},
-    {"id": "hue_shift", "perform": true, "type": "float", "unit": "°", "range": [-180, 180], "default": 0, "group": "HSV"},
+    {"id": "hue_shift", "perform": true, "type": "float", "unit": "°", "range": [0, 360], "around": true, "default": 0, "group": "HSV"},
     {"id": "saturation", "perform": true, "type": "float", "range": [0, 3], "default": 1, "group": "HSV"},
     {"id": "value", "type": "float", "range": [0, 4], "default": 1, "group": "HSV"},
     {"id": "brightness", "perform": true, "type": "float", "range": [-0.6, 0.6], "default": 0, "group": "Tone"},

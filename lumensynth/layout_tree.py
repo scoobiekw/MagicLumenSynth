@@ -286,6 +286,11 @@ class _Reader:
             w.update(kind="crosspoint", settings={"matrix": address.split("/")[2], "output": address.rsplit("/", 1)[1],
                                                   "input": int(number)})
             key = f"{address.removeprefix('/lumensynth/')}/{number}"
+        elif type_ == "BUTTON" and script == e.TIMING_SCRIPT and tag.endswith(e.PICKS):   # a picker: its panel's lines
+            lines = [_words(r) for r in next(d for d in decor if _name(d) == tag)[5] if _TYPES[r[1]] == "RADIO"]
+            key = _param(lines[0][1])
+            w.update(kind="choice", bind={"address": key},
+                     settings={"labels": "names", "choices": [c for words in lines for c in words[2:]], "popout": True})
         elif type_ == "BUTTON" and script == e.TIMING_SCRIPT:       # its panel is the renderers' and isn't read
             w.update(kind="popout", settings={"panel": _name(n)})
             key = _name(n)
@@ -395,6 +400,8 @@ class _Reader:
                 beside.setdefault(_words(n)[1], []).append(n)
             elif script_of[id(n)] in (e.SATURATION_SCRIPT, e.SAVED_COLOUR_SCRIPT):       # a colour picker's, called after its pad
                 beside.setdefault(re.sub(r"_(sat|colour\d)$", "", _name(n)), []).append(n)
+        pickers = {_name(n).removesuffix("_picker"): _name(n) for n in nodes if script_of[id(n)] == e.TIMING_SCRIPT
+                   and (_prop(n, "tag") or "").endswith(e.PICKS)}         # a choice's name -> its picker's button
         made = {id(n) for more in beside.values() for n in more}
         played = [n for n in nodes if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON") and id(n) not in made]
         lines = {}                                  # a grid's lines after its first: one choice
@@ -406,7 +413,8 @@ class _Reader:
         names = sorted((_name(n) for n in played), key=len, reverse=True)
 
         def owner(n):                               # the control a label, ring or box is drawn with
-            return next((c for c in names if _name(n).startswith(c + "_")), None)
+            own = next((c for c in names if _name(n).startswith(c + "_")), None)
+            return own or next((b for c, b in pickers.items() if _name(n) in (c + "_name", c + "_picked", c + "_opens", c + e.PICKS)), None)
 
         out, cards, taken = [], [], {id(n) for n in played}
         decor = {}
@@ -1005,7 +1013,7 @@ def _plays_as(part, w):
 # --- what a widget has of its own: what it plays, its settings, its label, its colour
 MAKES = (*controller_layout.FLOATS, "xy", "joystick", "choice", "button", "colour_pad", "text")   # the kinds a control is made of (layout_controls.Maker)
 NAMING = ("crosspoint", "salvo")                        # the kinds that name what they play in their settings, not a "bind"
-REMADE = ("double_tap", "spring", "mode", "hold", "picker")       # the settings a control is made with (layout_controls.Maker)
+REMADE = ("double_tap", "spring", "mode", "hold", "picker", "popout")       # the settings a control is made with (layout_controls.Maker)
 ROLES = {"layer": "layers", "slot": "slots"}            # the colour roles that are a list, as the palette names them
 
 
@@ -2124,7 +2132,9 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
     document's `parts` of it are: `mine`, the first (it, its frame). `differs`: whether they don't
     stand alike. Returns its entry of `nodes` now, or None where it can't be changed (noted)."""
     nodes, maker, wid, what = unit.nodes, rig.maker, w["id"], f'"{w["id"]}" on page "{page["id"]}"'
+    popout = (mine[0].get("settings") or {}).get("popout")
     remade = maker is not None and w["kind"] in MAKES and any(_remakes(part, w) or _unnamed(part, w, nodes[wid]) for part in parts)
+    remade = remade or maker is not None and popout and (_stands(*mine) != _stands(w, frame) or mine[0].get("label") != w.get("label"))
     if not remade and _on_tabs(unit.page, shown, [part["id"] for part in parts], both) != _on_tabs(theirs, showed, [wid], both) or differs:
         notes.append(f"{what} differs between the tabs that share it")
         return None
@@ -2141,7 +2151,7 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
     entry = nodes[wid]
     if remade:
         try:
-            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], _name(old[0]), wid, old)
+            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], _name(old[0]).removesuffix("_picker"), wid, old)
         except ValueError as e:
             notes.append(f"{what}: {e}")
             return None
@@ -2149,7 +2159,8 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
             new.remove(_name_node(new))         # one the generator left unnamed, only set otherwise: still so
         at = min(k for k, n in enumerate(home[5]) if any(n is o for o in old))
         gone = {id(n) for n in old}
-        home[5][:] = [n for n in home[5][:at]] + new + [n for n in home[5][at:] if id(n) not in gone]
+        over = [n for n in new if _name(n).endswith(touchosc_export.PICKS)]      # a picker's panel: over the page
+        home[5][:] = [n for n in home[5][:at]] + [n for n in new if n not in over] + [n for n in home[5][at:] if id(n) not in gone] + over
         entry = (home, corner, new)
         shapes = {id(n): _rect(n) for n in new}
     why = _shaped(entry, _made_as(w["kind"]), mine[0], mine[1], shapes)

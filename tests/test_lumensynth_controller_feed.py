@@ -341,6 +341,45 @@ def test_the_pop_out_toggles_between_three_side_by_side_and_one_large(host, wc, 
 
 
 @in_a_browser
+def test_a_popout_opens_over_the_viewer_and_takes_its_touches(host, wc, feed):
+    """The user, 2026-12-25: "Dropdowns draw under viewer". While a popout is open the viewer has a hole
+    where it stands, wherever the viewer is dragged; closed, the viewer is whole again."""
+    url = f"http://127.0.0.1:{wc.port}/?k={CODE}"
+    ready = "!!(window.__lumen && window.__lumen.viewers && document.querySelector('#stage .n.pop'))"
+    show = "window.__pop.parentElement.__node.visible = {}"
+    find = """(() => { const e = window.__pop = document.querySelector('#stage .n.pop');         // Timing's, on its tab
+        for (let el = e.parentElement; el.__node; el = el.parentElement) el.__node.visible = true; })()"""
+    later = "new Promise(yes => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => yes({})))))"
+    where = "(r => [r.left, r.top, r.right, r.bottom])({}.getBoundingClientRect())"
+
+    def on_top():                       # of the middle of where the two overlap
+        p, v = at, b.evaluate(later.format(where.format("document.getElementById('viewers')")))
+        x0, y0, x1, y1 = max(p[0], v[0]), max(p[1], v[1]), min(p[2], v[2]), min(p[3], v[3])
+        assert x1 - x0 > 60 and y1 - y0 > 60, (p, v)
+        return "viewer" if b.evaluate(f"!!document.elementFromPoint({(x0 + x1) / 2}, {(y0 + y1) / 2}).closest('#viewers')") else "popout"
+
+    def drag(dx, dy):
+        x, y = b.evaluate("(() => { const r = document.getElementById('vhead').getBoundingClientRect(); return [r.left + 30, r.top + 8]; })()")
+        b.drag((x, y), (x + dx, y + dy))
+    with page_probe.Browser(url, size=(1024, 768), gpu=False) as b:
+        deadline = time.monotonic() + 30
+        while not b.evaluate(ready):
+            assert time.monotonic() < deadline, "the page never drew a popout"
+            time.sleep(0.2)
+        b.evaluate("window.__lumen.viewers.setOpen(true)")
+        drag(-900, 200)
+        b.evaluate(find)
+        at = b.evaluate(later.format(where.format("window.__pop")))
+        assert on_top() == "popout"
+        drag(60, 40)                                                  # moved, the hole stays on the popout
+        assert on_top() == "popout"
+        b.evaluate(show.format("false"))
+        assert on_top() == "viewer" and b.evaluate("document.getElementById('viewers').style.clipPath") == ""
+        b.evaluate(show.format("true"))
+        assert on_top() == "popout"
+
+
+@in_a_browser
 def test_three_side_by_side_is_dragged_by_its_bar_and_one_large_stays(host, wc, feed):
     """Three side by side covered the Bus router: its bar drags it anywhere on the screen, never off
     it, kept over a reload and a turned screen; two taps on the bar put it back. One large doesn't move."""

@@ -463,7 +463,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (10, 357)      # 366 while each Router had a Quantize (#903); (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
+    assert (len(doc["pages"]), len(by_id(doc))) == (10, 351)      # 357 while the mirrors' Mixers had cards of their own; 366 while each Router had a Quantize (#903); (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
     # 392 while its chains' Controls stood side by side, each a widget: a chain's panel isn't read yet (#889); 365 while its
     # Quantize stood on its tab, not on a named line of the Routing settings
 
@@ -791,7 +791,7 @@ def test_the_generated_layout_passes_its_own_style_rules_as_a_document(instrumen
     root, info, doc = instrument
     assert layout_tree.count(root) == info["controls"] < controller_layout.NODE_BUDGET
     assert controller_layout.warnings(doc, nodes=info["controls"]) == []
-    assert sum(w["kind"] == "container" and w["settings"].get("card") for p in doc["pages"] for w, _ in controller_layout.placed(p)) > 35
+    assert sum(w["kind"] == "container" and w["settings"].get("card") for p in doc["pages"] for w, _ in controller_layout.placed(p)) > 32
 
 
 def test_the_starter_rigs_layout_reads_too(ctx, tmp_path):

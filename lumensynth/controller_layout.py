@@ -673,7 +673,7 @@ def _steps(w, page):
     if w["kind"] == "tab_row":
         count = _count(settings.get("tabs")) or len(page.get("tabs", [])) or 1
         return (1, count) if settings.get("orientation") == "vertical" else (count, 1)
-    if w["kind"] == "choice":
+    if w["kind"] == "choice" and not settings.get("popout"):        # a dropdown: one button
         count = _count(settings.get("choices")) or _count(settings.get("steps")) or 1
         columns = min(_count(settings.get("columns")) or count, count)
         return columns, math.ceil(count / columns)

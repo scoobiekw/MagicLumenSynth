@@ -130,7 +130,7 @@
           "sync": true,
           "rate": "4 bars",
           "phase": 0.0,
-          "depth": 1.0
+          "depth": 0.5
         }
       }
     },

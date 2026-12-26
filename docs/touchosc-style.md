@@ -110,7 +110,12 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    among its rows' steps, up to 80 each (#590). A row of choices that would stand alone on a line
    of its own (a blend mode) is a grid instead, two steps a line, at the page's right under the
    lines above it, and the groups take the height it would have had (the maintainer's choice);
-   one grid a page, 150 px wide, and only where each of its lines stays 44 px tall or more. A
+   one grid a page, 150 px wide, and only where each of its lines stays 44 px tall or more. Where
+   a page with no tabs of its own would need two lines of choices or more, each choice of three
+   steps or more is a dropdown instead, if that saves a line (the maintainer, 2026-12-25): one
+   button in its module's card, saying what it is on, that opens its steps over the page and closes
+   on a pick; and a Compositor layer's level and blend stand on the card of the module that feeds
+   it. A
    group's own row of choices (Geometry's Mirror) is a grid as well, at the group's right end beside
    its last column, its name in the foot of the group's name row, so the group's pad and faders run
    its full height and Mirror sits between the Flips and the blend grid (the maintainer's choice).

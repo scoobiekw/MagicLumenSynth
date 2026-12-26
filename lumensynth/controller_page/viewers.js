@@ -57,6 +57,23 @@ function tell() {
     show[pick[i]] = o ? [Math.max(o[0], s[0]), Math.max(o[1], s[1])] : s; } });
   vws.send(JSON.stringify({show, fps}));
 }
+// The layout's popouts open over the viewer: it stands above the whole layout, so it has a hole where each is, which
+// shows it and lets touches through
+let holing = 0;
+function holes() {
+  if (!holing) holing = requestAnimationFrame(() => { holing = 0; cut(); });
+}
+function cut() {
+  const v = pane.getBoundingClientRect(), w = v.width, h = v.height, out = [];
+  if (open) for (const el of document.querySelectorAll("#stage .n.pop")) {
+    const r = el.getBoundingClientRect();
+    const [x0, y0, x1, y1] = [Math.max(0, r.left - v.left), Math.max(0, r.top - v.top), Math.min(w, r.right - v.left), Math.min(h, r.bottom - v.top)];
+    if (r.width && x0 < x1 && y0 < y1) out.push(`M${x0} ${y0}H${x1}V${y1}H${x0}Z`);
+  }
+  pane.style.clipPath = out.length ? `path(evenodd, "M0 0H${w}V${h}H0Z ${out.join(" ")}")` : "";
+}
+document.addEventListener("popout", holes);
+new ResizeObserver(holes).observe(pane);
 function layoutTiles() {
   pane.classList.toggle("big", big >= 0);
   $("vthree").classList.toggle("on", big < 0); $("vone").classList.toggle("on", big >= 0);
@@ -129,6 +146,7 @@ let grab = null, tapped = -TAPS;
 function putPane() {
   pane.classList.toggle("moved", !!place);
   if (place) { pane.style.setProperty("--vx", place[0]); pane.style.setProperty("--vy", place[1]); }
+  holes();
 }
 function room() {                   // where its corner is at the start and the end of its room, as the stylesheet has it
   const at = v => { place = [v, v]; putPane(); const r = pane.getBoundingClientRect(); return [r.left, r.top]; };
@@ -170,6 +188,6 @@ $("vfps").value = String(fps);
 $("vfps").addEventListener("change", e => { fps = +e.target.value; store(); tell(); });
 document.addEventListener("visibilitychange", () => { backoff = 250; follow(); });
 window.addEventListener("online", () => { backoff = 250; follow(); });
-window.addEventListener("resize", () => { if (open) layoutTiles(); });
+window.addEventListener("resize", () => { if (open) layoutTiles(); holes(); });
 window.__lumen = window.__lumen || {};
 window.__lumen.viewers = {setOpen, setBig, get big() { return big; }, get socket() { return vws; }, pick, get sources() { return sources; }};

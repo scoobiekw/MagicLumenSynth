@@ -133,7 +133,7 @@ def test_geometrys_kaleidoscope_is_retired_kept_working_and_not_offered():
     assert mirror.retired_choices == ("kaleidoscope",) and mirror.choices[7] == "kaleidoscope"
     assert parameter(mirror, "off")["retired_choices"] == ["kaleidoscope"]
     assert "retired_choices" not in parameter(Registry().get("kaleidoscope").parameter("shape"), "radial")
-    steps = [c for c, _ in touchosc_export._steps(SimpleNamespace(kind="choice", present=[(None, mirror)]))]
+    steps = [c for c, _ in touchosc_export._steps(SimpleNamespace(kind="choice", switch=None, present=[(None, mirror)]))]
     assert "kaleidoscope" not in steps and "quad" in steps
     segments = Registry().get("geometry").parameter("segments")
     assert segments.shown_by == ("mirror", ("kaleidoscope",)) and not segments.perform

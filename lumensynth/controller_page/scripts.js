@@ -36,6 +36,11 @@ B.CHOICE = (self, env, text) => {
     const block = thumbBlock(String(self.props.thumb || "").split("|")[active - 1]);
     self.pictures = choices.map(c => tonum(c) === null ? null : pictureIn(block, String(tonum(c))));
   }
+  env.isQuiet = () => quiet;        // for SWITCH, whose Lua shares these with CHOICE's
+  env.again = () => { if (current !== null) select(current); };
+  env.forget = () => { current = null; };
+  env.choice = () => choices[Math.floor(self.values.x)];
+  env.picked = () => { current = choices[Math.floor(self.values.x)] ?? current; };
   self.repicture = pictured;        // a Matrix output it shows rerouted (#788)
   function parse() {
     const w = words(self.tag);
@@ -165,6 +170,73 @@ B.SPARE = (self, env) => {            // the empty cell after a grid's last choi
       shown = self.values.x;
     }
     pick(key);
+  };
+};
+
+B.SWITCH = (self, env, text) => {     // a row that lets its card's Bypass go when a step is picked ("switches")
+  const button = /local SWITCH = "([^"]*)"/.exec(text)[1];
+  const pick = env.onValueChanged, told = env.onReceiveNotify, received = env.onReceiveOSC;
+  let bypassed = false, own = false;
+  const show = x => { own = true; self.values.x = x; own = false; };
+  env.onReceiveNotify = (key, value) => {
+    if (key === "clear") env.forget();
+    if (key !== "switched") { told(key, value); return; }
+    bypassed = value;
+    if (bypassed) show(-1); else env.again();
+  };
+  env.onReceiveOSC = message => { const took = received(message); if (bypassed) show(-1); return took; };
+  env.onValueChanged = key => {
+    if (key !== "x" || own || env.isQuiet() || self.values.x < 0) return;
+    pick(key);
+    env.picked();
+    if (!bypassed) return;
+    bypassed = false;
+    const b = self.parent.findByName(button) || root.findByName(button, true);
+    if (b) b.values.x = 0;
+  };
+};
+
+B.PICK = (self, env) => {             // a picker's line of choices: a pick shows on its button, letting go closes its panel
+  const picking = env.onValueChanged;
+  env.onValueChanged = key => {
+    picking(key);
+    if (key === "x" && self.values.x >= 0) {
+      const l = self.parent.parent.findByName(self.name.replace(/_line\d+$/, "") + "_picked");
+      if (l) l.notify("picked", env.choice());
+    } else if (key === "touch" && !self.values.touch) self.parent.visible = false;
+  };
+};
+
+B.PICKED = (self, env) => {           // what a picker is on, on its button
+  let address = null, texts = null;
+  const show = choice => {
+    if (texts === null) {
+      const [first, ...lines] = self.tag.split("\n");
+      address = first;
+      texts = new Map(lines.map(l => [lower(l.slice(0, l.indexOf("="))), l.slice(l.indexOf("=") + 1)]));
+    }
+    const t = choice === null || choice === undefined ? undefined : texts.get(lower(tostr(choice)));
+    if (t !== undefined) self.values.text = t;
+  };
+  env.onReceiveNotify = (key, value) => { if (key === "picked") show(value); };
+  env.onReceiveOSC = message => {
+    show(null);
+    if (lower(message[0]) !== lower(address)) return false;
+    if (message[1][0] !== undefined) show(message[1][0].value);
+    return true;
+  };
+};
+
+B.SWITCHED = (self, env, text) => {   // that Bypass: it tells the row whether it is on
+  const row = /local ROW = "([^"]*)"/.exec(text)[1], changed = env.onValueChanged;
+  env.onValueChanged = key => {
+    changed(key);
+    if (key !== "x") return;
+    let r = self.parent.findByName(row) || root.findByName(row, true);
+    for (let line = 2; r; line++) {     // a picker's lines, each a row
+      r.notify("switched", self.values.x > 0.5);
+      r = r.parent.findByName(`${row}_line${line}`);
+    }
   };
 };
 
@@ -1543,6 +1615,10 @@ B.TEXT = (self, env, text) => {      // touchosc_wire.text_script: a label renam
 const MARKERS = [
   ["CHOICE", "-- A row of choices for MagicLumenSynth."],
   ["SPARE", "-- A grid's last line of one choice for MagicLumenSynth"],
+  ["SWITCH", "-- A row that switches its card on for MagicLumenSynth"],
+  ["PICK", "-- A picker's line of choices for MagicLumenSynth"],
+  ["PICKED", "-- What a picker is on, on its button, for MagicLumenSynth"],
+  ["SWITCHED", "-- A Bypass that a row of choices lifts for MagicLumenSynth"],
   ["OFF", "-- A grid's Bypass for MagicLumenSynth:"],
   ["TARGET", "-- A control on a page shared by several Groups"],
   ["MEMORY", "-- Remembered values (after TARGET_SCRIPT)"],

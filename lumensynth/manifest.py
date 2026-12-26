@@ -43,6 +43,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     (Host.pending, /pending), called off by a second press or by setting the
                     float (the Mixer's quantize choice, #167).
                     curve: linear or log, how a 0..1 control maps onto the range.
+                    "around": true on a float whose two ends are the same place (a hue's 0 and 360
+                    degrees): a value past either end comes in at the other, not held there, and so
+                    does its modulator.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
                     "rate": true marks a rate parameter (a speed, in unit per second); the host
@@ -350,6 +353,7 @@ class Parameter:
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
     weighs: tuple = ()          # floats: the floats it gives weight to, in seconds ("weighs")
+    around: bool = False        # floats: its two ends meet, so what passes one comes in at the other ("around")
     bend: tuple = None          # floats: (rate id, (conditions, as shown_by keeps one), seconds id) ("bend")
     tip: str = ""               # what the page shows on its label
     name: str = ""              # its label, where it isn't its id (a shader's INPUT's LABEL)
@@ -659,6 +663,9 @@ def _parameter(raw, where):
         raise ManifestError(f"{where}: only float parameters glide or are field-driven ({pid} is a {ptype})")
     if not isinstance(glide, (int, float)) or glide < 0:
         raise ManifestError(f"{where}: parameter {pid}'s glide must be seconds, 0 or more")
+    around = raw.get("around", False)
+    if not isinstance(around, bool) or around and (ptype != "float" or raw.get("curve", "linear") != "linear" or raw.get("rate")):
+        raise ManifestError(f"{where}: only a linear float, not a rate, goes around ({pid})")
     follows = raw.get("follows")
     if follows is not None and (follows not in FOLLOWS or ptype != "float"):
         raise ManifestError(f"{where}: parameter {pid} can't follow {follows!r} (floats follow one of {FOLLOWS})")
@@ -754,7 +761,7 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, weighs=tuple(weighs), bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
+                     absorbs=absorbs, weighs=tuple(weighs), around=around, bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
                      renamed_choices=tuple(sorted(renamed_choices.items())),
                      retired_choices=tuple(retired_choices), perform=perform)
 

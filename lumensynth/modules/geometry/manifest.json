@@ -30,7 +30,8 @@
      "shown_by": {"parameter": "mirror", "in": ["kaleidoscope"]},
      "tip": "The old kaleidoscope's wedges, for patches made with it: the Kaleidoscope module has taken it over"},
     {"id": "tiles", "perform": true, "type": "float", "whole": true, "range": [1, 8], "default": 1, "group": "Tile"},
-    {"id": "edge", "type": "choice", "choices": ["black", "clamp", "repeat", "mirror"], "default": "black", "group": "Tile"}
+    {"id": "edge", "type": "choice", "choices": ["black", "clamp", "repeat", "mirror", "zoom"], "default": "black", "group": "Tile",
+     "tip": "What shows past the picture's edge. Zoom: the picture never shows an edge, zooming in as far as its position, turn and scale need, and back out"}
   ],
   "mix": true,
   "rests": {"flip_h": false, "flip_v": false, "position_x": 0, "position_y": 0, "rotate": 0, "spin": 0,

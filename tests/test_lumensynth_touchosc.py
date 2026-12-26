@@ -1627,6 +1627,28 @@ def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(instrument):
     assert grids >= 7                                   # the blend modes' five lines, Mirror's two
 
 
+def test_each_mirror_is_one_card_with_one_switch(instrument_export):
+    """The Mirrors page (the maintainer's ask, 2026-12-25): each mirror and its Mixer are one card,
+    whose one Bypass is the Mixer's (in Add a bypassed mirror would double the picture); its fold
+    or shape row lifts it and has no Off of its own."""
+    blob, _ = instrument_export
+    page = page_with(blob, "mirror1_mirror_picker")
+    kids = {prop(n, "name"): n for n in page.findall("children/node")}
+    assert [n for n in kids if n.endswith("_bypass")] == ["mirror1_bypass", "mirror2_bypass", "mirror3_bypass"]
+    for n, row in ((1, "mirror1_mirror"), (2, "mirror2_mirror"), (3, "mirror3_shape")):
+        assert f"/lumensynth/mirror{n}_mix/bypass" in ET.tostring(kids[f"mirror{n}_bypass"], encoding="unicode")
+        panel = kids[row + "_picker_panel"]         # its folds, behind one button (the maintainer: rows take too much room)
+        lines = [k for k in panel.findall("children/node") if k.get("type") == "RADIO"]
+        assert prop(lines[0], "name") == row and prop(panel, "visible") == "0" and prop(kids[row + "_picker"], "tag") == row + "_picker_panel"
+        assert not any("off" in prop(k, "tag").split() for k in lines)
+        assert all(f'SWITCH = "mirror{n}_bypass"' in prop(k, "script") for k in lines)
+        assert f'ROW = "{row}"' in prop(kids[f"mirror{n}_bypass"], "script")
+        card = frame(kids[f"mirror{n}_bypass_card"])
+        for c in (f"mirror{n}_mix_crossfade", f"mirror{n}_rotate", row + "_picker", f"mirror{n}_mix_mode_picker"):
+            f = frame(kids[c])
+            assert card[0] <= f[0] and f[0] + f[2] <= card[0] + card[2], c
+
+
 def test_mirrors_off_is_a_bypass_beside_its_name_over_three_pairs(instrument_export):
     """On A1, A2, B1 and B2 (the maintainer's ask) Geometry's Mirror offers no Off step: its six
     folds are three lines of two, as tall together as the group's faders, and Off is a Bypass in
@@ -1902,6 +1924,40 @@ def _broken(blob):
         for some in (cards, played):
             out += [("over each other", name, f"{a} {b}") for k, (a, f) in enumerate(some) for b, g in some[k + 1:] if over(f, g)]
     return out
+
+
+def _one_group(ctx, folder, modules):
+    """The layout of one Group of `modules` [(module, [parameters])], each parameter a Control named after itself."""
+    made = [(f"m{n}", module, params) for n, (module, params) in enumerate(modules, 1)]
+    patch = {"format": 5, "canvas": [W, H], "wires": [],
+             "instances": [{"id": i, "module": module, "name": f"{module.capitalize()} {i[1:]}"} for i, module, _ in made],
+             "groups": [{"id": "group1", "name": "Deck", "members": [i for i, _, _ in made], "ports": [], "controls": [
+                 {"id": f"{i}_{p}", "name": p.capitalize(), "param": [i, p]} for i, _, params in made for p in params]}]}
+    with Host((W, H), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(folder)) as h:
+        h.load_patch(patch)
+        h.set_time(0.1)
+        h.run_frame()
+        blob, info = touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Rig")
+    assert _broken(blob) == [] and info["left_out"] == []
+    return blob
+
+
+def test_choices_named_alike_with_no_card_to_tell_them_apart_say_whose_they_are(ctx, tmp_path):
+    """The user, 2026-12-25: three mirrors' "Edge" beside each other, each named just that."""
+    def said(modules):
+        page = pages(_one_group(ctx, tmp_path, modules))[0]
+        return {prop(n, "name"): text_of(n) for n in page.iter("node") if (prop(n, "name") or "").endswith("edge_name")}
+    assert set(said([("geometry", ["edge"]), ("geometry", ["edge"])]).values()) == {"Geometry 1 Edge", "Geometry 2 Edge"}
+    assert set(said([("geometry", ["edge"])]).values()) == {"Edge"}
+
+
+def test_a_page_too_full_for_its_group_still_widens_its_faders(ctx, tmp_path):
+    """The user, 2026-12-25: a Control that went to a second page left the first one's faders at their narrowest,
+    beside room for wider ones."""
+    colour = ("color", ["hue_shift", "saturation", "brightness", "contrast", "gamma"])
+    place = ("geometry", ["scale", "scale_x", "scale_y", "rotate", "spin"])
+    first, *more = pages(_one_group(ctx, tmp_path, [colour, place, colour, place]))
+    assert more and min(frame(n)[2] for n in first.iter("node") if n.get("type") == "FADER") > touchosc_export.PITCH / 2
 
 
 def test_however_controls_are_added_to_a_group_its_pages_stay_whole(instrument):

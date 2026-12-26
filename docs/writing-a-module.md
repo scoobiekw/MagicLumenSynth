@@ -576,6 +576,7 @@ Keys for a float:
 | `whole` | `true`: whole numbers only, with no glide. |
 | `follows` | `"stage_white"`, `"canvas_width"` or `"canvas_height"`: takes the host's value until the instance sets its own. |
 | `absorbs` | `{"rate": "<rate id>", "per_turn": n}`: setting it folds in what the rate has added (Geometry's Rotate and Spin). |
+| `around` | `true`: its two ends are the same place, so a value or a modulator past one comes in at the other (Color's Hue shift, 0 and 360). |
 | `weighs` | A list of floats this one gives inertia to, in seconds (Geometry's Weight). |
 | `bend` | `{"rate", "while", "seconds"}`: it follows a rate's direction (Pattern's Curl). |
 

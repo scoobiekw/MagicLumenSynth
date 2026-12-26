@@ -445,6 +445,7 @@ def test_the_mirrors_level_at_0_takes_every_mirror_off_air(ctx):
     with host(ctx) as h:
         h.load_patch(patch)
         for n in (1, 2, 3):
+            assert h.apply_control_message(f"/lumensynth/mirror{n}_mix/bypass", [0])
             assert h.apply_control_message(f"/lumensynth/mirror{n}_mix/crossfade", [1.0])
         assert h.apply_control_message("/lumensynth/mirrors_mix/crossfade", [0.0])
         for k in range(1, 4):
@@ -460,6 +461,24 @@ def test_the_mirrors_level_at_0_takes_every_mirror_off_air(ctx):
             h.run_frame()
         assert {"mirror1", "mirror2", "mirror3"} <= set(h.status()["ran"])
         np.testing.assert_allclose(h.read_output("mirrors_mix"), h.read_output("mirror3_mix"), atol=1e-6)
+        assert np.abs(h.read_output("mirrors_mix") - h.read_output("comp_geo")).max() > 0.05
+
+
+def test_a_mirror_off_leaves_the_picture_as_it_was(ctx):
+    """Each mirror's one switch is its Mixer's Bypass: off (as the patch opens) the composition goes
+    on untouched and the mirror doesn't run; on, its level already up, it shows at once."""
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        assert h.apply_control_message("/lumensynth/mirrors_mix/crossfade", [1.0])
+        for k in range(1, 5):
+            h.set_time(k / 30)
+            h.run_frame()
+        np.testing.assert_allclose(h.read_output("mirrors_mix"), h.read_output("comp_geo"), atol=1e-6)
+        assert not {"mirror1", "mirror2", "mirror3"} & set(h.status()["ran"])
+        assert h.apply_control_message("/lumensynth/mirror2_mix/bypass", [0])
+        h.set_time(5 / 30)
+        h.run_frame()
+        assert "mirror2" in h.status()["ran"] and "mirror1" not in h.status()["ran"]
         assert np.abs(h.read_output("mirrors_mix") - h.read_output("comp_geo")).max() > 0.05
 
 

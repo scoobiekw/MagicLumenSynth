@@ -29,6 +29,10 @@ patch's "groups" field (format 5; a build that predates Groups keeps it untouche
   rest of the app ignores it, and an id that isn't a Group's leaves it on its own page. A blend
   mode's with "reveal": true shows Reveal on its row where the others show Mask, for pictures that
   are opaque, whose alpha has nothing to mask by (the performance instrument's crossfader, A2, B2).
+  A choice's with "switches": true is its module's one on/off there with the Bypass on its card: a
+  pick lifts the Bypass, and while bypassed none is picked. Where the module's picture goes to a
+  Mixer of the Group, the two are one card and it is the Mixer that is bypassed, as in Add a
+  bypassed Effect would double the picture (the performance instrument's Mirrors).
 - id: from the same pool as instance ids (edits.free_id: group<n>), so no Group shadows an
   instance's address. name: what the page shows ("Group 1"). position: where its collapsed box
   is drawn (the members' top-left when grouped; absent, the page puts it there).
@@ -65,6 +69,7 @@ REVEAL = "reveal"                  # a blend mode's Control: its row has Reveal 
 IN, OUT = "in", "out"
 GROUP, UNGROUP, SHOW, HIDE, RENAME_CONTROL = (
     "group", "ungroup", "show_on_group", "remove_from_group", "rename_control")
+SWITCHES = "switches"              # a choice's Control: picking one lifts its module's Bypass
 OPS = (GROUP, UNGROUP, SHOW, HIDE, RENAME_CONTROL)
 SALVOS = "salvos"                   # a Matrix's field (matrix.SALVOS)
 
@@ -236,7 +241,7 @@ def make(patch, edit, free_id, find_instance):
     for c in _list(edit.get("controls") or [], "controls"):
         if not (isinstance(c, dict) and _pair(c.get("param")) and c["param"][0] in members):
             raise ManifestError(f"a Control is {{id, name, param: [member, parameter]}}, not {c!r}")
-        _show(group, c["param"], c.get("name"), c.get("id"), on_controller(c), c.get(TOUCHOSC_PAGE), reveals(c))
+        _show(group, c["param"], c.get("name"), c.get("id"), on_controller(c), c.get(TOUCHOSC_PAGE), reveals(c), switches(c))
     if short_labels.own(edit):                  # its own short label (#581), from a library or a paste
         group[short_labels.FIELD] = short_labels.own(edit)
     patch.setdefault(FIELD, []).append(group)
@@ -259,7 +264,7 @@ def _shown(gid):
     return f"{words} {m.group(2)}".strip() if words else gid
 
 
-def _show(group, param, name=None, cid=None, shown=True, page=None, reveal=False):
+def _show(group, param, name=None, cid=None, shown=True, page=None, reveal=False, switch=False):
     controls = group.setdefault("controls", [])
     if any(list(c["param"]) == list(param) for c in controls):
         raise ManifestError(f"{param[0]}/{param[1]} is already a Control of {group.get('name')}")
@@ -267,7 +272,7 @@ def _show(group, param, name=None, cid=None, shown=True, page=None, reveal=False
     controls.append({"id": cid, "name": name.strip() if isinstance(name, str) and name.strip() else readable(param[1]),
                      "param": list(param), **({} if shown else {ON_CONTROLLER: False}),
                      **({TOUCHOSC_PAGE: page} if isinstance(page, str) and page else {}),
-                     **({REVEAL: True} if reveal else {})})
+                     **({REVEAL: True} if reveal else {}), **({SWITCHES: True} if switch else {})})
 
 
 def on_controller(control):
@@ -296,6 +301,11 @@ def touchosc_page(control):
 def reveals(control):
     """Whether a blend mode's Control has Reveal on its row in Mask's place ("reveal": true)."""
     return control.get(REVEAL) is True
+
+
+def switches(control):
+    """Whether picking a choice of this Control lifts its module's Bypass ("switches": true)."""
+    return control.get(SWITCHES) is True
 
 
 def _known(patch, gid):

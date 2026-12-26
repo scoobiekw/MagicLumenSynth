@@ -1037,7 +1037,8 @@
       "name": "Mirror 1 mix",
       "params": {
         "mode": "add",
-        "crossfade": 0.5
+        "crossfade": 0.5,
+        "bypass": true
       }
     },
     {
@@ -1055,7 +1056,8 @@
       "name": "Mirror 2 mix",
       "params": {
         "mode": "add",
-        "crossfade": 0.0
+        "crossfade": 0.5,
+        "bypass": true
       }
     },
     {
@@ -1073,7 +1075,8 @@
       "name": "Mirror 3 mix",
       "params": {
         "mode": "add",
-        "crossfade": 0.0
+        "crossfade": 0.5,
+        "bypass": true
       }
     },
     {
@@ -5043,7 +5046,7 @@
         },
         {
           "id": "mirror1",
-          "name": "Mirror 1",
+          "name": "Mirror 1 level",
           "param": [
             "mirror1_mix",
             "crossfade"
@@ -5063,7 +5066,8 @@
           "param": [
             "mirror1",
             "mirror"
-          ]
+          ],
+          "switches": true
         },
         {
           "id": "mirror1_rotate",
@@ -5075,7 +5079,7 @@
         },
         {
           "id": "mirror2",
-          "name": "Mirror 2",
+          "name": "Mirror 2 level",
           "param": [
             "mirror2_mix",
             "crossfade"
@@ -5095,7 +5099,8 @@
           "param": [
             "mirror2",
             "mirror"
-          ]
+          ],
+          "switches": true
         },
         {
           "id": "mirror2_rotate",
@@ -5107,7 +5112,7 @@
         },
         {
           "id": "mirror3",
-          "name": "Mirror 3",
+          "name": "Mirror 3 level",
           "param": [
             "mirror3_mix",
             "crossfade"
@@ -5127,7 +5132,8 @@
           "param": [
             "mirror3",
             "shape"
-          ]
+          ],
+          "switches": true
         },
         {
           "id": "mirror3_rotate",

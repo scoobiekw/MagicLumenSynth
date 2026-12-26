@@ -33,7 +33,7 @@ Rings (Pattern, circles)     ─phase─►       beam A, beam B
 | **Spiral** (Pattern) | wavy lines (despite its name), Spacing 0.03, Spin 4°/s | |
 | **Rings** (Pattern) | circles, Spacing 0.03, Offset X 0.1 | Offset X, sine, 2 bars, Depth 0.1: the rings' centre slides between −0.1 and 0.3 |
 | **Fringes** (Interference) | Light white, nm per cycle 300 | |
-| **Colour** (Color) | Saturation 1.8, Contrast 1.2 | Hue shift, rising saw, 8 bars, Depth 1: once round the wheel |
+| **Colour** (Color) | Saturation 1.8, Contrast 1.2 | Hue shift, rising saw, 8 bars, Depth 0.5: once round the wheel |
 | **Kaleidoscope** (Kaleidoscope) | Segments 8, Whole off, Spin 0.05 turns/bar, Zoom 0.9, Source spin −0.125 turns/bar, Seam 0.2, Edge reflect | Segments, triangle, 16 bars, Depth 0.25: between about 2 and 14; Source zoom, triangle, 4 bars, Depth 0.078: about ×0.7 to ×1.4 |
 
 ## Why it's built that way

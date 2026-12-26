@@ -78,6 +78,13 @@ def from_norm(p, v, span=None):
     return lo + v * (hi - lo)
 
 
+def come_round(p, value, ends=None):
+    """A value of float p that goes around ("around"), past an end of its whole range (`ends`: that range
+    in the value's own units), as it comes in at the other; any other value as it is."""
+    lo, hi = ends or p.range
+    return lo + (value - lo) % (hi - lo) if p.around and not lo <= value <= hi else value
+
+
 def to_norm(p, value, span=None):
     """Real units -> 0..1 through the parameter's curve over `span` (as from_norm); a choice's
     place in its choices."""
@@ -371,7 +378,7 @@ class Values:
         where it is p's whole range."""
         own = self._span(p, span) or self.range(p) if span else p.range
         lo, hi = own
-        value = min(max(value, lo), hi)
+        value = min(max(come_round(p, value), lo), hi)
         return float(round(value)) if p.whole else value, None if tuple(own) == tuple(p.range) else list(own)
 
     def range_settings(self):
@@ -395,7 +402,7 @@ class Values:
             if v is None:                                               # OSCQuery offers it (a choice)
                 return None
             lo, hi = self.range(p)
-            v = from_norm(p, v, (lo, hi)) if norm else min(max(v, lo), hi)
+            v = from_norm(p, v, (lo, hi)) if norm else min(max(come_round(p, v), lo), hi)
             return float(round(v)) if p.whole else v
         if p.type == "choice":
             if isinstance(arg, str):                                    # or an old name: its choice now
@@ -597,7 +604,10 @@ class Values:
         swing = mod.depth * mod.value(self.clock)
         if p.type == "float":
             span = self.range(p)
-            value = from_norm(p, mod.window(to_norm(p, base, span) + swing), span)
+            at = to_norm(p, base, span) + swing
+            if tuple(span) == tuple(p.range):               # a narrowed Range's ends don't meet: held there
+                at = come_round(p, at, (0.0, 1.0))
+            value = from_norm(p, mod.window(at), span)
             return float(round(value)) if p.whole else value     # an index stays whole
         if p.type == "choice":
             n = len(p.choices) - 1
