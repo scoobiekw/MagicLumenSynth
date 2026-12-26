@@ -612,3 +612,26 @@ def test_a_whole_card_added_goes_with_its_source_in_one_piece(rig):
     homes = {id(k) for k in walked(tree) for c in k[5] if any(c is n for n in every)}
     assert notes == [] and len(every) > 10 and len(homes) == 1       # its Bypass finds its card beside it
     assert {shown_for(tree, n) for n in every} == {input_of(rig, "gen_circles")}
+
+
+# --- the top bar's page button goes by the picked bus
+
+def test_each_tab_with_a_bus_router_names_the_source_panels_tab_of_each_of_its_inputs(rig):
+    box = next(n for n in walked(rig.root) if layout_tree._name(n) == "bar_tab_box")
+    lines = {line.split(" ")[1]: line.split(" ")[2:] for line in layout_tree._prop(box, "tag").split("\n")}
+    names = {layout_tree._name(n) for n in walked(rig.root)}
+    assert len(lines) == 4                                  # A1, A2, B1, B2: the effects' and the composition's tabs have none
+    master = layout_tree._prop(next(n for n in rig.root[5] if layout_tree._name(n) == "master"), "tag")
+    for program, preview, *goes in lines.values():
+        assert {program, preview} <= names and program.endswith("_program") and preview.endswith("_preview")
+        assert len(goes) > 5 and all(g == "-" or f" {g}:" in master for g in goes) and set(goes) != {"-"}
+
+
+def test_an_edited_layouts_bar_keeps_following_the_buses(rig):
+    def followed(tree):
+        return layout_tree._prop(next(n for n in walked(tree) if layout_tree._name(n) == "bar_tab_box"), "tag")
+    section, _ = do(rig, None, do="new_page", menu="inputs")
+    tree, _, _ = serve(rig, section)
+    assert len(layout_tree._prop(next(n for n in tree[5] if layout_tree._name(n) == "bar"), "tag").split("\n")) > len(
+        layout_tree._prop(next(n for n in rig.root[5] if layout_tree._name(n) == "bar"), "tag").split("\n"))
+    assert followed(tree) == followed(rig.root)

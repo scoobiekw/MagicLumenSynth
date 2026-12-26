@@ -208,6 +208,16 @@ B.PICK = (self, env) => {             // a picker's line of choices: a pick show
   };
 };
 
+B.BUS = (self, env) => {              // a Bus router's Program or Preview row: a touch has the bar's page button follow it
+  const busing = env.onValueChanged;
+  env.onValueChanged = key => {
+    busing(key);
+    if (key !== "touch" || !self.values.touch) return;
+    const bar = root.findByName("bar");
+    if (bar) bar.notify("bus", self.name);
+  };
+};
+
 B.PICKED = (self, env) => {           // what a picker is on, on its button
   let address = null, texts = null;
   const show = choice => {
@@ -532,11 +542,15 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
 
 B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose page shows, and that page's own tab
   const DIM = +param(text, /local DIM = (\S+)/, 0.5);
-  let pages = [], master = null, shown = null;
+  let pages = [], master = null, shown = null, buses = new Map(), followed = null, back = null;
+  let tabs = null, at = null, bus = null, program = null, preview = null, was = null, told = null;
   function parse() {
-    pages = [];
+    pages = []; buses = new Map();
+    const box = self.findByName("bar_tab_box");
+    for (const l of lines((box && box.tag) || "")) { const w = words(l); if (w[0] === "bus" && w.length > 4) buses.set(w[1], w.slice(1)); }
     for (const line of lines(self.tag)) {
       const m = /^(\S+) (\S+) ([0-9a-fA-F]{6}) (.*)$/.exec(line);
+      if (m && m[2] === "perform" && back === null) back = m[1];
       if (m) pages.push([m[1], m[2], [0, 1, 2].map(i => parseInt(m[3].substr(2 * i, 2), 16) / 255), m[4]]);
     }
   }
@@ -553,23 +567,65 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
     }
     return null;
   }
+  const picked = (row, step) => (/^([^:]+:\d+)/.exec(words(row.tag)[step + 1] || "") || [null, null])[1];    // "<page>:<t>"
+  function source() {                // the page of the source the picked tab's Bus router has on the bus followed
+    const perform = root.findByName("perform");
+    if (!perform || !perform.visible) return [null, false];
+    if (!tabs) tabs = perform.findByName("tabs");
+    if (!tabs) return [null, false];
+    if (tabs.values.x !== at) {
+      at = tabs.values.x; bus = program = preview = was = followed = null;
+      const word = picked(tabs, Math.floor(at)), [page, t] = (word || ":").split(":");
+      if (word) bus = buses.get(`${page.replace(/_t\d+$/, "")}:${t}`) || null;
+      const group = bus && root.findByName(page, true);
+      if (group) {
+        program = group.findByName(bus[1], true); preview = group.findByName(bus[2], true);
+        was = program ? program.values.x : null;
+      }
+    }
+    if (!bus) return [null, false];
+    if (program && program.values.x !== was) { was = program.values.x; followed = null; }
+    const by = !!preview && followed === bus[2] && !(program && preview.values.x === program.values.x), row = by ? preview : program;
+    const want = row && row.values.x >= 0 ? bus[Math.floor(row.values.x) + 3] : undefined;
+    if (want === undefined || want === "-") return [null, false];
+    const page = pages.find(p => /^\d+$/.test(p[0]) && picked(master, +p[0]) === want);
+    return page ? [page, by] : [null, false];
+  }
+  function follow(box, button, label) {
+    const [page, by] = source(), now = page ? page[0] + (by ? " preview" : "") : "";
+    if (now === told) return;
+    told = now;
+    if (page) {
+      box.color = Color(page[2][0], page[2][1], page[2][2], DIM);
+      label.values.text = page[3] + (by ? " (Preview)" : "");
+      button.tag = "go:" + page[0];
+    }
+    box.visible = button.visible = label.visible = !!page;
+  }
   env.init = () => parse();
+  env.onReceiveNotify = (key, value) => { if (key === "bus") followed = value; };
   env.update = () => {
     if (!master) master = root.findByName("master");
     if (!master) return;
     const page = current();
-    if (page === null || page === shown) return;
-    shown = page;
+    if (page === null) return;
+    const box = self.findByName("bar_tab_box"), button = self.findByName("bar_tab"), label = self.findByName("bar_tab_label");
+    if (page === shown) {
+      if (buses.size && page[1] === "perform" && box && button && label) follow(box, button, label);
+      return;
+    }
+    shown = page; told = null;
     for (const kid of self.children) {
       const item = param(kid.name, /^bar_(.+)_box$/, null);
       if (item !== null && item !== "tab") { const c = kid.color; kid.color = Color(c.r, c.g, c.b, item === page[1] ? 1 : DIM); }
     }
-    const box = self.findByName("bar_tab_box"), button = self.findByName("bar_tab"), label = self.findByName("bar_tab_label");
     if (!box || !button || !label) return;
+    if (page[1] === "perform") back = page[0];
+    if (page[1] === "perform" && buses.size) return follow(box, button, label);
     if (page[1] === "perform") { const c = box.color; box.color = Color(c.r, c.g, c.b, DIM); return; }
     box.color = Color(page[2][0], page[2][1], page[2][2], 1);
     label.values.text = page[3];
-    button.tag = "go:" + page[0];
+    button.tag = "go:" + (buses.size && back !== null ? back : page[0]);
     box.visible = button.visible = label.visible = true;
   };
 };
@@ -1618,6 +1674,7 @@ const MARKERS = [
   ["SPARE", "-- A grid's last line of one choice for MagicLumenSynth"],
   ["SWITCH", "-- A row that switches its card on for MagicLumenSynth"],
   ["PICK", "-- A picker's line of choices for MagicLumenSynth"],
+  ["BUS", "-- A Bus router's Program or Preview row for MagicLumenSynth"],
   ["PICKED", "-- What a picker is on, on its button, for MagicLumenSynth"],
   ["SWITCHED", "-- A Bypass that a row of choices lifts for MagicLumenSynth"],
   ["OFF", "-- A grid's Bypass for MagicLumenSynth:"],

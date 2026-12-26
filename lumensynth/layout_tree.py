@@ -1661,7 +1661,8 @@ def _barred(root, pages, made, nodes, colours, hidden=()):
         return
     setup = next((n for n in bar[5] if _name(n) == "bar_setup_box"), None)
     old = {_name(n): n for m in root[5] if _name(m).startswith("menu_") for n in m[5] if _TYPES[n[1]] == "LABEL"}
-    new, menus = e.bar_of(listed, tuple(_prop(setup, "color")[:3]) if setup is not None else tuple(colours["setup"][:3]))
+    paged = next((_prop(n, "tag") for n in bar[5] if _name(n) == "bar_tab_box"), None)
+    new, menus = e.bar_of(listed, tuple(_prop(setup, "color")[:3]) if setup is not None else tuple(colours["setup"][:3]), (paged or "").splitlines())
     new, menus = touchosc_wire.node_of(new), [touchosc_wire.node_of(m) for m in menus]
     if aliases:
         _set(new, "tag", "\n".join([_prop(new, "tag"), *(f"{go} {m} {e._hex(rgb)} {text}" for go, m, rgb, text in aliases)]))

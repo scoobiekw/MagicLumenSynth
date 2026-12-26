@@ -783,6 +783,40 @@ control, around = bar(5, 1)
 case("BAR", "a page of a tab row inside the master's step", control, [
     init(), update(), expect({"bar_inputs_box.alpha": 0.5, "bar_tab_box.color": [0, 0, 1], "bar_tab_label.text": "Dest",
                               "bar_tab.tag": "go:5:setup_tabs:1"})], elsewhere=around)
+
+
+def bussed(tab=0, program=0, preview=1, master=0):
+    """A bar whose page button follows the picked tab's Bus router: tab 1 of a shared page's plays Cam 1, Cam 2, then no page."""
+    items = [node("bar_perform_box"), node("bar_inputs_box"), node("bar_tab_box", visible=False,
+             tag="bus page1:1 page1_program page1_preview page4:1 page4:2 -"), node("bar_tab", visible=False), label("bar_tab_label", visible=False)]
+    page = node("page1", "GROUP", children=[node("page1_program", "RADIO", steps=3, x=program), node("page1_preview", "RADIO", steps=3, x=preview)])
+    return (node("ctl", "GROUP", tag="0 perform ff0000 Perform\n1 inputs 00ff00 Cam 1\n2 inputs 0000ff Cam 2", children=items),
+            [node("master", "RADIO", steps=3, x=master, tag="tabs perform:1:1:ff0000 page4:1:2:00ff00 page4:2:2:0000ff"),
+             node("perform", "GROUP", children=[node("tabs", "RADIO", steps=2, x=tab, tag="tabs page1:1:2:ff0000 page2:1:1:00ff00"), page])])
+
+
+control, around = bussed()
+case("BAR", "on Perform: the page of what its Bus router has on Program, or on Preview once that is touched", control, [
+    init(), update(), expect({"bar_tab_label.text": "Cam 1", "bar_tab.tag": "go:1", "bar_tab_box.visible": True,
+                              "bar_tab_box.color": [0, 1, 0], "bar_tab_box.alpha": 0.5}),
+    notify("bus", "page1_preview"), update(), expect({"bar_tab_label.text": "Cam 2 (Preview)", "bar_tab.tag": "go:2"}),
+    notify("bus", "page1_program"), update(), expect({"bar_tab_label.text": "Cam 1", "bar_tab.tag": "go:1"})], elsewhere=around)
+control, around = bussed(program=2)
+case("BAR", "on Perform: hidden for a source without a page", control, [
+    init(), update(), expect({"bar_tab_box.visible": False, "bar_tab.visible": False}),
+    notify("bus", "page1_preview"), update(), expect({"bar_tab_label.text": "Cam 2 (Preview)", "bar_tab.visible": True})], elsewhere=around)
+control, around = bussed(program=1, preview=1)
+case("BAR", "on Perform: Preview on what Program has is Program's", control, [
+    init(), notify("bus", "page1_preview"), update(), expect({"bar_tab_label.text": "Cam 2"})], elsewhere=around)
+control, around = bussed(tab=1)
+case("BAR", "on Perform: hidden on a tab without a Bus router", control, [
+    init(), update(), expect({"bar_tab_box.visible": False, "bar_tab_label.visible": False})], elsewhere=around)
+control, around = bussed(master=2)
+case("BAR", "on a source's page: its tab goes back to Perform", control, [
+    init(), update(), expect({"bar_tab_label.text": "Cam 2", "bar_tab.tag": "go:0", "bar_tab_box.alpha": 1})], elsewhere=around)
+case("CHOICE+BUS", "a touch tells the bar which row, even on the choice it has", node("row", "RADIO", tag="inputs /a/program /a/inputs 1 2 3", steps=3), [
+    init(), hand("touch", True), expect({"bar.notified": [["bus", "row"]]}), hand("touch", False), expect({"bar.notified": []}, sent=[])],
+     elsewhere=[node("bar", "GROUP")])
 control, around = bar(5, 0)
 case("BAR", "a step none of its pages is: nothing changes", control, [
     init(), update(), expect({"bar_perform_box.alpha": 1, "bar_tab_box.visible": False})], elsewhere=around)

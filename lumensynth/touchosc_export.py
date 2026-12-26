@@ -59,6 +59,7 @@ from . import performance_marks
 from . import routers
 from . import saved_colours
 from . import short_labels
+from .bus_router import BUSES
 from .bus_router import is_bus_router
 from .controller_layout import MADE
 from .controller_layout import TOUCH
@@ -362,6 +363,19 @@ function onValueChanged(key)
   elseif key == "touch" and not self.values.touch then
     self.parent.visible = false
   end
+end
+"""
+
+BUS_SCRIPT = """\
+-- A Bus router's Program or Preview row for MagicLumenSynth (after CHOICE_SCRIPT): a touch has the
+-- top bar's page button follow it (BAR_SCRIPT), even one on the source it had.
+local busing = onValueChanged
+
+function onValueChanged(key)
+  busing(key)
+  if key ~= "touch" or not self.values.touch then return end
+  local bar = root:findByName("bar")
+  if bar ~= nil then bar:notify("bus", self.name) end
 end
 """
 
@@ -912,17 +926,31 @@ BAR_SCRIPT = """\
 -- in the bar (bar_tab: its colour, its text, MENU_SCRIPT's "go"), kept there after, dim, so going
 -- back is one tap. Its tag: a line per page, "<go> <item> <rrggbb> <text>", <go> the master's step, or
 -- "<step>:<row>:<its step>" for a page of a tab row inside it (Setup's).
+-- On Perform the page button is instead the Source panel's tab of what the picked tab's Bus router
+-- has: its box's tag has a line "bus <page>:<t> <Program row> <Preview row> <page>:<t>|- ..." per such tab, a page for
+-- each of the Router's inputs ("-": none). It goes by Program, by Preview once that is touched
+-- (BUS_SCRIPT), till another tab is picked, Program changes (a Take) or is touched; a tab with no such
+-- page hides it. On that page it goes back to Perform.
 local pages, master, shown = {}, nil, nil
+local buses, any, followed, back = {}, false, nil, nil
+local tabs, at, line, program, preview, was, told = nil, nil, nil, nil, nil, nil, nil
 local DIM = %(dim)s
 
 local function parse()
-  pages = {}
-  for line in string.gmatch(self.tag, "[^\\n]+") do
-    local go, item, hex, text = string.match(line, "^(%%S+) (%%S+) (%%x%%x%%x%%x%%x%%x) (.*)$")
+  local box = self:findByName("bar_tab_box")
+  pages, buses, any = {}, {}, false
+  for l in string.gmatch(box ~= nil and box.tag or "", "[^\\n]+") do
+    local words = {}
+    for w in string.gmatch(string.match(l, "^bus (.+)$") or "", "%%S+") do words[#words + 1] = w end
+    if #words > 3 then buses[words[1]], any = words, true end
+  end
+  for l in string.gmatch(self.tag, "[^\\n]+") do
+    local go, item, hex, text = string.match(l, "^(%%S+) (%%S+) (%%x%%x%%x%%x%%x%%x) (.*)$")
     if go ~= nil then
       local c = {}
       for i = 1, 3 do c[i] = tonumber(string.sub(hex, 2 * i - 1, 2 * i), 16) / 255 end
       pages[#pages + 1] = {go, item, c, text}
+      if item == "perform" and back == nil then back = go end
     end
   end
 end
@@ -941,16 +969,82 @@ local function current()
   return nil
 end
 
+-- the page and the tab of it that step `step` of tab row `row` shows
+local function picked(row, step)
+  local n = -1                                          -- its tag's first word is "tabs"
+  for word in string.gmatch(row.tag, "%%S+") do
+    if n == step then return string.match(word, "^([^:]+):(%%d+)") end
+    n = n + 1
+  end
+  return nil
+end
+
+-- the page of the source the picked tab's Bus router has on the bus followed, and whether that is Preview
+local function source()
+  local perform = root:findByName("perform")
+  if perform == nil or not perform.visible then return nil, false end
+  if tabs == nil then tabs = perform:findByName("tabs") end
+  if tabs == nil then return nil, false end
+  if tabs.values.x ~= at then
+    at, line, program, preview, followed = tabs.values.x, nil, nil, nil, nil
+    local page, t = picked(tabs, math.floor(at))
+    if page ~= nil then line = buses[string.gsub(page, "_t%%d+$", "") .. ":" .. t] end
+    local group = line ~= nil and root:findByName(page, true) or nil
+    if group ~= nil then
+      program, preview = group:findByName(line[2], true), group:findByName(line[3], true)
+      was = program ~= nil and program.values.x or nil
+    end
+  end
+  if line == nil then return nil, false end
+  if program ~= nil and program.values.x ~= was then was, followed = program.values.x, nil end
+  local by = preview ~= nil and followed == line[3] and (program == nil or preview.values.x ~= program.values.x)     -- the same: Program's
+  local row = by and preview or program
+  local want = row ~= nil and row.values.x >= 0 and line[math.floor(row.values.x) + 4] or nil
+  if want == nil or want == "-" then return nil, false end
+  for i = 1, #pages do
+    local step = string.match(pages[i][1], "^%%d+$")
+    if step ~= nil then
+      local page, t = picked(master, tonumber(step))
+      if page ~= nil and page .. ":" .. t == want then return pages[i], by end
+    end
+  end
+  return nil, false
+end
+
 function init()
   parse()
+end
+
+function onReceiveNotify(key, value)
+  if key == "bus" then followed = value end
+end
+
+local function follow(box, button, label)
+  local page, by = source()
+  local now = page ~= nil and page[1] .. (by and " preview" or "") or ""
+  if now == told then return end
+  told = now
+  if page ~= nil then
+    box.color = Color(page[3][1], page[3][2], page[3][3], DIM)
+    label.values.text = page[4] .. (by and " (Preview)" or "")
+    button.tag = "go:" .. page[1]
+  end
+  box.visible, button.visible, label.visible = page ~= nil, page ~= nil, page ~= nil
 end
 
 function update()
   if master == nil then master = root:findByName("master") end
   if master == nil then return end
   local page = current()
-  if page == nil or page == shown then return end
-  shown = page
+  if page == nil then return end
+  if page == shown then
+    if any and page[2] == "perform" then
+      local box, button, label = self:findByName("bar_tab_box"), self:findByName("bar_tab"), self:findByName("bar_tab_label")
+      if box ~= nil and button ~= nil and label ~= nil then follow(box, button, label) end
+    end
+    return
+  end
+  shown, told = page, nil
   local kids = self.children
   for i = 1, #kids do
     local name = kids[i].name
@@ -963,13 +1057,18 @@ function update()
   local box, button, label = self:findByName("bar_tab_box"), self:findByName("bar_tab"), self:findByName("bar_tab_label")
   if box == nil or button == nil or label == nil then return end
   if page[2] == "perform" then                          -- kept, dim, as an unpicked tab
+    back = page[1]
+    if any then
+      follow(box, button, label)
+      return
+    end
     local c = box.color
     box.color = Color(c.r, c.g, c.b, DIM)
     return
   end
   box.color = Color(page[3][1], page[3][2], page[3][3], 1)
   label.values.text = page[4]
-  button.tag = "go:" .. page[1]
+  button.tag = "go:" .. (any and back or page[1])
   box.visible, button.visible, label.visible = true, true, true
 end
 """ % {"dim": TAB_OFF}
@@ -5268,7 +5367,8 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
                                                        prop("tag", "s", tag),
                                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS}
                                                             + (SWITCH_SCRIPT % {"bypass": f"{_member(slot)}_bypass"} if slot.switch else "")
-                                                            + (PICK_SCRIPT if slot.popout else ""))]
+                                                            + (PICK_SCRIPT if slot.popout else "")
+                                                            + (BUS_SCRIPT if _bus(slot) else ""))]
     if counts and pp.thumbs:                        # a Bus router's inputs: each tab's pictures (#768)
         pictures = "|".join("" if ip is None else thumb_word(ip[0], pp.instances) for ip in slot.params)
         if pictures.strip("|"):
@@ -5339,6 +5439,31 @@ def _off_nodes(name, row, slot, first, frame, colour):
     return [node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=msgs),
             label(name + "_label", text, frame, 14 if frame[2] >= _fits(text) else 11).replace(
                 prop("outline", "b", False), prop("outline", "b", False) + prop("outlineStyle", "i", 0))]
+
+
+def _bus(slot):
+    """"program" or "preview" for the row of a Bus router's, else None."""
+    ids = {p.id for _, p in slot.present}
+    return next(iter(ids)) if slot.kind == "inputs" and len(ids) == 1 and ids <= set(BUSES) else None
+
+
+def _bus_lines(pp, pages, names, targets):
+    """BAR_SCRIPT's line for each tab of Perform (`targets`: _tab_targets') whose Bus router picks
+    between outputs of a Source panel's Matrix: its rows, and the panel's tab for each of its inputs."""
+    panel = {(mid, port): f"{names[i]}:{t}" for i, page in enumerate(pages) if "nest" in page
+             for mid, ports in [page["nest"]] for t, port in enumerate(ports, 1)}
+    out = []
+    for _, i, t, _ in targets:
+        rows = {_bus(s): s for item, _ in pages[i]["items"] for s in item[1:] if isinstance(s, Slot) and _bus(s) and s.params[t - 1]}
+        if set(rows) != set(BUSES) or len({s.params[t - 1][0].id for s in rows.values()}) != 1:
+            continue
+        inst = rows["program"].params[t - 1][0]
+        ports = {p.number: p.id for p in inst.manifest.inputs}
+        feeds = [tuple(inst.wires.get(ports.get(k)) or ()) for k in range(1, _inputs_in_use(inst) + 1)]
+        goes = [panel.get(f, "-") if len(f) == 2 and f[0] in pp.instances else "-" for f in feeds]
+        if set(goes) - {"-"}:
+            out.append(" ".join(["bus", f"{names[i]}:{t}", *(_slot_name(names[i], rows[b]) for b in ("program", "preview")), *goes]))
+    return out
 
 
 def _slot_name(page, slot):
@@ -6186,12 +6311,13 @@ TILE_GAP = 8
 PANEL_COLOUR = (0.12, 0.12, 0.14)
 
 
-def _bar_item(name, text, frame, colour, tag, visible=True):
+def _bar_item(name, text, frame, colour, tag, visible=True, boxed=""):
     """A top bar's item: a BOX in its colour (bar_<name>_box, dim till its page shows: BAR_SCRIPT),
-    a button over it (MENU_SCRIPT) and its text."""
+    a button over it (MENU_SCRIPT) and its text. `boxed`: the box's tag."""
     shown = [] if visible else [prop("visible", "b", False)]
+    marked = [prop("tag", "s", boxed)] if boxed else []
     return [node("BOX", f"bar_{name}_box", frame, [prop("color", "c", (*colour[:3], TAB_OFF)), prop("interactive", "b", False),
-                                                   prop("background", "b", True), prop("outline", "b", False)] + shown),
+                                                   prop("background", "b", True), prop("outline", "b", False)] + marked + shown),
             node("BUTTON", f"bar_{name}", frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
                                                   prop("background", "b", False), prop("outline", "b", False),
                                                   prop("tag", "s", tag), prop("script", "s", MENU_SCRIPT)] + shown,
@@ -6238,7 +6364,7 @@ def _menu(item, x, tiles):
                                                          prop("visible", "b", False)], children=kids)
 
 
-def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
+def _top_bar(steps, colours, kinds, setup_tabs, setup_colours, buses=()):
     """The top bar (#727), in place of the rig's master row along the bottom, as iPadOS puts its tab
     bar: Perform at its left, one tap; Inputs ▾ (the slot tabs' pages, Colours), Routing ▾ (each Router's own
     page) and Setup ▾ (Setup's tabs), at its right, each a menu of tiles; and, hidden till one of those
@@ -6250,7 +6376,7 @@ def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
     pages += [(str(k), MENU_KINDS[kind], colour, text) for k, ((text, _, _, _), colour, kind) in enumerate(zip(steps, colours, kinds))
               if kind in MENU_KINDS]
     pages += [(f"{setup}:setup_tabs:{j}", "setup", colour, text) for j, ((text, _, _, _), colour) in enumerate(zip(setup_tabs, setup_colours))]
-    return bar_of(pages, None if setup is None else colours[setup])
+    return bar_of(pages, None if setup is None else colours[setup], buses)
 
 
 def tile_name(go):
@@ -6259,10 +6385,10 @@ def tile_name(go):
     return f"{row}_{int(step) + 1}"
 
 
-def bar_of(pages, setup_colour):
+def bar_of(pages, setup_colour, buses=()):
     """The top bar of `pages`, [(its "go", the item it is under: "perform" or one of MENU_ITEMS, its
     colour, its text)] in the order the menus list them: (bar, [menus]). `setup_colour`: the Setup
-    item's own; Inputs and Routing have their first page's."""
+    item's own; Inputs and Routing have their first page's. `buses`: _bus_lines', on the page button's box."""
     lines = [f"{go} {item} {_hex(colour)} {text}" for go, item, colour, text in pages]
     tiles = {item: [(tile_name(go), text, colour, f"go:{go}") for go, i, colour, text in pages if i == item] for item, _ in MENU_ITEMS}
     go, _, main, called = next(p for p in pages if p[1] == "perform")
@@ -6278,7 +6404,7 @@ def bar_of(pages, setup_colour):
         menus.append(_menu(item, at, tiles[item]))
         if item != "setup":
             x += BAR_W + MARGIN
-    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), main, "close", visible=False)
+    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), main, "close", visible=False, boxed="\n".join(buses))
     bar = node("GROUP", "bar", (0, 0, SIZE[0], TOP_H), [prop("background", "b", False), prop("interactive", "b", True),
                                                         prop("tag", "s", "\n".join(lines)), prop("script", "s", BAR_SCRIPT)],
                children=kids)
@@ -6392,7 +6518,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
         kinds.insert(0, "setup")
     master_row = _tab_radio("master", master_steps, (0, 0, SIZE[0], BAR_ITEM_H), master_colours,
                             [s[1] for s in master_steps].index("perform"), hidden=True)
-    bar, menus = _top_bar(master_steps, master_colours, kinds, setup_tabs, setup_colours)
+    bar, menus = _top_bar(master_steps, master_colours, kinds, setup_tabs, setup_colours, _bus_lines(pp, pages, names, targets))
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
                 children=[perform_node] + top_nodes + master_row + [bar] + menus + [tab_memory()])
