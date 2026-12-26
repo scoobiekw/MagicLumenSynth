@@ -41,18 +41,22 @@ def ctx():
     ctx.release()
 
 
-@pytest.fixture(scope="module")
-def rig(ctx, tmp_path_factory):
+def made_rig(ctx, folder):
     """The Performance instrument: its tree (`root`), its document (`fresh`), what it offers
     (`offered`) and what makes its controls (`maker`)."""
-    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path_factory.mktemp("rig"))) as h:
+    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(folder)) as h:
         h.load_patch(bundled.read(INSTRUMENT))
         h.set_time(0.1)
         h.run_frame()
         patch, instances = h.patch(), dict(h.graph.instances)
         root = touchosc_wire.tree(touchosc_export.xml_for_patch(patch, instances)[0])
-        yield types.SimpleNamespace(root=root, fresh=layout_tree.from_tree(root), maker=layout_controls.Maker(patch, instances),
+        return types.SimpleNamespace(root=root, fresh=layout_tree.from_tree(root), maker=layout_controls.Maker(patch, instances),
                                     offered=layout_builder.Offered(layout_controls.catalogue(patch, instances)))
+
+
+@pytest.fixture(scope="module")
+def rig(ctx, tmp_path_factory):
+    return made_rig(ctx, tmp_path_factory.mktemp("rig"))
 
 
 def do(rig, section, **op):
@@ -264,7 +268,8 @@ def test_a_widget_bound_to_what_the_patch_no_longer_has_is_a_grey_box_that_plays
     assert not hears(box) and not sends(box)
 
 
-def test_a_copy_of_any_grid_is_as_large_as_the_grid(rig):
+def test_a_copy_of_any_grid_is_as_large_as_the_grid(as_buttons, ctx, tmp_path):
+    rig = made_rig(ctx, tmp_path)
     page = rig.fresh["pages"][0]
     grids = [(w, f) for w, f in controller_layout.placed(page) if w["kind"] == "choice" and (w.get("settings") or {}).get("columns", 1) > 1]
     assert grids
@@ -371,8 +376,9 @@ def test_a_choice_of_more_than_three_is_added_as_a_dropdown_and_fewer_as_a_row(c
     offered = layout_builder.Offered([{"id": "m1", "label": "Made up", "pads": [], "params": [
         {"address": "/lumensynth/m1/pick", "name": "Pick", "type": "choice", "choices": choices}]}])
     page = {"id": "p", "title": "P", "menu": "setup", "ownership": "generated", "source": "p", "widgets": []}
-    fresh = {"format": controller_layout.FORMAT, "canvas": list(controller_layout.CANVAS), "pages": [page]}
-    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "p", "bind": {"address": "/lumensynth/m1/pick"}}, offered)
+    fresh = {"version": controller_layout.VERSION, "canvas": list(controller_layout.CANVAS), "grid": controller_layout.GRID,
+             "pages": [page], "unplaced": []}
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "p", "bind": {"address": "/lumensynth/m1/pick"}, "at": [100, 100]}, offered)
     (w, (_, _, width, height)), = added(types.SimpleNamespace(fresh=fresh), section, "p")
     dropdown = count > 3
     assert bool(w["settings"].get("popout")) is dropdown and "columns" not in w["settings"]
@@ -594,8 +600,8 @@ def test_two_patterns_pickers_in_one_place_on_the_source_panel_each_show_for_the
     for iid in ("gen_spiral", "gen_circles"):
         section, _ = do(rig, section, page=NEST, do="add", bind={"address": f"/lumensynth/{iid}/pattern"}, at=[880, 456])
         ids[iid] = next(w["id"] for w, _ in added(rig, section, NEST) if w["id"] not in ids.values())
-        if dropdown:
-            section, _ = do(rig, section, page=NEST, do="kind", id=ids[iid], kind="choice", popout=True)
+        if not dropdown:                        # so many patterns are added as a dropdown: made a row
+            section, _ = do(rig, section, page=NEST, do="kind", id=ids[iid], kind="choice", popout=False)
     assert "inputs" not in json.dumps([w for w, _ in added(rig, section, NEST)])     # by the wires, so nothing stored goes stale
     tree, nodes, notes = serve(rig, section)
     assert notes == [] and input_of(rig, "gen_spiral") != input_of(rig, "gen_circles")

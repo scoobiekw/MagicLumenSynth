@@ -463,7 +463,7 @@ def test_the_generated_layout_reads_into_a_document_of_generated_pages(instrumen
     assert {p["ownership"] for p in doc["pages"]} == {"generated"}
     assert all(set(p) <= {"id", "title", "menu", "colour", "ownership", "source"} for p in controller_layout.stored(doc)["pages"])
     assert layout_tree.from_tree(root) == doc             # the same layout: the same ids
-    assert (len(doc["pages"]), len(by_id(doc))) == (10, 351)      # 357 while the mirrors' Mixers had cards of their own; 366 while each Router had a Quantize (#903); (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
+    assert (len(doc["pages"]), len(by_id(doc))) == (10, 356)      # 351 while chains' blend modes and Mirrors were grids of buttons; 357 while the mirrors' Mixers had cards of their own; 366 while each Router had a Quantize (#903); (11, 410) while the FX return had a Setup page and its own Color and Geometry (#882);
     # 392 while its chains' Controls stood side by side, each a widget: a chain's panel isn't read yet (#889); 365 while its
     # Quantize stood on its tab, not on a named line of the Routing settings
 
@@ -530,18 +530,18 @@ def test_a_page_templates_control_binds_an_address_for_each_tab_on_its_modules_c
     fader, frame, _ = widgets["perform/fader/side_a_s1_color/saturation"]
     assert fader["bind"] == {"address": {t: f"/lumensynth/{i}/saturation" for t, i in zip(
         sides, ["side_a_s1_color", "side_a_s2_color", "side_b_s1_color", "side_b_s2_color"])}}
-    assert (fader["colour"], frame) == ({"role": "tab"}, [21, 196, 26, 196])
+    assert (fader["colour"], frame) == ({"role": "tab"}, [22, 196, 28, 196])
     assert "label" not in fader and "tabs" not in fader         # named by its parameter, shown where its card is
     card = widgets["perform/container/side_a_s1_color"][0]
-    assert (card["frame"], card["settings"], card["tabs"]) == ([5, 143, 162, 252], {"card": True}, sides)
-    assert fader in card["widgets"] and fader["frame"] == [16, 53, 26, 196]
+    assert (card["frame"], card["settings"], card["tabs"]) == ([5, 143, 174, 252], {"card": True}, sides)
+    assert fader in card["widgets"] and fader["frame"] == [17, 53, 28, 196]
     name = next(w for w in card["widgets"] if w["kind"] == "label")
     assert name["settings"]["text"] == "Color" and name["settings"]["follow"]["side_b_src2"] == "/lumensynth/side_b_s2_color/short_label"
     bypass = next(w for w in card["widgets"] if w.get("settings", {}).get("role") == "bypass")
     assert bypass["bind"]["address"]["side_b_src2"] == "/lumensynth/side_b_s2_color/bypass"
     blend = widgets["perform/choice/side_a_blend/mode3"][0]                     # only A2 and B2 blend into the side
     assert blend["bind"] == {"address": {"side_a_src2": "/lumensynth/side_a_blend/mode3", "side_b_src2": "/lumensynth/side_b_blend/mode3"}}
-    assert blend["settings"]["columns"] == 2 and blend["settings"]["choices"][:4] == ["alpha", "reveal", "add", "add_50"]
+    assert blend["settings"]["popout"] and blend["settings"]["choices"][:4] == ["alpha", "reveal", "add", "add_50"]
     pad = widgets["perform/xy/side_a_s1_geo/position_x"][0]
     assert pad["bind"]["y"]["side_a_src1"] == "/lumensynth/side_a_s1_geo/position_y"
 
@@ -630,7 +630,7 @@ def test_a_ptz_cameras_panel_on_the_nest_page_is_widgets_shown_for_the_input_tha
         assert w["colour"] == {"role": "tab"} and "tabs" not in w             # every tab's, in the picked tab's colour
     zoom = next(w for w in panel if w.get("bind") == {"address": "/lumensynth/ndi_ptz_head/zoom"})
     assert zoom["id"] == "nest:sources/fader/ndi_ptz_head/zoom" and zoom["settings"] == {"step": 0.02, "repeat": 0.1, "inputs": [3]}
-    assert at[zoom["id"]] == [320, 539, 51, 202]
+    assert at[zoom["id"]] == [402, 489, 51, 252]
     # as on its Setup page: each control there too, playing the same in the same way
     setup = {(w["kind"], json.dumps(w["bind"], sort_keys=True)): w for w, _, p in by_id(doc).values()
              if p["menu"] == "setup" and w.get("bind")}
@@ -782,7 +782,7 @@ def test_every_control_the_generator_makes_is_held_by_a_widget_of_the_document(i
             forget(c)
     forget(odd)
     lost = unread(odd)["lost"]
-    assert len(lost) == 11 and all("_ndi_ptz_head_" in name for name in lost)
+    assert len(lost) == 13 and all("_ndi_ptz_head_" in name for name in lost)
 
 
 def test_the_generated_layout_passes_its_own_style_rules_as_a_document(instrument):

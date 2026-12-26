@@ -48,6 +48,12 @@ def instrument(ctx, tmp_path_factory):
     return instrument_layout(ctx, tmp_path_factory.mktemp("instrument"))
 
 
+@pytest.fixture
+def buttons(as_buttons, ctx, tmp_path):
+    """`instrument`, its choices generated as buttons (as_buttons)."""
+    return instrument_layout(ctx, tmp_path)
+
+
 def frames(doc):
     """{widget id: (its frame on the canvas, its "moves")} of every widget of `doc`."""
     return {w["id"]: (frame, (w.get("settings") or {}).get("moves")) for p in doc["pages"]
@@ -341,8 +347,8 @@ def test_a_fader_made_a_wheel_is_served_as_a_fader_with_the_wheels_script_beside
     assert layout_tree._prop(names(tree)[nodes[wid][0]], "tag").split()[2:] == ["0.25", "0"]
 
 
-def test_a_row_of_choices_made_a_grid_is_served_as_its_lines_and_a_grid_made_a_row_as_one(instrument):
-    root, _, fresh = instrument
+def test_a_row_of_choices_made_a_grid_is_served_as_its_lines_and_a_grid_made_a_row_as_one(buttons):
+    root, _, fresh = buttons
     row, grid = "perform/choice/crossfader/mode", "perform/choice/side_a_s1_geo/mirror"
     doc, shown, notes, tree, nodes = built(root, fresh, {"do": "kind", "page": "perform", "id": row, "kind": "choice", "columns": 2},
                                            {"do": "kind", "page": "perform", "id": grid, "kind": "choice"})
@@ -393,8 +399,8 @@ def test_the_fx_return_tabs_chain_panels_stay_as_generated_whatever_is_edited_ar
         assert all(after[n] == before[n] for n in panels)
 
 
-def test_a_row_of_buttons_turned_is_served_as_a_column_and_a_grid_fitted_as_its_lines(instrument):
-    root, _, fresh = instrument
+def test_a_row_of_buttons_turned_is_served_as_a_column_and_a_grid_fitted_as_its_lines(buttons):
+    root, _, fresh = buttons
     inputs, row = "perform/choice/side_a_src1/program", "perform/choice/crossfader/mode"
     doc, shown, notes, tree, nodes = built(root, fresh, {"do": "turn", "page": "perform", "id": inputs},
                                            {"do": "turn", "page": "perform", "id": row})
