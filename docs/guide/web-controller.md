@@ -74,6 +74,9 @@ display or received over NDI or OMT: when one starts, editing stops at once, and
 | Go to another page or tab | **Play**, tap the page or tab, then **Arrange** |
 | Take back a step | **Undo** |
 
+**Choices.** A choice of three or fewer shows as buttons. A choice of four or more shows as a dropdown: one button that
+opens its choices over the page. **Kind…** changes either one. A layout you have edited keeps the kind it has.
+
 **Add controls from the Library.** Press **Library**. It lists every control in the patch by where it is: open a Group, then a
 module. The buttons at the top show one type, such as **Faders**. The search looks in the place you have open. **Not on a page
 yet** shows what you haven't used. Drag a control onto the page, or tap it to put it in the middle. You can drag a whole

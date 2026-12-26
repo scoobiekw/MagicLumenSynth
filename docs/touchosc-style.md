@@ -110,12 +110,18 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    among its rows' steps, up to 80 each (#590). A row of choices that would stand alone on a line
    of its own (a blend mode) is a grid instead, two steps a line, at the page's right under the
    lines above it, and the groups take the height it would have had (the maintainer's choice);
-   one grid a page, 150 px wide, and only where each of its lines stays 44 px tall or more. Where
-   a page with no tabs of its own would need two lines of choices or more, each choice of three
-   steps or more is a dropdown instead, if that saves a line (the maintainer, 2026-12-25): one
-   button in its module's card, saying what it is on, that opens its steps over the page and closes
-   on a pick; and a Compositor layer's level and blend stand on the card of the module that feeds
-   it. A
+   one grid a page, 150 px wide, and only where each of its lines stays 44 px tall or more.
+   A choice of three or fewer is plain buttons; a choice of four or more is a dropdown (the
+   maintainer): one button in its module's card, saying what it is on, that opens its choices over
+   the page and closes on a pick. So it is on every page and tab, a chain's panel, the Source
+   panel's popout and a camera's panel there, unless the page can't lay it out without leaving out
+   a control or taking another page. On a page several Groups share, the button follows the tab. A
+   Compositor layer's level and blend then stand on the card of the module that feeds it. These
+   stay buttons: a Router's inputs and source rows, Quantize, a Matrix's crosspoints, a
+   chain-picking Router's Program and Preview and the blend column beside its panel (rule 13),
+   Perform's strip, and the Timing popout. The grid above, and the rows below, are what a page has
+   where a choice stays buttons.
+   A
    group's own row of choices (Geometry's Mirror) is a grid as well, at the group's right end beside
    its last column, its name in the foot of the group's name row, so the group's pad and faders run
    its full height and Mirror sits between the Flips and the blend grid (the maintainer's choice).

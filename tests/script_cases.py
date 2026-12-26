@@ -675,6 +675,18 @@ case("PICKED", "what its choice is on, from the host and from a pick; nothing fo
          hear(FOLD, "quad"), expect(took=[True], text="Quad"), notify("picked", "LEFT"), expect(text="L→R"),
          hear(FOLD, "other"), expect(took=[True], text="L→R"), hear("/lumensynth/m/other", "quad"), expect(took=[False], text="L→R")])
 
+SHARED = node("fold_picker_panel", "GROUP", visible=True, children=[node("fold", "RADIO")])
+case("PICKED", "on a shared page: every tab's choice kept, the tab picked's shown, its panel closed and told; hidden for a Group without it",
+     label("fold_picked", tag="/a/fold|-|/c/fold\nleft=L\nquad=Quad", text="L"), [
+         init(), hear("/c/fold", "quad"), expect(took=[True], text="L"),
+         notify("target", [3, 3, *RED]), expect({"fold_picker.color": RED, "fold_picker_panel.visible": False,
+                                                 "fold.notified": [["target", [3, 3, *RED]]]}, text="Quad", visible=True),
+         notify("target", [2, 3, *RED]), expect({"fold_picker.visible": False, "fold_name.visible": False,
+                                                 "fold_opens.visible": False}, visible=False),
+         hear("/a/fold", "left"), notify("target", [1, 3, *RED]), expect({"fold_picker.visible": True}, text="L", visible=True),
+         notify("picked", "quad"), notify("target", [3, 3, *RED]), notify("target", [1, 3, *RED]), expect(text="Quad")],
+     around=[node("fold_picker"), label("fold_name"), label("fold_opens"), SHARED])
+
 case("OFF", "lit while the host's choice is off; pressed, off; let go, the choice last heard",
      node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror horizontal", messages=(True, False)), [
          init(), hear("/a/mirror", "off"), expect(took=[True], x=1, sent=[]),

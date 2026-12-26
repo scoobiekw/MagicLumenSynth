@@ -602,6 +602,8 @@ panel, with only what the control can play in it.
   kind that plays its type, a size to touch: a float a `fader`, a choice or a Router's inputs a
   `choice`, a toggle or a Trigger a `button`, a colour a `colour_pad`, a text a `text`, and a
   pair an `xy` or a camera's `joystick`. Kind… and Edit… then change it like any other.
+- A choice of three or fewer is added as a row of buttons; of four or more, as a dropdown
+  (`"popout": true`). Kind… changes either into the other (a dropdown needs three choices or more).
 - It shows on every tab of the page, or, one that follows the tabs, on those it has a parameter
   for; with **This tab** picked, on the tab shown alone, which plays its own parameter.
 - A copy (`"from"`: the generator's widget) of what follows its page's tabs or its output's

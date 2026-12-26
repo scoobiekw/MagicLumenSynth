@@ -363,6 +363,27 @@ def added(rig, section, page="perform"):
     return [(w, frame) for w, frame in controller_layout.placed(found) if w["id"].startswith(layout_builder.ADDED)]
 
 
+@pytest.mark.parametrize("count", [2, 3, 4, 9])
+def test_a_choice_of_more_than_three_is_added_as_a_dropdown_and_fewer_as_a_row(count):
+    """The maintainer: three choices or fewer are plain buttons, four or more a dropdown; either way
+    Kind changes it."""
+    choices = [f"c{i}" for i in range(count)]
+    offered = layout_builder.Offered([{"id": "m1", "label": "Made up", "pads": [], "params": [
+        {"address": "/lumensynth/m1/pick", "name": "Pick", "type": "choice", "choices": choices}]}])
+    page = {"id": "p", "title": "P", "menu": "setup", "ownership": "generated", "source": "p", "widgets": []}
+    fresh = {"format": controller_layout.FORMAT, "canvas": list(controller_layout.CANVAS), "pages": [page]}
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "p", "bind": {"address": "/lumensynth/m1/pick"}}, offered)
+    (w, (_, _, width, height)), = added(types.SimpleNamespace(fresh=fresh), section, "p")
+    dropdown = count > 3
+    assert bool(w["settings"].get("popout")) is dropdown and "columns" not in w["settings"]
+    if dropdown:
+        assert (width, height) == (touchosc_export.PICK_W, touchosc_export.PICK_MIN)
+    assert any(f.get("popout") for f in layout_builder.forms(w)) is (count == 3)       # offered from three up
+    other = {"do": "kind", "page": "p", "id": w["id"], "kind": "choice", **({"columns": 1} if dropdown else {})}
+    if count != 2:
+        layout_builder.edit(section, fresh, other if dropdown else {**other, "popout": True}, offered)
+
+
 def test_every_parameter_is_added_as_a_kind_that_plays_it_on_the_canvas(rig):
     """Every parameter's widget is made (on an empty page, as on Perform only slower); one of each type is then served."""
     page = {"id": "p", "title": "P", "menu": "setup", "ownership": "generated", "source": "p", "widgets": []}

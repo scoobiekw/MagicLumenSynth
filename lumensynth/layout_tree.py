@@ -288,8 +288,9 @@ class _Reader:
             key = f"{address.removeprefix('/lumensynth/')}/{number}"
         elif type_ == "BUTTON" and script == e.TIMING_SCRIPT and tag.endswith(e.PICKS):   # a picker: its panel's lines
             lines = [_words(r) for r in next(d for d in decor if _name(d) == tag)[5] if _TYPES[r[1]] == "RADIO"]
-            key = _param(lines[0][1])
-            w.update(kind="choice", bind={"address": key},
+            addresses = lines[0][1].split("|")              # one per tab on a shared page
+            key = next(_param(a) for a in addresses if a != "-")
+            w.update(kind="choice", bind={"address": self.per_tab(addresses, tabs)},
                      settings={"labels": "names", "choices": [c for words in lines for c in words[2:]], "popout": True})
         elif type_ == "BUTTON" and script == e.TIMING_SCRIPT:       # its panel is the renderers' and isn't read
             w.update(kind="popout", settings={"panel": _name(n)})

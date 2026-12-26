@@ -1942,6 +1942,48 @@ def _one_group(ctx, folder, modules):
     return blob
 
 
+def _rows(blob):
+    """The rows of choice buttons a layout plays on the page, not in a dropdown's panel: [(name, steps)].
+    Not a Router's inputs, a Quantize, a chain-picking Router's blend column, a tab row or the
+    Timing popout's beats in a bar."""
+    out = []
+
+    def walk(n):
+        if (prop(n, "name") or "").endswith(("_picker_panel", f"{TIMING}_panel")):
+            return
+        words = (prop(n, "tag") or "").split()
+        if (n.get("type") == "RADIO" and words[:1] in (["names"], ["grid"], ["numbers"])
+                and words[2:] != list(touchosc_export.CHAIN_BLENDS) and "/quantize" not in words[1]):
+            out.append((prop(n, "name"), int(prop(n, "steps"))))
+        for c in n.findall("children/node"):
+            walk(c)
+    walk(tree(blob).find("node"))
+    return out
+
+
+def test_every_choice_of_more_than_three_is_a_dropdown(instrument):
+    blob, info = instrument_layout(instrument)
+    assert [r for r in _rows(blob) if r[1] > 3] == [] and info["left_out"] == []
+
+
+def test_a_made_up_groups_choices_of_four_or_more_are_dropdowns_and_of_three_rows(ctx, tmp_path):
+    """One choice alone on its page too: no line of buttons need be saved."""
+    blob = _one_group(ctx, tmp_path, [("kaleidoscope", ["mode"]), ("geometry", ["mirror"])])
+    rows = _rows(blob)
+    pickers = [n for n in tree(blob).iter("node") if (prop(n, "name") or "").endswith("_picker")]
+    assert pickers and all(steps <= 3 for _, steps in rows)
+
+
+def test_a_shared_pages_dropdown_plays_the_tab_picked(instrument):
+    """The instrument's chain pages: a blend mode's button names every chain's address, "|" between
+    them, and listens to each."""
+    blob, _ = instrument_layout(instrument)
+    picked = next(n for n in tree(blob).iter("node") if (prop(n, "name") or "").endswith("into_mode_picked"))
+    addresses = prop(picked, "tag").split("\n")[0].split("|")
+    heard = ["".join(v.text or "" for v in m.findall("path/partial/value")) for m in picked.findall("messages/osc")]
+    assert len(addresses) == 4 and heard == addresses
+
+
 def test_choices_named_alike_with_no_card_to_tell_them_apart_say_whose_they_are(ctx, tmp_path):
     """The user, 2026-12-25: three mirrors' "Edge" beside each other, each named just that."""
     def said(modules):

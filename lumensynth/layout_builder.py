@@ -301,10 +301,10 @@ def _shape(w, columns):
 
 def _opens(w):
     """Whether choice `w` can be a dropdown: one button that opens its choices (touchosc_export._picker_nodes):
-    three or more, named, and the same on every tab."""
+    three or more, named."""
     settings = w.get("settings") or {}
     return (isinstance(settings.get("choices"), list) and len(settings["choices"]) > 2 and settings.get("labels", "names") in ("names", "grid")
-            and not settings.get("preview") and isinstance((w.get("bind") or {}).get("address"), str))
+            and not settings.get("preview") and isinstance((w.get("bind") or {}).get("address"), (str, dict)))
 
 
 def forms(w):
@@ -347,7 +347,7 @@ def _kind(doc, page, op):
         if now == bool(settings.get("popout")):
             raise Error(f"{name} is a dropdown already")
         if now and not _opens(first):
-            raise Error(f"{name} can't be a dropdown: that takes three named choices or more, the same on every tab")
+            raise Error(f"{name} can't be a dropdown: that takes three named choices or more")
 
         def made(old, frame):
             return {k: v for k, v in old.items() if k not in ("popout", "columns")} | ({"popout": True} if now else _columns(columns)({}, frame))
@@ -799,7 +799,6 @@ def _copy_of(doc, fresh, page, op):
 SIZES = {"fader": (48, 200), "button": (96, 44), "xy": (200, 200), "joystick": (200, 200), "colour_pad": (200, 260), "text": (200, 40)}   # an added control's
 STEP = (80, 44)                                 # and a choice's step's: its name and rule 5's 44 points
 INPUT = 44                                      # a Router's input's, a number
-ROW_MOST = 5                                    # the most choices that are a row, not a grid
 
 
 def _new(page, op, offered):
@@ -834,13 +833,13 @@ def _new(page, op, offered):
         raise Error('a control to add is bound by its "address", or a pad by its "x" and "y"')
     w = copy.deepcopy(w)
     size = SIZES.get(w["kind"])
-    if size is None and "steps" in w["settings"]:
+    if size is None and _opens(w) and _count(w) > touchosc_export.BUTTONS_MOST:
+        w["settings"]["popout"] = True              # one button that opens its choices (rule 9)
+        size = (touchosc_export.PICK_W, touchosc_export.PICK_MIN)
+    elif size is None and "steps" in w["settings"]:
         size = (w["settings"]["steps"] * INPUT, STEP[1])
     elif size is None:
-        columns = next((n for n in (4, 3, 2) if n in _grids(w)), None) if _count(w) > ROW_MOST else None
-        if columns:
-            w["settings"]["columns"] = columns
-        across, lines, gap = _shape(w, columns)
+        across, lines, gap = _shape(w, None)
         size = (across * STEP[0], lines * STEP[1] + (lines - 1) * gap)
     w.update(id="", frame=[0, 0, *(min(v, most) for v, most in zip(size, controller_layout.CANVAS))])
     if not w["settings"]:

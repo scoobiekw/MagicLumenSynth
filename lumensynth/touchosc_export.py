@@ -382,27 +382,68 @@ end
 PICKED_SCRIPT = """\
 -- What a picker is on, on its button, for MagicLumenSynth: the tag is its address, then a line for
 -- each choice, "<choice>=<text>"; the host's feedback names the choice, and so does a pick.
-local address, texts = nil, nil
+-- On a page shared by several Groups the address is one per Group, "a1|a2|...", "-" for a Group
+-- without it, and every one is heard and kept. The tab row notifies "target" {t, n, r, g, b}: the
+-- picker shows Group t's choice in tab t's colour, hidden for a Group without it, its panel closed
+-- and its panel's rows told.
+local addresses, texts, heard, active = {}, nil, {}, 1
+
+local function parse()
+  if texts ~= nil then return end
+  texts = {}
+  for a in string.gmatch(string.match(self.tag, "^[^\\n]+"), "[^|]+") do addresses[#addresses + 1] = string.lower(a) end
+  for c, t in string.gmatch(self.tag, "\\n([^=\\n]+)=([^\\n]*)") do texts[string.lower(c)] = t end
+end
 
 local function show(choice)
-  if texts == nil then
-    texts = {}
-    address = string.match(self.tag, "^[^\\n]+")
-    for c, t in string.gmatch(self.tag, "\\n([^=\\n]+)=([^\\n]*)") do texts[string.lower(c)] = t end
-  end
   local t = choice ~= nil and texts[string.lower(tostring(choice))] or nil
   if t ~= nil then self.values.text = t end
 end
 
+local function retarget(value)
+  active = value[1]
+  local address = addresses[active]
+  local has = address ~= nil and address ~= "-"
+  local base = string.gsub(self.name, "_picked$", "")
+  for _, suffix in ipairs({"_picker", "_name", "_picked", "_opens"}) do
+    local part = self.parent:findByName(base .. suffix)
+    if part ~= nil then
+      part.visible = has
+      if suffix == "_picker" and value[3] ~= nil then part.color = Color(value[3], value[4], value[5]) end
+    end
+  end
+  local panel = self.parent:findByName(base .. "_picker_panel")
+  if panel ~= nil then
+    panel.visible = false
+    local children = panel.children
+    for i = 1, #children do children[i]:notify("target", value) end
+  end
+  if has then show(heard[address]) end
+end
+
 function onReceiveNotify(key, value)
-  if key == "picked" then show(value) end
+  parse()
+  if key == "picked" then
+    if addresses[active] ~= nil then heard[addresses[active]] = value end
+    show(value)
+  elseif key == "target" then
+    retarget(value)
+  end
 end
 
 function onReceiveOSC(message, connections)
-  show(nil)
-  if address == nil or string.lower(message[1]) ~= string.lower(address) then return false end
-  if message[2][1] ~= nil then show(message[2][1].value) end
-  return true
+  parse()
+  local path = string.lower(message[1])
+  for _, address in ipairs(addresses) do
+    if address == path then
+      if message[2][1] ~= nil then
+        heard[path] = message[2][1].value
+        if addresses[active] == path then show(heard[path]) end
+      end
+      return true
+    end
+  end
+  return false
 end
 """
 
@@ -2626,7 +2667,12 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
                  for i, (key, text, _) in enumerate(more[ns[0]])]
         body = h - BUTTON - GAP - 2 * MARGIN
         one = all(len({ip[0].id for _, _, ip in more[n]}) == 1 for n in ns)     # one module's: the heading names it, not
-        placed, _ = _arrange(slots, body + HEAD_H * one)                        # its card, whose name is the first's
+        placed, dropped = _arrange(slots, body + HEAD_H * one)                  # its card, whose name is the first's
+
+        def lay_out(own, height=body + HEAD_H * one):
+            items, left = _arrange(own, height)
+            return [items], left
+        placed = _popped(pp, slots, [placed], dropped, lay_out)[0][0]
         if one and not any(it[0] in ("bypass", "name_bar", "bypass_grid") for it, _ in placed):
             own = [(it, (x, y - HEAD_H, iw, ih)) for it, (x, y, iw, ih) in placed if it[0] not in ("card", "head")]
             placed = [_card([(("head", own[0][0][1]), own[0][1])] + own, None)] + own if own else []
@@ -2641,7 +2687,9 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
                       [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", button),
                        prop("script", "s", POPOUT_CLOSE_SCRIPT)], values=value("x", 0) + value("touch", "false")),
                  label(f"{panel}_close_label", "Close", (w - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON), 16)]
-        kids += [c for item, (x, y, iw, ih) in placed for c in _item_nodes(pp, name, item, (x, y + BUTTON + GAP, iw, ih), colour)]
+        low = [(item, (x, y + BUTTON + GAP, iw, ih)) for item, (x, y, iw, ih) in placed]
+        kids += [c for item, frame in low for c in _item_nodes(pp, name, item, frame, colour)]
+        kids += _picker_panels(pp, name, low, colour, (w, h))
         panels.append(node("GROUP", panel, (0, top, w, h), [prop("background", "b", False), prop("interactive", "b", True),
                                                             prop("visible", "b", False)], children=kids))
         for t, n in enumerate(ns, 1):
@@ -2701,6 +2749,12 @@ def nest_camera(pp, name, inst, port, camera, salvos):
             if more is not None:
                 placed = more
                 kept.add(id(s))
+        slots = [s for s in slots if id(s) in kept]
+
+    def lay_out(some):
+        items = fitted(some)
+        return ([], some) if items is None else ([items], [])
+    placed = _popped(pp, slots, [placed], [], lay_out)[0][0]
     own = [(it, f) for it, f in placed if it[0] not in ("card", "head", "bypass", "name_bar")]
     up = min((f[1] for _, f in own), default=0) - CARD_PAD              # over the room its name had
     own = [(it, (x, y - up, w, h)) for it, (x, y, w, h) in own]
@@ -2968,7 +3022,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
                         messages="".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)))
         out.append(node("GROUP", f"{name}_camera{n}", where,
                         [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", False)],
-                        children=[c for item, frame in items for c in _item_nodes(pp, name, item, frame, colour)]))
+                        children=[c for item, frame in items for c in _item_nodes(pp, name, item, frame, colour)]
+                        + _picker_panels(pp, name, items, colour, where[2:])))
     shows = bool(routed) and routed[0] in cameras
     for k in range(NEST_PRESETS if cameras else 0):  # a PTZ camera's presets (#668): a tap recalls, a hold stores
         at, frame = shown_at({n: frames for n, (_, _, frames) in panels.items()}, k)
@@ -3116,6 +3171,7 @@ PICK_W, PICK_MIN, PICK_MAX = 128, 56, 92    # a picker's button: its width, its 
 PICK_SIZES = (12, 11, 10)               # what it is on, written so big at the most
 PICK_STEP_W, PICK_STEP_H = 152, 84      # a choice in its panel, at the most
 PICKS = "_picker_panel"                 # its panel: <row>_picker_panel
+BUTTONS_MOST = 3                        # the most choices that are plain buttons; more are a dropdown (rule 9)
 TIMING_W = 120
 TIMING_STEPS = (("immediate", "Now"), ("next_beat", "Beat"), ("next_bar", "Bar"))
 TIMING_BARS = range(2, 9)               # the beats in a bar it offers
@@ -4345,6 +4401,17 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
     return placed, {"router": rid, "more": more, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
 
 
+def _popped_panels(pp, g, slots, chosen, taken, rank):
+    """_chain_panels' `chosen` with its choices as dropdowns (_popped); its blend column's stays."""
+    blend = [s for _, items in [(0, chosen[0])] for item, _ in items if item[0] == "blend" for s in item[1:]]
+
+    def lay_out(own):
+        out = _chain_panels(pp, g, own, taken, rank)
+        return [out], out[1]["more"]
+    made, _ = _popped(pp, slots, [chosen], chosen[1]["more"], lay_out, keep=blend)
+    return made[0]
+
+
 def _every_item(page):
     """A planned page's items, those of its chains' panels (_chain_panels) with them."""
     return page["items"] + [x for _, items in page.get("panels", {}).get("chains", []) for x in items]
@@ -4891,39 +4958,50 @@ def _card(own, bypass):
                                     max(xs) - min(xs) + 2 * CARD_PAD, max(ys) - min(ys) + 2 * CARD_PAD)
 
 
-def _row_lines(made):
-    """How many lines of choices the fullest of the pages `made` has, those in its cards too."""
-    return max((len({f[1] for it, f in items if it[0] == "row"}) for items in made), default=0)
+def _picks(slot):
+    """Whether the generator draws `slot`'s choice as a dropdown: more than BUTTONS_MOST choices,
+    and not one the maintainer keeps as buttons (a Router's inputs, a Quantize, a Matrix's
+    crosspoint; a chain-picking Router's row and blend column are _chain_panels', the Perform
+    view's strip is the strip's)."""
+    return (slot.kind == "choice" and not _quantize(slot) and len(_steps(slot)) > BUTTONS_MOST
+            and not any(_crosspoint(*ip) for ip in slot.present))
 
 
-def _popped(pp, slots, made, dropped, lay_out):
-    """`slots` laid out with their choices as pickers, one button each that opens the choices
-    (_picker_nodes; the maintainer, 2026-12-25: wherever that saves a line of buttons), and a Compositor's
-    layer on the card of the module that feeds it, in its Group: (the pages, what didn't fit). As it
-    was (`made`, `dropped`) when that saves no line. A choice of two, a Router's inputs, a Quantize and
-    a Matrix's crosspoint stay rows."""
-    changed = [s for s in slots if s.kind == "choice" and not _quantize(s) and len(_steps(s)) > 2
-               and not any(_crosspoint(*ip) for ip in s.present)]
+def _popped(pp, slots, made, dropped, lay_out, keep=()):
+    """`slots`, laid out as rows (`made` pages, `dropped` what didn't fit), with each choice of more
+    than BUTTONS_MOST as a picker, one button that opens the choices (_picker_nodes), and a
+    Compositor's layer on the card of the module that feeds it, in its Group: (the pages, what
+    didn't fit). Each is one wherever the page lays it out leaving out no more and on no more
+    pages; `keep`: slots that stay as they are."""
+    changed = [s for s in slots if _picks(s) and s not in keep]
+    if not changed:
+        return made, dropped
     layers = {}
     for s in slots:
         inst, p = s.present[0]
         m = re.fullmatch(r"(?:opacity|mode)(\d+)", p.id) if inst.manifest.id == "compositor" else None
         fed = m and next((w["from"][0] for w in pp.wires if w["to"] == [inst.id, f"layer{m[1]}"]), None)
-        if fed and pp.group_of.get(fed) == pp.group_of.get(inst.id) is not None:
+        if fed and s.member is None and pp.group_of.get(fed) == pp.group_of.get(inst.id) is not None:
             layers[id(s)] = fed
-    before = [(s, s.popout, s.member, s.card) for s in slots]
+
+    def tried(picked, fed):
+        for s in slots:
+            s.popout = s in picked
+            if id(s) in layers:
+                s.member = s.card = layers[id(s)] if fed else None
+        pages, left = lay_out(sorted(slots, key=lambda s: fed and id(s) in layers))    # a card's own, then its layer's
+        return (pages, left) if len(left) <= len(dropped) and len(pages) <= len(made) else None
+    for fed in (True, False) if layers else (False,):
+        out = tried(changed, fed)
+        if out is not None:
+            return out
+    picked, out = [], (made, dropped)               # not all of them: each that still fits, in turn
     for s in changed:
-        s.popout = True
-    for s in slots:
-        if id(s) in layers and s.member is None:
-            s.member = s.card = layers[id(s)]
-    own = sorted(slots, key=lambda s: id(s) in layers)          # a card's own controls, then its layer's
-    pages, left = lay_out(own)
-    if len(left) <= len(dropped) and len(pages) <= len(made) and _row_lines(pages) < _row_lines(made):
-        return pages, left
-    for s, popout, member, card in before:
-        s.popout, s.member, s.card = popout, member, card
-    return made, dropped
+        more = tried([*picked, s], False)
+        if more is not None:
+            picked, out = [*picked, s], more
+    tried(picked, False)                            # the slots as `out` drew them
+    return out
 
 
 def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset(), rank=None):
@@ -5070,9 +5148,10 @@ def plan(patch, instances):
         row): their indices."""
         start = len(pages)
         height = (SETUP_PAGE_H if full else PAGE_H) - 2 * MARGIN
+        for s in slots:                             # (one a chain's panel had no room for: a row again)
+            s.popout = False
         made, dropped = _pages_of(slots, height, frozenset(seen), rank)
-        if n == 1 and not full and _row_lines(made) > 1:
-            made, dropped = _popped(pp, slots, made, dropped, lambda s: _pages_of(s, height, frozenset(seen), rank))
+        made, dropped = _popped(pp, slots, made, dropped, lambda s: _pages_of(s, height, frozenset(seen), rank))
         for k, items in enumerate(made):              # more: a page continuing the one before (its colour)
             pages.append({"targets": n, "top": full, "items": items, "more": k > 0})
             seen.update((ip[0].id, ip[1].id) for item, _ in items if item[0] in ("bypass", "name_bar") for ip in item[1].present)
@@ -5146,7 +5225,8 @@ def plan(patch, instances):
         if g["id"] not in placed and g["id"] != master:
             slots = own(g)
             chosen = _chain_panels(pp, g, slots, frozenset(seen), rank) if slots else None
-            if chosen is not None:                  # the chain on Program's controls alone (#889)
+            if chosen is not None:
+                chosen = _popped_panels(pp, g, slots, chosen, frozenset(seen), rank)                  # the chain on Program's controls alone (#889)
                 pages.append({"targets": 1, "top": False, "items": chosen[0], "more": False, "panels": chosen[1]})
                 seen.update((ip[0].id, ip[1].id) for item, _ in _every_item(pages[-1])
                             if item[0] in ("bypass", "name_bar") for ip in item[1].present)
@@ -5743,13 +5823,14 @@ def _whose(slot):
     return out
 
 
-def _items_nodes(pp, page, items, colour):
-    """(the nodes of a page's `items` [(item, frame)], the (instance id, parameter id) they lay out)."""
+def _items_nodes(pp, page, items, colour, size=(SIZE[0], PAGE_H)):
+    """(the nodes of a page's `items` [(item, frame)], the (instance id, parameter id) they lay out);
+    `size`: of the group they go in, which a dropdown's panel is kept inside."""
     nodes, cards, laid = [], [], set()
     headed = {_member(item[1]) for item, _ in items if item[0] == "head"}
     for item, frame in _beside_names(pp, items):
-        if item[0] == "row" and item[1].whose and _member(item[1]) not in headed:
-            item = ("row", _whose(item[1]))
+        if item[0] in ("row", "picker") and item[1].whose and _member(item[1]) not in headed:
+            item = (item[0], _whose(item[1]))
         nodes += _item_nodes(pp, page, item, frame, colour)
         if item[0] == "card" and len(item) > 2:
             cards.append((item, frame))
@@ -5758,48 +5839,58 @@ def _items_nodes(pp, page, items, colour):
     for item, frame in cards:                       # over the controls: a bypassed card's shade and hatch (#727),
         nodes, texts = _texts_apart(nodes, _under_head(frame))                  # and its names over those
         nodes += [_card_shade(page, item, frame), _card_hatch(page, item, frame, texts), *texts]
-    nodes += [_picker_panel(pp, _slot_name(page, item[1]), item[1], frame, colour)      # over everything of the page's
-              for item, frame in items if item[0] == "picker"]
+    nodes += _picker_panels(pp, page, items, colour, size)      # over everything of the page's
     return nodes, laid
+
+
+def _picker_panels(pp, page, items, colour, size):
+    return [_picker_panel(pp, _slot_name(page, item[1]), item[1], frame, colour, size)
+            for item, frame in items if item[0] == "picker"]
 
 
 def _picker_nodes(pp, name, slot, frame, colour, text):
     """A choice as one button (_popped): what it is over what it is on, and a mark that it opens; it
     shows and hides its panel (_picker_panel), as the Timing popout's does."""
     x, y, w, h = frame
-    inst, p = slot.params[0]
+    inst, p = slot.present[0]
     texts = dict(_steps(slot))
     now = str(inst.values.targets.get(p.id, p.default))
-    address = slot.addresses()[0]
+    addresses = slot.addresses()
     size = min(_size_for(t, w - 24, PICK_SIZES) for t in texts.values())
-    tag = "\n".join([address] + [f"{c}={t}" for c, t in texts.items()])
+    tag = "\n".join(["|".join(a or "-" for a in addresses)] + [f"{c}={t}" for c, t in texts.items()])
+    hidden = [prop("visible", "b", False)] if slot.params[0] is None else []      # the first tab is without it
+    shown = slot.params[0] is not None
     return [node("BUTTON", name + "_picker", frame, [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", name + PICKS),
-                                                     prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
-            label(name + "_name", text, (x, y + 3, w, 18), _size_for(text, w - 8, (12, 10, 9)), follow=_follow([slot], [text])),
+                                                     prop("script", "s", TIMING_SCRIPT), *hidden],
+                 values=value("x", 0) + value("touch", "false")),
+            label(name + "_name", text, (x, y + 3, w, 18), _size_for(text, w - 8, (12, 10, 9)), visible=shown, follow=_follow([slot], [text])),
             node("LABEL", name + "_picked", (x, y + 18, w - 18, h - 20),
                  [prop("outline", "b", False), prop("textSize", "i", size), prop("interactive", "b", False), prop("background", "b", False),
-                  prop("color", "c", COLOURS["text"]), prop("tag", "s", tag), prop("script", "s", PICKED_SCRIPT)],
-                 values=value("text", texts.get(now, "")), messages=osc(address, "ANY", receive=True, send=False)),
-            label(name + "_opens", "\u25be", (x + w - 22, y + 18, 18, h - 20), 14)]
+                  prop("color", "c", COLOURS["text"]), prop("tag", "s", tag), prop("script", "s", PICKED_SCRIPT), *hidden],
+                 values=value("text", texts.get(now, "")),
+                 messages="".join(osc(a, "ANY", receive=True, send=False) for a in dict.fromkeys(filter(None, addresses)))),
+            label(name + "_opens", "\u25be", (x + w - 22, y + 18, 18, h - 20), 14, visible=shown)]
 
 
-def _picker_panel(pp, name, slot, frame, colour):
+def _picker_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H)):
     """A picker's panel, hidden: its choices, big, a few a line, beside its button; a tap anywhere
-    else on the page closes it. Its lines are a grid's (CHOICE_SCRIPT), named as the row they stand for."""
+    else on the page closes it. Its lines are a grid's (CHOICE_SCRIPT), named as the row they stand for.
+    `size`: of the group it goes in, which it fills."""
     x, y, w, h = frame
     steps = _steps(slot)
     across = max(3, -(-len(steps) // 4))
     lines = [steps[i:i + across] for i in range(0, len(steps), across)]
     if len(lines) > 1 and len(lines[-1]) == 1:      # TouchOSC draws a one-step radio as two
         lines[-2:] = [lines[-2] + lines[-1]]
-    pw = min(SIZE[0] - 2 * MARGIN, max(map(len, lines)) * PICK_STEP_W + 2 * MARGIN)
-    each = min(PICK_STEP_H, (PAGE_H - 2 * MARGIN - BUTTON - MARGIN) // len(lines) - GAP)
+    wide, high = size
+    pw = min(wide - 2 * MARGIN, max(map(len, lines)) * PICK_STEP_W + 2 * MARGIN)
+    each = min(PICK_STEP_H, (high - 2 * MARGIN - BUTTON - MARGIN) // len(lines) - GAP)
     ph = BUTTON - GAP + len(lines) * (each + GAP) + MARGIN
-    px = x + w + GAP if x + w + GAP + pw <= SIZE[0] - MARGIN else x - GAP - pw if x - GAP - pw >= MARGIN else (SIZE[0] - pw) // 2
-    py = max(MARGIN, min(y - BUTTON, PAGE_H - MARGIN - ph))
+    px = x + w + GAP if x + w + GAP + pw <= wide - MARGIN else x - GAP - pw if x - GAP - pw >= MARGIN else (wide - pw) // 2
+    py = max(MARGIN, min(y - BUTTON, high - MARGIN - ph))
     panel, head = name + PICKS, _head_text(pp, slot)
     heading = slot.text if slot.text.lower().startswith(head.lower()) else f"{head} · {slot.text}"     # which mirror's fold
-    kids = [node("BUTTON", f"{panel}_shield", (0, 0, SIZE[0], PAGE_H),
+    kids = [node("BUTTON", f"{panel}_shield", (0, 0, wide, high),
                  [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False), prop("outline", "b", False),
                   prop("tag", "s", panel), prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
             node("BOX", f"{panel}_back", (px, py, pw, ph), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
@@ -5810,7 +5901,7 @@ def _picker_panel(pp, name, slot, frame, colour):
                           (px + MARGIN, py + BUTTON - GAP + k * (each + GAP), round((pw - 2 * MARGIN) * len(part) / max(map(len, lines))), each),
                           colour, named=False, steps=part)
         kids += made
-    return node("GROUP", panel, (0, 0, SIZE[0], PAGE_H), [prop("background", "b", False), prop("interactive", "b", True),
+    return node("GROUP", panel, (0, 0, wide, high), [prop("background", "b", False), prop("interactive", "b", True),
                                                           prop("visible", "b", False)], children=kids)
 
 
@@ -5830,7 +5921,7 @@ def _panel_nodes(pp, page, panels, colour):
     for n, items in panels["chains"]:
         if not items:
             continue
-        nodes, played = _items_nodes(pp, page, items, colour)      # an effect two chains share is in both groups, by one name:
+        nodes, played = _items_nodes(pp, page, items, colour, (w, h))      # an effect two chains share is in both groups, by one name:
                                                                     # a control's script looks for its parts in its own
         laid |= played
         inner.append(node("BOX", f"{page}_chain{n}_routes", (0, 0, 1, 1),

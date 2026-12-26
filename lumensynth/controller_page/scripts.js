@@ -219,21 +219,50 @@ B.BUS = (self, env) => {              // a Bus router's Program or Preview row: 
 };
 
 B.PICKED = (self, env) => {           // what a picker is on, on its button
-  let address = null, texts = null;
+  let addresses = null, texts = null, active = 1;
+  const heard = {};
+  const parse = () => {
+    if (texts !== null) return;
+    const [first, ...lines] = self.tag.split("\n");
+    addresses = first.split("|").map(lower);
+    texts = new Map(lines.map(l => [lower(l.slice(0, l.indexOf("="))), l.slice(l.indexOf("=") + 1)]));
+  };
   const show = choice => {
-    if (texts === null) {
-      const [first, ...lines] = self.tag.split("\n");
-      address = first;
-      texts = new Map(lines.map(l => [lower(l.slice(0, l.indexOf("="))), l.slice(l.indexOf("=") + 1)]));
-    }
     const t = choice === null || choice === undefined ? undefined : texts.get(lower(tostr(choice)));
     if (t !== undefined) self.values.text = t;
   };
-  env.onReceiveNotify = (key, value) => { if (key === "picked") show(value); };
+  function retarget(value) {
+    active = value[0];
+    const address = addresses[active - 1], has = address !== undefined && address !== "-";
+    const base = self.name.replace(/_picked$/, "");
+    for (const suffix of ["_picker", "_name", "_picked", "_opens"]) {
+      const part = self.parent.findByName(base + suffix);
+      if (!part) continue;
+      part.visible = has;
+      if (suffix === "_picker" && value[2] !== undefined) part.color = Color(value[2], value[3], value[4]);
+    }
+    const panel = self.parent.findByName(base + "_picker_panel");
+    if (panel) {
+      panel.visible = false;
+      for (const child of panel.children) child.notify("target", value);
+    }
+    if (has) show(heard[address]);
+  }
+  env.onReceiveNotify = (key, value) => {
+    parse();
+    if (key === "picked") {
+      if (addresses[active - 1] !== undefined) heard[addresses[active - 1]] = value;
+      show(value);
+    } else if (key === "target") retarget(value);
+  };
   env.onReceiveOSC = message => {
-    show(null);
-    if (lower(message[0]) !== lower(address)) return false;
-    if (message[1][0] !== undefined) show(message[1][0].value);
+    parse();
+    const path = lower(message[0]);
+    if (!addresses.includes(path)) return false;
+    if (message[1][0] !== undefined) {
+      heard[path] = message[1][0].value;
+      if (addresses[active - 1] === path) show(heard[path]);
+    }
     return true;
   };
 };
