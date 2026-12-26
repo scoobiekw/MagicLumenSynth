@@ -125,6 +125,10 @@ THUMBNAILS = "thumbnails.json"
 # Output is on air. Off, as the Shader manager's are (shader_thumbs.py): working out which are due
 # and reading them back costs the frame thread milliseconds in a large patch, mid-show.
 DEFAULT_THUMBNAILS = {"on_air": False}
+OSC_NAMES = "osc_names.json"
+# File > Settings > OSC addresses: whether what goes out over OSC, OSCQuery and to TouchOSC has the
+# names of 0.3 and earlier (old_names.py: colour, centre) in place of 0.4's. What comes in is taken by either.
+DEFAULT_OSC_NAMES = {"use_0_3": False}
 INPUTS = "inputs.json"
 # View > MIDI input and OSC input (#580, as Resolume has): off, mapped MIDI (and game controller)
 # controls and OSC control messages move nothing, for safety and while editing. Feedback still
@@ -440,6 +444,33 @@ def write_quality(folder, doc):
     """Keep the Quality setting (check_quality's; raises ValueError for one that won't do)."""
     doc = check_quality(doc)
     write_json(os.path.join(folder, QUALITY), doc)
+    return doc
+
+
+def check_osc_names(doc):
+    """The OSC addresses setting as it will be kept: {"use_0_3": bool}; left out, the default. Raises
+    ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_OSC_NAMES):
+        raise ValueError(f"the OSC addresses setting must have {sorted(DEFAULT_OSC_NAMES)}")
+    old = {**DEFAULT_OSC_NAMES, **doc}["use_0_3"]
+    if not isinstance(old, bool):
+        raise ValueError(f"whether the OSC addresses of 0.3 and earlier are used is true or false, not {old!r}")
+    return {"use_0_3": old}
+
+
+def read_osc_names(folder):
+    """The OSC addresses setting kept in the settings folder (osc_names.json), else
+    DEFAULT_OSC_NAMES (also for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_osc_names(read_json(os.path.join(folder, OSC_NAMES), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_OSC_NAMES)
+
+
+def write_osc_names(folder, doc):
+    """Keep the OSC addresses setting (check_osc_names's; raises ValueError for one that won't do)."""
+    doc = check_osc_names(doc)
+    write_json(os.path.join(folder, OSC_NAMES), doc)
     return doc
 
 

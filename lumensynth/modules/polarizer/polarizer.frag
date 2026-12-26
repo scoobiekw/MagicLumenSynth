@@ -46,7 +46,7 @@ uniform int plug_illumination, plug_sample;
 uniform int kind_illumination, kind_sample;
 
 uniform float polarizer_angle;
-uniform float analyser_angle;
+uniform float analyzer_angle;
 uniform float spin;             // accumulated, degrees
 uniform float extinction;
 uniform int reading;            // 0 thickness, 1 stress
@@ -129,7 +129,7 @@ void main()
 
     // The polarizers, in turns
     float p = (drive_polarizer_angle(polarizer_angle) + spin) / 360.0;
-    float phi = drive_analyser_angle(analyser_angle) / 360.0;
+    float phi = drive_analyzer_angle(analyzer_angle) / 360.0;
 
     // The plate the parameters make: retardance + wedge, at fast_axis
     float turn = wedge_angle / 360.0;

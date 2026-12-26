@@ -75,7 +75,7 @@ def test_marks_are_kept_in_library_json_by_module_id_and_unknown_ids_are_kept(tm
     root = tmp_path / "Shaders"
     assert shader_folders.marks(root) == {"hidden": frozenset(), "favourites": frozenset(), "last_import": frozenset()}
     shader_folders.set_marks(root, ["isf_glow", "isf_gone"], hidden=True)
-    shader_folders.set_marks(root, ["isf_tear"], favourite=True)
+    shader_folders.set_marks(root, ["isf_tear"], favorite=True)
     assert json.loads((root / "library.json").read_text(encoding="utf-8")) == {
         "hidden": ["isf_glow", "isf_gone"], "favourites": ["isf_tear"]}
     shader_folders.set_marks(root, ["isf_glow"], hidden=False)               # shown again: isf_gone, no file's, stays
@@ -99,7 +99,7 @@ def test_marks_made_at_once_are_all_kept(tmp_path):
     root = tmp_path / "Shaders"
     ids = [f"isf_{n}" for n in range(40)]
     threads = [threading.Thread(target=shader_folders.set_marks, args=(root, [i]), kwargs={"hidden": True}) for i in ids]
-    threads += [threading.Thread(target=shader_folders.set_marks, args=(root, [i]), kwargs={"favourite": True}) for i in ids]
+    threads += [threading.Thread(target=shader_folders.set_marks, args=(root, [i]), kwargs={"favorite": True}) for i in ids]
     for t in threads:
         t.start()
     for t in threads:
@@ -132,11 +132,11 @@ def test_favourites_get_a_submenu_first_under_shaders_and_are_marked_where_they_
     marks = {"hidden": frozenset({"isf_glow"}), "favourites": frozenset({"milkdrop_swirl", "isf_tear", "isf_glow", "isf_gone"})}
     menu = shader_folders.menu(ENTRIES, WHERE, marks)
     assert labels(menu)[0] == "★ Favorites" and menu[0]["favourites"] is True
-    # by name; a hidden favourite is hidden, a favourite no file has isn't offered
-    assert [(i["label"], i["module"], i["favourite"]) for i in menu[0]["items"]] == [
+    # by name; a hidden favorite is hidden, a favorite no file has isn't offered
+    assert [(i["label"], i["module"], i["favorite"]) for i in menu[0]["items"]] == [
         ("Swirl", "milkdrop_swirl", True), ("Tear", "isf_tear", True)]
-    assert submenu(menu, "ISF", "Glitch")[0]["favourite"] is True            # where it lives too (search ranks it)
-    assert "favourite" not in submenu(menu, "Shadertoy")[0]
+    assert submenu(menu, "ISF", "Glitch")[0]["favorite"] is True            # where it lives too (search ranks it)
+    assert "favorite" not in submenu(menu, "Shadertoy")[0]
     assert labels(shader_folders.menu(ENTRIES, WHERE, {"hidden": frozenset(), "favourites": frozenset()}))[0] == "ISF"
 
 
@@ -152,9 +152,9 @@ def test_the_managers_list_carries_the_marks_and_leaves_hidden_out_unless_asked(
     found = shader_manager.entries(registry(tmp_path), where)
     marks = {"hidden": frozenset({"isf_tear"}), "favourites": frozenset({"isf_glow"})}
     shown = shader_manager.marked(found, marks)
-    assert [(e["id"], e["hidden"], e["favourite"]) for e in shown] == [("isf_glow", False, True)]
+    assert [(e["id"], e["hidden"], e["favorite"]) for e in shown] == [("isf_glow", False, True)]
     every = shader_manager.marked(found, marks, hidden=True)
-    assert [(e["id"], e["hidden"], e["favourite"]) for e in every] == [("isf_glow", False, True), ("isf_tear", True, False)]
+    assert [(e["id"], e["hidden"], e["favorite"]) for e in every] == [("isf_glow", False, True), ("isf_tear", True, False)]
     assert "hidden" not in found[0]                                         # the cached list isn't changed
 
 
@@ -164,7 +164,7 @@ def test_marks_stay_with_a_file_moved_to_another_folder_of_its_kind(tmp_path):
     write(where["ISF"] / "Glitch" / "Tear.fs", FLAT % "1.0")
     write(where["ISF"] / "Glow.fs", FLAT % "0.5")
     shader_folders.set_marks(shader_folders.root(tmp_path), ["isf_tear"], hidden=True)
-    shader_folders.set_marks(shader_folders.root(tmp_path), ["isf_glow"], favourite=True)
+    shader_folders.set_marks(shader_folders.root(tmp_path), ["isf_glow"], favorite=True)
     (where["ISF"] / "Elsewhere").mkdir()
     (where["ISF"] / "Glitch" / "Tear.fs").rename(where["ISF"] / "Elsewhere" / "Tear.fs")
     (where["ISF"] / "Glow.fs").rename(where["ISF"] / "Elsewhere" / "Glow.fs")
@@ -173,7 +173,7 @@ def test_marks_stay_with_a_file_moved_to_another_folder_of_its_kind(tmp_path):
                 "folder": list(reg.folder(m))} for m in ("isf_tear", "isf_glow")]
     menu = shader_folders.menu(offered, where, shader_folders.marks(shader_folders.root(tmp_path)))
     assert modules(menu) == ["isf_glow", "isf_glow"]                        # ★ Favourites, then ISF › Elsewhere
-    assert submenu(menu, "ISF", "Elsewhere")[0]["favourite"] is True
+    assert submenu(menu, "ISF", "Elsewhere")[0]["favorite"] is True
 
 
 @pytest.mark.parametrize("move", [True, False])
@@ -181,7 +181,7 @@ def test_marks_go_with_the_shaders_folder_when_it_moves(tmp_path, move):
     settings, new = tmp_path / "settings", tmp_path / "Big" / "Shaders"
     write(shader_folders.folders(settings)["ISF"] / "Glow.fs", FLAT % "0.5")
     shader_folders.set_marks(shader_folders.root(settings), ["isf_glow", "isf_gone"], hidden=True)
-    shader_folders.set_marks(shader_folders.root(settings), ["isf_tear"], favourite=True)
+    shader_folders.set_marks(shader_folders.root(settings), ["isf_tear"], favorite=True)
     before = shader_folders.marks(shader_folders.root(settings))
     out = shader_import.relocate(settings, str(new), move=move)
     assert shader_folders.root(settings) == new
@@ -198,7 +198,7 @@ def test_moving_into_a_shaders_folder_with_marks_of_its_own_keeps_both(tmp_path)
     settings, new = tmp_path / "settings", tmp_path / "Other"
     shader_folders.set_marks(shader_folders.root(settings), ["isf_a"], hidden=True)
     shader_folders.set_marks(new, ["isf_b"], hidden=True)
-    shader_folders.set_marks(new, ["isf_c"], favourite=True)
+    shader_folders.set_marks(new, ["isf_c"], favorite=True)
     shader_import.relocate(settings, str(new), move=True)
     assert shader_folders.marks(new) == {"hidden": frozenset({"isf_a", "isf_b"}), "favourites": frozenset({"isf_c"}), "last_import": frozenset()}
 
@@ -209,7 +209,7 @@ def test_a_patch_using_a_hidden_module_opens_and_runs_it_and_the_add_menu_leaves
     write(where["ISF"] / "Tear.fs", FLAT % "1.0")
     write(where["ISF"] / "Glow.fs", FLAT % "0.5")
     shader_folders.set_marks(shader_folders.root(tmp_path), ["isf_tear"], hidden=True)
-    shader_folders.set_marks(shader_folders.root(tmp_path), ["isf_glow"], favourite=True)
+    shader_folders.set_marks(shader_folders.root(tmp_path), ["isf_glow"], favorite=True)
     ctx = standalone_context(330)
     try:
         with Host((32, 18), ctx=ctx, module_dirs=[TEST_MODULES], folder=str(tmp_path)) as host:
@@ -236,9 +236,9 @@ def test_the_app_marks_several_at_once_and_lists_them(tmp_path):
     app = App(settings)
     try:
         assert app.post("/api/shader_marks", {"ids": ["isf_tear", "isf_wave"], "hidden": True})["ok"] is True
-        assert app.post("/api/shader_marks", {"ids": ["isf_glow"], "favourite": True})["ok"] is True
+        assert app.post("/api/shader_marks", {"ids": ["isf_glow"], "favorite": True})["ok"] is True
         listed = app.json("/api/shaders")
-        assert [(e["id"], e["favourite"]) for e in listed["shaders"]] == [("isf_glow", True)]
+        assert [(e["id"], e["favorite"]) for e in listed["shaders"]] == [("isf_glow", True)]
         assert listed["hidden"] == 2
         every = app.json("/api/shaders?hidden=1")["shaders"]
         assert [(e["id"], e["hidden"]) for e in every] == [("isf_glow", False), ("isf_tear", True), ("isf_wave", True)]
@@ -301,6 +301,6 @@ def test_the_pane_marks_the_rows_picked_and_lists_hidden_ones_on_asking():
     pane = text[text.index("const shaderManagerPanel"):]
     pane = pane[:pane.index("  return {update};")]
     assert 'api("/api/shader_marks", {ids: these.map(e => e.id), [what]: on})' in pane
-    assert 'mark("hidden")' in pane and 'mark("favourite")' in pane
+    assert 'mark("hidden")' in pane and 'mark("favorite")' in pane
     assert '"&hidden=1"' in pane and "Show hidden" in pane
     assert '" hidden"' in pane and "★" in pane

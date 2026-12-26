@@ -436,8 +436,8 @@
       },
       "performance": {
         "radius": false,
-        "centre_x": false,
-        "centre_y": false
+        "center_x": false,
+        "center_y": false
       }
     },
     {
@@ -448,8 +448,8 @@
         "rotate": false,
         "spin": false,
         "zoom": false,
-        "centre_x": false,
-        "centre_y": false
+        "center_x": false,
+        "center_y": false
       }
     },
     {
@@ -631,7 +631,7 @@
       "params": {
         "mix": 0.0,
         "behind": "input",
-        "colour_mode": "input"
+        "color_mode": "input"
       }
     },
     {
@@ -825,7 +825,7 @@
       "params": {
         "mix": 0.0,
         "behind": "input",
-        "colour_mode": "input"
+        "color_mode": "input"
       }
     },
     {
@@ -4089,7 +4089,7 @@
           "name": "Kaleido X",
           "param": [
             "side_a_kaleido",
-            "centre_x"
+            "center_x"
           ]
         },
         {
@@ -4097,7 +4097,7 @@
           "name": "Kaleido Y",
           "param": [
             "side_a_kaleido",
-            "centre_y"
+            "center_y"
           ]
         },
         {
@@ -4692,7 +4692,7 @@
           "name": "Kaleido X",
           "param": [
             "side_b_kaleido",
-            "centre_x"
+            "center_x"
           ]
         },
         {
@@ -4700,7 +4700,7 @@
           "name": "Kaleido Y",
           "param": [
             "side_b_kaleido",
-            "centre_y"
+            "center_y"
           ]
         },
         {
@@ -5288,7 +5288,7 @@
           "name": "Twirl X",
           "param": [
             "fx_loop_twirl",
-            "centre_x"
+            "center_x"
           ]
         },
         {
@@ -5296,7 +5296,7 @@
           "name": "Twirl Y",
           "param": [
             "fx_loop_twirl",
-            "centre_y"
+            "center_y"
           ]
         },
         {
@@ -5336,7 +5336,7 @@
           "name": "Kaleido X",
           "param": [
             "fx_loop_kaleido",
-            "centre_x"
+            "center_x"
           ]
         },
         {
@@ -5344,7 +5344,7 @@
           "name": "Kaleido Y",
           "param": [
             "fx_loop_kaleido",
-            "centre_y"
+            "center_y"
           ]
         },
         {

@@ -110,7 +110,7 @@ All floats glide.
 | Light | `bandwidth` | Bandwidth | nm | 1–300 | 40 | log | – |
 | Light | `temperature` | Temperature (follows Stage white) | K | 1800–10000 | 5200 | linear | – |
 | Polarizers | `polarizer_angle` | Polarizer | deg | 0–180 | 0 | linear | ✓ |
-| Polarizers | `analyser_angle` | Analyser (from the polarizer: 90 crossed, 0 parallel) | deg | 0–180 | 90 | linear | ✓ |
+| Polarizers | `analyzer_angle` | Analyser (from the polarizer: 90 crossed, 0 parallel) | deg | 0–180 | 90 | linear | ✓ |
 | Polarizers | `spin` | Spin (rate: turns both polarizers) | deg/s | ±360 | 0 | linear | – |
 | Polarizers | `extinction` | Extinction (what crossed polarizers leak) | – | 0.0001–0.1 | 0.001 | log | – |
 | Sample | `reading` | Reading | choice | Thickness / Stress | Thickness | – | – |

@@ -12,7 +12,7 @@
   ],
   "parameters": [
     {"id": "view", "type": "choice", "choices": ["overlay", "input"], "default": "overlay", "group": "View"},
-    {"id": "key", "type": "choice", "choices": ["brightness", "colour", "motion"], "default": "brightness", "group": "Key",
+    {"id": "key", "type": "choice", "choices": ["brightness", "color", "motion"], "renamed_choices": {"colour": "color"}, "default": "brightness", "group": "Key",
      "tip": "What counts as active: brightness over the threshold, a color near the hue (click the dye in a Viewer showing this Tracker), or what changed from the frame before by over the threshold"},
     {"id": "threshold", "type": "float", "range": [0, 1], "default": 0.5, "group": "Key"},
     {"id": "auto", "type": "toggle", "default": false, "group": "Key",
@@ -30,7 +30,7 @@
     {"id": "dish_radius", "type": "float", "range": [0.05, 2], "default": 1, "group": "Dish"},
     {"id": "soften", "type": "float", "range": [0, 0.25], "default": 0.02, "group": "Mask",
      "tip": "Feathers the mask's edge over this radius, in half the picture's height (the Measurements stay hard-keyed)"},
-    {"id": "lost", "type": "choice", "choices": ["hold", "centre"], "default": "hold", "group": "Measure"},
+    {"id": "lost", "type": "choice", "choices": ["hold", "center"], "renamed_choices": {"centre": "center"}, "default": "hold", "group": "Measure"},
     {"id": "most", "type": "float", "range": [1, 64], "default": 8, "whole": true, "group": "Measure",
      "tip": "The number of blobs that reads 1 on the blobs Measurement"}
   ],

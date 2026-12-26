@@ -36,7 +36,7 @@ from passing_on import same  # noqa: E402
 from passing_on import turns  # noqa: E402
 from passing_on import wire  # noqa: E402
 
-CURVES = ("full_middle", "linear", "s_curve", "equal_power", "ease_centre")
+CURVES = ("full_middle", "linear", "s_curve", "equal_power", "ease_center")
 LANDED = ((0.0, "a"), (0.05, "a"), (0.95, "b"), (1.0, "b"))        # a crossfade, and the side it has landed on
 ALONE = [m for m in blends.SHARED if m != "intersect" and m not in masks.MODES]     # a layer on nothing is itself
 NOTHING = ["intersect", *masks.MODES]                               # ... is nothing: there is nothing to keep

@@ -12,7 +12,7 @@ uniform sampler2D in_picture;
 uniform int plug_picture;
 uniform int kind_picture;
 
-uniform float angle, radius, centre_x, centre_y;
+uniform float angle, radius, center_x, center_y;
 
 layout(location = 0) out vec4 picture;
 
@@ -35,7 +35,7 @@ void main()
     if (plug_picture == 0) { picture = vec4(0.0); return; }
     vec2 res = resolution;
     // (GL's y runs up: the contract's y is flipped into it)
-    vec2 centre = vec2(centre_x, 1.0 - centre_y) * res;
+    vec2 centre = vec2(center_x, 1.0 - center_y) * res;
     vec2 d = gl_FragCoord.xy - centre;
     float r = radius * res.y;
     float w = r > 0.0 ? max(1.0 - length(d) / r, 0.0) : 0.0;

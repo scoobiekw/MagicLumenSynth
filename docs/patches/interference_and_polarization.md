@@ -36,7 +36,7 @@ Point load (Pattern, circles) ─phase─► Sample ─► Photoelastic disc (Po
 | **Two sources** (Interference) | Light laser, 532 nm |
 | **Lens on glass** (Pattern) | zone plate (phase grows with the square of the distance from the center), Spacing 0.008 |
 | **Newton's rings** (Interference) | Light white, nm per cycle 280; Path offset on a free sine LFO, 0.07 Hz, Depth 0.12 (±1200 nm) |
-| **Quartz wedge** (Polarizer) | Polarizer 0°, Analyser 90° (crossed), Fast axis 45°, Wedge 1600 nm; Analyser on a free triangle LFO, 0.04 Hz, Depth 0.5 (0° to 180°) |
+| **Quartz wedge** (Polarizer) | Polarizer 0°, Analyzer 90° (crossed), Fast axis 45°, Wedge 1600 nm; Analyzer on a free triangle LFO, 0.04 Hz, Depth 0.5 (0° to 180°) |
 | **Point load** (Pattern) | circles, Spacing 0.5 |
 | **Photoelastic disc** (Polarizer) | Reading stress, Stress scale 400, crossed polarizers, Spin 6°/s |
 | **Mixer** | mode difference; Crossfade on a synced sine LFO, 8 bars, Depth 0.5 (0 to 1) |
@@ -88,7 +88,7 @@ Point load (Pattern, circles) ─phase─► Sample ─► Photoelastic disc (Po
 - On **Photoelastic disc**, lower Stress scale to 150: less stress, so only the first orders
   show, the brightest colors (yellow, magenta, blue). Then raise it to 800: the higher orders
   wash out to gray, as white light does past a few orders.
-- On **Quartz wedge**, take the LFO off and set Analyser to 90: the black band is zero
+- On **Quartz wedge**, take the LFO off and set Analyzer to 90: the black band is zero
   retardance, and each band of color out from it is one more order.
 
 ## With what's new

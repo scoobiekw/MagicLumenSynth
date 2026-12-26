@@ -252,7 +252,9 @@ _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 # Modules that were replaced: old id -> (the id and version that replaced it). Old patches name
 # them and always will, so they stay accepted; they aren't modules, so never offered for a new
 # instance. Spout Out and Syphon Out 0.1.0 were Video Out 0.1.0 tied to one platform.
-RENAMED = {"spout_out": ("video_out", "0.1.0"), "syphon_out": ("video_out", "0.1.0")}
+# One only respelled (0.4 spells ids the American way) has no version here: the pinned one, as it was.
+RENAMED = {"spout_out": ("video_out", "0.1.0"), "syphon_out": ("video_out", "0.1.0"),
+           "colour_map": ("color_map", None), "watercolour": ("watercolor", None)}
 
 MODULES_DIR = Path(__file__).resolve().parent / "modules"
 # Includes are found in the module's own folder, then in SHADERS_DIRS (prelude.py).
@@ -1302,7 +1304,7 @@ class Registry:
         module's id (RENAMED), at any version, gives the module that replaced it. A shader's pin to
         an earlier MINOR of the same text gives it at the later one (_same_text)."""
         if module_id in RENAMED:
-            module_id, version = RENAMED[module_id]
+            module_id, version = RENAMED[module_id][0], RENAMED[module_id][1] or version
         versions = self._modules.get(module_id)
         if not versions:
             raise ManifestError(f"unknown module {module_id!r}")

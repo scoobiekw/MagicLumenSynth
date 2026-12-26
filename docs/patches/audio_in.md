@@ -24,7 +24,7 @@ Audio In ──► (Measurements: Audio In/level, low, mid, high)
    │                │ Followers
    │      Grid (Pattern, polar grid) ◄── low: Zoom, high: Angle, level: Weight
    │                │
-   │      Colour ◄── mid: Hue shift ─────────────────────► Mixer A ┐
+   │      Color ◄─── mid: Hue shift ─────────────────────► Mixer A ┐
    ├─ Spectrum ─► Audio rings (ISF: spectrum) ─────────────► Mixer B ┴► Output (Mixer, add) ──► Video Out
    └─ Wave ─────► Audio rings (ISF: wave)
 ```
@@ -33,7 +33,7 @@ Audio In ──► (Measurements: Audio In/level, low, mid, high)
 |---|---|---|
 | **Audio In** | Device `settings`: the one chosen in the Audio settings; band edges 20, 250, 4000, 16000 Hz | publishes `Audio In/level`, `low`, `mid`, `high` |
 | **Grid** (Pattern) | polar grid, Spacing 0.08, Weight 0.25, Count 12 | Followers: `low` → Zoom (Depth 0.15), `high` → Angle (Depth 0.08), `level` → Weight (Depth 0.3) |
-| **Colour** (Color) | Saturation 1.5 | Follower: `mid` → Hue shift (Depth 0.4) |
+| **Color** (Color) | Saturation 1.5 | Follower: `mid` → Hue shift (Depth 0.4) |
 | **Audio rings** (ISF, carried in the patch) | Gain 1.5, Radius 0.3 | its `spectrum` and `wave` inputs wired from Audio In |
 | **Mixer** | mode add | |
 
@@ -60,7 +60,7 @@ Audio In ──► (Measurements: Audio In/level, low, mid, high)
 
 - Choose another device on **Audio In** (the list beside its Device), such as an output device
   "(what it plays)": then it hears what the computer plays.
-- Add a second **Audio In** on another device and point **Colour**'s Follower at its `mid`.
+- Add a second **Audio In** on another device and point **Color**'s Follower at its `mid`.
 - Wire **Wave** into a **Viewer** to see the waveform as the shader reads it.
 - Open a MilkDrop or NestDrop preset (File > Add shader): it follows the patch's first Audio In,
   or the one its **Audio In** parameter names.

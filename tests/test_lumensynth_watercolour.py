@@ -1,6 +1,6 @@
-"""The Watercolour effect (scoobiekw/MagicLumenSynth#875) through the headless Host: a wash that
+"""The Watercolor effect (scoobiekw/MagicLumenSynth#875) through the headless Host: a wash that
 flattens its picture (Quick, or Painted: the anisotropic Kuwahara filter it shares with Edges'
-Paint, shaders/LumenPaint.glsl), then watercolour's effects, each a change of pigment density d
+Paint, shaders/LumenPaint.glsl), then watercolor's effects, each a change of pigment density d
 (Bousseau, Kaplan, Thollot and Sillion 2006).
 
 Expected values come from the ticket's rules: a colour C as displayed (sRGB-encoded) at density d is
@@ -52,14 +52,14 @@ def encode(c):
 
 
 def render(ctx, picture=None, size=(W, H), t=1.0, swatch=None, seed=5, **params):
-    """Watercolour's output (linear, premultiplied, top row first) over an 8-bit `picture`
+    """Watercolor's output (linear, premultiplied, top row first) over an 8-bit `picture`
     (sRGB, straight alpha, stretched over the canvas) or a flat `swatch` ({r, g, b, a}, sRGB)."""
     receivers = Receivers()
     source = ({"id": "src", "module": "swatch", "params": swatch} if swatch is not None
               else {"id": "src", "module": "ndi_in", "params": {"fit": "stretch"}})
     with Host(size, ctx=ctx, receivers=receivers, module_dirs=[MODULES_DIR, TEST_MODULES], folder=None) as host:
         host.load_patch({"format": 4,
-                         "instances": [source, {"id": "fx", "module": "watercolour", "seed": seed, "params": params},
+                         "instances": [source, {"id": "fx", "module": "watercolor", "seed": seed, "params": params},
                                        {"id": "out1", "module": "video_out"}],
                          "wires": [{"from": ["src", "picture"], "to": ["fx", "picture"]},
                                    {"from": ["fx", "picture"], "to": ["out1", "picture"]}]})
@@ -101,7 +101,7 @@ def speckled(size, seed):
 # -- the module ---------------------------------------------------------------------------------
 
 def test_it_is_an_effect_under_process_with_two_washes_at_half_size():
-    m = load_manifest(MODULES_DIR / "watercolour")
+    m = load_manifest(MODULES_DIR / "watercolor")
     assert m.mix and [p.id for p in m.inputs] == ["picture"] and [p.id for p in m.outputs] == ["picture"]
     assert node_graph.category(m) == "Process"
     wash = m.parameter("wash")
@@ -114,8 +114,8 @@ def test_it_is_an_effect_under_process_with_two_washes_at_half_size():
 
 
 def test_the_shader_credits_the_paper():
-    for name in ("Watercolour.glsl", "watercolour.frag"):
-        text = (MODULES_DIR / "watercolour" / name).read_text(encoding="utf-8")
+    for name in ("Watercolor.glsl", "watercolor.frag"):
+        text = (MODULES_DIR / "watercolor" / name).read_text(encoding="utf-8")
         assert "Bousseau, Kaplan, Thollot and Sillion" in text and "NPAR 2006" in text, name
 
 
@@ -123,7 +123,7 @@ def test_the_painted_wash_and_edges_paint_are_one_copy():
     """Both include shaders/LumenPaint.glsl; neither module's folder has a filter of its own."""
     shared = (SHADERS_DIRS[0] / "LumenPaint.glsl").read_text(encoding="utf-8")
     assert "vec4 paint_filter(" in shared
-    for module, target in (("edges", "paint"), ("watercolour", "wash")):
+    for module, target in (("edges", "paint"), ("watercolor", "wash")):
         m = load_manifest(MODULES_DIR / module)
         assert any(p.target == target and shared in p.fragment for p in m.prepasses), module
         for path in (MODULES_DIR / module).iterdir():
@@ -161,7 +161,7 @@ def test_painteds_passes_run_only_while_painted_is_chosen(ctx):
     receivers = Receivers()
     with Host((W, H), ctx=ctx, receivers=receivers, module_dirs=[MODULES_DIR, TEST_MODULES], folder=None) as host:
         host.load_patch({"format": 4, "instances": [{"id": "src", "module": "swatch", "params": {"r": 0.5}},
-                                                    {"id": "fx", "module": "watercolour", "params": {"drift": 1.0}},
+                                                    {"id": "fx", "module": "watercolor", "params": {"drift": 1.0}},
                                                     {"id": "out1", "module": "video_out"}],
                          "wires": [{"from": ["src", "picture"], "to": ["fx", "picture"]},
                                    {"from": ["fx", "picture"], "to": ["out1", "picture"]}]})
@@ -299,7 +299,7 @@ def test_half_size_draws_the_same_picture_more_softly(ctx):
 
 
 def test_the_effects_are_sized_by_the_frames_height(ctx):
-    # the same picture on a canvas twice the size: shrunk back, it is the same watercolour
+    # the same picture on a canvas twice the size: shrunk back, it is the same watercolor
     settings = {"granulation": 0.0, "grain": 0.0}
     small = render(ctx, square((192, 128), 60)[0], size=(192, 128), **settings)
     large = render(ctx, square((384, 256), 120)[0], size=(384, 256), **settings)
@@ -311,17 +311,17 @@ def test_the_effects_are_sized_by_the_frames_height(ctx):
 
 def test_unplugged_it_is_transparent_black(ctx):
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=None) as host:
-        host.load_patch({"format": 4, "instances": [{"id": "fx", "module": "watercolour", "params": {"wash": "painted"}}]})
+        host.load_patch({"format": 4, "instances": [{"id": "fx", "module": "watercolor", "params": {"wash": "painted"}}]})
         host.run_frame()
         assert host.graph.instances["fx"].error is None
         assert np.allclose(host.read_output("fx"), 0.0)
 
 
 def test_it_holds_while_nothing_moves_and_draws_while_the_pooling_drifts(ctx):
-    assert may_hold(load_manifest(MODULES_DIR / "watercolour"))
+    assert may_hold(load_manifest(MODULES_DIR / "watercolor"))
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=None) as host:
         host.load_patch({"format": 4, "instances": [{"id": "src", "module": "swatch", "params": {"r": 0.5}},
-                                                    {"id": "fx", "module": "watercolour", "params": {"drift": 0.0}},
+                                                    {"id": "fx", "module": "watercolor", "params": {"drift": 0.0}},
                                                     {"id": "out1", "module": "video_out"}],
                          "wires": [{"from": ["src", "picture"], "to": ["fx", "picture"]},
                                    {"from": ["fx", "picture"], "to": ["out1", "picture"]}]})
@@ -338,7 +338,7 @@ def test_it_holds_while_nothing_moves_and_draws_while_the_pooling_drifts(ctx):
 
 def test_its_parameters_survive_a_save_and_osc(ctx):
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=None) as host:
-        host.load_patch({"format": 4, "instances": [{"id": "fx", "module": "watercolour"}]})
+        host.load_patch({"format": 4, "instances": [{"id": "fx", "module": "watercolor"}]})
         assert host.apply_control_message("/lumensynth/fx/wash", ["painted"])
         assert host.apply_control_message("/lumensynth/fx/rim/now", [3.0])
         assert host.apply_control_message("/lumensynth/fx/brush/norm/now", [1.0])

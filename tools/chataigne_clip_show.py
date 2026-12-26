@@ -119,7 +119,7 @@ def patch():
              ("rgb_shift", "rgb_shift", "RGB Shift", {"distance_r": 0.02, "distance_g": 0.02, "distance_b": 0.02,
                                                        "mix": 0.0}),
              ("blur", "blur", "Blur", {"amount": 0.0}),
-             ("colour", "color", "Colour", {})]
+             ("color", "color", "Color", {})]
     instances = clips + [
         _inst("deck_a", "router", "Deck A", program=1, preview=2, quantize="immediate"),
         _inst("deck_b", "router", "Deck B", program=1, preview=2, quantize="immediate"),
@@ -177,12 +177,12 @@ def zoom_keys(step=1.0, margin=1.01):
 # defaults at the Preset cues that recall them, so every curve agrees with the show at every time.
 # Zoom (None here) is filled in below, from Rotate: zoom_keys().
 MAPPINGS = [
-    ("Fade", "/lumensynth/colour/value/now", (0.0, 1.0), [(LEAD_IN, 0.0), (5.0, 1.0), (85.0, 1.0), (88.5, 0.0)]),
+    ("Fade", "/lumensynth/color/value/now", (0.0, 1.0), [(LEAD_IN, 0.0), (5.0, 1.0), (85.0, 1.0), (88.5, 0.0)]),
     ("Crossfade", "/lumensynth/mixer/crossfade/now", (0.0, 1.0),
      [(20.0, 0.0), (26.0, 1.0), (46.0, 1.0), (52.0, 0.0), (68.0, 0.0), (74.0, 1.0)]),
     ("Zoom", "/lumensynth/geometry/scale/now", (0.5, 2.5), None),         # zoom_keys(): fills the frame
     ("Rotate", "/lumensynth/geometry/rotate/now", (-30.0, 150.0), ROTATE),
-    ("Hue", "/lumensynth/colour/hue_shift/now", (-90.0, 90.0), [(30.0, 0.0), (40.0, 90.0), (62.0, -60.0),
+    ("Hue", "/lumensynth/color/hue_shift/now", (-90.0, 90.0), [(30.0, 0.0), (40.0, 90.0), (62.0, -60.0),
                                                                 (72.9, -60.0), (73.0, 0.0)]),
     ("Kaleidoscope", "/lumensynth/kaleidoscope/mix/now", (0.0, 1.0), [(24.0, 0.0), (28.0, 1.0), (40.0, 1.0),
                                                                       (44.0, 0.0)]),
@@ -216,7 +216,7 @@ SCRIPT = [
     (58.0, "RGB shift in", []),
     (64.0, "Geometry preset", [("/lumensynth/geometry/preset/recall", ["Default"]),
                                ("/lumensynth/geometry/edge", ["mirror"])]),    # the Default's edge is black
-    (73.0, "Colour preset", [("/lumensynth/colour/preset/recall", ["Default"])]),
+    (73.0, "Color preset", [("/lumensynth/color/preset/recall", ["Default"])]),
     (77.0, "Blur in", []),
 ]
 END = 89.0

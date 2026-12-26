@@ -133,10 +133,10 @@
       "params": {
         "light": "white",
         "wedge": 1600,
-        "analyser_angle": 90
+        "analyzer_angle": 90
       },
       "mods": {
-        "analyser_angle": {
+        "analyzer_angle": {
           "shape": "triangle",
           "sync": true,
           "rate": "4 bars",

@@ -29,7 +29,7 @@ Console pixel map (DMX In) ─┬─► Pixels on the rings (Mixer, intersect) �
 | **Console pixel map** (DMX In) | Art-Net, universe 0, start channel 1, RGB, 8 columns × 8 rows, rows from the top |
 | **Rings** (Pattern) | circles, Spacing 0.04; Zoom on a 2-bar triangle LFO |
 | **Pixels on the rings** (Mixer) | intersect, crossfade 0.5: the rings' shape in the map's colors |
-| **Through a strained disc** (Polarizer) | Reading stress, Stress scale 400, parallel polarizers (Analyser 0°), Spin 6°/s; the map wired into **Light** |
+| **Through a strained disc** (Polarizer) | Reading stress, Stress scale 400, parallel polarizers (Analyzer 0°), Spin 6°/s; the map wired into **Light** |
 | **Show** (Mixer) | alpha; crossfade on an 8-bar sine LFO, so the two take turns |
 
 ## Why it's built that way
@@ -54,5 +54,5 @@ Console pixel map (DMX In) ─┬─► Pixels on the rings (Mixer, intersect) �
 - Set **Order** to snake if your console's map runs back and forth row by row.
 - Set **Channels** to mono and **Columns** to 64, **Rows** to 1: a pixel bar's 64 dimmers as one
   row of light.
-- On the Polarizer, set Analyser to 90° (crossed): now only the stress colors pass, lit by the
+- On the Polarizer, set Analyzer to 90° (crossed): now only the stress colors pass, lit by the
   console.

@@ -97,7 +97,7 @@ A module's shader can include these files from `shaders/`. Changing one changes 
 | `LumenLight.glsl` | A Light's spectrum, and colors outside the display's range |
 | `LumenKey.glsl` | How Key and Tracker match a color |
 | `LumenSource.glsl` | Placing a received picture on the canvas |
-| `LumenPaint.glsl` | Edges' Paint and Watercolour's Painted wash: the edge flow and the anisotropic Kuwahara filter |
+| `LumenPaint.glsl` | Edges' Paint and Watercolor's Painted wash: the edge flow and the anisotropic Kuwahara filter |
 
 **Tests and credits**
 

@@ -85,8 +85,8 @@ def discs(*placed, w=1280, h=720, radius=60, background=WHITE):
 
 def test_a_colour_key_separates_two_coloured_discs():
     f = discs((RED, (480, 360)), (BLUE, (800, 360)))
-    red = tracking.measure(f, tracking.Settings(key="colour", hue=0.0, tolerance=0.08))
-    blue = tracking.measure(f, tracking.Settings(key="colour", hue=tracking.hue_of(BLUE), tolerance=0.08))
+    red = tracking.measure(f, tracking.Settings(key="color", hue=0.0, tolerance=0.08))
+    blue = tracking.measure(f, tracking.Settings(key="color", hue=tracking.hue_of(BLUE), tolerance=0.08))
     assert red.cx == pytest.approx(-0.25, abs=0.01) and blue.cx == pytest.approx(0.25, abs=0.01)
     assert red.area == pytest.approx(blue.area, rel=0.05) and red.area == pytest.approx((60 / 360) ** 2, rel=0.1)
 
@@ -94,9 +94,9 @@ def test_a_colour_key_separates_two_coloured_discs():
 def test_the_colour_key_goes_round_the_hue_circle_and_ignores_white_and_grey():
     f = discs((RED, (480, 360)))
     f[:, 1000:] = (128, 128, 128)                   # a grey band: no hue at all
-    m = tracking.measure(f, tracking.Settings(key="colour", hue=0.97, tolerance=0.05))
+    m = tracking.measure(f, tracking.Settings(key="color", hue=0.97, tolerance=0.05))
     assert m.cx == pytest.approx(-0.25, abs=0.01)
-    assert tracking.measure(discs(), tracking.Settings(key="colour", hue=0.0, tolerance=0.5)).area == 0
+    assert tracking.measure(discs(), tracking.Settings(key="color", hue=0.0, tolerance=0.5)).area == 0
 
 
 def test_hue_of_a_colour():
@@ -147,7 +147,7 @@ def test_a_clean_plate_with_invert_measures_what_got_darker():
 
 def test_the_colour_key_ignores_the_plate():
     f = discs((RED, (480, 360)))
-    m = tracking.measure(f, tracking.Settings(key="colour", hue=0.0, plate=tracking.plate(f)))
+    m = tracking.measure(f, tracking.Settings(key="color", hue=0.0, plate=tracking.plate(f)))
     assert m.cx == pytest.approx(-0.25, abs=0.01)       # a dye that stays still is still there
 
 

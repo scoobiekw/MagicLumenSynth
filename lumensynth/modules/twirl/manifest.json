@@ -13,9 +13,10 @@
      "tip": "How far the center turns; the turn falls off to none at the radius (positive: clockwise)"},
     {"id": "radius", "perform": true, "type": "float", "range": [0, 1.5], "default": 0.5, "group": "Twirl",
      "tip": "The twirl's size, in frame heights (0.5: its edge touches the top and bottom of a landscape frame)"},
-    {"id": "centre_x", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Twirl"},
-    {"id": "centre_y", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Twirl"}
+    {"id": "center_x", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Twirl"},
+    {"id": "center_y", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Twirl"}
   ],
+  "renamed": {"centre_x": "center_x", "centre_y": "center_y"},
   "mix": true,
   "passes": [
     {"fragment": "twirl.frag"}

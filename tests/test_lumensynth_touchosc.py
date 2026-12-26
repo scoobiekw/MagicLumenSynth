@@ -1835,7 +1835,7 @@ def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_o
         assert min(b - a for a, b in zip(columns, columns[1:])) >= 88       # near the widest a page has (PITCH_MAX)
     pads = {n: [paths(c)[:2] for c in group.findall("children/node") if c.get("type") == "XY"] for n, (_, group) in panels.items()}
     assert [[a.split("/")[2:4] for a in pad] for pad in pads[1]] == [
-        [["fx_loop_fb", "offset_x"], ["fx_loop_fb", "offset_y"]], [["fx_loop_twirl", "centre_x"], ["fx_loop_twirl", "centre_y"]]]
+        [["fx_loop_fb", "offset_x"], ["fx_loop_fb", "offset_y"]], [["fx_loop_twirl", "center_x"], ["fx_loop_twirl", "center_y"]]]
     assert len(pads[2]) == 1 and pads[3] == pads[4] == []
     sending = [a for n in tree(blob).iter("node") for a in paths(n) if a.endswith("/bypass") and "/fx_loop_" in a]
     assert sorted(sending) == sorted(f"/lumensynth/{i}/bypass" for chain in FX_CHAINS for i in chain)   # each once: the

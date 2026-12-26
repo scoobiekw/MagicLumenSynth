@@ -16,7 +16,7 @@ It also teaches **LFOs synced to the master clock**: each of the four LFOs lasts
 bars, so tap a tempo (or let Link lead) and the whole patch speeds up or slows down with it.
 
 What to look for: **Fringes** shows soft, pastel interference colors where the two patterns
-differ slowly, fading to white where they differ fast. **Colour** shows the same fringes
+differ slowly, fading to white where they differ fast. **Color** shows the same fringes
 saturated, their hues turning once round the color wheel every 8 bars. **Kaleidoscope** folds
 them into a turning star whose number of segments drifts up and down over 16 bars, one count
 crossfading into the next, while the fringes inside it flow the other way.
@@ -24,7 +24,7 @@ crossfading into the next, while the fringes inside it flow the other way.
 ## How it's built
 
 ```
-Spiral (Pattern, wavy lines) ─phase─► Fringes (Interference, white) ──► Colour (Color) ──► Kaleidoscope (Kaleidoscope) ──► Video Out
+Spiral (Pattern, wavy lines) ─phase─► Fringes (Interference, white) ──► Color (Color) ──► Kaleidoscope (Kaleidoscope) ──► Video Out
 Rings (Pattern, circles)     ─phase─►       beam A, beam B
 ```
 
@@ -33,7 +33,7 @@ Rings (Pattern, circles)     ─phase─►       beam A, beam B
 | **Spiral** (Pattern) | wavy lines (despite its name), Spacing 0.03, Spin 4°/s | |
 | **Rings** (Pattern) | circles, Spacing 0.03, Offset X 0.1 | Offset X, sine, 2 bars, Depth 0.1: the rings' center slides between −0.1 and 0.3 |
 | **Fringes** (Interference) | Light white, nm per cycle 300 | |
-| **Colour** (Color) | Saturation 1.8, Contrast 1.2 | Hue shift, rising saw, 8 bars, Depth 0.5: once round the wheel |
+| **Color** (Color) | Saturation 1.8, Contrast 1.2 | Hue shift, rising saw, 8 bars, Depth 0.5: once round the wheel |
 | **Kaleidoscope** (Kaleidoscope) | Segments 8, Whole off, Spin 0.05 turns/bar, Zoom 0.9, Source spin −0.125 turns/bar, Seam 0.2, Edge reflect | Segments, triangle, 16 bars, Depth 0.25: between about 2 and 14; Source zoom, triangle, 4 bars, Depth 0.078: about ×0.7 to ×1.4 |
 
 ## Why it's built that way
@@ -80,9 +80,9 @@ Rings (Pattern, circles)     ─phase─►       beam A, beam B
 - Unplug both beams. With nothing in Path or the beams, Interference draws straight tilt
   fringes (Fringe spacing of them across the picture): what the patterns were bending.
 - Set the Kaleidoscope's **Shape** to triangles: three mirrors, and the fringes' reflections
-  fill the whole frame; square gives four. Its **Centre** moves where the mirrors meet, and the
+  fill the whole frame; square gives four. Its **Center** moves where the mirrors meet, and the
   pattern turns and zooms about it.
-- Rewire the chain as Fringes → Kaleidoscope → Colour. The picture is the same: Color works on
+- Rewire the chain as Fringes → Kaleidoscope → Color. The picture is the same: Color works on
   each pixel alone and the Kaleidoscope only moves pixels, so these two can go in either order. A
   Mixer or a Feedback can't swap places so freely.
 
@@ -91,6 +91,6 @@ Rings (Pattern, circles)     ─phase─►       beam A, beam B
 - **A Group per stage, or one for the chain.** Spiral, Rings and Fringes are the same shape as
   the built-in **Fringes** Group (two Patterns' phases into Interference): place that from the
   Group library and Swap it for **Rings** or **Spirals** to change the source under the same
-  Colour and Kaleidoscope.
+  Color and Kaleidoscope.
 - **Feedback** after the Kaleidoscope, in Copies, would repeat the star inside itself, zoomed,
   a natural next step for a kaleidoscope.

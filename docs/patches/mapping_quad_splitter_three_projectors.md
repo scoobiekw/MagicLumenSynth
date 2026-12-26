@@ -38,7 +38,7 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
 
 | Module | Settings that matter |
 |---|---|
-| **Ramp**, **Grey ramp**, **Grid**, **Circles**, **Test picture** | as in [the three-projector patch](mapping_three_projector_blend.md) |
+| **Ramp**, **Gray ramp**, **Grid**, **Circles**, **Test picture** | as in [the three-projector patch](mapping_three_projector_blend.md) |
 | **Left / Middle / Right match** (Color) | neutral: Value, the RGB Gains and Gamma, to match one projector's brightness and color to the others |
 | **Quad splitter** (Mapping) | Width 3840, Height 2160, sender "Quad splitter"; three surfaces, each showing its own input (**Input** 1, 2, 3, from its match Color), pinned to its tile, with soft edges as in the table |
 
@@ -73,7 +73,7 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
   tile. In the Mapping pane's Output view, click **Right projector (tile 3)**'s top-left corner
   handle and nudge it up with the arrows (Shift for 10 px): the outline crosses into tile 1, so
   that light would land on the left projector. Ctrl+Z.
-- Set **Check: grey** in the Mapping pane head: each tile shows flat gray through its soft
+- Set **Check: gray** in the Mapping pane head: each tile shows flat gray through its soft
   edges. On the wall, the three should add up to one even gray.
 - Lower **Middle match**'s **Value** to 0.9: tile 2 dims. On a rig whose middle projector is
   brighter than the others, this matches it (use the projector's own menu first).

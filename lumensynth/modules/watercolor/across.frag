@@ -1,4 +1,4 @@
-// Watercolour's Painted wash, second of its edge flow's three passes (Watercolour.glsl): the
+// Watercolor's Painted wash, second of its edge flow's three passes (Watercolor.glsl): the
 // structure tensor blurred across, by shaders/LumenPaint.glsl.
 layout(location = 0) out vec4 across;
 

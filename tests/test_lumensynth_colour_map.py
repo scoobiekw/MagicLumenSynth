@@ -34,10 +34,10 @@ TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 96, 64                                           # 3:2, so a mistake with the aspect shows
 BLACK, RED, GREEN, BLUE, WHITE = (0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)
 # Custom's colours for these tests: black, red, green and blue, so each stop is easy to tell
-PRIMARIES = {"ramp": "custom", "colour_a": "#000000", "colour_b": "#ff0000", "colour_c": "#00ff00", "colour_d": "#0000ff"}
+PRIMARIES = {"ramp": "custom", "color_a": "#000000", "color_b": "#ff0000", "color_c": "#00ff00", "color_d": "#0000ff"}
 # a ramp that is black all the way, for looking at the lines alone (white, the default Line colour)
 ALL_BLACK = {"ramp": "custom", **{f"colour_{k}": "#000000" for k in "abcd"}}
-# the built-in ramps' four colours, as colour_map.frag's comment gives them
+# the built-in ramps' four colours, as color_map.frag's comment gives them
 BUILT_IN = {"fire": ["#000000", "#c21500", "#ffb400", "#ffffff"],
             "thermal": ["#00000a", "#8c0aa5", "#f58a0a", "#fffff0"],
             "ocean": ["#00061f", "#0a3f9e", "#19c2c2", "#eafff7"],
@@ -57,7 +57,7 @@ def make_host(ctx, source="grey_ramp", source_params=None, field=None, size=(W, 
     `field` is (module, output port, params) wired into Shift, at depth 1."""
     patch = {"format": 3,
              "instances": [{"id": "src", "module": source, "params": source_params or {}},
-                           {"id": "fx", "module": "colour_map", "params": params, "depth": {"shift": 1.0}},
+                           {"id": "fx", "module": "color_map", "params": params, "depth": {"shift": 1.0}},
                            {"id": "out1", "module": "video_out"}],
              "wires": [{"from": ["src", "picture"], "to": ["fx", "picture"]},
                        {"from": ["fx", "picture"], "to": ["out1", "picture"]}]}
@@ -133,8 +133,8 @@ def test_customs_four_colours_are_at_the_start_the_thirds_and_the_end(ctx, level
 
 def test_between_two_stops_the_colours_are_mixed_in_oklab(ctx):
     """Halfway from black to white in OKLab is lightness 0.5: a grey of 0.5 cubed in linear light."""
-    black_then_white = {"ramp": "custom", "colour_a": "#000000", "colour_b": "#000000",
-                        "colour_c": "#ffffff", "colour_d": "#ffffff"}
+    black_then_white = {"ramp": "custom", "color_a": "#000000", "color_b": "#000000",
+                        "color_c": "#ffffff", "color_d": "#ffffff"}
     flat(render(ctx, **grey(0.5), **black_then_white), srgb([0.125] * 3))
 
 
@@ -376,8 +376,8 @@ def test_lines_with_no_bands_or_fold_run_where_the_ramp_starts_again(ctx):
     assert light[:200].max() == 0 and light[280:].max() == 0
 
 
-def test_lines_take_the_line_colour(ctx):
-    got = render(ctx, size=(480, 300), bands=2.0, lines=0.01, line_colour="#00ff00", **ALL_BLACK)
+def test_lines_take_the_line_color(ctx):
+    got = render(ctx, size=(480, 300), bands=2.0, lines=0.01, line_color="#00ff00", **ALL_BLACK)
     flat(got[:, 239:241], GREEN)
     flat(got[:, :230], BLACK)
 
@@ -398,8 +398,8 @@ def test_a_black_part_of_the_picture_keeps_the_ramps_first_colour_to_its_rim(ctx
     """quadratic: a black disc whose rim rises smoothly into grey. Black sits on the ramp's start,
     which brightness can't cross, so the rim gets neither a line nor any of the ramp's last colour."""
     disc = {"source": "quadratic", "source_params": {"a": 4.0, "b": 4.0, "offset": -0.1}}
-    red_to_blue = {"ramp": "custom", "colour_a": "#ff0000", "colour_b": "#ff0000", "colour_c": "#0000ff", "colour_d": "#0000ff"}
-    with make_host(ctx, **disc, lines=0.01, line_colour="#00ff00", **red_to_blue) as host:
+    red_to_blue = {"ramp": "custom", "color_a": "#ff0000", "color_b": "#ff0000", "color_c": "#0000ff", "color_d": "#0000ff"}
+    with make_host(ctx, **disc, lines=0.01, line_color="#00ff00", **red_to_blue) as host:
         got = shown(host)
         black = brightness(host.read_output("src")) == 0
     assert 100 < black.sum() < black.size / 2           # the disc, and a rim round it
@@ -409,7 +409,7 @@ def test_a_black_part_of_the_picture_keeps_the_ramps_first_colour_to_its_rim(ctx
 def test_a_flat_picture_has_no_line_even_at_a_bands_edge(ctx):
     """A grey of 0.5 sits on the edge between Bands 2's two steps, black and blue: it is all one
     of them (which, a rounding decides), with none of the line's green."""
-    got = render(ctx, bands=2.0, lines=0.01, line_colour="#00ff00", **grey(0.5), **PRIMARIES)
+    got = render(ctx, bands=2.0, lines=0.01, line_color="#00ff00", **grey(0.5), **PRIMARIES)
     assert np.ptp(got, axis=(0, 1)).max() < 1e-6
     assert got[..., :2].max() < 1e-3
 
@@ -420,7 +420,7 @@ def test_a_hard_edge_in_the_picture_gets_no_line_and_no_other_bands_colour(ctx):
     second band, Custom's red, to its rim."""
     a = ((0.49 + 0.055) / 1.055) ** 2.4                 # white at this alpha is 0.49 bright over black
     with make_host(ctx, size=(100, 60), source="plate", source_params={"a": a}, bands=4.0, lines=0.01,
-                   line_colour="#00ff00", **PRIMARIES) as host:
+                   line_color="#00ff00", **PRIMARIES) as host:
         got = shown(host)
         inside = host.read_output("src")[..., 3] > 0
     assert inside[15:45, 25:50].all() and inside.sum() == 30 * 25
@@ -444,7 +444,7 @@ def test_a_whole_cycle_step_in_shifts_field_shows_nothing(ctx):
     as an unwrapped phase steps. With Fold off a whole cycle on is the same colour, so the picture
     is flat; folded it takes two cycles to come round, and one turns the ramp round: band 1 of 4,
     red, becomes band 2, green."""
-    look = dict(bands=4.0, lines=0.01, line_colour="#00ff00", **grey(0.4), **PRIMARIES)
+    look = dict(bands=4.0, lines=0.01, line_color="#00ff00", **grey(0.4), **PRIMARIES)
     flat(render(ctx, field=("phase_source", "phase", {"seam": 1.0}), fold=False, **look), RED, 1e-3)
     flat(render(ctx, field=("phase_source", "phase", {"seam": 2.0}), **look), RED, 1e-3)
     turned = render(ctx, field=("phase_source", "phase", {"seam": 1.0}), **look)
@@ -492,7 +492,7 @@ def test_alpha_is_kept(ctx):
 
 def test_unplugged_it_is_transparent_black(ctx):
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=None) as host:
-        host.load_patch({"format": 3, "instances": [{"id": "fx", "module": "colour_map"}]})
+        host.load_patch({"format": 3, "instances": [{"id": "fx", "module": "color_map"}]})
         host.run_frame()
         assert host.graph.instances["fx"].error is None
         assert not host.read_output("fx").any()
@@ -522,11 +522,11 @@ def test_the_add_menu_lists_it_with_the_effects(ctx):
     with make_host(ctx) as host:
         menu = node_graph.describe(host)["menu"]
     process = next(g for g in menu if g["label"] == "Process")
-    assert any(i.get("module") == "colour_map" and i["label"] == "Colour map" for i in process["items"])
+    assert any(i.get("module") == "color_map" and i["label"] == "Colour map" for i in process["items"])
 
 
 def test_its_parameters_are_the_tickets_and_a_few_are_marked_for_performance():
-    m = Registry((MODULES_DIR,)).get("colour_map")
+    m = Registry((MODULES_DIR,)).get("color_map")
     assert [p.id for p in m.parameters if p.perform] == ["cycles", "shift", "cycle", "bands"]
     ramp, cycles, shift, cycle, bands = (m.parameter(p) for p in ("ramp", "cycles", "shift", "cycle", "bands"))
     assert ramp.choices[0] == "spectrum" and ramp.choices[-1] == "custom" and set(BUILT_IN) < set(ramp.choices)
@@ -536,5 +536,5 @@ def test_its_parameters_are_the_tickets_and_a_few_are_marked_for_performance():
     assert shift.field and shift.range == (0.0, 1.0)
     assert cycle.rate and cycle.per_bar and cycle.default == 0.0
     assert bands.whole and bands.default == 0.0
-    assert m.mix and [p.id for p in m.parameters if p.type == "color"] == ["colour_a", "colour_b", "colour_c", "colour_d",
-                                                                             "line_colour"]
+    assert m.mix and [p.id for p in m.parameters if p.type == "color"] == ["color_a", "color_b", "color_c", "color_d",
+                                                                             "line_color"]

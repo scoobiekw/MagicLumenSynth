@@ -3,7 +3,7 @@
 `patches/camera_clean_plate.json` · **File > Open patch > Live input > Camera: clean plate, walk in to cut** · [All guides](README.md)
 
 Needs a camera pointed at a space you can walk into and out of. The most involved patch: it
-uses ideas from [Camera: your hand](camera_hand.md), [a colour key](camera_colour_key.md) and
+uses ideas from [Camera: your hand](camera_hand.md), [a color key](camera_color_key.md) and
 [Bus Router](bus_router.md).
 
 ## What it teaches

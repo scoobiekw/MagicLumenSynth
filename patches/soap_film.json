@@ -23,7 +23,7 @@
               ],
               "children": [
                 {
-                  "pane": "viewer:view_colours"
+                  "pane": "viewer:view_colors"
                 },
                 {
                   "pane": "viewer:view_path"
@@ -102,7 +102,7 @@
       }
     },
     {
-      "id": "colours",
+      "id": "colors", "was": "colours",
       "name": "Soap film",
       "module": "interference",
       "seed": 2,
@@ -122,7 +122,7 @@
       }
     },
     {
-      "id": "view_colours",
+      "id": "view_colors", "was": "view_colours",
       "name": "Soap film",
       "module": "viewer",
       "params": {
@@ -145,13 +145,13 @@
         "path"
       ],
       "to": [
-        "colours",
+        "colors",
         "path"
       ]
     },
     {
       "from": [
-        "colours",
+        "colors",
         "picture"
       ],
       "to": [
@@ -161,11 +161,11 @@
     },
     {
       "from": [
-        "colours",
+        "colors",
         "picture"
       ],
       "to": [
-        "view_colours",
+        "view_colors",
         "picture"
       ]
     },

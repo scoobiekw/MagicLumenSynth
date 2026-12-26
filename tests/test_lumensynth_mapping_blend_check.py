@@ -60,7 +60,7 @@ def test_off_is_the_default_and_an_unwired_mapping_then_sends_black(host):
     assert f[..., :3].max() == 0
 
 
-@pytest.mark.parametrize("check, level", [("white", 1.0), ("grey", 0.18)])
+@pytest.mark.parametrize("check, level", [("white", 1.0), ("gray", 0.18)])
 def test_two_mappings_with_opposite_soft_edges_sum_to_the_check_colour(host, check, level):
     left = [{"from": [[0, 0], [0.6, 0], [0.6, 1], [0, 1]], "soft": [0, 1 / 3, 0, 0]}]
     right = [{"from": [[0.4, 0], [1, 0], [1, 1], [0.4, 1]], "soft": [1 / 3, 0, 0, 0]}]

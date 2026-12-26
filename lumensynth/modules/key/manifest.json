@@ -19,7 +19,7 @@
      "tip": "How much further from the key color than tolerance a color is kept wholly: between, it is partly kept"},
     {"id": "screen", "type": "choice", "choices": ["green", "blue", "picked"], "default": "green", "group": "Chroma",
      "tip": "The key color: a green or a blue screen, or key color (clicking the screen in a Viewer showing this Key picks it)"},
-    {"id": "key_colour", "type": "color", "default": "#00b140", "group": "Chroma",
+    {"id": "key_color", "type": "color", "default": "#00b140", "group": "Chroma",
      "tip": "The color keyed out when screen is picked; clicking the screen in a Viewer showing this Key sets it"},
     {"id": "spill", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Chroma",
      "tip": "Spill suppression: how much of the key color is taken out of what is kept (a green fringe turns gray)"},
@@ -50,6 +50,7 @@
     {"id": "view", "type": "choice", "choices": ["result", "matte", "checkerboard"], "default": "result", "group": "View",
      "tip": "What the picture output shows: the keyed picture, the matte, or the key over a checkerboard to tune against"}
   ],
+  "renamed": {"key_colour": "key_color"},
   "passes": [
     {"fragment": "key.frag", "include": ["LumenKey.glsl"]}
   ],

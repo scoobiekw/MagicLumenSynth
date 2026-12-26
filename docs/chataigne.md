@@ -69,13 +69,13 @@ What it does:
 | 46 s | Take A again | `/lumensynth/deck_a/take`: back to the first clip, off air (the crossfade is on B), so the Twirl plays on it |
 | 58 s | RGB shift in | the state of the show, as at 24 s |
 | 64 s | Geometry preset | `/lumensynth/geometry/preset/recall "Default"`: the zoom and turn snap back, as the Zoom and Rotate curves do (and the edge back to mirror) |
-| 73 s | Colour preset | `/lumensynth/colour/preset/recall "Default"`: the hue snaps back, as the Hue curve does |
+| 73 s | Color preset | `/lumensynth/color/preset/recall "Default"`: the hue snaps back, as the Hue curve does |
 | 77 s | Blur in | the state of the show, as at 24 s |
 | 89 s | End | `/lumensynth/transport/pause`; the clips stop following it, so they loop on their own again |
-| 2–5 s, 85–88.5 s | **Fade** (Mapping) | Colour's Value 0 → 1, and back to 0 |
+| 2–5 s, 85–88.5 s | **Fade** (Mapping) | Color's Value 0 → 1, and back to 0 |
 | 20–26, 46–52, 68–74 s | **Crossfade** | the Mixer, Deck A → B → A → B |
 | 2–64 s | **Zoom**, **Rotate** | Geometry's rotation (0 → 120°) and scale (1 → 2.06), zoomed always enough for the turned picture to fill the frame; back to 1 and 0° at 64 s |
-| 30–73 s | **Hue** | Colour's hue shift, back to 0 at 73 s |
+| 30–73 s | **Hue** | Color's hue shift, back to 0 at 73 s |
 | 24–44 s | **Kaleidoscope**, **Kaleidoscope turn** | its Mix 0 → 1 → 0, and its rotation |
 | 44–60 s | **Twirl**, **Twirl angle** | its Mix, and its angle one way then the other |
 | 58–72 s | **RGB shift**, **RGB shift turn** | its Mix, and its rotation |

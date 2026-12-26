@@ -205,7 +205,8 @@ class TouchOscServer:
         self.poll, self.idle = poll, idle
         self.lock = threading.RLock()
         self.peers = []
-        self._whole = (None, None)          # (version, its "s" body): encoded once for every iPad
+        self._whole = (None, None)          # ((version, old_names), its "s" body): encoded once for every iPad
+        self.old_names = lambda: None       # the names to serve by (use_old_names)
         self.sock = None
         self.port = None
         self.error = ""                     # why it can't serve on its port
@@ -271,11 +272,24 @@ class TouchOscServer:
             if wanted:
                 self.layout.refresh()
 
+    def _named(self, n):
+        """Node `n` by the names of 0.3 and earlier, where TouchOSC is to have those (old_names.py)."""
+        names = self.old_names()
+        return n if names is None else names.node(n)
+
+    def use_old_names(self, names):
+        """`names()`: the old_names.Names to serve by, or None for those of now. Everyone connected
+        is due the whole layout again."""
+        with self.lock:
+            self.old_names = names
+            for peer in self.peers:
+                peer.version = None
+
     def _whole_body(self, due):
-        version, body = self._whole
-        if version != due.version:
-            body = WHOLE + touchosc_wire.document(for_touchosc(due.root))   # without the web's THUMBs
-            self._whole = (due.version, body)
+        (made, body), wanted = self._whole, (due.version, self.old_names)
+        if made != wanted:
+            body = WHOLE + touchosc_wire.document(self._named(for_touchosc(due.root)))   # without the web's THUMBs
+            self._whole = (wanted, body)
         return body
 
     # ------------------------------------------------------------ peers
@@ -326,7 +340,7 @@ class TouchOscServer:
         elif isinstance(due, Whole):
             bodies = [self._whole_body(due)]
         else:
-            bodies = [UPDATE + touchosc_wire.node(for_touchosc(n)) for _, nodes in due.changes for n in nodes]
+            bodies = [UPDATE + touchosc_wire.node(self._named(for_touchosc(n))) for _, nodes in due.changes for n in nodes]
         if due is not None:
             peer.version = due.version
         for body in bodies + [NOTHING]:

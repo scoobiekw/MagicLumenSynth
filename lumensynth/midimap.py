@@ -97,6 +97,7 @@ from . import dmx as dmx_in
 from . import gamepad
 from .messages import address_key
 from .modulators import NORM_SETTINGS
+from .old_names import american
 from .params import SCALES
 from .store import read_json
 from .store import write_json
@@ -224,7 +225,7 @@ class MidiMap:
         False if there was none."""
         target, args = address_key(str(address)), list(args or [])
         with self._lock:
-            kept = [m for m in self._mappings if self._key(m) != (target, args, value)
+            kept = [m for m in self._mappings if self._key(m) != self._target_key(target, args, value)
                     or kind not in (None, _family(m))]
             if len(kept) == len(self._mappings):
                 return False
@@ -243,7 +244,7 @@ class MidiMap:
                                      ("fine", fine)) if v is not None}
         target, args, value = self._target(address, args, value)
         with self._lock:
-            old = next((m for m in self._mappings if self._key(m) == (target, args, value) and _family(m) == DMX), None)
+            old = next((m for m in self._mappings if self._key(m) == self._target_key(target, args, value) and _family(m) == DMX), None)
             if old is None:
                 if not {"port", "universe", "channel"} <= set(changes):
                     raise ValueError(f"no DMX channel is mapped to {address}: give its protocol, universe and channel")
@@ -267,7 +268,7 @@ class MidiMap:
         target, args = address_key(str(address)), list(args or [])
         changes = {k: v for k, v in (("deadzone", deadzone), ("invert", invert), ("mode", mode)) if v is not None}
         with self._lock:
-            m = next((m for m in self._mappings if self._key(m) == (target, args, value)
+            m = next((m for m in self._mappings if self._key(m) == self._target_key(target, args, value)
                       and m["message"] == "axis"), None)
             if m is None:
                 raise ValueError(f"no game controller axis is mapped to {address}")
@@ -300,7 +301,11 @@ class MidiMap:
         channel's: "universe", "channel" and "fine"; see the module docstring), with "args" for a Trigger fired with arguments or "value" for a
         value's."""
         with self._lock:
-            return [dict(m) for m in self._mappings]
+            found = [dict(m) for m in self._mappings]
+        for m in found:                     # one learned in 0.3, as the running patch calls its target now
+            if american(m["target"]) != m["target"]:
+                m["target"] = self.host.address_now(m["target"])
+        return found
 
     # ------------------------------------------------------------ messages
     def message(self, port, status, d1, d2):
@@ -391,7 +396,7 @@ class MidiMap:
         mapping = {"target": target, **({"args": args} if args else {}),
                    **({"value": value} if value is not None else {}), **control}
         self._mappings = [m for m in self._mappings
-                          if not (self._key(m) == (target, args, value) and _family(m) == _family(mapping))
+                          if not (self._key(m) == self._target_key(target, args, value) and _family(m) == _family(mapping))
                           and self._control(m) != self._control(mapping)] + [mapping]
         self._learning = None
         self._write()
@@ -662,7 +667,12 @@ class MidiMap:
 
     @staticmethod
     def _key(m):
-        return m["target"], m.get("args", []), m.get("value")
+        """What a mapping drives, the same by a 0.3 name as by the one now (old_names.py)."""
+        return MidiMap._target_key(m["target"], m.get("args", []), m.get("value"))
+
+    @staticmethod
+    def _target_key(target, args, value):
+        return american(target), args, american(value) if isinstance(value, str) else value
 
     @staticmethod
     def _control(m):

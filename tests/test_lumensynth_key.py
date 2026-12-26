@@ -132,7 +132,7 @@ class Rig:
 
 def test_a_green_screen_keys_to_the_worked_alpha_at_its_edge(ctx):
     pic = columns(GREEN, HALF, GREY)
-    with Rig(ctx, pic, key="chroma", screen="picked", key_colour=GREEN_HEX, tolerance=0.1, softness=0.2, spill=0) as r:
+    with Rig(ctx, pic, key="chroma", screen="picked", key_color=GREEN_HEX, tolerance=0.1, softness=0.2, spill=0) as r:
         r.frames()
         m = r.matte()
         assert m[60, mid(0, 3)] == pytest.approx(0, abs=1e-3)                 # the screen
@@ -149,7 +149,7 @@ def test_a_green_screen_keys_to_the_worked_alpha_at_its_edge(ctx):
 
 def test_softness_0_is_a_hard_key_at_the_tolerance(ctx):
     pic = columns(GREEN, HALF, GREY)
-    with Rig(ctx, pic, key="chroma", screen="picked", key_colour=GREEN_HEX, tolerance=0.2, softness=0, spill=0) as r:
+    with Rig(ctx, pic, key="chroma", screen="picked", key_color=GREEN_HEX, tolerance=0.2, softness=0, spill=0) as r:
         r.frames()
         m = r.matte()
         assert m[60, mid(1, 3)] == 0                                          # 0.17702 is under 0.2
@@ -162,7 +162,7 @@ def test_spill_suppression_takes_the_green_cast_out_of_an_edge_pixel(ctx):
     pic = columns(GREEN, HALF, GREY)
     # HALF's chroma lies wholly toward the green, so all of it goes: grey at its luminance,
     # Y = (0.2126 x 64 + 0.7152 x 152 + 0.0722 x 96) / 255 = 0.50686
-    with Rig(ctx, pic, key="chroma", screen="picked", key_colour=GREEN_HEX, tolerance=0.1, softness=0.2, spill=1) as r:
+    with Rig(ctx, pic, key="chroma", screen="picked", key_color=GREEN_HEX, tolerance=0.1, softness=0.2, spill=1) as r:
         r.frames()
         p = r.picture()[60, mid(1, 3)]
         assert np.allclose(encode(p[:3] / p[3]), 0.50686, atol=2e-3)
@@ -188,13 +188,13 @@ def test_a_chroma_key_keys_a_darker_and_a_lighter_part_of_the_screen(ctx):
     # the same chroma, brighter or darker by a grey: (80, 216, 120) and (0, 136, 40) are the
     # screen (40, 176, 80) plus and minus 40 on every channel, so their Cb and Cr are its
     pic = columns((80, 216, 120), (0, 136, 40), GREY)
-    with Rig(ctx, pic, key="chroma", screen="picked", key_colour="#28b050", tolerance=0.05, softness=0, spill=0) as r:
+    with Rig(ctx, pic, key="chroma", screen="picked", key_color="#28b050", tolerance=0.05, softness=0, spill=0) as r:
         r.frames()
         m = r.matte()
         assert m[60, mid(0, 3)] == 0 and m[60, mid(1, 3)] == 0 and m[60, mid(2, 3)] == 1
 
 
-def test_clicking_the_screen_in_a_viewer_picks_the_key_colour(ctx):
+def test_clicking_the_screen_in_a_viewer_picks_the_key_color(ctx):
     teal = (0, 128, 128)
     pic = columns(teal, GREY)
     with Rig(ctx, pic, key="chroma", screen="green", tolerance=0.05, softness=0, spill=0) as r:
@@ -203,14 +203,14 @@ def test_clicking_the_screen_in_a_viewer_picks_the_key_colour(ctx):
         x = mid(0, 2) / W * 2 - 1
         assert r.host.apply_control_message("/lumensynth/key1/pick", [x, 0.0])
         values = r.host.graph.instances["key1"].values.targets
-        assert values["key_colour"] == "#008080" and values["screen"] == "picked"
+        assert values["key_color"] == "#008080" and values["screen"] == "picked"
         r.frames()
         assert r.matte()[60, mid(0, 2)] == 0 and r.matte()[60, mid(1, 2)] == 1
         # beside the edge, where one of the five columns picked from is the grey: still the teal
-        r.set(key_colour="#000000")
+        r.set(key_color="#000000")
         x = (W // 2 - 2 + 0.5) / W * 2 - 1
         assert r.host.apply_control_message("/lumensynth/key1/pick", [x, 0.0])
-        assert r.host.graph.instances["key1"].values.targets["key_colour"] == "#008080"
+        assert r.host.graph.instances["key1"].values.targets["key_color"] == "#008080"
 
 
 # -- luma -------------------------------------------------------------------------------------
@@ -373,7 +373,7 @@ def test_clip_and_invert(ctx):
 
 def test_the_views_show_the_matte_and_the_key_over_a_checkerboard(ctx):
     pic = columns(GREEN, GREY)
-    with Rig(ctx, pic, key="chroma", screen="picked", key_colour=GREEN_HEX, tolerance=0.1, softness=0, spill=0) as r:
+    with Rig(ctx, pic, key="chroma", screen="picked", key_color=GREEN_HEX, tolerance=0.1, softness=0, spill=0) as r:
         r.set(view="matte")
         r.frames()
         p = r.picture()

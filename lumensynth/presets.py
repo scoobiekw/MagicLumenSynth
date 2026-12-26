@@ -30,15 +30,19 @@ newer build, or with a Preset that isn't one is refused before anything is writt
 module this copy doesn't have are skipped and listed.
 """
 import json
+import logging
 import os
 import re
+import shutil
 
 from .manifest import BYPASS
 from .manifest import HALF_SIZE
+from .manifest import RENAMED
 from .store import MAX_NAME
 from .store import Library
 from .store import check_name
 
+log = logging.getLogger(__name__)
 _HOSTS = (BYPASS, HALF_SIZE)      # the host's switches a Preset leaves alone
 
 PRESETS = "presets"             # the folder in the settings folder
@@ -54,6 +58,18 @@ class Presets:
     def __init__(self, folder):
         """folder: the settings folder; None keeps no Presets (saving one raises ValueError)."""
         self.folder = folder
+        self._respell()
+
+    def _respell(self):
+        """Copy the Presets kept under a module's id of 0.3 (manifest.RENAMED's respelled ones) to
+        its id now, once: 0.3 still finds its own."""
+        for old, (now, version) in RENAMED.items() if self.folder is not None else ():
+            was, to = (os.path.join(self.folder, PRESETS, m) for m in (old, now))
+            if version is None and os.path.isdir(was) and not os.path.exists(to):
+                try:
+                    shutil.copytree(was, to)
+                except OSError as e:
+                    log.warning("couldn't copy the Presets of %s to %s: %s", old, now, e)
 
     def library(self, module_id):
         if self.folder is None:
@@ -90,7 +106,7 @@ class Presets:
             raise ValueError(f'{m.name} has no Preset called "{name}"') from None
         except OSError as e:
             raise ValueError(f'can\'t read the Preset "{name}": {e}') from None
-        if preset.get("module", m.id) != m.id:
+        if _now(preset.get("module", m.id)) != m.id:
             raise ValueError(f'"{name}" is a Preset of {preset.get("module")}, not {m.id}')
         apply(inst.values, preset)
 
@@ -102,7 +118,7 @@ class Presets:
             entries = os.listdir(os.path.join(self.folder, PRESETS))
         except OSError:
             return []
-        return sorted(e for e in entries if os.path.isdir(os.path.join(self.folder, PRESETS, e)))
+        return sorted(e for e in entries if _now(e) == e and os.path.isdir(os.path.join(self.folder, PRESETS, e)))
 
     def export_doc(self):
         """Every saved Preset, as a presets file (Export presets…). One that can't be read is
@@ -171,14 +187,21 @@ def check_file(doc):
     for mid, named in presets.items():
         if not isinstance(named, dict) or not isinstance(mid, str) or not _MODULE_ID.match(mid):
             raise ValueError(f"this presets file's {mid!r} isn't a module's Presets")
-        out[mid] = []
+        now = _now(mid)
+        kept = out.setdefault(now, [])
         for name, preset in named.items():
             name = check_name(name)
             if not isinstance(preset, dict) or not isinstance(preset.get("params", {}), dict) \
-                    or preset.get("module", mid) != mid:
+                    or _now(preset.get("module", mid)) != now:
                 raise ValueError(f'"{name}" in this presets file isn\'t a Preset of {mid}')
-            out[mid].append((name, preset))
+            kept.append((name, preset))
     return out
+
+
+def _now(module_id):
+    """A module's id now: its own, or for one respelled since 0.3 the new one."""
+    now, version = RENAMED.get(module_id, (module_id, None)) if isinstance(module_id, str) else (module_id, None)
+    return now if version is None else module_id
 
 
 def free_name(name, taken):

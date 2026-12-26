@@ -177,7 +177,7 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/resolume_listen_port <n>   Resolume's OSC output port, where its answers come
                                            (default 3335)
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
-    /lumensynth/saved_colour/<1-8> <colour>   one of the patch's saved colours (saved_colours.py),
+    /lumensynth/saved_color/<1-8> <colour>   one of the patch's saved colours (saved_colours.py),
                                            "#rrggbb" or red, green and blue, 0 to 1
     /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to MAX_CANVAS px a side
                                            (canvas_size): kept in the patch
@@ -339,6 +339,7 @@ from . import measure_triggers as measure_triggers_module
 from . import missing as missing_module
 from . import narrowed_ranges as narrowed_ranges_module
 from . import node_graph
+from . import old_names
 from . import patch as patch_file
 from . import perform as perform_module
 from . import performance_marks
@@ -429,7 +430,7 @@ INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide",
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
-HOST_IDS = ("transport", saved_colours_module.ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+HOST_IDS = ("transport", saved_colours_module.ID, saved_colours_module.OLD_ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
 
 
@@ -1110,6 +1111,7 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
+        patch = old_names.bring_up_to_date(patch, self.registry)    # what 0.3 and earlier called things
         if isinstance(patch.get("instances"), list):        # Mappings from before colours (#461)
             patch = {**patch, "instances": copy.deepcopy(patch["instances"])}
             mapping_module.with_colours(patch["instances"])
@@ -1689,9 +1691,16 @@ class Host:
 
     # ------------------------------------------------------------ control path
     def _instance(self, name):
+        """The instance called `name` (ignoring case), or None. An id 0.4 respelled (a bundled
+        patch's) is found by its old spelling too, where no instance has that one."""
         if self.graph is None:
             return None
-        return next((i for i in self.graph.instances.values() if i.id.lower() == name.lower()), None)
+        name = name.lower()
+        found = next((i for i in self.graph.instances.values() if i.id.lower() == name), None)
+        if found is None and old_names.american(name) != name:
+            now = old_names.american(name)
+            found = next((i for i in self.graph.instances.values() if i.id == now and i.extra.get(old_names.WAS) == name), None)
+        return found
 
     def _known_instance(self, name):
         """The instance called `name` (ignoring case). Raises ValueError if the patch has none."""
@@ -1724,6 +1733,17 @@ class Host:
                              or (suffix in SCALES and p.rate) or (suffix in NOW_SUFFIXES and p.type != "trigger")):
             return None
         return inst, p, suffix
+
+    def address_now(self, address):
+        """A parameter's address, or one below it, that names it as 0.3 did (old_names.py), by its
+        names now; any other as it is."""
+        with self.lock:
+            found, parts = self.resolve(address), address.split("/")
+            if found is None or self._instance(parts[2]) is None:       # nothing there, or a Group's Control
+                return address
+            inst, p, _ = found
+            at = 4 if parts[3] == "glide" and len(parts) > 4 and p.id != "glide" else 3
+            return "/".join([*parts[:2], inst.id, *parts[3:at], p.id, *parts[at + 1:]])
 
     # ------------------------------------------------------------ reads and edits for other modules (#724)
     # The lock stays in here: other modules ask for what they need and get a snapshot back, or hand
@@ -3160,7 +3180,7 @@ class Host:
     def _pick_message(self, name, args):
         """/lumensynth/<tracker>/pick <x> <y>: set a Tracker's hue to its last frame's at (x, y),
         -1..+1 across the picture, +y down (services.py: TrackerService.pick), as clicking the dye
-        in a Viewer showing it does; for a Key, its key_colour to the colour there and its screen
+        in a Viewer showing it does; for a Key, its key_color to the colour there and its screen
         to picked (key_host.py: KeyService.pick); else None (another module's parameter called
         pick keeps its address)."""
         parts = name.strip("/").split("/")
@@ -3175,7 +3195,7 @@ class Host:
             colour = self.service(inst.id, "key").pick(float(args[0]), float(args[1]))
             if colour is None:
                 return False, "no frame yet"
-            return inst.values.set("key_colour", [colour]) and inst.values.set("screen", ["picked"]), NOT_A_VALUE
+            return inst.values.set("key_color", [colour]) and inst.values.set("screen", ["picked"]), NOT_A_VALUE
         hue = self.service(inst.id, "tracker").pick(float(args[0]), float(args[1]))
         if hue is None:
             return False, "no color there"
@@ -4117,6 +4137,8 @@ class Host:
             if edits is None:               # only a gesture's start or end: nothing to apply
                 return False
             edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
+            if old_names.mentioned(edits):      # a Group file's or a copy's from 0.3 (else no look: every edit pays)
+                edited = old_names.bring_up_to_date(edited, self.registry)
             self._check_controls(edited)
             self._check_marks(edited, edits)
             self._record_mappings(before, edited, edits, undoing)
@@ -4602,7 +4624,8 @@ class Host:
             try:
                 doc = self.group_library.read(name)
                 placed, _ = group_library_module.place_edits(empty, doc, name=name)
-                patch = edits_module.apply(empty, placed, self._main_ports, self._base_name)
+                patch = old_names.bring_up_to_date(edits_module.apply(empty, placed, self._main_ports, self._base_name),
+                                                   self.registry)
                 instances = self._instances(patch)
             except Exception as e:      # a Group the host can't build (a hand-edited file, a missing module)
                 log.info("didn't precompile the Group %r: %s", name, e)

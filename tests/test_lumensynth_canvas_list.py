@@ -71,7 +71,7 @@ def test_the_palette_picks_a_colour_and_the_outline_takes_it(app):
     was = instance(state, "right")["mapping"]["colour"]
     pick = next(c for c in palette if c not in {was, instance(state, "left")["mapping"]["colour"]})
     calls = run_js(app, f"await mappingList.setColour('right', {json.dumps(pick)}); return calls;", state)
-    assert calls == [["/api/edit", {"edits": [{"op": "colour", "id": "right", "colour": pick}]}]]
+    assert calls == [["/api/edit", {"edits": [{"op": "color", "id": "right", "color": pick}]}]]
     send(app, calls)
     try:
         state = app.json("/api/state")

@@ -32,10 +32,10 @@
      "tip": "DoG: how strongly edges respond (XDoG's gain); higher draws fainter edges too"},
     {"id": "spacing", "type": "float", "unit": "canvas", "range": [0.01, 0.5], "curve": "log", "default": 0.1, "group": "Lines",
      "tip": "Wire, from a coordinates wire: how far apart its contour lines are, in its own units"},
-    {"id": "colour_mode", "type": "choice", "choices": ["colour", "input", "direction"], "default": "input", "group": "Color",
-     "tip": "Colour: every line in one color. Input: the picture's own color on the bright side of the edge. Direction: a hue from which way the edge faces, turned by the rotation"},
+    {"id": "color_mode", "type": "choice", "choices": ["color", "input", "direction"], "renamed_choices": {"colour": "color"}, "default": "input", "group": "Color",
+     "tip": "Color: every line in one color. Input: the picture's own color on the bright side of the edge. Direction: a hue from which way the edge faces, turned by the rotation"},
     {"id": "color", "type": "color", "default": "#ffffff", "group": "Color",
-     "tip": "Colour: the lines' color"},
+     "tip": "Color: the lines' color"},
     {"id": "rotation", "perform": true, "type": "float", "unit": "°", "range": [-180, 180], "default": 0, "group": "Color",
      "tip": "Direction: turns every line's hue round the circle (OKLCH), so a Modulator or the beat can spin the colors"},
     {"id": "behind", "type": "choice", "choices": ["transparent", "black", "input", "painted"], "default": "black", "group": "Color",
@@ -49,6 +49,7 @@
     {"id": "steady", "type": "float", "range": [0, 1], "default": 0.5, "group": "Steady",
      "tip": "Keeps lines from shimmering on live video: each edge's strength eases in and out over time (up to a tenth of a second, the same at any frame rate), so noise averages away, and a line holds down to a lower threshold where its edge was strong last frame. 0 is off: each frame on its own"}
   ],
+  "renamed": {"colour_mode": "color_mode"},
   "history": [{"id": "strength", "of": "output", "port": "strength", "frames": 1}],
   "passes": [
     {"fragment": "tensor.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl", "LumenPaint.glsl"], "target": "tensor", "repeat": 3,

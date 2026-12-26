@@ -260,8 +260,8 @@
       }
     },
     {
-      "id": "colour",
-      "name": "Colour",
+      "id": "color", "was": "colour",
+      "name": "Color",
       "module": "color",
       "seed": 7,
       "params": {
@@ -432,13 +432,13 @@
         "picture"
       ],
       "to": [
-        "colour",
+        "color",
         "picture"
       ]
     },
     {
       "from": [
-        "colour",
+        "color",
         "picture"
       ],
       "to": [

@@ -34,9 +34,9 @@ Wedge (Polarizer, 2000 nm) ◄───── Follower of area ─────�
 | Module | Settings that matter | Followers |
 |---|---|---|
 | **Camera** (Camera In) | device any (the first camera), Fit fill | |
-| **Hand** (Tracker) | Key brightness, **Auto** on, Dish radius 2, **Lost** centre | |
+| **Hand** (Tracker) | Key brightness, **Auto** on, Dish radius 2, **Lost** center | |
 | **Fringes** (Interference) | Light white, Fringe spacing 6 | `Hand/x` → Path offset, Depth 0.3 (±3000 nm); `Hand/y` → Tilt angle, Depth 0.25 (±90°); attack 0.05 s, release 0.3 s |
-| **Wedge** (Polarizer) | Wedge 2000 nm, crossed | `Hand/area` → Analyser, gain 3, Depth −0.5; attack 0.1 s, release 0.6 s |
+| **Wedge** (Polarizer) | Wedge 2000 nm, crossed | `Hand/area` → Analyzer, gain 3, Depth −0.5; attack 0.1 s, release 0.6 s |
 | **Mixer** | mode difference, Crossfade 0.5 | |
 
 ## Why it's built that way
@@ -48,7 +48,7 @@ Wedge (Polarizer, 2000 nm) ◄───── Follower of area ─────�
 - **Dish radius 2.** The Tracker only looks inside its dish, a circle whose radius is in half
   the picture's height. At 1 it would leave out the sides of a 16:9 camera picture; at 2 it
   takes in all of it.
-- **Lost: centre.** With nothing keyed, x and y drift back to 0 (halving every quarter second),
+- **Lost: center.** With nothing keyed, x and y drift back to 0 (halving every quarter second),
   so when your hand leaves, the fringes come back to rest rather than staying where you left
   them.
 - **Area with gain 3, Depth −0.5.** A hand rarely fills more than a third of the picture, so

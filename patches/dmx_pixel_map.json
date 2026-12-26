@@ -158,7 +158,7 @@
         "light": "white",
         "reading": "stress",
         "stress_scale": 400,
-        "analyser_angle": 0,
+        "analyzer_angle": 0,
         "spin": 6
       }
     },

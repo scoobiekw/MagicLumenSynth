@@ -27,9 +27,9 @@
      "tip": "Stretches the mirrored space across or up: 0.5 even, below it the pattern taller, above it wider, until at 0 it is vertical stripes and at 1 horizontal ones (as Kaleido FX's Ratio)"},
     {"id": "polar", "type": "toggle", "default": false, "group": "Pattern",
      "tip": "Reads the picture by angle and distance from the center instead of across and up, so it streaks out along the spokes from the center, a starburst (as Kaleido FX's Polar)"},
-    {"id": "centre_x", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Pattern",
+    {"id": "center_x", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Pattern",
      "tip": "Where the kaleidoscope's center is, from the frame's left; the pattern turns and zooms about it"},
-    {"id": "centre_y", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Pattern",
+    {"id": "center_y", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Pattern",
      "tip": "Where the kaleidoscope's center is, from the frame's top"},
     {"id": "rotate", "perform": true, "type": "float", "unit": "°", "range": [-360, 360], "default": 0, "group": "Pattern",
      "absorbs": {"rate": "spin", "per_turn": 360},
@@ -58,9 +58,10 @@
     {"id": "seam", "type": "float", "range": [0, 1], "default": 0, "group": "Look",
      "tip": "Rounds off the crease along each mirror line (0: a sharp fold)"},
     {"id": "weight", "type": "float", "unit": "s", "range": [0, 5], "default": 0, "glide": 0, "group": "Look",
-     "weighs": ["centre_x", "centre_y", "rotate", "zoom", "source_x", "source_y", "source_rotate", "source_zoom", "source_zoom_x", "source_zoom_y"],
+     "weighs": ["center_x", "center_y", "rotate", "zoom", "source_x", "source_y", "source_rotate", "source_zoom", "source_zoom_x", "source_zoom_y"],
      "tip": "Inertia: a change to the center, a rotate, a zoom or the source's position starts slowly and eases in, most of the way there after this many seconds (0: off)"}
   ],
+  "renamed": {"centre_x": "center_x", "centre_y": "center_y"},
   "mix": true,
   "services": ["kaleidoscope"],
   "passes": [

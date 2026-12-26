@@ -16,7 +16,7 @@ Auto just after a downbeat: it waits for the next one.
 
 ```
 Rings, Spiral (Patterns)          ──► Deck A (Bus Router) ──► Mixer A ┐
-Grid (Pattern), Fringes (laser)   ──► Deck B (Bus Router) ──► Mixer B ┴─► Mixer (add) ─► Colour ─► Kaleidoscope ─► Video Out
+Grid (Pattern), Fringes (laser)   ──► Deck B (Bus Router) ──► Mixer B ┴─► Mixer (add) ─► Color ──► Kaleidoscope ─► Video Out
 ```
 
 | Division | LFO on |
@@ -27,8 +27,8 @@ Grid (Pattern), Fringes (laser)   ──► Deck B (Bus Router) ──► Mixer 
 | 1/2 | Spiral's weight |
 | 1 (a beat) | Grid's angle |
 | 2 beats | Grid's zoom |
-| 1 bar | Colour's hue (a rising saw: round the wheel each bar) |
-| 2 bars | Colour's saturation |
+| 1 bar | Color's hue (a rising saw: round the wheel each bar) |
+| 2 bars | Color's saturation |
 | 4 bars | the Kaleidoscope's rotation (a rising saw) |
 | 8 bars | the Kaleidoscope's zoom |
 | 16 bars | the laser Fringes' path offset |

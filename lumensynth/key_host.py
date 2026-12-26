@@ -8,7 +8,7 @@ sRGB-encoded, as the Tracker keys it:
     chroma      ramp(distance): the colour's distance from the key colour in the Y'CbCr chroma
                 plane, keyed out up to tolerance and kept from tolerance + softness, linearly
                 between (over(distance, tolerance + softness / 2, softness)); the key colour is screen's green (#00b140) or blue
-                (#0047bb), or key_colour when screen is picked
+                (#0047bb), or key_color when screen is picked
     luma        band(Y, low, high, low_soft, high_soft, keep outside); with auto, Otsu's level of
                 the last small frame's luminance (tracking.otsu, as the Tracker's auto) in place
                 of low: the Tracker's brightness key at the same settings keys the same pixels
@@ -112,9 +112,9 @@ def _encoded(hex_colour):
     return tuple(int(hex_colour[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
 
 
-def key_colour(params):
-    """The key colour in use, "#rrggbb": screen's preset, or key_colour when it is picked."""
-    return SCREENS.get(params["screen"], params["key_colour"])
+def key_color(params):
+    """The key colour in use, "#rrggbb": screen's preset, or key_color when it is picked."""
+    return SCREENS.get(params["screen"], params["key_color"])
 
 
 def reach(value, height):
@@ -191,7 +191,7 @@ class KeyService:
         low = float(params["low"])
         if params["auto"] and self.level is not None:
             low = self.level
-        rgb = _encoded(key_colour(params))
+        rgb = _encoded(key_color(params))
         texture.use(unit)
         (self.plate_texture if self.plated else self.graph.empty).use(unit + 1)
         _set(self.matte_program, picture=unit, plug=int(wire is not None), kind=kind, plate=unit + 1,

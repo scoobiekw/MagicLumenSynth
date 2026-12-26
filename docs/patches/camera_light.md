@@ -29,7 +29,7 @@ Point load (Pattern) ─phase─► Sample ┴► Strained sheet (Polarizer, str
 |---|---|
 | **Camera** (Camera In) | device any, Fit fill |
 | **Point load** (Pattern) | circles, Spacing 0.5 |
-| **Strained sheet** (Polarizer) | Light white, Reading stress, Stress scale 300, **Analyser 0°** (parallel), Spin 4°/s |
+| **Strained sheet** (Polarizer) | Light white, Reading stress, Stress scale 300, **Analyzer 0°** (parallel), Spin 4°/s |
 | **Camera as the path** (Interference) | Light white, **Path scale 1200 nm**, Path offset 200 nm |
 | **Mixer** | mode alpha; Crossfade on a synced triangle LFO, 8 bars, Depth 0.5 (0 to 1) |
 
@@ -39,7 +39,7 @@ Point load (Pattern) ─phase─► Sample ┴► Strained sheet (Polarizer, str
   (here white) through its sample. Plug a picture into **Light** and that picture is what
   shines through: each pixel's color times the sample's transmission there. The camera's
   picture is the light, and the stressed sheet colors it.
-- **Parallel polarizers** (Analyser 0°, the same as the polarizer). Crossed polarizers are
+- **Parallel polarizers** (Analyzer 0°, the same as the polarizer). Crossed polarizers are
   black where there is no stress, which would black out most of the room; parallel ones pass
   the light where there is no stress, so you still see the room, with the stress's colors
   laid over it (the complements of the crossed colors).
@@ -64,7 +64,7 @@ Point load (Pattern) ─phase─► Sample ┴► Strained sheet (Polarizer, str
 
 - Set **Path scale** to 3000: the brightest things go through more orders of color, and wash
   out to pastel past the light's coherence.
-- On the **Strained sheet**, set Analyser to 90° (crossed): the room goes dark except where the
+- On the **Strained sheet**, set Analyzer to 90° (crossed): the room goes dark except where the
   stress is, a picture made only of stress colors.
 - Set the Sheet's **Light** to laser: the camera's picture is still the light, but the sheet's
   transmission is now one color's, so the stress shows as bands of light and dark.

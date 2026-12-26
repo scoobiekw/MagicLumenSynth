@@ -316,7 +316,7 @@ def test_a_picker_added_to_a_generated_page_has_the_page_ask_for_the_saved_colou
     maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
     assert layout_tree.arrange(root, section, maker=maker) == []
     home = next(n for n in every(root) if any(prop(c, "script") == touchosc_export.SAVED_COLOUR_SCRIPT and "made~" in prop(c, "name") for c in n[5]))
-    assert {"side_a_black", "saved_colour"} <= set(prop(home, "tag").split())
+    assert {"side_a_black", "saved_color"} <= set(prop(home, "tag").split())
 
 
 def test_a_picker_moved_and_resized_takes_its_parts_along(instrument):
@@ -340,10 +340,10 @@ def test_a_colour_saved_is_the_patchs_and_every_controller_is_told(host):
     run(host, two_patterns())
     assert host.patch().get("saved_colours") is None                        # nothing of the user's in it
     layout = touchosc_serve.patch_signature(host.patch())
-    assert host.apply_control_message("/lumensynth/saved_colour/3", [0x6b / 255, 0x7f / 255, 0x99 / 255])
-    assert host.apply_control_message("/lumensynth/saved_colour/8", ["#8C857B"])
+    assert host.apply_control_message("/lumensynth/saved_color/3", [0x6b / 255, 0x7f / 255, 0x99 / 255])
+    assert host.apply_control_message("/lumensynth/saved_color/8", ["#8C857B"])
     told = dict(host.controls())
-    assert (told["/lumensynth/saved_colour/3"], told["/lumensynth/saved_colour/8"]) == (["#6b7f99"], ["#8c857b"])
+    assert (told["/lumensynth/saved_color/3"], told["/lumensynth/saved_color/8"]) == (["#6b7f99"], ["#8c857b"])
     patch = host.patch()
     assert patch["saved_colours"] == [*saved_colours.DEFAULTS[:2], "#6b7f99", *saved_colours.DEFAULTS[3:7], "#8c857b"]
     assert touchosc_serve.patch_signature(patch) == layout                  # the layout isn't made again for it
@@ -354,8 +354,8 @@ def test_a_colour_saved_is_the_patchs_and_every_controller_is_told(host):
 
 def test_what_is_no_saved_colour_is_refused(host):
     run(host, two_patterns())
-    for address, args in (("/lumensynth/saved_colour/9", ["#ffffff"]), ("/lumensynth/saved_colour/0", ["#ffffff"]),
-                          ("/lumensynth/saved_colour/1", ["red"]), ("/lumensynth/saved_colour/1", [])):
+    for address, args in (("/lumensynth/saved_color/9", ["#ffffff"]), ("/lumensynth/saved_color/0", ["#ffffff"]),
+                          ("/lumensynth/saved_color/1", ["red"]), ("/lumensynth/saved_color/1", [])):
         assert not host.apply_control_message(address, args), address
     assert host.saved_colours == list(saved_colours.DEFAULTS)
 

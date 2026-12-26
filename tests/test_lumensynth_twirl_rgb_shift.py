@@ -92,7 +92,7 @@ def test_twirl_turns_about_its_centre(ctx):
     magenta centre square, outside a radius of 0.25 (16 px; it is 24 px away), doesn't move."""
     with make_host(ctx, "twirl") as h:
         src = source(h)
-        out = frame(h, angle=720.0, radius=0.25, centre_x=0.25, centre_y=0.5)
+        out = frame(h, angle=720.0, radius=0.25, center_x=0.25, center_y=0.5)
         assert is_cyan(out[H // 2, W // 4])
         centre = (slice(H // 2 - 2, H // 2 + 2), slice(W // 2 - 2, W // 2 + 2))
         np.testing.assert_allclose(out[centre], src[centre], atol=1e-6)

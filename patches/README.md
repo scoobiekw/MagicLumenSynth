@@ -82,12 +82,12 @@ The brightness key with **Auto** (Otsu's threshold, so the room's light needn't 
 follows the brightest thing in front of the camera: a hand lit against a dark background, or a
 phone's torch. Followers of `Hand/x` and `Hand/y` move the Fringes' Path offset and turn their tilt;
 `Hand/area` (gain 3) turns the Wedge's analyzer from crossed towards parallel, so bringing the hand
-nearer swaps the wedge's colors for their complements. **Lost** is centre: with nothing keyed the
+nearer swaps the wedge's colors for their complements. **Lost** is center: with nothing keyed the
 fringes drift back to rest. Auto always keys the brighter part of what the camera sees, so against an
 even, dark background that means the hand; in front of a lamp or a window, turn Auto off and set the
 threshold above them. The Tracker's overlay (its Viewer) marks the centroid it found.
 
-### `camera_colour_key.json`: Camera: a colour key
+### `camera_color_key.json`: Camera: a color key
 
 The color key follows a **dye**: pixels whose hue is within **Tolerance** of **Hue** (green here,
 which skin and warm room light seldom are; click a color in the Tracker's Viewer to pick another).

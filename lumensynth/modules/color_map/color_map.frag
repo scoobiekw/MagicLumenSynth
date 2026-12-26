@@ -51,12 +51,12 @@ uniform int plug_picture;
 uniform int kind_picture;
 
 uniform int ramp;                   // 0 spectrum, 1 fire, 2 thermal, 3 ocean, 4 neon, 5 sunset, 6 custom
-uniform vec3 colour_a, colour_b, colour_c, colour_d;    // linear Rec.709 (the host decodes '#rrggbb')
+uniform vec3 color_a, color_b, color_c, color_d;    // linear Rec.709 (the host decodes '#rrggbb')
 uniform float cycles, shift, cycle;
 uniform int fold;                   // 1: every second cycle runs backwards
 uniform float bands;                // steps a cycle; 0: smooth
 uniform float lines;                // frame heights; 0: none
-uniform vec3 line_colour;
+uniform vec3 line_color;
 uniform float keep;
 
 layout(location = 0) out vec4 picture;
@@ -106,7 +106,7 @@ vec3 linear_srgb(vec3 lab)
 
 vec3 stop(int i)                    // the ramp's stop i (0 .. 3), in OKLab
 {
-    if (ramp == CUSTOM) return oklab(i == 0 ? colour_a : i == 1 ? colour_b : i == 2 ? colour_c : colour_d);
+    if (ramp == CUSTOM) return oklab(i == 0 ? color_a : i == 1 ? color_b : i == 2 ? color_c : color_d);
     return STOPS[(clamp(ramp, 1, CUSTOM - 1) - 1) * 4 + i];
 }
 
@@ -185,7 +185,7 @@ void main()
     if (lines > 0.0 && crossed && !turns) {
         float d = abs(off) / slope;                     // px to the edge
         float covered = clamp(min(d + 0.5, half_width) - max(d - 0.5, -half_width), 0.0, 1.0);
-        lit = mix(lit, line_colour * v.a, covered * sure);
+        lit = mix(lit, line_color * v.a, covered * sure);
     }
     picture = vec4(lit, v.a);
 }

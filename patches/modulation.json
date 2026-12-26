@@ -156,7 +156,7 @@
       "params": {
         "light": "white",
         "wedge": 2000,
-        "analyser_angle": 90
+        "analyzer_angle": 90
       },
       "mods": {
         "wedge_angle": {

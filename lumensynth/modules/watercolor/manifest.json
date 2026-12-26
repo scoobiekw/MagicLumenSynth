@@ -1,7 +1,7 @@
 {
-  "id": "watercolour",
+  "id": "watercolor",
   "version": "0.1.0",
-  "name": "Watercolour",
+  "name": "Watercolor",
   "inputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
@@ -32,17 +32,17 @@
   ],
   "mix": true,
   "passes": [
-    {"fragment": "small.frag", "include": ["Watercolour.glsl"], "target": "small", "scale": 2},
-    {"fragment": "quick.frag", "include": ["Watercolour.glsl", "WatercolourSmall.glsl"], "target": "wash", "scale": 2,
+    {"fragment": "small.frag", "include": ["Watercolor.glsl"], "target": "small", "scale": 2},
+    {"fragment": "quick.frag", "include": ["Watercolor.glsl", "WatercolorSmall.glsl"], "target": "wash", "scale": 2,
      "when": {"parameter": "wash", "in": ["quick"]}},
-    {"fragment": "structure.frag", "include": ["LumenKey.glsl", "Watercolour.glsl", "WatercolourSmall.glsl", "LumenPaint.glsl"], "target": "structure", "scale": 2,
+    {"fragment": "structure.frag", "include": ["LumenKey.glsl", "Watercolor.glsl", "WatercolorSmall.glsl", "LumenPaint.glsl"], "target": "structure", "scale": 2,
      "when": {"parameter": "wash", "in": ["painted"]}},
-    {"fragment": "across.frag", "include": ["LumenKey.glsl", "Watercolour.glsl", "WatercolourSmall.glsl", "LumenPaint.glsl"], "target": "across", "scale": 2,
+    {"fragment": "across.frag", "include": ["LumenKey.glsl", "Watercolor.glsl", "WatercolorSmall.glsl", "LumenPaint.glsl"], "target": "across", "scale": 2,
      "when": {"parameter": "wash", "in": ["painted"]}},
-    {"fragment": "tensor.frag", "include": ["LumenKey.glsl", "Watercolour.glsl", "WatercolourSmall.glsl", "LumenPaint.glsl"], "target": "tensor", "scale": 2,
+    {"fragment": "tensor.frag", "include": ["LumenKey.glsl", "Watercolor.glsl", "WatercolorSmall.glsl", "LumenPaint.glsl"], "target": "tensor", "scale": 2,
      "when": {"parameter": "wash", "in": ["painted"]}},
-    {"fragment": "painted.frag", "include": ["LumenKey.glsl", "Watercolour.glsl", "WatercolourSmall.glsl", "LumenPaint.glsl"], "target": "wash", "scale": 2,
+    {"fragment": "painted.frag", "include": ["LumenKey.glsl", "Watercolor.glsl", "WatercolorSmall.glsl", "LumenPaint.glsl"], "target": "wash", "scale": 2,
      "when": {"parameter": "wash", "in": ["painted"]}},
-    {"fragment": "watercolour.frag", "include": ["Watercolour.glsl"]}
+    {"fragment": "watercolor.frag", "include": ["Watercolor.glsl"]}
   ]
 }

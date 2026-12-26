@@ -30,7 +30,7 @@
 // manifest's "fade").
 const int INTERSECT = 5;            // blend.MODES.index("intersect")
 const int LINEAR = 1;               // the manifest's curve choices: full_middle, linear, s_curve,
-const int S_CURVE = 2;              // equal_power, ease_centre
+const int S_CURVE = 2;              // equal_power, ease_center
 const int EQUAL_POWER = 3;
 const int EASE_CENTRE = 4;
 const float HALF_PI = 1.5707963;

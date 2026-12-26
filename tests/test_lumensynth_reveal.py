@@ -118,7 +118,7 @@ def test_opaque_sides_stay_opaque(host):
         np.testing.assert_allclose(run(host, CARD, fade)[2][..., 3], 1.0, atol=TOL)
 
 
-@pytest.mark.parametrize("curve, at", [("s_curve", 0.15625), ("ease_centre", 0.32635), ("linear", 0.25), ("equal_power", 0.25)])
+@pytest.mark.parametrize("curve, at", [("s_curve", 0.15625), ("ease_center", 0.32635), ("linear", 0.25), ("equal_power", 0.25)])
 def test_the_curves_ease_its_position_as_the_masks(host, curve, at):
     a, b, got = run(host, CARD, 0.25, curve=curve)
     np.testing.assert_allclose(got, masks.reveal_np(a, b, at), atol=TOL)

@@ -67,7 +67,7 @@ def test_every_message_the_project_sends_is_one_the_patch_answers(host):
 def test_its_cues_take_recall_presets_and_locate_and_play_the_transport_first():
     addresses = {a for a, _ in show.sent(read_json(show.PROJECT))}
     for verb in ("/lumensynth/deck_a/take", "/lumensynth/deck_b/take", "/lumensynth/geometry/preset/recall",
-                 "/lumensynth/colour/preset/recall", "/lumensynth/transport/pause"):
+                 "/lumensynth/color/preset/recall", "/lumensynth/transport/pause"):
         assert verb in addresses
     cues = by_name(layers(), "Cues")["triggers"]["items"]
     assert param(cues[0], "/time")["value"] >= 1.0       # a lead-in: a cue at 0 s could pass before LTC locks

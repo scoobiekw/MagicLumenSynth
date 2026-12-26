@@ -37,7 +37,7 @@ def constants(params, size):
     cell = CELL * h
     seams = [float(params["seam"]) * SEAM * (TAU / k / 2.0 if shape == 0 else cell) for k in (first, first + 1.0)]
     return {
-        "kaleido_centre": (float(params["centre_x"]) * w, (1.0 - float(params["centre_y"])) * h),
+        "kaleido_centre": (float(params["center_x"]) * w, (1.0 - float(params["center_y"])) * h),
         "kaleido_pattern": (math.cos(turn) / zoom, math.sin(turn) / zoom),
         "kaleido_look": (math.cos(source_turn) / source_zoom, math.sin(source_turn) / source_zoom),
         "kaleido_source_stretch": (1.0 / float(params["source_zoom_x"]), 1.0 / float(params["source_zoom_y"])),

@@ -20,14 +20,14 @@ On its own, without Chataigne, the clips loop and the Effects wait at Mix 0.
 
 ```
 Clip 1 (plasma), Clip 2 (rings) ──► Deck A (Bus Router) ┐
-Clip 3 (moire),  Clip 4 (cells) ──► Deck B (Bus Router) ┴─► Mixer ─► Geometry ─► Kaleidoscope ─► Twirl ─► RGB Shift ─► Blur ─► Colour ─► Show (Viewer)
+Clip 3 (moire),  Clip 4 (cells) ──► Deck B (Bus Router) ┴─► Mixer ─► Geometry ─► Kaleidoscope ─► Twirl ─► RGB Shift ─► Blur ─► Color ──► Show (Viewer)
 ```
 
 - **Four Media**, each a 6-second loop the patch carries (`patches/media/`), named by a path
   relative to the bundled patches, so they open wherever the app is installed.
 - **Deck A** and **Deck B** are Bus routers, Quantize immediate: a cue's Take cuts at once, as
   the timeline says, not on a beat.
-- **The Mixer** crossfades from Deck A to Deck B; **Geometry** zooms and turns; **Colour** fades
+- **The Mixer** crossfades from Deck A to Deck B; **Geometry** zooms and turns; **Color** fades
   the whole show in and out (its Value) and shifts its hue.
 - **Kaleidoscope, Twirl and RGB Shift** start at **Mix** 0, **Blur** at Amount 0.
 
@@ -47,14 +47,14 @@ In the show (times in seconds):
 | 58–72 | RGB Shift in, turning, out |
 | 64 | Geometry's Default Preset: the zoom and turn snap back (and the cue sets the edge back to mirror) |
 | 68–74 | crossfade to Deck B |
-| 73 | Colour's Default Preset: the hue snaps back |
+| 73 | Color's Default Preset: the hue snaps back |
 | 76–88.5 | Blur in, with the fade out |
 | 89 | End: the Transport pauses, and the clips loop on their own again |
 
 ## Why it's built that way
 
 - **Effects at Mix 0 cost nothing.** An Effect at rest has no pass at all, so the timeline brings
-  each in only for its turn. At most two of the four run at once, besides Geometry and Colour, so
+  each in only for its turn. At most two of the four run at once, besides Geometry and Color, so
   the patch runs well on a laptop.
 - **Curves go to `/now` addresses.** A plain address glides to each new value; a curve sent 50
   times a second would arrive smoothed and late. `/now` lands each value as drawn.

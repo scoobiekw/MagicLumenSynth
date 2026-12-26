@@ -1313,7 +1313,7 @@ def test_a_viewer_showing_a_trackers_picture_picks_its_dye(tmp_path):
         a.close()
 
 
-def test_a_viewer_showing_a_keys_picture_picks_its_key_colour(tmp_path):
+def test_a_viewer_showing_a_keys_picture_picks_its_key_color(tmp_path):
     needs_gl()
     a = App(tmp_path)
     try:
@@ -1325,7 +1325,7 @@ def test_a_viewer_showing_a_keys_picture_picks_its_key_colour(tmp_path):
             {"op": "add_wire", "from": ["key1", "matte"], "to": ["viewer2", "picture"]}]})
         assert done["ok"], done
         picks = {v["id"]: v["picks"] for v in a.json("/api/state")["viewers"]}
-        assert picks["viewer1"] == "colour" and not picks["viewer2"]
+        assert picks["viewer1"] == "color" and not picks["viewer2"]
     finally:
         a.close()
 

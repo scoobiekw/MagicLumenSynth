@@ -128,8 +128,8 @@
       }
     },
     {
-      "id": "colour",
-      "name": "Colour",
+      "id": "color", "was": "colour",
+      "name": "Color",
       "module": "color",
       "params": {
         "saturation": 1.5,
@@ -213,7 +213,7 @@
         "picture"
       ],
       "to": [
-        "colour",
+        "color",
         "picture"
       ]
     },
@@ -239,7 +239,7 @@
     },
     {
       "from": [
-        "colour",
+        "color",
         "picture"
       ],
       "to": [
@@ -279,7 +279,7 @@
     },
     {
       "from": [
-        "colour",
+        "color",
         "picture"
       ],
       "to": [

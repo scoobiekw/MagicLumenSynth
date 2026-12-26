@@ -901,12 +901,12 @@ def test_a_hand_in_front_of_the_camera_steers_the_fringes_and_turns_the_analyser
     with Camera(ctx, name, room()) as cam:
         cam.run(1.0)
         assert cam.value("fringes", "path_offset") == pytest.approx(0, abs=1)        # nothing bright: at rest
-        assert cam.value("wedge", "analyser_angle") == pytest.approx(90, abs=0.5)
+        assert cam.value("wedge", "analyzer_angle") == pytest.approx(90, abs=0.5)
         cam.show(room(("disc", (130, 45), 18, WHITE_LIGHT)))
         cam.run(1.5)
         assert cam.measure("Hand/x") > 0.5
         assert cam.value("fringes", "path_offset") > 500
-        assert cam.value("wedge", "analyser_angle") < 85
+        assert cam.value("wedge", "analyzer_angle") < 85
         cam.show(room(("disc", (30, 45), 18, WHITE_LIGHT)))
         cam.run(1.5)
         assert cam.measure("Hand/x") < -0.5

@@ -199,8 +199,8 @@ const mappingPane = (() => {
                reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing (Ctrl+Z undoes a keystone, and a reset)",
                              () => mid && edit([{op: "map_keystone", id: mid, reset: true}]))};
     checkSel = el("select", {title: "Blend check: a flat color through the soft edges in place of the picture, to see the overlap on the wall. "
-                                     + "White or grey should look even across the overlap; black shows only Black level"});
-    checkSel.append(...["off", "white", "grey", "black"].map(c => new Option(c === "off" ? "Check: off" : `Check: ${c}`, c)));
+                                     + "White or gray should look even across the overlap; black shows only Black level"});
+    checkSel.append(...["off", "white", "gray", "black"].map(c => new Option(c === "off" ? "Check: off" : `Check: ${c}`, c)));
     checkSel.onchange = () => mid && send(CFG.control.param.replace("{instance}", mid).replace("{param}", "blend_check"), checkSel.value);
     head.append(toggles.edit, toggles.test_card, checkSel, keyBtns.on, keyBtns.reset);
     const body = el("div", {className: "map-body"});

@@ -102,7 +102,7 @@
         "key": "brightness",
         "auto": true,
         "dish_radius": 2.0,
-        "lost": "centre"
+        "lost": "center"
       }
     },
     {
@@ -139,10 +139,10 @@
       "params": {
         "light": "white",
         "wedge": 2000,
-        "analyser_angle": 90
+        "analyzer_angle": 90
       },
       "mods": {
-        "analyser_angle": {
+        "analyzer_angle": {
           "source": "Hand/area",
           "gain": 3,
           "attack": 0.1,
@@ -188,7 +188,7 @@
     },
     {
       "id": "view_wedge",
-      "name": "Wedge (analyser follows area)",
+      "name": "Wedge (analyzer follows area)",
       "module": "viewer",
       "params": {
         "follows": "its_wire"

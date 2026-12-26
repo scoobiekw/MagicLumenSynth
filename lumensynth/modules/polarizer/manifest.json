@@ -17,7 +17,7 @@
     {"id": "bandwidth", "type": "float", "unit": "nm", "range": [1, 300], "curve": "log", "default": 40, "group": "Light"},
     {"id": "temperature", "type": "float", "unit": "K", "range": [1800, 10000], "curve": "linear", "default": 5200, "group": "Light", "follows": "stage_white"},
     {"id": "polarizer_angle", "perform": true, "type": "float", "unit": "deg", "range": [0, 180], "curve": "linear", "default": 0, "group": "Polarizers", "field": true},
-    {"id": "analyser_angle", "perform": true, "type": "float", "unit": "deg", "range": [0, 180], "curve": "linear", "default": 90, "group": "Polarizers", "field": true},
+    {"id": "analyzer_angle", "perform": true, "type": "float", "unit": "deg", "range": [0, 180], "curve": "linear", "default": 90, "group": "Polarizers", "field": true},
     {"id": "spin", "perform": true, "type": "float", "unit": "deg/s", "range": [-360, 360], "curve": "linear", "default": 0, "group": "Polarizers", "rate": true},
     {"id": "extinction", "type": "float", "unit": "", "range": [0.0001, 0.1], "curve": "log", "default": 0.001, "group": "Polarizers"},
     {"id": "reading", "type": "choice", "choices": ["thickness", "stress"], "default": "thickness", "group": "Sample"},
@@ -30,6 +30,7 @@
     {"id": "nm_per_wave", "type": "float", "unit": "nm", "range": [50, 5000], "curve": "log", "default": 550, "group": "Sample"},
     {"id": "exposure", "perform": true, "type": "float", "unit": "stops", "range": [-4, 4], "curve": "linear", "default": 0, "group": "Output"}
   ],
+  "renamed": {"analyser_angle": "analyzer_angle"},
   "services": ["light"],
   "passes": [
     {"fragment": "polarizer.frag", "include": ["LumenLight.glsl"]}

@@ -160,7 +160,7 @@ Its **key** says what counts as active:
 | key | active pixels | for |
 |-----|---------------|-----|
 | `brightness` | over (or, with `invert`, under) the `threshold`; `auto` uses Otsu's threshold | a backlit dish; dark ferrofluid on a light table |
-| `colour` | within `tolerance` of a hue picked by clicking the dye in a Viewer showing the Tracker's picture; pixels with too little colour (the white backlight, greys) never match | one Tracker per dye |
+| `color` | within `tolerance` of a hue picked by clicking the dye in a Viewer showing the Tracker's picture; pixels with too little colour (the white backlight, greys) never match | one Tracker per dye |
 | `motion` | luminance that changed from the frame before by over the `threshold` (`auto`: Otsu's; with `invert`, what stayed still); the analysis is always handed consecutive frames, so a slow analysis doesn't exaggerate it | the PTZ on the artist or the audience |
 
 ### Measurements
@@ -229,14 +229,14 @@ smooth the jitter.
 
 | parameter | what it does |
 |-----------|--------------|
-| `key` | brightness, colour or motion |
+| `key` | brightness, color or motion |
 | `threshold`, `auto` | the brightness level, or Otsu's automatic threshold |
 | `invert` | active pixels are the dark ones |
 | `hue`, `tolerance` | the colour key (set by clicking the dye in a Viewer showing the Tracker's picture, which sends `/lumensynth/<tracker>/pick x y`, or by hand) |
 | `dish_x`, `dish_y`, `dish_radius` | leave out the rim and its glare |
 | `soften` | feathers the mask's edge, a radius in half the picture's height (Measurements stay hard-keyed) |
 | `most` | the blob count that reads 1 on `blobs` |
-| `lost` | when nothing is active, x and y hold, or drift back to the centre |
+| `lost` | when nothing is active, x and y hold, or drift back to the center (`center`) |
 | `view` | what the `picture` output shows |
 | `clean_plate`, `clear_plate` | Triggers: keep the current frame as the background, so the brightness key measures the difference from it (dry-ice fog, uneven light), and forget it. The colour key ignores the plate: hue already ignores how bright the light is, and a dye that stays still is still there. The plate isn't kept in the patch |
 
@@ -245,7 +245,7 @@ smooth the jitter.
 1. **Add a Tracker.** In the node graph, wire a Camera In (or the PTZ's NDI In) into a new
    **Tracker** box. Add one Tracker per dye, all on the same wire.
 2. **Tune it against the overlay.** Set `view` to overlay. Raise `threshold` until only the
-   liquid lights up (or turn on `auto`), or set `key` to colour and click the dye in a Viewer
+   liquid lights up (or turn on `auto`), or set `key` to `color` and click the dye in a Viewer
    showing the Tracker. Drag `dish_radius` in until the
    rim's glare is gone; the crosshair then follows the blob.
 3. **Drive parameters.** On any parameter, click `~` and set Source to **Tracker 1 · x**; give it

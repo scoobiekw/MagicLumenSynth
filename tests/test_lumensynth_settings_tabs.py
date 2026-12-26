@@ -17,12 +17,12 @@ from key_dispatch import page_code  # noqa: E402
 from lumensynth import touchosc_palette  # noqa: E402
 from lumensynth.app import App as InProcess  # noqa: E402
 
-SECTIONS = ["Ports", "OSC feedback goes to", "Clock sources", "Pulse", "Frame rate", "Quality", "Thumbnails", "Blackout", "Keys",
+SECTIONS = ["Ports", "OSC feedback goes to", "OSC addresses", "Clock sources", "Pulse", "Frame rate", "Quality", "Thumbnails", "Blackout", "Keys",
             "History memory", "Shaders folder", "Color palette",
             "Serve to TouchOSC", "Web controller", "Now playing page"]
 # every field the dialog had before its tabs, by id
 FIELDS = ["port_http", "port_osc", "port_feedback", "port_rtpmidi", "port_oscquery", "port_controller", "feedbackTargets", "sources",
-          "frameRate", "headroom", "quality", "thumbsOnAir", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder",
+          "frameRate", "headroom", "quality", "thumbsOnAir", "oldOscNames", "blackoutBeats", "settingsKeys", "historyBudget", "shadersFolder",
           "toscPalette", "tosc_layers1", "tosc_layers13", "tosc_slots10", "tosc_master", "tosc_perform", "tosc_setup",
           "toscRig", "toscServe", "toscServePort", "toscServeNow", "controllerOn", "controllerNow", "controllerNewCode",
           "nowPlayingOn", "nowPlayingPort", "nowPlayingNow", "nowPlayingNewCode",
@@ -99,7 +99,7 @@ def test_every_section_and_field_is_in_exactly_one_tab(tmp_path):
     found = [s for p in r["panels"] for s in p["sections"]]
     assert sorted(found) == sorted(SECTIONS)                    # each once: none lost, none twice
     assert {p["tab"]: p["sections"] for p in r["panels"]} == {
-        "Connections": ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"], "Rendering": ["Frame rate", "Quality", "Thumbnails"],
+        "Connections": ["Ports", "OSC feedback goes to", "OSC addresses", "Clock sources", "Pulse"], "Rendering": ["Frame rate", "Quality", "Thumbnails"],
         "Performing": ["Blackout", "Keys"], "Files and memory": ["History memory", "Shaders folder"],
         "TouchOSC": ["Color palette", "Serve to TouchOSC"], "Web controller": ["Web controller"],
         "Now playing page": ["Now playing page"]}
@@ -168,7 +168,7 @@ def test_save_sends_every_setting_whichever_tab_is_open(tmp_path):
     [sent] = run(tmp_path, """
 await settingsDialog(); click("Performing");
 await shown.actions.find(a => a[0] === "Save")[1](); out.push(posted);""")
-    assert set(sent) == {"ports", "frame_rate", "history", "quality", "thumbnails", "blackout", "pulse", "touchosc",
+    assert set(sent) == {"ports", "frame_rate", "history", "quality", "thumbnails", "osc_names", "blackout", "pulse", "touchosc",
                          "controller", "now_playing"}
     assert set(sent["ports"]) == {"http", "osc", "feedback", "rtpmidi", "oscquery", "controller"}
     assert sent["controller"] == {"on": False} and sent["now_playing"] == {"on": False, "port": 9111}

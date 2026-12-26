@@ -60,7 +60,7 @@ Wedge (Polarizer) ◄────────────── x: Wedge angle �
 
 - Set the Tracker's **Dish radius** to 0.1: the dish (the cyan ring) shrinks to the center, the
   spot circles outside it, and the Tracker sees nothing. Its **Lost** is hold, so the
-  Measurements keep their last values and the optics stop where they were; set Lost to centre
+  Measurements keep their last values and the optics stop where they were; set Lost to center
   and they drift back to rest instead.
 - On the Moving spot's Offset Y LFO, set Phase to 0: x and y now move together, and the spot
   goes back and forth on a diagonal line instead of a circle. Watch the Fringes: tilt and shift

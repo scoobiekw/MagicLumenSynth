@@ -26,8 +26,8 @@ It teaches five ideas:
   (`/lumensynth/crossfader/curve`, on the **Crossfader** Mixer in the Composition group) shapes
   the move: **Full middle**, the default (each side full from its own end to the center, as
   Resolume's), **Linear**, **S-curve** (slow off each end, quick through the middle), **Equal
-  power** (about 0.71 each in the middle, so the brightness holds) or **Ease at centre** (quick
-  off each end, slow through the middle, to hold the blend). S-curve and Ease at centre ease Full
+  power** (about 0.71 each in the middle, so the brightness holds) or **Ease at center** (quick
+  off each end, slow through the middle, to hold the blend). S-curve and Ease at center ease Full
   middle's levels, so the blend held in the middle is both sides at full. **Alpha** is the plain
   crossfade: half of each side in the middle, on every curve. The first and last twentieth of the
   fader's travel are landing zones: Side A alone, and Side B alone. Auto moves the position
@@ -307,7 +307,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   preset of your own into an empty input (20-25) and it joins the grid.
 - Move the crossfader (`/lumensynth/composition/crossfade`) from 0 to 1, then try its other
   blends (`mode`): Difference Inverted, Add, Alpha. Then its curves
-  (`/lumensynth/crossfader/curve`): Ease at centre to linger in the blend, Equal power for an
+  (`/lumensynth/crossfader/curve`): Ease at center to linger in the blend, Equal power for an
   Alpha fade that keeps its brightness.
 - Put the whole picture through the effects: raise the strip's **FX return** (FX send starts
   on Mirrors). Then set Return blend to Add and bring the level to half: the effects over

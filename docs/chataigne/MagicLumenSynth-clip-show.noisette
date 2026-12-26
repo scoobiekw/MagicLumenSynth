@@ -644,7 +644,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -800,7 +800,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -1545,7 +1545,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -1701,7 +1701,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -2470,7 +2470,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -2626,7 +2626,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -3371,7 +3371,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -3527,7 +3527,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -4296,7 +4296,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -4452,7 +4452,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -5197,7 +5197,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -5353,7 +5353,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -6122,7 +6122,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -6278,7 +6278,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -7023,7 +7023,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -7179,7 +7179,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -7569,7 +7569,7 @@
           }
          },
          {
-          "niceName": "Colour preset",
+          "niceName": "Color preset",
           "type": "TimeTrigger",
           "parameters": [
            {
@@ -7580,7 +7580,7 @@
           "consequences": {
            "items": [
             {
-             "niceName": "Colour preset 1",
+             "niceName": "Color preset 1",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7619,7 +7619,7 @@
              }
             },
             {
-             "niceName": "Colour preset 2",
+             "niceName": "Color preset 2",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7643,7 +7643,7 @@
              }
             },
             {
-             "niceName": "Colour preset 3",
+             "niceName": "Color preset 3",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7682,7 +7682,7 @@
              }
             },
             {
-             "niceName": "Colour preset 4",
+             "niceName": "Color preset 4",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7721,7 +7721,7 @@
              }
             },
             {
-             "niceName": "Colour preset 5",
+             "niceName": "Color preset 5",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7760,7 +7760,7 @@
              }
             },
             {
-             "niceName": "Colour preset 6",
+             "niceName": "Color preset 6",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7799,7 +7799,7 @@
              }
             },
             {
-             "niceName": "Colour preset 7",
+             "niceName": "Color preset 7",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7838,7 +7838,7 @@
              }
             },
             {
-             "niceName": "Colour preset 8",
+             "niceName": "Color preset 8",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7877,7 +7877,7 @@
              }
             },
             {
-             "niceName": "Colour preset 9",
+             "niceName": "Color preset 9",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7916,7 +7916,7 @@
              }
             },
             {
-             "niceName": "Colour preset 10",
+             "niceName": "Color preset 10",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7955,7 +7955,7 @@
              }
             },
             {
-             "niceName": "Colour preset 11",
+             "niceName": "Color preset 11",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -7994,7 +7994,7 @@
              }
             },
             {
-             "niceName": "Colour preset 12",
+             "niceName": "Color preset 12",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8002,7 +8002,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -8033,7 +8033,7 @@
              }
             },
             {
-             "niceName": "Colour preset 13",
+             "niceName": "Color preset 13",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8072,7 +8072,7 @@
              }
             },
             {
-             "niceName": "Colour preset 14",
+             "niceName": "Color preset 14",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8111,7 +8111,7 @@
              }
             },
             {
-             "niceName": "Colour preset 15",
+             "niceName": "Color preset 15",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8150,7 +8150,7 @@
              }
             },
             {
-             "niceName": "Colour preset 16",
+             "niceName": "Color preset 16",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8158,7 +8158,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -8189,7 +8189,7 @@
              }
             },
             {
-             "niceName": "Colour preset 17",
+             "niceName": "Color preset 17",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8228,7 +8228,7 @@
              }
             },
             {
-             "niceName": "Colour preset 18",
+             "niceName": "Color preset 18",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8267,7 +8267,7 @@
              }
             },
             {
-             "niceName": "Colour preset 19",
+             "niceName": "Color preset 19",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8306,7 +8306,7 @@
              }
             },
             {
-             "niceName": "Colour preset 20",
+             "niceName": "Color preset 20",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8345,7 +8345,7 @@
              }
             },
             {
-             "niceName": "Colour preset 21",
+             "niceName": "Color preset 21",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8384,7 +8384,7 @@
              }
             },
             {
-             "niceName": "Colour preset 22",
+             "niceName": "Color preset 22",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8423,7 +8423,7 @@
              }
             },
             {
-             "niceName": "Colour preset 23",
+             "niceName": "Color preset 23",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8462,7 +8462,7 @@
              }
             },
             {
-             "niceName": "Colour preset 24",
+             "niceName": "Color preset 24",
              "type": "Consequence",
              "commandModule": "lumenSynth",
              "commandPath": "",
@@ -8470,7 +8470,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/preset/recall",
+                "value": "/lumensynth/color/preset/recall",
                 "controlAddress": "/address"
                }
               ],
@@ -8942,7 +8942,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/value/now",
+                "value": "/lumensynth/color/value/now",
                 "controlAddress": "/address"
                }
               ],
@@ -9098,7 +9098,7 @@
              "command": {
               "parameters": [
                {
-                "value": "/lumensynth/colour/hue_shift/now",
+                "value": "/lumensynth/color/hue_shift/now",
                 "controlAddress": "/address"
                }
               ],
@@ -9836,7 +9836,7 @@
             "command": {
              "parameters": [
               {
-               "value": "/lumensynth/colour/value/now",
+               "value": "/lumensynth/color/value/now",
                "controlAddress": "/address"
               }
              ],
@@ -11996,7 +11996,7 @@
             "command": {
              "parameters": [
               {
-               "value": "/lumensynth/colour/hue_shift/now",
+               "value": "/lumensynth/color/hue_shift/now",
                "controlAddress": "/address"
               }
              ],

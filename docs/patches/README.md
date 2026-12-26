@@ -40,7 +40,7 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 14 | [Audio In: sound into light](audio_in.md) | Audio In's Measurements into Followers, and its Spectrum and Wave into an ISF shader | music, and a device in the Audio settings |
 | 15 | [DMX In: a console's pixel map as light](dmx_pixel_map.md) | a lighting console's pixel map as a picture, into a Mixer and a Polarizer's Light | a lighting console (or `tools/dmx_send.py`) sending Art-Net |
 | 16 | [Camera: your hand as a controller](camera_hand.md) | the brightness key with Auto, and Followers from a camera | a camera |
-| 17 | [Camera: a colour key](camera_colour_key.md) | the color key, the Mask, counting blobs | a camera, something green |
+| 17 | [Camera: a color key](camera_color_key.md) | the color key, the Mask, counting blobs | a camera, something green |
 | 18 | [Camera: motion and flow](camera_motion.md) | the motion key and optical flow | a camera |
 | 19 | [Camera: the camera as the light](camera_light.md) | a picture used as light, and as a path difference | a camera |
 | 20 | [Matrix router: sources to screens](matrix_router.md) | the Matrix router and its Crosspoints | |

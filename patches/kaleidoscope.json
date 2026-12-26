@@ -27,7 +27,7 @@
                   "pane": "viewer:view_fringes"
                 },
                 {
-                  "pane": "viewer:view_colour"
+                  "pane": "viewer:view_color"
                 },
                 {
                   "pane": "viewer:view_mirror"
@@ -121,8 +121,8 @@
       }
     },
     {
-      "id": "colour",
-      "name": "Colour",
+      "id": "color", "was": "colour",
+      "name": "Color",
       "module": "color",
       "seed": 4,
       "params": {
@@ -188,8 +188,8 @@
       }
     },
     {
-      "id": "view_colour",
-      "name": "Colour",
+      "id": "view_color", "was": "view_colour",
+      "name": "Color",
       "module": "viewer",
       "params": {
         "follows": "its_wire"
@@ -231,13 +231,13 @@
         "picture"
       ],
       "to": [
-        "colour",
+        "color",
         "picture"
       ]
     },
     {
       "from": [
-        "colour",
+        "color",
         "picture"
       ],
       "to": [
@@ -267,11 +267,11 @@
     },
     {
       "from": [
-        "colour",
+        "color",
         "picture"
       ],
       "to": [
-        "view_colour",
+        "view_color",
         "picture"
       ]
     },

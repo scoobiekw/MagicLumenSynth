@@ -365,7 +365,7 @@ A Mapping's `black_level`: light added outside its soft edges, so the overlap's 
 _Avoid_: black compensation, pedestal
 
 **Blend check**:
-A Mapping's `blend_check`: a flat white, grey or black drawn through its surfaces' soft edges in place of the picture, so an overlap shows on the wall without content in the way (#304). White or gray should look even across the overlap; black shows only **Black level**.
+A Mapping's `blend_check`: a flat white, gray or black drawn through its surfaces' soft edges in place of the picture, so an overlap shows on the wall without content in the way (#304). White or gray should look even across the overlap; black shows only **Black level**.
 _Avoid_: white mode, solid edge
 
 **Blend map**:
@@ -534,7 +534,7 @@ View > Interface size, 100, 125 or 150 %: the page's text and controls in every 
 _Avoid_: zoom (the node graph's own view), scale, UI scale, font size
 
 **Mix**:
-An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Colour map, Delay, Displace, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Strobe, Twirl, Watercolour). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
+An Effect's wet/dry control, the parameter `mix`: how much of the Effect's result replaces its incoming picture, blended in linear light. 0 is all dry (the input passes through), 1 is all wet (the full effect, and the default). The host does the blend for every module whose manifest says `"mix": true` (Blur, Color, Color map, Delay, Displace, Drop shadow, Edges, Feedback, Geometry, Kaleidoscope, Key, Luma key, RGB shift, Strobe, Twirl, Watercolor). At 0 the Effect is at rest (so is a Blur at Amount 0): it isn't drawn while its input is a picture and none of its other outputs is read, and coming back from 0 an Effect with a memory (Feedback's trails, Delay's frames) starts it empty (scoobiekw/MagicLumenSynth#541).
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **At rest**:
@@ -593,7 +593,7 @@ _Avoid_: displacement map, distort, refract, warp (a Mapping's mesh), offset (a 
 An Effect that softens its picture by a Gaussian blur, cheap enough to leave in a chain: it runs at half size, and at **Amount** 0 it is at rest, so it costs nothing (scoobiekw/MagicLumenSynth#589). Amount 1 reaches about 4% of the frame's height, most of the change near the top, as Resolume's Kaleido FX Fast Blur, which it stands in for after the performance instrument's Kaleidoscopes.
 _Avoid_: soften, defocus, Fast Blur (Resolume's)
 
-**Colour map**:
+**Color map**:
 An Effect that gives each part of its picture a color by its brightness, taken from a **Ramp** (scoobiekw/MagicLumenSynth#871): Spectrum, which goes round the hue circle, a built-in ramp from a dark color to a light one (Fire, Thermal, Ocean, Neon, Sunset), or Custom's four colors. **Cycles** is how many cycles of the ramp there are from black to white: above 1 the colors come again partway up, which solarises the picture. With **Fold** (on in a new one) every second cycle runs the ramp backwards, so no ramp has a seam; without it each cycle starts the ramp again, its last color against its first. **Shift** (a Field-driven parameter) is where in the ramp black starts, and **Cycle** (a Rate parameter, in cycles a bar of the master clock) walks the colors through the picture. **Bands** cuts each cycle into flat steps, **Lines** draws a contour line along each band's edge, as wide on any canvas, and **Keep** brings back the picture's own brightness under the ramp's color. It reads brightness as the Key does.
 _Avoid_: palette (the controllers' own tab colors: the control is Ramp), gradient map, false color, solarize (what Cycles above 1 does), posterize (Color's, which steps each channel)
 
@@ -601,7 +601,7 @@ _Avoid_: palette (the controllers' own tab colors: the control is Ramp), gradien
 An Effect that cuts its picture to opaque black in time with the master clock (scoobiekw/MagicLumenSynth#754): lit for the first **Pulse width** (a share, 0 to 1) of each **Speed** beats, counted from the clock's beat 0, so it stays on the beat through a change of tempo. A new one is off, since flashing light can trigger seizures. Its Mix is how deep the dark is.
 _Avoid_: flash (one lit part), blackout (every Output's fade to black), gate, blink
 
-**Watercolour**:
+**Watercolor**:
 An Effect that turns its picture into a watercolor (scoobiekw/MagicLumenSynth#875), in the two steps of Bousseau, Kaplan, Thollot and Sillion (2006). First a **Wash** flattens the picture into areas of even color, a **Brush** (frame heights) across, at half size: **Quick**, a blur that snaps to the colors nearest it, or **Painted**, the anisotropic Kuwahara filter that is Edges' Paint (one copy, `shaders/LumenPaint.glsl`). Then each effect changes the **Pigment density** d, which changes a color C as displayed by C (1 − (1 − C)(d − 1)): 1 leaves it, 2 squares it, as a second layer of pigment would. **Rim** darkens each wash's edge (d rises by the wash's gradient), **Granulation** speckles it with a fine noise, **Pooling** thickens and thins it in large soft patches that move at the **Drift** and loop, and **Grain** gathers pigment in the paper's hollows. The **paper** is made by the shader, the instance's own (its seed), and stays put while the picture moves under it: **Wobble** pushes the wash about along its slope, so edges go ragged, **Dry brush** leaves its high points bare, and **Paper** is what is under the paint, from nothing (the picture's own alpha) to white.
 _Avoid_: aquarelle, paint (Edges' Paint), posterize (Color's), paper texture (the paper is made, not loaded)
 
@@ -682,7 +682,7 @@ A controller's control for one color: a pad (hue across, black to white upwards)
 _Avoid_: color wheel
 
 **Saved colors**:
-Eight colors kept in the patch, so each look has its own set, offered under every Color picker: a tap picks one, a hold stores the color shown now in its place. OSC: `/lumensynth/saved_colour/<1-8>` (`lumensynth/saved_colours.py`).
+Eight colors kept in the patch, so each look has its own set, offered under every Color picker: a tap picks one, a hold stores the color shown now in its place. OSC: `/lumensynth/saved_color/<1-8>` (`lumensynth/saved_colours.py`).
 _Avoid_: palette (the controllers' own tab colors), swatches
 
 **Router page**:

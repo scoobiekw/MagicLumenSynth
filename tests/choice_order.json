@@ -9,7 +9,7 @@
   "color": {
     "channel_swap": ["rgb", "rbg", "grb", "gbr", "brg", "bgr"]
   },
-  "colour_map": {
+  "color_map": {
     "ramp": ["spectrum", "fire", "thermal", "ocean", "neon", "sunset", "custom"]
   },
   "combine": {
@@ -37,7 +37,7 @@
   "edges": {
     "operator": ["sobel", "dog", "flow_dog", "canny"],
     "source": ["luma", "wire"],
-    "colour_mode": ["colour", "input", "direction"],
+    "color_mode": ["color", "input", "direction"],
     "behind": ["transparent", "black", "input", "painted"]
   },
   "feedback": {
@@ -73,7 +73,7 @@
   },
   "mapping": {
     "highlights": ["clip", "roll_off"],
-    "blend_check": ["off", "white", "grey", "black"]
+    "blend_check": ["off", "white", "gray", "black"]
   },
   "matrix": {
     "quantize": ["immediate", "next_beat", "next_bar", "global"]
@@ -85,7 +85,7 @@
   },
   "mixer": {
     "mode": ["alpha", "add", "difference", "difference_inverted", "xor", "intersect", "mask", "mask_inverted", "luma_mask", "luma_mask_inverted", "add_50", "difference_50", "difference_inverted_50", "multiply", "screen", "subtract", "divide", "overlay", "lighten", "darken", "reveal"],
-    "curve": ["full_middle", "linear", "s_curve", "equal_power", "ease_centre"],
+    "curve": ["full_middle", "linear", "s_curve", "equal_power", "ease_center"],
     "auto_length": ["1", "2", "4", "8", "16"],
     "quantize": ["immediate", "next_beat", "next_bar", "global"]
   },
@@ -132,8 +132,8 @@
   },
   "tracker": {
     "view": ["overlay", "input"],
-    "key": ["brightness", "colour", "motion"],
-    "lost": ["hold", "centre"]
+    "key": ["brightness", "color", "motion"],
+    "lost": ["hold", "center"]
   },
   "video_out": {
     "highlights": ["clip", "roll_off"]
@@ -141,7 +141,7 @@
   "viewer": {
     "follows": ["its_wire", "selected", "output"]
   },
-  "watercolour": {
+  "watercolor": {
     "wash": ["quick", "painted"]
   }
 }

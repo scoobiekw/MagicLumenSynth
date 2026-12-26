@@ -4,7 +4,7 @@
 
 | Tab | Sets |
 |---|---|
-| **Connections** | Ports, clock sources, Pulse |
+| **Connections** | Ports, the OSC addresses, clock sources, Pulse |
 | **Rendering** | Frame rate, quality, thumbnails |
 | **Performing** | The Blackout's length, keys and mouse |
 | **Files and memory** | The Shaders folder, and the memory for past frames |
@@ -27,6 +27,12 @@ each frame that drawing may use before the status line turns amber.
 These are the ports the app uses, unless you change them.
 
 <!-- generated: ports -->
+
+## OSC addresses
+
+Version 0.4 changed the spelling of some addresses: `centre_x` became `center_x`, for example. If a controller was set up for
+0.3 or earlier and its faders no longer follow the app, tick **Use 0.3 and earlier OSC addresses** in the **Connections** tab.
+[OSC](api-osc.md#addresses-from-03-and-earlier) lists the changes.
 
 ## Updates
 

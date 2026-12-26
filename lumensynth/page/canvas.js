@@ -29,7 +29,7 @@ const mappingList = (() => {
   }
   const solo = id => { soloed = soloed === id ? null : id; };
   const hide = id => { if (!hidden.delete(id)) hidden.add(id); };
-  const setColour = (id, c) => api("/api/edit", {edits: [{op: "colour", id, colour: c}]});
+  const setColour = (id, c) => api("/api/edit", {edits: [{op: "color", id, color: c}]});
   const lock = (id, locked) => api("/api/edit", {edits: [{op: "lock", id, locked: !!locked}]});
   const flipped = {};                      // "id/pid" -> {value, at}: the value sent last
   function flip(s, id, pid) {               // a toggle parameter of Mapping id: on if off, else off

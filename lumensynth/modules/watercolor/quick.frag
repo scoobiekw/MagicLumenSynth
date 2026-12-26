@@ -1,4 +1,4 @@
-// Watercolour's Quick wash (Watercolour.glsl): the half-size picture pulled toward washes of even
+// Watercolor's Quick wash (Watercolor.glsl): the half-size picture pulled toward washes of even
 // colour, in 13 reads. Each pixel looks at itself, six neighbours half a Brush away and six a
 // whole Brush away (two rings, the outer turned 30 degrees, so they cover a disc), and:
 //   1. blurs: the mean of itself and the near ring, which noise and fine texture don't survive;

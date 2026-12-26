@@ -41,6 +41,8 @@ from .control_feedback import FULL_EVERY  # noqa: F401 (feedback.FULL_EVERY, as 
 from .control_feedback import Pace
 from .control_feedback import changed
 from .control_feedback import listing
+from .old_names import Names
+from .old_names import american
 from .osc import build_bundles
 
 log = logging.getLogger(__name__)
@@ -197,6 +199,7 @@ class OscFeedback:
         self.target_host, self.port = "", int(port)
         self.ip = None                  # target_host resolved
         self.reply_to_sender = True     # also send to the controllers that sent us OSC
+        self.old_names = False          # send by the names of 0.3 and earlier (old_names.py)
         self.echo = False               # also send a value back to the controller that set it
         self.senders = []               # the IPs that sent OSC, the most recent last (MAX_SENDERS)
         self.synced_senders = set()     # IPs already given a full sync
@@ -230,6 +233,13 @@ class OscFeedback:
                 self.reply_to_sender = bool(reply_to_sender)
             if echo is not None:
                 self.echo = bool(echo)
+
+    def use_old_names(self, on):
+        """Send by the names of 0.3 and earlier, or by those of now: every value again when it changes."""
+        with self.lock:
+            changed_now, self.old_names = self.old_names != bool(on), bool(on)
+        if changed_now:
+            self.sync()
 
     def close(self):
         with self.lock:
@@ -391,6 +401,9 @@ class OscFeedback:
         """Send `msgs` to each of `ips`, encoded once (the worker's)."""
         if not msgs or not ips or self.closed:
             return
+        if self.old_names:
+            names = Names.of(self.host)
+            msgs = [names.message(a, v) for a, v in msgs]
         bundles = build_bundles(msgs)       # several, each small enough to arrive whole
         for ip in ips:
             try:
@@ -410,7 +423,7 @@ def _under(addr, own):
 def _ranked(msgs, only):
     """`msgs` at the addresses of the instances or Groups `only` (/lumensynth/<id>/...), in the
     order asked: the first id's in the first packet; every one if the ids name nothing here."""
-    ranked = [f"/lumensynth/{i}/" for i in only]
+    ranked = [f"/lumensynth/{i}/" for i in dict.fromkeys(j for i in only for j in (i, american(i)))]   # a 0.3 layout's too
     picked = [(next((k for k, p in enumerate(ranked) if a.startswith(p)), None), a, v) for a, v in msgs]
     kept = [(a, v) for k, a, v in sorted((x for x in picked if x[0] is not None), key=lambda x: x[0])]
     return kept or msgs

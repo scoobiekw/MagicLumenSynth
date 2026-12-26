@@ -134,20 +134,20 @@ def marks(root):
     return out
 
 
-def set_marks(root, ids, hidden=None, favourite=None):
+def set_marks(root, ids, hidden=None, favorite=None):
     """Mark the module ids `ids` in the Shaders folder `root`: hidden True hides them, False shows
-    them; favourite the same for Favourite (None: that mark is left as it is). Marks of other ids,
+    them; favorite the same for Favourite (None: that mark is left as it is). Marks of other ids,
     and anything else library.json holds, are kept. Returns the marks now (marks). Raises
     ValueError for a damaged library.json (left as it is), OSError if it can't be written."""
     with WRITING:
-        return _set_marks(Path(root) / MARKS, root, {str(i) for i in ids}, hidden, favourite)
+        return _set_marks(Path(root) / MARKS, root, {str(i) for i in ids}, hidden, favorite)
 
 
-def _set_marks(path, root, ids, hidden, favourite):
+def _set_marks(path, root, ids, hidden, favorite):
     raw = _raw(path, None)
     if raw is None:
         raise ValueError(f"{path} can't be read: mend it or delete it, then mark them again")
-    for key, on in (("hidden", hidden), ("favourites", favourite)):
+    for key, on in (("hidden", hidden), ("favourites", favorite)):
         if on is None:
             continue
         now = set(_ids(raw.get(key)))
@@ -205,8 +205,8 @@ def _tree(entries):
 
 def _item(e):
     item = {"label": e["name"], "title": f"{e['name']} ({e['id']} {e['version']})", "module": e["id"]}
-    if e.get("favourite"):
-        item["favourite"] = True
+    if e.get("favorite"):
+        item["favorite"] = True
     return item
 
 
@@ -217,12 +217,12 @@ def menu(entries, where=None, marks=None):
     its folder} (folders), to say where to put them when a kind has none; marks: the Shaders
     folder's (marks): hidden ones are left out, and favourites are listed in a ★ Favourites
     submenu first ({"favourites": True}: the page's search doesn't list them twice), each one
-    {"favourite": True} there and where it lives (the search lists them first)."""
+    {"favorite": True} there and where it lives (the search lists them first)."""
     marks = marks or NO_MARKS
     hidden, favourites = marks["hidden"], marks["favourites"]
-    offered = [{**e, "favourite": True} if e["id"] in favourites else e for e in entries if e["id"] not in hidden]
+    offered = [{**e, "favorite": True} if e["id"] in favourites else e for e in entries if e["id"] not in hidden]
     items = []
-    starred = sorted((e for e in offered if e.get("favourite")), key=lambda e: (e["name"].lower(), e["id"]))
+    starred = sorted((e for e in offered if e.get("favorite")), key=lambda e: (e["name"].lower(), e["id"]))
     if starred:
         items.append({"label": FAVOURITES, "favourites": True, "items": [_item(e) for e in starred],
                       "title": "The ones marked Favorite in the Shader manager"})

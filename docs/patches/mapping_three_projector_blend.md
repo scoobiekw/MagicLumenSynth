@@ -29,7 +29,7 @@ and adds them, as the wall does: it is the **Canvas** again, with no band at eit
 ## How it's built
 
 ```
-Ramp (Pattern) ─► Grey ramp (Color) ┐                ┌► Left match   ─► Left projector   ─► Left on the wall   ┐
+Ramp (Pattern) ─► Gray ramp (Color) ┐                ┌► Left match   ─► Left projector   ─► Left on the wall   ┐
 Grid (Pattern) ─────────────────────┼► Test picture ─┼► Middle match ─► Middle projector ─► Middle on the wall ├► Left + middle, Wall (Mixers, add)
 Circles (Pattern) ──────────────────┘  (Compositor)  └► Right match  ─► Right projector  ─► Right on the wall  ┘
 ```
@@ -37,7 +37,7 @@ Circles (Pattern) ──────────────────┘  (Co
 | Module | Settings that matter |
 |---|---|
 | **Ramp** (Pattern) | lines, Angle 90, Spacing 0.416667 (two canvas heights), Offset Y -0.104167 (half a canvas height): half of one line's profile runs from the top edge to the bottom |
-| **Grey ramp** (Color) | Gain G 0, Gain B 0, Saturation 0: the Ramp's Phase, as gray |
+| **Gray ramp** (Color) | Gain G 0, Gain B 0, Saturation 0: the Ramp's Phase, as gray |
 | **Grid** (Pattern) | square grid, Spacing 0.020833 (108 px), Weight 0.06, color #00c8ff |
 | **Circles** (Pattern) | circles, Spacing 0.104167 (540 px), Weight 0.04, color #ff40c0 |
 | **Test picture** (Compositor) | the three in alpha, the ramp at the bottom |
@@ -101,7 +101,7 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
 
 - Turn on **Test card** (T in the Mapping pane) on each Mapping: each shows a grid, circles and
   its own name and size, to tell the three apart on the wall.
-- Set **Blend check** to grey on all three: the Wall is one even gray. Select **Middle
+- Set **Blend check** to gray on all three: the Wall is one even gray. Select **Middle
   projector** and raise **Blend luminance** to 0.6: two bright bands, one at each of its edges,
   since it shares both. Put it back to 0.5.
 - Raise **Blend gamma** to 1.4 on the middle projector only, with Blend check off: on the Wall
