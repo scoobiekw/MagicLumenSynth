@@ -743,7 +743,7 @@ window.addEventListener("keydown", e => {
   if (move && sel) nudge(...move);
   else if ((e.key === "Delete" || e.key === "Backspace") && sel) remove();
   else if (z || y) ask({do: y || e.shiftKey ? "redo" : "undo"});
-  else if (e.key === "Escape") select(null);
+  else if (e.key === "Escape" && sel) select(null);       // with none selected, it leaves Fullscreen (start.js)
   else return;
   e.preventDefault();
 });

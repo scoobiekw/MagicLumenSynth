@@ -81,6 +81,25 @@ def launch_mode(argv, env):
     return "window"
 
 
+def _state(window):
+    """"Normal", "Maximized" or "Minimized" on Windows; "" where the system doesn't tell."""
+    return str(getattr(getattr(window, "native", None), "WindowState", ""))
+
+
+class PageApi:
+    """What a page of the web controller's in a window of the app's can ask of it: Fullscreen (F11, Esc)
+    and nothing else, so a window that covers the main one has a way out."""
+
+    def __init__(self, toggle, leave):
+        self._toggle, self._leave = toggle, leave
+
+    def fullscreen(self):
+        self._toggle()
+
+    def leave_fullscreen(self):
+        self._leave()
+
+
 class WindowApi:
     """What the page can ask of its window, as window.pywebview.api.*. pywebview shows the page
     every public attribute, so the windows themselves stay private."""
@@ -95,10 +114,12 @@ class WindowApi:
         self._patches = patches
         self._window = None
         self._full = None
+        self._projected = None          # the full preview, where it was opened fullscreen
         self._pages = {}                # "layout editor", "controller" -> (its window, the page it shows)
         self._minimised = set()         # which of those are minimised
         self._panes = {}                # pane window id -> its pywebview window
         self._closing = set()           # pane windows sync_windows is closing
+        self._whole = {}                # each window that is fullscreen by fullscreen() -> whether it was maximised before
         self._closed, self._stopped = closed, stopped
         self._lock = threading.Lock()
 
@@ -111,8 +132,9 @@ class WindowApi:
         want = {str(w["id"]): w for w in windows or [] if isinstance(w, dict) and w.get("id")}
         with self._lock:
             gone = [(wid, w) for wid, w in self._panes.items() if wid not in want]
-            for wid, _ in gone:
+            for wid, w in gone:
                 del self._panes[wid]
+                self._whole.pop(w, None)
                 self._closing.add(wid)
             new = [w for wid, w in want.items() if wid not in self._panes]
             for w in new:
@@ -121,7 +143,9 @@ class WindowApi:
                 self._panes[wid] = webview.create_window(
                     f"{TITLE} - {wid.replace('window', 'window ')}", f"{self._url}/?window={wid}&app=1",
                     x=x, y=y, width=width, height=height, min_size=(240, 160), background_color="#0b0c0e",
-                    js_api=self)
+                    js_api=self, fullscreen=bool(self._whole))
+                if self._whole:
+                    self._whole[self._panes[wid]] = False
                 self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
         for _, w in gone:
             w.destroy()
@@ -130,7 +154,7 @@ class WindowApi:
         with self._lock:
             by_layout = wid in self._closing
             self._closing.discard(wid)
-            self._panes.pop(wid, None)
+            self._whole.pop(self._panes.pop(wid, None), None)
         if not by_layout and self._closed is not None and not (self._stopped and self._stopped.is_set()):
             self._closed(wid)
 
@@ -146,10 +170,38 @@ class WindowApi:
             return self._panes.get(str(wid))
 
     def fullscreen(self, wid=None):
-        """Toggle a window fullscreen: the main one, or a pane window (its id)."""
-        w = self._window_of(wid)
-        if w is not None:
+        """Fullscreen, or back, for every window of the app's, from the main one or a pane window (its id)."""
+        self._fullscreen(self._window_of(wid))
+
+    def leave_fullscreen(self, wid=None):
+        """Back from Fullscreen, where the windows are (Esc)."""
+        self._leave(self._window_of(wid))
+
+    def _leave(self, asked):
+        with self._lock:
+            asked = asked if asked in self._whole else next(iter(self._whole), None)
+        self._fullscreen(asked)
+
+    def _fullscreen(self, asked):
+        """Every window goes as `asked` does, that one last, as each comes to the front as it goes. A
+        minimised one stays so, and a full preview opened fullscreen (a projector's) as it is."""
+        if asked is None:
+            return
+        with self._lock:
+            leaving = asked in self._whole
+            every = [self._window, *self._panes.values(), *(w for w, _ in self._pages.values()), self._full]
+            turn = [w for w in every if w is not None and w is not asked] + [asked]
+            if leaving:
+                turn = [w for w in turn if w in self._whole]
+                was = {w: self._whole.pop(w) for w in turn}
+            else:
+                turn = [w for w in turn if w not in self._whole and w is not self._projected and (w is asked or _state(w) != "Minimized")]
+                was = {}
+                self._whole.update((w, _state(w) == "Maximized") for w in turn)
+        for w in turn:
             w.toggle_fullscreen()
+            if was.get(w):                          # it comes back as an ordinary window of that size
+                w.maximize()
 
     def focus_window(self, wid):
         """Bring a pane window to the front."""
@@ -185,8 +237,10 @@ class WindowApi:
                 pass
         full = self._full = webview.create_window(f"{TITLE} - full preview", url,
                                                   background_color="#000000", **where)
+        self._projected = full if where else None
 
         def closed():
+            self._whole.pop(full, None)
             if self._full is full:
                 self._full = None
         full.events.closed += closed
@@ -208,6 +262,10 @@ class WindowApi:
                 w.restore()
             w.show()
 
+    def _page(self, name):
+        with self._lock:
+            return self._pages.get(name, (None, None))[0]
+
     def _controller_page(self, name, url, **size):
         """Open `url`, a page of the web controller's on this computer, in the window `name`. The
         window, showing `url`, when it was open already; None when it was opened now, or `url` is
@@ -217,7 +275,13 @@ class WindowApi:
             return None
         with self._lock:
             open_now, was = self._pages.get(name, (None, None))
-            made = open_now or webview.create_window(f"{TITLE} - {name}", str(url), background_color="#101010", **size)
+            if open_now is None:
+                made = webview.create_window(f"{TITLE} - {name}", str(url), background_color="#101010", fullscreen=bool(self._whole),
+                                             js_api=PageApi(lambda: self._fullscreen(self._page(name)), lambda: self._leave(self._page(name))), **size)
+                if self._whole:
+                    self._whole[made] = bool(size.get("maximized"))
+            else:
+                made = open_now
             self._pages[name] = made, url
         if open_now is not None:
             if url != was:                          # a new pairing code since: the page there is refused
@@ -227,6 +291,7 @@ class WindowApi:
         def closed():
             with self._lock:
                 self._pages.pop(name, None)
+                self._whole.pop(made, None)
                 self._minimised.discard(name)
         made.events.closed += closed
         made.events.minimized += lambda: self._minimised.add(name)

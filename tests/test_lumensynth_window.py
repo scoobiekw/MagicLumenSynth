@@ -375,6 +375,80 @@ def test_the_controller_window_opens_beside_the_layout_editor_and_each_closes_al
     assert list(api._pages) == ["layout editor"]
 
 
+@pytest.fixture
+def screenful(monkeypatch):
+    """(a WindowApi with a main window, what makes a stand-in for a pywebview window, [the windows made])."""
+    made = []
+
+    class Window:
+        def __init__(self, title="", url="", state="Normal", **size):
+            self.title, self.whole, self.turns, self.size = title, bool(size.get("fullscreen")), [], size
+            self.native = types.SimpleNamespace(WindowState="Maximized" if size.get("maximized") else state)
+            events = ("closed", "minimized", "maximized", "restored")
+            self.events = types.SimpleNamespace(**{e: type("Event", (list,), {"__iadd__": lambda s, f: s.append(f) or s})() for e in events})
+            made.append(self)
+
+        def toggle_fullscreen(self):
+            self.whole = not self.whole
+            self.native.WindowState = "Maximized" if self.whole else "Normal"
+            order.append(self)
+
+        def maximize(self):
+            self.native.WindowState = "Maximized"
+    order = []
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(create_window=Window, screens=["one"]))
+    api = window.WindowApi("http://127.0.0.1:1")
+    api._window = Window("main")
+    return types.SimpleNamespace(api=api, make=Window, made=made, order=order)
+
+
+def test_fullscreen_takes_every_window_the_one_asked_in_front_and_back_as_they_were(screenful):
+    api, main = screenful.api, screenful.api._window
+    pane = api._panes["window2"] = screenful.make("pane")
+    api.layout_editor("http://127.0.0.1:9110/?host=1")
+    api.controller("http://127.0.0.1:9110/?host=play")
+    editor, plays = (api._pages[n][0] for n in ("layout editor", "controller"))
+    plays.native.WindowState = "Minimized"
+    api.fullscreen("main")
+    assert main.whole and pane.whole and editor.whole and not plays.whole and screenful.order[-1] is main
+    editor.size["js_api"].fullscreen()                  # the editor's own F11, whatever covers it
+    assert not (main.whole or pane.whole or editor.whole or plays.whole) and screenful.order[-1] is editor
+    assert editor.native.WindowState == "Maximized" and main.native.WindowState == "Normal"
+
+
+def test_escape_only_ever_leaves_fullscreen_and_from_any_window(screenful):
+    api, main = screenful.api, screenful.api._window
+    api.leave_fullscreen()
+    assert not main.whole
+    pane = api._panes["window2"] = screenful.make("pane")
+    api.fullscreen("window2")
+    api.controller("http://127.0.0.1:9110/?host=play")  # opened while they are
+    plays = api._pages["controller"][0]
+    assert main.whole and pane.whole and plays.whole
+    plays.size["js_api"].leave_fullscreen()
+    assert not (main.whole or pane.whole or plays.whole)
+    plays.size["js_api"].leave_fullscreen()
+    assert not (main.whole or pane.whole or plays.whole)
+
+
+def test_a_projectors_full_preview_and_a_closed_window_are_left_out_of_fullscreen(screenful):
+    api = screenful.api
+    api.full_preview("out", "fullscreen", 0)
+    projected = api._full
+    api.controller("http://127.0.0.1:9110/?host=play")
+    plays = api._pages["controller"][0]
+    api.fullscreen()
+    assert projected.whole and not api._whole.get(projected) and plays.whole
+    plays.events.closed[0]()
+    api.leave_fullscreen()
+    assert projected.whole and projected not in screenful.order and screenful.order.count(plays) == 1
+    assert not api._window.whole
+
+
+def test_a_page_window_can_ask_for_fullscreen_and_nothing_else():
+    assert [n for n in dir(window.PageApi) if not n.startswith("_")] == ["fullscreen", "leave_fullscreen"]
+
+
 def test_a_pane_window_reports_its_frame_where_sync_windows_would_reopen_it():
     # the page's screenX / outerWidth are its inside's: a window reopened from them crept down
     # and shrank each time (the Matrix pane's window, among others)
