@@ -35,7 +35,7 @@ Point load (Pattern) ─phase─► Photoelastic disc (Polarizer) ──┬─�
 | **Threshold** | Threshold on, Threshold level 0.7, with a sine LFO over 2 bars, Depth 0.15: the level swings 0.55 to 0.85 |
 | **Channel swap** | Channel swap brg |
 | **Levels** | In black 0.25, In white 0.75, Levels gamma 0.6, Out black 0.05 |
-| **Hue cycle** | Saturation 1.5, Hue shift on a rising-saw LFO over 4 bars, Depth 1 (−180° to 180°) |
+| **Hue cycle** | Saturation 1.5, Hue shift on a rising-saw LFO over 4 bars, Depth 0.5 (once round the wheel) |
 
 The disc is the one from [Interference and polarization](interference_and_polarization.md): a
 Pattern's phase read as a stress pattern by a Polarizer between crossed polarizers, turning at
@@ -60,8 +60,8 @@ Pattern's phase read as a stress pattern by a Polarizer between crossed polarize
 - **Threshold on an LFO**: a threshold is all or nothing, so a still level shows a still mask.
   Swinging the level, synced to 2 bars, shows the mask as a shape that breathes with the music;
   above about 0.8 almost nothing is light enough, so the Viewer goes black for a moment.
-- **Hue shift on a rising saw** with Depth 1: a saw rises steadily then jumps back, and with
-  Depth 1 it covers the whole −180° to 180° range, so the jump is from one end of the wheel to
+- **Hue shift on a rising saw** with Depth 0.5: a saw rises steadily then jumps back, and with
+  Depth 0.5 it covers the whole 360° once, so the jump is from one end of the wheel to
   the other, the same colour. The cycle has no visible seam.
 - **Levels** shows the in and out points: In black 0.25 makes everything darker than a quarter
   black, In white 0.75 makes everything above three quarters white, and Levels gamma 0.6 darkens

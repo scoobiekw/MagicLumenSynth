@@ -96,6 +96,38 @@ def test_a_hue_shift_of_120_degrees_maps_red_to_green(host):
     assert close(graded(host, (1, 0, 0), hue_shift=120)[:3], (0, 1, 0))
 
 
+def test_hue_shift_is_none_at_the_bottom_and_an_old_patchs_negative_one_is_the_same_colour(host):
+    """The user, 2026-12-25: "no rotation at bottom of fader instead of halfway". It ran -180 to 180:
+    a patch or an OSC sender with -120 means 240, which looks the same."""
+    p = host.graph.instances["color1"].manifest.parameter("hue_shift")
+    assert p.range == (0, 360) and p.default == 0
+    assert close(graded(host, (1, 0, 0), hue_shift=-120)[:3], (0, 0, 1))
+    values = host.graph.instances["color1"].values
+    assert values.targets["hue_shift"] == 240
+    for sent, kept in ((-180, 180), (360, 360), (0, 0), (400, 40)):
+        host.apply_control_message("/lumensynth/color1/hue_shift", [sent])
+        assert values.targets["hue_shift"] == kept
+    host.apply_control_message("/lumensynth/color1/hue_shift/norm", [0.0])
+    assert values.targets["hue_shift"] == 0
+
+
+def test_an_lfo_takes_the_hue_right_round_from_the_bottom(host):
+    """With no rotation at the end of the range, half an LFO's swing would stand still there."""
+    host.apply_control_message("/lumensynth/color1/hue_shift", [0])
+    for name, value in (("shape", "sine"), ("depth", 1.0)):
+        assert host.apply_control_message(f"/lumensynth/color1/hue_shift/mod/{name}", [value])
+    values = host.graph.instances["color1"].values
+    p, mod = values.manifest.parameter("hue_shift"), values.mods["hue_shift"]
+    try:
+        seen = []
+        for swing in (-0.5, -0.25, 0, 0.25, 0.49):
+            mod.value = lambda clock, swing=swing: swing
+            seen.append(round(values.modulated(p, 0.0), 1))
+    finally:
+        host.apply_control_message("/lumensynth/color1/hue_shift/mod/shape", ["off"])
+    assert seen == [180, 270, 0, 90, 176.4]
+
+
 def test_saturation_0_is_grey_and_value_scales(host):
     r, g, b, _ = graded(host, (1, 0.5, 0), saturation=0)
     assert close((r, g, b), [1.0] * 3)                 # HSV: grey at the colour's value

@@ -33,7 +33,7 @@ NDI In                     ──► input 2 ┴► Source (Bus Router, immediat
 | **Texture In** | source any, Fit fill |
 | **NDI In** | source any, Fit fill |
 | **Source** (Bus Router) | Program 1 (Texture In), Preview 2 (NDI In), **Quantize immediate** |
-| **Grade** (Color) | Saturation 1.6, Posterize 6, Contrast 1.2; Hue shift on a synced rising saw over 4 bars, Depth 1 (once round) |
+| **Grade** (Color) | Saturation 1.6, Posterize 6, Contrast 1.2; Hue shift on a synced rising saw over 4 bars, Depth 0.5 (once round) |
 | **Mirror** (Geometry) | Mirror left to right, Scale 1.2, Edge mirror; Scale on a synced sine over 8 bars, Depth 0.026 |
 
 There is no Video Out: see below.
