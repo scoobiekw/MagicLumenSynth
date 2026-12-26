@@ -1808,7 +1808,7 @@ def test_the_page_binds_names_and_colours_a_control_from_edit(served):
         until_true(b, "[...document.querySelectorAll('.n')].some(e => e.textContent === 'Bite' && e.getClientRects().length)", why="the name isn't drawn")
         assert b.evaluate("document.getElementById('emenu').classList.contains('open')")    # still open, for the next change
         b.evaluate("document.querySelectorAll('#emenu .esw button')[3].click()")
-        until_true(b, f"({BUILDER}.state.undo || '').startsWith('Colour ')", why="the colour never came back")
+        until_true(b, f"({BUILDER}.state.undo || '').startsWith('Color ')", why="the color never came back")
         b.evaluate("[...document.querySelectorAll('#emenu .eopt button')].find(e => e.textContent === 'Springs back').click()")
         until_true(b, f"{BUILDER}.items.find(i => i.id === '{SATURATION}')?.w.settings.spring === true", why="the setting never came back")
 

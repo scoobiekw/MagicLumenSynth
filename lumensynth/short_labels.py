@@ -100,7 +100,7 @@ def own(record):
 
 def _shared(names):
     """The words that most of `names` (two or more, over half of them) start with: "FX loop" of "FX
-    loop colour", "FX loop preset" and "Watercolour 1", so an effect swapped in under a name of
+    loop colour", "FX loop preset" and "Watercolor 1", so an effect swapped in under a name of
     its own leaves the others' labels as they were."""
     words = [str(n).split() for n in names]
     same = []

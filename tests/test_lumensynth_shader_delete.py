@@ -148,7 +148,7 @@ def test_the_host_deletes_rescans_and_a_patch_that_used_it_still_opens_from_its_
             before = shader_value(host.read_output("glow")[0, 0, :3])
             saved = json.loads(json.dumps(host.patch()))
             host.load_patch({"instances": [], "wires": []})
-            shader_folders.set_marks(shader_folders.root(tmp_path), ["isf_glow"], favourite=True)
+            shader_folders.set_marks(shader_folders.root(tmp_path), ["isf_glow"], favorite=True)
             assert "isf_glow" in offered(node_graph.describe(host)["menu"])
             assert host.delete_shaders(["isf_glow"], dry=True) == [str(where["ISF"] / "Glow")]
             assert trash.got == []                                         # dry: nothing went

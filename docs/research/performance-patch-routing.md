@@ -86,7 +86,7 @@ tab, FX return, with its level under it.
   `docs/performance-instrument.md`, `docs/patches/performance_instrument.md`, `GLOSSARY.md`,
   `lumensynth/graph.py`, `on_air.py`, `routers.py`, `matrix.py`, the modules' manifests,
   `touchosc_export.py`'s `plan` and `_strip`, `tests/test_lumensynth_performance_instrument.py`,
-  `docs/research/render-performance.md`, `docs/canvas-wizard.md`, and the bundle's
+  `docs/research/render-performance.md`, `docs/research/canvas-wizard-measurements.md`, and the bundle's
   `docs/research/shader-survey.md`, manifests and glossary entries.
 - **Measured**: what a frame draws, by loading the patch (and changed copies of it, in memory)
   into a headless Host at 192 x 108 with no cameras, senders or window, and counting each
@@ -100,7 +100,7 @@ tab, FX return, with its level under it.
   That comes from two measurements: the one-read baseline frames on that laptop, 0.27 ms at 1080p
   and 1.34 ms at 4K (`docs/research/render-performance.md:1074`), which are upper bounds for one
   pass; and the instrument's own slope, 2.2 ms per million pixels on the dev PC, taken as 4.4 on
-  the laptop (`docs/canvas-wizard.md:92` and `:108`), over the 30 to 35 draws it then made. The
+  the laptop (`docs/research/canvas-wizard-measurements.md`), over the 30 to 35 draws it then made. The
   second was measured on 2026-12-16, when the patch ran 68 modules where it now runs 54, so it
   overstates today's patch.
 
@@ -477,7 +477,7 @@ Ranked by what it saves in this patch. No open issue was found for any of them.
 
 Together, at Show with no cameras, these take the 19 full-canvas draws to 7, the six small
 passes to none and the four copies to none: by the estimate about 3 ms at 1080p and 14 ms at 4K
-on the show laptop, where `docs/canvas-wizard.md:108` already doubts the patch at 60 fps above
+on the show laptop, where `docs/research/canvas-wizard-measurements.md` already doubts the patch at 60 fps above
 2880 x 960.
 
 ### Opening and editing the patch

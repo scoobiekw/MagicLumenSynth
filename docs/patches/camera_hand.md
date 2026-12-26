@@ -1,6 +1,6 @@
 # Camera: your hand as a controller
 
-`patches/camera_hand.json` · **File > Open patch > Camera: your hand as a controller** · [All guides](README.md)
+`patches/camera_hand.json` · **File > Open patch > Live input > Camera: your hand as a controller** · [All guides](README.md)
 
 Needs a camera (the first one found). Without one the patch opens and waits, the optics at rest.
 
@@ -15,12 +15,12 @@ things at once:
 |---|---|---|
 | left and right | `Hand/x` | the Fringes' Path offset: the fringes slide |
 | up and down | `Hand/y` | the Fringes' Tilt angle: the fringes turn |
-| nearer and further | `Hand/area` | the Wedge's analyser, from crossed towards parallel: its colours swap for their complements |
+| nearer and further | `Hand/area` | the Wedge's analyzer, from crossed towards parallel: its colors swap for their complements |
 
 It is [Modulation](modulation.md) with a real hand in place of the moving spot.
 
 What to look for: **Hand (the Tracker)** shows the camera's picture with the keyed area tinted
-and a crosshair where its centre is. Move and watch **Fringes** and **Wedge** follow; take
+and a crosshair where its center is. Move and watch **Fringes** and **Wedge** follow; take
 your hand away and they drift back to rest.
 
 ## How it's built
@@ -34,9 +34,9 @@ Wedge (Polarizer, 2000 nm) ◄───── Follower of area ─────�
 | Module | Settings that matter | Followers |
 |---|---|---|
 | **Camera** (Camera In) | device any (the first camera), Fit fill | |
-| **Hand** (Tracker) | Key brightness, **Auto** on, Dish radius 2, **Lost** centre | |
+| **Hand** (Tracker) | Key brightness, **Auto** on, Dish radius 2, **Lost** center | |
 | **Fringes** (Interference) | Light white, Fringe spacing 6 | `Hand/x` → Path offset, Depth 0.3 (±3000 nm); `Hand/y` → Tilt angle, Depth 0.25 (±90°); attack 0.05 s, release 0.3 s |
-| **Wedge** (Polarizer) | Wedge 2000 nm, crossed | `Hand/area` → Analyser, gain 3, Depth −0.5; attack 0.1 s, release 0.6 s |
+| **Wedge** (Polarizer) | Wedge 2000 nm, crossed | `Hand/area` → Analyzer, gain 3, Depth −0.5; attack 0.1 s, release 0.6 s |
 | **Mixer** | mode difference, Crossfade 0.5 | |
 
 ## Why it's built that way
@@ -48,12 +48,12 @@ Wedge (Polarizer, 2000 nm) ◄───── Follower of area ─────�
 - **Dish radius 2.** The Tracker only looks inside its dish, a circle whose radius is in half
   the picture's height. At 1 it would leave out the sides of a 16:9 camera picture; at 2 it
   takes in all of it.
-- **Lost: centre.** With nothing keyed, x and y drift back to 0 (halving every quarter second),
+- **Lost: center.** With nothing keyed, x and y drift back to 0 (halving every quarter second),
   so when your hand leaves, the fringes come back to rest rather than staying where you left
   them.
 - **Area with gain 3, Depth −0.5.** A hand rarely fills more than a third of the picture, so
-  gain 3 makes a third read as full. The negative Depth turns the analyser *down* from 90°
-  (crossed) as the hand comes nearer, towards 0° (parallel), where each colour of the wedge
+  gain 3 makes a third read as full. The negative Depth turns the analyzer *down* from 90°
+  (crossed) as the hand comes nearer, towards 0° (parallel), where each color of the wedge
   gives way to its complement.
 - **Short attacks, longer releases.** The Followers rise quickly (0.05 to 0.1 s), so the optics
   answer at once, and fall more slowly (0.3 to 0.6 s), so a flicker in the key doesn't make
@@ -68,7 +68,7 @@ Wedge (Polarizer, 2000 nm) ◄───── Follower of area ─────�
 - Set **Lost** to hold: take your hand away and the fringes stay where you left them, like a
   fader you let go.
 - Change the area Follower's gain to 1: you now have to fill the picture to swap the wedge's
-  colours all the way.
+  colors all the way.
 - Turn on the Tracker's **Invert**: it keys what is *darker* than the threshold. With a lit
   background, a dark hand works the same way.
 

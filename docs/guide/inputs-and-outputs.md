@@ -22,8 +22,8 @@ NDI needs the NDI 6 Runtime on the computer ([Windows](https://ndi.link/NDIRedis
 
 ### Play a clip
 
-A **Media**'s transport bar, in the Parameters pane, has five buttons: to start, play backwards, pause, play forwards
-and stop. The one in force is lit. Drag along the bar under them to move the play head, and drag its two ends to set
+A **Media**'s transport bar, in the Parameters pane, has five buttons: back to start, play backwards, pause, play
+forwards and stop. The active one is lit. Drag along the bar under them to move the play head, and drag its two ends to set
 the in and out points. Playing backwards keeps the size of **Speed**. H.264 and H.265 files play backwards slowly, and
 the button says so.
 
@@ -33,27 +33,29 @@ the button says so.
 |---|---|---|
 | **stop** | Waits at its start | Plays from the start |
 | **pause** | Holds its place | Carries on from there |
-| **continue** (the default) | Plays on, unseen | Is as far along as the time that passed |
+| **continue** (the default) | Plays on, unseen | Is where it would be if you had never cut away |
 
-A clip you paused yourself stays paused. On a Bus Router's Preview, **stop** and **pause** hold the clip, so a Take
+A clip you paused yourself stays paused. On a Bus router's Preview, **stop** and **pause** hold the clip, so a Take
 starts it where you cued it. **Off air** doesn't apply to an audio file, or with **follow** on.
 
 ### Move a PTZ camera
 
-The **PTZ** module drives a pan, tilt and zoom camera over VISCA. When the camera doesn't answer there, it uses NDI,
-through the NDI In in the same Group. Its **address** is `auto` to begin with: it takes the address of the NDI source
-you choose in that NDI In. Type an address for a camera without one. **Learn** finds how far the camera can move.
+The **PTZ** module drives a pan, tilt and zoom camera over the network with VISCA, a common camera-control protocol. If
+the camera doesn't answer over VISCA, the module uses NDI instead, through the NDI In in the same Group.
+
+Its **address** is `auto` to begin with: it takes the address of the NDI source you choose in that NDI In. For a camera
+that has no NDI source, type its address. **Learn** finds how far the camera can move.
 
 A **speed** slider moves the camera only while you hold it. If the module says the zoom doesn't move, the camera is
 answering but its lens isn't: turn the camera off and on.
 
 The camera's **profile** holds how far each control goes, so a fader's whole travel is the camera's whole range. Sony and
-Tongveo are built in. A camera that doesn't fit the Sony profile a new PTZ starts with, but fits one other profile you
-have, is given that one when it connects. If a fader works over only part of its travel, check the profile first.
+Tongveo are built in, and a new PTZ starts with Sony. If the camera doesn't fit that profile but fits exactly one other
+that you have, the module switches to it when the camera connects. If a fader works over only part of its travel, check the profile first.
 
 ### Follow something in a picture
 
-The **Tracker** looks for a colour, brightness or movement in its picture. It publishes where that is and how much
+The **Tracker** looks for a color, brightness or movement in its picture. It publishes where that is and how much
 of it there is, as Measurements that a [Follower](performing.md#movement-modulators) can use. Start with the
 [hand as a controller](../patches/camera_hand.md) patch.
 
@@ -96,7 +98,7 @@ In the **Mapping** pane:
 ### Blend projectors
 
 Where two projectors overlap, a **soft edge** on each makes the light even. The Mapping pane's **blend helper** sets
-up a row or grid of projectors for you. **Blend check** shows a flat white or grey, so you can judge the overlap with
+up a row or grid of projectors for you. **Blend check** shows a flat white or gray, so you can judge the overlap with
 no picture in the way.
 
 The **Canvas** pane shows one picture with every projector's part drawn over it.

@@ -1,4 +1,4 @@
-// Watercolour: the picture at half size (Watercolour.glsl), each texel the mean of the four it
+// Watercolor: the picture at half size (Watercolor.glsl), each texel the mean of the four it
 // covers, linear and premultiplied; a texel past the canvas's edge (an odd size) reads the
 // edge's. Any kind reads as its picture. Unplugged, transparent black.
 layout(location = 0) out vec4 halved;

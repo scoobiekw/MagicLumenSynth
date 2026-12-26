@@ -29,15 +29,15 @@ float colour_reach()                // px to the light side of a line, where Inp
     return max(0.5 * width, 0.5) + 0.5 + smoothing;
 }
 
-vec3 line_colour(vec2 p, vec2 gradient)
+vec3 line_color(vec2 p, vec2 gradient)
 {
-    if (colour_mode == 1) {         // the picture's own colour, a little way to the light side
+    if (color_mode == 1) {         // the picture's own colour, a little way to the light side
         vec2 n = length(gradient) > 1e-6 ? normalize(gradient) : vec2(0.0);
         vec4 v = source_at(p + n * colour_reach());
         vec3 c = v.a > 1e-6 ? v.rgb / v.a : vec3(0.0);
         return mix(c, c / max(max(c.r, max(c.g, c.b)), 1e-3), vivid);
     }
-    if (colour_mode == 2) {         // a hue from which way the edge faces, turned by the rotation
+    if (color_mode == 2) {         // a hue from which way the edge faces, turned by the rotation
         float h = (length(gradient) > 1e-6 ? atan(gradient.y, gradient.x) : 0.0) + radians(rotation);   // atan(0, 0) is undefined
         return clamp(linear_srgb(vec3(DIRECTION_L, DIRECTION_C * cos(h), DIRECTION_C * sin(h))), 0.0, 1.0);
     }

@@ -64,7 +64,7 @@ void main()
     found_line(p, line, gradient, response);
     strength = vec4(vec3(from_wire() ? line : response), 1.0);
     lines = vec4(line);
-    vec3 c = line_colour(p, gradient) * line;
+    vec3 c = line_color(p, gradient) * line;
     if (behind == 2) picture = input_at(p) * (1.0 - line) + vec4(c, line);
     else if (behind == 3) picture = source_at(p) * (1.0 - line) + vec4(c, line);
     else picture = vec4(c, behind == 1 ? 1.0 : line);

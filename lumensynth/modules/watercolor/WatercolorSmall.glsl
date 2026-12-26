@@ -1,4 +1,4 @@
-// Watercolour: the half-size picture (small.frag's) read between its pixels, which is what both
+// Watercolor: the half-size picture (small.frag's) read between its pixels, which is what both
 // washes work on. For every wash pass, never small.frag itself, which draws it.
 vec4 small_at(vec2 q)               // q in the washes' px, as gl_FragCoord; linear, premultiplied
 {

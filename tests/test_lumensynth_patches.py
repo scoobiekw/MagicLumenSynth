@@ -497,7 +497,7 @@ def linear_to_srgb(c):
 
 def test_the_bundled_patches_are_the_rig_then_the_named_files():
     assert bundled.names() == ["Starter rig", "Audio In: sound into light", "Bus Router: Program, Preview and Take",
-                              "Camera: a colour key", "Camera: clean plate, walk in to cut",
+                              "Camera: a color key", "Camera: clean plate, walk in to cut",
                               "Camera: motion and flow", "Camera: the camera as the light",
                               "Camera: your hand as a controller", "Clip show: four clips on a Chataigne timeline",
                               "Clock: a show synced to the beat",
@@ -901,12 +901,12 @@ def test_a_hand_in_front_of_the_camera_steers_the_fringes_and_turns_the_analyser
     with Camera(ctx, name, room()) as cam:
         cam.run(1.0)
         assert cam.value("fringes", "path_offset") == pytest.approx(0, abs=1)        # nothing bright: at rest
-        assert cam.value("wedge", "analyser_angle") == pytest.approx(90, abs=0.5)
+        assert cam.value("wedge", "analyzer_angle") == pytest.approx(90, abs=0.5)
         cam.show(room(("disc", (130, 45), 18, WHITE_LIGHT)))
         cam.run(1.5)
         assert cam.measure("Hand/x") > 0.5
         assert cam.value("fringes", "path_offset") > 500
-        assert cam.value("wedge", "analyser_angle") < 85
+        assert cam.value("wedge", "analyzer_angle") < 85
         cam.show(room(("disc", (30, 45), 18, WHITE_LIGHT)))
         cam.run(1.5)
         assert cam.measure("Hand/x") < -0.5
@@ -914,9 +914,9 @@ def test_a_hand_in_front_of_the_camera_steers_the_fringes_and_turns_the_analyser
 
 
 def test_more_green_dye_makes_more_kaleidoscope_segments_and_red_counts_for_nothing(ctx):
-    """Camera: a colour key. The Tracker keys green (hue 1/3) and counts the green blobs; its blobs
+    """Camera: a color key. The Tracker keys green (hue 1/3) and counts the green blobs; its blobs
     Measurement (out of Most, 6) adds segments to the Kaleidoscope's 3. A red disc (or skin) isn't green."""
-    name = "Camera: a colour key"
+    name = "Camera: a color key"
     segments = []
     pictures = [room(("disc", (40, 45), 10, RED)),
                 room(("disc", (40, 45), 10, RED), ("disc", (80, 20), 10, GREEN)),

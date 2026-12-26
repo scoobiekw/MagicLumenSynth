@@ -6,7 +6,7 @@ You can add effects made for other apps. They become modules like any other, wit
 |---|---|---|
 | **ISF** shaders | `.fs` | From the [ISF library](https://editor.isf.video/shaders), VDMX or Resolume |
 | **Shadertoy** shaders | A JSON export, or pasted code | |
-| **MilkDrop** presets | `.milk` | As NestDrop and Winamp play them. They move to the audio input |
+| **MilkDrop** presets | `.milk` | As NestDrop and Winamp play them. They move with the sound from the audio input |
 | **FFGL** plugins | 64-bit DLLs | Windows only |
 
 ## Add some
@@ -25,14 +25,14 @@ finds those as it loads them and fits the picture to the whole canvas. Their cod
 A patch carries the text of its shaders and MilkDrop presets, so it opens on another computer. It doesn't carry FFGL plugins:
 install those on the other computer too. Until then, a placeholder passes the picture through.
 
-The app shows a shader's credit but never checks its licence. Whether you may use it is up to you.
+The app shows a shader's credit but never checks its license. Whether you may use it is up to you.
 
 ## Keep them in order
 
 **File > Shader manager…** lists them all, with a thumbnail for each. You can:
 
 - search by name, credit or category;
-- **Hide** the ones you never use, or mark **Favourites** to list first;
+- **Hide** the ones you never use, or mark **Favorites** to list first;
 - sort them into folders, which become submenus;
 - see which patches use one before you **Delete** it (it goes to the recycle bin);
 - open **Broken** to see what doesn't load, and why.

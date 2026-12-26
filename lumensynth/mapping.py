@@ -37,7 +37,7 @@ Beside `mapping`, a Mapping instance has its **Mapping colour** (#461, docs/adr/
 "#rrggbb", the colour the Canvas view and the scan coverage view draw it in. It is the patch's,
 not the calibration's, so mapping files don't carry it. Every Mapping has one: a patch's Mappings
 without one get the first PALETTE colour no other Mapping has (with_colours(), on load and after
-every edit batch), and `{"op": "colour", "id", "colour": "#rrggbb"}` (edits.py) changes it.
+every edit batch), and `{"op": "color", "id", "color": "#rrggbb"}` (edits.py) changes it.
 
 `masks` (#71) are shapes in the output, after the warp (_mask() has their form): each blacks out
 its inside, or with `invert` keeps only its inside, ramping over its `feather`; enabled masks
@@ -183,7 +183,8 @@ BLEND_PARAMETERS = ("blend_power", "blend_luminance", "blend_gamma", "blend_gamm
                     "blend_gamma_b", "black_level")
 _SURFACE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 COLOUR = "colour"               # a Mapping instance's field: its Mapping colour, "#rrggbb" (#461)
-COLOUR_OP = "colour"            # the edit that sets it: {"op": "colour", "id", "colour"}
+COLOUR_OP = "color"             # the edit that sets it: {"op": "color", "id", "color"}
+COLOUR_OPS = (COLOUR_OP, "colour")  # and as 0.3 spelled it, still taken ("colour" the field too)
 LOCKED = "locked"               # a Mapping instance's field: true where it is locked (#465; the
                                 # Canvas view respects it), left out where it isn't
 LOCK_OP = "lock"                # the edit that sets it: {"op": "lock", "id", "locked": true | false}
@@ -205,7 +206,7 @@ def is_mapping(inst):
 def colour(value):
     """A Mapping colour, checked: "#rrggbb", lowercase. Raises MappingError."""
     if not isinstance(value, str) or not _COLOUR.match(value.strip().lower()):
-        raise MappingError(f"a Mapping's colour is #rrggbb, not {value!r}")
+        raise MappingError(f"a Mapping's color is #rrggbb, not {value!r}")
     return value.strip().lower()
 
 
@@ -708,7 +709,7 @@ def blend_map_weights(field):
     except (KeyError, TypeError, ValueError, OSError, binascii.Error) as e:
         raise MappingError(f"a blend map that can't be read: {e}") from None
     if a.ndim != 2 or [a.shape[1], a.shape[0]] != list(field.get("size", [])):
-        raise MappingError("a blend map's picture isn't grey, or isn't its size")
+        raise MappingError("a blend map's picture isn't gray, or isn't its size")
     return (a.astype(np.float32) / (255.0 if mode == "L" else 65535.0)).clip(0.0, 1.0)
 
 

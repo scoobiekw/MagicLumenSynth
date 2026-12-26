@@ -1,6 +1,6 @@
 # Magic Moire Studio
 
-`patches/magic_moire_studio.json` · **File > Open patch > Magic Moire Studio** · [All guides](README.md)
+`patches/magic_moire_studio.json` · **File > Open patch > Pictures and effects > Magic Moire Studio** · [All guides](README.md)
 
 ## What it teaches
 
@@ -27,7 +27,7 @@ Layer B (Pattern, wavy)   ──►                                             
 
 | Module | Settings that matter |
 |---|---|
-| **Layer A** (Pattern) | radial, 36 lines round the centre, Spin 4°/s, white |
+| **Layer A** (Pattern) | radial, 36 lines round the center, Spin 4°/s, white |
 | **Layer B** (Pattern) | wavy lines, Spin −6°/s, Offset X 0.056, white |
 | **Blend** (Mixer) | mode alpha, Crossfade 0.5 |
 | **Background** (Solid) | Opacity 0: transparent, the Studio's default |
@@ -72,7 +72,7 @@ lines are the same share of the picture at any canvas size.
 - Set the Background's **Opacity** to 1 and its **color** to a deep blue: the lines now sit on
   blue, and the Video Out sends an opaque picture. Change the Blend's mode to difference: the
   background stays put under every mode, as in the Studio.
-- Set Layer B's **pattern** to radial, and its colour and Layer A's to `#000000`: that is the
+- Set Layer B's **pattern** to radial, and its color and Layer A's to `#000000`: that is the
   Studio's own default look, on its transparent background (the Studio's canvas is 2160 × 2160:
   start the app with `--size 2160x2160`, or set the patch file's `canvas`). For it on white, as the
   Studio's White background, set the Background's color to `#ffffff` and its Opacity to 1.

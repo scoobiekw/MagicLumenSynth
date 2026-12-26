@@ -9,7 +9,7 @@ uniform int pair_picture;
 uniform int operator;               // 0 sobel, 1 dog, 2 flow_dog, 3 canny
 uniform int source;                 // 0 luma, 1 wire
 uniform float threshold, softness, width, smoothing, sharpness, spacing;
-uniform int colour_mode;            // 0 colour, 1 input, 2 direction
+uniform int color_mode;            // 0 colour, 1 input, 2 direction
 uniform vec3 color;
 uniform float rotation;
 uniform int behind;                 // 0 transparent, 1 black, 2 input, 3 painted

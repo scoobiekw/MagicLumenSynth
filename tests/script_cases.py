@@ -501,9 +501,9 @@ case("SATURATION", "moved, it tells its pad; told what the pad shows, it stands 
          notify("shown", [0.2, *WARM]), expect({"p.notified": []}, x=0.2, color=WARM)], around=[pad()])
 case("SATURATION", "it shows on the tabs its pad is on", node("p_sat", "FADER", x=1), [
          target(2, 2), expect(visible=False), target(1, 2), expect(visible=True)], around=[pad(tag="10 colour:/a|-")])
-SAVE = "/lumensynth/saved_colour/1"
+SAVE = "/lumensynth/saved_color/1"
 case("SAVED_COLOUR", "it shows the patch's colour, filled whether pressed or not", node("p_colour1", tag=SAVE, x=1), [
-         hear(SAVE, "#6b7f99"), expect(took=[True], color=DUSTY), hear("/lumensynth/saved_colour/2", "#ffffff"), expect(took=[False], color=DUSTY),
+         hear(SAVE, "#6b7f99"), expect(took=[True], color=DUSTY), hear("/lumensynth/saved_color/2", "#ffffff"), expect(took=[False], color=DUSTY),
          touch(True), press(), release(), expect(x=1, sent=[])], around=[pad()])
 case("SAVED_COLOUR", "a tap has its pad pick it", node("p_colour1", tag=SAVE, x=1), [
          hear(SAVE, "#6b7f99"), at(0), touch(True), at(200), update(), release(), touch(False),

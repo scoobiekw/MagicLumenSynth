@@ -18,7 +18,7 @@ for Windows and Mac.
 | Learn the app | [User Guide](user-guide.md) |
 | Play a show with it | [Performing](performing.md) |
 | Drive it from a tablet, a MIDI controller or a lighting desk | [MIDI, OSC, DMX and TouchOSC](controllers.md), [Web controller](web-controller.md) |
-| Rearrange the controls on the tablet | [The layout editor](web-controller.md#the-layout-editor) |
+| Rearrange the controls on the tablet | [The Layout Editor](web-controller.md#the-layout-editor) |
 | Send it messages from your own software | [API reference](api.md) |
 | Make a module, or change the app | [Programmer's Guide](programmers-guide.md) |
 | Learn from finished examples | [Guides to the bundled patches](../patches/README.md) |

@@ -57,12 +57,12 @@ Type to search. The menu has these headings:
 
 [The module reference](api-modules.md) lists every module with its ports and parameters.
 
-Drag from an output to an input to make a wire. Drop a new box on a wire to put it in the middle. Colours
+Drag from an output to an input to make a wire. Drop a new box on a wire to put it in the middle. Colors
 show what a wire carries:
 
 | Wire | Carries |
 |---|---|
-| **Picture** | Colour and transparency |
+| **Picture** | Color and transparency |
 | **Phase** | How far through its repeat a pattern is at each pixel |
 | **Coordinates** | A position for each pixel |
 | **Polarization** | The state of polarized light at each pixel |
@@ -86,7 +86,7 @@ Edits are safe during a show. The app prepares the change first, then swaps it i
 
 ## Parameters
 
-Each **parameter** is in real units: degrees, nanometres, beats. Beside a number you will find:
+Each **parameter** is in real units: degrees, nanometers, beats. Beside a number you will find:
 
 - the slider, and a box to type a value in;
 - **~**, to make it move by itself ([Modulators](performing.md#movement-modulators));
@@ -147,7 +147,7 @@ of the Group's **Controls**.
 Right-click a Group and choose **Save to Group library** to use it again. The library comes with some:
 
 - Four looks for the Starter rig: Fringes, Rings, Spirals and Grid.
-- **Layer FX**: a key, color and geometry in one box.
+- **Layer FX**: a Key, a Color and a Geometry in one box.
 - In its **Physics** folder: Newton's rings, Fresnel lens, Double slit, Thin film (still) and Wire mesh.
 
 **Swap** replaces what is inside a Group with one from the library, live. The Group keeps its wires, name and

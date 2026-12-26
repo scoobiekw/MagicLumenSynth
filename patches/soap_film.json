@@ -1,7 +1,7 @@
 {
   "format": 4,
   "name": "Soap film: a draining, swirling thin film",
-  "description": "A soap film that drains and swirls: Thin film's path difference into Interference in white light gives its colours, black where it has thinned to nothing at the top. Move the stir point to stir it, or wire a field into Swirl.",
+  "description": "A soap film that drains and swirls: Thin film's path difference into Interference in white light gives its colors, black where it has thinned to nothing at the top. Move the stir point to stir it, or wire a field into Swirl.",
   "category": "Pictures and effects",
   "stage_white": 5200.0,
   "layout": {
@@ -23,7 +23,7 @@
               ],
               "children": [
                 {
-                  "pane": "viewer:view_colours"
+                  "pane": "viewer:view_colors"
                 },
                 {
                   "pane": "viewer:view_path"
@@ -102,7 +102,7 @@
       }
     },
     {
-      "id": "colours",
+      "id": "colors", "was": "colours",
       "name": "Soap film",
       "module": "interference",
       "seed": 2,
@@ -122,7 +122,7 @@
       }
     },
     {
-      "id": "view_colours",
+      "id": "view_colors", "was": "view_colours",
       "name": "Soap film",
       "module": "viewer",
       "params": {
@@ -145,13 +145,13 @@
         "path"
       ],
       "to": [
-        "colours",
+        "colors",
         "path"
       ]
     },
     {
       "from": [
-        "colours",
+        "colors",
         "picture"
       ],
       "to": [
@@ -161,11 +161,11 @@
     },
     {
       "from": [
-        "colours",
+        "colors",
         "picture"
       ],
       "to": [
-        "view_colours",
+        "view_colors",
         "picture"
       ]
     },

@@ -68,10 +68,10 @@ def test_what_a_groups_members_share_in_front_goes_too():
 
 
 def test_an_effect_swapped_in_under_its_own_name_leaves_the_others_labels():
-    names = {"a": "FX loop twirl", "b": "FX loop RGB shift", "c": "FX loop delay", "new": "Watercolour 1", "in": "FX in"}
+    names = {"a": "FX loop twirl", "b": "FX loop RGB shift", "c": "FX loop delay", "new": "Watercolor 1", "in": "FX in"}
     fx = [{"id": "fx", "name": "FX return", "members": list(names)}]
     found = short_labels.labels({i: (n, {}) for i, n in names.items()}, fx)
-    assert [found[i] for i in names] == ["Twirl", "RGB shift", "Delay", "Watercolour 1", "FX in"]
+    assert [found[i] for i in names] == ["Twirl", "RGB shift", "Delay", "Watercolor 1", "FX in"]
     assert short_labels._shared(["FX loop twirl", "FX loop delay", "Wash", "Rim"]) == ""       # half isn't most
     assert shortened("Pattern A", ("Pattern",)) == "Pattern A"                                 # not a lone letter
 

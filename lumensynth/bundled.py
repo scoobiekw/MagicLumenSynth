@@ -26,6 +26,7 @@ import os
 from pathlib import Path
 
 from . import rig
+from .old_names import american
 
 PATCHES_DIR = Path(__file__).resolve().parent.parent / "patches"
 STARTER = "Starter rig"
@@ -64,6 +65,12 @@ def _read_patches(folder, stamp):
     return found
 
 
+def _named(name):
+    """(path, its fields) of the patch called `name`, or called it in 0.3 (old_names.py)."""
+    found = _patches()
+    return found[name if name in found else american(name)]
+
+
 def names():
     return [STARTER] + sorted(_patches(), key=str.lower)
 
@@ -71,7 +78,7 @@ def names():
 def about(name):
     if name == STARTER:
         return {"description": STARTER_DESCRIPTION, "guide": None}
-    path, fields = _patches()[name]         # KeyError: not a bundled patch
+    path, fields = _named(name)         # KeyError: not a bundled patch
     return {"description": fields["description"], "guide": GUIDES + path.stem + ".md"}
 
 
@@ -82,7 +89,7 @@ def descriptions():
 def read(name):
     if name == STARTER:
         return rig.starter()
-    path, _ = _patches()[name]              # KeyError: not a bundled patch
+    path, _ = _named(name)              # KeyError: not a bundled patch
     return json.loads(path.read_text(encoding="utf-8"))
 
 

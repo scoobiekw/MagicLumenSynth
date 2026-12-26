@@ -172,15 +172,15 @@ def test_the_pattern_moves_with_its_centre_and_the_picture_with_it(ctx):
     """The source is read about the pattern's centre, so moving the centre a quarter of the frame
     moves the whole drawing as it is."""
     at_middle = render(ctx, segments=6)
-    moved = render(ctx, segments=6, centre_x=0.75, centre_y=0.25)
+    moved = render(ctx, segments=6, center_x=0.75, center_y=0.25)
     np.testing.assert_allclose(moved[:16, 24:], at_middle[16:, :-24][:16], atol=BILINEAR)
 
 
 def test_rotate_turns_the_pattern_about_its_own_centre_clockwise(ctx):
     """With the centre at the top-left quarter's middle (16, 16), a quarter turn turns the
     32 x 32 square about it as np.rot90 does clockwise (k=-1, top row first)."""
-    still = render(ctx, size=(64, 64), segments=5, centre_x=0.25, centre_y=0.25)
-    turned = render(ctx, size=(64, 64), segments=5, centre_x=0.25, centre_y=0.25, rotate=90)
+    still = render(ctx, size=(64, 64), segments=5, center_x=0.25, center_y=0.25)
+    turned = render(ctx, size=(64, 64), segments=5, center_x=0.25, center_y=0.25, rotate=90)
     np.testing.assert_allclose(turned[:32, :32], np.rot90(still[:32, :32], -1), atol=BILINEAR)
     assert not np.allclose(turned, still, atol=0.05)
 
@@ -197,7 +197,7 @@ def test_spin_at_one_turn_a_bar_has_turned_a_quarter_after_one_beat(ctx):
 
 
 def test_zoom_scales_the_pattern_about_its_centre():
-    c = kaleidoscope.constants(defaults(rotate=90, zoom=2.0, centre_x=0.25, centre_y=0.75), (200, 100))
+    c = kaleidoscope.constants(defaults(rotate=90, zoom=2.0, center_x=0.25, center_y=0.75), (200, 100))
     assert c["kaleido_pattern"] == pytest.approx((0.0, 0.5))
     assert c["kaleido_centre"] == pytest.approx((50.0, 25.0))        # GL px: y up
 
@@ -384,7 +384,7 @@ def test_at_mix_0_it_passes_the_picture_through_and_unplugged_it_is_transparent(
 def test_its_parameters_answer_over_osc(ctx):
     with Host((96, 64), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as h:
         h.load_patch(patch())
-        for name, value in (("shape", "triangles"), ("source_zoom", 2.0), ("centre_x", 0.3)):
+        for name, value in (("shape", "triangles"), ("source_zoom", 2.0), ("center_x", 0.3)):
             assert h.apply_control_message(f"/lumensynth/fx/{name}", [value])
         h.set_time(10.0)
         h.run_frame()

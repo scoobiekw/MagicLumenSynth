@@ -90,7 +90,8 @@ class Index:
         for mid in ids:                     # a replaced module's Presets are what replaced it's
             names = Library(os.path.join(root, mid)).names()
             if names:
-                found.setdefault(RENAMED.get(mid, (mid,))[0], []).extend(names)
+                kept = found.setdefault(RENAMED.get(mid, (mid,))[0], [])
+                kept += [n for n in names if n not in kept]     # (a respelled one's: copied, presets.py)
         for names in found.values():
             names.sort(key=str.lower)
         return found

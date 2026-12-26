@@ -30,7 +30,7 @@ from lumensynth import masks  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
-CURVES = ["full_middle", "linear", "s_curve", "equal_power", "ease_centre"]
+CURVES = ["full_middle", "linear", "s_curve", "equal_power", "ease_center"]
 # Opaque greys (A, B) and each mode's result, by hand: one pair darker below, one lighter.
 DARK_BELOW = (0.3, 0.6, {"multiply": 0.18, "screen": 0.72, "subtract": 0.0, "divide": 0.5,
                          "overlay": 0.36, "lighten": 0.6, "darken": 0.3})
@@ -183,7 +183,7 @@ def test_divide_by_black_is_white_where_a_has_light_and_never_nan(host):
 # --- the Mixer's 50 modes ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fifty, mode", list(zip(blends.FIFTY, ["add", "difference", "difference_inverted"])))
-@pytest.mark.parametrize("curve", ["full_middle", "s_curve", "ease_centre"])
+@pytest.mark.parametrize("curve", ["full_middle", "s_curve", "ease_center"])
 def test_a_50_mode_is_its_plain_mode_where_the_curve_already_peaks_in_the_middle(host, fifty, mode, curve):
     for fade in (0.0, 0.25, 0.5, 0.75, 1.0):
         pictures = []

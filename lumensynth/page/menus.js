@@ -8,7 +8,7 @@
 // label has each word typed, flat, best match first: the label itself, then one starting with it,
 // then one with a word starting with it, then the rest; shorter, then A-Z, among equals. Each
 // keeps its own; shortcut (the dim text on its right) says where it lives ("Shaders › Shadertoy").
-// Favourites (#473: favourite, marked by the Shader manager) come first; the ★ Favourites submenu
+// Favourites (#473: favorite, marked by the Shader manager) come first; the ★ Favourites submenu
 // (favourites) only repeats them, so it isn't searched: each is found where it lives.
 function menuSearch(items, query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -25,7 +25,7 @@ function menuSearch(items, query) {
       }
     }
   })(items, []);
-  found.sort((a, b) => !!b.it.favourite - !!a.it.favourite || a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
+  found.sort((a, b) => !!b.it.favorite - !!a.it.favorite || a.rank - b.rank || a.it.label.length - b.it.label.length || a.it.label.localeCompare(b.it.label));
   return found.map(f => f.it);
 }
 const menubar = (() => {
@@ -431,7 +431,7 @@ const menubar = (() => {
     if ((r.added || []).length) box.append(addedFolders(r.added, async f =>
       pluginsDialog(await api("/api/ffgl", {action: "remove_folder", path: f}))));
     box.append(Object.assign(document.createElement("p"), {textContent:
-      "The host doesn't check a plugin's licence: using it within its licence is up to you."}));
+      "The host doesn't check a plugin's license: using it within its license is up to you."}));
     dialog("FFGL plugins", box, [
       ["Add", async () => pluginsDialog(await api("/api/ffgl", {action: "pick", path: path.value}))],
       ["Rescan", async () => pluginsDialog(await api("/api/ffgl", {action: "rescan"}))], ["Close", null]]);
@@ -473,7 +473,7 @@ const menubar = (() => {
     }
     box.append(t, Object.assign(document.createElement("p"), {textContent:
       "Ticked places are copied into the Shaders folder, each into a folder named after where it came from; " +
-      "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's licence."}));
+      "nothing is moved or changed where it is. The host doesn't check a shader's or plugin's license."}));
     // another folder to look in (an ISF folder, say), kept in settings, removable (scoobiekw/MagicLumenSynth#263)
     const folder = pathField("importFolder", "pick_folder", "Another folder to look in (C:\\...\\Shaders)");
     const look = Object.assign(document.createElement("button"), {className: "small", textContent: "Look here too",
@@ -501,7 +501,7 @@ const menubar = (() => {
   // preset, picked with its other files or given by its path (which brings the files it links to
   // along). It is kept in the Shaders folder and offered as a module (the node graph's add
   // menu); its text is never changed. An error opens it again with the path typed (`kept`: {path}).
-  const LICENCE = "The host doesn't check a shader's licence: using it within its licence is up to you. Its credit shows on the module.";
+  const LICENCE = "The host doesn't check a shader's license: using it within its license is up to you. Its credit shows on the module.";
   const shaderAdded = r => dialog("Add shader", `Added: ${r.name || r.module}. It is in the node graph's add menu.`
     + ((r.missing || []).length ? ` These images it reads weren't found, so they read black: ${r.missing.join(", ")}.` : ""));
   function shaderDialog(error, kept = {}) {
@@ -677,6 +677,14 @@ const menubar = (() => {
     section("OSC feedback goes to", Object.assign(document.createElement("p"), {id: "feedbackTargets", textContent: fed.length
                  ? fed.join(", ") + ": every controller that sent OSC lately (TouchOSC, Chataigne...), and the feedback host if set"
                  : "No controller yet: each one that sends OSC gets feedback from then on (several at once)"}));
+    const oldNames = Object.assign(document.createElement("input"), {type: "checkbox", id: "oldOscNames", checked: st.osc_names.use_0_3});
+    const onl = document.createElement("label");
+    onl.append(oldNames, " Use 0.3 and earlier OSC addresses");
+    section("OSC addresses", onl, Object.assign(document.createElement("p"), {textContent:
+      "0.4 spells its addresses the American way: center_x, color_mode and saved_color were centre_x, colour_mode and saved_colour. "
+      + "Tick this if a controller was set up for 0.3 or earlier: OSC feedback, OSCQuery and the TouchOSC layouts served and exported "
+      + "then use the old addresses. Messages to either are always taken. The labels here stay as in 0.4. "
+      + `Default: ${st.osc_names_default.use_0_3 ? "on" : "off"}.`}));
     section("Clock sources", clockSources(),
                Object.assign(document.createElement("p"), {textContent:
                  "The first one there leads the master clock; Tap tempo always comes last. A change applies at once and is kept in the patch."}));
@@ -807,7 +815,7 @@ const menubar = (() => {
     // The exported TouchOSC layout's colours (#568, touchosc_palette.py): a picker per tab colour,
     // the rig's where none is kept. Saved as they stand; the host keeps only those not the rig's.
     const rigPalette = st.touchosc_rig, kept = st.touchosc.palette, swatches = {};
-    const PALETTE_ROWS = [["layers", "Perform tabs", "in turn along Perform's tab row (A1, A2, A FX...): each tab's level and page take its colour"],
+    const PALETTE_ROWS = [["layers", "Perform tabs", "in turn along Perform's tab row (A1, A2, A FX...): each tab's level and page take its color"],
                           ["master", "Master level", "the tab(s) over the Master level"],
                           ["slots", "Master row and Setup", "in turn: the master row's slot tabs (Cam 1...), and Setup's tabs"],
                           ["perform", "Perform tab", "on the master row"], ["setup", "Setup tab", "on the master row"]];
@@ -828,10 +836,10 @@ const menubar = (() => {
         swatches[key].forEach((el, k) => el.value = values[k]);
       }
     };
-    const rigButton = Object.assign(document.createElement("button"), {textContent: "The rig's colours", id: "toscRig"});
+    const rigButton = Object.assign(document.createElement("button"), {textContent: "The rig's colors", id: "toscRig"});
     rigButton.onclick = rigColours;
-    section("Colour palette", pt, rigButton, Object.assign(document.createElement("p"), {textContent:
-      "File > Export TouchOSC layout for this patch colours its tabs with these, each tab's level and page alike. Default: the maintainer's rig's."}));
+    section("Color palette", pt, rigButton, Object.assign(document.createElement("p"), {textContent:
+      "File > Export TouchOSC layout for this patch colors its tabs with these, each tab's level and page alike. Default: the maintainer's rig's."}));
     // The layout served to TouchOSC (#583, touchosc_serve.py): on or off and its TCP port, in
     // use at once; what it is doing now (st.touchosc_serving: its port, the iPads connected).
     const serving = st.touchosc_serving, serveKept = st.touchosc.serve, serveDefault = st.touchosc_serve_default;
@@ -854,7 +862,7 @@ const menubar = (() => {
     section("Serve to TouchOSC", serveTable, Object.assign(document.createElement("p"), {id: "toscServeNow", textContent: serveNow}),
       Object.assign(document.createElement("p"), {textContent:
         "TouchOSC loads the layout straight from here, with nothing to export: in TouchOSC, Connections > Editor, "
-        + "pick this computer (listed as MagicLumenSynth) or type its address and this port. Names and colours changed "
+        + "pick this computer (listed as MagicLumenSynth) or type its address and this port. Names and colors changed "
         + "here follow on it at once; a control added or removed sends it the whole layout again. "
         + `Default: off, port ${serveDefault.port}.`}));
     // A served page's links, each network's: the first one's QR code, and a click shows another's
@@ -1011,7 +1019,7 @@ const menubar = (() => {
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value},    // "" is refused, not 0
-                                            thumbnails: {on_air: thumbsOnAir.checked},
+                                            thumbnails: {on_air: thumbsOnAir.checked}, osc_names: {use_0_3: oldNames.checked},
                                             pulse: {on: pulseOn.checked, host: pulseHost.value, port: pulsePort.value,
                                                     addresses: Object.fromEntries(Object.entries(pulseAddresses).map(([k, el]) => [k, el.value]))},
                                             touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}},
@@ -1019,13 +1027,13 @@ const menubar = (() => {
       const serveError = r.touchosc_serving && r.touchosc_serving.error ? ` But: ${r.touchosc_serving.error}.` : "";
       const wcError = r.controller_serving && r.controller_serving.error ? ` But: ${r.controller_serving.error}.` : "";
       const npError = r.now_playing_serving && r.now_playing_serving.error ? ` But: ${r.now_playing_serving.error}.` : "";
-      const saved = "Saved. The frame rate, Viewers' fps, quality, thumbnails, Blackout fade, Pulse, history budget, TouchOSC serving, the web controller and the Now playing page are in use now, and the next TouchOSC layout exported takes the colours; changed ports take effect the next time MagicLumenSynth starts." + serveError + wcError + npError;
+      const saved = "Saved. The frame rate, Viewers' fps, quality, thumbnails, OSC addresses, Blackout fade, Pulse, history budget, TouchOSC serving, the web controller and the Now playing page are in use now, and the next TouchOSC layout exported takes the colors; changed ports take effect the next time MagicLumenSynth starts." + serveError + wcError + npError;
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
-      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality", thumbnails: "Thumbnails",
-                  blackout: "Blackout", pulse: "Pulse", touchosc: "Colour palette", controller: "Web controller", now_playing: "Now playing page"}[r.field];
+      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality", thumbnails: "Thumbnails", osc_names: "OSC addresses",
+                  blackout: "Blackout", pulse: "Pulse", touchosc: "Color palette", controller: "Web controller", now_playing: "Now playing page"}[r.field];
       if (at) openTab(settingsTabAt(at));           // at the tab of the setting at fault
       show();
     };
@@ -1044,6 +1052,7 @@ const menubar = (() => {
       quality.value = st.quality_default.level;
       sayQuality();
       thumbsOnAir.checked = st.thumbnails_default.on_air;
+      oldNames.checked = st.osc_names_default.use_0_3;
       rigColours();
       serveOn.checked = serveDefault.on;
       servePort.value = serveDefault.port;

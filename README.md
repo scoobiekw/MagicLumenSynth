@@ -1,10 +1,15 @@
 # MagicLumenSynth
 
-MagicLumenSynth (shown as "Magic LumenSynth") is a host for LumenSynth modules: optical-pattern
-modules (Pattern, Interference, Polarizer, Thin film, Solid, Countdown, Mixer, Compositor, Router, Matrix, Color, Geometry, Kaleidoscope, Key, Twirl, RGB shift, Strobe, Watercolour, Displace, Flow, Colour map, sources and outputs) patched
-together and played live, sending pictures to other visual software over Spout, Syphon, NDI and OMT, and receiving NDI, OMT,
-Spout, Syphon and cameras.
-It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
+MagicLumenSynth (shown as "Magic LumenSynth") is an app for playing light live. You patch modules
+together and play the result from a screen, a tablet or a MIDI controller:
+
+- **Sources**: patterns, a thin film, a countdown, cameras, clips, and pictures from other apps.
+- **Light**: Interference and Polarizer, which work out colors as real light makes them.
+- **Effects**: Color, Geometry, Kaleidoscope, Key, Twirl, RGB shift, Strobe, Watercolor and more.
+- **Mixing and routing**: Mixer, Compositor, Bus router and Matrix router.
+- **Outputs**: projectors and displays, and other visual software.
+
+It sends and receives pictures over Spout, Syphon, NDI and OMT. It grew out of [Magic Moire Studio](https://github.com/scoobiekw/MagicMoireStudio), whose patterns
 its Pattern module draws. The vocabulary is in [GLOSSARY.md](GLOSSARY.md). To make a
 module of your own, start with [Writing a module](docs/writing-a-module.md).
 
@@ -56,7 +61,7 @@ python -m lumensynth --help          # headless runs, one-frame renders, ports
 
 **NDI In** and **NDI Out** need the NDI 6 Runtime installed on the computer
 ([Windows](https://ndi.link/NDIRedistV6), [macOS](https://ndi.link/NDIRedistV6Apple); NDI Tools
-installs it too). The app doesn't include it, because NDI's SDK licence can't be combined with the
+installs it too). The app doesn't include it, because NDI's SDK license can't be combined with the
 GPL. The Windows app finds the installed runtime through `NDI_RUNTIME_DIR_V6`; the macOS app's
 build points cyndilib at `/usr/local/lib/libndi.dylib`, where NDI's installer puts it
 (`tools/link_ndi_runtime_mac.sh`). Running from source falls back to the copy inside cyndilib.
@@ -124,7 +129,7 @@ readback, so a lower rate leaves more of it to the show.
 workspaces in their preferences, MagicLumenSynth keeps the layout with the patch: the panes in the
 main window and in other windows (and which screen each is on), tab groups and hidden panes.
 Saving a patch saves its layout, opening a patch restores it, and opening someone else's patch
-brings their layout; **Window > Reset layout** goes back to the default. There are no layouts kept
+brings their layout; **View > Reset layout** goes back to the default. There are no layouts kept
 apart from patches (docs/adr/0008).
 
 **Presets to another computer.** Presets are kept per module in the settings folder's `presets`.
@@ -146,7 +151,7 @@ Extra Effects and the Downloads folder, zips in it included (docs/adr/0005);
 **File > Add shader…** adds one from a file (an ISF `.fs`, with its `.vs` and imported images, a Shadertoy JSON export, or a
 MilkDrop `.milk` preset, with the images its shaders read), picked or by its path, which brings the files it links to
 along; **File > Paste Shadertoy shader…** adds Shadertoy code pasted tab by tab. The host shows a shader's credit and description and never
-checks its licence: using a shader within it is up to you. `lumensynth/shader_sources.py` says
+checks its license: using a shader within it is up to you. `lumensynth/shader_sources.py` says
 how each part of a shader maps onto the graph.
 
 **FFGL plugins** (Windows, 64-bit) run as modules too, in the app's own process, each in a GL
@@ -160,7 +165,7 @@ plugins to scan where it is (kept until you remove it). Each field there that ta
 **Browse…** button in the app's window, as Add shader's and Scan and Import's do (in a browser, type or paste it). A patch keeps a plugin by its id: on a machine without it, a placeholder keeps its
 wires and values and passes its input through until the plugin is there. A plugin that fails is
 switched off on its own (its module's **Reload** tries it again), and one that crashes while
-loading is skipped on the next start. The host never checks a plugin's licence.
+loading is skipped on the next start. The host never checks a plugin's license.
 `lumensynth/ffgl_sources.py` says how a plugin maps onto the graph; the tests build their own
 plugins with `tools/build_ffgl.py` (CMake and Visual Studio's C++ tools).
 
@@ -187,7 +192,7 @@ holds (and the FFGL folders you added), by kind and folder, searched by name, cr
 Double-click one or press **Add** to put it in the middle of the node graph, or drag it onto the
 graph or onto a wire. Pick several with Ctrl or Shift, then **Hide** them (left out of the add
 menu and its search; a patch that uses one still runs it; **Show hidden** lists them, dimmed) or make
-them **Favourite** (a ★, a **★ Favourites** submenu first under Shaders, and first in the add menu's
+them **Favorite** (a ★, a **★ Favorites** submenu first under Shaders, and first in the add menu's
 search). The marks are kept in the Shaders folder's `library.json`, so they go with it.
 To sort them into folders (the add menu's submenus), drag the rows picked onto a folder's heading
 of their kind, or use **Move to…**: each goes with its `.vs`, its images, or the folder named after
@@ -223,8 +228,8 @@ Mac builds (`release.ps1 -MacOS`). The suite still runs there by hand from
 
 ## TouchOSC layout
 
-MagicLumenSynth ships a TouchOSC layout, `MagicLumenSynth.tosc`, for its starter rig (what the
-app opens first, and File > Open patch > Starter rig). One landscape page has:
+MagicLumenSynth ships a TouchOSC layout, `MagicLumenSynth.tosc`, for its Starter rig (what the
+app opens first, and **File > Open patch > Routing and outputs > Starter rig**). One landscape page has:
 
 - **Router A** and **Router B**: Program and Preview buttons for inputs 1 and 2 (the rig's
   Groups), **Take**, and Quantize (Now, Beat, Bar).
@@ -240,8 +245,8 @@ app opens first, and File > Open patch > Starter rig). One landscape page has:
 Buttons and faders follow MagicLumenSynth through OSC feedback, so a Take made on the page, a
 quantized cut landing or an Auto fading shows on the tablet too.
 
-**A tour.** File > Open patch > **MIDI and OSC: the TouchOSC layout's tour** is the rig with three
-Looks on each Router: its guide (`docs/patches/midi_osc_tour.md`) says what each control does.
+**A tour.** **File > Open patch > Control and timing > MIDI and OSC: the TouchOSC layout's tour** is the
+rig with three Groups on each Router: its guide (`docs/patches/midi_osc_tour.md`) says what each control does.
 
 **Getting the layout.** While MagicLumenSynth runs, open
 `http://127.0.0.1:8775/touchosc/MagicLumenSynth.tosc` in a browser on the same computer to
@@ -249,45 +254,62 @@ download it (if 8775 was taken, the app uses the next free port: see the address
 a checkout it is `lumensynth/touchosc/MagicLumenSynth.tosc`. Open it in TouchOSC on the computer
 and send it to the tablet with TouchOSC's editor sync, or copy the file to the tablet.
 
-**A layout for your own patch.** File > Export TouchOSC layout for this patch writes one for the
-patch that is running, sized for one iPad in landscape and drawn as a hand-made rig is: tall faders
-named underneath, an X and Y pair as one XY pad, rows of choices along the top. The lower part stays
-on screen: a row of tabs, and under each tab its level, the number in the Perform view (right-click
-a parameter > Show in Perform view) named as the tab, or else one of that tab's alone; a level named
-Master tall at the right, under its Group's tab, the last; the Perform view's buttons, and its
-choices that no Group holds (a Group's stay on its page, as the crossfader's blend on the
-composition's); and along the bottom Tap, showing the tempo (`/lumensynth/bpm`), and its first
-number (a crossfader). Each tab shows a page above: the Controls each Group shows (right-click > Show on
-Group), and each Bus router's Program and Preview inputs, Take and Quantize and each Matrix's input
-for each output, Take, Use take and Quantize. On a page, each module's controls stand together
-under its name, in narrow columns, and an effect's have a Bypass under them, as the rig's layer
-panels (it turns the effect off whatever its Mix). As on the rig too: a Router's Preview sits
-under its Program at half height, without names (the Program row's say them), its Take beside;
-and a geometry cluster (an XY pad) stands on the left with its rows inside it, so the faders
-beside it stand taller; a row that fits its own cluster goes inside it too. Groups of one design (the same Controls) that the
-Perform view plays get a tab per chain and per effect for each copy (A1, A2, A FX, B1, B2, B FX), but
-tabs of the same kind share one set of controls, which the tab points at its Group, as Resolume's
-`/selected` does; a control a Group lacks is hidden on that tab. Copies that differ a little stay
-one design, so an effect removed, added or replaced on one side leaves the pages as they were. A Control of one input of a module
-(a Compositor's blend mode for layer 3) goes with the chain feeding that input, so layer 2's blend
-mode sits on A2's page. Every other Group gets a tab, in patch
-order. Along the bottom, a master row: a page of its own for each Group feeding the source pickers (an
-input: a camera, a deck), then Perform (the tabs and the strip), then the Routing: inputs are set
-up apart from the performance. A Bus router outside the Groups that feeds one Group's members comes with that Group.
-A number is a fader (on its `/norm` address), a choice a row of buttons, a toggle an on/off button, a
-trigger a button, and a Router's inputs are named after what feeds them; all follow MagicLumenSynth
-through feedback as the rig's layout does. Each tab has a colour, which its level and its page's
-controls share: the maintainer's rig's, or your own from **File > Settings > TouchOSC** (kept in the
-settings folder, for every layout exported from then on). Nothing is dropped for want of room; colours and text
-have no control on it, and it says what it left out. Right-click any parameter > Copy OSC address
-for one to add by hand.
+**A layout for your own patch.** **File > Export TouchOSC layout for this patch** writes one for the
+patch that is running, sized for one iPad in landscape.
+
+*A bar along the top* picks the page:
+
+- **Perform** is the page you play.
+- **Inputs ▾** has a page for each output of a Matrix that feeds the source pickers (a camera, a deck),
+  and the Colors page.
+- **Routing ▾** has a page for each other Router outside the Groups.
+- **Setup ▾** has the Groups that feed the source pickers, and the settings you make once.
+
+An item with nothing in it is left out.
+
+*Always on Perform*, in the lower part:
+
+- A row of tabs, with a level fader under each: the number in the Perform view (right-click a
+  parameter > **Show in Perform view**) named as the tab, or else one that belongs to that tab alone.
+  A level named Master is the last, at the right, under its Group's tab.
+- The Perform view's buttons, and those of its choices that no Group holds. A Group's choices stay on
+  its page.
+- Along the bottom, **Timing** (the global Quantize, the tempo's steps and the beats in a bar), the
+  Perform view's first number as a crossfader, and **Tap**, showing the tempo (`/lumensynth/bpm`).
+
+*Above that*, a page for the tab you pick:
+
+- The Controls that tab's Group shows (right-click a parameter > **Show in Group controls**), each Bus
+  router's Program and Preview inputs and Take, and each Matrix's input for each output and Take.
+  Quantize is set once, under Timing, and Use take on Setup's **Routing settings** page.
+- Each module's controls stand together under its name. An effect has a **Bypass**, which turns it off
+  whatever its Mix.
+- A Router's Preview sits under its Program, with its Take beside them. An X and Y pair is one XY pad.
+- A number is a fader (on its `/norm` address), a choice a row of buttons, a toggle an on/off button and
+  a Trigger a button. A Router's inputs are named after what feeds them. All of them follow the app
+  through feedback.
+
+*Groups of one design* (the same Controls) that the Perform view plays get a tab for each copy, per
+chain and per effect (A1, A2, A FX, B1, B2, B FX). Tabs of the same kind share one set of controls,
+which the tab points at its Group. A control that a Group lacks is hidden on that tab. Copies that
+differ a little still count as one design, so an effect removed, added or replaced on one side leaves
+the pages as they were. A Control of one input of a module (a Compositor's blend mode for layer 3) goes
+with the chain feeding that input. Every other Group gets a tab, in patch order. A Bus router outside
+the Groups that feeds one Group's members comes with that Group.
+
+*Colors.* Each tab has a color, which its level and its page's controls share: the built-in ones, or
+your own from **File > Settings > TouchOSC** (kept in the settings folder, for every layout exported
+from then on).
+
+Nothing is dropped for want of room. Text parameters have no control on the layout, and the export says
+which it left out. To add one by hand, right-click it > **Copy OSC address**.
 
 **Straight to TouchOSC, with nothing to export.** File > Settings > TouchOSC > **Serve to TouchOSC**
 serves that same layout to TouchOSC as TouchOSC's own editor does (off by default; TCP port 6667, as
 the editor's 6666 plus one, so both can run on one computer). In TouchOSC on the tablet, under
 **Connections → Editor**, pick **MagicLumenSynth on <computer>** (it lists itself as the editor does)
 or type this computer's address and the port, and the layout loads. While it stays connected, a name
-or colour changed here changes on the tablet at once, and a control added or taken away sends it the
+or color changed here changes on the tablet at once, and a control added or taken away sends it the
 whole layout again. The settings line says which tablets are connected.
 
 **Ports.** In TouchOSC, under **Connections → OSC**, set connection 1 to **UDP**, Host = the IP
@@ -361,16 +383,21 @@ refused (New code there closes the old link). At most four pages at once.
 **Window > Controller** opens the page in a window on this computer, to play it with the mouse or a touch screen, whether
 or not the web controller is on. It only plays: the host refuses its edits (scoobiekw/MagicLumenSynth#906).
 
-**Window > Layout editor** rearranges the layout in a window on this computer, with the mouse, whether or
-not the web controller is on. **Allow editing** in its settings lets a browser on another computer do it too
-(scoobiekw/MagicLumenSynth#688): click **Edit layout**. It takes a mouse: a tablet's page only plays. Then drag a control to move it or a corner to resize it, on an 8 px grid; Delete, Library (every
-control the patch has, by Group and module, filtered by type or searched, dragged onto the page; a Group or a module whole too), Regenerate… (back to the generated layout), Undo and Redo. Play lets
-touches through to change page or tab. Allow editing is for setting up: it goes off after 30 minutes with no
-edit, and is off whenever the app starts. One page edits at a time, never while an Output is shown on
-a display or received over NDI or OMT (one that goes on air ends the editing at once), and TouchOSC shows the same edits. They are saved with the
-patch.
+**The Layout Editor** (**Window > Layout editor**) rearranges the layout with the mouse, in a window on this
+computer, whether or not the web controller is on. The edits are saved with the patch, and TouchOSC shows
+them too. [How to use it](docs/guide/web-controller.md#the-layout-editor):
 
-The camera opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work
+- Drag a control to move it, or a corner to resize it, on an 8 px grid. **Library** has every control in
+  the patch, to drag onto the page, and **Regenerate…** goes back to the generated layout.
+- **Play** lets clicks through, to change page or tab.
+- To edit in a browser on another computer (scoobiekw/MagicLumenSynth#688), turn on **Allow editing** in the
+  web controller's settings, then click **Edit layout** there. It needs a mouse: a tablet's page only plays.
+- Allow editing is for setting up: it goes off after 30 minutes with no edit, and is off whenever the app
+  starts.
+- One page edits at a time, and never while an Output is shown on a display or received over NDI or OMT. An
+  Output that goes on air ends the editing at once.
+
+The QR code opens the link in the tablet's default browser. On an iPad, Safari and Chrome both work
 (every iPad browser draws with Safari's engine): a drag on a control never scrolls, zooms or
 reloads the page, and the layout shrinks to fit while Chrome's toolbar is showing.
 
@@ -523,13 +550,13 @@ frames resume (`lumensynth/stall.py`).
 | `tools/narrowed_ranges.py` | Lists the Ranges (Min/Max) a saved patch narrows, as **Edit > Copy narrowed ranges** does, and with `--write` puts chosen ones in the module manifests, naming the bundled patches that changes |
 | `tools/frame_profile.py` | Where a frame's time goes: times the frame thread, the GL calls and the GPU on a patch, in a copy of its own (`docs/research/render-performance.md`); `tools/profile_patches/` holds the patches it is run on that aren't bundled |
 | `tools/feedback_load.py` | What controllers' feedback costs the frames: a Host renders a patch at 60 fps while a process of its own plays tablets (each fed back) and OSCQuery clients, scenario by scenario (#683) |
-| `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's licence |
-| `THIRD_PARTY_NOTICES.md` | The licences of the libraries the builds bundle |
+| `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's license |
+| `THIRD_PARTY_NOTICES.md` | The licenses of the libraries the builds bundle |
 | `docs/projector-test-plan.md` | The run sheet for a session with real projectors: setup, the three-projector blend, Keystone and Bend, what to capture, fallbacks |
 | `docs/ISSUE_MAP.md` | Which issue here each `#N` from the Magic Moire Studio days became |
 | `icon.ico` / `icon.icns` | App icons |
 
-## Licences
+## Licenses
 
 MagicLumenSynth is free software: you can redistribute it and/or modify it under the terms of the
 GNU General Public License as published by the Free Software Foundation, either version 3 of the
@@ -537,6 +564,6 @@ License, or (at your option) any later version. It is distributed in the hope th
 useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 FOR A PARTICULAR PURPOSE. See [`LICENSE`](LICENSE) for the full text.
 
-Copyright (C) 2026 scoobiekw. The libraries the builds include keep their own licences, listed in
+Copyright (C) 2026 scoobiekw. The libraries the builds include keep their own licenses, listed in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The NDI runtime isn't one of them: NDI In and NDI
 Out use the runtime installed on the computer.

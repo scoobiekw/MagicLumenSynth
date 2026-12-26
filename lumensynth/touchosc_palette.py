@@ -45,7 +45,7 @@ def rig():
 
 def _colour(value, what):
     if not isinstance(value, str) or not HEX.fullmatch(value.strip()):
-        raise ValueError(f"the TouchOSC palette's {what} must be a colour as #rrggbb, not {value!r}")
+        raise ValueError(f"the TouchOSC palette's {what} must be a color as #rrggbb, not {value!r}")
     return "#" + HEX.fullmatch(value.strip()).group(1).lower()
 
 
@@ -60,7 +60,7 @@ def check(doc):
     for key, value in doc.items():
         if key in LISTS:
             if not isinstance(value, list) or len(value) != len(default[key]):
-                raise ValueError(f"the TouchOSC palette's {key} must be a list of {len(default[key])} colours")
+                raise ValueError(f"the TouchOSC palette's {key} must be a list of {len(default[key])} colors")
             value = [None if v is None or _colour(v, f"{key} {k + 1}") == default[key][k] else _colour(v, f"{key} {k + 1}")
                      for k, v in enumerate(value)]
             if any(value):

@@ -1,6 +1,6 @@
 # Modulation: LFOs and a Tracker
 
-`patches/modulation.json` · **File > Open patch > Modulation: LFOs and a Tracker** · [All guides](README.md)
+`patches/modulation.json` · **File > Open patch > Control and timing > Modulation: LFOs and a Tracker** · [All guides](README.md)
 
 ## What it teaches
 
@@ -43,7 +43,7 @@ Wedge (Polarizer) ◄────────────── x: Wedge angle �
 - **Synced LFOs**, so the spot goes round once every 2 bars, in time with the music, and the
   Followers move the optics in time too.
 - **A Tracker measures a picture**, and publishes what it finds as Measurements: `x` and `y`
-  (where the keyed area's centre is, −1 to 1 across the canvas), `area`, `blobs` and more.
+  (where the keyed area's center is, −1 to 1 across the canvas), `area`, `blobs` and more.
   **Key brightness** with Threshold 0.5 keys anything brighter than half: the white spot on
   black. The Measurements are named after the Tracker (rename it and its Followers follow).
 - **Followers** turn a Measurement into movement. Each takes one Measurement, multiplies it by
@@ -53,14 +53,14 @@ Wedge (Polarizer) ◄────────────── x: Wedge angle �
 - **One Measurement, several parameters.** `Tracker/x` drives both the Fringes' Path offset and
   the Wedge's angle: one movement plays two things, as a hand would. Its Depth on Wedge angle
   (0.5 of 0 to 360°) turns the wedge half a turn either way.
-- **Difference in the Mixer**: the two pictures' colours subtract, so the Output changes when
-  either moves, and their colours combine into new ones.
+- **Difference in the Mixer**: the two pictures' colors subtract, so the Output changes when
+  either moves, and their colors combine into new ones.
 
 ## Try this
 
-- Set the Tracker's **Dish radius** to 0.1: the dish (the cyan ring) shrinks to the centre, the
+- Set the Tracker's **Dish radius** to 0.1: the dish (the cyan ring) shrinks to the center, the
   spot circles outside it, and the Tracker sees nothing. Its **Lost** is hold, so the
-  Measurements keep their last values and the optics stop where they were; set Lost to centre
+  Measurements keep their last values and the optics stop where they were; set Lost to center
   and they drift back to rest instead.
 - On the Moving spot's Offset Y LFO, set Phase to 0: x and y now move together, and the spot
   goes back and forth on a diagonal line instead of a circle. Watch the Fringes: tilt and shift

@@ -57,6 +57,7 @@ from .feedback import Worker
 from .feedback import changed
 from .host import MAX_CANVAS
 from .messages import PREFIX
+from .old_names import Names
 from .osc import build_message
 from .params import GLIDE_MAX
 from .viewer_feed import CLOSE_TOO_BIG
@@ -509,6 +510,7 @@ class OscQueryServer:
         self.throttle = Throttle(lambda c, msgs: c.offer(msgs), self.lock)
         self.last = {}                      # address -> args last streamed
         self.shape = self.owners = None     # the tree as last told (_state), and its entries' owners
+        self.old_names = False              # the names of 0.3 and earlier in the tree (old_names.py)
         self.libs = None
         self._libs_at = None
         self._next_update = 0.0             # self.now() when the next update may run
@@ -574,7 +576,15 @@ class OscQueryServer:
 
     def tree(self, fresh=True):
         """namespace() now (never on the frame thread: it lets frames run meanwhile)."""
-        return namespace(self.host, self._libraries(fresh), breathe=True)
+        flat, owners = namespace(self.host, self._libraries(fresh), breathe=True)
+        return Names.of(self.host).tree(flat, owners) if self.old_names else (flat, owners)
+
+    def use_old_names(self, on):
+        """List and stream by the names of 0.3 and earlier, or by those of now: the clients are told
+        of the paths that went and came."""
+        if self.old_names != bool(on):
+            self.old_names = bool(on)
+            self.worker.post(("full", None))
 
     # ------------------------------------------------------------ clients
     def attach(self, sock):
@@ -655,6 +665,8 @@ class OscQueryServer:
         """Stream the values of the parameters `keys` (values_of) that changed. Never raises."""
         try:
             nodes = values_of(self.host, keys)
+            if self.old_names:
+                nodes, _ = Names.of(self.host).tree(nodes)
             with self.lock:
                 values = changed(self.last, [(p, wire_args(n)) for p, n in nodes.items()])
                 for c in self.clients:
@@ -698,7 +710,7 @@ class OscQueryServer:
         with self.lock:
             if not self.clients:
                 return
-        flat, owners = namespace(self.host, self._libraries(fresh), breathe=True)   # before our lock,
+        flat, owners = self.tree(fresh)     # before our lock,
         state = _state(flat)                # as these: 40-60 ms on a big patch, and tick() takes our
         wired = [(p, wire_args(n)) for p, n in flat.items() if "VALUE" in n]    # lock on the frame thread
         with self.lock:

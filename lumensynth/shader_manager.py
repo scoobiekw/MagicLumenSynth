@@ -8,7 +8,7 @@ host offers from the Shaders folder (shader_folders.py), and from the FFGL folde
             shader a patch carries, not on disk), "added": whether it is read from a folder
             added by hand rather than the Shaders folder, "credit", "categories",
             "description" ("" where it says none)}
-    marked(entries, marks, hidden=False, last=False) -> copies with "hidden", "favourite" (#473:
+    marked(entries, marks, hidden=False, last=False) -> copies with "hidden", "favorite" (#473:
                              the Shaders folder's marks, shader_folders.marks) and
                              "last_import" (#479), hidden ones left out unless `hidden` (Show
                              hidden), and with `last` only the last import's (Last import)
@@ -79,7 +79,7 @@ def search(found, text):
 
 
 def marked(found, marks, hidden=False, last=False):
-    """Copies of the entries `found`, each with "hidden", "favourite" and "last_import" from `marks`
+    """Copies of the entries `found`, each with "hidden", "favorite" and "last_import" from `marks`
     (shader_folders.marks); those hidden left out unless `hidden`, and with `last` those not in
     the last import."""
     out, imported = [], marks.get("last_import", frozenset())
@@ -87,7 +87,7 @@ def marked(found, marks, hidden=False, last=False):
         h, new = e["id"] in marks["hidden"], e["id"] in imported
         if h and not hidden or last and not new:
             continue
-        out.append({**e, "hidden": h, "favourite": e["id"] in marks["favourites"], "last_import": new})
+        out.append({**e, "hidden": h, "favorite": e["id"] in marks["favourites"], "last_import": new})
     return out
 
 

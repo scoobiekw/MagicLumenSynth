@@ -7,8 +7,8 @@
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
   "parameters": [
-    {"id": "color", "type": "color", "default": "#000000", "group": "Colour"},
-    {"id": "opacity", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Colour"}
+    {"id": "color", "type": "color", "default": "#000000", "group": "Color"},
+    {"id": "opacity", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Color"}
   ],
   "passes": [
     {"fragment": "solid.frag"}

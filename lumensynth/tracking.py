@@ -40,7 +40,7 @@ The active pixels' image moments give:
 A Tracker measures on a thread of its own: the frame thread hands it the newest frame (hand), and
 it measures the newest it has when it is free, so a slow analysis skips frames and never queues
 them; nobody waits for it. Each Measurement goes to `publish`, and result() is the latest. With
-nothing active, `lost` says what x and y do: "hold" where they were, or "centre" drift back to 0
+nothing active, `lost` says what x and y do: "hold" where they were, or "center" drift back to 0
 (halving every LOST_HALF_LIFE seconds). stop() only asks the thread to stop: it never waits for
 an analysis to finish, and a Measurement finished after it is not published.
 """
@@ -59,7 +59,7 @@ except ImportError:         # blob counts read 0
     cv2 = None
 
 WORK_WIDTH = 320            # px: frames are shrunk to this before measuring (by whole steps)
-LOST_HALF_LIFE = 0.25       # s: with lost "centre" and nothing active, x and y halve this often
+LOST_HALF_LIFE = 0.25       # s: with lost "center" and nothing active, x and y halve this often
 MIN_CHROMA = 0.15           # the colour (max - min of the encoded R, G, B, 0..1) a pixel needs to have a hue
 MIN_BLOB_PX = 4             # px at WORK_WIDTH: a smaller blob is a speck, not counted
 FLOW_WIDTH = 160            # px: optical flow runs on frames shrunk to this
@@ -70,7 +70,7 @@ PICK_REACH = 2              # px at WORK_WIDTH: hue_at averages the hues this fa
 
 @dataclass(frozen=True)
 class Settings:
-    key: str = "brightness"         # "brightness", "colour" or "motion"
+    key: str = "brightness"         # "brightness", "color" or "motion"
     threshold: float = 0.5          # luminance 0..1 (with a plate, its difference from the plate)
     auto: bool = False              # True: Otsu's threshold instead of `threshold`
     invert: bool = False            # True: the active pixels are the dark ones
@@ -81,7 +81,7 @@ class Settings:
     previous: np.ndarray = field(default=None, compare=False)  # the frame before, as plate() makes it
     frames: int = 1                 # frames from `previous` to this one (more after a readback skipped: flow is per frame)
     dish: tuple = (0.0, 0.0, 1.0)   # centre x, y (-1..+1) and radius (in half the frame's height)
-    lost: str = "hold"              # with nothing active, x and y "hold" or go to the "centre"
+    lost: str = "hold"              # with nothing active, x and y "hold" or go to the "center"
 
 
 @dataclass(frozen=True)
@@ -252,7 +252,7 @@ def measure(frame, settings=Settings()):
         return Measurement(threshold=threshold)
     if settings.key == "motion" and previous is None:
         active = np.zeros_like(in_dish)
-    elif settings.key == "colour":
+    elif settings.key == "color":
         active = colour_key(small if small.ndim == 3 else np.repeat(small[..., None], 3, -1),
                             settings.hue, settings.tolerance)
     else:

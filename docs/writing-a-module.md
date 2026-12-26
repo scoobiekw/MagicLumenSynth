@@ -33,7 +33,7 @@ Some words you will meet:
 | **Instance** | One use of a module in a patch, with its own name, values and seed. |
 | **Port**, **wire** | A port is a module's input or output. A wire joins an output to an input. |
 | **Kind** | What a wire carries: a picture, or a field (phase, coordinates or polarization). |
-| **Field** | A quantity per pixel that isn't a colour. |
+| **Field** | A quantity per pixel that isn't a color. |
 | **Parameter** | One setting, in real units, with a range and a default. |
 | **Effect** | A module with a picture input and a picture output. |
 | **Group**, **Control** | A Group shows several instances as one box. A Control is a parameter shown on it. |
@@ -463,8 +463,8 @@ def test_it_may_hold_and_answers_over_osc(ctx):
 later one wins without a word (`manifest.py:1196`), so with `EXAMPLES` there the test would run the
 finished example and not the files you wrote in `lumensynth/modules`.
 
-`tests/lumensynth_modules/` has small modules made for tests. `swatch` is a flat colour, `markers`
-is a picture with coloured squares at known places, and `phase_source` gives a field whose value you know at every pixel.
+`tests/lumensynth_modules/` has small modules made for tests. `swatch` is a flat color, `markers`
+is a picture with colored squares at known places, and `phase_source` gives a field whose value you know at every pixel.
 
 ```powershell
 python -m pytest tests/test_lumensynth_scanlines.py
@@ -504,7 +504,7 @@ That is a whole module. The rest of this page is for looking things up.
 ### The manifest
 
 `lumensynth/manifest.py` checks every manifest as it loads, and a mistake stops the app from starting
-with a message that names the file. **It ignores keys it doesn't know.** A misspelt key, such as
+with a message that names the file. **It ignores keys it doesn't know.** A misspelled key, such as
 `"preform"`, does nothing and says nothing.
 
 #### Top level
@@ -603,7 +603,7 @@ How to choose:
   one in the middle changes what the later ones mean (`tests/test_choice_order.py:1`).
 - **X and Y:** name a pair `<something>_x` and `<something>_y`. TouchOSC then draws them as one XY
   pad (`lumensynth/touchosc_export.py:2480`).
-- **Colour and text** have no control on TouchOSC (`touchosc_export.py:2309`).
+- **Text** has no control on TouchOSC. Every other type does (`CONTROLS` in `touchosc_export.py`).
 
 #### Passes
 
@@ -641,7 +641,7 @@ has the rest, and Feedback and Delay are examples.
 
 #### Host services
 
-Some modules need work a shader can't do, such as receiving video or building a table of colours. The
+Some modules need work a shader can't do, such as receiving video or building a table of colors. The
 host does it in Python, and the manifest asks for it by name, as Interference does with
 `"services": ["light"]`. `lumensynth/services.py:1` describes each one and the uniforms it sets.
 
@@ -694,9 +694,9 @@ What each kind holds:
 | `coordinates` | x | y | | coverage |
 | `polarization` | retardance, in waves | fast axis, in turns | | coverage |
 
-Shared code in `shaders/`: `MoireField.glsl` (patterns and blending), `LumenMask.glsl` and
+Shared code in `shaders/`: `MoireField.glsl` (patterns and blending), `LumenMask.glsl`,
 `LumenBlend.glsl` and `LumenReveal.glsl` (blend modes), `LumenLight.glsl` (light, with the `light` service),
-`LumenKey.glsl` (keying), `LumenSource.glsl` (received video) and `LumenPaint.glsl` (Edges' Paint and Watercolour's
+`LumenKey.glsl` (keying), `LumenSource.glsl` (received video) and `LumenPaint.glsl` (Edges' Paint and Watercolor's
 Painted wash: a shared file takes what differs between its modules from a function each defines before it).
 
 ### Coordinates and units
@@ -737,15 +737,15 @@ pass for it on those frames: what reads it reads that input's wire.
   "channel_swap": "rgb"}` (Color's, in part). While every parameter named is at its value, the Effect
   is at rest, at any Mix. Name every parameter that changes the picture: a float (a rate is 0, and
   rests only while it stands at 0), a toggle or a choice. Leave out only what changes nothing while
-  the others are neutral, such as a tint's colours while its amount is 0.
+  the others are neutral, such as a tint's colors while its amount is 0.
 - **A module that cuts**: `"cuts": true` on the Mixer, whose inputs' `unread` already say which side is
   out of the picture at each end of the crossfade. A condition adds what else must hold:
   the Compositor cuts to its one showing layer only at `{"parameter": "opacity", "at": 1}` and in a
   mode that leaves a layer on nothing as it is. A per-port parameter is the remaining input's own.
 
 Both are a promise about your shader: **on those frames it must write the input's texel as it came,
-bit for bit.** Arithmetic that only comes out equal on paper doesn't: a colour taken to sRGB and
-back, an alpha divided out and multiplied in again, or a resample at the pixel's own centre all land
+bit for bit.** Arithmetic that only comes out equal on paper doesn't: a color taken to sRGB and
+back, an alpha divided out and multiplied in again, or a resample at the pixel's own center all land
 a rounding away. So return early, before any of it:
 
 ```glsl
@@ -818,8 +818,8 @@ Two more things keep old patches working:
 - In Python, import one name per line. Ruff checks it.
 - Write issue numbers as `#N` for this repo, and `scoobiekw/MagicMoireStudio#N` for the old one.
 - If you adapt someone's work, credit it in the shader's comment, as `thin_film.frag` does. If its
-  licence asks for a notice, add that to [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), which
-  goes out with every build. The app is GPL version 3, so the licence must allow that.
+  license asks for a notice, add that to [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), which
+  goes out with every build. The app is GPL version 3, so the license must allow that.
 
 ### Other kinds of module
 
@@ -833,7 +833,7 @@ They get ports, parameters, OSC and TouchOSC like any other, and **File > Shader
 | Id | yours | `isf_<name>` or `shadertoy_<name>` |
 | Version | you raise it | worked out from its text |
 | In a patch | named, with its version | carried whole, so it opens anywhere |
-| Colour | linear light | sRGB, as those shaders expect |
+| Color | linear light | sRGB, as those shaders expect |
 | Fields | any kind in or out, and field-driven parameters | pictures only |
 | Holds still | yes, by the rules above | no |
 | Half size | yes, by the rules above | yes: its passes and buffers are half size too, and it sees that size as its resolution |

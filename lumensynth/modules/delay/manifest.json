@@ -12,7 +12,7 @@
   "mix": true,
   "parameters": [
     {"id": "mode", "type": "choice", "choices": ["all", "rgb", "spectrum"], "default": "all", "group": "Delay",
-     "tip": "All: one delay for the whole picture. RGB: a delay each for red, green and blue, so moving things leave coloured echoes. Spectrum: many copies from now back to the delay, each its own hue: still things stay as they are, moving ones leave a rainbow trail"},
+     "tip": "All: one delay for the whole picture. RGB: a delay each for red, green and blue, so moving things leave colored echoes. Spectrum: many copies from now back to the delay, each its own hue: still things stay as they are, moving ones leave a rainbow trail"},
     {"id": "unit", "type": "choice", "choices": ["beats", "seconds", "frames"], "default": "beats", "group": "Delay",
      "tip": "What the delays count: beats of the master clock (a change of tempo changes the time), seconds, or frames"},
     {"id": "delay", "perform": true, "type": "float", "range": [0, 32], "default": 1, "field": true, "group": "Delay",
@@ -22,7 +22,7 @@
      "tip": "Spectrum: how many copies, spread evenly from now back to the delay, each its own hue"},
     {"id": "hue_turn", "perform": true, "type": "float", "unit": "°", "range": [-180, 180], "default": 0, "group": "Delay",
      "shown_by": {"parameter": "mode", "in": ["spectrum"]},
-     "tip": "Spectrum: turns which copy gets which hue (a Modulator on it, or the beat, makes the trail's colours spin)"},
+     "tip": "Spectrum: turns which copy gets which hue (a Modulator on it, or the beat, makes the trail's colors spin)"},
     {"id": "delay_red", "type": "float", "shown_by": {"parameter": "mode", "in": ["rgb"]}, "range": [0, 32], "default": 0, "field": true, "group": "Delay",
      "tip": "RGB: how long ago red is, in the unit (a wire plugged in sets it per pixel)"},
     {"id": "delay_green", "type": "float", "shown_by": {"parameter": "mode", "in": ["rgb"]}, "range": [0, 32], "default": 0.125, "field": true, "group": "Delay",

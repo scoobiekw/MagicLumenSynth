@@ -20,9 +20,9 @@ Four light effects from the Interference and Polarizer modules, each on a Viewer
 | Viewer | What it shows | How |
 |---|---|---|
 | **Two sources** | Young's fringes: two point sources of a 532 nm laser, hyperbolae between them, drifting as Source B moves | two Patterns (`circles`) give the beams' phases, into Interference (Laser) |
-| **Newton's rings** | a lens on glass in white light: coloured rings that fade outwards as the path difference passes the light's coherence length; they breathe as the gap changes | a Pattern (`zone_plate`, path ∝ r²) into Interference's Path (White) |
-| **Michel-Levy wedge** | a quartz wedge between polarizers: black at zero retardance, then the interference colours' orders; turning the analyser from crossed to parallel swaps each colour for its complement | Polarizer with a 1600 nm wedge, its analyser on a slow LFO |
-| **Photoelasticity** | a point load in a photoelastic disc: isochromatic colour rings and the dark isoclinic cross where the stress lies along the polarizers, turning with them | a Pattern's phase (r) as an Airy stress function into Polarizer (Reading: stress), Spin 6°/s |
+| **Newton's rings** | a lens on glass in white light: colored rings that fade outwards as the path difference passes the light's coherence length; they breathe as the gap changes | a Pattern (`zone_plate`, path ∝ r²) into Interference's Path (White) |
+| **Michel-Levy wedge** | a quartz wedge between polarizers: black at zero retardance, then the interference colors' orders; turning the analyzer from crossed to parallel swaps each color for its complement | Polarizer with a 1600 nm wedge, its analyzer on a slow LFO |
+| **Photoelasticity** | a point load in a photoelastic disc: isochromatic color rings and the dark isoclinic cross where the stress lies along the polarizers, turning with them | a Pattern's phase (r) as an Airy stress function into Polarizer (Reading: stress), Spin 6°/s |
 
 The Mixer differences Newton's rings with the disc, crossfading on an 8-bar LFO, into **Video Out**.
 `tests/test_lumensynth_patches.py` checks the cross and the wedge's black.
@@ -51,7 +51,7 @@ parameter varies across the canvas, its value plus Depth × what the wire carrie
 
 | Viewer | The wire | What it shows |
 |---|---|---|
-| **Vortex plate** | a radial Pattern's phase into Polarizer's **Fast axis** (Depth 180°) | a q-plate: the fast axis turns with the angle round the centre, so crossed polarizers show four dark brushes, turning with Spin |
+| **Vortex plate** | a radial Pattern's phase into Polarizer's **Fast axis** (Depth 180°) | a q-plate: the fast axis turns with the angle round the center, so crossed polarizers show four dark brushes, turning with Spin |
 | **Coherence** | radial spokes (a Picture) into Interference's **Coherence** | fringes only where the spokes are bright |
 | **Laser through a sheet** | Interference's Picture into Polarizer's **Light**, and a Pattern's phase as its sample's thickness | light into light: laser fringes shining through a strained sheet |
 | **Two plates** | the Vortex plate's **Polarization** into a second Polarizer's Sample | two retarders stacked: the second adds its wedge to the first's retardance |
@@ -81,17 +81,17 @@ Followers follow. `tests/test_lumensynth_patches.py` plays each one from generat
 The brightness key with **Auto** (Otsu's threshold, so the room's light needn't be set by hand)
 follows the brightest thing in front of the camera: a hand lit against a dark background, or a
 phone's torch. Followers of `Hand/x` and `Hand/y` move the Fringes' Path offset and turn their tilt;
-`Hand/area` (gain 3) turns the Wedge's analyser from crossed towards parallel, so bringing the hand
-nearer swaps the wedge's colours for their complements. **Lost** is centre: with nothing keyed the
+`Hand/area` (gain 3) turns the Wedge's analyzer from crossed towards parallel, so bringing the hand
+nearer swaps the wedge's colors for their complements. **Lost** is center: with nothing keyed the
 fringes drift back to rest. Auto always keys the brighter part of what the camera sees, so against an
 even, dark background that means the hand; in front of a lamp or a window, turn Auto off and set the
 threshold above them. The Tracker's overlay (its Viewer) marks the centroid it found.
 
-### `camera_colour_key.json`: Camera: a colour key
+### `camera_color_key.json`: Camera: a color key
 
-The colour key follows a **dye**: pixels whose hue is within **Tolerance** of **Hue** (green here,
-which skin and warm room light seldom are; click a colour in the Tracker's Viewer to pick another).
-Greys, black and white never match. The **Mask** output is the camera's picture where the dye is,
+The color key follows a **dye**: pixels whose hue is within **Tolerance** of **Hue** (green here,
+which skin and warm room light seldom are; click a color in the Tracker's Viewer to pick another).
+Grays, black and white never match. The **Mask** output is the camera's picture where the dye is,
 transparent elsewhere. `Dye/blobs` counts the dye's separate patches, reading 1 at **Most** (6):
 each green thing shown adds segments to the Kaleidoscope's 3, and `Dye/x` turns it. Hold up green
 cards one at a time.
@@ -101,7 +101,7 @@ cards one at a time.
 The motion key keys what changed since the frame before, and the Tracker's optical flow measures
 which way it moved: `Motion/flow_x` and `flow_y` (across and up and down) and `Motion/swirl`
 (round). Moving across the camera turns the Rings' **Flow** (rings grow or shrink), up and down
-shifts the Film's colours (its **Path offset**: the Film's tilt fringes aren't drawn under a
+shifts the Film's colors (its **Path offset**: the Film's tilt fringes aren't drawn under a
 wired Path, so a Follower on its tilt would change nothing, scoobiekw/MagicLumenSynth#280), and a circling hand spins the kaleidoscope (**Stir**). The Followers'
 release is long (1.5 to 2 s), so a stir carries on after you stop, like a spoon in a cup.
 
@@ -111,7 +111,7 @@ release is long (1.5 to 2 s), so a stir carries on after you stop, like a spoon 
    then measures only what is brighter than that picture, so the room, its lamps and windows drop
    out. **Clear plate** forgets it.
 2. Walk in. **What's new** (the Mask) is you; **You, in light** puts laser fringes only there
-   (a Mixer in Intersect: the Mask's coverage, the fringes' colour).
+   (a Mixer in Intersect: the Mask's coverage, the fringes' color).
 3. The patch's **Measurement trigger** (`measure_triggers`; the **Measurements** list shows it under
    `area`, where **+ Trigger…** adds another) fires the Looks' **Take** when `Scene/area` rises past 0.15,
    and re-arms once it falls below 0.10. The Take waits for the next beat, then puts the Preview
@@ -123,9 +123,9 @@ Until you keep a plate, the key takes everything brighter than its threshold, mo
 
 The camera's picture as light, not as a picture to measure. Into a Polarizer's **Light**, the camera
 shines through a strained sheet (a point load, read as stress) between parallel polarizers: the
-stress's colours over the room, turning with Spin. Into Interference's **Path**, each pixel's
+stress's colors over the room, turning with Spin. Into Interference's **Path**, each pixel's
 brightness is a path difference (Path scale 1200 nm), so the camera's picture comes out in thin-film
-colours: dark things black and white, bright things through the orders. An 8-bar LFO crossfades the
+colors: dark things black and white, bright things through the orders. An 8-bar LFO crossfades the
 two into Video Out.
 
 ## `matrix_router.json`: Matrix router: sources to screens
@@ -133,7 +133,7 @@ two into Video Out.
 Four light sources (Fringes, a Michel-Levy Wedge, a photoelastic Disc and a Spiral) into a **Matrix**,
 whose three outputs stand for three screens. Each output has a crosspoint parameter, the number of
 the input it shows, and one input can feed any number of outputs: the left and right screens both
-show input 1. An LFO on the centre's crosspoint (a rising saw over 4 bars) steps it through inputs
+show input 1. An LFO on the center's crosspoint (a rising saw over 4 bars) steps it through inputs
 1, 2 and 3; the Matrix's quantize (next beat) lands each change on a beat. Set a crosspoint in the
 Matrix's grid in the Parameters pane, or over OSC: `/lumensynth/matrix/output3 2`.
 
@@ -156,20 +156,20 @@ One photoelastic disc into six **Color** modules side by side, one technique eac
 | **Duotone** | Saturation 0, then Tint A (dark purple) to Tint B (gold) at Tint amount 1: the darks take A, the lights B |
 | **Posterize** | Posterize 4 (four levels per channel), Saturation 1.4 |
 | **Threshold** | Threshold on: black or white by luminance, the level swinging on an LFO, so the mask grows and shrinks |
-| **Channel swap** | brg: the colours change places, the light and dark stay |
+| **Channel swap** | brg: the colors change places, the light and dark stay |
 | **Levels** | In black 0.25, In white 0.75, Levels gamma 0.6: a harder, darker picture |
-| **Hue cycle** | Hue shift on a rising-saw LFO over 4 bars, round the colour wheel once |
+| **Hue cycle** | Hue shift on a rising-saw LFO over 4 bars, round the color wheel once |
 
 ## `geometry.json`: Geometry: mirrors, tiles and edges
 
-Two-line light (532 and 633 nm) from two off-centre sources gives a full-frame, lopsided **Source**, so
+Two-line light (532 and 633 nm) from two off-center sources gives a full-frame, lopsided **Source**, so
 each **Geometry** shows what it does:
 
 | Viewer | Settings |
 |---|---|
 | **Quad mirror** | Mirror quad: the top-left quarter folded into all four |
-| **Tiles, mirrored** | Tiles 4 with Edge mirror: each tile the mirror of its neighbour, no seams |
-| **Spin off-centre** | Pivot (0.25, 0.3), Scale 0.6, Spin a quarter turn a bar, Edge repeat: the picture turns round a point that isn't the centre and fills in with copies |
+| **Tiles, mirrored** | Tiles 4 with Edge mirror: each tile the mirror of its neighbor, no seams |
+| **Spin off-center** | Pivot (0.25, 0.3), Scale 0.6, Spin a quarter turn a bar, Edge repeat: the picture turns round a point that isn't the center and fills in with copies |
 | **Stretch, clamped edges** | Scale X 0.35, Flip H, Edge clamp, Position X on an LFO: past the picture's edge, its last column smears out |
 | **Sliding mirror** | Mirror left to right, Position X on an LFO: the fold line stays put while the picture slides through it |
 
@@ -185,24 +185,24 @@ between the plain moire and the graded one.
 
 | Viewer | What it shows | How |
 |---|---|---|
-| **Thin film** | a draining soap film's bands: dark at the thinnest, then the orders' colours, fading to pastel where it is thicker than white light's coherence length | a Thin film module's path into Interference's Path (white light, Reflected), Drain 0.85, Swirl 0.25 |
-| **Two-line beats** | two spectral lines, 532 and 600 nm, each with its own fringes: where they are in step the fringes are sharp, where out of step they blur into each other's colours, every λ₁λ₂/Δλ (about 4700 nm) of path | Interference (Two lines) with 40 tilt fringes across, its Path offset on an LFO so the beats slide |
+| **Thin film** | a draining soap film's bands: dark at the thinnest, then the orders' colors, fading to pastel where it is thicker than white light's coherence length | a Thin film module's path into Interference's Path (white light, Reflected), Drain 0.85, Swirl 0.25 |
+| **Two-line beats** | two spectral lines, 532 and 600 nm, each with its own fringes: where they are in step the fringes are sharp, where out of step they blur into each other's colors, every λ₁λ₂/Δλ (about 4700 nm) of path | Interference (Two lines) with 40 tilt fringes across, its Path offset on an LFO so the beats slide |
 | **One wedge** | a 1500 nm quartz wedge between crossed polarizers: black at zero retardance, the orders either side | Polarizer, Wedge 1500 |
-| **Wedge, plate, reversed wedge** | three retarders stacked through **Polarization**: the same wedge, a uniform 450 nm plate, and the wedge turned round (Wedge angle 180). The wedges cancel, leaving the plate's one flat colour; an LFO on the reversed wedge's thickness pulls them out of step, and bands sweep across | Polarizer → Polarizer → Polarizer, each one's Polarization into the next one's Sample |
+| **Wedge, plate, reversed wedge** | three retarders stacked through **Polarization**: the same wedge, a uniform 450 nm plate, and the wedge turned round (Wedge angle 180). The wedges cancel, leaving the plate's one flat color; an LFO on the reversed wedge's thickness pulls them out of step, and bands sweep across | Polarizer → Polarizer → Polarizer, each one's Polarization into the next one's Sample |
 
 Retardances along the same fast axis add, and a wedge turned round has the opposite slope, so it
-takes away what the first one adds. `tests/test_lumensynth_patches.py` checks the flat colour and
+takes away what the first one adds. `tests/test_lumensynth_patches.py` checks the flat color and
 the beats.
 
 ## `soap_film.json`: Soap film: a draining, swirling thin film
 
 **Thin film** (scoobiekw/MagicLumenSynth#763) into Interference's Path in white light, with **Reflected**
 on (Interference 0.3.0: the half wave the film's front surface adds, at every wavelength, so the
-thinnest film is black) and Exposure -1. One Viewer shows the colours (and Video Out sends them), one the
-film's path as grey. Drain 1 thins the top to nothing; Swirl 0.3 at Scale 0.35, Speed 2 loops/min
+thinnest film is black) and Exposure -1. One Viewer shows the colors (and Video Out sends them), one the
+film's path as gray. Drain 1 thins the top to nothing; Swirl 0.3 at Scale 0.35, Speed 2 loops/min
 (a loop every 30 s); the stir point wanders on a 16-bar LFO on Stir X. The Perform view holds the
 film's controls, so the patch's TouchOSC export draws Stir X/Y as an XY pad.
-`tests/test_lumensynth_thin_film.py` checks the dark top and the colours below it, and the XY pad.
+`tests/test_lumensynth_thin_film.py` checks the dark top and the colors below it, and the XY pad.
 
 ## `mapping_two_projector_blend.json`: Mapping: two projectors, edge-blended
 
@@ -220,11 +220,11 @@ A 5184 × 1080 canvas into three **Mappings** at 1920 × 1080, **Left**, **Middl
 projector**, as the blend helper sets them (`mapping.blend`, 3 across, overlap 288 px = 0.15):
 input regions 0-0.37037, 0.314815-0.685185 and 0.62963-1, one to one, soft 15 % across each
 288 px overlap (the middle soft on both sides). The canvas is a test picture for judging blends
-(**Test picture**, a Compositor): a grey ramp (a Pattern's Phase through Color, Saturation 0),
+(**Test picture**, a Compositor): a gray ramp (a Pattern's Phase through Color, Saturation 0),
 a 108 px cyan grid and magenta circles, into each Mapping through a neutral **match** Color of
-its own (for matching projectors' brightness and colour). **… on the wall** (Geometry, Position X ∓0.314815 and
+its own (for matching projectors' brightness and color). **… on the wall** (Geometry, Position X ∓0.314815 and
 0) and two add Mixers sum the three, as the wall does. `tests/test_lumensynth_patches.py` checks
-the blend plan is square at 288 px, the Wall is the canvas, each neighbour sends half the light
+the blend plan is square at 288 px, the Wall is the canvas, each neighbor sends half the light
 in each overlap's middle, and the ramp runs white to black. `docs/projector-test-plan.md` starts
 from it.
 
@@ -302,13 +302,13 @@ controls grouped under its name, an effect's with a Bypass.
 A lighting console's pixel map as a picture (scoobiekw/MagicLumenSynth#122): **DMX In** reads
 Art-Net universe 0 from channel 1 as an 8 × 8 RGB map, rows from the top (192 channels).
 **Pixels on the rings** (a Mixer in intersect, at the middle) gives a Pattern's rings the map's
-colour where they are; **Through a strained disc** (a Polarizer, the stress reading, parallel
-polarizers) takes the map as its **Light**, so the console's colours shine through the disc's
-stress colours. An 8-bar LFO crossfades the two into **Video Out**. The universes DMX In reads are
+color where they are; **Through a strained disc** (a Polarizer, the stress reading, parallel
+polarizers) takes the map as its **Light**, so the console's colors shine through the disc's
+stress colors. An 8-bar LFO crossfades the two into **Video Out**. The universes DMX In reads are
 the DMX pane's (host-wide settings; the patch opens with the pane shown below the Master clock):
 watch universe 0 there. With no console the map is black, and so is the disc. `python tools/dmx_send.py map --size 8` stands in for a console (pass `--port`
 for a copy on ports of its own). `tests/test_lumensynth_patch_tours.py` sends dmx_send's map as
-Art-Net over loopback to a real `dmx.DmxIn` and checks each map pixel, the rings' colour and the
+Art-Net over loopback to a real `dmx.DmxIn` and checks each map pixel, the rings' color and the
 disc going from black to lit.
 
 ## `outputs_side_by_side.json`: Outputs: Full Screen and Video Out side by side
@@ -352,8 +352,8 @@ and a Mixer Preset saved and recalled over OSC.
 
 Every plain division of the master clock drives one synced LFO, so the whole show repeats every 16
 bars: 1/16 (Rings' weight), 1/8 (Rings' zoom), 1/4 (Spiral's angle, a saw), 1/2 (Spiral's
-weight), 1 beat (Grid's angle), 2 beats (Grid's zoom), 1 bar (Colour's hue, a saw), 2 bars
-(Colour's saturation), 4 bars (the Kaleidoscope's rotation, a saw), 8 bars (its zoom) and 16
+weight), 1 beat (Grid's angle), 2 beats (Grid's zoom), 1 bar (Color's hue, a saw), 2 bars
+(Color's saturation), 4 bars (the Kaleidoscope's rotation, a saw), 8 bars (its zoom) and 16
 bars (the laser Fringes' path offset). **Deck A** (Rings, Spiral) and **Deck B** (Grid, Fringes)
 are Bus Routers whose Takes land on the next bar; the **Mixer** (add) has Auto's Quantize next bar
 (scoobiekw/MagicLumenSynth#167 added it to the Mixer, immediate by default) and a 4-beat length: a
@@ -375,11 +375,11 @@ file's timecode, and that at most two of the resting Effects run at once.
 
 ## `laser_speckle.json`: Laser speckle: a rough surface in a laser's light
 
-**Rough surface** is an ISF shader the patch carries (`shaders`): a random height (grey, 0 to 1) per
+**Rough surface** is an ISF shader the patch carries (`shaders`): a random height (gray, 0 to 1) per
 grain of **Grain** canvas heights; **Boil** is the share of each height that glides on to a new
 random one every second, without a jump. Into Interference's **Path** (Path scale 2000 nm, Path offset 3000 nm: 3 to 5 µm of path), it
 gives a 532 nm **Laser** speckle, each grain bright or dark by its own path, twinkling as a 4-bar
-LFO nudges the offset; in **White light** the same surface is an even grey, its path far past white
+LFO nudges the offset; in **White light** the same surface is an even gray, its path far past white
 light's coherence length. `tests/test_lumensynth_patch_tours.py` checks the laser's speckle
 contrast, the white light's evenness, and that Boil 0 holds the surface still.
 
@@ -393,7 +393,7 @@ the Studio's transparent default. Two changes from the Studio's
 default look make it show on a Viewer's dark background: both layers draw **white** lines (the
 Studio's are black), and Layer B draws **wavy lines** instead of radial ones. Otherwise it draws the
 Studio's look frame for frame: `tests/test_lumensynth_patches.py` checks it against the Studio's own
-`render_frame`, with the same two changes. For the Studio's own default, set the colours to
+`render_frame`, with the same two changes. For the Studio's own default, set the colors to
 `#000000`, Layer B's pattern to radial and the canvas to 2160 × 2160.
 
 ```
@@ -407,11 +407,11 @@ python -m lumensynth --patch patches/magic_moire_studio.json
 | Layer A / B: pattern, weight, count, zoom, spin, start angle | `layer_a` / `layer_b`: `pattern`, `weight`, `count`, `zoom`, `spin`, `angle` (same units) |
 | Spacing (px at the output size) | `spacing`: px ÷ the canvas's long side (84 px at 2160 = 0.0389) |
 | Offset X / Y (px) | `offset_x` / `offset_y`: px ÷ the canvas's long side |
-| Colour `#rrggbbaa` | `color` `#rrggbb` and `opacity` 0..1 |
+| Color `#rrggbbaa` | `color` `#rrggbb` and `opacity` 0..1 |
 | Spiral curl: follow spin (the default) | `follow_spin` on (both layers), with `curl_ease` (the Studio's 5 s reversal) and `curl_trail` (its 0.5 turns) |
 | Spiral curl: clockwise / counterclockwise | `follow_spin` off, `curl` -1 / 1 |
 | Blend mode | `blend`'s `mode`: the same six modes, the same maths (MoireField.glsl) |
-| Background: Transparent / White / Black / a colour | `background`'s `opacity` 0, or `color` `#ffffff` / `#000000` / the colour at `opacity` 1 (the colour's alpha, for one see-through) |
+| Background: Transparent / White / Black / a color | `background`'s `opacity` 0, or `color` `#ffffff` / `#000000` / the color at `opacity` 1 (the color's alpha, for one see-through) |
 | Show layer B off | `blend`'s `crossfade` 0 (A alone); 0.5 shows both at full |
 | Sender name | `live`'s `sender` |
 | Flip vertically | a Geometry module with `flip_v` between `over_background` and `live` |

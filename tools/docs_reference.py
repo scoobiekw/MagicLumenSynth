@@ -33,7 +33,7 @@ from lumensynth.manifest import Registry
 
 EVERY_MODULE = ("bypass", "half_size")       # the host's own, on every module that draws: said once, not in each table
 OSC_SECTIONS = [                             # the first whose pattern an address starts with
-    ("Whole app", r"/lumensynth/(sync|blackout|canvas|frame_rate|stage_white|saved_colour|fullscreen|undo|patch)\b"),
+    ("Whole app", r"/lumensynth/(sync|blackout|canvas|frame_rate|stage_white|saved_color|fullscreen|undo|patch)\b"),
     ("Clock and transport", r"/lumensynth/(tap|halve_tempo|tempo_up|quantize|clock_source|resync|beats_per_bar|restart_on_bar|clock_priority|link"
                             r"|resolume_\w+|transport)\b|/(beat|composition)\b"),
     ("Measurements", r"/lumensynth/measure/"),
@@ -250,7 +250,7 @@ def _values(p):
         return ", ".join(f"<code>{esc(c)}</code>" for c in p.choices)
     if p.range:
         return esc(f"{_number(p.range[0])} to {_number(p.range[1])}" + (f" {p.unit}" if p.unit else ""))
-    return {"toggle": "on or off", "trigger": "a Trigger", "color": "a colour, <code>#rrggbb</code>"}.get(p.type, esc(p.type))
+    return {"toggle": "on or off", "trigger": "a Trigger", "color": "a color, <code>#rrggbb</code>"}.get(p.type, esc(p.type))
 
 
 def _default(p):

@@ -1,7 +1,7 @@
-// Watercolour (scoobiekw/MagicLumenSynth#875): its picture as a watercolour, in the two steps of
+// Watercolor (scoobiekw/MagicLumenSynth#875): its picture as a watercolor, in the two steps of
 // Bousseau, Kaplan, Thollot and Sillion, "Interactive watercolor rendering with temporal coherence
 // and abstraction" (NPAR 2006): the picture is abstracted into washes of even colour, then filtered
-// with watercolour's effects, each a change of pigment density (watercolour.frag has those).
+// with watercolor's effects, each a change of pigment density (watercolor.frag has those).
 // Passes, the washes at half the canvas's size (they are soft, and cost a quarter there):
 //   small        the picture shrunk to half size: each texel the mean of the four it covers
 //   wash         Wash: Quick    quick.frag: a blur that snaps to the colours nearest it (the
@@ -11,7 +11,7 @@
 //                               structure.frag, across.frag and tensor.frag find (they run only
 //                               while Painted is chosen; three targets, not one drawn three times,
 //                               so no pass reads its own target and the module may hold)
-//   watercolour.frag   the wash read back at full size, with the effects
+//   watercolor.frag   the wash read back at full size, with the effects
 // Brush, the wash's size, is in frame heights, so the picture looks the same at any canvas size.
 // This file is in every pass, so it names no target (a pass that names its own never holds).
 uniform sampler2D in_picture;

@@ -89,7 +89,7 @@ class Rig:
 
 def test_a_colour_key_tracks_one_dye_and_its_mask_is_that_dye(ctx):
     pic = picture((RED, (40, 36)), (GREEN, (88, 36)))
-    with Rig(ctx, pic, key="colour", hue=0.0, tolerance=0.08, soften=0.0) as r:
+    with Rig(ctx, pic, key="color", hue=0.0, tolerance=0.08, soften=0.0) as r:
         m = r.settle()
         assert m.cx == pytest.approx(40 / W * 2 - 1, abs=0.02) and m.cy == pytest.approx(0.0, abs=0.02)
         mask = r.host.read_output("tracker1", "mask")
@@ -101,7 +101,7 @@ def test_a_colour_key_tracks_one_dye_and_its_mask_is_that_dye(ctx):
 def test_soften_feathers_the_masks_edge_in_the_dyes_colour(ctx):
     pic = picture((RED, (64, 36)))
     out = (36, 64 + R + 2)                              # a backlight pixel just off the disc
-    with Rig(ctx, pic, key="colour", hue=0.0, tolerance=0.08, soften=0.0) as r:
+    with Rig(ctx, pic, key="color", hue=0.0, tolerance=0.08, soften=0.0) as r:
         r.settle()
         assert r.host.read_output("tracker1", "mask")[out][3] == 0
         r.host.apply_control_message("/lumensynth/tracker1/soften", [0.2])     # 7.2 px here
@@ -152,7 +152,7 @@ def test_a_clean_plate_measures_only_what_changed(ctx):
 def test_blobs_counts_the_discs(ctx):
     pytest.importorskip("cv2")
     pic = picture((RED, (30, 36)), (RED, (98, 36)))
-    with Rig(ctx, pic, key="colour", hue=0.0, most=4) as r:
+    with Rig(ctx, pic, key="color", hue=0.0, most=4) as r:
         assert r.settle(until=lambda m: m.blobs > 0).blobs == pytest.approx(2 / 4)
         name = r.host.graph.instances["tracker1"].name
         assert r.host.measurements.take().value(f"{name}/blobs") == pytest.approx(2 / 4)
@@ -160,7 +160,7 @@ def test_blobs_counts_the_discs(ctx):
 
 def test_clicking_the_dye_picks_its_hue(ctx):
     pic = picture((RED, (30, 36)), (GREEN, (98, 36)))
-    with Rig(ctx, pic, key="colour", hue=0.5) as r:
+    with Rig(ctx, pic, key="color", hue=0.5) as r:
         r.settle(until=lambda m: True)
         r.settle(until=lambda m: True)              # a small frame has been read back
         x, y = 98 / W * 2 - 1, 0.0

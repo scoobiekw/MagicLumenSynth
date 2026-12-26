@@ -573,7 +573,7 @@ const graphPane = (() => {
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => addModule(module, p, wire);
     const at = [Math.round(p.x), Math.round(p.y)];
-    const items = list => list.map(it => it.module ? {label: it.label, title: it.title, favourite: it.favourite, fn: () => add(it.module)}
+    const items = list => list.map(it => it.module ? {label: it.label, title: it.title, favorite: it.favorite, fn: () => add(it.module)}
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
                                                                fn: () => placeGroup(it.library_group, at, wire ? {on: wire} : {})}
                                          : it.items ? {...it, items: items(it.items)} : it);

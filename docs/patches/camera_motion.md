@@ -1,6 +1,6 @@
 # Camera: motion and flow
 
-`patches/camera_motion.json` · **File > Open patch > Camera: motion and flow** · [All guides](README.md)
+`patches/camera_motion.json` · **File > Open patch > Live input > Camera: motion and flow** · [All guides](README.md)
 
 Needs a camera. Without one the patch opens and waits.
 
@@ -14,12 +14,11 @@ moved, with optical flow:
 |---|---|---|
 | `Motion/flow_x` | movement across, left (−) or right (+) | the Rings' Flow: the rings grow or shrink |
 | `Motion/swirl` | movement round in a circle, either way | the Stir's Spin: the kaleidoscope turns |
-| `Motion/flow_y` | movement up (−) or down (+) | the Film's Path offset: the rings' colours shift |
+| `Motion/flow_y` | movement up (−) or down (+) | the Film's Path offset: the rings' colors shift |
 
-Sweep a hand across the camera and the rings flow outwards or inwards; move it up and down and
-their colours shift; stir the air in front
-of it in a circle and the kaleidoscope spins, and carries on spinning for a moment after you
-stop, like a spoon stirred in a cup.
+Sweep a hand across the camera and the rings flow outwards or inwards. Move it up and down and
+their colors shift. Stir the air in front of the camera in a circle and the kaleidoscope spins. It
+carries on for a moment after you stop, like tea after you stop stirring.
 
 What to look for: **Motion (the Tracker)** tints whatever is moving; hold still and it goes
 quiet. **Film** shows white-light rings; **Stir** folds them into an 8-segment kaleidoscope.
@@ -44,7 +43,7 @@ Rings (Pattern, zone plate) ─phase─► Path ─► Film (Interference, white
 
 - **The motion key** compares each frame's brightness with the frame before, and keys the
   pixels that changed by more than **Threshold** (0.08 here: enough to ignore a camera's noise,
-  little enough to catch a slow hand). It needs no clean plate and no colour, and a still room
+  little enough to catch a slow hand). It needs no clean plate and no color, and a still room
   keys nothing.
 - **Optical flow** works out, across the dish, which way the picture moved between frames: the
   mean movement across (`flow_x`) and up and down (`flow_y`), and the mean turning (`swirl`).
@@ -58,13 +57,13 @@ Rings (Pattern, zone plate) ─phase─► Path ─► Film (Interference, white
 - **Long releases** (1.5 to 2 s): motion stops the moment your hand does, but a long release
   lets the rate fall away slowly, so the spin coasts to a stop. That is the stirred-cup feel.
 - **A zone plate into Path**, as in [Newton's rings](interference_and_polarization.md): its
-  phase grows with the square of the distance, so flowing it makes the coloured rings grow out
-  of the centre or shrink into it.
+  phase grows with the square of the distance, so flowing it makes the colored rings grow out
+  of the center or shrink into it.
 - **Up and down play the Path offset, not the Tilt angle.** Interference draws its own tilt
   fringes only where nothing covers its Path, and the zone plate's Phase covers all of it, so a
   Follower on Tilt angle would change nothing (the patch once did that:
   scoobiekw/MagicLumenSynth#280). Path offset adds to every pixel's path difference, so it
-  shifts the rings' colours through the orders, and its Depth 0.1 (±1000 nm) is about two orders
+  shifts the rings' colors through the orders, and its Depth 0.1 (±1000 nm) is about two orders
   either way.
 - **The kaleidoscope after the Film**, so the swirl you make is turned into a symmetric,
   spinning picture, the clearest thing for a circling gesture to play.

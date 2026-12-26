@@ -217,7 +217,7 @@ HTTP API (JSON in and out):
   POST /api/monitor           {"clear": true}: empty its list; {"ok"}
   GET  /api/shaders[?q=&hidden=1&last=1&broken=1]  the Shader manager pane (shader_manager.py, #472):
                               {"ok", "shaders": the entries the words of q are found in, each
-                              with "hidden", "favourite" (#473; hidden ones only with hidden=1)
+                              with "hidden", "favorite" (#473; hidden ones only with hidden=1)
                               and "last_import" (#479; only those with last=1: Last import),
                               "total": how many are listed, "hidden": how many are hidden,
                               "last_import": how many the last import brought in are listed
@@ -239,7 +239,7 @@ HTTP API (JSON in and out):
   POST /api/ffgl              File > FFGL plugins… (App.ffgl): {"action": "list" | "rescan" | "pick" |
                               "add_folder" | "remove_folder" | "retry" | "reload", "path"?, "instance"?};
                               {"ok", "found", "folders", "added"} or {"ok": false, "error"}
-  POST /api/shader_marks      {"ids", "hidden"?, "favourite"?}: Hide / Show, Favourite / Unfavourite
+  POST /api/shader_marks      {"ids", "hidden"?, "favorite"?}: Hide / Show, Favorite / Unfavorite
                               those modules (the Shaders folder's library.json, #473); {"ok"}
   POST /api/shader_sort       Sort into folders (shader_sort.py, #478): {"op": "move", "ids", "kind",
                               "to": [folder names]} or {"op": "new" | "rename" | "remove", "kind",
@@ -329,6 +329,7 @@ HTTP API (JSON in and out):
                               (settings.read_interface), "interface_sizes";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
                               "thumbnails": {"on_air"} (settings.read_thumbnails), "thumbnails_default";
+                              "osc_names": {"use_0_3"} (settings.read_osc_names), "osc_names_default";
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
                               or null without one}
   POST /api/shaders_folder    {"path", "move"}: keep shaders and plugins in that folder ("": the
@@ -350,6 +351,7 @@ HTTP API (JSON in and out):
                               "interface": {"size"},
                               "touchosc": {"palette"?, "serve"?},
                               "input_switches": {"midi"?, "osc"?, "dmx"?}, "thumbnails": {"on_air"},
+                              "osc_names": {"use_0_3"},
                               "controller": {"on"?, "editing"?}, "now_playing": {"on"?, "port"?}} (any of them):
                               keep the ports for
                               the next start (settings.write_ports), run at the frame rate from the
@@ -364,11 +366,12 @@ HTTP API (JSON in and out):
                               mapped MIDI, OSC and DMX input on or off, at once (View > MIDI input,
                               OSC input and DMX input, #580, #596: settings.write_inputs; a switch
                               left out stays as it is), and update the thumbnails while an Output
-                              is on air or not, from the next frame (settings.write_thumbnails),
+                              is on air or not, from the next frame (settings.write_thumbnails), and send
+                              by the OSC addresses of 0.3 or by those of now, at once (settings.write_osc_names),
                               and serve the web controller or stop, at once (settings.write_controller), and the
                               Now playing page (settings.write_now_playing);
                               {"ok", "ports", "frame_rate", "history", "quality", "blackout", "pulse",
-                              "interface", "touchosc", "input_switches", "thumbnails",
+                              "interface", "touchosc", "input_switches", "thumbnails", "osc_names",
                               "controller", "controller_serving", "now_playing", "now_playing_serving"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
@@ -403,6 +406,7 @@ import time
 import urllib.parse
 import weakref
 import webbrowser
+import zlib
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 
@@ -541,6 +545,7 @@ from .modulators import WINDOW
 from .modulators import WINDOW_DEFAULT
 from .now_playing import Reader
 from .now_playing_page import NowPlayingPage
+from .old_names import Names
 from .osc import ADDRESS_HELP
 from .osc import OSC_PORT
 from .osc import OscServer
@@ -1045,6 +1050,7 @@ class App:
         layout = builder.layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature,
                                                arrange=builder.arrange, generated=lambda sig: sig and sig[:-1])
         self.touchosc_server = TouchOscServer(layout)
+        self._use_osc_names()
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
         controller = settings.read_controller(self.folder)
         self.web_controller = WebController(host, self.osc, controller["code"], layout, title=lambda: self.patch_name,
@@ -1304,6 +1310,7 @@ class App:
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "input_switches": dict(self.input_switches),
                 "thumbnails": dict(self.thumbnails), "thumbnails_default": dict(settings.DEFAULT_THUMBNAILS),
+                "osc_names": settings.read_osc_names(self.folder), "osc_names_default": dict(settings.DEFAULT_OSC_NAMES),
                 "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
 
     def save_settings(self, body):
@@ -1320,6 +1327,7 @@ class App:
                                  ("touchosc", settings.check_touchosc),
                                  ("input_switches", settings.check_inputs),
                                  ("thumbnails", settings.check_thumbnails),
+                                 ("osc_names", settings.check_osc_names),
                                  ("controller", settings.check_controller),
                                  ("now_playing", settings.check_now_playing)):
                 doc = body.get(field)
@@ -1339,7 +1347,7 @@ class App:
                     doc = {**settings.read_now_playing(self.folder), **doc}
                 checked[field] = check(doc) if field in body else None
             field = None
-            ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, controller, playing = checked.values()
+            ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, names, controller, playing = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1370,6 +1378,9 @@ class App:
                 self._switch_inputs()           # at once
             if thumbnails is not None:
                 self.thumbnails = out["thumbnails"] = settings.write_thumbnails(self.folder, thumbnails)
+            if names is not None:
+                out["osc_names"] = settings.write_osc_names(self.folder, names)
+                self._use_osc_names()           # at once
             if tosc is not None:
                 out["touchosc"] = settings.write_touchosc(self.folder, tosc)
                 out["touchosc_serving"] = self.serve_touchosc(out["touchosc"]["serve"])    # at once
@@ -1395,6 +1406,15 @@ class App:
         """The web controller setting as File > Settings shows it: `kept` (settings.read_controller)
         and "editing", whether Allow editing is on now, which isn't kept."""
         return {**kept, "editing": self.allow_editing.on}
+
+    def _use_osc_names(self):
+        """Put the OSC addresses setting (settings.read_osc_names) on what sends or lists addresses."""
+        old = settings.read_osc_names(self.folder)["use_0_3"]
+        for part in (self.feedback, self.oscquery):
+            if part is not None:
+                part.use_old_names(old)
+        if self.touchosc_server is not None:
+            self.touchosc_server.use_old_names((lambda: Names.of(self.host)) if old else (lambda: None))
 
     def _switch_inputs(self, host=None):
         """Put the input switches (self.input_switches) on MIDI learn's mappings (MIDI and pads, and
@@ -1638,7 +1658,7 @@ class App:
         (what its pane says it follows: "its wire", "Selected", the name of the Output it
         follows, or that the Output it followed is gone, #401), "refresh_cap"
         (fps, capped at the Output rate), "shows" (an instance id or None), "picks" ("hue" when it
-        shows a Tracker's picture, "colour" a Key's, else False: a click on its pane picks the
+        shows a Tracker's picture, "color" a Key's, else False: a click on its pane picks the
         dye's hue or the key colour, /lumensynth/<instance>/pick),
         "offered", "sent", "dropped" (viewer_feed.py)}]."""
         stats, names, pickers = self.viewer_feed.status(), {}, {}
@@ -1646,7 +1666,7 @@ class App:
             names = {i.id: i.name for i in host.graph.instances.values()}
             for i in host.graph.instances.values():
                 if "tracker" in i.manifest.services or "key" in i.manifest.services:
-                    pickers[i.id] = "hue" if "tracker" in i.manifest.services else "colour"
+                    pickers[i.id] = "hue" if "tracker" in i.manifest.services else "color"
         out = []
         for vid, v in host.viewers().items():
             out.append({"id": vid, "name": names.get(vid, vid), "follows": v["follows"],
@@ -1903,18 +1923,18 @@ class App:
     @needs_host
     def shader_marks(self, host, body):
         """The Shader manager's Hide / Show and Favourite / Unfavourite (POST /api/shader_marks, #473):
-        {"ids": [module ids], "hidden"?: bool, "favourite"?: bool} kept in the Shaders folder's
+        {"ids": [module ids], "hidden"?: bool, "favorite"?: bool} kept in the Shaders folder's
         library.json (shader_folders.set_marks); the add menu follows at the next state."""
         body = body if isinstance(body, dict) else {}
-        ids, hidden, favourite = body.get("ids"), body.get("hidden"), body.get("favourite")
+        ids, hidden, favorite = body.get("ids"), body.get("hidden"), body.get("favorite", body.get("favourite"))
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             return {"ok": False, "error": "ids: a list of module ids"}
-        if hidden is None and favourite is None or any(v is not None and not isinstance(v, bool) for v in (hidden, favourite)):
-            return {"ok": False, "error": "say hidden or favourite: true or false"}
+        if hidden is None and favorite is None or any(v is not None and not isinstance(v, bool) for v in (hidden, favorite)):
+            return {"ok": False, "error": "say hidden or favorite: true or false"}
         if host.folder is None:
             return {"ok": False, "error": "no Shaders folder to keep marks in"}
         try:
-            shader_folders.set_marks(shader_folders.root(host.folder), ids, hidden=hidden, favourite=favourite)
+            shader_folders.set_marks(shader_folders.root(host.folder), ids, hidden=hidden, favorite=favorite)
         except (OSError, ValueError) as e:
             return {"ok": False, "error": f"Couldn't keep the marks: {e}"}
         return {"ok": True}
@@ -2337,6 +2357,8 @@ class App:
                     controller_layout.of(patch))
         xml, info, section = host.read(generated)
         data, info = layout_tree.exported(xml, info, section, palette, Locked(host))    # off the lock, as the served layout is arranged
+        if settings.read_osc_names(self.folder)["use_0_3"]:
+            data = touchosc_export.packed(Names.of(host).xml(zlib.decompress(data).decode("utf-8")))
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):

@@ -1,6 +1,6 @@
 # Outputs: Full Screen and Video Out side by side
 
-`patches/outputs_side_by_side.json` · **File > Open patch > Outputs: Full Screen and Video Out side by side** · [All guides](README.md)
+`patches/outputs_side_by_side.json` · **File > Open patch > Routing and outputs > Outputs: Full Screen and Video Out side by side** · [All guides](README.md)
 
 ## What it teaches
 

@@ -531,7 +531,7 @@ def test_the_instrument_fits_one_ipad_with_nothing_dropped_and_under_its_measure
                              "FX return", "Composition"]     # as the rig's Resolume tabs, then the FX return, whose
     # level is on the strip (MagicLumenSynth#882); the master's last
     assert info["master"] == ["Setup", "Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Aux",
-                              "Dest", "Colours", "Perform"]       # Aux: the pickers' eighth slot (MagicLumenSynth#882)
+                              "Dest", "Colors", "Perform"]       # Aux: the pickers' eighth slot (MagicLumenSynth#882)
     assert info["setup"] == ["UVC Camera 1", "UVC Camera 2", "NDI PTZ", "NDI Phone", "NDI Guest", "Routing settings"]
     assert [text for text, _, _, _ in tab_row(blob)] == info["pages"]
     assert [prop(p, "name") for p in pages(blob) if prop(p, "visible") == "1"] == ["page1"]
@@ -657,7 +657,7 @@ def test_the_master_pager_is_setup_the_slots_and_perform_picked_from_the_top_bar
     blob, _ = instrument_layout(instrument)
     top = tab_row(blob, "master")
     slots = ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Aux"]
-    assert [text for text, _, _, _ in top] == ["Setup"] + slots + ["Dest", "Colours", "Perform"]
+    assert [text for text, _, _, _ in top] == ["Setup"] + slots + ["Dest", "Colors", "Perform"]
     assert [(t, n) for _, _, t, n in top[1:10]] == [(t, 9) for t in range(1, 10)] and len({p for _, p, _, _ in top[1:10]}) == 1
     root = tree(blob).find("node")
     radio = next(n for n in root.findall("children/node") if prop(n, "name") == "master")
@@ -1578,7 +1578,7 @@ def test_the_logo_blend_is_on_the_logo_page_and_the_composition_page_has_hue_rot
     sent_to = {a for n in played(comp) for a in paths(n)}
     assert {"/lumensynth/comp_color/hue_shift/norm", "/lumensynth/comp_color/saturation/norm"} <= sent_to
     heads = [text_of(n) for n in comp.findall("children/node") if (prop(n, "name") or "").endswith("_group")]
-    assert heads.index("Feedback") < heads.index("Colour") < heads.index("Pan and zoom")
+    assert heads.index("Feedback") < heads.index("Color") < heads.index("Pan and zoom")
     assert instrument.apply_control_message("/lumensynth/composition/logo_mode", ["add"])
     assert instrument.graph.instances["comp"].values.targets["mode2"] == "add"
 
@@ -1835,7 +1835,7 @@ def test_the_fx_return_tab_shows_its_routers_row_and_the_controls_of_the_chain_o
         assert min(b - a for a, b in zip(columns, columns[1:])) >= 88       # near the widest a page has (PITCH_MAX)
     pads = {n: [paths(c)[:2] for c in group.findall("children/node") if c.get("type") == "XY"] for n, (_, group) in panels.items()}
     assert [[a.split("/")[2:4] for a in pad] for pad in pads[1]] == [
-        [["fx_loop_fb", "offset_x"], ["fx_loop_fb", "offset_y"]], [["fx_loop_twirl", "centre_x"], ["fx_loop_twirl", "centre_y"]]]
+        [["fx_loop_fb", "offset_x"], ["fx_loop_fb", "offset_y"]], [["fx_loop_twirl", "center_x"], ["fx_loop_twirl", "center_y"]]]
     assert len(pads[2]) == 1 and pads[3] == pads[4] == []
     sending = [a for n in tree(blob).iter("node") for a in paths(n) if a.endswith("/bypass") and "/fx_loop_" in a]
     assert sorted(sending) == sorted(f"/lumensynth/{i}/bypass" for chain in FX_CHAINS for i in chain)   # each once: the
@@ -2072,7 +2072,7 @@ def test_two_matrices_feeding_the_pickers_have_their_slot_tabs_in_patch_order(in
     blob, _ = instrument_layout(instrument)
     texts = [t for t, _, _, _ in tab_row(blob, "master")]
     assert texts[0] == "Setup" and texts[1:10] == ["Cam 1", "Cam 2", "PTZ", "Deck 1", "Deck 2", "Clip", "FX", "FX send", "Aux"]
-    assert texts[10].endswith("Output 1") and texts[11:] == ["Dest", "Colours", "Perform"]
+    assert texts[10].endswith("Output 1") and texts[11:] == ["Dest", "Colors", "Perform"]
     assert len({p for _, p, _, _ in tab_row(blob, "master")[1:11]}) == 2
 
 
@@ -2815,12 +2815,12 @@ def test_the_instruments_control_labels_show_what_they_did_at_export_until_one_i
     # side A's first source's saturation, on the page the sides' source chains share
     lbl = next(n for n in labels.values() if "/lumensynth/side_a_s1_color/saturation/label" in prop(n, "tag"))
     assert text_of(lbl) == "Saturation"                     # "1 Saturation", "2 Saturation": what they say alike
-    rename(instrument, "side_a", "s1_saturation", "1 Colour")
+    rename(instrument, "side_a", "s1_saturation", "1 Color")
     names = names_fed(instrument)
     lines = prop(lbl, "tag").split("\n")
     tab = {key: next(t for t, line in enumerate(lines, 1) if f"/lumensynth/{key}/saturation/label" in line)
            for key in ("side_a_s1_color", "side_b_s1_color")}
-    assert label_shown(prop(lbl, "tag"), tab["side_a_s1_color"], names) == "Colour"       # its chain's "1 " cut
+    assert label_shown(prop(lbl, "tag"), tab["side_a_s1_color"], names) == "Color"       # its chain's "1 " cut
     assert label_shown(prop(lbl, "tag"), tab["side_b_s1_color"], names) == "Saturation"   # side B's unchanged
     # an effect's under its name: "Feedback decay" under Feedback reads "Decay"
     lbl = next(n for n in labels.values() if "/lumensynth/side_a_feedback/decay/label" in prop(n, "tag"))
@@ -2898,14 +2898,14 @@ def test_the_instruments_group_names_over_their_controls_follow_their_short_labe
     blob, _ = instrument_layout(instrument)
     heads = {name: n for name, n in following(blob).items() if name.endswith("_group")}
     lbl = next(n for n in heads.values() if "/lumensynth/side_a_s1_color/short_label" in prop(n, "tag"))
-    assert text_of(lbl) == "Colour"                         # "S1 colour", "S2 colour": what they say alike
+    assert text_of(lbl) == "Color"                         # "S1 colour", "S2 colour": what they say alike
     lines = prop(lbl, "tag").split("\n")
     tab = next(t for t, line in enumerate(lines, 1) if "/lumensynth/side_a_s1_color/short_label" in line)
     other = next(t for t, line in enumerate(lines, 1) if "/lumensynth/side_b_s1_color/short_label" in line)
     instrument.apply_edits([{"op": "short_label", "id": "side_a_s1_color", "short_label": "S1 grade"}])
     names = shorts_fed(instrument)
     assert label_shown(prop(lbl, "tag"), tab, names) == "Grade"         # its chain's "S1 " cut, as at export
-    assert label_shown(prop(lbl, "tag"), other, names) == "Colour"      # side B's unchanged
+    assert label_shown(prop(lbl, "tag"), other, names) == "Color"      # side B's unchanged
     fx = next(n for n in heads.values() if "/lumensynth/fx_loop_preset/short_label" in prop(n, "tag"))
     assert text_of(fx) == "Preset"                          # "FX loop" all its Group's members share: gone
 

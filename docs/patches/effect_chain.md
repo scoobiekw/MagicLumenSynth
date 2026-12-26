@@ -1,6 +1,6 @@
 # Effect chain: moire from a turned copy
 
-`patches/effect_chain.json` · **File > Open patch > Effect chain: moire from a turned copy** · [All guides](README.md)
+`patches/effect_chain.json` · **File > Open patch > Pictures and effects > Effect chain: moire from a turned copy** · [All guides](README.md)
 
 ## What it teaches
 
@@ -62,7 +62,7 @@ The LFOs:
 ## Try this
 
 - Set the Turned copy's **Rotate** to 0. Scale and the slide still make a moire, since the
-  copy's rings are a little wider apart and off-centre. Then take its Scale LFO off and set Scale
+  copy's rings are a little wider apart and off-center. Then take its Scale LFO off and set Scale
   to 1: only the slide is left. Each change to the copy is a different moire.
 - Set Grade's **Mix** to 0.5. The LFO then swings it the whole way, from the plain moire (0) to
   the full grade (1), instead of resting at 1 half the time.

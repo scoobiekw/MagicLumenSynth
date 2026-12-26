@@ -1,6 +1,6 @@
 # Mapping: two projectors, edge-blended
 
-`patches/mapping_two_projector_blend.json` · **File > Open patch > Mapping: two projectors, edge-blended** · [All guides](README.md)
+`patches/mapping_two_projector_blend.json` · **File > Open patch > Projection mapping > Mapping: two projectors, edge-blended** · [All guides](README.md)
 
 ## What it teaches
 
@@ -17,7 +17,7 @@ seam and no bright band in the middle. Young's fringes sweep back and forth acro
 so you can watch them cross from one projector to the other.
 
 The **Canvas view** (the Canvas tab behind the Mapping pane) shows both projectors' input regions over the
-Fringes picture at once, each outlined in its Mapping's colour: the band where they overlap is
+Fringes picture at once, each outlined in its Mapping's color: the band where they overlap is
 the blend, striped (an **Overlap**); a part no projector shows would be dimmed (a gap).
 Click one to pick that Mapping; double-click it to edit it in the Mapping pane.
 
@@ -31,11 +31,11 @@ Source B ┴► Fringes (Interference)┤                                       
 
 | Module | Settings that matter |
 |---|---|
-| **Source A, Source B** (Pattern) | circles, Spacing 0.02, either side of the centre; an LFO swings Source B's Offset X, so the fringes sweep across the overlap |
+| **Source A, Source B** (Pattern) | circles, Spacing 0.02, either side of the center; an LFO swings Source B's Offset X, so the fringes sweep across the overlap |
 | **Fringes** (Interference) | laser, 532 nm, Exposure -1.5, so the brightest fringe stays below full white |
 | **Left projector** (Mapping) | Width 1920, Height 1080, sender "Left projector"; one surface: Input region 0 to 0.64 of the canvas across, the whole of the output, Soft right 43.75 % |
 | **Right projector** (Mapping) | the same, sender "Right projector"; Input region 0.36 to 1, Soft left 43.75 % |
-| **Left / Right on the wall** (Geometry) | Position X -0.18 and +0.18: each Mapping's 1920 px picture, centred on the canvas, moved 540 px to its side |
+| **Left / Right on the wall** (Geometry) | Position X -0.18 and +0.18: each Mapping's 1920 px picture, centered on the canvas, moved 540 px to its side |
 | **Wall** (Mixer) | Mode add, Crossfade 0.5 (both at full) |
 
 The numbers: 0.64 × 3000 = 1920, so each Mapping shows its 1920 px of canvas one to one, with no
@@ -87,7 +87,7 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
   Put it back to 0.5.
 - Raise **Blend power** to 3 on both Mappings: the fades get steeper in the middle and flatter
   at the ends. The Wall stays even (the two still add up), but on real projectors that don't
-  line up perfectly, a steeper curve hides the misalignment differently. On one Mapping alone
+  line up perfectly, a steeper curve can make the misalignment easier or harder to see. On one Mapping alone
   the two fades no longer match, and the Wall shows a band.
 - Set **Blend check** to white on both Mappings (Check in the Mapping pane head): each shows
   flat white through its soft edges, and the Wall shows one even field. Now turn Blend luminance
@@ -110,7 +110,7 @@ the surface's input region: 840 ÷ 1920 = 43.75 %.
 - With two projectors connected, open **View > Projector window** for each Mapping on its own
   screen. Point them so their pictures overlap by about 840 / 1920 of their width, and fine-tune
   with the corner pins. If the overlap looks darker than the rest, raise **Blend gamma**; if
-  it looks grey where the picture is black, raise **Black level**.
+  it looks gray where the picture is black, raise **Black level**.
 - In the blend helper, type an overlap of 384 px (20 % of a projector): the preview says each
   Mapping now takes 1667 px of the canvas and stretches it to its 1920, so on the wall the
   picture shows 115 % as wide as it is. **Fit canvas** offers the canvas that would keep its shape

@@ -1,18 +1,18 @@
 # Performance instrument: two sides, a crossfader and mirrors
 
-`patches/performance_instrument.json` · **File > Open patch > Performance instrument: two sides, a crossfader and mirrors** · [All guides](README.md)
+`patches/performance_instrument.json` · **File > Open patch > Routing and outputs > Performance instrument: two sides, a crossfader and mirrors** · [All guides](README.md)
 
 ## What it teaches
 
 **How to play a whole show from one patch.** The patch is an A/B instrument: inputs conditioned
 once, a **Source matrix** routing them, clips and generators to fixed slots, two **sides** that
 each build a look, a **crossfader** held between them, a **logo**, the **composition** and a
-**mirror stage**. It is step 1 of [the performance instrument
-design](../performance-instrument.md) (section 4.1), built only from modules that exist today.
+**mirror stage**. [The performance instrument design](../performance-instrument.md) has the plan it
+comes from.
 
 It teaches five ideas:
 
-- **Condition an input once, use it anywhere.** Each camera gets its colour and geometry once,
+- **Condition an input once, use it anywhere.** Each camera gets its color and geometry once,
   upstream, and every source picker offers the conditioned picture.
 - **Fixed slots, routed sources.** The sides' source pickers have eight fixed slots (Cam 1, Cam 2,
   PTZ, Deck 1, Deck 2, Clip, FX, Aux); a **Matrix** decides what plays in each, from 25 Sources (the
@@ -24,10 +24,10 @@ It teaches five ideas:
 - **The crossfade is a look of its own.** The crossfader starts in **Difference**, held in the
   middle: what you see is A against B, not a transition from one to the other. Its `curve`
   (`/lumensynth/crossfader/curve`, on the **Crossfader** Mixer in the Composition group) shapes
-  the move: **Full middle**, the default (each side full from its own end to the centre, as
+  the move: **Full middle**, the default (each side full from its own end to the center, as
   Resolume's), **Linear**, **S-curve** (slow off each end, quick through the middle), **Equal
-  power** (about 0.71 each in the middle, so the brightness holds) or **Ease at centre** (quick
-  off each end, slow through the middle, to hold the blend). S-curve and Ease at centre ease Full
+  power** (about 0.71 each in the middle, so the brightness holds) or **Ease at center** (quick
+  off each end, slow through the middle, to hold the blend). S-curve and Ease at center ease Full
   middle's levels, so the blend held in the middle is both sides at full. **Alpha** is the plain
   crossfade: half of each side in the middle, on every curve. The first and last twentieth of the
   fader's travel are landing zones: Side A alone, and Side B alone. Auto moves the position
@@ -44,10 +44,10 @@ It teaches five ideas:
   effects' picture is one frame behind the picture it is laid over; route FX send to any one
   Source to play that through the effects.
 
-What to look for: **Side A** shows Deck 1 (Spiral Bloom), **Side B** shows Deck 2 (Shader Tide),
-and **Program**, between them, shows the two differenced: black where they agree, colour where
+What to look for: **Side A** shows Deck 1 (Plasma), **Side B** shows Deck 2 (Rough surface),
+and **Program**, between them, shows the two differenced: black where they agree, color where
 they don't. **Preview**, a tab behind Program, follows Selected: the box last clicked in the node
-graph, or what the Bus Router whose Preview changed last has lined up, before a Take puts it on
+graph, or what the Bus router whose Preview changed last has lined up, before a Take puts it on
 air. With no camera the camera inputs are black, so each side's Source 1 adds
 nothing until one is plugged in.
 
@@ -80,7 +80,7 @@ Side A (Group)                                            Side B (Group) and its
   -> FX mix (Mixer: before the effects, after them) -> Kaleidoscope (Kaleidoscope) -> Blur
 
 Composition (Group): Crossfader (Mixer: A, B; Difference) -> Composition (Compositor: + Logo)
-  -> Feedback -> colour (Color: hue rotate, saturation) -> pan and zoom (Geometry)
+  -> Feedback -> color (Color: hue rotate, saturation) -> pan and zoom (Geometry)
 Logo (Group): Logo 1-3 (Media) -> Logo picker (Bus Router) -> Color -> Geometry
 Mirrors (Group): three times: a mirror over a Mixer (Add): Geometry, Geometry, Kaleidoscope;
   then the Mirrors mix (Mixer: the composition without them, with them; Alpha)
@@ -88,7 +88,7 @@ FX return (Group), its level: FX return (Compositor: layer 1 the Mirrors mix, la
   Program, its opacity the strip's FX return, its blend Return blend)
 Destinations (Matrix): inputs 1 FX return (the program: the Mirrors mix under the FX return's
   level), 2 Composition (the Crossfader: before the logo,
-  the composition's feedback, colour and pan and zoom, and the mirrors),
+  the composition's feedback, color and pan and zoom, and the mirrors),
   3 Side A, 4 Side B, 5 Logo, 6-8 the Source matrix's Cam 1, Cam 2, PTZ
   outputs Projector -> Projector (Full Screen) and the Program Viewer;
           NDI, Clean, Record -> a Viewer each (spares; their Viewers are hidden: Window shows them)
@@ -119,14 +119,14 @@ send on Mirrors and asks nothing: the crosspoint is saved in it.
 | Group | Its Controls (`/lumensynth/<group>/<control>`) |
 |---|---|
 | **uvc1**, **uvc2**, **ndi_phone**, **ndi_guest** | `red`, `green`, `blue`, `darken`, `exposure`, `saturation`, `hue`, `levels`; `x`, `y`, `zoom`, `rotate`, `flip_x`, `flip_y` |
-| **ndi_ptz** | the same without `x`, `y` and `zoom`, plus the camera's own: `pan`, `tilt`, `ptz_zoom`; `focus_mode` (autofocus) and `focus` (where the focus is, near to far: set it with autofocus off; with it on, it follows the camera, and its wheel says AUTO). On both controllers `ptz_zoom` and `focus` are wheels: two full drags take either from one end of its range to the other; `exposure_mode`, and `iris`, `shutter` and `gain` (with the exposure on manual; iris and shutter also in their priority mode); `max_speed` (how fast it pans, tilts and zooms); `preset`, `recall`. Its Source panel plays the camera only, laid out as the head on its Setup page, with buttons 1-8 for its presets (a tap recalls, a hold stores); its colour and geometry are on its Setup page |
+| **ndi_ptz** | the same without `x`, `y` and `zoom`, plus the camera's own: `pan`, `tilt`, `ptz_zoom`; `focus_mode` (autofocus) and `focus` (where the focus is, near to far: set it with autofocus off; with it on, it follows the camera, and its wheel says AUTO). On both controllers `ptz_zoom` and `focus` are wheels: two full drags take either from one end of its range to the other; `exposure_mode`, and `iris`, `shutter` and `gain` (with the exposure on manual; iris and shutter also in their priority mode); `max_speed` (how fast it pans, tilts and zooms); `preset`, `recall`. Its Source panel plays the camera only, laid out as the head on its Setup page, with buttons 1-8 for its presets (a tap recalls, a hold stores); its color and geometry are on its Setup page |
 | **fx_loop** (FX return) | each chain's, a panel of the FX return tab: Feedback's `trails` (its decay), `fb_zoom`, `fb_rotate`, `fb_hue`, `fb_x`, `fb_y`; Twirl's `twirl` (its angle), `twirl_radius`, `twirl_x`, `twirl_y`; the Kaleidoscope's `segments`, `kaleido_rotate`, `kaleido_spin`, `kaleido_zoom`, `kaleido_x`, `kaleido_y`; RGB shift's `rgb_turn` (its rotate), `rgb_red`, `rgb_green`, `rgb_blue`; Edges' `edge_level` (its threshold), `edge_softness`, `edge_width`, `edge_glow`; Delay's `echo` (in beats), `delay_taps`, `delay_hue`, `delay_regen`, `delay_freeze`; MilkDrop's `send_mix` (how strongly it draws the sent picture in), `preset_zoom`, `preset_rotation`, `preset_warp`, `preset_decay`, `preset_bypass`; then `return` (the FX return's level over the whole picture: the strip's FX return) and `return_blend` (its blend: Alpha, Add, Screen and the Compositor's others); which chain is on air is its Bus router's, `/lumensynth/fx_loop_router/program` (1-4), `.../preview`, `.../take`; what the chains are sent is the Source matrix's FX send, `/lumensynth/sources/output8` (29, Mirrors, where it starts: the whole picture) |
-| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror`, `s1_black`, `s1_white`, `s1_threshold`, `s1_softness` (its Luma key) and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its centre), `kaleido_blur` (the Blur after it) |
+| **side_a**, **side_b** | `s1_hue`, `s1_saturation`, `s1_x`, `s1_y`, `s1_zoom`, `s1_rotate`, `s1_flip_x`, `s1_flip_y`, `s1_mirror`, `s1_black`, `s1_white`, `s1_threshold`, `s1_softness` (its Luma key) and the same for `s2_`; `s1_opacity`, `blend_mode`, `blend` (source 2's opacity); `edges`, `edges_threshold`, `edges_width`; `delay`, `delay_green`, `delay_blue`; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `twirl`, `twirl_angle`, `twirl_radius`; `rgb_shift`, `rgb_red`, `rgb_green`, `rgb_blue` (each channel's distance), `rgb_rotate`; `fx` (the effects' level); `kaleidoscope`, `segments`, `kaleido_zoom`, `kaleido_rotate`, `kaleido_spin`, `kaleido_texture_x`, `kaleido_texture_y`, `kaleido_source_x`, `kaleido_source_y`, `kaleido_source_zoom`, `kaleido_source_spin` (the picture under its mirrors), `kaleido_spike_x`, `kaleido_spike_y`, `kaleido_ratio` (stretches its mirrored space, to stripes at the ends), `kaleido_polar` (its starburst), `kaleido_x`, `kaleido_y` (its center), `kaleido_blur` (the Blur after it) |
 | **logo** | `program` (which logo), `hue`, `saturation`, `darken`, `invert`, `x`, `y`, `zoom`, `rotate`; on its TouchOSC page also the logo's blend, the Composition's `logo_mode` (`/lumensynth/composition/logo_mode`) |
-| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`; `hue_shift` (Hue rotate) and `saturation`, the whole composition's colour; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate`; `logo_mode` (the logo's blend: the Compositor's, so the Composition's Control, laid out on the Logo page, `"touchosc_page": "logo"`) |
+| **composition** | `crossfade`, `mode` (the crossfader's blend), `auto` (fade over 8 beats, on the bar), `master` (the crossfader's picture, under the logo), `logo`; `hue_shift` (Hue rotate) and `saturation`, the whole composition's color; `feedback`, `feedback_decay`, `feedback_zoom`, `feedback_rotate`; `x`, `y`, `zoom`, `rotate`; `logo_mode` (the logo's blend: the Compositor's, so the Composition's Control, laid out on the Logo page, `"touchosc_page": "logo"`) |
 | **mirrors** | `mirrors` (the Mirrors mix: 0 the composition without them, 0.5 and up with them); for n 1 to 3: `mirror<n>` (0 off, 0.5 layered at full, 1 the mirror alone), `mirror<n>_blend`, `mirror<n>_mode` (the fold; Mirror 3's, a Kaleidoscope, is its shape), `mirror<n>_rotate` |
 
-Each side's source pickers are Bus Routers of their own, beside the side's Group:
+Each side's source pickers are Bus routers of their own, beside the side's Group:
 `/lumensynth/side_a_src1/program` (1-8) cuts, `.../preview` lines one up, `.../take` swaps them.
 
 Each effect's on/off is its **Mix** (`edges`, `delay`, `feedback`, `twirl`, `rgb_shift`,
@@ -141,7 +141,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
 
 ## Why it's built that way
 
-- **Inputs outside the sides.** A camera's colour and geometry are set once for the room and the
+- **Inputs outside the sides.** A camera's color and geometry are set once for the room and the
   plate, not twice, once per side. The sides pick from the conditioned pictures.
 - **One Matrix, single-destination outputs.** Each output is one slot of the pickers, so a slot
   keeps its place on the controller while what plays there changes: the TouchOSC layout's Source
@@ -153,9 +153,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
   camera's slot on the Matrix, change the plate by hand, and route the camera back: the Matrix
   reaches every source, so a camera needs no switch of its own (each input Group used to have a
   Bus router with two standby clips).
-- **Each side's source pickers are Bus Routers, for their Preview bus**: line the next source up,
+- **Each side's source pickers are Bus routers, for their Preview bus**: line the next source up,
   look at it on the Preview Viewer, and Take it when it's right. They sit just outside the side's Group,
-  because a Group refuses a Bus Router fed from outside it and the inputs come from outside (an
+  because a Group refuses a Bus router fed from outside it and the inputs come from outside (an
   architecture question for later); so their addresses are their own (`side_a_src1`), not the
   side's. They cut at once (Quantize immediate), as the rig's source pickers do.
 - **The Matrix outside any Group**, for the same reason: it feeds the source pickers.
@@ -196,7 +196,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Re-entry is last frame's picture, so **the effects' picture is one frame late** against the
   picture it is laid over (at 60 fps, a sixtieth of a second). The return is laid over the picture after
   the point the Re-entry is taken from, so it is never in its own send. Routed to one Source
-  (the FX send tab along the bottom), the chains play that Source in this frame, as before the
+  (its page is under **Inputs ▾**), the chains play that Source in this frame, as before the
   level. The return's own Color and Geometry are gone: they were neutral, and cost two passes
   whenever the loop ran. With FX send on a Re-entry the Matrix draws that output itself each
   frame, one small pass, also while the level is at 0.
@@ -226,7 +226,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   A2 and B2 now line up Clip. The Destinations' spares (NDI, Clean, Record) keep their Viewers,
   since a Matrix output lives by its wire, but hidden: an unshown Viewer keeps nothing running.
 - **Side B starts on Deck 2.** Two sides on the same sources cancel to black in Difference.
-- **Delay RGB keeps 32 frames**, about half a second at 60 fps: its colours can lag by up to that
+- **Delay RGB keeps 32 frames**, about half a second at 60 fps: its colors can lag by up to that
   (a beat down to about 113 BPM); a longer delay is held at it. Each frame of history takes 17 MB
   at 1080p: the Delay's default of 60 frames, twice, would take the whole history budget (File >
   Settings, 2 GB) and stop the Feedbacks after it. On a 4K canvas a frame takes four times as
@@ -234,7 +234,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - **Twirl and RGB shift after the Feedback**, where the empty place was left for them: Resolume's
   Twisted and RGB Rotate. The Twirl's opacity is its `twirl` (Mix); its angle swings from 0 to
   360° and back over 2 bars, an LFO synced to the tempo on `twirl_angle` (Depth 0.125 of its
-  -720..720° range), so `twirl_angle` sets the centre of the swing. RGB shift starts with each
+  -720..720° range), so `twirl_angle` sets the center of the swing. RGB shift starts with each
   channel moved 1% of the frame height from its place, at 0°, 120° and -120°: `rgb_red`, `rgb_green` and
   `rgb_blue` push each further, and `rgb_rotate` turns all three directions together (put an LFO
   on it, a saw over a bar, to spin them with the beat). Both cost little at 1080p on the dev PC: about
@@ -244,9 +244,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Kaleido FX on the rig's Kaleido A and Kaleido B tabs, and moving as that did, in time with the
   tempo: its mirrors turn once every 16 bars (`kaleido_spin` 0.0625 turns a bar: the rig's 64
   beats) and its zoom swings in and out over 8 bars (the rig's 32-beat ping-pong: an LFO synced to
-  the tempo, Depth 0.065, about x0.74 to x1.35), so `kaleido_zoom` sets the centre of the swing.
+  the tempo, Depth 0.065, about x0.74 to x1.35), so `kaleido_zoom` sets the center of the swing.
   Its opacity is `kaleidoscope` (Mix, 0 at the start: not drawn, #541); `segments` is the rig's
-  Repetitions; `kaleido_x`/`kaleido_y` move its centre (the rig's Move), and the pattern turns
+  Repetitions; `kaleido_x`/`kaleido_y` move its center (the rig's Move), and the pattern turns
   and zooms about it; `kaleido_texture_x`/`y` stretch the picture under the mirrors across and up
   and down (the rig's Texture: Kaleido FX's Tex Width and Height), `kaleido_source_zoom` zooms it
   and `kaleido_source_x`/`y` move it (Kaleido FX's Shift), while the mirrors stay put; `kaleido_spike_x`/`y` bend its rings into stars and polygons
@@ -257,7 +257,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
   left off it (`"on_controller": false`): the rig has no faders for them either (its zoom and rotation
   are automation, here the Zoom LFO and Spin, and its page has no Shift, Ratio or Polar); they
   still answer over OSC and MIDI.
-- **The logo's blend on the Logo page, the composition's colour in its place**
+- **The logo's blend on the Logo page, the composition's color in its place**
   (scoobiekw/MagicLumenSynth#654). The logo's blend is the Composition Compositor's layer 2 mode,
   so it stays a Control of the Composition (a Group's Controls are its members' parameters), but
   it carries `"touchosc_page": "logo"`, which only the TouchOSC export reads: it lays it out as a
@@ -285,9 +285,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - **One level over the three**: the Mirrors mix after them, the strip's Mirrors level, fades from
   the composition without them to the composition with them, so at 0 no mirror is on air,
   whatever the three are at (none of them runs then), and at 0.5 and up all three are.
-- **A Luma key on each slot** (A1, A2, B1, B2), after its Colour, so Exposure, Levels and Darken
+- **A Luma key on each slot** (A1, A2, B1, B2), after its Color, so Exposure, Levels and Darken
   set what counts as black or white before it keys: **Black** and **White** (toggles, under
-  Colour's Invert on the TouchOSC page; both on keys both) to transparent, **Threshold** (how near black or white is keyed out wholly) and **Softness** (how
+  Color's Invert on the TouchOSC page; both on keys both) to transparent, **Threshold** (how near black or white is keyed out wholly) and **Softness** (how
   much further is partly kept). Keyed out, the slot's layer shows the layers beneath it in the
   side's Compositor. It starts bypassed, so the rig looks as it did: press its Bypass (its name
   on the TouchOSC page) to key. A patch saved before it has no key: open the bundled patch again.
@@ -303,11 +303,11 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - Put clips in **Clip 1-5** and the **Logo** Media (PNG with alpha for a logo), then play a clip in
   a camera's slot: `/lumensynth/sources/output1 6` puts Clip 1 in Cam 1, `output1 1` brings the
   camera back.
-- Route Plasma to Deck 1 (`/lumensynth/sources/output4 13`) and watch Side A change; wire a
+- Route Spiral to Deck 1 (`/lumensynth/sources/output4 17`) and watch Side A change; wire a
   preset of your own into an empty input (20-25) and it joins the grid.
 - Move the crossfader (`/lumensynth/composition/crossfade`) from 0 to 1, then try its other
   blends (`mode`): Difference Inverted, Add, Alpha. Then its curves
-  (`/lumensynth/crossfader/curve`): Ease at centre to linger in the blend, Equal power for an
+  (`/lumensynth/crossfader/curve`): Ease at center to linger in the blend, Equal power for an
   Alpha fade that keeps its brightness.
 - Put the whole picture through the effects: raise the strip's **FX return** (FX send starts
   on Mirrors). Then set Return blend to Add and bring the level to half: the effects over
@@ -316,9 +316,9 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - Play one Source through the effects in a slot: send Shader Tide into the FX chain
   (`/lumensynth/sources/output8 12`), line FX (slot 7, the FX return) up on Side A's source 2
   (`/lumensynth/side_a_src2/preview 7`) and bring the **Preview** tab to the front to watch it,
-  then Take it (`/lumensynth/side_a_src2/take`). Put FX send back on Mirrors on its tab along
-  the bottom (the app asks first: it is a Re-entry).
-- Give Aux a Source (the Aux tab along the bottom, or `/lumensynth/sources/output9 14`) and pick
+  then Take it (`/lumensynth/side_a_src2/take`). Put FX send back on Mirrors on its page,
+  under **Inputs ▾** (the app asks first: it is a Re-entry).
+- Give Aux a Source (its page under **Inputs ▾**, or `/lumensynth/sources/output9 14`) and pick
   slot 8 on any source row.
 - Turn up side A's `kaleidoscope` and its `segments`, and side B's `delay`.
 - Turn up side A's `twirl` and watch it swing on the beat; then side B's `rgb_shift`, and turn
@@ -327,13 +327,13 @@ the composition's level of the crossfader's picture (the logo stays over it).
 - Load the Safe: Cam 1 Salvo (`/lumensynth/destinations/salvo/load "Safe: Cam 1"`): the Projector
   shows Cam 1 and the processing stops; load Show to bring the program back.
 - Open `patches/performance_instrument.tosc` (File > Export TouchOSC layout for this patch makes
-  it again) in TouchOSC: the master row's Cam 1 ... FX send and Aux tabs, along the bottom, share the Source panel, the output's
+  it again) in TouchOSC: the bar along the top has Perform, Inputs ▾, Routing ▾ and Setup ▾. Under Inputs ▾, Cam 1 ... FX send and Aux share the Source panel: the output's
   25 Sources as the rig's grid with the Re-entries under them and the routed generator's faders
-  under those; Perform is the strip and the sides' pages, the FX return's among them, its level under its tab; Setup holds the inputs and Routing.
-- Colour the moire patterns (Spiral, Circles, Zone plate): Inputs ▾ > **Colours** has a card for each, a
+  under those; Perform is the strip and the sides' pages, the FX return's among them, its level under its tab. Routing ▾ has the Destinations, and Setup ▾ the inputs' own pages and the Routing settings.
+- Color the moire patterns (Spiral, Circles, Zone plate): Inputs ▾ > **Colors** has a card for each, a
   picker for its Color and one for its Background, with its Opacity beside it (at 0 the
-  background is not seen). Pull the Saturation fader down for a dusty blue or a warm grey; tap one of
-  the eight colours under a pad to use it, hold one to store the colour shown there. The eight are
+  background is not seen). Pull the Saturation fader down for a dusty blue or a warm gray; tap one of
+  the eight colors under a pad to use it, hold one to store the color shown there. The eight are
   saved with the patch.
 - Give each slot its own Sources with the Source matrix's **Filter** (#640): tick **filter** in the
   Matrix pane and the grid's cells become check boxes; untick, say, every generator in Cam 1's
@@ -347,7 +347,7 @@ the composition's level of the crossfader's picture (the logo stays over it).
 
 ## With what's new
 
-- **Swap the FX chain on air** (#525), with fixed Control slots (#527), **Looks** per side (#528),
-  a **mask** mode for the logo
-  (#530) and a **MilkDrop deck** with a queue of presets and blends between them (#536) will each change this patch; see
-  the design's build order.
+- **Mask blend modes** are in the Mixer and the Compositor now, so the logo can cut a shape out of the
+  picture: set its blend to Mask.
+- **Planned:** swapping the FX chain on air with a crossfade (#525), Control slots that stay put when a
+  chain is swapped (#527), and saved Looks for each side (#528).

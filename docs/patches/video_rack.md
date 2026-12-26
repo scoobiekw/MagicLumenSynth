@@ -1,6 +1,6 @@
 # Video effects rack: another app's picture
 
-`patches/video_rack.json` · **File > Open patch > Video effects rack: another app's picture** · [All guides](README.md)
+`patches/video_rack.json` · **File > Open patch > Live input > Video effects rack: another app's picture** · [All guides](README.md)
 
 Needs another app sending video: over Spout (Windows) or Syphon (macOS), such as Resolume, OBS
 with a Spout plugin, or TouchDesigner; or over NDI, from any computer on the network. With
@@ -15,7 +15,7 @@ app's video and process it. Two input modules bring it in:
   same computer, on the GPU, with no delay to speak of;
 - **NDI In** takes an NDI source: video over the network, from this computer or another.
 
-A Bus Router picks which one goes on; **Grade** (Color) and **Mirror** (Geometry) process it.
+A Bus router picks which one goes on; **Grade** (Color) and **Mirror** (Geometry) process it.
 
 What to look for: **Texture In** and **NDI In** each show their source as it arrives;
 **Graded** shows it saturated and posterized, its hues turning every 4 bars; **Mirrored (on
@@ -44,7 +44,7 @@ There is no Video Out: see below.
   whatever is sending. Type a sender's name into `source` to choose one.
 - **Fit fill**: another app's picture may not be the canvas's shape; fill scales it to cover
   the canvas (cropping the overhang), so there are no black bars for the mirror to fold in.
-- **A Bus Router, cutting immediately**, to choose between the two inputs. It's a source
+- **A Bus router, cutting immediately**, to choose between the two inputs. It's a source
   choice, not a musical cut, so it doesn't wait for a beat. Over OSC,
   `/lumensynth/source/program 2` puts NDI on.
 - **Grade, then Mirror.** Posterize and strong saturation make any video look like a graphic,

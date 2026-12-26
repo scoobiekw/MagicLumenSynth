@@ -16,11 +16,11 @@ const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !==
 
 // File > Settings' tabs (scoobiekw/MagicLumenSynth#494): each section of the dialog is in one of them.
 function settingsTabs() {
-  return [{name: "Connections", sections: ["Ports", "OSC feedback goes to", "Clock sources", "Pulse"]},
+  return [{name: "Connections", sections: ["Ports", "OSC feedback goes to", "OSC addresses", "Clock sources", "Pulse"]},
           {name: "Rendering", sections: ["Frame rate", "Quality", "Thumbnails"]},
           {name: "Performing", sections: ["Blackout", "Keys"]},
           {name: "Files and memory", sections: ["Shaders folder", "History memory"]},
-          {name: "TouchOSC", sections: ["Colour palette", "Serve to TouchOSC"]},
+          {name: "TouchOSC", sections: ["Color palette", "Serve to TouchOSC"]},
           {name: "Web controller", sections: ["Web controller"]},
           {name: "Now playing page", sections: ["Now playing page"]}];
 }

@@ -112,7 +112,7 @@
         "light": "white",
         "reading": "stress",
         "stress_scale": 300,
-        "analyser_angle": 0,
+        "analyzer_angle": 0,
         "spin": 4
       }
     },

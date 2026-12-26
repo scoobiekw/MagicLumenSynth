@@ -1,6 +1,6 @@
 # Mapping: three projectors through a 4K quad splitter
 
-`patches/mapping_quad_splitter_three_projectors.json` · **File > Open patch > Mapping: three projectors through a 4K quad splitter** · [All guides](README.md)
+`patches/mapping_quad_splitter_three_projectors.json` · **File > Open patch > Projection mapping > Mapping: three projectors through a 4K quad splitter** · [All guides](README.md)
 
 ## What it teaches
 
@@ -38,8 +38,8 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
 
 | Module | Settings that matter |
 |---|---|
-| **Ramp**, **Grey ramp**, **Grid**, **Circles**, **Test picture** | as in [the three-projector patch](mapping_three_projector_blend.md) |
-| **Left / Middle / Right match** (Color) | neutral: Value, the RGB Gains and Gamma, to match one projector's brightness and colour to the others |
+| **Ramp**, **Gray ramp**, **Grid**, **Circles**, **Test picture** | as in [the three-projector patch](mapping_three_projector_blend.md) |
+| **Left / Middle / Right match** (Color) | neutral: Value, the RGB Gains and Gamma, to match one projector's brightness and color to the others |
 | **Quad splitter** (Mapping) | Width 3840, Height 2160, sender "Quad splitter"; three surfaces, each showing its own input (**Input** 1, 2, 3, from its match Color), pinned to its tile, with soft edges as in the table |
 
 ## Why it's built that way
@@ -63,9 +63,9 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
   edge.
 - **Two projectors** use tiles 1 and 2 (the top row): delete **Right projector (tile 3)**, and
   set the other two's input regions and soft edges for one overlap.
-- **Combine output (#197)** fixes these: one Mapping per projector, tiled into the 4K output, so
-  the blend helper, Keystone, the test card and Blackout work per projector again. Until it
-  lands, this patch is the way to drive the controller.
+- **The Combine module avoids these limits.** It tiles several Mappings, one per projector, into the 4K
+  output, so the blend helper, Keystone, the test card and Blackout work per projector again. This
+  patch shows the other way, with one Mapping and nothing to combine.
 
 ## Try this
 
@@ -73,8 +73,8 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
   tile. In the Mapping pane's Output view, click **Right projector (tile 3)**'s top-left corner
   handle and nudge it up with the arrows (Shift for 10 px): the outline crosses into tile 1, so
   that light would land on the left projector. Ctrl+Z.
-- Set **Check: grey** in the Mapping pane head: each tile shows flat grey through its soft
-  edges. On the wall, the three should add up to one even grey.
+- Set **Check: gray** in the Mapping pane head: each tile shows flat gray through its soft
+  edges. On the wall, the three should add up to one even gray.
 - Lower **Middle match**'s **Value** to 0.9: tile 2 dims. On a rig whose middle projector is
   brighter than the others, this matches it (use the projector's own menu first).
 - With the controller connected, open **View > Projector window > Quad splitter** on its
@@ -82,8 +82,8 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
 
 ## With what's new
 
-- **Combine output** (#197), when it lands, replaces this patch's single Mapping: three
-  Mappings (as in the three-projector patch) into a Combine at 3840 × 2160, 2 × 2.
+- **Combine** can replace this patch's single Mapping: wire three Mappings (as in the
+  three-projector patch) into a Combine at 3840 × 2160, 2 × 2.
 - **Another splitter**: a Datapath FX4 or Matrox TripleHead2Go in a 1 × 3 row takes 5760 ×
   1080. Set the Mapping to that size and pin the surfaces to thirds across (x 0–⅓, ⅓–⅔, ⅔–1,
   the whole height): [the run sheet](../projector-test-plan.md#21-the-splitter) has the table.

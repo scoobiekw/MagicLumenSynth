@@ -380,7 +380,7 @@ def test_what_moves_between_frames_with_no_edit_is_in_moving_controls(host):
 # so the other curves are checked against their formulas: each side's level read back alone, as
 # the alpha of a flat opaque white wired to that side only (alpha mode: the side's coverage times
 # its level). The Picture is 16-bit float, hence the tolerance.
-CURVES = ["full_middle", "linear", "s_curve", "equal_power", "ease_centre"]
+CURVES = ["full_middle", "linear", "s_curve", "equal_power", "ease_center"]
 LEVEL = 1e-3
 
 
@@ -393,7 +393,7 @@ def inverse_smoothstep(y):
 
 
 def eased(curve, x):
-    return {"s_curve": smoothstep, "ease_centre": inverse_smoothstep}.get(curve, lambda v: v)(x)
+    return {"s_curve": smoothstep, "ease_center": inverse_smoothstep}.get(curve, lambda v: v)(x)
 
 
 def levels(curve, x):
@@ -426,7 +426,7 @@ def test_the_curves_levels_are_the_issues_table_at_the_quarters():
             "linear": [(1, 0), (0.75, 0.25), (0.5, 0.5), (0.25, 0.75), (0, 1)],
             "s_curve": [(1, 0), (1, 0.3125), (1, 1), (0.3125, 1), (0, 1)],
             "equal_power": [(1, 0), (0.92388, 0.38268), (0.70711, 0.70711), (0.38268, 0.92388), (0, 1)],
-            "ease_centre": [(1, 0), (1, 0.65270), (1, 1), (0.65270, 1), (0, 1)]}
+            "ease_center": [(1, 0), (1, 0.65270), (1, 1), (0.65270, 1), (0, 1)]}
     for curve, rows in want.items():
         got = [levels(curve, x) for x in (0.0, 0.25, 0.5, 0.75, 1.0)]
         np.testing.assert_allclose(got, rows, atol=1e-5, err_msg=curve)
@@ -481,7 +481,7 @@ def test_intersect_and_the_masks_ease_their_fade_or_run_as_full_middle(host, mod
         np.testing.assert_allclose(premultiplied_at(host, mode, fade, curve), want, atol=LEVEL, err_msg=str(fade))
 
 
-@pytest.mark.parametrize("curve", ["s_curve", "ease_centre"])
+@pytest.mark.parametrize("curve", ["s_curve", "ease_center"])
 def test_auto_moves_the_position_linearly_and_the_curve_shapes_it(host, curve):
     host.load_patch(level_patch("b", curve, 0.0))
     host.apply_control_message("/lumensynth/mixer/auto_length", ["4"])

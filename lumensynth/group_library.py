@@ -82,7 +82,7 @@ def _instance(iid, module, params, x):
 BUILT_IN = {
     "Layer FX": {
         "format": FORMAT, "name": "Layer FX", "revision": 1,
-        "description": "Key, colour and place a picture: one per Compositor layer",
+        "description": "Key, color and place a picture: one per Compositor layer",
         "instances": [_instance("key1", "key", {}, 0), _instance("color1", "color", {}, 220),
                       _instance("geometry1", "geometry", {}, 440)],
         "wires": [{"from": ["key1", "picture"], "to": ["color1", "picture"]},

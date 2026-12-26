@@ -829,7 +829,7 @@ def _gl_matrix(h):
 
 # The blend check's flat colours (#304), linear light: white, mid grey (18 %), black; off: < 0,
 # the picture
-BLEND_CHECK = {"off": -1.0, "white": 1.0, "grey": 0.18, "black": 0.0}
+BLEND_CHECK = {"off": -1.0, "white": 1.0, "gray": 0.18, "black": 0.0}
 
 
 class MappingService(SendService):

@@ -1,15 +1,15 @@
 # Matrix router: sources to screens
 
-`patches/matrix_router.json` · **File > Open patch > Matrix router: sources to screens** · [All guides](README.md)
+`patches/matrix_router.json` · **File > Open patch > Routing and outputs > Matrix router: sources to screens** · [All guides](README.md)
 
 ## What it teaches
 
 **The Matrix router**: any input to any output. Four sources go into one Matrix; its three
-outputs stand for three screens (left, centre, right). Each output shows one input (or none),
+outputs stand for three screens (left, center, right). Each output shows one input (or none),
 set by its **Crosspoint**, and one input can feed as many outputs as you like.
 
 What to look for: the **Left** and **Right** Viewers both show input 1, the Fringes: one
-source on two screens. The **Centre** steps through inputs 1, 2 and 3 (Fringes, Wedge, Disc)
+source on two screens. The **Center** steps through inputs 1, 2 and 3 (Fringes, Wedge, Disc)
 over 4 bars, each change landing on a beat.
 
 ## How it's built
@@ -17,14 +17,14 @@ over 4 bars, each change landing on a beat.
 ```
 Fringes (Interference)  ──► input 1 ┐
 Wedge (Polarizer)       ──► input 2 │              output 1 ──► Left screen (input 1)
-Point load ─► Disc (Polarizer) ─► input 3 ├► Matrix ─ output 2 ──► Centre (steps 1, 2, 3) ──► Video Out
+Point load ─► Disc (Polarizer) ─► input 3 ├► Matrix ─ output 2 ──► Center (steps 1, 2, 3) ──► Video Out
 Spiral (Pattern)        ──► input 4 ┘              output 3 ──► Right screen (input 1 too)
 ```
 
 | Module | Settings that matter |
 |---|---|
 | **Fringes** (Interference) | white light, Fringe spacing 8, Tilt 20°; Path offset on a free sine LFO, 0.1 Hz, Depth 0.06 (±600 nm) |
-| **Wedge** (Polarizer) | Wedge 1600 nm, crossed; Analyser on a synced triangle LFO, 4 bars, Depth 0.5 |
+| **Wedge** (Polarizer) | Wedge 1600 nm, crossed; Analyzer on a synced triangle LFO, 4 bars, Depth 0.5 |
 | **Disc** (Polarizer) | the photoelastic disc: Reading stress, Stress scale 400, crossed, Spin 6°/s |
 | **Spiral** (Pattern) | spiral, 5 arms, Spacing 0.04, Spin 12°/s, light blue |
 | **Matrix** | Output 1 = 1, Output 2 = 2, Output 3 = 1; Quantize next beat; an LFO on Output 2 |
@@ -49,7 +49,7 @@ to 3.4 round its value of 2, which rounds to 1, 2 and 3 in turn.
   modulator. Input 4 (the Spiral) is left for you to route by hand.
 - **Four different sources.** Fringes, a wedge, a disc and a spiral look nothing alike, so you
   can always tell which input a screen is showing.
-- **Video Out takes output 2**, the centre screen: the one that changes.
+- **Video Out takes output 2**, the center screen: the one that changes.
 
 ## Try this
 
@@ -69,5 +69,5 @@ to 3.4 round its value of 2, which rounds to 1, 2 and 3 in turn.
   Saved as Groups in the Group library and placed into both patches, each input could be
   changed with a **Swap**, live, without touching the Matrix.
 - **A Group per screen's effect.** A Group placed after each output (the built-in **Layer FX**,
-  say) would give each screen its own colour and position, with the routing still the
+  say) would give each screen its own color and position, with the routing still the
   Matrix's.

@@ -12,7 +12,7 @@ void main()
         vec2 gradient;
         float line, response;
         found_line(p, line, gradient, response);
-        sum += vec4(line_colour(p, gradient) * line, line);
+        sum += vec4(line_color(p, gradient) * line, line);
     }
     coloured = 0.25 * sum;
 }

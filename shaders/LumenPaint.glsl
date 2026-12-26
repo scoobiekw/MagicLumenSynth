@@ -1,13 +1,13 @@
 // Paint: a picture flattened into painterly patches whose outlines stay sharp, by an anisotropic
 // Kuwahara filter steered along the picture's edge flow (Kyprianidis, Kang and Döllner, with
 // Kyprianidis's polynomial sector weights). One copy for the modules that paint: Edges (its Paint,
-// and the edge flow its Flow DoG follows: scoobiekw/MagicLumenSynth#292) and Watercolour (its
+// and the edge flow its Flow DoG follows: scoobiekw/MagicLumenSynth#292) and Watercolor (its
 // Painted wash: scoobiekw/MagicLumenSynth#875).
 //
 // It comes after LumenKey.glsl (the luma) and after the module's own definition of what it paints:
 //   vec4 paint_source(vec2 q)      the picture at q, read between pixels, linear and premultiplied
 // Places (q, p) are in the px of the target the pass draws into, as gl_FragCoord, and sizes are
-// taken from the tensor's texture, so a module may paint at any size (Watercolour at half).
+// taken from the tensor's texture, so a module may paint at any size (Watercolor at half).
 // A module's passes call, in this order:
 //   paint_structure(p)                 the structure tensor (E, F, G) = (gx^2, gx gy, gy^2) of the
 //                                      source's luma (sRGB-encoded, Rec.709), the gradient by

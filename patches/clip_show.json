@@ -192,9 +192,9 @@
    }
   },
   {
-   "id": "colour",
+   "id": "color", "was": "colour",
    "module": "color",
-   "name": "Colour"
+   "name": "Color"
   },
   {
    "id": "view_a",
@@ -349,13 +349,13 @@
     "picture"
    ],
    "to": [
-    "colour",
+    "color",
     "picture"
    ]
   },
   {
    "from": [
-    "colour",
+    "color",
     "picture"
    ],
    "to": [

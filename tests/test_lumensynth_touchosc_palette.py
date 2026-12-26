@@ -38,12 +38,12 @@ def test_a_palette_keeps_only_what_differs_from_the_rigs():
 
 @pytest.mark.parametrize("doc, says", [
     ({"tabs": "#000000"}, "may have"),
-    ({"setup": "red"}, "setup must be a colour"),
-    ({"setup": 7}, "setup must be a colour"),
-    ({"layers": []}, "list of 13 colours"),
-    ({"layers": ["#000000"]}, "list of 13 colours"),
-    ({"layers": "#000000"}, "list of 13 colours"),
-    ({"slots": ["#000000", "#00000"] + [None] * 8}, "slots 2 must be a colour"),
+    ({"setup": "red"}, "setup must be a color"),
+    ({"setup": 7}, "setup must be a color"),
+    ({"layers": []}, "list of 13 colors"),
+    ({"layers": ["#000000"]}, "list of 13 colors"),
+    ({"layers": "#000000"}, "list of 13 colors"),
+    ({"slots": ["#000000", "#00000"] + [None] * 8}, "slots 2 must be a color"),
     ([], "may have"),
 ])
 def test_a_palette_that_wont_do_is_refused_saying_why(doc, says):

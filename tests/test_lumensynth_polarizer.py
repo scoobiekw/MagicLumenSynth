@@ -99,7 +99,7 @@ def plate(nm, axis=45.0):
 
 @pytest.mark.parametrize("analyser", [0.0, 30.0, 60.0, 90.0, 135.0])
 def test_without_a_sample_the_polarizers_pass_cos_squared_of_their_angle(ctx, analyser):
-    picture, _ = render(ctx, {"analyser_angle": analyser, "polarizer_angle": 20.0, **NO_LEAK})
+    picture, _ = render(ctx, {"analyzer_angle": analyser, "polarizer_angle": 20.0, **NO_LEAK})
     _, _, w = light()
     expected = w * (0.0001 + (1 - 0.0002) * np.cos(np.radians(analyser)) ** 2)
     assert np.allclose(picture[..., :3], expected, atol=2e-4)
@@ -109,7 +109,7 @@ def test_without_a_sample_the_polarizers_pass_cos_squared_of_their_angle(ctx, an
 def test_crossed_polarizers_pass_only_the_extinction_and_parallel_ones_the_rest(ctx):
     _, _, w = light()
     crossed, _ = render(ctx, {"extinction": 0.01})
-    parallel, _ = render(ctx, {"extinction": 0.01, "analyser_angle": 0.0})
+    parallel, _ = render(ctx, {"extinction": 0.01, "analyzer_angle": 0.0})
     assert np.allclose(centre(crossed), 0.01 * w, atol=1e-4)
     assert np.allclose(centre(parallel), 0.99 * w, atol=1e-4)
 
@@ -138,7 +138,7 @@ def test_crossed_and_parallel_at_the_same_sample_sum_to_the_light(ctx):
     _, _, w = light()
     for nm in (200.0, 450.0, 800.0, 1500.0):
         crossed, _ = render(ctx, {"extinction": 0.0001}, sample=plate(nm, 30.0))
-        parallel, _ = render(ctx, {"extinction": 0.0001, "analyser_angle": 0.0}, sample=plate(nm, 30.0))
+        parallel, _ = render(ctx, {"extinction": 0.0001, "analyzer_angle": 0.0}, sample=plate(nm, 30.0))
         raw = transmission(nm, 30.0) + transmission(nm, 30.0, analyser=0.0)
         if (centre(crossed) > 1e-6).all() and (centre(parallel) > 1e-6).all():
             assert np.allclose(centre(crossed) + centre(parallel), w, atol=2e-3), nm
@@ -259,7 +259,7 @@ def test_the_polarization_output_into_a_second_polarizer_gives_the_same_picture(
 
 def test_where_the_sample_has_no_coverage_the_polarizers_are_alone(ctx):
     sample = ("retarder", "polarization", {"waves": 1.0, "axis": 0.125, "coverage": 0.0})
-    picture, _ = render(ctx, {"analyser_angle": 60.0, **NO_LEAK}, sample=sample)
+    picture, _ = render(ctx, {"analyzer_angle": 60.0, **NO_LEAK}, sample=sample)
     _, _, w = light()
     assert np.allclose(centre(picture), w * (0.0001 + 0.9998 * 0.25), atol=2e-4)
 
@@ -283,7 +283,7 @@ def test_retardance_changing_faster_than_a_pixel_fades_to_the_mean(ctx):
 # --- 13: a picture shining through
 
 def test_a_picture_on_the_light_is_multiplied_by_the_transmittance_not_tinted(ctx):
-    lit, _ = render(ctx, {"analyser_angle": 0.0, **NO_LEAK}, illumination=("flat", "picture", {"level": 0.5}))
+    lit, _ = render(ctx, {"analyzer_angle": 0.0, **NO_LEAK}, illumination=("flat", "picture", {"level": 0.5}))
     assert np.allclose(centre(lit), 0.5 * 0.9999, atol=1e-4)            # grey in, grey out
     for nm in (300.0, 550.0, 800.0):                                # tau = S / W per channel, clamped 0..1
         lit, _ = render(ctx, NO_LEAK, sample=plate(nm), illumination=("flat", "picture", {"level": 1.0}))
@@ -293,7 +293,7 @@ def test_a_picture_on_the_light_is_multiplied_by_the_transmittance_not_tinted(ct
 
 
 def test_the_lights_coverage_is_the_pictures_alpha(ctx):
-    lit, _ = render(ctx, {"analyser_angle": 0.0}, illumination=("flat", "picture", {"level": 1.0, "coverage": 0.25}))
+    lit, _ = render(ctx, {"analyzer_angle": 0.0}, illumination=("flat", "picture", {"level": 1.0, "coverage": 0.25}))
     assert np.allclose(lit[..., 3], 0.25)
     assert np.allclose(centre(lit), 0.25 * 0.999, atol=1e-4)
 
@@ -313,7 +313,7 @@ def test_colours_outside_the_display_desaturate_keeping_luminance(ctx):
 
 def test_spin_turns_both_polarizers_with_the_clock(ctx):
     patch = {"format": 1, "instances": [{"id": "pol", "module": "polarizer",
-                                         "params": {"spin": 45.0, "analyser_angle": 0.0, **NO_LEAK}}],
+                                         "params": {"spin": 45.0, "analyzer_angle": 0.0, **NO_LEAK}}],
              "wires": []}
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
         host.load_patch(patch)
@@ -332,7 +332,7 @@ def test_spin_turns_both_polarizers_with_the_clock(ctx):
 def test_the_stage_white_sets_the_lights_white(ctx):
     with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR]) as host:
         host.load_patch({"format": 1, "instances": [{"id": "pol", "module": "polarizer",
-                                                      "params": {"analyser_angle": 0.0, **NO_LEAK}}], "wires": []})
+                                                      "params": {"analyzer_angle": 0.0, **NO_LEAK}}], "wires": []})
         host.stage_white = 3200.0
         host.run_frame()
         warm = centre(host.read_output("pol"))

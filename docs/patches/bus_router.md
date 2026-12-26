@@ -1,6 +1,6 @@
 # Bus Router: Program, Preview and Take
 
-`patches/bus_router.json` · **File > Open patch > Bus Router: Program, Preview and Take** · [All guides](README.md)
+`patches/bus_router.json` · **File > Open patch > Routing and outputs > Bus Router: Program, Preview and Take** · [All guides](README.md)
 
 ## What it teaches
 
@@ -13,7 +13,7 @@ Router** has two outputs, its buses:
 **Take** swaps them: Preview goes on air, and what was on air becomes the Preview. The cut waits
 for the next bar, so it lands on the downbeat.
 
-It also teaches a second use of a Bus Router: **an effect in or out**. A second Router has the
+It also teaches a second use of a Bus router: **an effect in or out**. A second Router has the
 clean Program on one input and a kaleidoscoped copy on the other; its Take switches the effect
 in or out, whichever source is on air.
 
@@ -60,7 +60,7 @@ Over OSC: `/lumensynth/router/take` and `/lumensynth/fx/take` fire the Takes;
   shows it (as here) or once a Take puts it on air. The performance instrument turns it off on
   every Bus router.
 - **The same four sources as the Matrix patch**, so the two routers can be compared directly:
-  the Matrix sends any input to any of several outputs; the Bus Router chooses one input for air
+  the Matrix sends any input to any of several outputs; the Bus router chooses one input for air
   and one for next.
 
 ## Try this
@@ -75,7 +75,7 @@ Over OSC: `/lumensynth/router/take` and `/lumensynth/fx/take` fire the Takes;
 
 ## With what's new
 
-- **Swap instead of rewiring.** The starter rig (**File > Open patch > Starter rig**) is the
+- **Swap instead of rewiring.** The starter rig (**File > Open patch > Routing and outputs > Starter rig**) is the
   same idea rebuilt with Groups: each Router input is a Group from the Group library, and a
   **Swap** replaces what an input is, live, without touching the Router. Here, the four sources
   could each be a Group, and the Preview input Swapped for any Group in the library before the

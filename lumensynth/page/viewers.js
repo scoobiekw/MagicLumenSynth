@@ -100,7 +100,7 @@ const viewerPanes = (() => {
       p.cap = v.refresh_cap;
       p.tracker = v.picks ? v.shows : null;
       p.canvas.classList.toggle("picks", !!p.tracker);
-      p.canvas.title = !p.tracker ? "" : v.picks === "colour" ? "Click the screen to set this Key's key colour"
+      p.canvas.title = !p.tracker ? "" : v.picks === "color" ? "Click the screen to set this Key's key color"
                                                              : "Click the dye to set this Tracker's hue";
       const what = v.follows_label || choiceLabel(v.follows);     // an Output's name, when it follows one (#401)
       const label = `${what}${v.shows ? ": " + v.shows : ": nothing"} · ${v.refresh_cap} fps`;

@@ -98,7 +98,7 @@ def test_every_parameter_of_every_module_is_offered_even_one_the_layout_leaves_o
               for a in (v.values() if isinstance(v, dict) else [v])}
     assert set(rig.offered) - placed                                # more than the generator has room for
     labels = [m["label"] for m in rig.offered.modules]
-    assert "Side A · S1 colour" in labels and "Side B · S1 colour" in labels        # its Group tells two alike apart
+    assert "Side A · S1 color" in labels and "Side B · S1 color" in labels        # its Group tells two alike apart
     pad = next(p for p in rig.offered.pads if p["x"] == "/lumensynth/uvc1_geo/position_x")
     assert pad["kind"] == "xy" and pad["y"] == "/lumensynth/uvc1_geo/position_y"
     assert {p["kind"] for p in rig.offered.pads} == {"xy", "joystick"}
@@ -135,7 +135,7 @@ def test_a_widget_is_bound_to_a_parameter_for_each_of_its_tabs(rig):
 def test_what_a_kind_cant_play_is_refused_and_says_why(rig):
     for bind, why in (({"address": of_type(rig, "toggle")}, "is a switch: a fader plays a number"),
                       ({"address": of_type(rig, "choice")}, "is a choice: a fader plays a number"),
-                      ({"address": of_type(rig, "color")}, "is a colour: a fader plays a number"),
+                      ({"address": of_type(rig, "color")}, "is a color: a fader plays a number"),
                       ({"address": "/lumensynth/nobody/hue"}, "nothing in the patch is at '/lumensynth/nobody/hue'"),
                       ({"x": HUE}, "a fader is bound by its address"), ("hue", "a fader is bound by its address"),
                       ({"address": ["a"]}, "nothing in the patch"), (None, "a fader is bound by its address"),
@@ -188,7 +188,7 @@ def test_a_label_a_colour_and_a_setting_are_changed_each_in_one_named_step(rig):
     section, did = do(rig, None, do="label", id=SATURATION, label="  Drive ")
     assert did == "Rename Saturation Drive"
     section, did = do(rig, section, do="colour", id=SATURATION, colour={"rgb": "#ff8800"})
-    assert did == "Colour Drive"
+    assert did == "Color Drive"
     section, did = do(rig, section, do="set", id=SATURATION, key="double_tap", value=None)
     assert did == "Set Drive: Double tap, Off"
     section, did = do(rig, section, do="set", id=SATURATION, key="spring", value=True)
@@ -209,7 +209,7 @@ def test_what_isnt_offered_of_a_widget_is_refused(rig):
                     ({"do": "label", "label": 5}, "a label is a text"), ({"do": "label", "label": "x" * 99}, "at most 60"),
                     ({"do": "label", "id": bypass["id"], "label": "Off"}, "name can't be changed"),
                     ({"do": "label", "id": card["id"], "label": "Mine"}, "a heading on it"),
-                    ({"do": "colour", "colour": {"role": "tab"}}, "is that colour already"),
+                    ({"do": "colour", "colour": {"role": "tab"}}, "is that color already"),
                     ({"do": "colour", "colour": {"role": "mauve"}}, "must have a role"), ({"do": "colour"}, "must have a role")):
         with pytest.raises(Error, match=why):
             do(rig, None, **{"id": SATURATION, **op})
@@ -330,8 +330,8 @@ def test_a_held_button_an_on_while_pressed_switch_and_a_sprung_fader_are_served(
 def test_what_follows_a_pages_tabs_is_offered_with_each_tabs_own_module(rig):
     perform = rig.fresh["pages"][0]
     found = {f["label"]: f for f in layout_builder.follows(perform, rig.offered)}
-    assert found["Colour"]["tabs"] == SIDES
-    contrast = next(p for p in found["Colour"]["params"] if p["name"] == "Contrast")        # the generator placed none
+    assert found["Color"]["tabs"] == SIDES
+    contrast = next(p for p in found["Color"]["params"] if p["name"] == "Contrast")        # the generator placed none
     assert contrast["bind"]["address"] == {t: f"/lumensynth/{t[:6]}_s{t[-1]}_color/contrast" for t in SIDES}
     assert found["Geometry"]["pads"][0]["bind"]["x"][SIDES[3]] == "/lumensynth/side_b_s2_geo/position_x"
     section, _ = do(rig, None, do="bind", id=SATURATION, bind=contrast["bind"])
@@ -408,7 +408,7 @@ def test_a_parameter_kept_off_the_layout_by_on_controller_is_added_singly(ctx, t
 
 
 def test_a_control_added_to_follow_the_tabs_plays_each_tabs_own_and_shows_on_no_other(rig):
-    colour = next(f for f in layout_builder.follows(rig.fresh["pages"][0], rig.offered) if f["label"] == "Colour")
+    colour = next(f for f in layout_builder.follows(rig.fresh["pages"][0], rig.offered) if f["label"] == "Color")
     contrast = next(p for p in colour["params"] if p["name"] == "Contrast")
     section, _ = do(rig, None, do="add", bind=contrast["bind"], at=[400, 300])
     (w, _), = added(rig, section)

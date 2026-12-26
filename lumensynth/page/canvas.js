@@ -29,7 +29,7 @@ const mappingList = (() => {
   }
   const solo = id => { soloed = soloed === id ? null : id; };
   const hide = id => { if (!hidden.delete(id)) hidden.add(id); };
-  const setColour = (id, c) => api("/api/edit", {edits: [{op: "colour", id, colour: c}]});
+  const setColour = (id, c) => api("/api/edit", {edits: [{op: "color", id, color: c}]});
   const lock = (id, locked) => api("/api/edit", {edits: [{op: "lock", id, locked: !!locked}]});
   const flipped = {};                      // "id/pid" -> {value, at}: the value sent last
   function flip(s, id, pid) {               // a toggle parameter of Mapping id: on if off, else off
@@ -398,7 +398,7 @@ const canvasPane = (() => {
     list.replaceChildren(...rows.map(r => {
       const li = el("li", {className: (r.selected ? "selected" : "") + (drawn.includes(r.id) ? "" : " off"),
                            title: `${r.name}: click to pick it, double-click to edit it`});
-      const sw = el("button", {className: "swatch", title: "Its colour: pick another from the palette"});
+      const sw = el("button", {className: "swatch", title: "Its color: pick another from the palette"});
       sw.style.background = r.colour;
       const palette = el("span", {className: "palette", hidden: true});
       palette.append(...CFG.mapping.palette.map(c => {

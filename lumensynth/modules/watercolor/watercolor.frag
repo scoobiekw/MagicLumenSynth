@@ -1,5 +1,5 @@
-// Watercolour's own pass (Watercolour.glsl has the washes): the wash read back at full size and
-// given watercolour's effects, after Bousseau, Kaplan, Thollot and Sillion, "Interactive watercolor
+// Watercolor's own pass (Watercolor.glsl has the washes): the wash read back at full size and
+// given watercolor's effects, after Bousseau, Kaplan, Thollot and Sillion, "Interactive watercolor
 // rendering with temporal coherence and abstraction" (NPAR 2006), section 4.1. Each effect changes
 // the pigment's density d, which changes a colour C (as displayed: sRGB-encoded, un-premultiplied,
 // as Color grades it) by their

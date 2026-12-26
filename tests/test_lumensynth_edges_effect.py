@@ -118,7 +118,7 @@ def test_it_is_an_effect_under_process_keeping_a_frame_of_its_strength(ctx):
     assert [(h.of, h.port, h.frames) for h in m.history] == [("output", "strength", 1)]
     assert m.parameter("operator").choices == ("sobel", "dog", "flow_dog", "canny")
     assert m.parameter("source").choices == ("luma", "wire")
-    assert m.parameter("colour_mode").choices == ("colour", "input", "direction")
+    assert m.parameter("color_mode").choices == ("color", "input", "direction")
     assert m.parameter("behind").choices == ("transparent", "black", "input", "painted")
 
 
@@ -207,7 +207,7 @@ def test_a_picture_wire_with_source_wire_still_has_luma_edges(ctx):
 # -- colour -------------------------------------------------------------------------------------
 
 def test_one_colour_colours_the_lines(ctx):
-    with Rig(ctx, colour_mode="colour", color="#ff0000", behind="black", steady=0) as r:
+    with Rig(ctx, color_mode="color", color="#ff0000", behind="black", steady=0) as r:
         r.frame(SQUARE)
         line = r.picture()[H // 2, 31]
         assert line[0] > 0.8 and line[1] < 0.02 and line[2] < 0.02
@@ -215,14 +215,14 @@ def test_one_colour_colours_the_lines(ctx):
 
 def test_the_inputs_own_colour_colours_the_lines(ctx):
     green = square(W // 2, H // 2, 32, (40, 220, 60))
-    with Rig(ctx, colour_mode="input", behind="black", steady=0) as r:
+    with Rig(ctx, color_mode="input", behind="black", steady=0) as r:
         r.frame(green)
         line = r.picture()[H // 2, 31:34].max(axis=0)
         assert hue(line[:3]) == pytest.approx(hue(r.host.read_output("in1")[H // 2, W // 2, :3]), abs=5)
 
 
 def test_hue_from_direction_turns_half_way_round_from_one_side_to_the_other(ctx):
-    with Rig(ctx, colour_mode="direction", behind="black", steady=0) as r:
+    with Rig(ctx, color_mode="direction", behind="black", steady=0) as r:
         r.frame(SQUARE)
         left, right = r.picture()[H // 2, 31, :3], r.picture()[H // 2, 64, :3]
         assert abs(turn(hue(left), hue(right))) == pytest.approx(180, abs=8)
@@ -232,7 +232,7 @@ def test_hue_from_direction_turns_half_way_round_from_one_side_to_the_other(ctx)
 
 
 def test_the_hue_rotation_follows_a_modulator(ctx):
-    with Rig(ctx, colour_mode="direction", behind="black", steady=0) as r:
+    with Rig(ctx, color_mode="direction", behind="black", steady=0) as r:
         r.frame(SQUARE)
         still = hue(r.picture()[H // 2, 31, :3])
         for k, v in {"shape": "square", "sync": 0, "rate": 2.0, "depth": 0.25}.items():
@@ -250,7 +250,7 @@ def test_the_hue_rotation_follows_a_modulator(ctx):
 # -- behind -------------------------------------------------------------------------------------
 
 def test_behind_the_lines_is_transparent_black_or_the_input(ctx):
-    with Rig(ctx, colour_mode="colour", glow=0, behind="transparent", steady=0) as r:
+    with Rig(ctx, color_mode="color", glow=0, behind="transparent", steady=0) as r:
         r.frame(SQUARE)
         p = r.picture()
         assert p[H // 2, W // 2, 3] == 0 and p[H // 2, 31, 3] > 0.9            # alpha is the line
@@ -345,7 +345,7 @@ def test_steady_off_follows_the_input_at_once(ctx):
 # -- saving, Presets and OSC --------------------------------------------------------------------
 
 SET = {"operator": "dog", "source": "wire", "threshold": 0.35, "width": 3.0, "smoothing": 1.5,
-       "colour_mode": "direction", "rotation": 45.0, "behind": "input", "steady": 0.5, "softness": 0.1}
+       "color_mode": "direction", "rotation": 45.0, "behind": "input", "steady": 0.5, "softness": 0.1}
 
 
 def values(host):

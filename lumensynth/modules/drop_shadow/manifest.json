@@ -10,7 +10,7 @@
   ],
   "parameters": [
     {"id": "color", "type": "color", "default": "#000000", "group": "Shadow",
-     "tip": "The shadow's colour"},
+     "tip": "The shadow's color"},
     {"id": "opacity", "perform": true, "type": "float", "range": [0, 1], "default": 0.75, "group": "Shadow",
      "tip": "How strong the shadow is: 0 none, 1 as solid as the picture"},
     {"id": "distance", "perform": true, "type": "float", "range": [0, 0.25], "default": 0.015, "group": "Place",

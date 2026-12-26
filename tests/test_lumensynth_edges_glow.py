@@ -33,7 +33,7 @@ def ctx():
 
 def drawn(ctx, picture=SQUARE, **params):
     """The picture and lines outputs: plain white lines without Glow, but for `params`."""
-    with Rig(ctx, **{"steady": 0, "glow": 0, "colour_mode": "colour", **params}) as r:
+    with Rig(ctx, **{"steady": 0, "glow": 0, "color_mode": "color", **params}) as r:
         r.frame(picture)
         return r.picture().copy(), r.lines().copy()
 
@@ -95,7 +95,7 @@ def test_a_transparent_glow_carries_alpha(ctx):
 
 def test_vivid_brightens_a_dark_colours_lines_and_keeps_their_hue(ctx):
     dark = square(W // 2, H // 2, 32, (20, 110, 30))
-    dull, vivid = (drawn(ctx, dark, colour_mode="input", vivid=v)[0][MID, 31:34, :3].max(axis=0) for v in (0, 1))
+    dull, vivid = (drawn(ctx, dark, color_mode="input", vivid=v)[0][MID, 31:34, :3].max(axis=0) for v in (0, 1))
     assert dull.max() < 0.25 and vivid.max() > 0.95
     assert hue(vivid) == pytest.approx(hue(dull), abs=5)
 
