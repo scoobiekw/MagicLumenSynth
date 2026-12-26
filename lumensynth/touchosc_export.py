@@ -906,7 +906,7 @@ end
 BYPASS_SCRIPT = """\
 -- A module's Bypass for MagicLumenSynth (#727), shown by more than colour while it is on (the
 -- host's feedback): the button's fill goes and its label (<name>_label) reads "Bypassed" in a white
--- outline; its card dims (<name>_card, <name>_card_edge), a shade (<name>_card_shade) dims its
+-- outline (one named for its choice, <name>_name, keeps its text); its card dims (<name>_card, <name>_card_edge), a shade (<name>_card_shade) dims its
 -- controls and a hatch (<name>_card_hatch, #736) crosses them, clear of their names. After any other script of the
 -- button: theirs run first.
 local CARD = {{"_card", %(fill)s, %(dim_fill)s}, {"_card_edge", %(edge)s, %(dim_edge)s}}
@@ -921,6 +921,8 @@ local function show()
     if on then l.values.text = "Bypassed" else l.values.text = "Bypass" end
     l.outline = on
   end
+  local own = self.parent:findByName(self.name .. "_name")      -- a dropdown's label, itself the Bypass
+  if own ~= nil then own.outline = on end
   for i = 1, #CARD do
     local b = self.parent:findByName(self.name .. CARD[i][1])
     if b ~= nil then
@@ -5699,7 +5701,8 @@ def _off_nodes(name, row, slot, first, frame, colour, title=None):
     button = node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=msgs)
     if title is not None:
         return [button, label(name + "_name", title, frame, _size_for(title, frame[2] - 8, (12, 10, 9)),
-                              visible=slot.params[0] is not None, follow=_follow([slot], [title]))]
+                              visible=slot.params[0] is not None, follow=_follow([slot], [title])).replace(
+                                  prop("outline", "b", False), prop("outline", "b", False) + prop("outlineStyle", "i", 0))]
     text = "Bypass"
     return [button,
             label(name + "_label", text, frame, 14 if frame[2] >= _fits(text) else 11).replace(
@@ -6082,13 +6085,13 @@ def _text_line(text):
     return x, y + (h - tall) // 2, w, tall
 
 
-def _hatch(name, frame, texts=()):
+def _hatch(name, frame, texts=(), lines=()):
     """A hatch (_card_hatch), hidden: a GROUP of rows of slashes, each a label (<name>_<k>) a line high
     (TouchOSC draws a label's text on one line alone), every other row shifted half a step, the last
-    clipped to the frame. A row stops short of the text lines of `texts` it would cross: a label for
-    each stretch between them."""
+    clipped to the frame. A row stops short of the text lines of `texts` it would cross (or `lines`,
+    as _text_line's): a label for each stretch between them."""
     x, y, w, h = frame
-    lines, rows = [_text_line(t) for t in texts], []
+    lines, rows = [*lines, *map(_text_line, texts)], []
     for k in range(-(-h // HATCH_LINE)):
         top, tall = k * HATCH_LINE, min(HATCH_LINE, h - k * HATCH_LINE)
         start, stretches = 0, []

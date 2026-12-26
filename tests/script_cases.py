@@ -787,6 +787,11 @@ case("BYPASS", "on, the fill goes, the label reads Bypassed outlined, the card d
                           "ctl_card_edge.alpha": 0.25, "ctl_card_shade.visible": True}, alpha=0, color=BASE),
          release(), expect({"ctl_label.text": "Bypass", "ctl_card.alpha": 0.13, "ctl_card_shade.visible": False}, alpha=1)],
      around=CARD_AROUND)
+case("BYPASS", "a dropdown's own label is the Bypass: outlined while on, its text kept", node("ctl", color=BASE), [
+         init(), expect({"ctl_name.outline": False}, alpha=1),
+         press(), expect({"ctl_name.text": "Mirror", "ctl_name.outline": True}, alpha=0),
+         release(), expect({"ctl_name.text": "Mirror", "ctl_name.outline": False}, alpha=1)],
+     around=[label("ctl_name", text="Mirror")])
 
 MENUS = [node("menu_inputs", "GROUP", visible=False), node("menu_setup", "GROUP"), node("master", "RADIO", steps=8),
          node("page_setup", "GROUP", children=[node("setup_tabs", "RADIO", steps=4)])]

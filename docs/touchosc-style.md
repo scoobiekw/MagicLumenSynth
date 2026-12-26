@@ -132,8 +132,8 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    choice last heard or picked for that tab (OFF_SCRIPT).
    Where such a choice is a dropdown (Mirror's on the chain pages), its label is the Bypass (the
    maintainer: "Make the label a mirror bypass, outside of picker"): a button that reads "Mirror",
-   44 px high, as wide as the dropdown and over it, no part of its panel. It is lit, and the
-   dropdown's button dimmed and hatched, as any Bypass and its card are. The dropdown lists the
+   44 px high, as wide as the dropdown and over it, no part of its panel. While bypassed it
+   has a white outline and still reads "Mirror", and the dropdown's button is dimmed and hatched, as a card is. The dropdown lists the
    folds alone, so picking one while bypassed turns the mirror on with it, and its button goes on
    showing the fold that would come back. Only the generator makes this pair: a dropdown added
    from the Library has its Off step, having no Bypass beside it.

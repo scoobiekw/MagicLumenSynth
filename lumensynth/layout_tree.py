@@ -955,6 +955,31 @@ def _offs(group):
                 _set(m, "name", now + _name(m)[len(was):])
         _set(n, "tag", " ".join([*words[:2], row, *words[3:]]))
         kids = {_name(m): m for m in group[5]}
+    for n in list(group[5]):                        # a dropdown moved: its shade and hatch go with it
+        words = _words(n) if _TYPES[n[1]] == "BUTTON" else []
+        if words[:1] == [touchosc_export.OFF] and len(words) > 2 and words[2] + "_picker" in kids:
+            _shade_over(group, kids, _name(n) + "_card", kids[words[2] + "_picker"], kids.get(words[2] + "_picked"))
+
+
+def _shade_over(group, kids, card, button, text):
+    """Stand the shade and hatch of a dropdown's Bypass (`card`_shade, `card`_hatch) over the
+    dropdown's `button`, where that was moved or made another size, the hatch clear of its `text`."""
+    shade, hatch, frame = kids.get(card + "_shade"), kids.get(card + "_hatch"), _frame(button)
+    if shade is None or hatch is None or _frame(shade) == frame:
+        return
+    lines = []
+    if text is not None:
+        x, y, w, h = _frame(text)
+        tall = min(h, round(1.2 * int(_prop(text, "textSize", 14))))
+        lines = [(x, y + (h - tall) // 2, w, tall)]
+    made = touchosc_wire.node_of(touchosc_export._hatch(_name(hatch), frame, lines=lines))
+    made[0] = hatch[0]
+    for k, row in enumerate(made[5]):
+        row[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{hatch[0]}|{k}"))
+    _set(shade, "frame", list(frame))
+    group[5][:] = [c for c in group[5] if c is not shade and c is not hatch]
+    at = next(k for k, c in enumerate(group[5]) if c is button) + 1        # over the button, under its text
+    group[5][at:at] = [shade, made]
 
 
 def _card_named(card, entry, inside, nodes):

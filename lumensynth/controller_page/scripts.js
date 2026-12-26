@@ -545,6 +545,8 @@ B.BYPASS = (self, env, text) => {   // a module's Bypass (#727): shown by more t
     self.color = Color(c.r, c.g, c.b, on ? 0 : 1);
     const l = self.parent.findByName(self.name + "_label");
     if (l) { l.values.text = on ? "Bypassed" : "Bypass"; l.outline = on; }
+    const own = self.parent.findByName(self.name + "_name");     // a dropdown's label, itself the Bypass
+    if (own) own.outline = on;
     for (const [suffix, off, dim] of CARD) {
       const b = self.parent.findByName(self.name + suffix);
       if (b) { const k = b.color; b.color = Color(k.r, k.g, k.b, on ? dim : off); }

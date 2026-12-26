@@ -729,6 +729,13 @@ def test_mirrors_dropdown_and_its_label_bypass_stay_a_pair_edited_and_one_copied
     button = next(n for n in nodes[off] if layout_tree._name(n).endswith("_bypass"))
     assert "\noff=" not in layout_tree._prop(picked, "tag")
     assert layout_tree._prop(button, "tag").split()[2] == layout_tree._name(picked).removesuffix("_picked")
+    root, _, _ = serve(rig, section)                        # and what shades it while bypassed goes with it
+    group = next(g for g in layout_tree._every(root) if any(n is not None and layout_tree._name(n) == layout_tree._name(button) for n in g[5]))
+    order = [layout_tree._name(n) for n in group[5]]
+    at = {layout_tree._name(n): layout_tree._frame(n) for n in group[5]}
+    row, shade = layout_tree._name(picked).removesuffix("_picked"), layout_tree._name(button) + "_card_shade"
+    assert at[shade] == at[layout_tree._name(button) + "_card_hatch"] == at[row + "_picker"]
+    assert order.index(row + "_picker") < order.index(shade) < order.index(row + "_picked")
     section, _ = do(rig, None, do="add", **{"from": picker}, at=[600, 500])
     (w, _), = added(rig, section)
     assert w["settings"]["choices"][0] == "off"
