@@ -29,7 +29,8 @@ def some_blocks(seed):
     kinds = [*lb.SIZES, "choice"]
     return [Block(f"b{b}", f"module:m{b}", tuple(Control(f"c{k}", kind := r.choice(kinds), steps=r.randint(2, 20) if kind == "choice" else 0)
                                               for k in range(r.randint(1, 9))),
-                  title=r.choice(["", "Color"]), arrange=r.choice([lb.ROW, lb.COLUMN, lb.GRID]), size=r.choice(list(lb.SHARES)), priority=r.randint(0, 3))
+                  title=r.choice(["", "Color"]), arrange=r.choice([lb.ROW, lb.COLUMN, lb.GRID]), size=r.choice(list(lb.SHARES)), priority=r.randint(0, 3),
+                  columns=r.choice([0, 0, 2, 3]), bare=r.random() < 0.3, button_in=r.choice(["", "b0", "b1"]))
             for b in range(r.randint(1, 7))]
 
 
@@ -40,8 +41,13 @@ def test_any_page_is_laid_out_whole_apart_and_playable(seed, area):
     frames, controls, popouts = lb.arrange(blocks, area)
     assert set(frames) == {b.id for b in blocks}                                # nothing is left out
     assert set(controls) == {(b.id, c.id) for b in blocks if b.id not in popouts for c in b.controls}
-    ends = list(frames.values())
+    on = {b.id for b in blocks if b.id not in popouts}
+    hosted = {b.id: b.button_in for b in blocks if b.id in popouts and b.button_in in on}      # its button stands in that Block
+    ends = [f for bid, f in frames.items() if bid not in hosted]
     assert all(within(f, area) for f in ends) and not any(overlap(a, b) for i, a in enumerate(ends) for b in ends[:i])
+    for bid, host in hosted.items():
+        assert within(frames[bid], frames[host]) and frames[bid][2] >= lb.BUTTON[0] and frames[bid][3] >= lb.BUTTON[1]
+        assert not any(overlap(frames[bid], f) for (b, _), f in controls.items() if b == host)
     for b in blocks:
         mine = [(c, controls[b.id, c.id]) for c in b.controls if b.id not in popouts]
         assert all(within(f, frames[b.id]) for _, f in mine)
@@ -98,3 +104,65 @@ def test_a_row_of_few_controls_takes_more_of_the_page_than_it_likes():
     liked = lb.SIZES["fader"][1][0]
     assert [controls["clip", f"f{k}"][2] for k in range(3)] == [lb.ROOMY * liked] * 3
     assert controls["clip", "mine"][2] == 50                                    # but one the user sized
+
+
+def test_a_popouts_button_stands_with_the_controls_of_the_block_it_names():
+    blocks = [Block("play", "source", faders(14), priority=2), Block("pick", "source", (Control("loop", "choice", steps=9),), size="small", priority=3),
+              Block("colors", "source", (Control("a", "color"), Control("b", "color")), title="Colors", button_in="pick")]
+    frames, controls, popouts = lb.arrange(blocks, AREA)
+    assert popouts == ["colors"] and within(frames["colors"], frames["pick"])
+    assert frames["colors"][1] > controls["pick", "loop"][1]                    # under it, no column of its own
+    alone = lb.arrange([blocks[0], dataclasses.replace(blocks[1], controls=()), blocks[2]], AREA)
+    assert alone[2] == ["colors"] and within(alone[0]["colors"], alone[0]["pick"])      # with nothing else in it
+
+
+def test_a_grid_of_so_many_columns_fills_its_width_evenly():
+    grid = Block("sources", "picks:m", tuple(Control(f"s{k}", "button") for k in range(12)), arrange=lb.GRID, columns=5, bare=True)
+    _, controls, _ = lb.arrange([grid], (0, 0, 1008, 300))
+    lines = sorted({f[1] for f in controls.values()})
+    assert len(lines) == 3 and len({f[2] for f in controls.values()}) == 1
+    assert controls["sources", "s4"][0] + controls["sources", "s4"][2] >= 1008 - 4 and controls["sources", "s5"][0] == 0
+
+
+def test_a_block_that_fills_has_its_band_to_itself_and_height_goes_to_what_can_use_it():
+    buttons = Block("sources", "picks:m", tuple(Control(f"s{k}", "button") for k in range(3)), arrange=lb.GRID, columns=3, size=lb.FILL)
+    frames, controls, _ = lb.arrange([buttons, Block("play", "source", faders(2))], (0, 0, 1008, 600))
+    assert frames["play"][1] >= frames["sources"][1] + frames["sources"][3] and frames["sources"][2] == 1008
+    assert controls["sources", "s0"][3] == lb.SIZES["button"][1][1]             # as tall as a button likes, no more
+    assert frames["play"][1] + frames["play"][3] == 600
+
+
+def test_width_goes_to_each_control_as_it_likes():
+    _, controls, _ = lb.arrange([Block("b", "source", (*faders(12), Control("xy", "xy")))], AREA)
+    grown = {cid: f[2] - lb.SIZES["xy" if cid == "xy" else "fader"][0][0] for (_, cid), f in controls.items()}
+    assert grown["xy"] > 4 * grown["f0"] > 0                                    # a pad wants more of it than a fader
+
+
+def test_a_page_with_room_takes_more_of_the_sources_controls_the_most_useful_first():
+    clip = [Block("play", "source", faders(3), size="large", priority=2), Block("pick", "source", size="small", priority=3)]
+    spare = [("play", Control("in", "fader")), ("pick", Control("loop", "choice", steps=3)), *(("play", Control(f"more{k}", "fader")) for k in range(40))]
+    full = lb.filled(clip, spare, AREA)
+    assert [c.id for c in full[0].controls[:4]] == ["f0", "f1", "f2", "in"] and [c.id for c in full[1].controls] == ["loop"]
+    added = [c.id for c in full[0].controls[4:]]
+    assert 3 < len(added) < 40 and added == [f"more{k}" for k in range(len(added))]
+    _, controls, popouts = lb.arrange(full, AREA)
+    least, liked, _ = Control("f", "fader").sizes()
+    assert not popouts and all(f[2] >= least[0] + lb.EASE * (liked[0] - least[0]) - 1 for (b, _), f in controls.items() if b == "play")
+
+
+def test_filling_a_page_neither_opens_nor_grows_a_popout_and_leaves_a_full_page_alone():
+    crowded = [Block("play", "source", faders(17), size="large", priority=2), Block("colors", "source", (Control("a", "color"),))]
+    full = lb.filled(crowded, [("play", Control("x", "fader")), ("colors", Control("c", "color"))], AREA)
+    assert [b.controls for b in full] == [b.controls for b in crowded]
+    assert lb.arrange(full, AREA)[2] == lb.arrange(crowded, AREA)[2] == ["colors"]
+
+
+def test_a_block_too_big_for_the_page_is_cut_into_ones_that_fit():
+    parts = lb.cut(Block("play", "source", faders(50), title="", priority=2), AREA)
+    assert [c.id for b in parts for c in b.controls] == [f"f{k}" for k in range(50)] and len({b.id for b in parts}) == len(parts) == 3
+    assert [b.priority for b in parts] == sorted((b.priority for b in parts), reverse=True)     # the first stays longest
+    assert all(not lb.arrange([b], AREA)[2] for b in parts)
+    frames, _, popouts = lb.arrange(parts, AREA)
+    assert popouts and "play" not in popouts and set(frames) == {b.id for b in parts}
+    small = Block("play", "source", faders(5))
+    assert lb.cut(small, AREA) == [small]
