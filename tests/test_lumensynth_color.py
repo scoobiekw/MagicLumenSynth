@@ -128,6 +128,25 @@ def test_an_lfo_takes_the_hue_right_round_from_the_bottom(host):
     assert seen == [180, 270, 0, 90, 176.4]
 
 
+def test_a_hue_whose_range_is_narrowed_stops_at_its_ends(host):
+    """Only the whole circle's ends meet: a Range of a part of it holds what passes them."""
+    values = host.graph.instances["color1"].values
+    p = values.manifest.parameter("hue_shift")
+    assert values.set_range("hue_shift", [0, 90])
+    try:
+        for sent, kept in ((100, 90), (-300, 60), (-20, 90)):
+            host.apply_control_message("/lumensynth/color1/hue_shift", [sent])
+            assert values.targets["hue_shift"] == kept
+        assert host.apply_control_message("/lumensynth/color1/hue_shift/mod/shape", ["sine"])
+        host.apply_control_message("/lumensynth/color1/hue_shift/mod/depth", [1.0])
+        values.mods["hue_shift"].value = lambda clock: 0.5
+        assert values.modulated(p, 80.0) == 90
+    finally:
+        host.apply_control_message("/lumensynth/color1/hue_shift/mod/shape", ["off"])
+        values.set_range("hue_shift", [])
+        host.apply_control_message("/lumensynth/color1/hue_shift", [0])
+
+
 def test_saturation_0_is_grey_and_value_scales(host):
     r, g, b, _ = graded(host, (1, 0.5, 0), saturation=0)
     assert close((r, g, b), [1.0] * 3)                 # HSV: grey at the colour's value

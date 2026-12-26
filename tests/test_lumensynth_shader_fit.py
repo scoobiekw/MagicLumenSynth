@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 pytest.importorskip("moderngl")
 from gl_context import standalone_context  # noqa: E402
 from lumensynth.host import Host  # noqa: E402
+from lumensynth.shader_host import set_uniform  # noqa: E402
 from test_lumensynth_shaders import srgb8  # noqa: E402
 
 W, H = 160, 90
@@ -70,3 +71,13 @@ def test_a_shader_that_already_fits_is_left_as_it_is(ctx, tmp_path):
 def test_one_that_smears_its_edge_on_purpose_still_does(ctx, tmp_path):
     """Fitting the width doesn't cure it, so it isn't that fault."""
     assert across(ctx, tmp_path, {"Image": STREAK}).min() > 0.97
+
+
+def test_a_driver_that_keeps_one_item_of_the_fit_gets_one():
+    """Mesa keeps an array only up to the last item the shader reads (set_uniform)."""
+    class Kept:
+        array_length, value = 1, None
+
+    kept = Kept()
+    set_uniform({"lumen_fit": kept}, "lumen_fit", [(0.5625, 1.0)] * 4)
+    assert kept.value == (0.5625, 1.0)

@@ -647,7 +647,7 @@ class ShaderService:
         self.resampled, self.audio = {}, {}
 
 
-PER_CHANNEL = ("iChannelResolution", "iChannelTime")     # Shadertoy's arrays, one item a channel
+PER_CHANNEL = ("iChannelResolution", "iChannelTime", "lumen_fit")     # Shadertoy's arrays and FIT's, one item a channel
 
 
 def set_uniform(prog, name, value):
