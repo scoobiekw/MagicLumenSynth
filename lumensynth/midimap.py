@@ -130,6 +130,11 @@ class Learning(NamedTuple):
     args: list
     value: object = None
     until: float = float("inf")
+    alike: frozenset = frozenset()      # the targets kept that are this one (MidiMap._alike)
+
+
+def _american(value):
+    return american(value) if isinstance(value, str) else value
 
 
 class MidiMap:
@@ -185,8 +190,9 @@ class MidiMap:
         parameter or Trigger, it is a parameter a CC can't set, the arguments don't fit, or
         `value` isn't one of its values."""
         target, args, value = self._target(address, args, value)
+        alike = self._alike(target)
         with self._lock:
-            self._learning = Learning(target, args, value, self.clock() + LEARN_TIMEOUT)
+            self._learning = Learning(target, args, value, self.clock() + LEARN_TIMEOUT, alike)
             self._dmx_base = {}         # each universe's channels as the next packet brings them
 
     def _target(self, address, args, value):
@@ -223,9 +229,9 @@ class MidiMap:
         """Remove the mappings to `address` (with `args`, or to that `value` of it): both its
         MIDI-or-pad control and its DMX channel, or with `kind` "midi" or "dmx" only that one;
         False if there was none."""
-        target, args = address_key(str(address)), list(args or [])
+        alike, args = self._alike(address_key(str(address))), list(args or [])
         with self._lock:
-            kept = [m for m in self._mappings if self._key(m) != self._target_key(target, args, value)
+            kept = [m for m in self._mappings if not self._drives(m, alike, args, value)
                     or kind not in (None, _family(m))]
             if len(kept) == len(self._mappings):
                 return False
@@ -243,8 +249,9 @@ class MidiMap:
         changes = {k: v for k, v in (("port", protocol), ("universe", universe), ("channel", channel),
                                      ("fine", fine)) if v is not None}
         target, args, value = self._target(address, args, value)
+        alike = self._alike(target)
         with self._lock:
-            old = next((m for m in self._mappings if self._key(m) == self._target_key(target, args, value) and _family(m) == DMX), None)
+            old = next((m for m in self._mappings if self._drives(m, alike, args, value) and _family(m) == DMX), None)
             if old is None:
                 if not {"port", "universe", "channel"} <= set(changes):
                     raise ValueError(f"no DMX channel is mapped to {address}: give its protocol, universe and channel")
@@ -265,10 +272,10 @@ class MidiMap:
         """Change the pad axis mapped to `address` (with `args`, or that `value`): its deadzone
         (0..<1), invert, or mode ("position" or "speed"); None leaves one as it is. Raises
         ValueError if no pad axis is mapped to it, or a setting doesn't fit."""
-        target, args = address_key(str(address)), list(args or [])
+        alike, args = self._alike(address_key(str(address))), list(args or [])
         changes = {k: v for k, v in (("deadzone", deadzone), ("invert", invert), ("mode", mode)) if v is not None}
         with self._lock:
-            m = next((m for m in self._mappings if self._key(m) == self._target_key(target, args, value)
+            m = next((m for m in self._mappings if self._drives(m, alike, args, value)
                       and m["message"] == "axis"), None)
             if m is None:
                 raise ValueError(f"no game controller axis is mapped to {address}")
@@ -392,11 +399,11 @@ class MidiMap:
         or universe, channel and fine) to what `learning` waits for, replacing that control's
         mapping and the target's mapping of the same kind (MIDI and pads one kind, DMX another),
         and stop learning (self._lock held)."""
-        target, args, value, _ = learning
+        target, args, value, _, alike = learning
         mapping = {"target": target, **({"args": args} if args else {}),
                    **({"value": value} if value is not None else {}), **control}
         self._mappings = [m for m in self._mappings
-                          if not (self._key(m) == self._target_key(target, args, value) and _family(m) == _family(mapping))
+                          if not (self._drives(m, alike, args, value) and _family(m) == _family(mapping))
                           and self._control(m) != self._control(mapping)] + [mapping]
         self._learning = None
         self._write()
@@ -665,14 +672,21 @@ class MidiMap:
                     status = (CC if m["message"] == "cc" else NOTE_ON) | (m["channel"] - 1)
                     self._sender.put(m["port"], send, status, m["number"], state)
 
-    @staticmethod
-    def _key(m):
-        """What a mapping drives, the same by a 0.3 name as by the one now (old_names.py)."""
-        return MidiMap._target_key(m["target"], m.get("args", []), m.get("value"))
+    def _alike(self, target):
+        """The targets kept that are the parameter at `target`: itself, and in the running patch the
+        0.3 name of it (old_names.py). Asks the Host, so never with self._lock held."""
+        with self._lock:
+            kept = {m["target"] for m in self._mappings}
+        spelled = american(target)
+        others = {t for t in kept if t != target and american(t) == spelled}
+        now = self.host.address_now(target) if others else target
+        return frozenset({target} | {t for t in others if self.host.address_now(t) == now})
 
     @staticmethod
-    def _target_key(target, args, value):
-        return american(target), args, american(value) if isinstance(value, str) else value
+    def _drives(m, alike, args, value):
+        """Whether mapping `m` drives one of the targets `alike` with `args`, or to that `value`, a
+        choice's by its 0.3 name too."""
+        return m["target"] in alike and m.get("args", []) == args and _american(m.get("value")) == _american(value)
 
     @staticmethod
     def _control(m):

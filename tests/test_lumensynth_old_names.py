@@ -41,7 +41,7 @@ BRITISH = re.compile("colour|centre|analyser|grey")
 SIZE = (64, 36)
 OLD = {"format": 1, "instances": [                  # a patch as 0.3 wrote it
     {"id": "fan", "module": "kaleidoscope", "version": "0.1.0", "name": "Fan", "params": {"centre_x": 0.25},
-     "performance": {"centre_y": True}},
+     "performance": {"centre_y": True}, "on_controller": {"centre_x": False}},
     {"id": "wedge", "module": "polarizer", "version": "0.1.0", "name": "Wedge", "params": {"analyser_angle": 30},
      "mods": {"analyser_angle": {"shape": "sine"}}},
     {"id": "map", "module": "colour_map", "version": "0.1.0", "name": "Map", "params": {"ramp": "custom", "colour_a": "#112233"}},
@@ -103,6 +103,13 @@ def test_a_patch_from_0_3_opens_with_all_it_says(host):
     assert patch["groups"][0]["controls"][0]["param"] == ["fan", "center_x"]
     assert patch["perform"][0]["param"] == ["map", "line_color"]
     assert sent(host)["/lumensynth/side/across"] == [0.25]          # the Control follows its parameter
+
+
+def test_a_parameter_kept_off_the_controller_in_0_3_can_be_put_back(host):
+    fan = next(i for i in host.patch()["instances"] if i["id"] == "fan")
+    assert fan["on_controller"] == {"center_x": False}
+    host.apply_edits([{"op": "on_controller", "param": ["fan", "center_x"], "shown": True}])
+    assert "on_controller" not in next(i for i in host.patch()["instances"] if i["id"] == "fan")
 
 
 def test_the_old_patch_itself_is_left_as_it_was(host):
@@ -218,6 +225,24 @@ def test_midi_learned_in_0_3_drives_and_is_shown_at_the_name_now(host, tmp_path)
     assert sent(host)["/lumensynth/fan/center_x"] == [1.0]
     assert m.clear("/lumensynth/fan/center_x")              # by its name now
     assert not m.mappings()
+
+
+def test_midi_keeps_two_boxes_apart_that_differ_only_in_spelling(ctx, tmp_path):
+    kept = [{"target": f"/lumensynth/{i}/saturation", "port": "usb_midi", "message": "cc", "channel": 1, "number": n}
+            for n, i in enumerate(("colour", "color"), 7)]
+    (tmp_path / "midi_mappings.json").write_text(json.dumps({"format": 1, "mappings": kept}), encoding="utf-8")
+    h = Host(SIZE, ctx=ctx)
+    try:
+        h.load_patch({"format": 1, "wires": [], "instances": [
+            {"id": i, "module": "color", "version": Registry().get("color").version} for i in ("colour", "color")]})
+        m = MidiMap(h, str(tmp_path))
+        m.learn("/lumensynth/color/saturation")
+        m.message("usb_midi", 0xB0, 20, 100)
+        assert sorted((x["target"], x["number"]) for x in m.mappings()) == [
+            ("/lumensynth/color/saturation", 20), ("/lumensynth/colour/saturation", 7)]
+        assert m.clear("/lumensynth/colour/saturation") and len(m.mappings()) == 1
+    finally:
+        h.release()
 
 
 def test_presets_of_a_respelled_module_are_copied_once(tmp_path):

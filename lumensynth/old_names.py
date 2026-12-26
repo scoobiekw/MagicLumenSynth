@@ -31,7 +31,7 @@ from .saved_colours import OLD_ID as OLD_SAVED
 WAS = "was"                             # a bundled patch's instance's field: its id up to 0.3
 LAYOUT = "controller_layout"            # controller_layout.FIELD (it imports the palette: not from here)
 WORDS = (("colour", "color"), ("centre", "center"), ("analyser", "analyzer"), ("grey", "gray"))
-_KEYED = ("params", "glide", "depth", "range", "mods", "performance", "controller")     # an instance's {parameter id: ...}
+_KEYED = ("params", "glide", "depth", "range", "mods", "performance", "on_controller")     # an instance's {parameter id: ...}
 _ADDRESS = re.compile(re.escape(PREFIX) + r"/([A-Za-z0-9_]+)(?:/([A-Za-z0-9_]+))?(?:/([A-Za-z0-9_]+))?")
 
 
