@@ -59,7 +59,7 @@ def test_the_least_important_block_gives_way_as_a_popout():
     blocks = [Block("play", "source", faders(10), priority=2), Block("colors", "source", (Control("a", "color"), Control("b", "color")), priority=0),
               Block("move", "source", (Control("xy", "xy"),), priority=1)]
     frames, controls, popouts = lb.arrange(blocks, AREA)
-    assert popouts == ["colors"] and frames["colors"][2:] == lb.BUTTON
+    assert popouts == ["colors"] and frames["colors"][2] >= lb.BUTTON[0] and frames["colors"][3] == lb.BUTTON[1]
     assert ("move", "xy") in controls
     assert lb.arrange(blocks, (0, 0, 2048, 344))[2] == []                       # with the room, nothing does
 
@@ -172,3 +172,11 @@ def test_a_page_of_blocks_with_nothing_in_them_is_empty_and_can_be_filled():
     empty = [Block("play", "source"), Block("colors", "source", show=lb.POPOUT)]
     assert lb.arrange(empty, AREA) == ({}, {}, []) == lb.arrange([], AREA)
     assert [c.id for c in lb.filled(empty, [("play", c) for c in faders(3)], AREA)[0].controls] == ["f0", "f1", "f2"]
+
+
+def test_a_control_has_room_for_its_name_a_fader_as_far_as_the_page_has_it():
+    named = Block("b", "source", (Control("a", "fader", letters=4), Control("b", "fader", letters=16), Control("c", "button", letters=16)))
+    _, controls, _ = lb.arrange([named], AREA)
+    assert controls["b", "b"][2] > controls["b", "a"][2] and controls["b", "c"][2] >= 7 * 16
+    _, controls, _ = lb.arrange([Block("b", "source", tuple(Control(f"f{k}", "fader", letters=30) for k in range(19)))], AREA)
+    assert all(44 <= f[2] < 50 for f in controls.values())

@@ -5818,8 +5818,9 @@ def _drawn(pp, page, item, frame, colour):
     if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')
         fw = min(PAGE_FADER_MAX, round(w / 2))
         fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
-        under = _under(name, text, (fx - NAME_OVER, y + h - LABEL_H, fw + 2 * NAME_OVER, LABEL_H),  # NAME_OVER at most (the
-                       _follow([slot], [text]))     # maintainer's choice over the rig's name under it)
+        over = (w - fw) // 2 if slot.whole else NAME_OVER       # NAME_OVER at most (the maintainer's choice over the
+        under = _under(name, text, (fx - over, y + h - LABEL_H, fw + 2 * over, LABEL_H), _follow([slot], [text]))   # rig's
+                                                    # name under it), its column's width for a name in full
         if not all(is_camera_rocker(ip) for ip in slot.present):
             return [_fader_nodes(pp, name, slot, (fx, y, fw, h), colour), under]
         fw = min(w, BUTTON + 1 + WHEEL_BAR)             # a PTZ camera's zoom or focus: a rocker, + over \u2212, each a

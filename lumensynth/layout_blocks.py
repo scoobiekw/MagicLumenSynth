@@ -18,6 +18,7 @@ import dataclasses
 
 GAP, PAD, HEAD = 8, 8, 28                # between controls and blocks; inside a block's edge; its title's height
 BUTTON = (128, 48)                       # a popout's button, where it has a place of its own
+TOUCH = 44                               # nothing is lower, so neither is a band
 FEW = 3                                  # the most steps a choice shows as buttons; one of more is a dropdown
 ROW, COLUMN, GRID, FREE = ARRANGES = ("row", "column", "grid", "free")
 FILL = "fill"
@@ -32,7 +33,7 @@ SIZES = {"fader": ((44, 120), (64, 256), True), "wheel": ((44, 120), (64, 256), 
          "strip": ((320, 44), (1008, 44), False), "panel": ((320, 240), (1008, 336), False)}  # a row, a page, someone else lays out
 ROOMY = 2                                # how many times the width it likes a control takes where a row has width to spare
 STEP, NAMED = 56, 20                     # a choice's step, the least and what it likes; its name's height over its steps
-EASE = 0.5                               # how far from its least size to the one it likes a control stays as `filled` adds more
+EASE = 0.75                              # how far from its least size to the one it likes a control stays as `filled` adds more
 
 
 @dataclasses.dataclass(frozen=True)
@@ -59,7 +60,8 @@ class Control:
             wide = max(STEP, text) * max(1, self.steps)
             return (wide, NAMED + 44), (wide, NAMED + 44), False
         least, liked, tall = SIZES[self.shown]
-        return (least, liked, tall) if tall else ((max(least[0], text), least[1]), (max(liked[0], text), liked[1]), tall)
+        wide = least[0] if tall else max(least[0], text)      # a fader's name is written smaller where it must be, a button's isn't
+        return (wide, least[1]), (max(liked[0], text), liked[1]), tall
 
     def eased(self, ease):
         """Its size `ease` of the way from the least to the one it likes."""
@@ -232,7 +234,7 @@ def _across(blocks, height, ease):
 def _bands(blocks, width, height, ease=0):
     """`blocks` (_on_page's) in order cut into as few bands across the page as hold them: [([block, ...], the band's
     height)], or None where no cut does. The height left over goes to what likes it, then to what stands the full height."""
-    for many in range(1, max(1, len(blocks)) + 1):
+    for many in range(1, max(1, min(len(blocks), height // TOUCH)) + 1):
         each, bands = (height - GAP * (many - 1)) // many, []
         for b in blocks:
             if not bands or FILL in (b.size, bands[-1][-1].size) or _across([*bands[-1], b], each, ease) > width:
@@ -266,10 +268,11 @@ def arrange(blocks, area):
     buttons = {b.id: b.button_in for b in blocks if b.show == POPOUT and b.controls}
     frames, controls = {}, {}
     for band, high in bands:
-        shares, x = [SHARES[b.size] for b in band], x0
-        spare = width - _across(band, high, 0)
-        for b, share in zip(band, shares):
-            frame = (x, y, least(b, high)[0] + (spare * share // sum(shares) if share else 0), high)
+        shares, x, room = [SHARES[b.size] for b in band], x0, width - GAP * (len(band) - 1)
+        wides = _shared([least(b, high)[0] for b in band], [least(b, high, 1)[0] for b in band], room)      # as its controls like,
+        spare = room - sum(wides)                                                                           # then by its size
+        for b, share, wide in zip(band, shares, wides):
+            frame = (x, y, wide + (spare * share // sum(shares) if share else 0), high)
             if b.id not in buttons:
                 frames[b.id] = frame
             for cid, f in _inside(b, frame).items():
@@ -284,15 +287,17 @@ def arrange(blocks, area):
 
 def filled(blocks, spare, area):
     """`blocks` with what fits of `spare` ([(block id, control), ...], the most useful first) added to them, each while
-    every control keeps EASE of the size it likes. Nothing becomes a popout for it, and none goes into one."""
+    every control keeps EASE of the size it likes. Nothing becomes a popout for it, or goes into one, and there are no more bands."""
     popouts = arrange(blocks, area)[2]
     now = [dataclasses.replace(b, show=POPOUT) if b.id in popouts else b for b in blocks]
     added = {b.id: () for b in now if b.id not in popouts}
+    most = max(1, len(_bands(_on_page(now), area[2], area[3])))
     for bid, control in spare:
         if bid not in added:
             continue
         tried = [dataclasses.replace(b, controls=(*b.controls, control)) if b.id == bid else b for b in now]
-        if _bands(_on_page(tried), area[2], area[3], EASE):
+        bands = _bands(_on_page(tried), area[2], area[3], EASE)
+        if bands is not None and len(bands) <= most:
             now = tried
             added[bid] += (control,)
     return [dataclasses.replace(b, controls=(*b.controls, *added.get(b.id, ()))) for b in blocks]
