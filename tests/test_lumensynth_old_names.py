@@ -318,3 +318,12 @@ def test_a_bundled_patch_is_opened_by_its_old_name():
     assert bundled.about("Camera: a colour key")["guide"].endswith("/camera_color_key.md")
     with pytest.raises(KeyError):
         bundled.read("Camera: a colour lock")
+
+
+def test_a_layout_document_keeps_a_parameter_that_only_ends_like_a_renamed_one():
+    """The Color module's `amount` became `mix` long ago: a box `tint`'s tint_amount isn't it. A Key
+    `key`'s key_colour is respelled once, in its address and in its widget's id."""
+    texts = ["/lumensynth/tint/tint_amount", "/lumensynth/key/key_colour", "key_key_colour", "/lumensynth/key/key_colour/norm"]
+    patch = {"instances": [{"id": "tint", "module": "color"}, {"id": "key", "module": "key"}], "controller_layout": {"pages": texts}}
+    assert old_names.bring_up_to_date(patch, Registry())["controller_layout"]["pages"] == [
+        "/lumensynth/tint/tint_amount", "/lumensynth/key/key_color", "key_key_color", "/lumensynth/key/key_color/norm"]

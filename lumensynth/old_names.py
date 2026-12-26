@@ -96,7 +96,7 @@ def bring_up_to_date(doc, registry):
     for e in _dicts(doc.get(perform_module.FIELD)):
         _pair(e, "param", old)
     if isinstance(doc.get(LAYOUT), dict):
-        pairs = {(iid, was): now for iid, names in old.items() for was, now in names.items()}
+        pairs = {(iid, was): now for iid, names in old.items() for now, was in respelled(names.items()).items()}
         doc[LAYOUT] = _strings(doc[LAYOUT], lambda s: _layout_text(s, pairs))
     return doc
 
@@ -134,9 +134,10 @@ def _layout_text(s, pairs):
     parameter make (<instance>_<parameter>)."""
     if s == f"{PREFIX}/{OLD_SAVED}" or s.startswith(f"{PREFIX}/{OLD_SAVED}/"):
         return s.replace(OLD_SAVED, SAVED, 1)
+    join = "/" if "/" in s else "_"         # an address never by its parts' underscores: /lumensynth/key/key_colour
     for (iid, was), now in pairs.items():
         if was in s:
-            s = re.sub(rf"(?<![A-Za-z0-9_])({re.escape(iid)}[/_]){re.escape(was)}(?![A-Za-z0-9_])", rf"\g<1>{now}", s)
+            s = re.sub(rf"(?<![A-Za-z0-9_])({re.escape(iid)}{join}){re.escape(was)}(?![A-Za-z0-9_])", rf"\g<1>{now}", s)
     return s
 
 

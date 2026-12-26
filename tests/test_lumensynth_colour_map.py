@@ -522,7 +522,7 @@ def test_the_add_menu_lists_it_with_the_effects(ctx):
     with make_host(ctx) as host:
         menu = node_graph.describe(host)["menu"]
     process = next(g for g in menu if g["label"] == "Process")
-    assert any(i.get("module") == "color_map" and i["label"] == "Colour map" for i in process["items"])
+    assert any(i.get("module") == "color_map" and i["label"] == "Color map" for i in process["items"])
 
 
 def test_its_parameters_are_the_tickets_and_a_few_are_marked_for_performance():

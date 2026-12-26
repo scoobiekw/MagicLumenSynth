@@ -125,6 +125,7 @@ def patch():
         _inst("deck_b", "router", "Deck B", program=1, preview=2, quantize="immediate"),
         *[_inst(i, m, n, **ps) for i, m, n, ps in chain],
         _inst("view_a", "viewer", "Deck A"), _inst("show", "viewer", "Show"), _inst("view_b", "viewer", "Deck B")]
+    next(i for i in instances if i["id"] == "color")["was"] = "colour"      # up to 0.3 (lumensynth/old_names.py)
     wires = [{"from": ["clip1", "picture"], "to": ["deck_a", "input1"]},
              {"from": ["clip2", "picture"], "to": ["deck_a", "input2"]},
              {"from": ["clip3", "picture"], "to": ["deck_b", "input1"]},
