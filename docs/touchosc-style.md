@@ -27,7 +27,10 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    own tab bar, holds four labelled items 44 high: **Perform** at the left, one tap; **Inputs ▾**
    (the Source panel's slot tabs, and the Colours page), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
    at the far right (Setup's tabs), each a menu of colour tiles (at least 44 either way) that
-   closes when a page is picked or the screen under the bar is pressed. While a menu's page shows,
+   closes when a page is picked or the screen under the bar is pressed. Any press in the bar also closes
+   whatever is open over a page (a dropdown, a popout, Timing, a menu) and does its own work, all in one
+   tap; so nothing that opens covers the bar, empty or not (TouchOSC gives a touch to the group on top).
+   What opens over a page has a light border all round, and a dropdown dims the page behind it. While a menu's page shows,
    its own tab shows in the bar too, and stays there after, so going back is one tap (the
    maintainer's default; were the slot pages used every few bars, Inputs would be tiles in the bar).
    An item with nothing to pick is left out. The master pager and Setup's tab row are hidden tab

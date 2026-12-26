@@ -956,8 +956,9 @@ MENU_SCRIPT = """\
 -- "open:<menu>" shows that menu (a hidden GROUP of the root's, "menu_..."), or hides it if shown;
 -- "go:<step>[:<row>:<step>]" picks a step of the master pager (the hidden tab row "master",
 -- TAB_SCRIPT), first that of a tab row inside its page (Setup's); "close", nothing more. Any press
--- closes the menus; "pop" opens or closes the source's popout over Perform (BAR_SCRIPT), which any
--- "go" closes. The bar's own tab (BAR_SCRIPT) has its "go" set as a page is shown.
+-- closes the menus; "pop" opens or closes the source's popout over Perform (BAR_SCRIPT). "open" and
+-- "go" close it, and any panel open over a page. The bar's own tab (BAR_SCRIPT) has its "go" set as a
+-- page is shown.
 local function close(except)
   local kids = root.children
   for i = 1, #kids do
@@ -971,7 +972,8 @@ function onValueChanged(key)
   local open = string.match(self.tag, "open:(%S+)")
   if open ~= nil then
     close(open)
-    local m = root:findByName(open)
+    local m, over = root:findByName(open), root:findByName("bar")
+    if over ~= nil then over:notify("close") end
     if m ~= nil then m.visible = not m.visible end
     return
   end
@@ -1006,12 +1008,15 @@ BAR_SCRIPT = """\
 -- whose names start so), wherever the user put it: the topmost at y <top>, cut at <foot> or, where they stand
 -- further apart, their own foot, down to <most>; a source whose controls take more opens the full page.
 -- Picking another tab closes it. While one of its
--- own panels is open (its colours, a dropdown's choices), that is what shows.
+-- own panels is open (its colours, a dropdown's choices), that is what shows. Whatever opens a panel over
+-- a page tells the bar ("opened", its name: TIMING_SCRIPT, POPOUT_SCRIPT), and a press in the bar,
+-- another tab or another page closes it.
 local pages, master, shown = {}, nil, nil
 local buses, any, followed, back = {}, false, nil, nil
 local tabs, at, line, program, preview, was, told = nil, nil, nil, nil, nil, nil, nil
 local pops, popped, home, placed = {}, nil, nil, nil
 local mine, picks, kept = {}, {}, {}                    -- the popped page's controls; its source buttons; those of them it showed
+local opened = {}                                       -- the panels opened since they were last closed: a panel, or its button
 local DIM = %(dim)s
 
 local function parse()
@@ -1094,6 +1099,18 @@ end
 local function show(name, on)
   local n = root:findByName(name, true)
   if n ~= nil then n.visible = on end
+end
+
+local function dismiss()
+  for i = 1, #opened do
+    local n = root:findByName(opened[i], true)
+    if n ~= nil and string.find(opened[i], "_panel$") ~= nil then
+      n.visible = false
+    elseif n ~= nil then
+      n:notify("close")
+    end
+  end
+  opened = {}
 end
 
 -- puts the page popped out where its controls stand under the bar; false: they need more room than there is
@@ -1181,6 +1198,8 @@ end
 
 function onReceiveNotify(key, value)
   if key == "bus" then followed = value end
+  if key == "opened" then opened[#opened + 1] = value end
+  if key == "close" or key == "pop" then dismiss() end
   if key == "close" or key == "pop" and popped ~= nil then
     shut(true)
   elseif key == "pop" and master ~= nil then
@@ -1195,7 +1214,10 @@ end
 local function follow(box, button, label)
   local on = at
   local page, by, name, t, n = source()
-  if popped ~= nil and at ~= on then shut(true) end     -- another tab picked: that tab's own page
+  if at ~= on then                                      -- another tab picked: that tab's own page
+    dismiss()
+    if popped ~= nil then shut(true) end
+  end
   if popped ~= nil and not place() then shut(true) end
   local now = page ~= nil and page[1] .. (by and " preview" or "") or ""
   if now == told then return end
@@ -1228,6 +1250,7 @@ function update()
     end
     return
   end
+  dismiss()
   shut(false)                                           -- the pager has shown and hidden the pages itself
   shown, told = page, nil
   local kids = self.children
@@ -2503,6 +2526,8 @@ function onValueChanged(key)
   if #crosspoints == 0 then parse() end
   open = not open
   show()
+  local bar = root:findByName("bar")
+  if open and bar ~= nil then bar:notify("opened", self.name) end
 end
 
 function onReceiveNotify(key, value)
@@ -2711,6 +2736,7 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
                       prop("outline", "b", False)], values=value("x", 0) + value("touch", "false")),
                 node("BOX", f"{panel}_back", (0, 0, w, h), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
                                                             prop("background", "b", True), prop("outline", "b", False)]),
+                _edge(f"{panel}_edge", (0, 0, w, h)),
                 label(f"{panel}_heading", shown, (MARGIN, GAP, w - 2 * MARGIN - TAKE_W - GAP, BUTTON), 16)]
         kids += [node("BUTTON", f"{panel}_close", (w - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON),
                       [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", button),
@@ -3206,11 +3232,14 @@ TIMING_STEPS = (("immediate", "Now"), ("next_beat", "Beat"), ("next_bar", "Bar")
 TIMING_BARS = range(2, 9)               # the beats in a bar it offers
 TIMING_NAME_W, TIMING_LINE_H = 150, 64  # its lines: their names' width, their height
 TIMING_SCRIPT = """\
--- Shows and hides a panel for MagicLumenSynth (the Timing popout's button and its Close, #903): its tag names the panel.
+-- Shows and hides a panel for MagicLumenSynth (the Timing popout's button and its Close, #903): its tag names the panel,
+-- which the top bar is told of as it opens, to close it (BAR_SCRIPT).
 function onValueChanged(key)
   if key ~= "x" or self.values.x < 0.5 then return end
-  local p = self.parent:findByName(self.tag) or root:findByName(self.tag, true)
-  if p ~= nil then p.visible = not p.visible end
+  local p, bar = self.parent:findByName(self.tag) or root:findByName(self.tag, true), root:findByName("bar")
+  if p == nil then return end
+  p.visible = not p.visible
+  if p.visible and bar ~= nil then bar:notify("opened", self.tag) end
 end
 """
 TAP_COLOUR = (0.45, 0.45, 0.5)
@@ -5739,15 +5768,22 @@ def _bus_lines(pp, pages, names, targets):
     return out
 
 
-def _shielded(name, frame):
-    """A dark box, hidden, that takes the touches meant for what is under it."""
+def _edge(name, frame):
+    """The border of what opens over a page: a light line all round, whatever the colours under it."""
+    return node("BOX", name, frame, [prop("color", "c", EDGE_COLOUR), prop("interactive", "b", False), prop("background", "b", False),
+                                     prop("outline", "b", True), prop("outlineStyle", "i", 0)])
+
+
+def _shielded(name, frame, edge=False):
+    """A dark box, hidden, that takes the touches meant for what is under it; `edge`: with a border."""
     hidden = prop("visible", "b", False)
     return [node("GROUP", name, frame, [prop("background", "b", False), prop("interactive", "b", True), hidden], children=[
         node("BUTTON", f"{name}_shield", (0, 0, *frame[2:]), [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0),
                                                               prop("background", "b", False), prop("outline", "b", False)],
              values=value("x", 0) + value("touch", "false")),
         node("BOX", f"{name}_box", (0, 0, *frame[2:]), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
-                                                        prop("background", "b", True), prop("outline", "b", False)])])]
+                                                        prop("background", "b", True), prop("outline", "b", False)]),
+        *([_edge(f"{name}_edge", (0, 0, *frame[2:]))] if edge else [])])]
 
 
 def _slot_name(page, slot):
@@ -5981,8 +6017,11 @@ def _picker_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H), bare=Fa
     kids = [node("BUTTON", f"{panel}_shield", (0, 0, wide, high),
                  [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False), prop("outline", "b", False),
                   prop("tag", "s", panel), prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
+            node("BOX", f"{panel}_shade", (0, 0, wide, high), [prop("color", "c", SHADE), prop("interactive", "b", False),
+                                                               prop("background", "b", True), prop("outline", "b", False)]),
             node("BOX", f"{panel}_back", (px, py, pw, ph), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
-                                                            prop("background", "b", True), prop("outline", "b", True)]),
+                                                            prop("background", "b", True), prop("outline", "b", False)]),
+            _edge(f"{panel}_edge", (px, py, pw, ph)),
             label(f"{panel}_heading", heading, (px + MARGIN, py, pw - 2 * MARGIN, BUTTON - GAP), 16)]
     for k, part in enumerate(lines):
         made = _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
@@ -6241,6 +6280,7 @@ def _timing(frame):
                   prop("outline", "b", False)], values=value("x", 0) + value("touch", "false")),
             node("BOX", f"{panel}_back", (0, 0, pw, PAGE_H), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
                                                               prop("background", "b", True), prop("outline", "b", False)]),
+            _edge(f"{panel}_edge", (0, 0, pw, PAGE_H)),
             label(f"{panel}_heading", "Timing", (MARGIN, GAP, pw - 2 * MARGIN - TAKE_W - GAP, BUTTON), 16),
             *opens(f"{panel}_close", "Close", (pw - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON), 16)]
     x0, wide = MARGIN + TIMING_NAME_W, pw - 2 * MARGIN - TIMING_NAME_W
@@ -6619,6 +6659,7 @@ BAR_TAB_W = 160
 TILE_W, TILE_H, TILE_COLUMNS = 124, 58, 3               # a menu's tiles: a page each, in its tab's colour
 TILE_GAP = 8
 PANEL_COLOUR = (0.12, 0.12, 0.14)
+EDGE_COLOUR = (0.75, 0.75, 0.8)         # the border of a panel, a menu or a popout over a page (_edge)
 
 
 def _bar_item(name, text, frame, colour, tag, visible=True, boxed=""):
@@ -6656,8 +6697,8 @@ def _menu(item, x, tiles):
     w = columns * (TILE_W + TILE_GAP) + TILE_GAP
     h = lines * (TILE_H + TILE_GAP) + TILE_GAP
     x = max(MARGIN, min(x, SIZE[0] - MARGIN - w))
-    y = TOP_H
-    under = (0, TOP_H, SIZE[0], SIZE[1] - TOP_H)
+    y = 0                                           # it starts under the bar: TouchOSC gives a touch to the group
+    under = (0, 0, SIZE[0], SIZE[1] - TOP_H)        # on top, empty there or not, so over the bar it would take the bar's
     kids = [node("BOX", f"menu_{item}_shade", under, [prop("color", "c", SHADE), prop("interactive", "b", False),
                                                       prop("background", "b", True), prop("outline", "b", False)]),
             node("BUTTON", f"menu_{item}_close", under, [prop("color", "c", SHADE), prop("buttonType", "i", 0),
@@ -6666,11 +6707,12 @@ def _menu(item, x, tiles):
                  values=value("x", 0) + value("touch", "false")),
             node("BOX", f"menu_{item}_panel", (x, y, w, h), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
                                                              prop("background", "b", True), prop("outline", "b", False)])]
+    kids.append(_edge(f"menu_{item}_edge", (x, y, w, h)))
     for k, (name, text, colour, tag) in enumerate(tiles):
         r, c = divmod(k, TILE_COLUMNS)
         kids += _tile(name, text, (x + TILE_GAP + c * (TILE_W + TILE_GAP), y + TILE_GAP + r * (TILE_H + TILE_GAP),
                                    TILE_W, TILE_H), colour, tag)
-    return node("GROUP", f"menu_{item}", (0, 0, *SIZE), [prop("background", "b", False), prop("interactive", "b", True),
+    return node("GROUP", f"menu_{item}", (0, TOP_H, SIZE[0], SIZE[1] - TOP_H), [prop("background", "b", False), prop("interactive", "b", True),
                                                          prop("visible", "b", False)], children=kids)
 
 
@@ -6832,7 +6874,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
     bar, menus = _top_bar(master_steps, master_colours, kinds, setup_tabs, setup_colours, _bus_lines(pp, pages, names, targets))
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
-                children=[perform_node] + _shielded("pop_back", (0, TOP_H, SIZE[0], PAGE_H)) + top_nodes + master_row + [bar] + menus + [tab_memory()])
+                children=[perform_node] + _shielded("pop_back", (0, TOP_H, SIZE[0], PAGE_H), edge=True) + top_nodes + master_row + [bar] + menus + [tab_memory()])
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
     return xml, {"laid_out": len(laid), "left_out": left_out,
                  "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],

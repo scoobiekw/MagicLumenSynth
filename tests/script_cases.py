@@ -909,6 +909,22 @@ case("BAR", "nothing pops out on a tab without a Bus router", control, [
     init(), update(), notify("pop"), update(), expect({"page4.visible": False, "pop_back.visible": False}, sent=[])], elsewhere=around)
 case("MENU", "pop: closes the menus and has the bar pop the source out", node("ctl", tag="pop"), [
     press(), expect({"menu_setup.visible": False, "master.x": 0, "bar.notified": [["pop"]]})], elsewhere=[*MENUS, node("bar", "GROUP")])
+case("MENU", "open: has the bar close what is open over a page", node("ctl", tag="open:menu_inputs"), [
+    press(), expect({"menu_inputs.visible": True, "bar.notified": [["close"]]})], elsewhere=[*MENUS, node("bar", "GROUP")])
+case("TIMING", "it tells the bar of the panel it opens, not of one it closes", node("ctl", tag="m_picker_panel"), [
+    press(), expect({"bar.notified": [["opened", "m_picker_panel"]]}), release(), press(), expect({"bar.notified": []})],
+     elsewhere=[node("m_picker_panel", "GROUP", visible=False), node("bar", "GROUP")])
+case("POPOUT", "it tells the bar of itself as it opens, not as it closes", node("pop", tag=POP_TAG, color=BASE), [
+    init(), press(), release(), expect({"bar.notified": [["opened", "pop"]]}), press(), release(), expect({"bar.notified": []})],
+     around=panels(), elsewhere=[node("bar", "GROUP")])
+for what, closing in (("a press in the bar", [notify("close")]), ("another tab", [turn("tabs", 1), update()]),
+                      ("another page", [turn("master", 1), update()])):
+    control, around = bussed()
+    case("BAR", f"{what} closes each panel opened over a page, once", control, [
+        init(), update(), notify("opened", "m_picker_panel"), notify("opened", "m_popout"), update(),
+        expect({"m_picker_panel.visible": True, "m_popout.notified": []}), *closing,
+        expect({"m_picker_panel.visible": False, "m_popout.notified": [["close"]]}), *closing, expect({"m_popout.notified": []})],
+         elsewhere=[*around, node("m_picker_panel", "GROUP"), node("m_popout")])
 case("MENU", "go: closes the popout", node("ctl", tag="go:3"), [
     press(), expect({"master.x": 3, "bar.notified": [["close"]]})], elsewhere=[*MENUS, node("bar", "GROUP")])
 case("CHOICE+BUS", "a touch tells the bar which row, even on the choice it has", node("row", "RADIO", tag="inputs /a/program /a/inputs 1 2 3", steps=3), [

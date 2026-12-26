@@ -2545,7 +2545,8 @@ def test_the_bar_s_menus_hold_a_tile_per_page_and_close(instrument, styled):
     for name, menu in menus.items():
         assert prop(menu, "visible") == "0"
         kids = {prop(n, "name"): n for n in menu.findall("children/node")}
-        assert prop(kids[f"{name}_close"], "tag") == "close" and frame(kids[f"{name}_close"])[1] == touchosc_export.TOP_H
+        assert prop(kids[f"{name}_close"], "tag") == "close"
+        assert frame(menu)[1] + frame(kids[f"{name}_close"])[1] == touchosc_export.TOP_H
         tiles = [n for k, n in kids.items() if k.endswith("_go")]
         assert tiles and all(frame(n)[2] >= 44 and frame(n)[3] >= 44 for n in tiles)
         assert all(prop(n, "script") == touchosc_export.MENU_SCRIPT for n in tiles)
@@ -2557,6 +2558,33 @@ def test_the_bar_s_menus_hold_a_tile_per_page_and_close(instrument, styled):
     lines = prop(bar, "tag").split("\n")
     assert prop(bar, "script") == touchosc_export.BAR_SCRIPT and lines[0].split()[1] == "perform"
     assert [ln.split()[1] for ln in lines].count("setup") == len(tab_row(blob, "setup_tabs"))
+
+
+def test_nothing_over_the_top_bar_takes_its_touches(instrument, styled):
+    """TouchOSC gives a touch to the group on top, empty there or not: a menu whose group covered the bar
+    left Perform dead while it was open (2026-12-26). The web page lets such a touch through, so only
+    the layout shows it."""
+    blob, _ = styled(instrument)
+    kids = tree(blob).find("node").findall("children/node")
+    names = [prop(n, "name") for n in kids]
+    over = kids[names.index("bar") + 1:]
+    assert {"menu_inputs", "menu_routing", "menu_setup"} <= {prop(n, "name") for n in over}
+    covering = [prop(n, "name") for n in over if prop(n, "interactive") != "0" and frame(n)[2] and frame(n)[3]
+                and frame(n)[1] < touchosc_export.TOP_H]
+    assert covering == []
+
+
+def test_what_opens_over_a_page_has_a_border_that_stands_out(instrument, styled):
+    """Each menu, dropdown, popout and the Timing panel is framed in one light colour, whatever the page under it."""
+    blob, _ = styled(instrument)
+    every = {prop(n, "name"): n for n in tree(blob).iter("node")}
+    panels = [n for n in every if re.search(r"^menu_[a-z]+$|_picker_panel$|_popout\d+$|^timing_panel$|^pop_back$", n or "")]
+    assert len(panels) > 8
+    for name in panels:
+        edge = every[name + "_edge"]
+        assert prop(edge, "outline") == "1" and prop(edge, "background") == "0" and prop(edge, "interactive") == "0"
+        behind = every.get(name + "_back") or every.get(name + "_box") or every.get(name + "_panel")
+        assert behind is None or frame(edge) == frame(behind)
 
 
 def test_each_module_stands_on_a_card_of_its_own(instrument, styled):

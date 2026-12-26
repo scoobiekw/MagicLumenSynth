@@ -570,7 +570,8 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
     const open = param(self.tag, /open:(\S+)/, null);
     if (open !== null) {
       close(open);
-      const menu = root.findByName(open);
+      const menu = root.findByName(open), over = root.findByName("bar");
+      if (over) over.notify("close");
       if (menu) menu.visible = !menu.visible;
       return;
     }
@@ -616,6 +617,15 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
   const picked = (row, step) => (/^([^:]+:\d+)/.exec(words(row.tag)[step + 1] || "") || [null, null])[1];    // "<page>:<t>"
   const show = (name, on) => { const n = root.findByName(name, true); if (n) n.visible = on; };
   let mine = [], picks = [], kept = new Set();     // the popped page's controls; its source buttons; those of them it showed
+  let opened = [];                   // the panels opened since they were last closed: a panel, or its button
+  function dismiss() {
+    for (const name of opened) {
+      const n = root.findByName(name, true);
+      if (!n) continue;
+      if (name.endsWith("_panel")) n.visible = false; else n.notify("close");
+    }
+    opened = [];
+  }
   function place() {                 // the page popped out, its controls under the bar; false: they need more room than there is
     for (const c of picks) if (c.visible) { kept.add(c); c.visible = false; }
     let open = null, from = null, to = null, [top, foot, most] = pops.get(popped.name);
@@ -693,7 +703,7 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
   }
   function follow(box, button, label) {
     const on = at, [page, by, want] = source();
-    if (popped && at !== on) shut(true);     // another tab picked: that tab's own page
+    if (at !== on) { dismiss(); shut(true); }     // another tab picked: that tab's own page
     if (popped && !place()) shut(true);
     const now = page ? page[0] + (by ? " preview" : "") : "";
     if (now === told) return;
@@ -710,6 +720,8 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
   env.init = () => parse();
   env.onReceiveNotify = (key, value) => {
     if (key === "bus") followed = value;
+    if (key === "opened") opened.push(value);
+    if (key === "close" || key === "pop") dismiss();
     if (key === "close" || (key === "pop" && popped)) shut(true);
     else if (key === "pop" && master) {
       const [page, , want] = source();
@@ -726,6 +738,7 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
       if (buses.size && page[1] === "perform" && box && button && label) follow(box, button, label);
       return;
     }
+    dismiss();
     shut(false);                     // the pager has shown and hidden the pages itself
     shown = page; told = null;
     for (const kid of self.children) {
@@ -1672,6 +1685,8 @@ B.POPOUT = (self, env) => {        // a Source panel's button for the panel of w
     if (!crosspoints.length) parse();
     open = !open;
     show();
+    const bar = root.findByName("bar");
+    if (open && bar) bar.notify("opened", self.name);
   };
   env.onReceiveNotify = (key, value) => {
     if (!crosspoints.length) parse();
@@ -1711,8 +1726,10 @@ B.POPOUT_CLOSE = (self, env) => {
 B.TIMING = (self, env) => {        // the Timing popout's button and its Close
   env.onValueChanged = key => {
     if (key !== "x" || self.values.x < 0.5) return;
-    const p = self.parent.findByName(self.tag) || root.findByName(self.tag, true);
-    if (p) p.visible = !p.visible;
+    const p = self.parent.findByName(self.tag) || root.findByName(self.tag, true), bar = root.findByName("bar");
+    if (!p) return;
+    p.visible = !p.visible;
+    if (p.visible && bar) bar.notify("opened", self.tag);
   };
 };
 
