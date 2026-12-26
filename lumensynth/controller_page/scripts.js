@@ -531,7 +531,8 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
       return;
     }
     close(null);
-    const go = /go:(\d+)(\S*)/.exec(self.tag);
+    const go = /go:(\d+)(\S*)/.exec(self.tag), bar = root.findByName("bar");
+    if (bar && (go || self.tag === "pop")) bar.notify(go ? "close" : "pop");
     if (!go) return;
     const inner = /^:([^:]+):(\d+)$/.exec(go[2]);
     if (inner) { const row = root.findByName(inner[1], true); if (row) row.values.x = +inner[2]; }
@@ -544,10 +545,11 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
   const DIM = +param(text, /local DIM = (\S+)/, 0.5);
   let pages = [], master = null, shown = null, buses = new Map(), followed = null, back = null;
   let tabs = null, at = null, bus = null, program = null, preview = null, was = null, told = null;
+  let pops = new Map(), popped = null, home = null, placed = null;
   function parse() {
     pages = []; buses = new Map();
     const box = self.findByName("bar_tab_box");
-    for (const l of lines((box && box.tag) || "")) { const w = words(l); if (w[0] === "bus" && w.length > 4) buses.set(w[1], w.slice(1)); }
+    for (const l of lines((box && box.tag) || "")) { const w = words(l); if (w[0] === "bus" && w.length > 4) buses.set(w[1], w.slice(1)); if (w[0] === "pop") pops.set(w[1], w.slice(2).map(Number)); }
     for (const line of lines(self.tag)) {
       const m = /^(\S+) (\S+) ([0-9a-fA-F]{6}) (.*)$/.exec(line);
       if (m && m[2] === "perform" && back === null) back = m[1];
@@ -568,6 +570,41 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
     return null;
   }
   const picked = (row, step) => (/^([^:]+:\d+)/.exec(words(row.tag)[step + 1] || "") || [null, null])[1];    // "<page>:<t>"
+  const show = (name, on) => { const n = root.findByName(name, true); if (n) n.visible = on; };
+  function place() {                 // the page popped out, where it stands now
+    let open = null;
+    for (const c of popped.children) if (c.visible && /_popout\d+$|_picker_panel$/.test(c.name)) open = c;
+    const [from, top, foot] = pops.get(popped.name);
+    const tall = open ? open.frame.y + open.frame.h : 0;
+    const y = !open ? top - from + home[0] : /_picker_panel$/.test(open.name) ? foot - tall : home[0], end = open ? y + tall : foot;
+    if (placed === `${y} ${end}`) return;
+    placed = `${y} ${end}`;
+    popped.frame.y = y; popped.frame.h = end - y;
+  }
+  const cut = (group, on) => { if (group.el) group.el.style.clipPath = on ? "inset(0)" : ""; };     // as TouchOSC cuts every group
+  function shut(hide) {
+    if (!popped) return;
+    popped.frame.y = home[0]; popped.frame.h = home[1];
+    cut(popped, false);
+    if (hide) popped.visible = false;
+    popped = home = placed = told = null;
+    show("pop_back", false); show("bar_pop_back", false);
+  }
+  function pop(page, want) {         // opens a tab of a source's page over Perform, or points the page open at it
+    const [name, t] = want.split(":"), group = root.findByName(name, true);
+    if (!group) return;
+    if (popped !== group) {
+      shut(true);
+      popped = group; home = [group.frame.y, group.frame.h];
+      cut(group, true); show("pop_back", true); show("bar_pop_back", true);
+    }
+    const n = +(words(master.tag)[+page[0] + 1].split(":")[2]);
+    for (const c of group.children) c.notify("target", [+t, n, page[2][0], page[2][1], page[2][2]]);
+    const parts = split(group.tag || "");
+    sendOSC(SYNC, ...((parts[Math.min(+t, parts.length) - 1] || "").match(/[\w]+/g) || []));
+    place();
+    group.visible = true;
+  }
   function source() {                // the page of the source the picked tab's Bus router has on the bus followed
     const perform = root.findByName("perform");
     if (!perform || !perform.visible) return [null, false];
@@ -589,21 +626,32 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
     const want = row && row.values.x >= 0 ? bus[Math.floor(row.values.x) + 3] : undefined;
     if (want === undefined || want === "-") return [null, false];
     const page = pages.find(p => /^\d+$/.test(p[0]) && picked(master, +p[0]) === want);
-    return page ? [page, by] : [null, false];
+    return page ? [page, by, want] : [null, false];
   }
   function follow(box, button, label) {
-    const [page, by] = source(), now = page ? page[0] + (by ? " preview" : "") : "";
+    const [page, by, want] = source();
+    if (popped) place();
+    const now = page ? page[0] + (by ? " preview" : "") : "";
     if (now === told) return;
+    const first = told === null;
     told = now;
+    if (popped && !page) { shut(true); told = now; } else if (popped && !first) pop(page, want);
     if (page) {
-      box.color = Color(page[2][0], page[2][1], page[2][2], DIM);
+      box.color = Color(page[2][0], page[2][1], page[2][2], popped ? 1 : DIM);
       label.values.text = page[3] + (by ? " (Preview)" : "");
-      button.tag = "go:" + page[0];
+      button.tag = pops.has(want.split(":")[0]) ? "pop" : "go:" + page[0];
     }
     box.visible = button.visible = label.visible = !!page;
   }
   env.init = () => parse();
-  env.onReceiveNotify = (key, value) => { if (key === "bus") followed = value; };
+  env.onReceiveNotify = (key, value) => {
+    if (key === "bus") followed = value;
+    if (key === "close" || (key === "pop" && popped)) shut(true);
+    else if (key === "pop" && master) {
+      const [page, , want] = source();
+      if (page && pops.has(want.split(":")[0])) { pop(page, want); told = null; }
+    }
+  };
   env.update = () => {
     if (!master) master = root.findByName("master");
     if (!master) return;
@@ -614,6 +662,7 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
       if (buses.size && page[1] === "perform" && box && button && label) follow(box, button, label);
       return;
     }
+    shut(false);                     // the pager has shown and hidden the pages itself
     shown = page; told = null;
     for (const kid of self.children) {
       const item = param(kid.name, /^bar_(.+)_box$/, null);

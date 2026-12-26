@@ -30,9 +30,10 @@ rocker for its zoom and one for its focus (tap **+** or **−** for a small step
 
 A fader's handle follows your finger. To reach exactly 0 or 1, touch anywhere within half a handle's length of that end.
 
-On Perform, the button in the middle of the top bar names the source the picked bus
-has on Program: tap it for that source's controls, and again to come back to the same bus. Pick something on Preview and it follows that
-instead, marked **(Preview)**, until you pick another bus or Program changes. A bus with no such source has no button.
+On Perform, the button in the middle of the top bar names the source the picked bus has on Program. Tap it and that
+source's controls pop out over Perform, with the level faders and crossfader still in reach; tap it again, **Perform** or a
+menu to close them. It shows the controls only, so pick sources on the Inputs page. Pick something on Preview and it follows
+that instead, marked **(Preview)**, until you pick another bus or Program changes. A bus with no such source has no button.
 
 To choose what appears, change the [Perform view](performing.md#the-perform-view) and the
 [Groups' Controls](user-guide.md#groups) in the app.

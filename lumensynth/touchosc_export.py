@@ -889,7 +889,8 @@ MENU_SCRIPT = """\
 -- "open:<menu>" shows that menu (a hidden GROUP of the root's, "menu_..."), or hides it if shown;
 -- "go:<step>[:<row>:<step>]" picks a step of the master pager (the hidden tab row "master",
 -- TAB_SCRIPT), first that of a tab row inside its page (Setup's); "close", nothing more. Any press
--- closes the menus. The bar's own tab (BAR_SCRIPT) has its "go" set as a page is shown.
+-- closes the menus; "pop" opens or closes the source's popout over Perform (BAR_SCRIPT), which any
+-- "go" closes. The bar's own tab (BAR_SCRIPT) has its "go" set as a page is shown.
 local function close(except)
   local kids = root.children
   for i = 1, #kids do
@@ -909,6 +910,8 @@ function onValueChanged(key)
   end
   close(nil)
   local step, rest = string.match(self.tag, "go:(%d+)(%S*)")
+  local bar = root:findByName("bar")
+  if bar ~= nil and (step ~= nil or self.tag == "pop") then bar:notify(step ~= nil and "close" or "pop") end
   if step == nil then return end
   local row, at = string.match(rest, "^:([^:]+):(%d+)$")
   if row ~= nil then
@@ -930,10 +933,16 @@ BAR_SCRIPT = """\
 -- has: its box's tag has a line "bus <page>:<t> <Program row> <Preview row> <page>:<t>|- ..." per such tab, a page for
 -- each of the Router's inputs ("-": none). It goes by Program, by Preview once that is touched
 -- (BUS_SCRIPT), till another tab is picked, Program changes (a Take) or is touched; a tab with no such
--- page hides it. On that page it goes back to Perform.
+-- page hides it. On that page it goes back to Perform. Where the box's tag has a line "pop <page>
+-- <from> <top> <foot>", a press on Perform opens instead the page itself over Perform's, moved up so what
+-- stands from y <from> down (its faders and what else plays the source) is at <top> and its grid of sources
+-- off the screen or under the bar, cut at <foot>, where the levels' tabs start: the same controls in both
+-- places. While one of its own panels is open (its colours, a dropdown's choices), which stand over the
+-- grid, that is what shows, cut there.
 local pages, master, shown = {}, nil, nil
 local buses, any, followed, back = {}, false, nil, nil
 local tabs, at, line, program, preview, was, told = nil, nil, nil, nil, nil, nil, nil
+local pops, popped, home, placed = {}, nil, nil, nil
 local DIM = %(dim)s
 
 local function parse()
@@ -943,6 +952,8 @@ local function parse()
     local words = {}
     for w in string.gmatch(string.match(l, "^bus (.+)$") or "", "%%S+") do words[#words + 1] = w end
     if #words > 3 then buses[words[1]], any = words, true end
+    local popping, from, top, foot = string.match(l, "^pop (%%S+) (%%d+) (%%d+) (%%d+)$")
+    if popping ~= nil then pops[popping] = {tonumber(from), tonumber(top), tonumber(foot)} end
   end
   for l in string.gmatch(self.tag, "[^\\n]+") do
     local go, item, hex, text = string.match(l, "^(%%S+) (%%S+) (%%x%%x%%x%%x%%x%%x) (.*)$")
@@ -973,7 +984,7 @@ end
 local function picked(row, step)
   local n = -1                                          -- its tag's first word is "tabs"
   for word in string.gmatch(row.tag, "%%S+") do
-    if n == step then return string.match(word, "^([^:]+):(%%d+)") end
+    if n == step then return string.match(word, "^([^:]+):(%%d+):(%%d+)") end
     n = n + 1
   end
   return nil
@@ -1004,11 +1015,63 @@ local function source()
   for i = 1, #pages do
     local step = string.match(pages[i][1], "^%%d+$")
     if step ~= nil then
-      local page, t = picked(master, tonumber(step))
-      if page ~= nil and page .. ":" .. t == want then return pages[i], by end
+      local page, t, n = picked(master, tonumber(step))
+      if page ~= nil and page .. ":" .. t == want then return pages[i], by, page, tonumber(t), tonumber(n) end
     end
   end
   return nil, false
+end
+
+local function show(name, on)
+  local n = root:findByName(name, true)
+  if n ~= nil then n.visible = on end
+end
+
+-- the page popped out, where it stands now: only moved when that changes
+local function place()
+  local open = nil
+  for i = 1, #popped.children do
+    local c = popped.children[i]
+    if c.visible and (string.find(c.name, "_popout%%d+$") ~= nil or string.find(c.name, "_picker_panel$") ~= nil) then open = c end
+  end
+  local at_ = pops[popped.name]
+  local y, foot = at_[2] - at_[1] + home[1], at_[3]
+  if open ~= nil then
+    local tall = open.frame.y + open.frame.h
+    y = string.find(open.name, "_picker_panel$") ~= nil and foot - tall or home[1]      -- as tall as the pages' place: just under the bar
+    foot = y + tall
+  end
+  if placed == y .. " " .. foot then return end
+  placed = y .. " " .. foot
+  popped.frame.y, popped.frame.h = y, foot - y
+end
+
+local function shut(hide)
+  if popped == nil then return end
+  popped.frame.y, popped.frame.h = home[1], home[2]
+  if hide then popped.visible = false end
+  popped, home, placed, told = nil, nil, nil, nil
+  show("pop_back", false)
+  show("bar_pop_back", false)
+end
+
+-- opens tab t (of n) of page `name`, or points the page open at it, as its tab does (TAB_SCRIPT)
+local function pop(page, name, t, n)
+  local group = root:findByName(name, true)
+  if group == nil then return end
+  if popped ~= group then
+    shut(true)
+    popped, home = group, {group.frame.y, group.frame.h}
+    show("pop_back", true)
+    show("bar_pop_back", true)
+  end
+  local c, parts, ids = page[3], {}, {}
+  for i = 1, #group.children do group.children[i]:notify("target", {t, n, c[1], c[2], c[3]}) end
+  for part in string.gmatch(group.tag or "", "[^|]+") do parts[#parts + 1] = part end
+  for id in string.gmatch(parts[math.min(t, #parts)] or "", "[%%w_]+") do ids[#ids + 1] = id end
+  sendOSC("/lumensynth/sync", (table.unpack or unpack)(ids))
+  place()
+  group.visible = true
 end
 
 function init()
@@ -1017,17 +1080,34 @@ end
 
 function onReceiveNotify(key, value)
   if key == "bus" then followed = value end
+  if key == "close" or key == "pop" and popped ~= nil then
+    shut(true)
+  elseif key == "pop" and master ~= nil then
+    local page, _, name, t, n = source()
+    if page ~= nil and pops[name] ~= nil then
+      pop(page, name, t, n)
+      told = nil
+    end
+  end
 end
 
 local function follow(box, button, label)
-  local page, by = source()
+  local page, by, name, t, n = source()
+  if popped ~= nil then place() end
   local now = page ~= nil and page[1] .. (by and " preview" or "") or ""
   if now == told then return end
+  local first = told == nil
   told = now
+  if popped ~= nil and page == nil then
+    shut(true)
+    told = now
+  elseif popped ~= nil and not first then
+    pop(page, name, t, n)
+  end
   if page ~= nil then
-    box.color = Color(page[3][1], page[3][2], page[3][3], DIM)
+    box.color = Color(page[3][1], page[3][2], page[3][3], popped ~= nil and 1 or DIM)
     label.values.text = page[4] .. (by and " (Preview)" or "")
-    button.tag = "go:" .. page[1]
+    button.tag = pops[name] ~= nil and "pop" or "go:" .. page[1]
   end
   box.visible, button.visible, label.visible = page ~= nil, page ~= nil, page ~= nil
 end
@@ -1044,6 +1124,7 @@ function update()
     end
     return
   end
+  shut(false)                                           -- the pager has shown and hidden the pages itself
   shown, told = page, nil
   local kids = self.children
   for i = 1, #kids do
@@ -5463,7 +5544,24 @@ def _bus_lines(pp, pages, names, targets):
         goes = [panel.get(f, "-") if len(f) == 2 and f[0] in pp.instances else "-" for f in feeds]
         if set(goes) - {"-"}:
             out.append(" ".join(["bus", f"{names[i]}:{t}", *(_slot_name(names[i], rows[b]) for b in ("program", "preview")), *goes]))
+    pops = {name for (_, _), go in panel.items() for name in [go.split(":")[0]] if any(f" {name}:" in line for line in out)}
+    for i, page in enumerate(pages):                # its popout: what stands from its faders down, in the pages' place
+        if names[i] in pops:
+            inst = pp.instances[page["nest"][0]]
+            salvos = bool(matrix.salvos(inst) or matrix.filter_sets(inst))
+            out.append(f"pop {names[i]} {NEST_Y + _nest_faders_top(salvos)} {TOP_H + MARGIN} {TOP_H + PAGE_H}")
     return out
+
+
+def _shielded(name, frame):
+    """A dark box, hidden, that takes the touches meant for what is under it."""
+    hidden = prop("visible", "b", False)
+    return [node("GROUP", name, frame, [prop("background", "b", False), prop("interactive", "b", True), hidden], children=[
+        node("BUTTON", f"{name}_shield", (0, 0, *frame[2:]), [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0),
+                                                              prop("background", "b", False), prop("outline", "b", False)],
+             values=value("x", 0) + value("touch", "false")),
+        node("BOX", f"{name}_box", (0, 0, *frame[2:]), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
+                                                        prop("background", "b", True), prop("outline", "b", False)])])]
 
 
 def _slot_name(page, slot):
@@ -6393,7 +6491,8 @@ def bar_of(pages, setup_colour, buses=()):
     tiles = {item: [(tile_name(go), text, colour, f"go:{go}") for go, i, colour, text in pages if i == item] for item, _ in MENU_ITEMS}
     go, _, main, called = next(p for p in pages if p[1] == "perform")
     y, h = BAR_Y, BAR_ITEM_H
-    kids = _bar_item("perform", called, (MARGIN, y, BAR_W, h), main, f"go:{go}")
+    kids = _shielded("bar_pop_back", (0, 0, SIZE[0], TOP_H)) if any(line.startswith("pop ") for line in buses) else []
+    kids += _bar_item("perform", called, (MARGIN, y, BAR_W, h), main, f"go:{go}")
     menus, x = [], MARGIN + BAR_W + MARGIN
     for item, text in MENU_ITEMS:
         if not tiles[item]:
@@ -6521,7 +6620,7 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
     bar, menus = _top_bar(master_steps, master_colours, kinds, setup_tabs, setup_colours, _bus_lines(pp, pages, names, targets))
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
-                children=[perform_node] + top_nodes + master_row + [bar] + menus + [tab_memory()])
+                children=[perform_node] + _shielded("pop_back", (0, TOP_H, SIZE[0], PAGE_H)) + top_nodes + master_row + [bar] + menus + [tab_memory()])
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
     return xml, {"laid_out": len(laid), "left_out": left_out,
                  "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],

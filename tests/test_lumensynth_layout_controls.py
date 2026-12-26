@@ -5,6 +5,7 @@ context (the Host that makes a layout)."""
 import copy
 import json
 import os
+import re
 import sys
 import types
 
@@ -618,7 +619,7 @@ def test_a_whole_card_added_goes_with_its_source_in_one_piece(rig):
 
 def test_each_tab_with_a_bus_router_names_the_source_panels_tab_of_each_of_its_inputs(rig):
     box = next(n for n in walked(rig.root) if layout_tree._name(n) == "bar_tab_box")
-    lines = {line.split(" ")[1]: line.split(" ")[2:] for line in layout_tree._prop(box, "tag").split("\n")}
+    lines = {line.split(" ")[1]: line.split(" ")[2:] for line in layout_tree._prop(box, "tag").split("\n") if line.startswith("bus ")}
     names = {layout_tree._name(n) for n in walked(rig.root)}
     assert len(lines) == 4                                  # A1, A2, B1, B2: the effects' and the composition's tabs have none
     master = layout_tree._prop(next(n for n in rig.root[5] if layout_tree._name(n) == "master"), "tag")
@@ -635,3 +636,44 @@ def test_an_edited_layouts_bar_keeps_following_the_buses(rig):
     assert len(layout_tree._prop(next(n for n in tree[5] if layout_tree._name(n) == "bar"), "tag").split("\n")) > len(
         layout_tree._prop(next(n for n in rig.root[5] if layout_tree._name(n) == "bar"), "tag").split("\n"))
     assert followed(tree) == followed(rig.root)
+
+
+# --- the Source panel popped out over Perform
+
+def popped_out(tree):
+    """(the page the bar's "pop" line names, a child of the root, and the line's from, top and foot)."""
+    box = next(n for n in walked(tree) if layout_tree._name(n) == "bar_tab_box")
+    (line,) = [line for line in layout_tree._prop(box, "tag").split("\n") if line.startswith("pop ")]
+    _, name, *at = line.split(" ")
+    (page,) = [n for n in tree[5] if layout_tree._name(n) == name]
+    return page, *map(int, at)
+
+
+def test_the_popout_has_a_hidden_shield_over_perform_and_one_over_the_bar(rig):
+    page, _, _, foot = popped_out(rig.root)
+    names = [layout_tree._name(n) for n in rig.root[5]]
+    assert names.index("perform") < names.index("pop_back") < names.index(layout_tree._name(page))
+    back = rig.root[5][names.index("pop_back")]
+    assert layout_tree._prop(back, "visible") is False
+    assert layout_tree._rect(back) == [0, touchosc_export.TOP_H, touchosc_export.SIZE[0], foot - touchosc_export.TOP_H]
+    first = rig.root[5][names.index("bar")][5][0]
+    assert layout_tree._name(first) == "bar_pop_back" and layout_tree._prop(first, "visible") is False
+
+
+def test_the_popouts_controls_stand_over_the_levels_once_moved_up(rig):
+    page, from_, top, foot = popped_out(rig.root)
+    _, y, _, h = layout_tree._rect(page)
+    spans = [(y + c_y, y + c_y + c_h) for n in page[5]
+             if not layout_tree._name(n).endswith(touchosc_export.PICKS) and not re.search(r"_popout\d+$", layout_tree._name(n))
+             for _, c_y, _, c_h in [layout_tree._rect(n)]]
+    below = [(a, b) for a, b in spans if a >= from_]
+    assert any(b <= y + h for _, b in below)
+    assert all(b + top - from_ <= foot for _, b in below)
+
+
+def test_an_edited_layout_keeps_the_popout(rig):
+    section, _ = do(rig, None, do="new_page", menu="inputs")
+    tree, _, _ = serve(rig, section)
+    assert popped_out(tree)[1:] == popped_out(rig.root)[1:]
+    names = [layout_tree._name(n) for n in walked(tree)]
+    assert names.count("pop_back") == names.count("bar_pop_back") == 1
