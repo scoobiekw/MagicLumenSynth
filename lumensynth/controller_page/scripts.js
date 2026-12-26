@@ -219,12 +219,13 @@ B.BUS = (self, env) => {              // a Bus router's Program or Preview row: 
 };
 
 B.PICKED = (self, env) => {           // what a picker is on, on its button
-  let addresses = null, texts = null, active = 1;
+  let addresses = null, texts = null, active = 1, first = null;
   const heard = {};
   const parse = () => {
     if (texts !== null) return;
-    const [first, ...lines] = self.tag.split("\n");
-    addresses = first.split("|").map(lower);
+    const [head, ...lines] = self.tag.split("\n");
+    addresses = head.split("|").map(lower);
+    first = lines.length ? lower(lines[0].slice(0, lines[0].indexOf("="))) : null;
     texts = new Map(lines.map(l => [lower(l.slice(0, l.indexOf("="))), l.slice(l.indexOf("=") + 1)]));
   };
   const show = choice => {
@@ -246,20 +247,28 @@ B.PICKED = (self, env) => {           // what a picker is on, on its button
       panel.visible = false;
       for (const child of panel.children) child.notify("target", value);
     }
-    if (has) show(heard[address]);
+    if (!has) return;
+    const bypass = self.parent.findByName(base + "_bypass");     // its "off" a button: none of the choices
+    if (!bypass) show(heard[address]);
+    else {
+      if (heard[address] !== undefined) bypass.notify("fold", heard[address]);
+      show(heard[address] ?? first);
+    }
   }
   env.onReceiveNotify = (key, value) => {
     parse();
     if (key === "picked") {
       if (addresses[active - 1] !== undefined) heard[addresses[active - 1]] = value;
       show(value);
+      const bypass = self.parent.findByName(self.name.replace(/_picked$/, "_bypass"));
+      if (bypass) bypass.notify("picked", value);
     } else if (key === "target") retarget(value);
   };
   env.onReceiveOSC = message => {
     parse();
     const path = lower(message[0]);
     if (!addresses.includes(path)) return false;
-    if (message[1][0] !== undefined) {
+    if (message[1][0] !== undefined && texts.has(lower(tostr(message[1][0].value)))) {
       heard[path] = message[1][0].value;
       if (addresses[active - 1] === path) show(heard[path]);
     }
@@ -292,8 +301,9 @@ B.OFF = (self, env) => {
   }
   function lit(on) { quiet = true; self.values.x = on ? 1 : 0; quiet = false; }
   function eachLine(key, value) {
+    const home = self.parent.findByName(row + "_picker_panel") || self.parent;     // a dropdown's: in its panel
     for (let k = 1; k <= 16; k++) {
-      const line = self.parent.findByName(k === 1 ? row : row + "_line" + k);
+      const line = home.findByName(k === 1 ? row : row + "_line" + k);
       if (line) line.notify(key, value);
     }
   }
@@ -301,6 +311,7 @@ B.OFF = (self, env) => {
   env.onReceiveNotify = (key, value) => {
     if (row === null) parse();
     if (key === "picked") { if (address !== null) last[lower(address)] = value; lit(false); return; }
+    if (key === "fold") { if (address !== null) last[lower(address)] = value; return; }     // the dropdown beside it shows it
     if (key !== "target") return;
     const t = value[0], n = value[1], msgs = self.messages.OSC, per = msgs.length / n;
     active = t;
@@ -309,8 +320,10 @@ B.OFF = (self, env) => {
     msgs.forEach((m, i) => { m.enabled = address !== null && Math.floor(i / per) + 1 === t; });
     self.visible = address !== null;
     if (address === null) lit(false);       // no Mirror on this tab: nothing bypassed to show
-    const l = self.parent.findByName(self.name + "_label");
-    if (l) l.visible = address !== null;
+    for (const suffix of ["_label", "_name"]) {
+      const l = self.parent.findByName(self.name + suffix);
+      if (l) l.visible = address !== null;
+    }
     if (env.retargeted) env.retargeted();   // BYPASS's look again, after the recolour (#736)
   };
   env.onReceiveOSC = message => {

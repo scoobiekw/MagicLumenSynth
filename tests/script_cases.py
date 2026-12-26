@@ -687,6 +687,28 @@ case("PICKED", "on a shared page: every tab's choice kept, the tab picked's show
          notify("picked", "quad"), notify("target", [3, 3, *RED]), notify("target", [1, 3, *RED]), expect(text="Quad")],
      around=[node("fold_picker"), label("fold_name"), label("fold_opens"), SHARED])
 
+FOLDS = "/a/mirror|/b/mirror\nleft=L\nquad=Quad"
+BESIDE = [node("m_picker"), node("m_bypass"), label("m_opens")]
+case("PICKED", "beside a Bypass: off leaves the fold that comes back; a pick and a tab tell the Bypass",
+     label("m_picked", tag=FOLDS, text="L"), [
+         init(), hear("/a/mirror", "quad"), expect(text="Quad"), hear("/a/mirror", "off"), expect(text="Quad"),
+         notify("picked", "left"), expect({"m_bypass.notified": [["picked", "left"]]}, text="L"),
+         hear("/b/mirror", "off"), notify("target", [2, 2, *RED]), expect({"m_bypass.notified": []}, text="L"),
+         notify("target", [1, 2, *RED]), expect({"m_bypass.notified": [["fold", "left"]]}, text="L"),
+         hear("/b/mirror", "quad"), notify("target", [2, 2, *RED]),
+         expect({"m_bypass.notified": [["fold", "quad"]]}, text="Quad")],
+     around=BESIDE)
+
+DROPPED = node("mirror_picker_panel", "GROUP", children=[node("mirror", "RADIO"), node("mirror_line2", "RADIO")])
+case("OFF", "beside a dropdown: press, press again, a pick while bypassed, off from the host, the tab changed",
+     node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror left", messages=(True, False)), [
+         init(), press(), expect({"mirror.notified": [["clear"]], "mirror_line2.notified": [["clear"]]}, sent=[["/a/mirror", ["off"]]]),
+         release(), expect({"mirror.notified": [["pick", "left"]]}, sent=[["/a/mirror", ["left"]]]),
+         press(), notify("picked", "quad"), expect(x=0, sent=[["/a/mirror", ["off"]]]),
+         hear("/a/mirror", "off"), expect(x=1, sent=[]), release(), expect(sent=[["/a/mirror", ["quad"]]]),
+         target(2, 2), expect({"mirror_bypass_name.visible": True}, visible=True),
+         notify("fold", "kaleido"), press(), release(), expect(sent=[["/b/mirror", ["off"]], ["/b/mirror", ["kaleido"]]])],
+     around=[DROPPED, label("mirror_bypass_name")])
 case("OFF", "lit while the host's choice is off; pressed, off; let go, the choice last heard",
      node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror horizontal", messages=(True, False)), [
          init(), hear("/a/mirror", "off"), expect(took=[True], x=1, sent=[]),

@@ -76,6 +76,7 @@ display or received over NDI or OMT: when one starts, editing stops at once, and
 
 **Choices.** A choice of three or fewer shows as buttons. A choice of four or more shows as a dropdown: one button that
 opens its choices over the page. **Kind…** changes either one. A layout you have edited keeps the kind it has.
+Over a mirror's dropdown, **Mirror** is its Bypass button: press it to turn the mirror off, and again to bring the fold back.
 
 **Add controls from the Library.** Press **Library**. It lists every control in the patch by where it is: open a Group, then a
 module. The buttons at the top show one type, such as **Faders**. The search looks in the place you have open. **Not on a page

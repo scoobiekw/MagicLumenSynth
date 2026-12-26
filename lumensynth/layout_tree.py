@@ -227,6 +227,8 @@ class _Reader:
             key = next(_param(a) for a in addresses if a != "-")
             if kind == "off":                       # a choice's Off as its module's Bypass (rule 9)
                 w["kind"], settings = "button", {"role": "bypass", "off": True}
+                if named is not None and _name(named).endswith("_name"):     # a dropdown's label (rule 9): made so again
+                    settings["popout"] = True
             else:
                 w["kind"] = "choice"
                 choices = words[3:] if kind == "inputs" else words[2:]
@@ -920,24 +922,38 @@ def _bypasses(group):
 
 
 def _offs(group):
-    """Have each grid's Off button in `group`, and the groups in it, find its grid (OFF_SCRIPT, by
-    the grid's name: <grid>_bypass, and the button's tag): a copy, or one made, is called after its
-    own widget, so it joins the grid beside it that plays the same."""
+    """Have each Off button in `group`, and the groups in it, find its grid or dropdown (OFF_SCRIPT,
+    by its name: <row>_bypass, and the button's tag): a copy, or one made, is called after its own
+    widget, so it joins the one beside it that plays the same and has no "off" of its own."""
     kids = {_name(n): n for n in group[5]}
+
+    def joins(address, button):                     # the row's name, with no Bypass but `button`
+        def free(name):
+            return kids.get(name + "_bypass", button) is button
+        for name, m in kids.items():
+            if (_TYPES[m[1]] == "RADIO" and _words(m)[:2] == ["grid", address] and not re.search(r"_line\d+$", name)
+                    and free(name)):
+                return name
+            if name.endswith("_picked") and (_prop(m, "script") or "") == touchosc_export.PICKED_SCRIPT:
+                addresses, *choices = (_prop(m, "tag") or "").split("\n")
+                base = name.removesuffix("_picked")
+                if (addresses == address and free(base)
+                        and not any(line.startswith(touchosc_export.OFF + "=") for line in choices)):
+                    return base
+        return None
     for n in group[5]:
         _offs(n)
         words = _words(n) if _TYPES[n[1]] == "BUTTON" else []
-        if words[:1] != [touchosc_export.OFF] or len(words) < 3 or words[2] in kids:
+        if words[:1] != [touchosc_export.OFF] or len(words) < 3 or words[2] in kids or words[2] + "_picker" in kids:
             continue
-        grid = next((name for name, m in kids.items() if _TYPES[m[1]] == "RADIO" and _words(m)[:2] == ["grid", words[1]]
-                     and not re.search(r"_line\d+$", name) and name + "_bypass" not in kids), None)
-        if grid is None:
+        row = joins(words[1], n)
+        if row is None:
             continue
-        was, now = _name(n), grid + "_bypass"
+        was, now = _name(n), row + "_bypass"
         for m in group[5]:                          # with its label, and its card's shade and hatch
             if _name(m) == was or _name(m).startswith(was + "_"):
                 _set(m, "name", now + _name(m)[len(was):])
-        _set(n, "tag", " ".join([*words[:2], grid, *words[3:]]))
+        _set(n, "tag", " ".join([*words[:2], row, *words[3:]]))
         kids = {_name(m): m for m in group[5]}
 
 

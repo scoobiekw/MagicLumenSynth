@@ -710,3 +710,25 @@ def test_an_edited_layout_keeps_the_popout(rig):
     assert popped_out(tree)[1:] == popped_out(rig.root)[1:]
     names = [layout_tree._name(n) for n in walked(tree)]
     assert names.count("pop_back") == names.count("bar_pop_back") == 1
+
+
+def test_mirrors_dropdown_and_its_label_bypass_stay_a_pair_edited_and_one_copied_alone_keeps_off(rig):
+    """The generator's dropdown has no Off step, its Bypass over it saying Mirror: moved and remade,
+    both stay so; a copy of the dropdown alone has no Bypass, so it gets its Off back."""
+    widgets = drawn(rig, rig.fresh)
+    off = next(i for i, (w, _) in widgets.items() if (w.get("settings") or {}).get("off") and w["settings"].get("popout"))
+    picker = next(i for i, (w, _) in widgets.items() if w["kind"] == "choice" and w["bind"] == widgets[off][0]["bind"]
+                  and w["settings"].get("popout"))
+    assert "off" not in widgets[picker][0]["settings"]["choices"]
+    section, _ = do(rig, None, do="move", id=off, frame=[600, 300, 140, 60])
+    section, _ = do(rig, section, do="move", id=picker, frame=[600, 370, 140, 100])
+    _, nodes, notes = serve(rig, section)
+    names = [layout_tree._name(n) for n in nodes[off] + nodes[picker]]
+    assert notes == [] and any(n.endswith("_name") for n in [layout_tree._name(n) for n in nodes[off]]), names
+    picked = next(n for n in nodes[picker] if layout_tree._name(n).endswith("_picked"))
+    button = next(n for n in nodes[off] if layout_tree._name(n).endswith("_bypass"))
+    assert "\noff=" not in layout_tree._prop(picked, "tag")
+    assert layout_tree._prop(button, "tag").split()[2] == layout_tree._name(picked).removesuffix("_picked")
+    section, _ = do(rig, None, do="add", **{"from": picker}, at=[600, 500])
+    (w, _), = added(rig, section)
+    assert w["settings"]["choices"][0] == "off"

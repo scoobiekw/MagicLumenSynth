@@ -385,14 +385,19 @@ PICKED_SCRIPT = """\
 -- On a page shared by several Groups the address is one per Group, "a1|a2|...", "-" for a Group
 -- without it, and every one is heard and kept. The tab row notifies "target" {t, n, r, g, b}: the
 -- picker shows Group t's choice in tab t's colour, hidden for a Group without it, its panel closed
--- and its panel's rows told.
-local addresses, texts, heard, active = {}, nil, {}, 1
+-- and its panel's rows told. With a Bypass for "off" beside it (<row>_bypass, OFF_SCRIPT), "off"
+-- is no choice of its own: it goes on showing the choice that comes back, the first where none
+-- was heard, and tells the Bypass of a pick ("picked") and of a tab's choice ("fold").
+local addresses, texts, heard, active, first = {}, nil, {}, 1, nil
 
 local function parse()
   if texts ~= nil then return end
   texts = {}
   for a in string.gmatch(string.match(self.tag, "^[^\\n]+"), "[^|]+") do addresses[#addresses + 1] = string.lower(a) end
-  for c, t in string.gmatch(self.tag, "\\n([^=\\n]+)=([^\\n]*)") do texts[string.lower(c)] = t end
+  for c, t in string.gmatch(self.tag, "\\n([^=\\n]+)=([^\\n]*)") do
+    first = first or string.lower(c)
+    texts[string.lower(c)] = t
+  end
 end
 
 local function show(choice)
@@ -418,7 +423,14 @@ local function retarget(value)
     local children = panel.children
     for i = 1, #children do children[i]:notify("target", value) end
   end
-  if has then show(heard[address]) end
+  if not has then return end
+  local bypass = self.parent:findByName(base .. "_bypass")
+  if bypass == nil then
+    show(heard[address])
+  else
+    if heard[address] ~= nil then bypass:notify("fold", heard[address]) end
+    show(heard[address] or first)
+  end
 end
 
 function onReceiveNotify(key, value)
@@ -426,6 +438,8 @@ function onReceiveNotify(key, value)
   if key == "picked" then
     if addresses[active] ~= nil then heard[addresses[active]] = value end
     show(value)
+    local bypass = self.parent:findByName((string.gsub(self.name, "_picked$", "_bypass")))
+    if bypass ~= nil then bypass:notify("picked", value) end
   elseif key == "target" then
     retarget(value)
   end
@@ -436,8 +450,9 @@ function onReceiveOSC(message, connections)
   local path = string.lower(message[1])
   for _, address in ipairs(addresses) do
     if address == path then
-      if message[2][1] ~= nil then
-        heard[path] = message[2][1].value
+      local arg = message[2][1]
+      if arg ~= nil and texts[string.lower(tostring(arg.value))] ~= nil then      -- "off" with a Bypass: none of them
+        heard[path] = arg.value
         if addresses[active] == path then show(heard[path]) end
       end
       return true
@@ -475,7 +490,9 @@ OFF_SCRIPT = """\
 -- the choice last heard or picked for that address (the first, if none) and shows it on the
 -- lines, as the host sends no value back to the controller that set it. Its messages only
 -- receive, one block per Group: the tab row's "target" {t, n, r, g, b} enables Group t's and
--- picks the address it plays; the choice kept for each address stays.
+-- picks the address it plays; the choice kept for each address stays. Beside a dropdown (<row>
+-- its picker's name) the lines are in <row>_picker_panel, and its label tells it the choice it
+-- shows for the tab picked (notify "fold"), which letting go puts back.
 local addresses, active, address, row, first = {}, 1, nil, nil, nil
 local last = {}                         -- an address in lower case -> the choice last heard or picked
 local quiet = false
@@ -497,8 +514,9 @@ local function lit(on)
 end
 
 local function lines(key, value)
+  local home = self.parent:findByName(row .. "_picker_panel") or self.parent      -- a dropdown's: in its panel
   for k = 1, 16 do
-    local line = self.parent:findByName(k == 1 and row or row .. "_line" .. k)
+    local line = home:findByName(k == 1 and row or row .. "_line" .. k)
     if line ~= nil then line:notify(key, value) end
   end
 end
@@ -514,6 +532,10 @@ function onReceiveNotify(key, value)
     lit(false)
     return
   end
+  if key == "fold" then                 -- what the dropdown beside it shows: on air once let go
+    if address ~= nil then last[string.lower(address)] = value end
+    return
+  end
   if key ~= "target" then return end
   local t, n = value[1], value[2]
   local msgs = self.messages.OSC
@@ -524,8 +546,10 @@ function onReceiveNotify(key, value)
   for i = 1, #msgs do msgs[i].enabled = address ~= nil and math.floor((i - 1) / per) + 1 == t end
   self.visible = address ~= nil
   if address == nil then lit(false) end -- no Mirror on this tab: nothing bypassed to show
-  local l = self.parent:findByName(self.name .. "_label")
-  if l ~= nil then l.visible = address ~= nil end
+  for _, suffix in ipairs({"_label", "_name"}) do
+    local l = self.parent:findByName(self.name .. suffix)
+    if l ~= nil then l.visible = address ~= nil end
+  end
   if retargeted ~= nil then retargeted() end    -- BYPASS_SCRIPT's look again, after the recolour (#736)
 end
 
@@ -4846,13 +4870,16 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 rows_x = x
                 continue
             if it[0] == "picker":                   # its buttons first, one over another, as tall as they share
-                many = sum(1 for g in group if g[0] == "picker")
-                high = min(many, max(1, (gb + GAP) // (PICK_MIN + GAP)))
-                tall_each = min(PICK_MAX, (gb + GAP) // high - GAP)
-                if k % high == 0 and x + PICK_W + GAP > end:
+                if k == 0:
+                    stacks, tall_each = _pick_stacks([g for g in group if g[0] == "picker"], gb)
+                if id(it) not in stacks:            # no room for it under its Bypass
                     break
-                mine.append((it, (x, body_top + (k % high) * (tall_each + GAP), PICK_W, tall_each)))
-                if k % high == high - 1 or k == many - 1:
+                up, last = stacks[id(it)]
+                if up == 0 and x + PICK_W + GAP > end:
+                    break
+                under = _pick_under(it[1])
+                mine.append((it, (x, body_top + up, PICK_W, under + tall_each)))
+                if last:
                     x += PICK_W + GAP + GAP
                 continue
             if it[0] == "button" and column is not None and column[1] < (gb + GAP) // (BUTTON + LABEL_H + GAP):
@@ -4926,6 +4953,40 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     order = {id(s): i for i, s in enumerate(slots)}
     left = sorted({id(s): s for it in rest for s in it[1:]}.values(), key=lambda s: order[id(s)])
     return placed, left, b + 1, short
+
+
+def _pick_under(slot):
+    """How far under its frame's top a dropdown's button stands: its Bypass's height and a gap where
+    it has one over it (_offable: its "off" no step of its own), else 0."""
+    return BYPASS_H + GAP if _offable(slot) else 0
+
+
+def _pick_stacks(pickers, height):
+    """A card's dropdowns (`pickers`, items) in columns `height` tall, as many a column as fit at
+    PICK_MIN, each button as tall as they can all be, up to PICK_MAX, a Bypass over one that has
+    it: ({id(item): (its top in the column, whether the column's last)}, a button's height);
+    one with no room for a button BUTTON tall under its Bypass is left out."""
+    columns, used = [], 0
+    for it in pickers:
+        need = _pick_under(it[1]) + PICK_MIN
+        if columns and used + GAP + need <= height:
+            columns[-1].append(it)
+            used += GAP + need
+        else:
+            columns.append([it])
+            used = need
+    full = max(len(c) for c in columns)
+    tall = min([PICK_MAX] + [(height - sum(_pick_under(it[1]) for it in c) - GAP * (len(c) - 1)) // len(c)
+                             for c in columns if len(c) == full or any(_pick_under(it[1]) for it in c)])
+    out = {}
+    for column in columns:
+        up = 0
+        for it in column:
+            if _pick_under(it[1]) and tall < BUTTON:
+                continue
+            out[id(it)] = up, it is column[-1]
+            up += _pick_under(it[1]) + tall + GAP
+    return out, tall
 
 
 def _beside_bypass(inner, group, width):
@@ -5620,9 +5681,11 @@ def _grid_nodes(pp, name, slot, frame, colour, bypassed=False):
     return out
 
 
-def _off_nodes(name, row, slot, first, frame, colour):
-    """A grid's Bypass (_grid_nodes, OFF_SCRIPT): a toggle, lit while the host's choice is OFF, its
-    name inside it; a receive-only message per target (_blocks), the first target's on."""
+def _off_nodes(name, row, slot, first, frame, colour, title=None):
+    """A grid's or a dropdown's Bypass (_grid_nodes, _drawn, OFF_SCRIPT): a toggle, lit while the
+    host's choice is OFF, its name inside it; a receive-only message per target (_blocks), the first
+    target's on. `title`: a dropdown's, its label itself the button, as a name bar's Bypass is (the
+    title over it, <name>_name, not "Bypass"/"Bypassed")."""
     addrs = slot.addresses()
     tag = " ".join([OFF, "|".join(a or "-" for a in addrs), row, first])
     props = [prop("color", "c", colour), prop("tag", "s", tag), prop("buttonType", "i", 2),
@@ -5630,8 +5693,12 @@ def _off_nodes(name, row, slot, first, frame, colour):
     if slot.params[0] is None:
         props.append(prop("visible", "b", False))
     msgs = _blocks(addrs, lambda a, e: osc(a, "ANY", receive=True, send=False, enabled=e))
+    button = node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=msgs)
+    if title is not None:
+        return [button, label(name + "_name", title, frame, _size_for(title, frame[2] - 8, (12, 10, 9)),
+                              visible=slot.params[0] is not None, follow=_follow([slot], [title]))]
     text = "Bypass"
-    return [node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=msgs),
+    return [button,
             label(name + "_label", text, frame, 14 if frame[2] >= _fits(text) else 11).replace(
                 prop("outline", "b", False), prop("outline", "b", False) + prop("outlineStyle", "i", 0))]
 
@@ -5784,8 +5851,18 @@ def _drawn(pp, page, item, frame, colour):
         return _button_nodes(name, slot, frame, colour, extra=BYPASS_SCRIPT + (SWITCHED_SCRIPT % {"row": slot.row} if slot.row else ""))
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
-    if kind == "picker":
+    if kind == "picker" and not _offable(slot):
         return _picker_nodes(pp, name, slot, frame, colour, text)
+    if kind == "picker":                            # its label a Bypass over it, its choices all but "off"
+        under = _pick_under(slot)
+        button = (x, y + under, w, h - under)
+        out = [*_off_nodes(name + "_bypass", name, slot, _steps(slot, True)[0][0], (x, y, w, BYPASS_H), colour, text),
+               *_picker_nodes(pp, name, slot, button, colour, None)]
+        shade = node("BOX", name + "_bypass_card_shade", button,       # while bypassed, dimmed and hatched (BYPASS_SCRIPT)
+                     [prop("color", "c", SHADE), prop("background", "b", True), prop("outline", "b", False),
+                      prop("interactive", "b", False), prop("visible", "b", False)])
+        rest, texts = _texts_apart(out[2:], button)
+        return [*out[:2], *rest, shade, _hatch(name + "_bypass_card_hatch", button, texts), *texts]
     if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')
         fw = min(PAGE_FADER_MAX, round(w / 2))
         fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
@@ -5844,17 +5921,21 @@ def _items_nodes(pp, page, items, colour, size=(SIZE[0], PAGE_H)):
 
 
 def _picker_panels(pp, page, items, colour, size):
-    return [_picker_panel(pp, _slot_name(page, item[1]), item[1], frame, colour, size)
+    return [_picker_panel(pp, _slot_name(page, item[1]), item[1], frame, colour, size, _offable(item[1]))
             for item, frame in items if item[0] == "picker"]
 
 
 def _picker_nodes(pp, name, slot, frame, colour, text):
     """A choice as one button (_popped): what it is over what it is on, and a mark that it opens; it
-    shows and hides its panel (_picker_panel), as the Timing popout's does."""
+    shows and hides its panel (_picker_panel), as the Timing popout's does. `text` None: under its
+    Bypass, which is its label, so it says what it is on alone, "off" none of its choices."""
     x, y, w, h = frame
     inst, p = slot.present[0]
-    texts = dict(_steps(slot))
+    bare = text is None
+    texts = dict(_steps(slot, bare))
     now = str(inst.values.targets.get(p.id, p.default))
+    if bare and now not in texts:
+        now = next(iter(texts))
     addresses = slot.addresses()
     size = min(_size_for(t, w - 24, PICK_SIZES) for t in texts.values())
     tag = "\n".join(["|".join(a or "-" for a in addresses)] + [f"{c}={t}" for c, t in texts.items()])
@@ -5863,21 +5944,22 @@ def _picker_nodes(pp, name, slot, frame, colour, text):
     return [node("BUTTON", name + "_picker", frame, [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", name + PICKS),
                                                      prop("script", "s", TIMING_SCRIPT), *hidden],
                  values=value("x", 0) + value("touch", "false")),
-            label(name + "_name", text, (x, y + 3, w, 18), _size_for(text, w - 8, (12, 10, 9)), visible=shown, follow=_follow([slot], [text])),
-            node("LABEL", name + "_picked", (x, y + 18, w - 18, h - 20),
+            *([] if bare else [label(name + "_name", text, (x, y + 3, w, 18), _size_for(text, w - 8, (12, 10, 9)), visible=shown,
+                                     follow=_follow([slot], [text]))]),
+            node("LABEL", name + "_picked", (x, y + 2, w - 18, h - 4) if bare else (x, y + 18, w - 18, h - 20),
                  [prop("outline", "b", False), prop("textSize", "i", size), prop("interactive", "b", False), prop("background", "b", False),
                   prop("color", "c", COLOURS["text"]), prop("tag", "s", tag), prop("script", "s", PICKED_SCRIPT), *hidden],
                  values=value("text", texts.get(now, "")),
                  messages="".join(osc(a, "ANY", receive=True, send=False) for a in dict.fromkeys(filter(None, addresses)))),
-            label(name + "_opens", "\u25be", (x + w - 22, y + 18, 18, h - 20), 14, visible=shown)]
+            label(name + "_opens", "\u25be", (x + w - 22, y + 2 if bare else y + 18, 18, h - 4 if bare else h - 20), 14, visible=shown)]
 
 
-def _picker_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H)):
+def _picker_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H), bare=False):
     """A picker's panel, hidden: its choices, big, a few a line, beside its button; a tap anywhere
     else on the page closes it. Its lines are a grid's (CHOICE_SCRIPT), named as the row they stand for.
     `size`: of the group it goes in, which it fills."""
     x, y, w, h = frame
-    steps = _steps(slot)
+    steps = _steps(slot, bare)
     across = max(3, -(-len(steps) // 4))
     lines = [steps[i:i + across] for i in range(0, len(steps), across)]
     if len(lines) > 1 and len(lines[-1]) == 1:      # TouchOSC draws a one-step radio as two

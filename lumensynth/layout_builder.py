@@ -787,6 +787,11 @@ def _copy_of(doc, fresh, page, op):
         raise Error(f"{_called(source)}: {why}")
     w, scopes = copy.deepcopy(source), controller_layout.scopes(theirs)
     whole = source["kind"] == controller_layout.CONTAINER
+    settings = source.get("settings") or {}
+    if (source["kind"] == "choice" and settings.get("popout")           # one alone has no Bypass beside it: with its Off
+            and any((o.get("settings") or {}).get("off") and o.get("bind") == source.get("bind")
+                    for o, _ in controller_layout.placed(theirs))):
+        w["settings"]["choices"] = [touchosc_export.OFF, *settings["choices"]]
     _as_copy(w, {w["id"]: w for w, _ in controller_layout.placed({"widgets": [source]})}, bool(why))
     if whole:                                       # a card: as big as it is, and called what it was
         w["label"] = _called(source)

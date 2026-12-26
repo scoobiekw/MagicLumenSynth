@@ -244,7 +244,10 @@ class Maker:
                 slot = e.Slot(slot.key, slot.text, slot.params[:1], slot.names)     # one crosspoint on every tab: its row holds to confirm a Feedback one
             if settings.get("popout"):
                 slot.popout = True
-                nodes = e._picker_nodes(self.pp, name, slot, frame, colour, text) + [e._picker_panel(self.pp, name, slot, frame, colour)]
+                told = settings.get("choices")
+                bare = e._offable(slot) and isinstance(told, list) and e.OFF not in told     # its Off a button of its own
+                nodes = (e._picker_nodes(self.pp, name, slot, frame, colour, None if bare else text)
+                         + [e._picker_panel(self.pp, name, slot, frame, colour, bare=bare)])
                 nodes = [touchosc_wire.node_of(n) for n in nodes]
                 for n in nodes:
                     n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
@@ -262,7 +265,8 @@ class Maker:
                             messages=e._blocks(slot.addresses(), lambda a, on: e.osc(a, "ANY", shown, receive=True, send=False, enabled=on))),
                      e._under(name, text, (x, y + h, w, e.LABEL_H), follow)]
         elif off:                                   # of no grid here: that one follows the host
-            nodes = e._off_nodes(name, "-", slot, e._steps(slot, True)[0][0], frame, colour)
+            nodes = e._off_nodes(name, "-", slot, e._steps(slot, True)[0][0], frame, colour,
+                                 text if settings.get("popout") else None)     # over a dropdown: its label
         else:
             nodes = self._button(name, slot, frame, colour, settings, text, follow, inside)
         nodes = [touchosc_wire.node_of(n) for n in nodes]

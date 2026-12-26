@@ -1989,6 +1989,44 @@ def test_a_shared_pages_dropdown_plays_the_tab_picked(instrument):
     assert len(addresses) == 4 and heard == [a for a in addresses if a != "-"]       # only A2 and B2 blend into the side
 
 
+def test_a_dropdown_whose_first_choice_is_off_has_its_label_as_the_bypass(instrument):
+    """The maintainer: "Make the label a mirror bypass, outside of picker". On the chain pages Mirror's
+    name is a button over its dropdown, which lists the folds alone; both play every tab's address."""
+    blob, _ = instrument_layout(instrument)
+    page = pages(blob)[0]
+    kids = {prop(n, "name"): n for n in page.findall("children/node")}
+    row = "page1_m3_mirror"
+    bypass, title, picker = kids[row + "_bypass"], kids[row + "_bypass_name"], kids[row + "_picker"]
+    assert text_of(title) == "Mirror" and row + "_name" not in kids and frame(title) == frame(bypass)
+    (x, y, w, h), (px, py, pw, ph) = frame(bypass), frame(picker)
+    assert min(w, h, pw, ph) >= touchosc_export.BUTTON and (x, w) == (px, pw) and y + h <= py
+    folds = [c for c, _ in (line.split("=") for line in prop(kids[row + "_picked"], "tag").split("\n")[1:])]
+    lines = [n for n in kids[row + "_picker_panel"].findall("children/node") if n.get("type") == "RADIO"]
+    assert "off" not in folds and [c for n in lines for c in prop(n, "tag").split()[2:]] == folds and len(folds) == 6
+    assert prop(bypass, "tag").split()[2:] == [row, folds[0]] and len(paths(bypass)) == 4
+    assert touchosc_export.OFF_SCRIPT in prop(bypass, "script") and touchosc_export.BYPASS_SCRIPT in prop(bypass, "script")
+    order = list(kids)
+    for part in ("_card_shade", "_card_hatch"):
+        assert frame(kids[row + "_bypass" + part]) == frame(picker) and order.index(row + "_bypass" + part) > order.index(row + "_picker")
+
+
+@pytest.mark.parametrize("patch", [p for p in bundled.names()])
+def test_no_bundled_patchs_dropdown_offers_off_without_its_bypass_and_nothing_overlaps(ctx, tmp_path, patch):
+    with Host((W, H), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path)) as h:
+        h.load_patch(bundled.read(patch))
+        h.set_time(0.1)
+        h.run_frame()
+        blob, _ = touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Rig")
+    assert _broken(blob) == []
+    for group in tree(blob).iter("node"):
+        kids = {prop(n, "name"): n for n in group.findall("children/node")}
+        for name, n in kids.items():
+            if (name or "").endswith("_picked") and "\noff=" in prop(n, "tag"):
+                assert "switches" in name or name.removesuffix("_picked") + "_bypass" not in kids
+            if (name or "").endswith("_picker"):
+                assert min(frame(n)[2:]) >= touchosc_export.BUTTON
+
+
 def test_choices_named_alike_with_no_card_to_tell_them_apart_say_whose_they_are(as_buttons, ctx, tmp_path):
     """The user, 2026-12-25: three mirrors' "Edge" beside each other, each named just that."""
     def said(modules):
