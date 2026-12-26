@@ -1,0 +1,33 @@
+{
+  "id": "psychedelic",
+  "version": "0.1.0",
+  "name": "Psychedelic",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "melt", "perform": true, "type": "float", "range": [0, 0.25], "default": 0.06, "group": "Melt", "field": true,
+     "tip": "How far the picture is pushed about, at most, in frame heights: 0 leaves it where it is, 0.25 melts it beyond recognition. A field wired in here melts it only where it is bright"},
+    {"id": "waves", "type": "float", "unit": "waves", "range": [0.5, 12], "curve": "log", "default": 2.5, "group": "Melt",
+     "tip": "How many of the melt's waves fit in one frame height: few for slow, wide swells, many for a fine shimmer"},
+    {"id": "flow", "perform": true, "type": "float", "unit": "cycles/s", "range": [-2, 2], "default": 0.15, "group": "Melt", "rate": true,
+     "tip": "How fast the melt's waves move: 0 still, negative the other way. They loop seamlessly, once a cycle"},
+    {"id": "split", "type": "float", "range": [0, 1], "default": 0.35, "group": "Melt",
+     "tip": "A different push for each color, so edges part into colors: red is pushed less and blue more (at 1 red stays where it is and blue goes twice as far). 0 keeps them together. Does nothing at Melt 0"},
+    {"id": "rainbow", "perform": true, "type": "float", "range": [0, 1], "default": 1, "group": "Color",
+     "tip": "How much of the picture's color is turned round the hue circle: 0 its own colors, 1 all turned, by the Bands and the Cycle"},
+    {"id": "bands", "perform": true, "type": "float", "unit": "turns", "range": [0, 6], "default": 1.5, "group": "Color",
+     "tip": "How many times the hue goes round from the picture's black to its white: 0 turns every brightness alike, more draws rainbow contours along the picture's shading"},
+    {"id": "cycle", "perform": true, "type": "float", "unit": "turns/s", "range": [-2, 2], "default": 0.2, "group": "Color", "rate": true,
+     "tip": "How fast the hues keep turning: 0 still, negative the other way, so the Bands crawl across the picture's shading"},
+    {"id": "vivid", "type": "float", "range": [0, 1], "default": 0.5, "group": "Color",
+     "tip": "How much stronger the colors are made: 0 as they came, 1 three times as saturated"}
+  ],
+  "mix": true,
+  "passes": [
+    {"fragment": "psychedelic.frag"}
+  ]
+}
