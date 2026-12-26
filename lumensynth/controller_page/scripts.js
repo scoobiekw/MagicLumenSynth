@@ -1664,6 +1664,52 @@ B.POPOUT_CLOSE = (self, env) => {
   };
 };
 
+B.ROUTED = (self, env) => {        // shows, of the panels beside it, the one of the source its tab's output routes, pointed at it
+  let crosspoints = [], routed = {}, sources = {}, active = 1, colour = [], shown = null;
+  function parse() {
+    for (const line of lines(self.tag)) {
+      const m = /^(\d+) (\S+) (\d+) (\d+) (\S+)$/.exec(line);
+      if (m) sources[+m[1]] = [m[2], +m[3], +m[4], m[5].split(",")];
+      else for (const [, a, n] of line.matchAll(/(\S+)=(\d+)/g)) { crosspoints.push(lower(a)); routed[crosspoints.length] = +n; }
+    }
+  }
+  function tell(group, value, close) {
+    for (const c of group.children) {
+      if (!/_(popout|picker_panel)$/.test(c.name)) { c.notify("target", value); continue; }
+      if (close) c.visible = false;
+      tell(c, value, close);
+    }
+  }
+  function show(ask) {
+    const n = routed[active], mine = sources[n];
+    for (const [name] of Object.values(sources)) {
+      const p = self.parent.findByName(name);
+      if (p) p.visible = !!mine && name === mine[0];
+    }
+    if (mine) {
+      tell(self.parent.findByName(mine[0]), [mine[1], mine[2], ...colour], shown !== n);
+      if (ask) sendOSC(SYNC, ...mine[3]);
+    }
+    shown = n;
+  }
+  env.init = parse;
+  env.onReceiveNotify = (key, value) => {
+    if (key !== "target") return;
+    if (!crosspoints.length) parse();
+    active = value[0];
+    colour = value.slice(2, 5);
+    show(false);
+  };
+  env.onReceiveOSC = message => {
+    if (!crosspoints.length) parse();
+    const t = crosspoints.indexOf(lower(message[0])) + 1, arg = message[1][0];
+    if (!t) return false;
+    if (arg !== undefined && tonum(arg.value) !== null) routed[t] = round(tonum(arg.value));
+    if (t === active && routed[t] !== shown) show(true);
+    return true;
+  };
+};
+
 B.TIMING = (self, env) => {        // the Timing popout's button and its Close
   env.onValueChanged = key => {
     if (key !== "x" || self.values.x < 0.5) return;
@@ -1777,6 +1823,7 @@ const MARKERS = [
   ["CAMERA", "-- A Nest page's PTZ camera panel for MagicLumenSynth"],
   ["POPOUT", "-- A Nest page's popout button for MagicLumenSynth"],
   ["POPOUT_CLOSE", "-- A Nest page's popout's Close for MagicLumenSynth"],
+  ["ROUTED", "-- What the source picked plays, for MagicLumenSynth"],
   ["TIMING", "-- Shows and hides a panel for MagicLumenSynth"],
   ["XY_PANEL", "-- A modal XY router panel's sources for MagicLumenSynth"],
   ["XY_DEST", "-- A modal XY router panel's destination button for MagicLumenSynth"],

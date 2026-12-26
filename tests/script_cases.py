@@ -202,6 +202,38 @@ case("POPOUT", "a tab picked shows its own output's, in its colour; Close closes
 case("POPOUT_CLOSE", "a press tells the popout's button", node("ctl", tag="pop"), [
     press(), expect({"pop.notified": [["close"]]}), release(), expect({"pop.notified": []})], elsewhere=[node("pop")])
 
+ROUTED_TAG = f"{OUT1}=2 {OUT2}=5\n2 clips 1 2 clip1\n3 clips 2 2 clip2,clip2_tint\n5 spiral 1 2 spiral"
+
+
+def kinds():
+    return [node("clips", "GROUP", children=[
+                node("speed", "FADER"), node("clips_loop_picker_panel", "GROUP", visible=False, children=[node("clips_loop", "RADIO")]),
+                node("clips_more_popout", "GROUP", visible=True, children=[
+                    node("hue"), node("fit_picker_panel", "GROUP", visible=True, children=[node("fit", "RADIO")])])]),
+            node("spiral", "GROUP", visible=False, children=[node("zoom", "FADER")])]
+
+
+case("ROUTED", "the source's place and the tab's colour go to every control of the panel, those in its popouts too",
+     node("routes", "BOX", tag=ROUTED_TAG), [
+         init(), expect({"clips.visible": True, "speed.notified": []}, sent=[]), target(1, 2, (1, 0, 0)),
+         expect({"clips.visible": True, "spiral.visible": False, "clips_more_popout.visible": False,
+                 "zoom.notified": [], **{f"{c}.notified": [["target", [1, 2, 1, 0, 0]]] for c in ("speed", "clips_loop", "hue", "fit")}}, sent=[]),
+         hear(OUT1, 2), expect({"speed.notified": []}, took=[True], sent=[])], around=kinds())
+case("ROUTED", "another source of the kind keeps the panel, its popouts closed, and asks for that one's values",
+     node("routes", "BOX", tag=ROUTED_TAG), [
+         init(), target(1, 2, (1, 0, 0)), expect({"speed.notified": [["target", [1, 2, 1, 0, 0]]]}, sent=[]), hear(OUT1, 3),
+         expect({"clips.visible": True, "speed.notified": [["target", [2, 2, 1, 0, 0]]], "fit_picker_panel.visible": False},
+                took=[True], sent=[[SYNC, ["clip2", "clip2_tint"]]])], around=kinds())
+case("ROUTED", "with no tab row to tell it, the first feedback points the panel", node("routes", "BOX", tag=ROUTED_TAG), [
+    init(), hear(OUT1, 2), expect({"clips.visible": True}, took=[True], sent=[[SYNC, ["clip1"]]])], around=kinds())
+case("ROUTED", "another kind's panel in its place, none for an input without one, and another tab's stays unseen till it is picked",
+     node("routes", "BOX", tag=ROUTED_TAG), [
+         init(), hear(OUT1, 5), expect({"clips.visible": False, "spiral.visible": True}, sent=[[SYNC, ["spiral"]]]),
+         hear(OUT2, 3), expect({"spiral.visible": True}, took=[True], sent=[]),
+         hear(OUT1, 9), expect({"spiral.visible": False, "clips.visible": False}, sent=[]),
+         target(2, 2, (0, 1, 0)), expect({"clips.visible": True}, sent=[]), hear("/lumensynth/other", 1), expect(took=[False])],
+     around=kinds())
+
 case("TIMING", "a press shows the panel its tag names, and another hides it", node("timing", tag="timing_panel"), [
     press(), expect({"timing_panel.visible": True}, sent=[]), release(), expect({"timing_panel.visible": True}),
     press(), expect({"timing_panel.visible": False})], around=[node("timing_panel", "GROUP", visible=False)])

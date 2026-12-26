@@ -2485,6 +2485,85 @@ end
 """
 
 
+ROUTED_SCRIPT = """\
+-- What the source picked plays, for MagicLumenSynth (#936): of the panels beside this, a group per kind of source, it shows
+-- the one of the input that the output of the tab picked routes. Its tag: each tab's crosspoint and the input it routes,
+-- "<address>=<n> ...", then a line per input with a panel, "<n> <panel> <t> <of> <id>,...": the inputs of one kind
+-- share a panel, whose controls, those in its popouts too, it points at the t-th of its `of` (notify "target" {t, of, r, g,
+-- b}, as a tab row does). For another source it closes those popouts and asks the host for the source's values (<id>, ...).
+local crosspoints, routed, sources = {}, {}, {}
+local active, colour, shown = 1, {}, nil
+
+local function parse()
+  for line in string.gmatch(self.tag, "[^\\n]+") do
+    local n, panel, t, of, ids = string.match(line, "^(%d+) (%S+) (%d+) (%d+) (%S+)$")
+    if n ~= nil then
+      sources[tonumber(n)] = {panel, tonumber(t), tonumber(of), ids}
+    else
+      for a, at in string.gmatch(line, "(%S+)=(%d+)") do
+        crosspoints[#crosspoints + 1] = string.lower(a)
+        routed[#crosspoints] = tonumber(at)
+      end
+    end
+  end
+end
+
+local function tell(group, value, close)
+  for i = 1, #group.children do
+    local c = group.children[i]
+    if string.find(c.name, "_popout$") ~= nil or string.find(c.name, "_picker_panel$") ~= nil then
+      if close then c.visible = false end
+      tell(c, value, close)
+    else
+      c:notify("target", value)
+    end
+  end
+end
+
+local function show(ask)
+  local n = routed[active]
+  local mine = sources[n]
+  for _, source in pairs(sources) do
+    local p = self.parent:findByName(source[1])
+    if p ~= nil then p.visible = mine ~= nil and source[1] == mine[1] end
+  end
+  if mine ~= nil then
+    tell(self.parent:findByName(mine[1]), {mine[2], mine[3], colour[1], colour[2], colour[3]}, shown ~= n)
+    if ask then
+      local ids = {}
+      for id in string.gmatch(mine[4], "[^,]+") do ids[#ids + 1] = id end
+      sendOSC("/lumensynth/sync", (table.unpack or unpack)(ids))
+    end
+  end
+  shown = n
+end
+
+function init()
+  parse()
+end
+
+function onReceiveNotify(key, value)
+  if key ~= "target" then return end
+  if #crosspoints == 0 then parse() end
+  active, colour = value[1], {value[3], value[4], value[5]}
+  show(false)                                           -- the tab row asks for the page's values itself
+end
+
+function onReceiveOSC(message)
+  if #crosspoints == 0 then parse() end
+  local path, arg = string.lower(message[1]), message[2][1]
+  for t, address in ipairs(crosspoints) do
+    if path == address then
+      if arg ~= nil then routed[t] = math.floor(tonumber(arg.value) + 0.5) end
+      if t == active and routed[t] ~= shown then show(true) end
+      return true
+    end
+  end
+  return false
+end
+"""
+
+
 def preset_camera(pads):
     """The PTZ camera an input's XY pads play (nest_items' pads): the instance of its first pan
     and tilt pad whose module recalls and stores presets taking a preset number, else None."""
