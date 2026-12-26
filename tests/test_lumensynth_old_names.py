@@ -311,3 +311,10 @@ def test_ticked_in_the_running_app_a_0_3_controller_follows_it_again(tmp_path):
     finally:
         a.close()
         tablet.close()
+
+
+def test_a_bundled_patch_is_opened_by_its_old_name():
+    assert bundled.read("Camera: a colour key") == bundled.read("Camera: a color key")
+    assert bundled.about("Camera: a colour key")["guide"].endswith("/camera_color_key.md")
+    with pytest.raises(KeyError):
+        bundled.read("Camera: a colour lock")
