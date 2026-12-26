@@ -59,6 +59,7 @@ from . import performance_marks
 from . import routers
 from . import saved_colours
 from . import short_labels
+from . import source_panel  # which imports this one: neither uses the other as it loads
 from .bus_router import BUSES
 from .bus_router import is_bus_router
 from .controller_layout import MADE
@@ -4158,6 +4159,7 @@ class Slot:
     card = None                         # the instance its card is named after, where not its own
     switch = lift = None
     row = None                          # a Bypass's: the row that lifts it
+    whole = False                       # its name in full: no name of its module's over it (_drawn)
 
     def __init__(self, key, text, params, names=None, member=None):
         self.key, self.text, self.params, self.names, self.member = key, text, params, names, member
@@ -5809,7 +5811,7 @@ def _drawn(pp, page, item, frame, colour):
                             for n in nodes[1:]]     # "Bypassed" in a white box, while on (BYPASS_SCRIPT)
     if kind == "name_bar":                          # a narrow group's: its name drawn over it (head)
         return _button_nodes(name, slot, frame, colour, extra=BYPASS_SCRIPT + (SWITCHED_SCRIPT % {"row": slot.row} if slot.row else ""))
-    head = _head_text(pp, slot)
+    head = "" if slot.whole else _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
     if kind == "picker":
         return _picker_nodes(pp, name, slot, frame, colour, text)
@@ -5874,10 +5876,11 @@ def _picker_nodes(pp, name, slot, frame, colour, text):
     """A choice as one button (_popped): what it is over what it is on, and a mark that it opens; it
     shows and hides its panel (_picker_panel), as the Timing popout's does."""
     x, y, w, h = frame
-    inst, p = slot.params[0]
+    inst, p = slot.present[0]
     texts = dict(_steps(slot))
     now = str(inst.values.targets.get(p.id, p.default))
-    address = slot.addresses()[0]
+    alone = len(slot.params) == 1                   # on a page several tabs share its rows tell it what they are on (PICK_SCRIPT)
+    address = slot.addresses()[0] if alone else "-"
     size = min(_size_for(t, w - 24, PICK_SIZES) for t in texts.values())
     tag = "\n".join([address] + [f"{c}={t}" for c, t in texts.items()])
     return [node("BUTTON", name + "_picker", frame, [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", name + PICKS),
@@ -5886,27 +5889,29 @@ def _picker_nodes(pp, name, slot, frame, colour, text):
             node("LABEL", name + "_picked", (x, y + 18, w - 18, h - 20),
                  [prop("outline", "b", False), prop("textSize", "i", size), prop("interactive", "b", False), prop("background", "b", False),
                   prop("color", "c", COLOURS["text"]), prop("tag", "s", tag), prop("script", "s", PICKED_SCRIPT)],
-                 values=value("text", texts.get(now, "")), messages=osc(address, "ANY", receive=True, send=False)),
+                 values=value("text", texts.get(now, "")), messages=osc(address, "ANY", receive=True, send=False) if alone else ""),
             label(name + "_opens", "\u25be", (x + w - 22, y + 18, 18, h - 20), 14)]
 
 
-def _picker_panel(pp, name, slot, frame, colour):
+def _picker_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H)):
     """A picker's panel, hidden: its choices, big, a few a line, beside its button; a tap anywhere
-    else on the page closes it. Its lines are a grid's (CHOICE_SCRIPT), named as the row they stand for."""
+    else on the page closes it. Its lines are a grid's (CHOICE_SCRIPT), named as the row they stand for.
+    `size`: of the group it goes in, which it fills."""
     x, y, w, h = frame
     steps = _steps(slot)
     across = max(3, -(-len(steps) // 4))
     lines = [steps[i:i + across] for i in range(0, len(steps), across)]
     if len(lines) > 1 and len(lines[-1]) == 1:      # TouchOSC draws a one-step radio as two
         lines[-2:] = [lines[-2] + lines[-1]]
-    pw = min(SIZE[0] - 2 * MARGIN, max(map(len, lines)) * PICK_STEP_W + 2 * MARGIN)
-    each = min(PICK_STEP_H, (PAGE_H - 2 * MARGIN - BUTTON - MARGIN) // len(lines) - GAP)
+    wide, high = size
+    pw = min(wide - 2 * MARGIN, max(map(len, lines)) * PICK_STEP_W + 2 * MARGIN)
+    each = min(PICK_STEP_H, (high - 2 * MARGIN - BUTTON - MARGIN) // len(lines) - GAP)
     ph = BUTTON - GAP + len(lines) * (each + GAP) + MARGIN
-    px = x + w + GAP if x + w + GAP + pw <= SIZE[0] - MARGIN else x - GAP - pw if x - GAP - pw >= MARGIN else (SIZE[0] - pw) // 2
-    py = max(MARGIN, min(y - BUTTON, PAGE_H - MARGIN - ph))
+    px = x + w + GAP if x + w + GAP + pw <= wide - MARGIN else x - GAP - pw if x - GAP - pw >= MARGIN else (wide - pw) // 2
+    py = max(MARGIN, min(y - BUTTON, high - MARGIN - ph))
     panel, head = name + PICKS, _head_text(pp, slot)
     heading = slot.text if slot.text.lower().startswith(head.lower()) else f"{head} · {slot.text}"     # which mirror's fold
-    kids = [node("BUTTON", f"{panel}_shield", (0, 0, SIZE[0], PAGE_H),
+    kids = [node("BUTTON", f"{panel}_shield", (0, 0, wide, high),
                  [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False), prop("outline", "b", False),
                   prop("tag", "s", panel), prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
             node("BOX", f"{panel}_back", (px, py, pw, ph), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
@@ -5917,7 +5922,7 @@ def _picker_panel(pp, name, slot, frame, colour):
                           (px + MARGIN, py + BUTTON - GAP + k * (each + GAP), round((pw - 2 * MARGIN) * len(part) / max(map(len, lines))), each),
                           colour, named=False, steps=part)
         kids += made
-    return node("GROUP", panel, (0, 0, SIZE[0], PAGE_H), [prop("background", "b", False), prop("interactive", "b", True),
+    return node("GROUP", panel, (0, 0, wide, high), [prop("background", "b", False), prop("interactive", "b", True),
                                                           prop("visible", "b", False)], children=kids)
 
 
@@ -6714,7 +6719,8 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
         children = []
         if "nest" in page:                          # the Source panel: its outputs' crosspoints laid out
             mid, ports = page["nest"]
-            children = _nest_nodes(pp, names[n], instances[mid], ports, colour)
+            panel = source_panel.nodes if source_panel.drawn(patch, mid) else _nest_nodes
+            children = panel(pp, names[n], instances[mid], ports, colour)
             laid |= {(mid, p.id) for p in instances[mid].manifest.parameters    # its slot tabs' (a spare
                      if _crosspoint(instances[mid], p) and p.id in ports}   # output's: nothing to route)
         if "matrix" in page:                        # a Matrix's own page: its Salvos over its crosspoints

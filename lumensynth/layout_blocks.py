@@ -41,6 +41,7 @@ class Control:
     kind: str                            # one of SIZES, or "choice"
     name: str = ""
     steps: int = 0                       # a choice's
+    letters: int = 0                     # of the longest text on it: a button's name, a choice's step
     size: tuple | None = None            # the user's own width and height
     at: tuple | None = None              # and place in its Block, where that is FREE
 
@@ -53,10 +54,12 @@ class Control:
         """(least, liked, whether it stands the full height)."""
         if self.size:
             return tuple(self.size), tuple(self.size), False
+        text = 7 * self.letters + PAD
         if self.shown in ("choice", "buttons"):
-            wide = STEP * max(1, self.steps)
+            wide = max(STEP, text) * max(1, self.steps)
             return (wide, NAMED + 44), (wide, NAMED + 44), False
-        return SIZES[self.shown]
+        least, liked, tall = SIZES[self.shown]
+        return (least, liked, tall) if tall else ((max(least[0], text), least[1]), (max(liked[0], text), liked[1]), tall)
 
     def eased(self, ease):
         """Its size `ease` of the way from the least to the one it likes."""
