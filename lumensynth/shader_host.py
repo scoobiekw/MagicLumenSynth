@@ -31,13 +31,19 @@ are the wires made smaller (Graph.pass_input), the passes and buffers half the c
 size expression's $WIDTH and $HEIGHT too; a size given as a number stays) and iMouse in those px.
 A buffer whose size changes is made again, empty: switching Half size clears those, and the frame
 count and time go on.
+A Shadertoy shader that scales the canvas by its height alone (`fragCoord / iResolution.y`: made for
+a square, repeating texture) would squeeze a picture into the left of the canvas and smear its edge
+over the rest. As a pass is compiled it is tried on a small picture, and one that does that has its
+picture's width fitted to the canvas's (fits, FIT); its code stays as it was written.
 A shader that doesn't compile raises once (the graph shows the error on the module, which then
 passes its main input through) and does nothing after.
 """
 import ast
 import datetime
+import logging
 import math
 import operator
+import re
 from dataclasses import dataclass
 from dataclasses import field
 
@@ -47,6 +53,8 @@ from PIL import Image
 
 from .audio_host import AudioInService
 from .prelude import PRELUDE
+
+log = logging.getLogger(__name__)
 
 RESULT = """uniform sampler2D shader_result;
 uniform int shader_opaque;
@@ -228,6 +236,76 @@ def compile_errors(ctx, shader):
     return failed
 
 
+FIT = """uniform vec2 lumen_fit[4];
+vec4 lumen_fitted(sampler2D s, vec2 fit, vec2 p) { return texture(s, p * fit); }
+vec4 lumen_fitted(sampler2D s, vec2 fit, vec2 p, float bias) { return texture(s, p * fit, bias); }
+"""
+_READS = re.compile(r"\btexture\s*\(\s*iChannel([0-3])\s*,")
+_TRY = (160, 90)            # the canvas a pass is tried on
+_EDGE = 5                   # how many of its picture's right-hand columns are changed
+_SMEARED, _FITTED = 0.25, (0.01, 0.1)       # the share of the canvas they reach: where they smear, and once fitted
+_tried = {}                 # a pass's fragment shader -> what fits said of it
+
+
+def fitted(fragment):
+    """A Shadertoy pass's fragment shader with each texture(iChannelN, ...) scaled by lumen_fit[N]."""
+    head, main = fragment.split("#define HW_PERFORMANCE 1\n", 1)
+    return head + "#define HW_PERFORMANCE 1\n" + FIT + _READS.sub(r"lumen_fitted(iChannel\1, lumen_fit[\1],", main)
+
+
+def fits(ctx, p):
+    """Whether Shadertoy pass `p` needs its picture fitted to the canvas's width: the picture's
+    right-hand edge smears over the canvas as it is written, and once fitted is there but doesn't
+    (so an effect that means to smear is left alone). Tried once for each shader (GL work: on the frame thread)."""
+    if p.fragment not in _tried:
+        _tried[p.fragment] = bool(_READS.search(p.fragment.split("#define HW_PERFORMANCE 1\n", 1)[-1])) \
+            and _reach(ctx, p, p.fragment) > _SMEARED and _FITTED[0] < _reach(ctx, p, fitted(p.fragment)) < _FITTED[1]
+    return _tried[p.fragment]
+
+
+def _reach(ctx, p, fragment):
+    """The share of a small canvas that changes with the right-hand edge of the picture pass `p`,
+    run as `fragment`, reads."""
+    w, h = _TRY
+    plain = np.full((h, w, 4), 128, np.uint8)
+    edge = plain.copy()
+    edge[:, -_EDGE:] = (255, 0, 0, 255)
+    made, seen = [], []
+    units = range(20, 24)                       # above any the graph's passes bind
+    try:
+        prog = ctx.program(vertex_shader=p.vertex, fragment_shader=fragment)
+        vao = ctx.vertex_array(prog, [])
+        out = ctx.texture(_TRY, 4)
+        fbo = ctx.framebuffer(color_attachments=[out])
+        sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
+        made += [prog, vao, out, fbo, sampler]
+        for name, v in {"iResolution": (float(w), float(h), 1.0), "iTime": 1.0, "iTimeDelta": 1 / 60, "iFrameRate": 60.0,
+                        "iFrame": 60, "iChannelResolution": [(float(w), float(h), 1.0)] * 4,
+                        "lumen_fit": [(h / w, 1.0)] * 4}.items():
+            if prog.get(name, None) is not None:
+                set_uniform(prog, name, v)
+        for data in (plain, edge):
+            tex = ctx.texture(_TRY, 4, data.tobytes())
+            made.append(tex)
+            for n, u in enumerate(units):
+                if prog.get(f"iChannel{n}", None) is not None:
+                    tex.use(u)
+                    sampler.use(u)
+                    prog[f"iChannel{n}"].value = u
+            fbo.use()
+            fbo.clear()
+            vao.render(moderngl.TRIANGLES, vertices=3)
+            seen.append(np.frombuffer(out.read(), np.uint8).reshape(h, w, 4)[..., :3].astype(int))
+        for u in units:
+            sampler.clear(u)
+    except moderngl.Error:                      # it doesn't compile: _compile says so
+        return 0.0
+    finally:
+        for obj in reversed(made):
+            obj.release()
+    return float((np.abs(seen[0] - seen[1]).max(-1) > 8).mean())
+
+
 class ShaderService:
     """Runs an instance's shader (manifest.shader) before its pass; see the module docstring."""
     watched = False
@@ -265,8 +343,12 @@ class ShaderService:
         ctx = self.ctx
         self.programs, self.vaos = [], []
         for n, p in enumerate(shader.passes):
+            fragment = p.fragment
+            if shader.dialect == "shadertoy" and fits(ctx, p):
+                fragment = fitted(p.fragment)
+                log.info("%s reads its picture by the canvas's height alone: fitted to its width", p.target)
             try:
-                prog = self.graph.program(vertex_shader=p.vertex, fragment_shader=p.fragment)
+                prog = self.graph.program(vertex_shader=p.vertex, fragment_shader=fragment)
             except moderngl.Error as e:
                 which = f"pass {n + 1} ({p.target})" if len(shader.passes) > 1 else "the shader"
                 raise moderngl.Error(f"{which} didn't compile: {e}") from None
@@ -470,19 +552,21 @@ class ShaderService:
                       "iChannelTime": [now] * 4}
             if mouse is not None:
                 values["iMouse"] = mouse
-            resolutions = [(0.0, 0.0, 0.0)] * 4
+            resolutions, fit = [(0.0, 0.0, 0.0)] * 4, [(1.0, 1.0)] * 4
             used = unit
             for ch in (*shader.channels, *p.channels):
                 tex = self._channel_texture(inst, ch, params)
                 if ch.uniform.startswith("iChannel") and ch.uniform[8:].isdigit():
                     resolutions[int(ch.uniform[8:])] = (float(tex.size[0]), float(tex.size[1]), 1.0)
+                    if any(tex is t for t in self.converted.values()):          # a picture input's
+                        fit[int(ch.uniform[8:])] = (target.size[1] / target.size[0], 1.0)
                 if prog.get(ch.uniform, None) is not None:
                     tex.use(used)
                     self._sampler(ch.filter, ch.wrap).use(used)
                     prog[ch.uniform].value = used
                     used += 1
                     self.bound = max(self.bound, used)
-            values["iChannelResolution"] = resolutions
+            values["iChannelResolution"], values["lumen_fit"] = resolutions, fit
             for name, v in values.items():
                 if prog.get(name, None) is not None:
                     set_uniform(prog, name, v)
