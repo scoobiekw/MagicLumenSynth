@@ -5,7 +5,7 @@ together and play the result from a screen, a tablet or a MIDI controller:
 
 - **Sources**: patterns, a thin film, a countdown, cameras, clips, and pictures from other apps.
 - **Light**: Interference and Polarizer, which work out colors as real light makes them.
-- **Effects**: Color, Geometry, Kaleidoscope, Key, Twirl, RGB shift, Strobe, Watercolor and more.
+- **Effects**: Color, Geometry, Kaleidoscope, Key, Twirl, RGB shift, Strobe, Watercolor, Psychedelic and more.
 - **Mixing and routing**: Mixer, Compositor, Bus router and Matrix router.
 - **Outputs**: projectors and displays, and other visual software.
 
