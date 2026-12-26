@@ -254,6 +254,10 @@ they show and where:
   panel there is its card and its controls as on its Setup page (a `container`, a `joystick`,
   `fader`s, `choice`s), each bound to the camera's own addresses and showing for the one input
   that plays the camera.
+  A widget the user added there has none stored: one that plays a source's module, or one of its
+  Group's, is shown for the input that source is wired to as the layout is drawn
+  (`layout_tree._sourced`), so rewiring the source keeps its controls. A control of a module that
+  is no one input's source is always shown.
 - `moves`: `{"<input>": [x, y, width, height]}`, its frame while that input is routed, where it
   isn't `frame`. Today's generator puts an input's XY pads and presets after that input's own
   faders, so they stand in a different place for each; a widget moved in the builder loses its

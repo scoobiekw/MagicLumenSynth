@@ -356,7 +356,8 @@ local picking = onValueChanged
 function onValueChanged(key)
   picking(key)
   if key == "x" and self.values.x >= 0 then
-    local l = self.parent.parent:findByName(string.gsub(self.name, "_line%d+$", "") .. "_picked")
+    local picked = string.gsub(self.name, "_line%d+$", "") .. "_picked"
+    local l = self.parent.parent:findByName(picked) or root:findByName(picked, true)     -- in a group of its source's
     if l ~= nil then l:notify("picked", choices[math.floor(self.values.x) + 1]) end
   elseif key == "touch" and not self.values.touch then
     self.parent.visible = false

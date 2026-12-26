@@ -201,7 +201,8 @@ B.PICK = (self, env) => {             // a picker's line of choices: a pick show
   env.onValueChanged = key => {
     picking(key);
     if (key === "x" && self.values.x >= 0) {
-      const l = self.parent.parent.findByName(self.name.replace(/_line\d+$/, "") + "_picked");
+      const picked = self.name.replace(/_line\d+$/, "") + "_picked";
+      const l = self.parent.parent.findByName(picked) || root.findByName(picked, true);
       if (l) l.notify("picked", env.choice());
     } else if (key === "touch" && !self.values.touch) self.parent.visible = false;
   };

@@ -1031,6 +1031,12 @@ class Locked:
     def gone(self, widget, tabs=()):
         return self.host.read(lambda: self._maker().gone(widget, tabs))
 
+    def feeding(self, matrix_id):
+        return self.host.read(lambda: self._maker().feeding(matrix_id))
+
+    def routes(self, *args):
+        return self.host.read(lambda: self._maker().routes(*args))
+
 
 HELD = "Another controller is editing the layout"     # why a page is refused while another has the turn
 

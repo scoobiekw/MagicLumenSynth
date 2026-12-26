@@ -77,6 +77,9 @@ Group or module too. A tick means the control is on a page already: tap the tick
 **Make your own pages.** **Pages…** makes a new page or tab, copies a page, and changes a page's name, color and place in the
 menus.
 
+**Add a control to the Source panel.** A control of one source shows only while that source is chosen, so two sources'
+controls can stand in the same place: Pattern One's pattern menu and Pattern Two's, say.
+
 **Start from blank.** **Pages… > Start from blank** hides every page and gives you one empty page to fill from the Library. It
 takes Perform's place at the top left. The hidden pages are listed at the bottom of **Pages…**: tap one to show it again. What
 you add to the patch later doesn't appear on a page by itself; find it in the Library under **Not on a page yet**.

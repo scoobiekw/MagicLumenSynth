@@ -538,3 +538,77 @@ def test_a_strip_edited_before_the_timing_popout_keeps_its_tempo_buttons_working
     for k, address in enumerate(("halve_tempo", "double_tempo", "resync")):
         w = shown[f"perform/button/{address}"]
         assert (w["kind"], w["bind"], w["frame"]) == ("button", {"address": f"/lumensynth/{address}"}, [794 + 76 * k, 696, 70, 52])
+
+
+# --- a control added to the Source panel goes with its source
+
+def shown_for(tree, node):
+    """The Matrix input the group `node` stands in is shown for, or None where it is on its page's own group."""
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        stack += n[5]
+        if any(c is node for c in n[5]):
+            boxes = [b for k in walked(tree) for b in k[5] if layout_tree._name(b) == layout_tree._name(n) + "_routes"]
+            return int(layout_tree._prop(boxes[0], "tag").rsplit("input ", 1)[1]) if boxes else None
+    raise AssertionError("not in the tree")
+
+
+def walked(tree):
+    out = [tree]
+    for n in out:
+        out += n[5]
+    return out
+
+
+def input_of(rig, iid):
+    (n,) = rig.maker.feeding("sources")[iid]
+    return n
+
+
+@pytest.mark.parametrize("dropdown", [True, False])
+def test_two_patterns_pickers_in_one_place_on_the_source_panel_each_show_for_their_own_source(rig, dropdown):
+    section, ids = None, {}
+    for iid in ("gen_spiral", "gen_circles"):
+        section, _ = do(rig, section, page=NEST, do="add", bind={"address": f"/lumensynth/{iid}/pattern"}, at=[880, 456])
+        ids[iid] = next(w["id"] for w, _ in added(rig, section, NEST) if w["id"] not in ids.values())
+        if dropdown:
+            section, _ = do(rig, section, page=NEST, do="kind", id=ids[iid], kind="choice", popout=True)
+    assert "inputs" not in json.dumps([w for w, _ in added(rig, section, NEST)])     # by the wires, so nothing stored goes stale
+    tree, nodes, notes = serve(rig, section)
+    assert notes == [] and input_of(rig, "gen_spiral") != input_of(rig, "gen_circles")
+    for iid, wid in ids.items():
+        panels = [n for n in nodes[wid] if layout_tree._name(n).endswith(touchosc_export.PICKS)]
+        assert len(panels) == dropdown and all(shown_for(tree, n) is None for n in panels)      # over the whole page
+        others = [n for n in nodes[wid] if n not in panels]
+        assert others and {shown_for(tree, n) for n in others} == {input_of(rig, iid)}
+
+
+def test_a_float_and_a_pad_go_with_their_source_and_other_modules_controls_stay(rig):
+    section, _ = do(rig, None, page=NEST, do="add", bind={"address": "/lumensynth/gen_circles/zoom"}, at=[600, 400])
+    section, _ = do(rig, section, page=NEST, do="add", bind={k: f"/lumensynth/gen_circles/offset_{k}" for k in "xy"}, at=[700, 400])
+    section, _ = do(rig, section, page=NEST, do="add", bind={"address": HUE}, at=[100, 400])     # of a Group that is a source
+    section, _ = do(rig, section, page=NEST, do="add", bind={"address": "/lumensynth/crossfader/crossfade"}, at=[300, 400])
+    tree, nodes, notes = serve(rig, section)
+    got = {json.dumps(w["bind"]): {shown_for(tree, n) for n in nodes[w["id"]]} for w, _ in added(rig, section, NEST)}
+    assert notes == [] and sorted(map(str, got.values())) == sorted(
+        map(str, [{input_of(rig, "gen_circles")}] * 2 + [{input_of(rig, "uvc1_color")}] + [{None}]))
+
+
+def test_the_same_controls_on_another_page_are_always_shown(rig):
+    section, _ = do(rig, None, do="add", bind={"address": "/lumensynth/gen_circles/pattern"}, at=[400, 300])
+    tree, nodes, _ = serve(rig, section)
+    (w, _), = added(rig, section)
+    assert {shown_for(tree, n) for n in nodes[w["id"]]} == {None}
+
+
+def test_a_whole_card_added_goes_with_its_source_in_one_piece(rig):
+    pp = rig.maker.pp
+    offered = layout_builder.offers(pp.patch, pp.instances)
+    whole = next(w["id"] for w in offered.wholes if w["kind"] == "module" and w["id"] == "gen_circles")
+    section, _ = layout_builder.edit(None, rig.fresh, {"page": NEST, "do": "add", "whole": whole, "at": [40, 400]}, offered)
+    tree, nodes, notes = serve(rig, section)
+    every = [n for w, _ in added(rig, section, NEST) for n in nodes[w["id"]] if not layout_tree._name(n).endswith(touchosc_export.PICKS)]
+    homes = {id(k) for k in walked(tree) for c in k[5] if any(c is n for n in every)}
+    assert notes == [] and len(every) > 10 and len(homes) == 1       # its Bypass finds its card beside it
+    assert {shown_for(tree, n) for n in every} == {input_of(rig, "gen_circles")}
