@@ -159,6 +159,8 @@ class Scene:
             g.scene_now = args[0]
         elif kind == "set":
             g.scene_set(g.self, args[0], args[1])
+        elif kind == "turn":
+            g.scene_set(self.find(args[0]), "x", args[1])
         elif kind == "notify":
             g.self.notify(g.self, args[0], self.table(args[1]))
         elif kind == "osc":

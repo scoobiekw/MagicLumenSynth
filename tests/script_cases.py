@@ -82,6 +82,11 @@ def hand(key, v):
     return ("set", key, v)
 
 
+def turn(name, x):
+    """Another control of the scene, `name`, set to `x`."""
+    return ("turn", name, x)
+
+
 def press():
     return hand("x", 1)
 
@@ -837,6 +842,11 @@ case("BAR", "the page button pops the source's page out over Perform, its faders
     notify("bus", "page1_preview"), update(),
     expect({"fader.notified": [["target", [2, 2, 0, 0, 1]]], "bar_tab_label.text": "Cam 2 (Preview)"}, sent=[[SYNC, ["cam2"]]]),
     notify("pop"), expect(SHUT, sent=[]), update(), expect({"bar_tab_box.alpha": 0.5, "bar_tab.tag": "pop"})], elsewhere=around)
+control, around = popping()
+case("BAR", "another tab picked closes the popout, and the button follows that tab", control, [
+    init(), update(), notify("pop"), update(), expect({"page4.visible": True}),
+    turn("tabs", 1), update(), expect({**SHUT, "bar_tab.visible": False}),
+    turn("tabs", 0), update(), expect({"page4.visible": False, "bar_tab_label.text": "Cam 1"})], elsewhere=around)
 control, around = popping()
 case("BAR", "any page picked closes the popout", control, [
     init(), update(), notify("pop"), update(), notify("close"), expect(SHUT)], elsewhere=around)

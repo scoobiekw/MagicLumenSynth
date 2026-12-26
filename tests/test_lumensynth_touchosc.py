@@ -3434,6 +3434,7 @@ def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
       inputs = make("menu_inputs", root, {visible = false}); setupm = make("menu_setup", root, {visible = false})
       opener = make("bar_inputs", bar, {tag = "open:menu_inputs"})
       tile = make("setup_tabs_3_go", setupm, {tag = "go:0:setup_tabs:2"})
+      bar.notify = function(self, key) told = key end
     """)
     menu, bar = te.MENU_SCRIPT, te.BAR_SCRIPT
     g = lua.globals()
@@ -3453,6 +3454,7 @@ def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
     g.tile["values"]["x"] = 1
     tile.onValueChanged("x")
     assert (g.master["values"]["x"], g.setup_tabs["values"]["x"], g.inputs.visible) == (0, 2, False)
+    assert g.told == "close"                                         # what the bar had popped out goes too
     bar_env.update()
     assert g.bar.children[3].color.a == 1 and g.bar.children[1].color.a == touchosc_export.TAB_OFF
     assert (g.tab.visible, g.tab.tag, g.tab_label["values"]["text"]) == (True, "go:0:setup_tabs:2", "NDI PTZ")

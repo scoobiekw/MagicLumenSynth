@@ -101,6 +101,7 @@ function run(c) {
       else if (kind === "update") { if (env().update) env().update(); }
       else if (kind === "at") now = a[0];
       else if (kind === "set") self.set(a[0], a[1]);
+      else if (kind === "turn") find(a[0]).set("x", a[1]);
       else if (kind === "notify") self.notify(a[0], a[1] === null ? undefined : a[1]);
       else if (kind === "osc") {
         const message = [a[0], a[1].map(v => ({type: typeof v === "string" ? "s" : "f", value: v}))];
