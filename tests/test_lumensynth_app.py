@@ -28,6 +28,7 @@ MMS_ROOT = os.path.join(ROOT, "reference")    # Magic Moire Studio, as the tests
 import app_state  # noqa: E402
 import app_window  # noqa: E402
 from gl_context import check_context  # noqa: E402
+from lumensynth import address_note  # noqa: E402
 from lumensynth import app as lumen_app  # noqa: E402
 from lumensynth import blends  # noqa: E402
 from lumensynth import bundled  # noqa: E402
@@ -298,6 +299,18 @@ def test_a_fresh_settings_folder_shows_the_first_run_note_until_it_is_dismissed(
         assert json.loads((app.folder / first_run.FILE).read_text(encoding="utf-8")) == {"dismissed": True}
     finally:
         (app.folder / first_run.FILE).unlink(missing_ok=True)       # the module's other tests start fresh
+
+
+def test_the_note_on_04s_addresses_is_shown_until_dismissed(app):
+    path = app.folder / address_note.FILE
+    assert app.json("/api/config")["address_note"] is None          # a new install's folder
+    path.unlink(missing_ok=True)
+    try:
+        assert app.json("/api/config")["address_note"] == {"text": address_note.TEXT}
+        assert app.post("/api/address_note/dismiss", {}) == {"ok": True}
+        assert app.json("/api/config")["address_note"] is None
+    finally:
+        address_note.dismiss(str(app.folder))
 
 
 def test_file_settings_keeps_the_ports_for_the_next_start_and_says_which_the_command_line_gave(app):

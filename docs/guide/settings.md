@@ -31,7 +31,8 @@ These are the ports the app uses, unless you change them.
 ## OSC addresses
 
 Version 0.4 changed the spelling of some addresses: `centre_x` became `center_x`, for example. If a controller was set up for
-0.3 or earlier and its faders no longer follow the app, tick **Use 0.3 and earlier OSC addresses** in the **Connections** tab.
+0.3 or earlier and its faders no longer follow the app, tick **Use 0.3 and earlier OSC addresses** in the **Connections** tab. The notice
+about this at the top of the window, the first time you open 0.4 after an earlier version, has a button that takes you there.
 [OSC](api-osc.md#addresses-from-03-and-earlier) lists the changes.
 
 ## Updates
