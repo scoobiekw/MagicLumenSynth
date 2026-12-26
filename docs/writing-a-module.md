@@ -478,7 +478,7 @@ finished example and not the files you wrote in `lumensynth/modules`.
 
 | Module | Output | What it gives | Parameters |
 |---|---|---|---|
-| `swatch` | `picture` | a flat color, in premultiplied linear light | `r`, `g`, `b`, `a`, `split` |
+| `swatch` | `picture` | a flat color, given in **sRGB** from 0 to 1. The wire carries it as linear light, premultiplied by `a`, so work out what you expect from that | `r`, `g`, `b`, `a`, `split` |
 | `markers` | `picture` | colored squares at known places | none |
 | `phase_source` | `phase`, and `pair` for two phases | a field whose value you know at every pixel | `freq_x`, `freq_y`, `seam`, `amplitude`, `coverage` |
 
@@ -721,7 +721,7 @@ What each name is:
 | Name | What it is |
 |---|---|
 | `resolution` | The canvas's width and height, in px (half that at [Half size](#bypass-and-half-size)). |
-| `seed` | The instance's own whole number, from 0 to 2147483647. Start any randomness from it, so two instances differ and a patch always looks the same. |
+| `seed` | The instance's own whole number, from 0 to 2147483647. Start any randomness from it, so two instances differ and a patch always looks the same ([Randomness](#randomness)). |
 | `time`, `beat`, `bpm`, `beats_per_bar` | The clocks. Naming one stops the module holding ([below](#holding-still)). Use a rate parameter for movement. |
 | `in_<port>`, `plug_<port>`, `kind_<port>`, `pair_<port>` | An input's wire, whether it is wired, its `KIND_...`, and whether it carries two phases. |
 | `in_<row>1`, `in_<row>2`, ... | A growing input's ports, numbered from 1, each with its own `plug_`, `kind_` and `pair_`. A `per_port` parameter on that row is numbered the same way: `<parameter>1`, `<parameter>2`. |
@@ -779,6 +779,23 @@ Call it with a place in pixels, y up as `gl_FragCoord` has it: `bilinear(p, ivec
 `texelFetch` outside the picture gives you nothing you can rely on, so decide what shows there. Repeating the edge pixel, as
 `clamp` does here, is the usual choice. If your module can pull the edges far into the frame, give the performer an **Edge** choice,
 as Displace and Geometry do (clamp, mirror, repeat or black).
+
+#### Randomness
+
+Mix the seed up in whole numbers first. A float holds only its first 24 bits, so `fract(float(seed) * 0.618)` gives 0 for almost
+every instance. This gives a number from 0 up to 1:
+
+```glsl
+float random(uint n)
+{
+    n = (n ^ (n >> 16)) * 0x45d9f3bu;
+    n = (n ^ (n >> 16)) * 0x45d9f3bu;
+    n ^= n >> 16;
+    return float(n >> 8) / 16777216.0;
+}
+```
+
+Call it with `random(uint(seed))`, and `random(uint(seed) + 1u)` for a second number.
 
 #### What each kind holds
 
@@ -851,7 +868,9 @@ pass for it on those frames: what reads it reads that input's wire.
   A field-driven float is fine here: while something is wired into it, the module draws. A rate's neutral value is 0, and it
   counts only while both its speed and its position are 0. A rate that has moved and then stopped isn't neutral, so the module
   goes on drawing. Leave out what changes nothing while the others are neutral, such as a tint's
-  colors while its amount is 0, or a rate that only moves an effect whose amount is 0.
+  colors while its amount is 0, or a rate that only moves an effect whose amount is 0. **Each neutral value must also be the
+  parameter's default** (`tests/test_lumensynth_neutral_rest.py` checks). So this suits a module that does nothing until it is
+  touched. One that shows its effect as soon as it is added has no `rests`.
 - **A module that cuts**: `"cuts": true` on the Mixer, whose inputs' `unread` already say which side is
   out of the picture at each end of the crossfade. A condition adds what else must hold:
   the Compositor cuts to its one showing layer only at `{"parameter": "opacity", "at": 1}` and in a
@@ -929,6 +948,8 @@ Two more things keep old patches working:
 
 - Start each shader with a comment that says what it draws, how, in which units, and what happens
   unplugged. `lumensynth/modules/twirl/twirl.frag` is a good model.
+- Take names from [GLOSSARY.md](../GLOSSARY.md), for parameters too. Some words already mean something else in the app: a **warp**
+  is a Mapping's mesh and a **fringe** is one cycle of a pattern. If another module has the same control, use its name.
 - Write tips for a performer: what they will see, and what the ends of the range do.
 - In Python, import one name per line. Ruff checks it.
 - Write issue numbers as `#N` for this repo, and `scoobiekw/MagicMoireStudio#N` for the old one.
