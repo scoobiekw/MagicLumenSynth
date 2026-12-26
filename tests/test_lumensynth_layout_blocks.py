@@ -91,3 +91,10 @@ def test_a_free_block_stands_as_the_user_put_it():
     frames, controls, _ = lb.arrange([block], AREA)
     x, y = frames["b"][0] + lb.PAD, frames["b"][1] + lb.PAD
     assert controls["b", "f0"] == (x + 300, y + 10, 44, 120) and controls["b", "f1"] == (x + 20, y + 40, 60, 200)
+
+
+def test_a_row_of_few_controls_takes_more_of_the_page_than_it_likes():
+    _, controls, _ = lb.arrange([Block("clip", "source", (*faders(3), Control("mine", "fader", size=(50, 200))))], AREA)
+    liked = lb.SIZES["fader"][1][0]
+    assert [controls["clip", f"f{k}"][2] for k in range(3)] == [lb.ROOMY * liked] * 3
+    assert controls["clip", "mine"][2] == 50                                    # but one the user sized

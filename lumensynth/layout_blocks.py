@@ -25,6 +25,7 @@ PAGE, POPOUT = SHOWS = ("page", "popout")
 SIZES = {"fader": ((44, 120), (64, 256), True), "wheel": ((44, 120), (64, 256), True), "rocker": ((44, 120), (64, 256), True),
          "xy": ((120, 120), (256, 256), True), "joystick": ((120, 120), (256, 256), True), "color": ((194, 200), (300, 256), True),
          "button": ((64, 44), (96, 48), False), "dropdown": ((112, 44), (160, 56), False), "text": ((96, 44), (200, 44), False)}
+ROOMY = 2                                # how many times the width it likes a control takes where a row has width to spare
 STEP = 56                                # a choice's step, the least and what it likes
 
 
@@ -176,8 +177,11 @@ def _inside(block, frame):
             y += high + GAP
         return out
     columns = _columns(block, h)
-    wides = _shared([max(c.sizes()[0][0] for c in col) for col in columns], [max(c.sizes()[1][0] for c in col) for col in columns],
-                    w - GAP * (len(columns) - 1)) if columns else []
+    likes = [max(c.sizes()[1][0] for c in col) for col in columns]
+    room = w - GAP * (len(columns) - 1)
+    wides = _shared([max(c.sizes()[0][0] for c in col) for col in columns], likes, room) if columns else []
+    if sum(wides) < room:                               # a row of few controls: wider ones, not an empty page
+        wides = _shared(wides, [v if all(c.size for c in col) else v * ROOMY for v, col in zip(likes, columns)], room)
     for col, wide in zip(columns, wides):
         at = y
         highs = _shared([c.sizes()[0][1] for c in col], [h if c.sizes()[2] else c.sizes()[1][1] for c in col], h - GAP * (len(col) - 1))
