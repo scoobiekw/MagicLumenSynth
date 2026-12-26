@@ -169,9 +169,11 @@ class _Panel:
         if c.shown == "choice":
             out.append(tx.label(f"{name}_name", c.name, (x, y, w, NAME_H), 12, follow=tx._follow(slots, [c.name])))
             frame = (x, y + NAME_H, w, h - NAME_H)
+        out += tx._item_nodes(self.pp, self.name, (ITEMS[c.shown], *slots), frame, self.colour)
         if c.shown == "dropdown":
             over = [tx._picker_panel(self.pp, name, slots[0], frame, self.colour, self.size)]
-        return out + tx._item_nodes(self.pp, self.name, (ITEMS[c.shown], *slots), frame, self.colour), over
+            out = [n.replace(_script(tx.TIMING_SCRIPT), _script(tx.TIMING_SCRIPT + tx.CARD_SCRIPT)) for n in out]    # in the tab's colour
+        return out, over
 
     def popout(self, block, frame):
         """(the button of a Block that is a popout; what it opens, over the whole panel)."""
@@ -180,7 +182,7 @@ class _Panel:
 
         def button(name, text, frame):
             return [tx.node("BUTTON", name, frame, [tx.prop("color", "c", self.colour), tx.prop("buttonType", "i", 0), tx.prop("tag", "s", panel),
-                                                    tx.prop("script", "s", tx.TIMING_SCRIPT + tx.CARD_SCRIPT)],
+                                                    _script(tx.TIMING_SCRIPT + tx.CARD_SCRIPT)],
                             values=tx.value("x", 0) + tx.value("touch", "false")), tx.label(f"{name}_label", text, frame, 15)]
         dark = [tx.prop("color", "c", tx.PANEL_COLOUR), tx.prop("outline", "b", False)]
         kids = [tx.node("BUTTON", f"{panel}_shield", (0, 0, w, h), [*dark, tx.prop("buttonType", "i", 0), tx.prop("background", "b", False)],
@@ -190,6 +192,10 @@ class _Panel:
                 *button(f"{panel}_close", "Close", (w - tx.MARGIN - tx.TAKE_W, tx.GAP, tx.TAKE_W, tx.BUTTON)),
                 *self.laid([dataclasses.replace(block, show=layout_blocks.PAGE)], self.opened)]
         return button(name, title, frame), [_group(panel, (0, 0, w, h), False, kids)]
+
+
+def _script(text):
+    return tx.prop("script", "s", text)
 
 
 def _group(name, frame, shown, children):
@@ -234,6 +240,6 @@ def nodes(pp, name, inst, ports, colour):
             lines.append(f"{p.number} {panel.name} {t} {len(panel.targets)} {ids}")
     out.append(tx.node("BOX", f"{name}_routed", (0, y, 1, 1), [
         tx.prop("color", "c", colour), tx.prop("background", "b", False), tx.prop("interactive", "b", False), tx.prop("visible", "b", False),
-        tx.prop("tag", "s", "\n".join(lines)), tx.prop("script", "s", tx.ROUTED_SCRIPT)],
+        tx.prop("tag", "s", "\n".join(lines)), _script(tx.ROUTED_SCRIPT)],
         messages="".join(tx.osc(a, "ANY", receive=True, send=False) for a in crosspoints)))
     return out + panels

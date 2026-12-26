@@ -1673,11 +1673,11 @@ B.ROUTED = (self, env) => {        // shows, of the panels beside it, the one of
       else for (const [, a, n] of line.matchAll(/(\S+)=(\d+)/g)) { crosspoints.push(lower(a)); routed[crosspoints.length] = +n; }
     }
   }
-  function tell(group, value, close) {
+  function tell(group, value) {
     for (const c of group.children) {
       if (!/_(popout|picker_panel)$/.test(c.name)) { c.notify("target", value); continue; }
-      if (close) c.visible = false;
-      tell(c, value, close);
+      c.visible = false;
+      tell(c, value);
     }
   }
   function show(ask) {
@@ -1687,7 +1687,7 @@ B.ROUTED = (self, env) => {        // shows, of the panels beside it, the one of
       if (p) p.visible = !!mine && name === mine[0];
     }
     if (mine) {
-      tell(self.parent.findByName(mine[0]), [mine[1], mine[2], ...colour], shown !== n);
+      tell(self.parent.findByName(mine[0]), [mine[1], mine[2], ...colour]);
       if (ask) sendOSC(SYNC, ...mine[3]);
     }
     shown = n;

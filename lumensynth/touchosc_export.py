@@ -2491,7 +2491,8 @@ ROUTED_SCRIPT = """\
 -- the one of the input that the output of the tab picked routes. Its tag: each tab's crosspoint and the input it routes,
 -- "<address>=<n> ...", then a line per input with a panel, "<n> <panel> <t> <of> <id>,...": the inputs of one kind
 -- share a panel, whose controls, those in its popouts too, it points at the t-th of its `of` (notify "target" {t, of, r, g,
--- b}, as a tab row does). For another source it closes those popouts and asks the host for the source's values (<id>, ...).
+-- b}, as a tab row does), closing those popouts: a tab picked, or the page popped out, opens on the panel itself. For another
+-- source it asks the host for the source's values (<id>, ...).
 local crosspoints, routed, sources = {}, {}, {}
 local active, colour, shown = 1, {}, nil
 
@@ -2509,12 +2510,12 @@ local function parse()
   end
 end
 
-local function tell(group, value, close)
+local function tell(group, value)
   for i = 1, #group.children do
     local c = group.children[i]
     if string.find(c.name, "_popout$") ~= nil or string.find(c.name, "_picker_panel$") ~= nil then
-      if close then c.visible = false end
-      tell(c, value, close)
+      c.visible = false
+      tell(c, value)
     else
       c:notify("target", value)
     end
@@ -2529,7 +2530,7 @@ local function show(ask)
     if p ~= nil then p.visible = mine ~= nil and source[1] == mine[1] end
   end
   if mine ~= nil then
-    tell(self.parent:findByName(mine[1]), {mine[2], mine[3], colour[1], colour[2], colour[3]}, shown ~= n)
+    tell(self.parent:findByName(mine[1]), {mine[2], mine[3], colour[1], colour[2], colour[3]})
     if ask then
       local ids = {}
       for id in string.gmatch(mine[4], "[^,]+") do ids[#ids + 1] = id end

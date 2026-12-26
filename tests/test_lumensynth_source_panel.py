@@ -4,19 +4,29 @@ import copy
 import os
 import re
 import sys
+import time
 
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 pytest.importorskip("moderngl")
+import page_probe  # noqa: E402
+from controller_browser import canvas_drag  # noqa: E402
+from controller_browser import in_a_browser  # noqa: E402
+from controller_browser import until_true  # noqa: E402
+from controller_browser import wait_for_the_layout  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth import controller_layout  # noqa: E402
 from lumensynth import layout_tree  # noqa: E402
 from lumensynth import source_panel  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import touchosc_wire  # noqa: E402
+from lumensynth import web_controller  # noqa: E402
+from lumensynth.osc import OscServer  # noqa: E402
+from lumensynth.served_layout import ServedLayout  # noqa: E402
 from test_lumensynth_performance_instrument import ctx  # noqa: E402, F401
 from test_lumensynth_performance_instrument import host  # noqa: E402
 
@@ -219,6 +229,12 @@ def test_the_top_bars_popout_has_room_for_every_panel(layouts):
             assert not re.search(r"_in|_salvo|_filterset", name(panel).partition("_")[2])
 
 
+@pytest.mark.parametrize("which", PATCHES)
+def test_the_whole_layout_keeps_to_the_node_budget(layouts, which):
+    """A panel for each kind of source is about as many controls again as today's one that they share."""
+    assert layout_tree.count(touchosc_wire.tree(layouts[which][2][True])) < controller_layout.NODE_BUDGET
+
+
 def test_a_page_the_user_edited_stays_as_it_was_and_another_pages_edits_leave_the_panel(layouts, monkeypatch):
     patch, instances, made = layouts["the instrument"]
     doc = layout_tree.from_tree(touchosc_wire.tree(made[False]))
@@ -235,3 +251,76 @@ def test_a_page_the_user_edited_stays_as_it_was_and_another_pages_edits_leave_th
     tree = touchosc_wire.tree(xml)
     layout_tree.arrange(tree, other[controller_layout.FIELD])
     assert len(panels(page_of(tree))) == len(panels(source_page(xml)))
+
+
+SEEN = """window.__seen = test => { const out = [], go = n => { if (!n.visible) return; out.push(n); n.children.forEach(go); };
+  go(__lumen.root); const n = out.findLast(test); if (!n) return null;
+  const s = document.getElementById('stage').getBoundingClientRect(), r = n.el.getBoundingClientRect(), k = 1024 / s.width;
+  return [(r.left - s.left) * k, (r.top - s.top) * k, r.width * k, r.height * k]; }; true"""
+
+
+@in_a_browser
+def test_popped_out_over_perform_it_plays_each_source_routed_in_the_tabs_colour(ctx, monkeypatch):  # noqa: F811
+    """On the page: the top bar's popout stays open as another source is routed, a fader there plays that one alone, a
+    dropdown has the tab's colour, and it opens again on the source's faders with its colours closed."""
+    monkeypatch.setattr(source_panel, "ON", True)
+    with host(ctx) as h:
+        h.load_patch(bundled.read(NAME))
+        inputs = {h.graph.instances[MATRIX].wires[p.id][0]: p.number for p in h.graph.instances[MATRIX].manifest.inputs
+                  if p.id in h.graph.instances[MATRIX].wires}
+        served = ServedLayout(lambda: web_controller.patch_layout(h, NAME), lambda: 1)
+        served.refresh()
+        wc = web_controller.WebController(h, OscServer(h), "QNDRVR", served)
+        assert wc.start(0, bind="127.0.0.1"), wc.error
+        clock = [0.0]
+
+        def until(b, expression, why):
+            end = time.monotonic() + 30
+            while not b.evaluate(expression) and time.monotonic() < end:
+                clock[0] += 1 / 30
+                h.set_time(clock[0])
+                h.run_frame()
+                time.sleep(0.02)
+            until_true(b, expression, timeout=1, why=why)
+
+        def press(b, test):
+            x, y, w, high = b.evaluate(f"__seen(n => {test})")
+            canvas_drag(b, (x + w / 2, y + high / 2), (x + w / 2, y + high / 2), steps=1)
+        try:
+            with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k=QNDRVR", size=(1100, 860), gpu=False) as b:
+                wait_for_the_layout(b)
+                assert b.evaluate(SEEN)
+                fader = "n.type === 'FADER' && /_panel\\d+_%s$/.test(n.name)"
+                until(b, "!!__seen(n => n.name === 'bar_tab')", "the bar has no button for the source")
+                press(b, "n.name === 'bar_tab'")
+                until(b, "__lumen.root.findByName('pop_back', true).visible", "the popout never opened")
+                for source, played in (("clip2", "speed"), ("gen_circles", "spacing")):
+                    # whichever output of the Matrix the tab's bus has: its name isn't what is tested
+                    for out in [p.id for p in h.graph.instances[MATRIX].manifest.outputs][:8]:
+                        h.apply_control_message(f"/lumensynth/{MATRIX}/{out}", [inputs[source]])
+                    until(b, f"!!__seen(n => {fader % played})", f"{source} routed: not on the popout")
+                    was = {k: v for k, v in h.controls() if k.endswith(f"/{played}")}
+                    x, y, w, high = b.evaluate(f"__seen(n => {fader % played})")
+                    assert y + high <= touchosc_export.LEVEL_Y
+                    canvas_drag(b, (x + w / 2, y + high * 0.6), (x + w / 2, y + high * 0.3))
+                    end = time.monotonic() + 30
+                    while (now := {k: v for k, v in h.controls() if k.endswith(f"/{played}")}) == was and time.monotonic() < end:
+                        clock[0] += 1 / 30
+                        h.set_time(clock[0])
+                        h.run_frame()
+                        time.sleep(0.02)
+                    assert [k for k in now if now[k] != was[k]] == [f"/lumensynth/{source}/{played}"]
+                same = """(() => { const c = n => [n.color.r, n.color.g, n.color.b].map(v => v.toFixed(3)).join(); const all = [], go = n => { if (!n.visible) return;
+                    all.push(n); n.children.forEach(go); }; go(__lumen.root); const pick = all.find(n => /_panel\\d+_pattern_picker$/.test(n.name));
+                    return !!pick && c(pick) === c(all.find(n => /_panel\\d+_spacing$/.test(n.name))); })()"""
+                until(b, same, "the dropdown isn't in the tab's colour")
+                press(b, "n.type === 'LABEL' && n.vals.text === 'Colors'")
+                until(b, "!!__seen(n => /_colors_popout$/.test(n.name))", "the colours never opened")
+                press(b, "n.name === 'bar_tab'")
+                until(b, "!__lumen.root.findByName('pop_back', true).visible", "the popout never closed")
+                press(b, "n.name === 'bar_tab'")
+                until(b, "__lumen.root.findByName('pop_back', true).visible", "the popout never opened again")
+                assert b.evaluate("__seen(n => /_colors_popout$/.test(n.name))") is None
+                assert b.evaluate(f"!!__seen(n => {fader % 'spacing'})")
+        finally:
+            wc.stop()
