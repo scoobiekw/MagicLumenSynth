@@ -25,7 +25,7 @@ Try it in a browser on the same computer: `http://127.0.0.1:9109/lumensynth`. If
 | Attribute | Meaning |
 |---|---|
 | `FULL_PATH` | Its OSC address |
-| `TYPE` | `f` a number, `i` a whole number, `s` a choice, colour or text, `T` a toggle, `I` a Trigger |
+| `TYPE` | `f` a number, `i` a whole number, `s` a choice, color or text, `T` a toggle, `I` a Trigger |
 | `VALUE` | Its value now |
 | `RANGE` | `MIN` and `MAX`, or `VALS` for a choice |
 | `ACCESS` | 3: read and write. 2: write only |

@@ -250,7 +250,7 @@ def _values(p):
         return ", ".join(f"<code>{esc(c)}</code>" for c in p.choices)
     if p.range:
         return esc(f"{_number(p.range[0])} to {_number(p.range[1])}" + (f" {p.unit}" if p.unit else ""))
-    return {"toggle": "on or off", "trigger": "a Trigger", "color": "a colour, <code>#rrggbb</code>"}.get(p.type, esc(p.type))
+    return {"toggle": "on or off", "trigger": "a Trigger", "color": "a color, <code>#rrggbb</code>"}.get(p.type, esc(p.type))
 
 
 def _default(p):

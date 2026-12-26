@@ -64,7 +64,7 @@ display or received over NDI or OMT: when one starts, editing stops at once, and
 | Resize it | Select it, then drag a corner |
 | Turn a fader or a row of buttons | **Turn** |
 | Make a fader a wheel, or a row of buttons a grid or a dropdown | **Kind…** |
-| Change what it plays, its name or its colour | **Edit…** |
+| Change what it plays, its name or its color | **Edit…** |
 | Change one tab and leave the others | Press **All tabs**, so it says **This tab** |
 | Go to another page or tab | **Play**, tap the page or tab, then **Arrange** |
 | Take back a step | **Undo** |
@@ -74,7 +74,7 @@ module. The buttons at the top show one type, such as **Faders**. The search loo
 yet** shows what you haven't used. Drag a control onto the page, or tap it to put it in the middle. You can drag a whole
 Group or module too. A tick means the control is on a page already: tap the tick to go to it.
 
-**Make your own pages.** **Pages…** makes a new page or tab, copies a page, and changes a page's name, colour and place in the
+**Make your own pages.** **Pages…** makes a new page or tab, copies a page, and changes a page's name, color and place in the
 menus.
 
 **Start from blank.** **Pages… > Start from blank** hides every page and gives you one empty page to fill from the Library. It

@@ -78,7 +78,7 @@ These have caught people out.
 
 **Manifests**
 
-- **A misspelt key is ignored.** Nothing warns you. If a key seems to do nothing, check its spelling against
+- **A misspelled key is ignored.** Nothing warns you. If a key seems to do nothing, check its spelling against
   [the manifest's keys](../writing-a-module.md#the-manifest).
 - **`rests` looks at the parameter, not at a field wired into it.** An effect whose resting parameter has a field wired in still
   rests while the slider is at the low end.
@@ -94,8 +94,8 @@ A module's shader can include these files from `shaders/`. Changing one changes 
 |---|---|
 | `MoireField.glsl` | The 17 patterns, and the first six blend modes |
 | `LumenMask.glsl`, `LumenBlend.glsl`, `LumenReveal.glsl` | The other blend modes |
-| `LumenLight.glsl` | A Light's spectrum, and colours outside the display's range |
-| `LumenKey.glsl` | How Key and Tracker match a colour |
+| `LumenLight.glsl` | A Light's spectrum, and colors outside the display's range |
+| `LumenKey.glsl` | How Key and Tracker match a color |
 | `LumenSource.glsl` | Placing a received picture on the canvas |
 | `LumenPaint.glsl` | Edges' Paint and Watercolour's Painted wash: the edge flow and the anisotropic Kuwahara filter |
 
@@ -103,7 +103,7 @@ A module's shader can include these files from `shaders/`. Changing one changes 
 
 - **A new module goes in several lists.** The hold and mix tests, and `choice_order.json`, each name every module they cover.
   [The checklist](../writing-a-module.md#pull-request-checklist) has them all.
-- **Credit GLSL you adapted** in a comment at the top of the shader. If its licence asks for a notice, add that to
+- **Credit GLSL you adapted** in a comment at the top of the shader. If its license asks for a notice, add that to
   [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). The tests check packages there, but can't check shaders.
 
 ## Test

@@ -13,7 +13,7 @@
 
 What to look for, with music playing: **Spectrum** shows the sound's frequencies left to right,
 bright where it is loud. **Grid** breathes with the bass, twitches with the highs and changes
-colour with the mids. **Audio rings** pushes a ring outwards where the spectrum is loud, low notes
+color with the mids. **Audio rings** pushes a ring outwards where the spectrum is loud, low notes
 at the bottom and high ones at the top, with the waveform across the middle. **Output** adds the
 two.
 

@@ -55,7 +55,7 @@ that you have, the module switches to it when the camera connects. If a fader wo
 
 ### Follow something in a picture
 
-The **Tracker** looks for a colour, brightness or movement in its picture. It publishes where that is and how much
+The **Tracker** looks for a color, brightness or movement in its picture. It publishes where that is and how much
 of it there is, as Measurements that a [Follower](performing.md#movement-modulators) can use. Start with the
 [hand as a controller](../patches/camera_hand.md) patch.
 
@@ -98,7 +98,7 @@ In the **Mapping** pane:
 ### Blend projectors
 
 Where two projectors overlap, a **soft edge** on each makes the light even. The Mapping pane's **blend helper** sets
-up a row or grid of projectors for you. **Blend check** shows a flat white or grey, so you can judge the overlap with
+up a row or grid of projectors for you. **Blend check** shows a flat white or gray, so you can judge the overlap with
 no picture in the way.
 
 The **Canvas** pane shows one picture with every projector's part drawn over it.

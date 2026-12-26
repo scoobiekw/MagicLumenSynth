@@ -13,8 +13,8 @@ What to look for: the **Source** Viewer, then five Viewers to its right:
 | Viewer | What you see |
 |---|---|
 | **Quad mirror** | the top-left quarter of the source folded into all four corners: symmetric both ways |
-| **Tiles, mirrored** | four by four tiles, each the mirror of its neighbour, with no seams |
-| **Spin off-centre** | the source shrunk and turning round a point up and to the left of the centre, the space round it filled with copies |
+| **Tiles, mirrored** | four by four tiles, each the mirror of its neighbor, with no seams |
+| **Spin off-centre** | the source shrunk and turning round a point up and to the left of the center, the space round it filled with copies |
 | **Stretch, clamped edges** | the source squeezed into a narrow band that slides left and right; outside it, its edge columns smear out as stripes |
 | **Sliding mirror** | a fold line down the middle; the picture slides through it, so the reflection changes while the fold stays put |
 
@@ -34,23 +34,23 @@ Source B (Pattern, circles) ─phase─►                                    �
 | **Stretch, clamped edges** | Scale X 0.35, Flip H, Edge clamp; Position X on a sine LFO over 4 bars, Depth 0.2 (−0.4 to 0.4) |
 | **Sliding mirror** | Mirror left to right, Edge mirror; Position X on a sine LFO over 8 bars, Depth 0.25 (−0.5 to 0.5) |
 
-The source: two Patterns of circles, centred off to the left (−0.3, −0.12) and (−0.1, 0.15),
+The source: two Patterns of circles, centered off to the left (−0.3, −0.12) and (−0.1, 0.15),
 into Interference with two spectral lines (532 and 633 nm). Their phases' difference makes
 curved fringes across the whole frame.
 
 ## Why it's built that way
 
 - **A lopsided source.** A mirror or a tile only shows if the picture isn't already symmetric.
-  The two ring centres sit off to the left, at different heights, so the source has no
+  The two ring centers sit off to the left, at different heights, so the source has no
   symmetry, and every fold or repeat in the Viewers is the Geometry's doing. The fringes also
   fill the whole frame, so there's no empty edge to hide what an edge mode does.
 - **Two spectral lines** (green and red) instead of white light: the fringes stay sharp and
-  coloured right across the frame, where white light would wash out to white away from the
-  centres.
+  colored right across the frame, where white light would wash out to white away from the
+  centers.
 - **The Geometry order**: position, then rotate (and spin), then scale, about the pivot; then the
   mirror fold, tiling, flips, and last the edge mode for whatever falls outside the source. So:
   - **Spin off-centre** turns round its **Pivot** (0.25, 0.3: frame-relative, from the top
-    left), not the centre. **Scale** 0.6 shrinks the picture so its edges come into view, and
+    left), not the center. **Scale** 0.6 shrinks the picture so its edges come into view, and
     **Edge repeat** fills the space with copies, so you can see the turning frame.
   - **Sliding mirror** moves Position X *before* the fold, so the picture slides while the fold
     line stays still.
@@ -66,12 +66,12 @@ curved fringes across the whole frame.
 
 - On **Tiles, mirrored**, set Edge to repeat: each tile is now a plain copy, and the seams
   between them show.
-- On **Spin off-centre**, set Pivot to (0.5, 0.5): the turn moves back to the centre. Then try
+- On **Spin off-centre**, set Pivot to (0.5, 0.5): the turn moves back to the center. Then try
   Edge black: the turning frame floats on black.
 - On **Quad mirror**, set Mirror to quad flipped: the same four-way mirror, each quarter turned
-  round, so the source's top-left corner meets at the centre and its middle sits in the corners.
+  round, so the source's top-left corner meets at the center and its middle sits in the corners.
 - For a kaleidoscope, wire a **Kaleidoscope** after Geometry: it has taken over Geometry's old
-  kaleidoscope mirror, with its own centre, turn and zoom, and the picture moving under it.
+  kaleidoscope mirror, with its own center, turn and zoom, and the picture moving under it.
 - On any of them, set **Weight** to 1 s, then change Position or Scale by hand: the change
   starts slowly, eases in and keeps its momentum, as if the picture had mass.
 

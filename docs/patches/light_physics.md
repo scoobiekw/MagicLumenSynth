@@ -7,8 +7,8 @@
 Three ideas about light that follow on from [Interference and
 polarization](interference_and_polarization.md):
 
-- **Coherence**: white light's interference colours only last a few orders, so a thin film is
-  coloured where it is thin and pale where it is thick.
+- **Coherence**: white light's interference colors only last a few orders, so a thin film is
+  colored where it is thin and pale where it is thick.
 - **Beats**: two spectral lines each make their own fringes; where the fringes are in step they
   add, where they are out of step they blur together, and the pattern of in and out repeats.
 - **Retardances add**: birefringent plates stacked along the same axis add their retardances, so
@@ -16,10 +16,10 @@ polarization](interference_and_polarization.md):
 
 | Viewer | What to look for |
 |---|---|
-| **Thin film** | a draining soap film: grey and white where it is thinnest at the top, then the orders' colours, fading to pastel where it is thick at the bottom; the bands swirl slowly |
-| **Two-line beats** | fine fringes, sharp in some places and blurred into each other's colours in others; the sharp and blurred zones slide across |
-| **One wedge** | a black band at the centre (zero retardance) and the same orders of colour either side |
-| **Wedge, plate, reversed wedge** | mostly one flat colour, the plate's alone; as an LFO changes the reversed wedge's thickness, bands sweep in and out across it |
+| **Thin film** | a draining soap film: gray and white where it is thinnest at the top, then the orders' colors, fading to pastel where it is thick at the bottom; the bands swirl slowly |
+| **Two-line beats** | fine fringes, sharp in some places and blurred into each other's colors in others; the sharp and blurred zones slide across |
+| **One wedge** | a black band at the center (zero retardance) and the same orders of color either side |
+| **Wedge, plate, reversed wedge** | mostly one flat color, the plate's alone; as an LFO changes the reversed wedge's thickness, bands sweep in and out across it |
 
 **Video Out** sends the Thin film.
 
@@ -45,15 +45,15 @@ One wedge ─polarization─► Sample ─► Plate (Polarizer) ─polarization�
 
 - **A Thin film module for the film.** It drains the film under gravity (thin at the top, Drain
   0.85) and swirls it, and sends the path difference its thickness makes, which Interference's
-  **Path** reads in nm as it is. White light then gives it the colours of the orders, washing out
-  where the path passes white light's coherence length, as a real thick film's colours do. The
+  **Path** reads in nm as it is. White light then gives it the colors of the orders, washing out
+  where the path passes white light's coherence length, as a real thick film's colors do. The
   [Soap film](soap_film.md) patch shows the module on its own, stirred.
 - **Reflected**, because a soap film is seen by the light it reflects: its front surface turns
   the light over, so the thinnest film is dark, not white. **Exposure −1** keeps the brightest
   orders from clipping to white.
 - **Two lines, 532 and 600 nm.** Each line makes fringes of its own spacing. Where they are in
   step, they look like one sharp set; where they are out of step, a bright fringe of one sits on
-  a dark fringe of the other, and the colours blur. They come back into step every λ₁λ₂/Δλ of
+  a dark fringe of the other, and the colors blur. They come back into step every λ₁λ₂/Δλ of
   path: 532 × 600 / 68, about 4700 nm. **Fringe spacing 40** (with nothing in Path, Interference
   draws straight tilt fringes, 40 of them across) gives enough path across the picture to show
   several beats, and the **Path offset** LFO slides them.
@@ -63,25 +63,25 @@ One wedge ─polarization─► Sample ─► Plate (Polarizer) ─polarization�
   a row are three plates stacked in the light.
 - **All fast axes at 45°.** Retardances add only along the same axis. Turned the same way, the
   wedge and the reversed wedge (Wedge angle 180: the same slope, the other way) cancel exactly,
-  leaving the 450 nm plate, which shows one flat colour: orange, in the Michel-Levy order. (The
+  leaving the 450 nm plate, which shows one flat color: orange, in the Michel-Levy order. (The
   model adds retardances along the sample's axis: a later Polarizer's own Fast axis counts only
   where nothing is wired into its Sample, so the stack is set up with all three at 45°.)
 - **The LFO on the reversed wedge** makes it thicker and thinner than the first, so their
-  slopes stop cancelling and the leftover wedge sweeps bands across the plate's colour. This is
+  slopes stop canceling and the leftover wedge sweeps bands across the plate's color. This is
   how a compensator in a polarizing microscope is used to measure a sample: add a known
-  retardance until the colours cancel.
+  retardance until the colors cancel.
 
 ## Try this
 
 - On **Two-line beats**, set Wavelength 2 to 545 nm: the lines are closer together, so the beat
   is longer (about 22 000 nm), and only about one beat fits across.
 - On **Reversed wedge**, take the LFO off and set Wedge to 1500: the stack shows the plate's flat
-  colour. Set the Plate's Retardance to 0: the wedges cancel to nothing, and crossed polarizers
-  show black. Then set it to 550: the "sensitive tint", a magenta purple, which changes colour the most
+  color. Set the Plate's Retardance to 0: the wedges cancel to nothing, and crossed polarizers
+  show black. Then set it to 550: the "sensitive tint", a magenta purple, which changes color the most
   for the smallest extra retardance.
 - On **Soap film**, set Thickness to 150 nm: a thinner film. Most of it is now in the first
-  order, black through grey and white to pale yellow, with only a little orange where it is
-  thickest. Thickness, not the light, decides how many colours a film shows.
+  order, black through gray and white to pale yellow, with only a little orange where it is
+  thickest. Thickness, not the light, decides how many colors a film shows.
 
 ## With what's new
 

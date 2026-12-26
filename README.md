@@ -4,7 +4,7 @@ MagicLumenSynth (shown as "Magic LumenSynth") is an app for playing light live. 
 together and play the result from a screen, a tablet or a MIDI controller:
 
 - **Sources**: patterns, a thin film, a countdown, cameras, clips, and pictures from other apps.
-- **Light**: Interference and Polarizer, which work out colours as real light makes them.
+- **Light**: Interference and Polarizer, which work out colors as real light makes them.
 - **Effects**: Color, Geometry, Kaleidoscope, Key, Twirl, RGB shift, Strobe, Watercolour and more.
 - **Mixing and routing**: Mixer, Compositor, Bus router and Matrix router.
 - **Outputs**: projectors and displays, and other visual software.
@@ -61,7 +61,7 @@ python -m lumensynth --help          # headless runs, one-frame renders, ports
 
 **NDI In** and **NDI Out** need the NDI 6 Runtime installed on the computer
 ([Windows](https://ndi.link/NDIRedistV6), [macOS](https://ndi.link/NDIRedistV6Apple); NDI Tools
-installs it too). The app doesn't include it, because NDI's SDK licence can't be combined with the
+installs it too). The app doesn't include it, because NDI's SDK license can't be combined with the
 GPL. The Windows app finds the installed runtime through `NDI_RUNTIME_DIR_V6`; the macOS app's
 build points cyndilib at `/usr/local/lib/libndi.dylib`, where NDI's installer puts it
 (`tools/link_ndi_runtime_mac.sh`). Running from source falls back to the copy inside cyndilib.
@@ -151,7 +151,7 @@ Extra Effects and the Downloads folder, zips in it included (docs/adr/0005);
 **File > Add shader…** adds one from a file (an ISF `.fs`, with its `.vs` and imported images, a Shadertoy JSON export, or a
 MilkDrop `.milk` preset, with the images its shaders read), picked or by its path, which brings the files it links to
 along; **File > Paste Shadertoy shader…** adds Shadertoy code pasted tab by tab. The host shows a shader's credit and description and never
-checks its licence: using a shader within it is up to you. `lumensynth/shader_sources.py` says
+checks its license: using a shader within it is up to you. `lumensynth/shader_sources.py` says
 how each part of a shader maps onto the graph.
 
 **FFGL plugins** (Windows, 64-bit) run as modules too, in the app's own process, each in a GL
@@ -165,7 +165,7 @@ plugins to scan where it is (kept until you remove it). Each field there that ta
 **Browse…** button in the app's window, as Add shader's and Scan and Import's do (in a browser, type or paste it). A patch keeps a plugin by its id: on a machine without it, a placeholder keeps its
 wires and values and passes its input through until the plugin is there. A plugin that fails is
 switched off on its own (its module's **Reload** tries it again), and one that crashes while
-loading is skipped on the next start. The host never checks a plugin's licence.
+loading is skipped on the next start. The host never checks a plugin's license.
 `lumensynth/ffgl_sources.py` says how a plugin maps onto the graph; the tests build their own
 plugins with `tools/build_ffgl.py` (CMake and Visual Studio's C++ tools).
 
@@ -297,7 +297,7 @@ the pages as they were. A Control of one input of a module (a Compositor's blend
 with the chain feeding that input. Every other Group gets a tab, in patch order. A Bus router outside
 the Groups that feeds one Group's members comes with that Group.
 
-*Colours.* Each tab has a colour, which its level and its page's controls share: the built-in ones, or
+*Colors.* Each tab has a color, which its level and its page's controls share: the built-in ones, or
 your own from **File > Settings > TouchOSC** (kept in the settings folder, for every layout exported
 from then on).
 
@@ -309,7 +309,7 @@ serves that same layout to TouchOSC as TouchOSC's own editor does (off by defaul
 the editor's 6666 plus one, so both can run on one computer). In TouchOSC on the tablet, under
 **Connections → Editor**, pick **MagicLumenSynth on <computer>** (it lists itself as the editor does)
 or type this computer's address and the port, and the layout loads. While it stays connected, a name
-or colour changed here changes on the tablet at once, and a control added or taken away sends it the
+or color changed here changes on the tablet at once, and a control added or taken away sends it the
 whole layout again. The settings line says which tablets are connected.
 
 **Ports.** In TouchOSC, under **Connections → OSC**, set connection 1 to **UDP**, Host = the IP
@@ -550,13 +550,13 @@ frames resume (`lumensynth/stall.py`).
 | `tools/narrowed_ranges.py` | Lists the Ranges (Min/Max) a saved patch narrows, as **Edit > Copy narrowed ranges** does, and with `--write` puts chosen ones in the module manifests, naming the bundled patches that changes |
 | `tools/frame_profile.py` | Where a frame's time goes: times the frame thread, the GL calls and the GPU on a patch, in a copy of its own (`docs/research/render-performance.md`); `tools/profile_patches/` holds the patches it is run on that aren't bundled |
 | `tools/feedback_load.py` | What controllers' feedback costs the frames: a Host renders a patch at 60 fps while a process of its own plays tablets (each fed back) and OSCQuery clients, scenario by scenario (#683) |
-| `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's licence |
-| `THIRD_PARTY_NOTICES.md` | The licences of the libraries the builds bundle |
+| `LICENSE` | The GNU General Public License, version 3: MagicLumenSynth's license |
+| `THIRD_PARTY_NOTICES.md` | The licenses of the libraries the builds bundle |
 | `docs/projector-test-plan.md` | The run sheet for a session with real projectors: setup, the three-projector blend, Keystone and Bend, what to capture, fallbacks |
 | `docs/ISSUE_MAP.md` | Which issue here each `#N` from the Magic Moire Studio days became |
 | `icon.ico` / `icon.icns` | App icons |
 
-## Licences
+## Licenses
 
 MagicLumenSynth is free software: you can redistribute it and/or modify it under the terms of the
 GNU General Public License as published by the Free Software Foundation, either version 3 of the
@@ -564,6 +564,6 @@ License, or (at your option) any later version. It is distributed in the hope th
 useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 FOR A PARTICULAR PURPOSE. See [`LICENSE`](LICENSE) for the full text.
 
-Copyright (C) 2026 scoobiekw. The libraries the builds include keep their own licences, listed in
+Copyright (C) 2026 scoobiekw. The libraries the builds include keep their own licenses, listed in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The NDI runtime isn't one of them: NDI In and NDI
 Out use the runtime installed on the computer.

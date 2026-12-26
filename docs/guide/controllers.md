@@ -39,7 +39,7 @@ The app makes a TouchOSC layout from your patch: the Perform view, your Groups' 
 
 **The quick way.** Turn on **File > Settings > TouchOSC > Serve to TouchOSC**. In TouchOSC on the tablet, open
 **Connections > Editor**, pick **MagicLumenSynth on** your computer, and the layout loads. While it stays connected, a name or
-colour you change in the app changes on the tablet.
+color you change in the app changes on the tablet.
 
 **With a file.** **File > Export TouchOSC layout for this patch** writes one to copy to the tablet.
 

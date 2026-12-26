@@ -39,7 +39,7 @@ The app opens the **Starter rig**: four small light effects, ready to mix.
 Choose **File > Open patch**, and under **Pictures and effects** pick **Soap film: a draining, swirling
 thin film**.
 
-![The Soap film patch: the film in colour, its path difference in grey, and the three boxes that make it](images/app-soap-film.webp)
+![The Soap film patch: the film in color, its path difference in gray, and the three boxes that make it](images/app-soap-film.webp)
 
 In **Parameters**, move **drain**, **swirl** and **stir x**. Each parameter has a tip: hold the pointer
 over its name. [The patch's guide](../patches/soap_film.md) explains what you are seeing.

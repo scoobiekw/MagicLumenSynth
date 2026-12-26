@@ -29,9 +29,9 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 3 | [Kaleidoscope](kaleidoscope.md) | a chain of Effects; Phase into Interference; LFOs synced to the clock | |
 | 4 | [Color: six grades of one picture](color_grades.md) | what the Color module's settings do | |
 | 5 | [Geometry: mirrors, tiles and edges](geometry.md) | what the Geometry module's settings do | |
-| 6 | [Interference and polarization](interference_and_polarization.md) | path difference as colour: four classic experiments | |
+| 6 | [Interference and polarization](interference_and_polarization.md) | path difference as color: four classic experiments | |
 | 7 | [Light: thin film, beats and stacked retarders](light_physics.md) | coherence, beats, and retarders that add | |
-| 8 | [Soap film: a draining, swirling thin film](soap_film.md) | a module made for Interference's Path: a moving soap film, its colours from white light; motion with no memory, looping; an XY pad for a stir point | |
+| 8 | [Soap film: a draining, swirling thin film](soap_film.md) | a module made for Interference's Path: a moving soap film, its colors from white light; motion with no memory, looping; an XY pad for a stir point | |
 | 9 | [Laser speckle: a rough surface in a laser's light](laser_speckle.md) | speckle: a noisy Path into a laser's Interference, and why white light shows none; a shader the patch carries | |
 | 10 | [Fields: wires into parameters](fields.md) | field-driven parameters and the Polarization kind | |
 | 11 | [Modulation: LFOs and a Tracker](modulation.md) | LFOs, a Tracker's Measurements and Followers | |
@@ -40,7 +40,7 @@ From the simplest to the most involved. Each builds on words and ideas from the 
 | 14 | [Audio In: sound into light](audio_in.md) | Audio In's Measurements into Followers, and its Spectrum and Wave into an ISF shader | music, and a device in the Audio settings |
 | 15 | [DMX In: a console's pixel map as light](dmx_pixel_map.md) | a lighting console's pixel map as a picture, into a Mixer and a Polarizer's Light | a lighting console (or `tools/dmx_send.py`) sending Art-Net |
 | 16 | [Camera: your hand as a controller](camera_hand.md) | the brightness key with Auto, and Followers from a camera | a camera |
-| 17 | [Camera: a colour key](camera_colour_key.md) | the colour key, the Mask, counting blobs | a camera, something green |
+| 17 | [Camera: a colour key](camera_colour_key.md) | the color key, the Mask, counting blobs | a camera, something green |
 | 18 | [Camera: motion and flow](camera_motion.md) | the motion key and optical flow | a camera |
 | 19 | [Camera: the camera as the light](camera_light.md) | a picture used as light, and as a path difference | a camera |
 | 20 | [Matrix router: sources to screens](matrix_router.md) | the Matrix router and its Crosspoints | |
@@ -70,7 +70,7 @@ you connect one.
   the movements meant to land with the music and leave the slow, physical drifts free.
 - **Depth is a share of the range.** An LFO's or Follower's Depth is a share of the whole
   parameter range, swung both ways round the value you set, and clamped at the ends. A Depth of
-  0.5 on a 0 to 180° analyser set at 90° swings it from 0 to 180°.
+  0.5 on a 0 to 180° analyzer set at 90° swings it from 0 to 180°.
 - **One Viewer per stage.** Most patches wire a Viewer to each stage, so you can see what each
   module adds. A Viewer sends nothing anywhere: Video Out is what leaves the app.
 
@@ -91,7 +91,7 @@ teach the new things too. Each guide has its own list; the main ones are collect
 - **Experiments as Groups.** Each experiment in [Interference and
   polarization](interference_and_polarization.md), [Light](light_physics.md) and
   [Fields](fields.md) is two or three modules; as a Group each, with Controls for the one or two
-  parameters that matter (wavelength, wedge, analyser), the node graph would read as four boxes
+  parameters that matter (wavelength, wedge, analyzer), the node graph would read as four boxes
   and the Group's Parameters would show what to play with.
 - **The built-in Groups.** The rack in [Video effects rack](video_rack.md) is Color then
   Geometry: the built-in **Layer FX** Group (Key, Color, Geometry, with Controls already chosen)

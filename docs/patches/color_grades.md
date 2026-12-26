@@ -5,7 +5,7 @@
 ## What it teaches
 
 **What the Color module does**, one technique at a time. One picture, a photoelastic disc in
-white light (coloured rings and a dark cross), goes into six Color modules side by side. Each
+white light (colored rings and a dark cross), goes into six Color modules side by side. Each
 is set to show one technique; compare each Viewer with the others, and with what the disc
 looks like ungraded (any Color's Mix at 0 shows it).
 
@@ -13,12 +13,12 @@ What to look for:
 
 | Viewer | What you see |
 |---|---|
-| **Duotone** | the disc in two colours only: its darks dark purple, its lights gold |
-| **Posterize** | flat bands of colour with hard edges, like a screen print |
+| **Duotone** | the disc in two colors only: its darks dark purple, its lights gold |
+| **Posterize** | flat bands of color with hard edges, like a screen print |
 | **Threshold** | pure black and white; the white shapes grow and shrink, and vanish for part of each 2 bars |
-| **Channel swap** | the same light and dark, the colours changed places |
-| **Levels** | a harder, darker picture: the dark cross wider, the colours deeper |
-| **Hue cycle** | the disc's colours turning round the colour wheel once every 4 bars |
+| **Channel swap** | the same light and dark, the colors changed places |
+| **Levels** | a harder, darker picture: the dark cross wider, the colors deeper |
+| **Hue cycle** | the disc's colors turning round the color wheel once every 4 bars |
 
 ## How it's built
 
@@ -47,22 +47,22 @@ Pattern's phase read as a stress pattern by a Polarizer between crossed polarize
   grades start from exactly the same pixels, at the same moment. Differences between the Viewers
   are the grades' alone.
 - **A photoelastic disc as the source**, because it has everything a grade needs to show: a
-  full range from black (the cross) to bright, saturated colours, smooth gradients and sharp
+  full range from black (the cross) to bright, saturated colors, smooth gradients and sharp
   rings, and it turns, so every grade is seen on moving material.
 - **Color works in a fixed order**: levels, then RGB gain and offset, then hue, saturation and
   value, then brightness, contrast and gamma, then tint, posterize, threshold, invert and channel
   swap. Two consequences show here:
   - **Duotone** sets Saturation 0 first, so the tint sees only how light each pixel is, then
     maps dark to Tint A and light to Tint B. Without Saturation 0 the tint would mix with the
-    disc's own colours.
-  - **Posterize** comes after Saturation 1.4, so it cuts already-saturated colours into its four
+    disc's own colors.
+  - **Posterize** comes after Saturation 1.4, so it cuts already-saturated colors into its four
     levels, which makes the bands bolder.
 - **Threshold on an LFO**: a threshold is all or nothing, so a still level shows a still mask.
   Swinging the level, synced to 2 bars, shows the mask as a shape that breathes with the music;
   above about 0.8 almost nothing is light enough, so the Viewer goes black for a moment.
 - **Hue shift on a rising saw** with Depth 0.5: a saw rises steadily then jumps back, and with
   Depth 0.5 it covers the whole 360° once, so the jump is from one end of the wheel to
-  the other, the same colour. The cycle has no visible seam.
+  the other, the same color. The cycle has no visible seam.
 - **Levels** shows the in and out points: In black 0.25 makes everything darker than a quarter
   black, In white 0.75 makes everything above three quarters white, and Levels gamma 0.6 darkens
   the middle.
@@ -70,7 +70,7 @@ Pattern's phase read as a stress pattern by a Polarizer between crossed polarize
 ## Try this
 
 - On **Duotone**, swap the two tints: the darks turn gold and the lights purple, a negative.
-- On **Posterize**, set Posterize to 2: each channel on or off, eight colours in all.
+- On **Posterize**, set Posterize to 2: each channel on or off, eight colors in all.
 - On **Threshold**, turn **Invert** on as well: the mask's black and white swap, and you have a
   matte of the darks.
 - On any of them, set **Mix** to 0.5: half graded, half the disc as it comes. Mix is the same

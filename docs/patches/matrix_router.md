@@ -5,7 +5,7 @@
 ## What it teaches
 
 **The Matrix router**: any input to any output. Four sources go into one Matrix; its three
-outputs stand for three screens (left, centre, right). Each output shows one input (or none),
+outputs stand for three screens (left, center, right). Each output shows one input (or none),
 set by its **Crosspoint**, and one input can feed as many outputs as you like.
 
 What to look for: the **Left** and **Right** Viewers both show input 1, the Fringes: one
@@ -49,7 +49,7 @@ to 3.4 round its value of 2, which rounds to 1, 2 and 3 in turn.
   modulator. Input 4 (the Spiral) is left for you to route by hand.
 - **Four different sources.** Fringes, a wedge, a disc and a spiral look nothing alike, so you
   can always tell which input a screen is showing.
-- **Video Out takes output 2**, the centre screen: the one that changes.
+- **Video Out takes output 2**, the center screen: the one that changes.
 
 ## Try this
 
@@ -69,5 +69,5 @@ to 3.4 round its value of 2, which rounds to 1, 2 and 3 in turn.
   Saved as Groups in the Group library and placed into both patches, each input could be
   changed with a **Swap**, live, without touching the Matrix.
 - **A Group per screen's effect.** A Group placed after each output (the built-in **Layer FX**,
-  say) would give each screen its own colour and position, with the routing still the
+  say) would give each screen its own color and position, with the routing still the
   Matrix's.

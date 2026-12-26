@@ -25,7 +25,7 @@ finds those as it loads them and fits the picture to the whole canvas. Their cod
 A patch carries the text of its shaders and MilkDrop presets, so it opens on another computer. It doesn't carry FFGL plugins:
 install those on the other computer too. Until then, a placeholder passes the picture through.
 
-The app shows a shader's credit but never checks its licence. Whether you may use it is up to you.
+The app shows a shader's credit but never checks its license. Whether you may use it is up to you.
 
 ## Keep them in order
 

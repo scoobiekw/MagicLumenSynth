@@ -76,7 +76,7 @@ are kept. macOS may ask you to confirm the new version (step 4) once.
 
 ## NDI
 
-NDI In and NDI Out need NDI's own runtime, which the app can't include (NDI's licence). Install the
+NDI In and NDI Out need NDI's own runtime, which the app can't include (NDI's license). Install the
 [NDI 6 Runtime for macOS](https://ndi.link/NDIRedistV6Apple), or NDI Tools for Mac, which includes
 it, then open the app. Until one is installed, NDI In and NDI Out say where to get it.
 

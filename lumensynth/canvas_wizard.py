@@ -8,9 +8,9 @@ the outputs scale it up to the feed. Pure arithmetic: the App measures, this dec
 A frame is two jobs that run side by side: the frame thread's CPU work (Python, the modules'
 per-frame code, MilkDrop's equations) and the GPU's passes. A frame keeps the rate when each
 fits in the budget, `headroom` of a frame (live.HEADROOM, File > Settings). The canvas changes
-only the GPU's share. Measured on the performance instrument patch (docs/canvas-wizard.md), the
-GPU's time is a part per frame that doesn't depend on the canvas (each pass's own cost) and a
-part in proportion to the pixels:
+only the GPU's share. Measured on the performance instrument patch
+(docs/research/canvas-wizard-measurements.md), the GPU's time is a part per
+frame that doesn't depend on the canvas (each pass's own cost) and a part in proportion to the pixels:
 
   gpu_ms(size) = fixed + per_px × pixels(size)
 

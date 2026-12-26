@@ -8,7 +8,7 @@
 | **Rendering** | Frame rate, quality, thumbnails |
 | **Performing** | The Blackout's length, keys and mouse |
 | **Files and memory** | The Shaders folder, and the memory for past frames |
-| **TouchOSC** | The layout's colours, and serving it |
+| **TouchOSC** | The layout's colors, and serving it |
 | **Web controller** | The tablet page and its QR code |
 | **Now playing page** | The [read-only page of the running clips](performing.md#now-playing-time-remaining-for-the-crew), its port and its QR code |
 

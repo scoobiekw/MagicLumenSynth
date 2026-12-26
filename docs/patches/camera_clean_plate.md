@@ -63,8 +63,8 @@ The trigger shows in the **Measurements** list under `area`; **+ Trigger…** th
   scene was. The room drops out, and what's left is what's new: you.
 - **Soften 0.03** feathers the Mask's edge, so the outline of light round you is soft, not
   jagged pixels.
-- **Intersect** keeps only where both pictures are, taking its colour from B: the Mask's
-  coverage (where you are) with the Fringes' colour. That is what "you, in light" is. At
+- **Intersect** keeps only where both pictures are, taking its color from B: the Mask's
+  coverage (where you are) with the Fringes' color. That is what "you, in light" is. At
   Crossfade 0.5 the Mixer shows the intersection at full; at 0 or 1 it would show one picture
   alone.
 - **A laser with Drift**, so the fringes inside your outline move steadily, sharp and green.
