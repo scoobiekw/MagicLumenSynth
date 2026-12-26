@@ -2157,12 +2157,14 @@ def _by_source(page, theirs, stand, groups, maker, colours):
     """Put the nodes (`stand`'s) of each widget of `page` that _sourced says goes with a source in a
     group shown for it, where they are in one of `groups`: no bigger than they are, so it takes no
     other control's touches. A dropdown's panel stays outside, over the page."""
+    if not str(theirs.get("source")).startswith("nest:"):       # its Matrix may be gone from the patch: no source to go by
+        return
     known = {w["id"] for w, _ in controller_layout.placed(theirs)}
     tabs = theirs.get("tabs", [])
     panels = []
     for w in page.get("widgets", []):
         inputs = (w.get("settings") or {}).get("inputs")
-        if w["id"].rstrip("~") in known or not isinstance(inputs, list) or len(inputs) != 1 or not str(theirs["source"]).startswith("nest:"):
+        if w["id"].rstrip("~") in known or not isinstance(inputs, list) or len(inputs) != 1:
             continue
         mine = {id(n) for part, _ in controller_layout.placed({"widgets": [w]}) for n in stand.get(part["id"], [])}
         for home in groups:
