@@ -20,7 +20,7 @@ there first when a control does nothing.
 That is all: the two are now linked. The app sends the value back, so motor faders, rings and lit pads follow the
 screen. The mapping is saved with the patch. Game controllers are learned the same way.
 
-**View > MIDI Learn buttons** hides the buttons when you have finished.
+**View > MIDI Learn buttons** hides the buttons when you have finished. The **~** buttons stay.
 
 ## DMX
 

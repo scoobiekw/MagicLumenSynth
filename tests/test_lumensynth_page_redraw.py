@@ -348,3 +348,26 @@ def test_a_compositors_layers_and_a_bus_routers_buses_have_the_parameters_menu(a
                 " out.push(document.body.innerText); } return out; })()")
             for pid in pids:
                 assert any("Show in Group controls (" in t and f"/lumensynth/{iid}/{pid})" in t for t in seen), (iid, pid)
+
+
+@needs_browser
+@on_windows
+def test_hiding_midi_learn_keeps_the_modulator_button_in_a_narrow_pane(app):
+    # The LFO is played in a show; MIDI Learn is set-up. A pane under 420 px used to hide both.
+    instances = len(app.state()["instances"])
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, instances)
+        got = page.evaluate("""(() => {
+          const pane = $('instances'), out = {};
+          showMidiLearn(false);
+          for (const width of [380, 300, 700]) {
+            pane.style.width = width + 'px';
+            const row = [...pane.querySelectorAll('.param')].find(r => r.querySelector('button.mod') && r.offsetWidth);
+            const mod = row.querySelector('button.mod').getBoundingClientRect(), box = row.getBoundingClientRect();
+            const midi = [...row.querySelectorAll('.midi')].filter(m => m.offsetWidth).length;
+            out[width] = {shown: mod.width > 0, inside: mod.left >= box.left && mod.right <= box.right + 1, midi};
+          }
+          pane.style.width = ''; showMidiLearn(true);
+          return out;
+        })()""")
+    assert got == {w: {"shown": True, "inside": True, "midi": 0} for w in ("380", "300", "700")}, got

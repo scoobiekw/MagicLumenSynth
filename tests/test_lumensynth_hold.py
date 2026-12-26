@@ -88,7 +88,7 @@ def test_only_modules_that_move_with_their_parameters_and_inputs_alone_may_hold(
     assert holding == {"blur", "color", "color_map", "compositor", "drop_shadow", "geometry", "interference", "kaleidoscope",
                        "displace",
                        "luma_key", "matrix", "mixer", "pattern", "polarizer", "rgb_shift", "router", "solid", "strobe", "thin_film", "twirl",
-                       "watercolor",
+                       "watercolor", "psychedelic",
                        # receivers that say when no new frame came (#702)
                        "camera_in", "ndi_in", "omt_in", "texture_in", "media"}
     # never: histories (Feedback, Delay, Edges), receivers that can't say (audio, DMX, Tracker),
