@@ -934,15 +934,16 @@ BAR_SCRIPT = """\
 -- each of the Router's inputs ("-": none). It goes by Program, by Preview once that is touched
 -- (BUS_SCRIPT), till another tab is picked, Program changes (a Take) or is touched; a tab with no such
 -- page hides it. On that page it goes back to Perform. Where the box's tag has a line "pop <page>
--- <from> <top> <foot>", a press on Perform opens instead the page itself over Perform's, moved up so what
--- stands from y <from> down (its faders and what else plays the source) is at <top> and its grid of sources
--- off the screen or under the bar, cut at <foot>, where the levels' tabs start: the same controls in both
--- places. While one of its own panels is open (its colours, a dropdown's choices), which stand over the
--- grid, that is what shows, cut there.
+-- <top> <foot> <most> <start of a name> ...", a press on Perform opens instead the page itself over Perform's: the
+-- same controls in both places. It shows what the page has but its buttons for picking a source (the controls
+-- whose names start so), wherever the user put it: the topmost at y <top>, cut at <foot> or, where they stand
+-- further apart, their own foot, down to <most>; a source whose controls take more opens the full page. While one of its
+-- own panels is open (its colours, a dropdown's choices), that is what shows.
 local pages, master, shown = {}, nil, nil
 local buses, any, followed, back = {}, false, nil, nil
 local tabs, at, line, program, preview, was, told = nil, nil, nil, nil, nil, nil, nil
 local pops, popped, home, placed = {}, nil, nil, nil
+local mine, picks, kept = {}, {}, {}                    -- the popped page's controls; its source buttons; those of them it showed
 local DIM = %(dim)s
 
 local function parse()
@@ -952,8 +953,8 @@ local function parse()
     local words = {}
     for w in string.gmatch(string.match(l, "^bus (.+)$") or "", "%%S+") do words[#words + 1] = w end
     if #words > 3 then buses[words[1]], any = words, true end
-    local popping, from, top, foot = string.match(l, "^pop (%%S+) (%%d+) (%%d+) (%%d+)$")
-    if popping ~= nil then pops[popping] = {tonumber(from), tonumber(top), tonumber(foot)} end
+    local popping, top, foot, most, starts = string.match(l, "^pop (%%S+) (%%d+) (%%d+) (%%d+)(.*)$")
+    if popping ~= nil then pops[popping] = {tonumber(top), tonumber(foot), tonumber(most), starts} end
   end
   for l in string.gmatch(self.tag, "[^\\n]+") do
     local go, item, hex, text = string.match(l, "^(%%S+) (%%S+) (%%x%%x%%x%%x%%x%%x) (.*)$")
@@ -1027,51 +1028,83 @@ local function show(name, on)
   if n ~= nil then n.visible = on end
 end
 
--- the page popped out, where it stands now: only moved when that changes
+-- puts the page popped out where its controls stand under the bar; false: they need more room than there is
 local function place()
-  local open = nil
-  for i = 1, #popped.children do
-    local c = popped.children[i]
-    if c.visible and (string.find(c.name, "_popout%%d+$") ~= nil or string.find(c.name, "_picker_panel$") ~= nil) then open = c end
+  local open, from, to = nil, nil, nil
+  for i = 1, #picks do
+    if picks[i].visible then kept[i], picks[i].visible = true, false end
   end
-  local at_ = pops[popped.name]
-  local y, foot = at_[2] - at_[1] + home[1], at_[3]
+  for i = 1, #mine do
+    local c = mine[i]
+    if c.visible then
+      local y, h = c.frame.y, c.frame.h
+      if string.find(c.name, "_popout%%d+$") ~= nil or string.find(c.name, "_picker_panel$") ~= nil then
+        open = c
+      elseif h > 1 then
+        from, to = math.min(from or y, y), math.max(to or y, y + h)
+      end
+    end
+  end
+  local top, foot, most = pops[popped.name][1], pops[popped.name][2], pops[popped.name][3]
+  local y = top - (from or 0)
   if open ~= nil then
     local tall = open.frame.y + open.frame.h
     y = string.find(open.name, "_picker_panel$") ~= nil and foot - tall or home[1]      -- as tall as the pages' place: just under the bar
     foot = y + tall
+  elseif to ~= nil then
+    foot = math.max(foot, y + to)
+    if foot > most then return false end
   end
-  if placed == y .. " " .. foot then return end
+  if placed == y .. " " .. foot then return true end
   placed = y .. " " .. foot
   popped.frame.y, popped.frame.h = y, foot - y
+  local back = root:findByName("pop_back", true)
+  if back ~= nil then
+    back.frame.h = foot - back.frame.y
+    for i = 1, #back.children do back.children[i].frame.h = foot - back.frame.y end
+  end
+  return true
 end
 
 local function shut(hide)
   if popped == nil then return end
   popped.frame.y, popped.frame.h = home[1], home[2]
+  for i = 1, #picks do
+    if kept[i] then picks[i].visible = true end
+  end
   if hide then popped.visible = false end
   popped, home, placed, told = nil, nil, nil, nil
+  mine, picks, kept = {}, {}, {}
   show("pop_back", false)
   show("bar_pop_back", false)
 end
 
--- opens tab t (of n) of page `name`, or points the page open at it, as its tab does (TAB_SCRIPT)
+-- opens tab t (of n) of page `name`, or points the page open at it, as its tab does (TAB_SCRIPT); false: no room
 local function pop(page, name, t, n)
   local group = root:findByName(name, true)
-  if group == nil then return end
+  if group == nil then return true end
   if popped ~= group then
     shut(true)
     popped, home = group, {group.frame.y, group.frame.h}
-    show("pop_back", true)
-    show("bar_pop_back", true)
+    for i = 1, #group.children do
+      local c, is = group.children[i], false
+      for start in string.gmatch(pops[name][4], "%%S+") do is = is or string.sub(c.name, 1, #start) == start end
+      if is then picks[#picks + 1] = c else mine[#mine + 1] = c end
+    end
   end
   local c, parts, ids = page[3], {}, {}
   for i = 1, #group.children do group.children[i]:notify("target", {t, n, c[1], c[2], c[3]}) end
+  if not place() then
+    shut(true)
+    return false
+  end
   for part in string.gmatch(group.tag or "", "[^|]+") do parts[#parts + 1] = part end
   for id in string.gmatch(parts[math.min(t, #parts)] or "", "[%%w_]+") do ids[#ids + 1] = id end
   sendOSC("/lumensynth/sync", (table.unpack or unpack)(ids))
-  place()
+  show("pop_back", true)
+  show("bar_pop_back", true)
   group.visible = true
+  return true
 end
 
 function init()
@@ -1085,7 +1118,7 @@ function onReceiveNotify(key, value)
   elseif key == "pop" and master ~= nil then
     local page, _, name, t, n = source()
     if page ~= nil and pops[name] ~= nil then
-      pop(page, name, t, n)
+      if not pop(page, name, t, n) then master.values.x = tonumber(page[1]) end
       told = nil
     end
   end
@@ -1093,7 +1126,7 @@ end
 
 local function follow(box, button, label)
   local page, by, name, t, n = source()
-  if popped ~= nil then place() end
+  if popped ~= nil and not place() then shut(true) end
   local now = page ~= nil and page[1] .. (by and " preview" or "") or ""
   if now == told then return end
   local first = told == nil
@@ -1103,6 +1136,7 @@ local function follow(box, button, label)
     told = now
   elseif popped ~= nil and not first then
     pop(page, name, t, n)
+    told = now
   end
   if page ~= nil then
     box.color = Color(page[3][1], page[3][2], page[3][3], popped ~= nil and 1 or DIM)
@@ -5545,11 +5579,10 @@ def _bus_lines(pp, pages, names, targets):
         if set(goes) - {"-"}:
             out.append(" ".join(["bus", f"{names[i]}:{t}", *(_slot_name(names[i], rows[b]) for b in ("program", "preview")), *goes]))
     pops = {name for (_, _), go in panel.items() for name in [go.split(":")[0]] if any(f" {name}:" in line for line in out)}
-    for i, page in enumerate(pages):                # its popout: what stands from its faders down, in the pages' place
+    for i, page in enumerate(pages):                # its popout, in the pages' place: all but what picks a source
         if names[i] in pops:
-            inst = pp.instances[page["nest"][0]]
-            salvos = bool(matrix.salvos(inst) or matrix.filter_sets(inst))
-            out.append(f"pop {names[i]} {NEST_Y + _nest_faders_top(salvos)} {TOP_H + MARGIN} {TOP_H + PAGE_H}")
+            starts = " ".join(f"{names[i]}_{kind}" for kind in ("in", "salvo", "filterset"))
+            out.append(f"pop {names[i]} {TOP_H + MARGIN} {TOP_H + PAGE_H} {LEVEL_Y - GAP} {starts}")
     return out
 
 

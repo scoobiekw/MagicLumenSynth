@@ -817,20 +817,21 @@ case("BAR", "on a source's page: its tab goes back to Perform", control, [
 
 
 def popping(tab=0, open_=False):
-    """`bussed`'s bar, the Source panel's page4 popping out: its faders stand from 455 down, the pages' place is 56 to 400."""
+    """`bussed`'s bar, the Source panel's page4 popping out: its fader stands from 429 down, the pages' place is 56 to 400."""
     control, around = bussed(tab)
-    control["children"][2]["tag"] += "\npop page4 455 64 400"
+    control["children"][2]["tag"] += "\npop page4 64 400 450 page4_in"
     control["children"].append(node("bar_pop_back", "GROUP", visible=False))
     page = node("page4", "GROUP", tag="cam1|cam2", frame=(0, 26, 1024, 718), visible=False,
-                children=[node("fader"), node("page4_popout1", "GROUP", frame=(0, 24, 1024, 399), visible=open_)])
+                children=[node("page4_in1"), node("page4_in1_ring", visible=False), node("fader", frame=(0, 429, 23, 256)), node("page4_popout1", "GROUP", frame=(0, 24, 1024, 399), visible=open_)])
     return control, [*around, node("pop_back", "GROUP", visible=False), page]
 
 
-SHUT = {"page4.visible": False, "page4.frame": [0, 26, 1024, 718], "pop_back.visible": False, "bar_pop_back.visible": False}
+SHUT = {"page4.visible": False, "page4.frame": [0, 26, 1024, 718], "pop_back.visible": False, "bar_pop_back.visible": False,
+        "page4_in1.visible": True, "page4_in1_ring.visible": False}
 control, around = popping()
 case("BAR", "the page button pops the source's page out over Perform, its faders under the bar, and puts it back", control, [
     init(), update(), expect({"bar_tab.tag": "pop", "page4.visible": False}, sent=[]),
-    notify("pop"), expect({"page4.visible": True, "page4.frame": [0, -365, 1024, 765], "pop_back.visible": True, "bar_pop_back.visible": True,
+    notify("pop"), expect({"page4.visible": True, "page4.frame": [0, -365, 1024, 765], "page4_in1.visible": False, "pop_back.visible": True, "bar_pop_back.visible": True,
                            "fader.notified": [["target", [1, 2, 0, 1, 0]]]}, sent=[[SYNC, ["cam1"]]]),
     update(), expect({"bar_tab_box.alpha": 1, "bar_tab.tag": "pop", "fader.notified": []}, sent=[]),
     notify("bus", "page1_preview"), update(),
@@ -846,6 +847,14 @@ control, around = popping()
 around[-1]["children"].append(node("made_picker_panel", "GROUP", frame=(0, 0, 1024, 344)))
 case("BAR", "with a dropdown open, the page popped out stands so its choices are just under the bar", control, [
     init(), update(), notify("pop"), expect({"page4.frame": [0, 56, 1024, 344]})], elsewhere=around)
+control, around = popping()
+around[-1]["children"].append(node("added", frame=(200, 330, 60, 40)))
+case("BAR", "a control put up among the source buttons is in the popout too, which is as tall as it takes", control, [
+    init(), update(), notify("pop"), expect({"page4.frame": [0, -266, 1024, 685], "page4.visible": True})], elsewhere=around)
+control, around = popping()
+around[-1]["children"].append(node("added", frame=(200, 40, 60, 40)))
+case("BAR", "a source whose controls take more room than the popout has opens its full page", control, [
+    init(), update(), notify("pop"), expect({**SHUT, "master.x": 1}, sent=[])], elsewhere=around)
 control, around = popping(tab=1)
 case("BAR", "nothing pops out on a tab without a Bus router", control, [
     init(), update(), notify("pop"), update(), expect({"page4.visible": False, "pop_back.visible": False}, sent=[])], elsewhere=around)

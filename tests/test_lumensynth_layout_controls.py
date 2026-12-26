@@ -641,16 +641,16 @@ def test_an_edited_layouts_bar_keeps_following_the_buses(rig):
 # --- the Source panel popped out over Perform
 
 def popped_out(tree):
-    """(the page the bar's "pop" line names, a child of the root, and the line's from, top and foot)."""
+    """(the page the bar's "pop" line names, a child of the root; the line's top, foot and most; how its source buttons' names start)."""
     box = next(n for n in walked(tree) if layout_tree._name(n) == "bar_tab_box")
     (line,) = [line for line in layout_tree._prop(box, "tag").split("\n") if line.startswith("pop ")]
-    _, name, *at = line.split(" ")
+    _, name, top, foot, most, *starts = line.split(" ")
     (page,) = [n for n in tree[5] if layout_tree._name(n) == name]
-    return page, *map(int, at)
+    return page, int(top), int(foot), int(most), tuple(starts)
 
 
 def test_the_popout_has_a_hidden_shield_over_perform_and_one_over_the_bar(rig):
-    page, _, _, foot = popped_out(rig.root)
+    page, _, foot, _, _ = popped_out(rig.root)
     names = [layout_tree._name(n) for n in rig.root[5]]
     assert names.index("perform") < names.index("pop_back") < names.index(layout_tree._name(page))
     back = rig.root[5][names.index("pop_back")]
@@ -660,15 +660,21 @@ def test_the_popout_has_a_hidden_shield_over_perform_and_one_over_the_bar(rig):
     assert layout_tree._name(first) == "bar_pop_back" and layout_tree._prop(first, "visible") is False
 
 
-def test_the_popouts_controls_stand_over_the_levels_once_moved_up(rig):
-    page, from_, top, foot = popped_out(rig.root)
-    _, y, _, h = layout_tree._rect(page)
-    spans = [(y + c_y, y + c_y + c_h) for n in page[5]
-             if not layout_tree._name(n).endswith(touchosc_export.PICKS) and not re.search(r"_popout\d+$", layout_tree._name(n))
-             for _, c_y, _, c_h in [layout_tree._rect(n)]]
-    below = [(a, b) for a, b in spans if a >= from_]
-    assert any(b <= y + h for _, b in below)
-    assert all(b + top - from_ <= foot for _, b in below)
+def test_the_popout_leaves_out_what_picks_a_source_and_nothing_else(rig):
+    page, *_, starts = popped_out(rig.root)
+    picks = (touchosc_export.NEST_BUTTON_SCRIPT, touchosc_export.SALVO_SCRIPT)
+    for n in page[5]:
+        script = layout_tree._prop(n, "script") or ""
+        if script:
+            assert layout_tree._name(n).startswith(starts) == any(p in script for p in picks), layout_tree._name(n)
+
+
+def test_the_generated_source_panels_controls_have_room_over_the_levels(rig):
+    page, top, _, most, starts = popped_out(rig.root)
+    spans = [(y, y + h) for n in page[5] if not layout_tree._name(n).startswith(starts)
+             and not layout_tree._name(n).endswith(touchosc_export.PICKS) and not re.search(r"_popout\d+$", layout_tree._name(n))
+             for _, y, _, h in [layout_tree._rect(n)] if h > 1]
+    assert spans and top + max(b for _, b in spans) - min(a for a, _ in spans) <= most
 
 
 def test_an_edited_layout_keeps_the_popout(rig):

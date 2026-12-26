@@ -549,7 +549,7 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
   function parse() {
     pages = []; buses = new Map();
     const box = self.findByName("bar_tab_box");
-    for (const l of lines((box && box.tag) || "")) { const w = words(l); if (w[0] === "bus" && w.length > 4) buses.set(w[1], w.slice(1)); if (w[0] === "pop") pops.set(w[1], w.slice(2).map(Number)); }
+    for (const l of lines((box && box.tag) || "")) { const w = words(l); if (w[0] === "bus" && w.length > 4) buses.set(w[1], w.slice(1)); if (w[0] === "pop") pops.set(w[1], [...w.slice(2, 5).map(Number), ...w.slice(5)]); }
     for (const line of lines(self.tag)) {
       const m = /^(\S+) (\S+) ([0-9a-fA-F]{6}) (.*)$/.exec(line);
       if (m && m[2] === "perform" && back === null) back = m[1];
@@ -571,39 +571,58 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
   }
   const picked = (row, step) => (/^([^:]+:\d+)/.exec(words(row.tag)[step + 1] || "") || [null, null])[1];    // "<page>:<t>"
   const show = (name, on) => { const n = root.findByName(name, true); if (n) n.visible = on; };
-  function place() {                 // the page popped out, where it stands now
-    let open = null;
-    for (const c of popped.children) if (c.visible && /_popout\d+$|_picker_panel$/.test(c.name)) open = c;
-    const [from, top, foot] = pops.get(popped.name);
-    const tall = open ? open.frame.y + open.frame.h : 0;
-    const y = !open ? top - from + home[0] : /_picker_panel$/.test(open.name) ? foot - tall : home[0], end = open ? y + tall : foot;
-    if (placed === `${y} ${end}`) return;
-    placed = `${y} ${end}`;
-    popped.frame.y = y; popped.frame.h = end - y;
+  let mine = [], picks = [], kept = new Set();     // the popped page's controls; its source buttons; those of them it showed
+  function place() {                 // the page popped out, its controls under the bar; false: they need more room than there is
+    for (const c of picks) if (c.visible) { kept.add(c); c.visible = false; }
+    let open = null, from = null, to = null, [top, foot, most] = pops.get(popped.name);
+    for (const c of mine) {
+      if (!c.visible) continue;
+      if (/_popout\d+$|_picker_panel$/.test(c.name)) open = c;
+      else if (c.frame.h > 1) { from = Math.min(from ?? c.frame.y, c.frame.y); to = Math.max(to ?? c.frame.y, c.frame.y + c.frame.h); }
+    }
+    let y = top - (from ?? 0);
+    if (open) {
+      const tall = open.frame.y + open.frame.h;
+      y = /_picker_panel$/.test(open.name) ? foot - tall : home[0]; foot = y + tall;
+    } else if (to !== null) {
+      foot = Math.max(foot, y + to);
+      if (foot > most) return false;
+    }
+    if (placed === `${y} ${foot}`) return true;
+    placed = `${y} ${foot}`;
+    popped.frame.y = y; popped.frame.h = foot - y;
+    const back = root.findByName("pop_back", true);
+    if (back) for (const n of [back, ...back.children]) n.frame.h = foot - back.frame.y;
+    return true;
   }
   const cut = (group, on) => { if (group.el) group.el.style.clipPath = on ? "inset(0)" : ""; };     // as TouchOSC cuts every group
   function shut(hide) {
     if (!popped) return;
     popped.frame.y = home[0]; popped.frame.h = home[1];
     cut(popped, false);
+    for (const c of kept) c.visible = true;
     if (hide) popped.visible = false;
     popped = home = placed = told = null;
+    mine = []; picks = []; kept = new Set();
     show("pop_back", false); show("bar_pop_back", false);
   }
-  function pop(page, want) {         // opens a tab of a source's page over Perform, or points the page open at it
+  function pop(page, want) {         // opens a tab of a source's page over Perform, or points the page open at it; false: no room
     const [name, t] = want.split(":"), group = root.findByName(name, true);
-    if (!group) return;
+    if (!group) return true;
     if (popped !== group) {
       shut(true);
       popped = group; home = [group.frame.y, group.frame.h];
-      cut(group, true); show("pop_back", true); show("bar_pop_back", true);
+      const starts = pops.get(name).slice(3);
+      for (const c of group.children) (starts.some(s => c.name.startsWith(s)) ? picks : mine).push(c);
     }
     const n = +(words(master.tag)[+page[0] + 1].split(":")[2]);
     for (const c of group.children) c.notify("target", [+t, n, page[2][0], page[2][1], page[2][2]]);
+    if (!place()) { shut(true); return false; }
     const parts = split(group.tag || "");
     sendOSC(SYNC, ...((parts[Math.min(+t, parts.length) - 1] || "").match(/[\w]+/g) || []));
-    place();
+    cut(group, true); show("pop_back", true); show("bar_pop_back", true);
     group.visible = true;
+    return true;
   }
   function source() {                // the page of the source the picked tab's Bus router has on the bus followed
     const perform = root.findByName("perform");
@@ -630,12 +649,12 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
   }
   function follow(box, button, label) {
     const [page, by, want] = source();
-    if (popped) place();
+    if (popped && !place()) shut(true);
     const now = page ? page[0] + (by ? " preview" : "") : "";
     if (now === told) return;
     const first = told === null;
     told = now;
-    if (popped && !page) { shut(true); told = now; } else if (popped && !first) pop(page, want);
+    if (popped && !page) { shut(true); told = now; } else if (popped && !first) { pop(page, want); told = now; }
     if (page) {
       box.color = Color(page[2][0], page[2][1], page[2][2], popped ? 1 : DIM);
       label.values.text = page[3] + (by ? " (Preview)" : "");
@@ -649,7 +668,7 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
     if (key === "close" || (key === "pop" && popped)) shut(true);
     else if (key === "pop" && master) {
       const [page, , want] = source();
-      if (page && pops.has(want.split(":")[0])) { pop(page, want); told = null; }
+      if (page && pops.has(want.split(":")[0])) { if (!pop(page, want)) master.values.x = +page[0]; told = null; }
     }
   };
   env.update = () => {
