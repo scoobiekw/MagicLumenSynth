@@ -1,15 +1,21 @@
 """docs/writing-a-module.md, the tutorial for writing a module, stays true: the example's files are
 quoted as they are (test_lumensynth_scanlines.py runs them), every key a manifest can have is
-explained, and the files and lines it points at exist. No GL: these read files."""
+explained, what it says the host puts in front of a shader is there, and what it points at exists. No GL: these read files."""
 import os
 import re
+import sys
 
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from lumensynth.manifest import GLSL_RESERVED  # noqa: E402
+from lumensynth.manifest import HOST_UNIFORMS  # noqa: E402
+from lumensynth.prelude import PRELUDE  # noqa: E402
+
 QUOTED = ("docs/examples/scanlines.json", "docs/examples/scanlines/manifest.json",
           "docs/examples/scanlines/scanlines.frag", "tests/test_lumensynth_scanlines.py")
-SHORT = {"manifest.py", "graph.py", "prelude.py", "services.py", "host.py", "touchosc_export.py"}   # in lumensynth/
 
 
 def read(path):
@@ -33,15 +39,40 @@ def test_every_key_a_manifest_can_have_is_explained():
     assert not missing, f"docs/writing-a-module.md doesn't explain the manifest's {missing}"
 
 
+def in_repo(path):
+    return path if "/" in path else f"lumensynth/{path}"
+
+
 def test_what_the_tutorial_points_at_exists():
-    cited = re.findall(r"`((?:[\w.-]+/)*[\w.-]+\.(?:py|frag)):(\d+)`", TUTORIAL)
-    assert len(cited) > 40
-    for path, line in cited:
-        path = f"lumensynth/{path}" if path in SHORT else path
-        assert int(line) <= read(path).count("\n"), f"{path}:{line}"
-    for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", TUTORIAL):
+    assert not re.findall(r"`[\w./-]+\.(?:py|frag):\d+`", TUTORIAL), "line numbers go stale: name what decides it"
+    named = re.findall(r"`(\w+)` in\s+`((?:[\w.-]+/)*[\w.-]+\.py)`", TUTORIAL)
+    assert len(named) > 25
+    for name, path in named:
+        assert re.search(rf"\b{name}\b", read(in_repo(path))), f"{name} in {path}"
+    for path in re.findall(r"`((?:lumensynth|tests|docs)/[\w./-]+\.(?:py|frag|json))`", TUTORIAL):
+        if "scanlines" not in path:             # the reader makes those
+            assert os.path.exists(os.path.join(ROOT, path)), path
+    for link in re.findall(r"\]\((?!https:)([^)#]+)(?:#[^)]*)?\)", TUTORIAL):
         assert os.path.exists(os.path.join(ROOT, "docs", link)), link
     headings = {re.sub(r"[^\w -]", "", h).strip().lower().replace(" ", "-")
                 for h in re.findall(r"^#+ (.+)$", TUTORIAL, re.M)}
     for anchor in re.findall(r"\]\(#([^)]+)\)", TUTORIAL):
         assert anchor in headings, anchor
+
+
+def test_the_prelude_it_shows_is_the_hosts():
+    shown = next(b for b in re.findall(r"^```glsl\n(.*?)^```$", TUTORIAL, re.S | re.M) if b.startswith("#version"))
+    lines = PRELUDE.splitlines()
+    declared = [x for x in lines if re.match(r"#version|const |uniform |\w+ lumen_\w+\(", x)]
+    assert shown.splitlines() == declared
+
+
+def test_it_names_every_id_the_host_keeps_for_itself():
+    assert all(f"`{u}`" in TUTORIAL for u in HOST_UNIFORMS)
+    easy = re.search(r"by\s+accident are (.*?)\.\n", TUTORIAL, re.S).group(1)
+    assert set(re.findall(r"`(\w+)`", easy)) <= GLSL_RESERVED
+
+
+def test_its_reading_between_pixels_is_twirls():
+    snippet = next(b for b in re.findall(r"^```glsl\n(.*?)^```$", TUTORIAL, re.S | re.M) if b.startswith("vec4 tap("))
+    assert snippet in read("lumensynth/modules/twirl/twirl.frag")
