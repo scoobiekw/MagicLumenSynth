@@ -38,7 +38,8 @@ HTTP API (JSON in and out):
                               ("router"), the Mapping pane's nudge steps ("mapping") and
                               labels for choices such as quantize and follows ("choice_labels"),
                               the app's version, settings folder and log folder (Help > About),
-                              and the first-run note ("first_run": first_run.note, None once dismissed)
+                              the first-run note ("first_run": first_run.note, None once dismissed) and the
+                              one on 0.4's OSC addresses ("address_note": address_note.note)
   GET  /api/menu?window=<id>  the menu bar of the page showing that window (menu.py): File, Edit,
                               View, Window, Help (a pane window: View and Window), built from the
                               patch's Outputs, the screens (App.screens), canvas sizes, the
@@ -338,6 +339,7 @@ HTTP API (JSON in and out):
                               "left", "shaders_folder"} or {"ok": false, "error"}
   POST /api/first_run/dismiss {}: the first-run note doesn't come back (first_run.dismiss); {"ok"}
                               or {"ok": false, "error"} (the settings folder couldn't be written)
+  POST /api/address_note/dismiss {}: nor does the one on 0.4's OSC addresses (address_note.dismiss), likewise
   POST /api/controller/editor {}: the layout editor's page, for its window on this computer (layout_editor):
                               {"ok", "url"}
   POST /api/controller/window {}: the same for the Controller window, which only plays (controller_window)
@@ -412,6 +414,7 @@ from http.server import ThreadingHTTPServer
 
 from PIL import Image
 
+from . import address_note
 from . import audio_host
 from . import bundled
 from . import canvas_wizard as canvas_wizard_module
@@ -799,6 +802,7 @@ class App:
         (scoobiekw/MagicLumenSynth#421)."""
         self.folder, self.size, self.patch_path = folder, size, patch
         first_run.settle(folder)                # before the last patch is kept: a folder from before the note
+        address_note.settle(folder)             # likewise: a folder from an earlier version
         self.fps_pinned = fps                   # a frame rate for this run (tests), else the setting
         kept = settings.read_frame_rate(folder)     # File > Settings' (the Host's, once it is made)
         self.interface = settings.read_interface(folder)    # View > Interface size (#406)
@@ -1235,6 +1239,7 @@ class App:
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
                 "support": {"line": support.LINE, "links": support.links()},    # Help > About's (#606)
                 "first_run": first_run.note(self.folder),     # the first-run note, None once dismissed
+                "address_note": address_note.note(self.folder),
                 "interface": dict(self.interface),      # View > Interface size, from the first paint (#406)
                 "mouse": keys.current.mouse()}          # Mouse navigation (#455)
 
@@ -3074,9 +3079,9 @@ def _handler(app):
                 return self._json(app.save_settings(body))
             if path == "/api/keys":
                 return self._json(app.keys_edit(body))
-            if path == "/api/first_run/dismiss":
+            if path in ("/api/first_run/dismiss", "/api/address_note/dismiss"):
                 try:
-                    first_run.dismiss(app.folder)
+                    (first_run if "first_run" in path else address_note).dismiss(app.folder)
                 except OSError as e:
                     return self._json({"ok": False, "error": f"Couldn't keep that: {e}"})
                 return self._json({"ok": True})

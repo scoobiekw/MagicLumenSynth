@@ -64,17 +64,18 @@ async function poll() {
 setInterval(() => previewers.forEach(f => f()), 1000 / 30);
 
 // The first-run note (first_run.py, scoobiekw/MagicLumenSynth#410): where the picture goes and
-// where the TouchOSC layout is, in the main window until dismissed, which the host keeps.
-function firstRunNote(note) {
-  const b = $("firstRun");
+// where the TouchOSC layout is, in the main window until dismissed, which the host keeps; and the
+// note that 0.4 spells its OSC addresses anew (address_note.py), with a button to the setting.
+function launchNote(id, note, dismiss, ...more) {
+  const b = $(id);
   b.textContent = "";
   if (!note || WINDOW !== "main") return;
   const ok = Object.assign(document.createElement("button"), {textContent: "Got it", title: "Don't show this again"});
   ok.onclick = async () => {
-    const r = await api("/api/first_run/dismiss", {}).catch(e => ({ok: false, error: String(e)}));
+    const r = await api(dismiss, {}).catch(e => ({ok: false, error: String(e)}));
     if (r.ok) b.textContent = ""; else alert(r.error);
   };
-  b.append(note.text, ok);
+  b.append(note.text, ...more, ok);
 }
 
 async function boot() {
@@ -108,7 +109,10 @@ async function boot() {
   showMidiLearn();
   menubar.start();
   updates.start();
-  firstRunNote(CFG.first_run);
+  launchNote("firstRun", CFG.first_run, "/api/first_run/dismiss");
+  const old = Object.assign(document.createElement("button"), {textContent: "OSC address setting", title: "File > Settings > Connections"});
+  old.onclick = () => menubar.settings("OSC addresses");
+  launchNote("addressNote", CFG.address_note, "/api/address_note/dismiss", old);
   $("hostError").textContent = CFG.host_error || "";
   poll();
 }

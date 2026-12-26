@@ -65,7 +65,7 @@
   .banner { padding: 6px 14px; border-bottom: 1px solid var(--line); }
   .banner.warn { color: var(--warn); } .banner.bad { color: var(--bad); }
   .banner:empty { display: none; }
-  #updateBanner button, #firstRun button { margin-left: 8px; }
+  #updateBanner button, #firstRun button, #addressNote button { margin-left: 8px; }
   dialog .bad { color: var(--bad); }
   /* File > Settings' tabs (#494) */
   dialog .settings-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
@@ -594,6 +594,7 @@
 <div class="banner warn" id="sessionError"></div>
 <div class="banner" id="updateBanner"></div>
 <div class="banner" id="firstRun"></div>
+<div class="banner" id="addressNote"></div>
 <div id="tiles"></div>
 <footer><span id="learning"></span><span id="status"></span><span id="fps"></span></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
