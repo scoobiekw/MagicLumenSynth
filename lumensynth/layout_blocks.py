@@ -232,7 +232,7 @@ def _across(blocks, height, ease):
 def _bands(blocks, width, height, ease=0):
     """`blocks` (_on_page's) in order cut into as few bands across the page as hold them: [([block, ...], the band's
     height)], or None where no cut does. The height left over goes to what likes it, then to what stands the full height."""
-    for many in range(1, len(blocks) + 1):
+    for many in range(1, max(1, len(blocks)) + 1):
         each, bands = (height - GAP * (many - 1)) // many, []
         for b in blocks:
             if not bands or FILL in (b.size, bands[-1][-1].size) or _across([*bands[-1], b], each, ease) > width:
@@ -265,7 +265,7 @@ def arrange(blocks, area):
         blocks[k] = dataclasses.replace(blocks[k], show=POPOUT)
     buttons = {b.id: b.button_in for b in blocks if b.show == POPOUT and b.controls}
     frames, controls = {}, {}
-    for band, high in bands or []:
+    for band, high in bands:
         shares, x = [SHARES[b.size] for b in band], x0
         spare = width - _across(band, high, 0)
         for b, share in zip(band, shares):

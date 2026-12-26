@@ -166,3 +166,9 @@ def test_a_block_too_big_for_the_page_is_cut_into_ones_that_fit():
     assert popouts and "play" not in popouts and set(frames) == {b.id for b in parts}
     small = Block("play", "source", faders(5))
     assert lb.cut(small, AREA) == [small]
+
+
+def test_a_page_of_blocks_with_nothing_in_them_is_empty_and_can_be_filled():
+    empty = [Block("play", "source"), Block("colors", "source", show=lb.POPOUT)]
+    assert lb.arrange(empty, AREA) == ({}, {}, []) == lb.arrange([], AREA)
+    assert [c.id for c in lb.filled(empty, [("play", c) for c in faders(3)], AREA)[0].controls] == ["f0", "f1", "f2"]
