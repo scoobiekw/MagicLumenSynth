@@ -733,7 +733,7 @@ NOT_READ_YET = (re.compile(r"_popout\d+$"), re.compile(r"_chains$"), re.compile(
 
 def unread(root):
     """The controls of generated layout `root` that no widget of its document holds, as
-    {"navigation": the top bar's and its menus', which are the document's pages, not widgets;
+    {"navigation": the top bar's, its menus' and what its popout covers Perform with: the document's pages, not widgets;
     "not read yet": NOT_READ_YET's; "lost": any other} of names."""
     nodes, held = {}, set()
     layout_tree.from_tree(root, None, nodes)
@@ -751,7 +751,7 @@ def unread(root):
     def walk(n, above):
         name = layout_tree._name(n)
         if types[n[1]] in PLAYED and n[0] not in held and layout_tree._prop(n, "interactive") is not False:
-            where = ("navigation" if any(a == "bar" or a.startswith("menu_") for a in above)
+            where = ("navigation" if any(a in ("bar", "pop_back") or a.startswith("menu_") for a in above)
                      else "not read yet" if any(r.search(a) for r in NOT_READ_YET for a in above) else "lost")
             out[where].append(name)
         for c in n[5]:
