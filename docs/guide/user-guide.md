@@ -110,7 +110,8 @@ While editing is locked:
 
 Even with editing unlocked, the app refuses an edit on air that the graphics card has no room for, because it could
 freeze the picture. The hint above the graph then says **Edits locked**. To make room, close other programs that use the
-graphics card, or switch the Output off first. With **Quality** at Medium in **File > Settings**, an edit needs
+graphics card, or switch the Output off first. On Windows, the app names the programs that hold the most graphics
+memory when it starts, such as a web browser. With **Quality** at Medium in **File > Settings**, an edit needs
 about half the room it needs at High, so change that before a show. Moving and renaming boxes always works. The app checks this only on
 Windows with an NVIDIA graphics card.
 

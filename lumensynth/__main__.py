@@ -158,6 +158,8 @@ def run_app(args, argv, size):
               window=mode == "window", projector_windows=mode != "none")
     app.updater.cleanup_old()                   # the exe the last update replaced
     app.start()
+    if not args.self_test and mode != "none":
+        app.gpu_apps.start(app.stopped)         # a note about other programs holding graphics memory
     # The update check, on its own thread (the window doesn't wait for GitHub): not in a self-test,
     # nor with no window (tests, dev), nor once the performer has turned it off (Help menu).
     if not args.self_test and mode != "none" and app.updater.check_on_start:

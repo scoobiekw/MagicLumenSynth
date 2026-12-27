@@ -24,6 +24,8 @@ import sys
 import threading
 import time
 
+from . import pdh
+
 EVERY = 1.0             # seconds between looks
 SHARE = 1.25            # of the pictures an edit makes: what modules make for themselves, and rounding
 MARGIN = 256 << 20      # bytes left free beside that, for the other programs
@@ -33,7 +35,6 @@ EXTENSION = "GL_NVX_gpu_memory_info"
 DEVICE_LUID = 0x9599    # GL_DEVICE_LUID_EXT: the 8 bytes Windows tells the card by
 LUID_EXTENSION = "GL_EXT_memory_object_win32"
 COMMITTED = r"\GPU Adapter Memory(*)\Total Committed"      # bytes, for each card
-_PDH_LARGE = 0x400      # PDH_FMT_LARGE: a counter's value as a 64-bit integer
 
 
 def room(free, card, committed):
@@ -57,51 +58,33 @@ def card_name(ctx):
     return f"luid_0x{high:08x}_0x{low:08x}_" if low or high else None
 
 
-class _Item(ctypes.Structure):          # PDH_FMT_COUNTERVALUE_ITEM_W holding a 64-bit integer
-    _fields_ = [("name", ctypes.c_wchar_p), ("status", ctypes.c_uint32), ("value", ctypes.c_longlong)]
-
-
 class Committed:
     """The bytes all programs together asked for on `card` (card_name). Opening Windows' counter
     takes a fifth of a second, so a thread does it: read() is None until then, and where there is
-    no such counter; after that it takes a tenth of a millisecond."""
+    no such counter."""
 
     def __init__(self, card):
-        self._card, self._query, self._counter = card.lower(), ctypes.c_void_p(), ctypes.c_void_p()
-        self._open = False
+        self._card, self._counter = card.lower(), None
         threading.Thread(target=self._start, name="card memory", daemon=True).start()
 
     def _start(self):
-        try:
-            self._pdh = ctypes.WinDLL("pdh")
-            self._open = (self._pdh.PdhOpenQueryW(None, None, ctypes.byref(self._query)) == 0
-                          and self._pdh.PdhAddEnglishCounterW(self._query, COMMITTED, None, ctypes.byref(self._counter)) == 0)
-        except (OSError, AttributeError):
-            pass
+        self._counter = pdh.Counter(COMMITTED)
 
     def read(self):
-        if not self._open or self._pdh.PdhCollectQueryData(self._query) != 0:
-            return None
-        size, count = ctypes.c_uint32(0), ctypes.c_uint32(0)
-        get = self._pdh.PdhGetFormattedCounterArrayW
-        get(self._counter, _PDH_LARGE, ctypes.byref(size), ctypes.byref(count), None)
-        items = ctypes.create_string_buffer(max(1, size.value))
-        if get(self._counter, _PDH_LARGE, ctypes.byref(size), ctypes.byref(count), items) != 0:
-            return None
-        found = [i.value for i in ctypes.cast(items, ctypes.POINTER(_Item))[:count.value]
-                 if (i.name or "").lower().startswith(self._card)]
+        found = [n for name, n in (self._counter and self._counter.read()) or [] if name.lower().startswith(self._card)]
         return max(found) if found else None
 
 
 _counters = {}          # card: its Committed, one for the whole program
 
 
-def _reader(ctx):
-    """A function reading the bytes of room in ctx, the current context (None where it can't)."""
+def _reader(ctx, card):
+    """A function reading the bytes of room in ctx, the current context, which draws on `card`
+    (card_name) (None where it can't)."""
     if sys.platform != "win32" or EXTENSION not in ctx.extensions:
         return lambda: None
     get = ctypes.WinDLL("opengl32").glGetIntegerv
-    value, card = ctypes.c_int(0), card_name(ctx)
+    value = ctypes.c_int(0)
 
     def ask(what):
         get(what, ctypes.byref(value))
@@ -122,6 +105,7 @@ class Memory:
         self._ctx, self._read = ctx, read       # (the driver is first asked as frames run: look)
         self._now, self._due = now, None
         self.free = None
+        self.card = None                        # card_name's, once a frame has run
 
     def look(self):
         """Read it again if EVERY seconds have passed: whether it did. On the frame thread, with no
@@ -131,7 +115,8 @@ class Memory:
             return False
         self._due = now + EVERY
         if self._read is None:
-            self._read = _reader(self._ctx)
+            self.card = card_name(self._ctx)
+            self._read = _reader(self._ctx, self.card)
         self.free = self._read()
         return True
 

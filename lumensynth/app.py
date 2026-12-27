@@ -100,7 +100,8 @@ HTTP API (JSON in and out):
                               on air, File > Settings > Thumbnails), "edit_lock": {"on_air": the
                               Outputs' names, "locked", "why"} (Host.edit_lock), and
                               "edit_refused": why the node graph can't be edited now even
-                              unlocked, or "" (Host.edit_refused)
+                              unlocked, or "" (Host.edit_refused), and "gpu_apps": the note about
+                              programs holding a lot of graphics memory, or "" (gpu_apps.py)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
@@ -305,6 +306,7 @@ HTTP API (JSON in and out):
                               messages); the panes a page shows go in Host.watch, so they run
   GET  /api/update            the update check (updater.Updater.status): what it found, whether
                               one has finished ("checked") and "check_on_start"
+  POST /api/gpu_apps/dismiss  {}: hide state's "gpu_apps" note until the app starts again; {"ok"}
   POST /api/update/check      {}: check again now (on a thread of its own); {"ok"}
   POST /api/update/settings   {"check_on_start"}: check when the app starts, or not; {"ok"}
   POST /api/update/open       {}: open the update's release page in the browser; {"ok"}
@@ -487,6 +489,7 @@ from .dmx import group_name as dmx_group
 from .feedback import FEEDBACK_PORT
 from .feedback import OscFeedback
 from .gamepad import GamepadInput
+from .gpu_apps import GpuApps
 from .graph import STAGE_WHITE
 from .group_library import GroupExists
 from .group_library import parse as parse_group
@@ -889,6 +892,7 @@ class App:
         self.viewer_feed = ViewerFeed(self.fps, cap=kept["viewers"])     # Viewer panes' pictures (viewer_feed.py)
         self.controller_feed = ControllerFeed(self.fps)    # the web controller's Viewer pop-out (controller_feed.py)
         self.updater = Updater.for_this_app(folder)    # the update check; __main__ starts it at launch
+        self.gpu_apps = GpuApps(lambda: self.host.memory.card if self.host is not None else None)    # as the updater
         self._threads = []
         self.server = None
         self.url = None
@@ -1645,7 +1649,7 @@ class App:
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "thumbs_paused": self.thumbs_paused,
-                "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(),
+                "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(), "gpu_apps": self.gpu_apps.text,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
@@ -3180,6 +3184,9 @@ def _handler(app):
                 return self._json(app.midi_pad(body))
             if path == "/api/midi/dmx":
                 return self._json(app.midi_dmx(body))
+            if path == "/api/gpu_apps/dismiss":
+                app.gpu_apps.dismiss()
+                return self._json({"ok": True})
             if path == "/api/update/check":
                 app.updater.check_async()
                 return self._json({"ok": True})
