@@ -104,6 +104,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     come and go with their items (grown()); an item's id is stable, so renaming
                     it changes nothing. Not in the shader: the host's service reads them.
                     "tip": a sentence the page shows on the parameter's label (optional).
+                    "multiline": true on a text parameter: it holds several lines, the page gives
+                    it a text box, and every line ending that comes in is kept as \\n (newlines).
                     "perform": true marks the parameter for performance by default: the few an
                     instance offers to play live (the TouchOSC export's faders under a Matrix
                     output, scoobiekw/MagicLumenSynth#548). An instance can change it
@@ -237,6 +239,7 @@ GLOBAL_QUANTIZE = "global"      # a Quantize choice's step that follows the glob
 QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar",
                    GLOBAL_QUANTIZE: "when the global Quantize says"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
+MAX_MULTILINE = 2000            # and in a multiline one, a block of text on screen
 DEFAULT_GLIDE = 0.05         # seconds
 ITEM_LISTS = ("surfaces",)  # the lists an instance holds that a parameter repeats over ("per_item")
 CURVES = ("linear", "log")
@@ -364,6 +367,7 @@ class Parameter:
     renamed_choices: tuple = () # a choice's ((old choice, its choice now), ...) ("renamed_choices")
     retired_choices: tuple = () # a choice's choices kept working but no longer offered ("retired_choices")
     perform: bool = False       # marked for performance by default ("perform", performance_marks.py)
+    multiline: bool = False     # text: it holds several lines, their ends kept as \n ("multiline")
 
 
 MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
@@ -649,6 +653,12 @@ def _reserved(pid, numbered=False):
     return numbered and any(w.startswith(pid) and w[len(pid):].isdigit() for w in GLSL_RESERVED)
 
 
+def newlines(text):
+    """`text` with each line ending, Windows' (\\r\\n) or an old Mac's (\\r), as \\n: how a multiline
+    text parameter keeps it."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _parameter(raw, where):
     pid, ptype = raw.get("id", ""), raw.get("type")
     if not _ID.match(str(pid)):
@@ -671,6 +681,9 @@ def _parameter(raw, where):
     follows = raw.get("follows")
     if follows is not None and (follows not in FOLLOWS or ptype != "float"):
         raise ManifestError(f"{where}: parameter {pid} can't follow {follows!r} (floats follow one of {FOLLOWS})")
+    multiline = raw.get("multiline", False)
+    if not isinstance(multiline, bool) or "multiline" in raw and ptype != "text":
+        raise ManifestError(f"{where}: only a text parameter is multiline, true or false ({pid})")
     rng, curve, choices = raw.get("range"), raw.get("curve", "linear"), tuple(raw.get("choices", ()))
     if ptype == "float":
         if not (isinstance(rng, list) and len(rng) == 2 and rng[0] < rng[1]):
@@ -691,8 +704,11 @@ def _parameter(raw, where):
     elif ptype == "trigger":
         default = 0
     elif ptype == "text":
-        if not isinstance(default, str) or not 0 < len(default.strip()) <= MAX_TEXT:
-            raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
+        if multiline and isinstance(default, str):
+            default = newlines(default)
+        most = MAX_MULTILINE if multiline else MAX_TEXT
+        if not isinstance(default, str) or not 0 < len(default.strip()) <= most:
+            raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {most} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
     renamed_choices = raw.get("renamed_choices", {})        # old names: none a choice it has, in any case
@@ -765,7 +781,7 @@ def _parameter(raw, where):
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
                      absorbs=absorbs, weighs=tuple(weighs), around=around, bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
                      renamed_choices=tuple(sorted(renamed_choices.items())),
-                     retired_choices=tuple(retired_choices), perform=perform)
+                     retired_choices=tuple(retired_choices), perform=perform, multiline=multiline)
 
 
 def _beats(choice):

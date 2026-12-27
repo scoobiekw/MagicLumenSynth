@@ -308,6 +308,10 @@ _Avoid_: clip (a span on a Show), player, movie
 A source module that counts down to a local time as text over a transparent canvas, showing no unit it doesn't need (`5:06`, then `6`), then an end message (Happy New Year by default) from zero on (scoobiekw/MagicLumenSynth#571). Its text is drawn in an installed font only when it changes; on each of the last ten seconds a pulse grows it, flashes it, and moves its `pulse` Measurement, so a Trigger from that fires ten times.
 _Avoid_: timer, clock (the master clock), text module
 
+**TextPlus**:
+A source module that draws several lines of text over a transparent canvas, with simple markup typed in its text: `**bold**`, `*italic*`, `__underline__`, `[red]colored[/]` (a color by name or `[#ff8800]`), and `# ` or `## ` before a line to make it bigger (`lumensynth/text_plus.py`). What isn't a pair is drawn as typed, and a backslash draws a mark itself. Its text is a multiline parameter, so it is typed in a text box and set over OSC like any other.
+_Avoid_: text module, rich text box, title generator
+
 **Audio In**:
 A source module that listens to one audio device of its own, an input or what an output device plays (scoobiekw/MagicLumenSynth#384). It captures in stereo, and what it publishes and draws is the left channel's. It publishes `<name>/level`, `low`, `mid` and `high` as Measurements, its three bands set by four edges, and draws them as pictures: Bands (red low, green mid, blue high, alpha level), Spectrum and Wave, in the layouts ISF and Shadertoy shaders read their audio in; an FFGL plugin's FFT buffer wired from it gets its whole spectrum. "settings" listens to the device chosen in the Audio settings, the host-wide audio input whose `audio/*` Measurements MilkDrop presets read when no Audio In is chosen.
 _Avoid_: microphone, audio module, audio source

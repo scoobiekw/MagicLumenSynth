@@ -232,6 +232,11 @@ countdown
         only when that changes, and publishes "<name>/remaining", "pulse" and "ended" as
         Measurements, run or idle. Sets text_frame and the text's layout and pulse (its docstring).
 
+text_plus
+        TextPlus's block of marked-up text (text_plus.py): drawn (Pillow, in an installed font:
+        fonts.py) into an RGBA texture only when what it shows changes. Sets text_frame and the
+        block's layout (its docstring).
+
 ptz     A PTZ's camera (ptz.py, visca.py; #274): moves a PTZ camera over VISCA over IP from its
         parameters and takes its readback into them, on the client's thread. A module with no
         pass: graph.py calls its idle() every frame. Sets nothing.
@@ -269,6 +274,7 @@ from .ptz import PtzService
 from .readback import VERTEX
 from .readback import Readback
 from .shader_host import ShaderService
+from .text_plus import TextPlusService
 
 log = logging.getLogger(__name__)
 
@@ -2051,4 +2057,4 @@ SERVICES = {"light": LightService, "video": SendService, "ndi_out": NdiSendServi
             "tracker": TrackerService, "dmx_in": DmxInService, "shader": ShaderService, "ffgl": FfglService,
             "milkdrop": MilkService, "media": MediaService, "key": KeyService,
             "feedback": FeedbackService, "frame_step": FrameStepService, "delay": DelayService, "strobe": StrobeService, "kaleidoscope": KaleidoscopeService,
-            "ptz": PtzService, "audio_in": AudioInService, "countdown": CountdownService}
+            "ptz": PtzService, "audio_in": AudioInService, "countdown": CountdownService, "text_plus": TextPlusService}
