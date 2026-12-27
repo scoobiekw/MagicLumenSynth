@@ -74,7 +74,8 @@ HTTP API (JSON in and out):
                               why a TextPlus shows nothing or not in its font ("text_plus":
                               TextPlusService.report, with "names_font"),
                               the Patches library's names ("patches") and the running patch's
-                              name there ("patch_name": None until it is saved or opened),
+                              name there ("patch_name": None until it is saved or opened), or
+                              the name of the file elsewhere it is kept in ("patch_file"),
                               whether it has changed since it was opened or saved ("unsaved":
                               Host.unsaved; the header marks it "Patch: Name •"),
                               a Router's inputs ("inputs"),
@@ -1629,6 +1630,7 @@ class App:
                 "group_library": kept.listed("group_library", host.group_library.listing),
                 "mappings": kept.listed("mappings", host.mapping_names),
                 "patches": kept.listed("patches", self.patches.names), "patch_name": self.patch_name,
+                "patch_file": os.path.basename(self.patch_file) if self.patch_file else None,
                 "fonts": kept.listed("fonts", fonts_module.SYSTEM.names),
                 "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
@@ -2419,7 +2421,12 @@ class App:
     def save_patch_file(self, host, path):
         """Write the running patch to a file chosen in the window's file dialog, which has asked
         about replacing one: in the Patches library's folder, as the patch of that name."""
-        kept = self._kept_at(path if path.lower().endswith(store.EXT) else path + store.EXT)
+        if not path.lower().endswith(store.EXT):
+            path += store.EXT
+            if os.path.exists(path):        # not the file the dialog asked about
+                return {"ok": False, "error": f"there is a {os.path.basename(path)} there already: "
+                                              "pick it in the dialog to replace it"}
+        kept = self._kept_at(path)
         if "name" in kept:
             return self.save_patch(kept["name"], overwrite=True)
         path = kept["file"]

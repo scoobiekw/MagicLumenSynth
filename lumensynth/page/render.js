@@ -294,7 +294,7 @@ function render(s) {
   renderClock(s.clock);
   renderLink(s.link);
   renderFps(s.fps);
-  $("patchName").textContent = (s.patch_name ? `Patch: ${s.patch_name}` : "Patch: not saved") + (s.unsaved ? " •" : "");
+  $("patchName").textContent = (s.patch_name || s.patch_file ? `Patch: ${s.patch_name || s.patch_file}` : "Patch: not saved") + (s.unsaved ? " •" : "");
   $("patchName").title = s.unsaved ? "Changed since it was opened or saved" : "";
   const sw = $("stageWhite");
   if (document.activeElement !== sw) sw.value = s.stage_white;
