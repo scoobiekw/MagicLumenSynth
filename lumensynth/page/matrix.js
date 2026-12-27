@@ -28,7 +28,7 @@ const matrixPane = (() => {
     // or unchecking a cell instead of routing; the Filter applies whether or not this is ticked
     filterBox = el("input", {type: "checkbox"});
     const filt = el("label", {className: "filter-mode",
-                              title: "Edit the Filter: untick a Source to leave it off that output's own panel (the controller's Source panel); it still routes"});
+                              title: "Edit the Filter: untick a Source and that output no longer offers it, here or on a controller, or takes it. One it shows now stays until you change it"});
     filt.append(filterBox, " filter");
     filterBox.onchange = () => { sig = ""; if (state) update(state); };
     dock = el("button", {className: "small"});
