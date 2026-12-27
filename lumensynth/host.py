@@ -690,15 +690,18 @@ def _placeholder(m):
     return isinstance(m.plugin, ffgl.Missing) or m.missing is not None
 
 
-def _wired(wires):
-    """({instance id: its input ports wired}, {instance id: its output ports wired}) of a patch's
-    wires: what growing rows (a Router's inputs, a Matrix's outputs) grow to (Manifest.grown)."""
+def _wired(patch):
+    """({instance id: its input ports wired}, {instance id: its output ports wired}) of a patch:
+    what growing rows (a Router's inputs, a Matrix's outputs) grow to (Manifest.grown). An output
+    held on a Group (groups.py) counts as wired."""
     ins, outs = {}, {}
-    for wire in wires:
+    for wire in patch.get("wires", []):
         for end, found in (("to", ins), ("from", outs)):
             port = wire.get(end) if isinstance(wire, dict) else None
             if isinstance(port, (list, tuple)) and len(port) == 2 and isinstance(port[1], str):
                 found.setdefault(port[0], {})[port[1]] = None     # in the patch's order
+    for iid, output in (s for g in groups_module.of(patch) for s in groups_module.held(g)):
+        outs.setdefault(iid, {})[output] = None
     return ins, outs
 
 
@@ -1005,7 +1008,7 @@ class Host:
         """The patch's instances, wired, as {id: Instance}, with no GL work yet. Raises
         ManifestError for an unknown module or a bad wire."""
         instances = {}
-        wired_in, wired_out = _wired(patch.get("wires", []))
+        wired_in, wired_out = _wired(patch)
         for raw in patch.get("instances", []):
             iid = raw.get("id")
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
@@ -4140,6 +4143,7 @@ class Host:
             if old_names.mentioned(edits):      # a Group file's or a copy's from 0.3 (else no look: every edit pays)
                 edited = old_names.bring_up_to_date(edited, self.registry)
             self._check_controls(edited)
+            self._check_inputs(before, edited, edits)
             self._check_marks(edited, edits)
             self._record_mappings(before, edited, edits, undoing)
         except Exception:                   # nothing applied: the undo history as it was
@@ -4163,7 +4167,7 @@ class Host:
         """Raises ManifestError for a Group's Control, or a Perform view entry, on a parameter its
         instance's module hasn't, as edited: its rows grown (a Compositor's opacity2, #560)."""
         raw = {i["id"]: i for i in edited["instances"]}
-        wired_in, wired_out = _wired(edited.get("wires", []))
+        wired_in, wired_out = _wired(edited)
         picked = [c["param"] for g in groups_module.of(edited) for c in g.get("controls", [])]
         grown = {}
         for iid, pid in picked + [e["param"] for e in perform_module.of(edited)]:
@@ -4173,6 +4177,32 @@ class Host:
             if not m.missing and m.parameter(pid) is None:      # a stand-in keeps the instance's (#430)
                 raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
 
+    def _check_inputs(self, before, edited, edits):
+        """Raises ManifestError for a group_input edit of an output its source's module hasn't."""
+        wanted = [e for e in edits if isinstance(e, dict) and e.get("op") == groups_module.ADD_INPUT]
+        if not wanted:
+            return
+        raw = {i["id"].lower(): i for i in edited["instances"]}
+        # as the source was: a batch may move a Matrix's only wire from that output onto the Group
+        wired_in, wired_out = _wired({**before, "wires": before.get("wires", []) + edited.get("wires", [])})
+        for e in wanted:
+            inst = raw.get(str(e["from"][0]).lower())
+            if inst is None:
+                continue
+            m = self._grown(inst, wired_in, wired_out)
+            if not m.missing and e["from"][1] not in {p.id for p in m.outputs}:
+                raise ManifestError(f"{inst.get('name') or inst['id']} has no output {e['from'][1]!r}")
+
+    def _regrows(self, before, edited):
+        """Whether going from patch `before` to `edited` gives an instance other ports though no
+        wire changed: a Matrix output a Group holds, or no longer does."""
+        changed = {iid for iid, _ in groups_module.all_held(before) ^ groups_module.all_held(edited)}
+        if not changed:
+            return False
+        wired_in, wired_out = _wired(edited)
+        return any(self._grown(raw, wired_in, wired_out) != self.graph.instances[raw["id"]].manifest
+                   for raw in edited["instances"] if raw["id"] in changed and raw["id"] in self.graph.instances)
+
     def _check_marks(self, edited, edits):
         """Each instance a batch marks for performance (performance_marks.py) keeps only the marks
         that differ from its module's, and one it puts on or takes off the controller
@@ -4181,7 +4211,7 @@ class Host:
         ops = (*performance_marks.OPS, *controller_flag.OPS)
         marks = [e for e in edits if isinstance(e, dict) and e.get("op") in ops and "param" in e]
         marking = {str(e["param"][0]).lower() for e in marks}
-        wired_in, wired_out = _wired(edited.get("wires", []))
+        wired_in, wired_out = _wired(edited)
         for raw in edited["instances"]:
             if raw["id"].lower() not in marking:
                 continue
@@ -4256,7 +4286,7 @@ class Host:
         """apply_edits' step from the patch `before` to `edited` (host locked): in place, or
         compiled and swapped in. False if it waits for the next frame (_swap_in)."""
         self._rename_sources(before, edited)
-        if in_place:
+        if in_place and not self._regrows(before, edited):
             for raw in edited["instances"]:         # boxes moved or named in the node graph:
                 inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
                 inst.name = str(raw.get("name", raw["id"]))
@@ -4314,7 +4344,7 @@ class Host:
     def _regrow_mappings(self, edited):
         """After in-place edits (host locked): each Mapping's per-surface parameters follow its
         surfaces, added at their defaults or dropped (modulators too), nothing compiling."""
-        wired_in, wired_out = _wired(edited.get("wires", []))
+        wired_in, wired_out = _wired(edited)
         for raw in edited["instances"]:
             if raw.get("module") == mapping_module.MODULE:
                 inst, m = self.graph.instances[raw["id"]], self._grown(raw, wired_in, wired_out)

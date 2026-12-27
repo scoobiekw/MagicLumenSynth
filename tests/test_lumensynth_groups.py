@@ -19,10 +19,12 @@ from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import edits  # noqa: E402
 from lumensynth import graph_history  # noqa: E402
+from lumensynth import group_library  # noqa: E402
 from lumensynth import groups  # noqa: E402
 from lumensynth import looks  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import page_source  # noqa: E402
+from lumensynth import swap  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
@@ -610,3 +612,195 @@ def test_live_edits_apply_with_a_control_and_a_perform_entry_on_a_grown_row(ctx)
     instances = {i["id"]: i for i in after["instances"]}
     assert instances["media1"]["position"] == [10, 10]
     assert instances["key1"]["name"] == "Keyer"
+
+
+# --- A Group's inputs: sources dropped on it, waiting to be patched inside
+
+def held(patch, gid="group1"):
+    return groups.find(patch, gid).get("inputs")
+
+
+def add_input(patch, *source, gid="group1"):
+    return edits.apply(patch, [{"op": "group_input", "id": gid, "from": list(source)}])
+
+
+def dropped(patch, *source, gid="group1"):
+    return edits.apply(patch, [{"op": "remove_group_input", "id": gid, "from": list(source)}])
+
+
+def with_media2(patch=None):
+    patch = grouped() if patch is None else patch
+    patch = copy.deepcopy(patch)
+    patch["instances"].append({"id": "media2", "module": "media", "name": "Media 2"})
+    return patch
+
+
+def test_a_source_dropped_on_a_group_is_recorded_once_and_the_patch_without_one_is_unchanged():
+    patch = with_media2()
+    after = add_input(patch, "MEDIA2", "picture", gid="GROUP1")
+    assert held(after) == [["media2", "picture"]]
+    assert after["wires"] == patch["wires"] and after["instances"] == patch["instances"]
+    assert add_input(after, "media2", "picture") == after
+    back = dropped(after, "media2", "picture")
+    assert json.dumps(back) == json.dumps(patch)        # no "inputs" left: byte for byte as before
+    assert "inputs" not in groups.find(edits.apply(patch, []), "group1")
+
+
+@pytest.mark.parametrize("edit, why", [
+    ({"id": "nope", "from": ["media1", "picture"]}, "no Group"),
+    ({"id": "group1", "from": ["nope", "picture"]}, "no instance"),
+    ({"id": "group1", "from": ["color1", "picture"]}, "inside"),
+    ({"id": "group1", "from": "media1"}, "source")])
+def test_an_input_from_nowhere_or_from_a_member_is_refused(edit, why):
+    with pytest.raises(ManifestError, match=why):
+        edits.apply(grouped(), [{"op": "group_input", **edit}])
+
+
+def test_an_input_stays_recorded_when_wired_inside_and_only_ends_with_its_source_or_group():
+    patch = add_input(with_media2(), "media2", "picture")
+    wired = edits.apply(patch, [{"op": "add_wire", "from": ["media2", "picture"], "to": ["color1", "picture"]}])
+    assert held(wired) == [["media2", "picture"]]
+    assert held(edits.apply(wired, [{"op": "remove_wire", "to": ["color1", "picture"]}])) == [["media2", "picture"]]
+    gone = edits.apply(patch, [{"op": "remove_instance", "id": "media2"}])
+    assert "inputs" not in groups.find(gone, "group1")
+    assert not edits.apply(patch, [{"op": "ungroup", "id": "group1"}]).get("groups")
+
+
+def test_loading_drops_inputs_that_arent_a_source_outside_the_group():
+    patch = with_media2()
+    patch["groups"][0]["inputs"] = [["media2", "picture"], ["media2"], "x", ["gone", "picture"], ["color1", "picture"],
+                                    ["media2", 3], ["media2", "picture"]]
+    assert held(groups.prune(patch)) == [["media2", "picture"]]
+    patch["groups"][0]["inputs"] = "junk"
+    assert "inputs" not in groups.find(groups.prune(patch), "group1")
+
+
+def test_a_held_source_grouped_elsewhere_gets_a_port_on_its_group():
+    patch = add_input(with_media2(), "media2", "picture")
+    after = edits.apply(patch, [{"op": "group", "ids": ["media2"]}])
+    assert [(p["dir"], p["port"]) for p in groups.find(after, "group2")["ports"]] == [("out", ["media2", "picture"])]
+
+
+def test_each_input_edit_has_its_own_undo_label():
+    before = add_input(with_media2(), "media2", "picture")
+    assert graph_history.label(before, [{"op": "group_input", "id": "group1", "from": ["media2", "picture"]}]) \
+        == "Add Media 2 to Group 1"
+    assert graph_history.label(before, [{"op": "remove_group_input", "id": "group1", "from": ["media2", "picture"]}]) \
+        == "Remove Media 2 from Group 1"
+    assert graph_history.label(before, [
+        {"op": "remove_group_input", "id": "group1", "from": ["media2", "picture"]},
+        {"op": "add_wire", "from": ["media2", "picture"], "to": ["compositor1", "layer2"]}]) \
+        == "Wire Media 2 to Compositor 1"
+    assert graph_history.label(before, [
+        {"op": "remove_wire", "to": ["compositor1", "layer1"]},
+        {"op": "group_input", "id": "group1", "from": ["geometry1", "picture"]}]) == "Move Geometry 1 to Group 1"
+    assert graph_history.label(before, [
+        {"op": "remove_wire", "to": ["key1", "picture"]},
+        {"op": "group_input", "id": "group1", "from": ["media1", "picture"]}]) == "Remove wire into Key 1"
+
+
+def test_copy_paste_and_duplicate_leave_inputs_out_and_paste_with_inputs_keeps_those_there():
+    patch = add_input(with_media2(), "media2", "picture")
+    clip = looks.cut(patch, ["group1"])
+    batch, _ = looks.paste_edits(patch, clip)
+    assert "inputs" not in groups.find(edits.apply(patch, batch), "group2")
+    batch, _ = looks.paste_edits(patch, clip, inputs=True)
+    assert held(edits.apply(patch, batch), "group2") == [["media2", "picture"]]
+    other = chain()
+    batch, ids = looks.paste_edits(other, clip, inputs=True)
+    assert "inputs" not in groups.find(edits.apply(other, batch), ids[-1])
+    batch, ids = looks.paste_edits(patch, looks.cut(patch, ["group1", "media2"]))     # the source copied too
+    assert held(edits.apply(patch, batch), ids[-1]) == [[ids[-2] if ids[-2].startswith("media") else "media3", "picture"]]
+
+
+def test_a_group_file_leaves_inputs_out():
+    patch = add_input(with_media2(), "media2", "picture")
+    assert "inputs" not in group_library.from_patch(patch, "group1", "FX")["group"]
+
+
+def test_swap_keeps_the_groups_own_inputs():
+    patch = add_input(with_media2(), "media2", "picture")
+    doc = group_library.from_patch(grouped(), "group1", "Other")
+    after = edits.apply(patch, swap.swap_edits(patch, "group1", doc), lambda inst: ("picture", "picture"))
+    assert held(after) == [["media2", "picture"]]
+
+
+def test_a_waiting_input_costs_nothing_and_is_described_with_its_kind(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "group", "ids": ["fringes"]}])
+        before = frame(h, "fringes")
+        ran = h.status()["ran"]
+        programs = h.programs.compiled
+        h.apply_edits([{"op": "group_input", "id": "group1", "from": ["pattern9", "picture"]}])
+        assert h.history()["undo"] == "Add pattern9 to Group 1"
+        assert (frame(h, "fringes") == before).all()
+        assert h.status()["ran"] == ran and h.programs.compiled == programs
+        shown = node_graph.describe(h)
+        g = shown["groups"][0]
+        assert g["held"] == [{"from": ["pattern9", "picture"], "kind": "picture"}]
+        assert [p["id"] for p in g["inputs"]] == ["beam_a", "beam_b"]      # its Group ports, apart
+        h.undo()
+        assert "inputs" not in h.patch()["groups"][0]
+        h.redo()
+        assert h.patch()["groups"][0]["inputs"] == [["pattern9", "picture"]]
+        with pytest.raises(ManifestError, match="no output"):
+            h.apply_edits([{"op": "group_input", "id": "group1", "from": ["pattern9", "nope"]}])
+
+
+def test_an_output_the_module_hasnt_is_skipped_when_described(ctx):
+    with make_host(ctx) as h:
+        patch = copy.deepcopy(PATTERNS)
+        patch["groups"] = [{"id": "group1", "members": ["fringes"],
+                            "inputs": [["pattern9", "nope"], ["pattern9", "picture"]]}]
+        h.load_patch(patch)
+        assert [i["from"] for i in node_graph.describe(h)["groups"][0]["held"]] == [["pattern9", "picture"]]
+
+
+def test_a_matrix_output_that_only_feeds_a_group_input_stays(ctx, tmp_path):
+    with make_host(ctx) as h:
+        patch = copy.deepcopy(PATTERNS)
+        patch["instances"].append({"id": "matrix1", "module": "matrix"})
+        h.load_patch(patch)
+        h.apply_edits([{"op": "group", "ids": ["fringes"]}])
+
+        def outputs():
+            return [p["id"] for p in node_graph.describe(h)["instances"][-1]["outputs"]]
+        assert outputs() == ["output1"]
+        h.apply_edits([{"op": "group_input", "id": "group1", "from": ["matrix1", "output1"]}])
+        assert outputs() == ["output1", "output2"]
+        h.apply_edits([{"op": "group_input", "id": "group1", "from": ["matrix1", "output2"]}])
+        assert outputs() == ["output1", "output2", "output3"]
+        saved = h.patch()
+        h.load_patch(saved)
+        assert outputs() == ["output1", "output2", "output3"] and h.patch() == saved
+        h.apply_edits([{"op": "remove_group_input", "id": "group1", "from": ["matrix1", "output2"]}])
+        assert outputs() == ["output1", "output2"]
+        h.undo()
+        assert outputs() == ["output1", "output2", "output3"]
+
+
+def test_renaming_a_held_sources_id_moves_the_input(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "group", "ids": ["fringes"]},
+                       {"op": "group_input", "id": "group1", "from": ["pattern9", "picture"]}])
+        h.rename_instance("pattern9", "deck_c")
+        assert h.patch()["groups"][0]["inputs"] == [["deck_c", "picture"]]
+
+
+def test_tidy_allows_for_the_waiting_inputs(ctx):
+    with make_host(ctx) as h:
+        h.load_patch(copy.deepcopy(PATTERNS))
+        h.apply_edits([{"op": "group", "ids": ["fringes"]},
+                       {"op": "group_input", "id": "group1", "from": ["pattern9", "picture"]}])
+        shown = node_graph.describe(h)
+        boxes, wires = node_graph.top_level(shown)
+        box = next(b for b in boxes if b["id"] == "group1")
+        assert [p["id"] for p in box["inputs"]] == ["beam_a", "beam_b", "pattern9.picture"]
+        assert {"from": ["pattern9", "picture"], "to": ["group1", "pattern9.picture"]}.items() \
+            <= next(w for w in wires if w["to"][1] == "pattern9.picture").items()
+        assert node_graph.box_height(box) == node_graph.box_height({**box, "inputs": box["inputs"][:2]}) \
+            + node_graph.BOX["row"]
+        laid = node_graph.tidy(h)
+        assert laid["pattern9"][0] < laid["group1"][0]

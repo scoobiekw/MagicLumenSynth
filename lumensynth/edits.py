@@ -55,7 +55,8 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         the order, so it lands on top.
     add_instance and insert_instance take "group": a Group's id, which the new instance joins (a
         box added inside an opened Group).
-    {"op": "group", "ids": [...]}, ungroup, show_on_group, remove_from_group, rename_control: a
+    {"op": "group", "ids": [...]}, ungroup, show_on_group, remove_from_group, rename_control,
+    group_input, remove_group_input: a
         Group's record (groups.py has their forms), kept in the patch's "groups". Compile nothing.
         rename and place take a Group's id as they take an instance's.
     {"op": "mark_for_performance", "param": [instance, parameter], "marked": true}: a parameter's
