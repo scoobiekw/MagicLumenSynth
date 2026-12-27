@@ -121,7 +121,9 @@ HTTP API (JSON in and out):
                               (the settings folder's patches/<name>.json, store.Library) and make
                               it the patch's name; {"ok", "name"}, {"ok": false, "exists": <the
                               name kept>} for a name taken (the page asks, then sends overwrite)
-                              or {"ok": false, "error"} (a name that can't be a file name)
+                              or {"ok": false, "error"} (a name that can't be a file name).
+                              {"again": true}: where it was opened from or last saved to (a file
+                              elsewhere too); {"ok": false, "unnamed": true} if it never was
   POST /api/patch/open        {"name", "bundled"?}: open a patch from the library (or, bundled true,
                               one that ships with the app, bundled.py, unsaved), between frames;
                               {"ok", "name", "frame"} or {"ok": false, "error"}: nothing changed;
@@ -439,6 +441,7 @@ from . import mesh as mesh_module
 from . import node_graph
 from . import page_source
 from . import page_state
+from . import patch as patch_file
 from . import performance_marks
 from . import qr
 from . import quality
@@ -870,6 +873,8 @@ class App:
         self.shader_thumbs = ShaderThumbs(folder)   # the Shader manager's (#474), one a frame at most
         self.patches = store.Library(os.path.join(folder, PATCHES))
         self.patch_name = None                  # the running patch's name in the library, if it has one
+        self.patch_file = None                  # or the file elsewhere it was opened from or saved to
+        self._kept_opened = 0                   # Host.patches_opened as those were set
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
         self.posts = 0                          # counts the pages' posts other than control messages (page_state.py)
         self._kept, self._deltas = page_state.Kept(), page_state.Deltas()   # the page's poll (poll_state)
@@ -960,11 +965,14 @@ class App:
                 print(host.gpu_warning, flush=True)
             self.session = settings.Session(host, self.folder)
             self.session.start()
+            self._recall_patch()
+            host.listeners.append(self._forget_replaced)
             if self.session.error:
                 print(self.session.error, flush=True)
             if self.patch_path:
                 try:
                     host.open_patch(self.patch_path)
+                    self._patch_kept(**self._kept_at(self.patch_path))
                 except (OSError, ValueError) as e:      # ManifestError is a ValueError
                     self.session.error = f"can't open the patch: {e}"
                     print(self.session.error, flush=True)
@@ -2295,6 +2303,68 @@ class App:
         return buf.getvalue()
 
     # ------------------------------------------------------------ patches
+
+    def _patch_kept(self, name=None, file=None):
+        """The running patch is the library's `name`, or the `file`, or (neither) no saved one yet."""
+        self.patch_name, self.patch_file = name, file
+        self._kept_opened = self.host.patches_opened
+        if self.session is not None:
+            self.session.keep({"name": name} if name else {"file": file} if file else None)
+
+    def _forget_replaced(self):
+        """The host's listener: another patch opened that the app didn't name (an OSC message's)
+        isn't the one that was: Save mustn't write it over that."""
+        if self.host.patches_opened != self._kept_opened:
+            self._patch_kept()
+
+    def _recall_patch(self):
+        """As the app starts: where the patch it reopened was kept, so Save writes there and what
+        is unsaved is what has changed since it was. None if that is gone."""
+        kept = self.session.kept or {}
+        try:
+            if "name" in kept:
+                name = self.patches.find(kept["name"])
+                doc, where = self.patches.read(kept["name"]), {"name": name}
+            elif "file" in kept:
+                doc, where = patch_file.read(kept["file"]), {"file": kept["file"]}
+            else:
+                return
+        except (KeyError, OSError, ValueError):
+            return self._patch_kept()
+        self._patch_kept(**where)
+        self.host.saved(doc)
+
+    def save_again(self):
+        """File > Save: write the running patch where it was opened from or last saved to;
+        {"ok": False, "unnamed": True} if it never was."""
+        if self.patch_name:
+            return self.save_patch(self.patch_name, overwrite=True)
+        if self.patch_file:
+            return self.save_patch_file(self.patch_file)
+        return {"ok": False, "unnamed": True, "error": "this patch hasn't been saved yet"}
+
+    def save_where(self):
+        """(folder, file name) the system's save dialog starts at: the running patch's, or a new
+        one in the Patches library."""
+        folder = self.patches.folder
+        if self.patch_file:
+            return os.path.split(self.patch_file)
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError:
+            pass                                # the dialog opens where it last was
+        return str(folder), (self.patch_name or "patch") + store.EXT
+
+    def _kept_at(self, path):
+        """What _patch_kept takes for a patch file at `path`: its name in the Patches library, or
+        the file where it is elsewhere."""
+        def real(folder):
+            return os.path.normcase(os.path.realpath(folder))
+        path = os.path.abspath(path)
+        stem, ext = os.path.splitext(os.path.basename(path))
+        inside = real(os.path.dirname(path)) == real(self.patches.folder)
+        return {"name": stem} if inside and ext.lower() == store.EXT else {"file": path}
+
     @needs_host
     def save_patch(self, host, name, overwrite=False):
         """Keep the running patch in the Patches library as `name` (see the docstring)."""
@@ -2309,7 +2379,7 @@ class App:
             name = host.keep_patch(lambda patch: self.patches.write(name, patch))
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
-        self.patch_name = name
+        self._patch_kept(name=name)
         return {"ok": True, "name": name}
 
     def open_patch(self, name, from_bundled=False):
@@ -2342,17 +2412,23 @@ class App:
 
     def open_patch_file(self, path):
         """Open a patch file chosen in the window's file dialog (WindowApi.open_patch_file)."""
-        return self._load(lambda: self.host.open_patch(path), None)
+        kept = self._kept_at(path)
+        return self._load(lambda: self.host.open_patch(path), kept.get("name"), kept.get("file"))
 
     @needs_host
     def save_patch_file(self, host, path):
-        """Write the running patch to a file chosen in the window's file dialog."""
+        """Write the running patch to a file chosen in the window's file dialog, which has asked
+        about replacing one: in the Patches library's folder, as the patch of that name."""
+        kept = self._kept_at(path if path.lower().endswith(store.EXT) else path + store.EXT)
+        if "name" in kept:
+            return self.save_patch(kept["name"], overwrite=True)
+        path = kept["file"]
         try:
             host.save_patch(path)
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
-        self.patch_name = None              # kept as a file, as one opened from a file: the library's
-        return {"ok": True}                 # copy of the name it had doesn't hold these changes
+        self._patch_kept(file=path)         # the library's copy of the name it had doesn't hold these changes
+        return {"ok": True}
 
     def touchosc_layout(self):
         """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view on a
@@ -2560,7 +2636,7 @@ class App:
             return {"ok": False, "error": f"can't save the layout: {e}"}
         return {"ok": True, "path": path, **info}
 
-    def _load(self, load, name):
+    def _load(self, load, name, file=None):
         def run():
             if devices.local_build() and self.host.graph is not None:
                 try:                        # the running patch's cameras, for the next time it opens
@@ -2573,7 +2649,7 @@ class App:
         ok, result = self.on_frame_thread(run)
         if not ok:
             return {"ok": False, "error": result}
-        self.patch_name = name
+        self._patch_kept(name, file)
         return {"ok": True, "name": name, "frame": result}
 
     @staticmethod
@@ -3009,7 +3085,8 @@ def _handler(app):
             if path == "/api/full_screen/check":
                 return self._json(app.check_full_screen(body.get("display", "")))
             if path == "/api/patch/save":
-                return self._json(app.save_patch(body.get("name"), bool(body.get("overwrite"))))
+                return self._json(app.save_again() if body.get("again") is True
+                                  else app.save_patch(body.get("name"), bool(body.get("overwrite"))))
             if path == "/api/patch/open":
                 return self._json(app.open_patch(body.get("name"), bool(body.get("bundled"))))
             if path == "/api/patch/new":

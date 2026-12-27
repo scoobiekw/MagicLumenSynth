@@ -400,10 +400,12 @@ class WindowApi:
             return None
         return chosen if isinstance(chosen, str) else chosen[0]
 
-    def save_patch_file(self, name=None):
-        """Choose where to save the running patch in the system's dialog; {"ok"...} (None: cancelled)."""
+    def save_patch_file(self):
+        """File > Save as: choose where to save the running patch in the system's dialog, which
+        starts at the Patches library; {"ok"...} (None: cancelled)."""
         import webview
-        chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=(name or "patch") + ".json",
+        folder, name = self._patches.save_where()
+        chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, directory=folder, save_filename=name,
                                                  file_types=PATCH_FILE_TYPES)
         if not chosen:
             return None
