@@ -909,7 +909,7 @@ def test_the_filter_is_the_running_patchs_after_an_edit(host, monkeypatch, fails
     immediate(host)
     if fails:
         with monkeypatch.context() as m:
-            def broken(*args):
+            def broken(*args, **kwargs):
                 raise RuntimeError("it doesn't compile")
             m.setattr(type(host.graph), "warm_up", broken)
             with pytest.raises(RuntimeError):
