@@ -108,6 +108,7 @@ def test_a_patch_kept_elsewhere_is_saved_there_again(folder, tmp_path):
         app.on_frame_thread(lambda: app.host.load_patch(patch()))
         assert app.save_patch_file(str(usb / "Tour"))["ok"]         # the dialog can leave .json off
         assert app.patch_name is None and app.save_where() == (str(usb), "Tour.json")
+        assert app.state()["patch_file"] == "Tour.json"             # the header names it
     with running(folder) as app:
         turn(app, 0.09)
         assert app.save_again()["ok"]
@@ -127,4 +128,7 @@ def test_save_as_asks_in_the_systems_dialog_starting_at_the_patches(folder):
         assert kind == webview.FileDialog.SAVE and asked["directory"] == str(patches) and asked["save_filename"] == "patch.json"
         api._window = FileDialogWindow(None)                        # cancelled
         assert api.save_patch_file() is None and api._window.asked[0][1]["save_filename"] == "Gig two.json"
+        turn(app, 0.3)                                              # a name without .json, which the dialog
+        refused = app.save_patch_file(str(patches / "Gig two"))     # didn't find, so it asked nothing
+        assert not refused["ok"] and "Gig two.json" in refused["error"]
     assert spacing(patches / "Gig two.json") == pytest.approx(0.05)
