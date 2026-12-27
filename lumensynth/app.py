@@ -96,7 +96,8 @@ HTTP API (JSON in and out):
                               its module's histories hold or need)
                               and each instance's "thumb_frame" (the frame its thumbnail is from),
                               and "thumbs_paused": the thumbnails don't update now (an Output is
-                              on air, File > Settings > Thumbnails)
+                              on air, File > Settings > Thumbnails), and "edit_refused": why the
+                              node graph can't be edited now, or "" (Host.edit_refused)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
@@ -1626,6 +1627,7 @@ class App:
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "thumbs_paused": self.thumbs_paused,
+                "edit_refused": self.host.edit_refused() if self.host is not None else "",
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
@@ -2402,10 +2404,7 @@ class App:
         if host is None or host.graph is None:
             return "No patch is running"
 
-        def watched(o):
-            return (any((o.get(k) or {}).get("showing") for k in ("screen", "projector"))
-                    or bool(o.get("sending")) and o.get("system") in ("ndi", "omt"))
-        live = sorted(iid for iid, o in host.status()["outputs"].items() if watched(o))
+        live = host.shown_outputs()
         if not live:
             return ""
         def named():

@@ -1205,6 +1205,7 @@ const graphPane = (() => {
     removeBtn.disabled = !(selected.size || wire);
     [hint.textContent, hint.title] = graphHint(mouseNav);
     if (s.thumbs_paused) { hint.textContent += " · Thumbnails paused: an Output is on air"; hint.title += ". Thumbnails don't update while an Output is on air (File > Settings > Thumbnails)"; }
+    if (s.edit_refused) { hint.textContent += " · Edits locked: not enough graphics memory while on air"; hint.title += ". " + s.edit_refused; }
     fitBtn.title = `Every box in view (F); middle-drag or ${mouseNav.pan === "middle_right" ? "right-drag" : "Alt+drag"} pans, `
       + `the wheel ${mouseNav.wheel === "pan" ? "pans" : "zooms"}, a drag on the background ${mouseNav.background_drag === "pan" ? "pans" : "selects"}`;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));

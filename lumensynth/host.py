@@ -326,6 +326,7 @@ from . import combine as combine_module
 from . import compositor as compositor_module
 from . import controller_flag
 from . import controller_layout
+from . import edit_room
 from . import edits as edits_module
 from . import ffgl
 from . import ffgl_host
@@ -368,6 +369,7 @@ from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .clock import MasterClock
 from .fades import Fades
 from .gl_pool import Pool
+from .gl_pool import texture_bytes
 from .graph import STAGE_WHITE
 from .graph import Graph
 from .graph import Instance
@@ -767,6 +769,8 @@ class Host:
         self.ctx = moderngl.create_standalone_context(require=330) if ctx is None else ctx
         self.programs = Programs(self.ctx)      # the graphs' compiled programs, kept across edits (#509)
         self.pool = Pool(self.ctx)              # and their wires' textures and framebuffers (#735)
+        self.memory = edit_room.Memory(self.ctx)    # the graphics card's free memory: whether a live edit fits
+        self._pictures = 0                      # bytes the running graph's pictures took when it was last read
         if folder is not None:
             shader_import.prepare(folder)
         self._own_shader_dirs = shader_dirs is None      # the Shaders folder's: they follow it (set_shaders_folder)
@@ -1652,6 +1656,8 @@ class Host:
                     log.warning("ignored control message %s %r: %s", CANVAS_ADDRESS, list(size), why)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
+            if self._staged is None and self.memory.look():     # (an edit half built holds memory it gives back)
+                self._pictures = sum(texture_bytes(*shape) for shape in self.graph.shapes())
             self._land_triggers()
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
@@ -4609,6 +4615,28 @@ class Host:
             self.measures_out.remove(name)
         return True, ""
 
+    def shown_outputs(self):
+        """The ids of the Outputs someone can be watching, as far as the host can tell: a Full
+        Screen or a Mapping's projector showing on a display, or an NDI or OMT Output with a
+        receiver. Spout and Syphon send whether or not anything receives them, so they don't count."""
+        shown = {i for i, o in self.sends.status.items() if o.get("sending") and o.get("system") in ("ndi", "omt")}
+        for windows in (self.sends.screens, self.sends.projectors):
+            shown |= {i for i, o in windows.statuses().items() if o.get("showing")}
+        return sorted(shown)
+
+    def edit_refused(self, count=None):
+        """Why a live edit that rebuilds the patch, leaving `count` instances (the same if None),
+        can't go in now, or "": an Output is on air and the graphics card hasn't the room
+        (edit_room.py)."""
+        with self.lock:
+            g = self.graph
+            shown = self.shown_outputs() if g is not None else []
+            if not shown:
+                return ""
+            grows = count / max(1, len(g.instances)) if count is not None else 1.0
+            return edit_room.refusal([g.instances[i].name if i in g.instances else i for i in shown], self.memory.free,
+                                     edit_room.needed(self._pictures, self.pool.spare_bytes, grows))
+
     def _swap_in(self, before, edited, edits, label=None):
         """apply_edits' compile and swap (host locked); False if the edits wait for the next frame."""
         had = {i["id"] for i in before["instances"]}
@@ -4621,6 +4649,10 @@ class Host:
         for iid, inst in instances.items():         # a stand-in only keeps the place of one the patch
             if iid not in had and iid not in self._standins and inst.manifest.missing:     # opened with (#430)
                 raise ManifestError(inst.manifest.missing)
+        if edits and self._ready is None:           # (one built ahead has its memory; [] is the host's own rebuild)
+            why = self.edit_refused(len(instances))
+            if why:
+                raise ManifestError(why)
         if threading.get_ident() != self._gl_thread or self._in_jobs:     # OSC's: at_next_frame
             self._pending_edits.append((list(edits), label))
             return False
