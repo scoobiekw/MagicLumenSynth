@@ -644,6 +644,27 @@ def test_a_whole_card_added_goes_with_its_source_in_one_piece(rig):
 
 # --- the top bar's page button goes by the picked bus
 
+def test_a_cameras_panel_saved_under_an_older_name_shows_its_zoom_and_focus(rig):
+    """A container is named after its first control, so a page saved before that changed (Exposure, a
+    dropdown now, comes first) has the camera's panel under a name the generator no longer makes. Its
+    controls stand in the panel, which is shown for the camera's input: none goes in a second group
+    inside it, which would never hear the tab picked and stay hidden."""
+    section, _ = do(rig, None, page=NEST, do="add", bind={"address": "/lumensynth/gen_circles/zoom"}, at=[600, 400])
+    text = json.dumps(section)
+    new = next(w["id"] for w, _ in controller_layout.placed(next(p for p in rig.fresh["pages"] if p["id"] == NEST))
+               if w["kind"] == "container" and "ndi_ptz_head" in w["id"])
+    old = "nest:sources/container/ndi_ptz_head_older"
+    assert f'"{new}"' in text
+    tree, nodes, notes = serve(rig, json.loads(text.replace(f'"{new}"', f'"{old}"')))
+    page = next(n for n in walked(tree) if any(layout_tree._name(c).endswith("_camera3") for c in n[5]))
+    for n in walked(tree):
+        if any(layout_tree._name(c).startswith("source~") for c in n[5]):
+            assert n is page, layout_tree._name(n)
+    for control in ("zoom", "focus", "iris", "shutter", "gain", "max_speed"):
+        drawn = nodes[f"nest:sources/fader/ndi_ptz_head/{control}"]
+        assert notes == [] and drawn and {shown_for(tree, n) for n in drawn} == {input_of(rig, "ndi_ptz_color")}, control
+
+
 def test_each_tab_with_a_bus_router_names_the_source_panels_tab_of_each_of_its_inputs(rig):
     box = next(n for n in walked(rig.root) if layout_tree._name(n) == "bar_tab_box")
     lines = {line.split(" ")[1]: line.split(" ")[2:] for line in layout_tree._prop(box, "tag").split("\n") if line.startswith("bus ")}

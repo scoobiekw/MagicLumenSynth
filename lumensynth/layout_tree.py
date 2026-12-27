@@ -2240,12 +2240,16 @@ def _sourced(drawn, made, maker):
 def _by_source(page, theirs, stand, groups, maker, colours):
     """Put the nodes (`stand`'s) of each widget of `page` that _sourced says goes with a source in a
     group shown for it, where they are in one of `groups`: no bigger than they are, so it takes no
-    other control's touches. A dropdown's panel stays outside, over the page."""
+    other control's touches. A dropdown's panel stays outside, over the page. One in a group shown
+    for a source already (a PTZ camera's panel) stays as it is: a tab picked is told to the page's
+    own controls alone, so a group shown inside that one would never show."""
     if not str(theirs.get("source")).startswith("nest:"):       # its Matrix may be gone from the patch: no source to go by
         return
     known = {w["id"] for w, _ in controller_layout.placed(theirs)}
     tabs = theirs.get("tabs", [])
     panels = []
+    shows = {_name(n)[:-len("_routes")] for g in groups for n in g[5] if _name(n).endswith("_routes")}
+    groups = [g for g in groups if _name(g) not in shows]
     for w in page.get("widgets", []):
         inputs = (w.get("settings") or {}).get("inputs")
         if w["id"].rstrip("~") in known or not isinstance(inputs, list) or len(inputs) != 1:
