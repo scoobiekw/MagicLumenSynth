@@ -99,10 +99,11 @@ def test_osc_in_and_feedback_keep_the_lines(host, sent):
     assert (ADDRESS, ["one\ntwo\nthree"]) in host.controls()
 
 
-def test_a_line_end_of_two_characters_counts_once_towards_the_limit(host):
-    assert host.apply_control_message(ADDRESS, ["x" * 127 + "\r\n" + "y" * 127])      # 256 sent, 255 kept
-    assert value(host) == "x" * 127 + "\n" + "y" * 127
-    assert not host.apply_control_message(ADDRESS, ["x" * 128 + "\n" + "y" * 127])
+def test_a_multiline_text_holds_2000_characters_a_line_end_counting_once(host):
+    assert host.apply_control_message(ADDRESS, ["x" * 999 + "\r\n" + "y" * 1000])      # 2001 sent, 2000 kept
+    assert value(host) == "x" * 999 + "\n" + "y" * 1000
+    assert not host.apply_control_message(ADDRESS, ["x" * 1000 + "\n" + "y" * 1000])
+    assert not host.apply_control_message("/lumensynth/words1/title", ["x" * 256])
 
 
 def test_only_lines_is_no_text(host):

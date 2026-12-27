@@ -203,7 +203,9 @@ function drawInstance(inst, s, u, shared) {
     sendsText = inst.media.error || inst.media.status || "";
   if (inst.countdown)                 // a Countdown (countdown.py): what it counts to, or why it shows nothing
     sendsText = [inst.countdown.status, inst.countdown.error].filter(Boolean).join(" · ");
-  if (inst.names_font) {              // a Countdown's fonts: the installed ones (fonts.py)
+  if (inst.text_plus)                 // a TextPlus (text_plus.py): why it shows nothing, or not in its font
+    sendsText = inst.text_plus.error || "";
+  if (inst.names_font) {              // a Countdown's or TextPlus's fonts: the installed ones (fonts.py)
     const names = STATE.fonts || [];
     fillLists("fonts", inst.id, String(names.length), () => names.map(n => new Option(n)));
   }

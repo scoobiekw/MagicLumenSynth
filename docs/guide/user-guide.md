@@ -56,7 +56,7 @@ next time. That is a safety net, not a replacement for saving.
 A box is an **instance** of a **module**. Right-click the background, or press <kbd>Tab</kbd>, to add one.
 Type to search. The menu has these headings:
 
-- **Sources** make a picture: patterns, light, cameras, clips.
+- **Sources** make a picture: patterns, light, text, cameras, clips.
 - **Process** changes one picture: color, blur, edges, kaleidoscope, strobe.
 - **Mix and route** combines pictures or chooses between them.
 - **Shaders** has your own shaders, plugins and MilkDrop presets.

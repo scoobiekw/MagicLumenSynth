@@ -127,6 +127,9 @@
   "router": {
     "quantize": ["immediate", "next_beat", "next_bar", "global"]
   },
+  "text_plus": {
+    "align": ["left", "center", "right"]
+  },
   "texture_in": {
     "fit": ["fit", "fill", "stretch", "native"]
   },

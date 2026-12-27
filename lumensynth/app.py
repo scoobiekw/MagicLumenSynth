@@ -71,6 +71,8 @@ HTTP API (JSON in and out):
                               a Countdown's target and status ("countdown": CountdownService.report)
                               and the parameters naming its font and target ("names_font",
                               "names_time"), the installed fonts ("fonts": fonts.SYSTEM.names),
+                              why a TextPlus shows nothing or not in its font ("text_plus":
+                              TextPlusService.report, with "names_font"),
                               the Patches library's names ("patches") and the running patch's
                               name there ("patch_name": None until it is saved or opened),
                               whether it has changed since it was opened or saved ("unsaved":
@@ -564,6 +566,7 @@ from .services import FullScreenService
 from .services import NdiService
 from .services import SourceService
 from .shader_thumbs import ShaderThumbs
+from .text_plus import TextPlusService
 from .thumbs import THUMB_SETTLE
 from .thumbs import Thumbnails
 from .touchosc_serve import SERVICE as TOUCHOSC_SERVICE
@@ -1553,6 +1556,7 @@ class App:
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
             player = next((s for s in inst.services if isinstance(s, MediaService)), None) if inst else None
             counts = next((s for s in inst.services if isinstance(s, CountdownService)), None) if inst else None
+            writes = next((s for s in inst.services if isinstance(s, TextPlusService)), None) if inst else None
             ptz = next((s for s in inst.services if isinstance(s, PtzService)), None) if inst else None
             listens = next((s for s in inst.services if isinstance(s, AudioInService)), None) if inst else None
             system = (source.system or host.receives.texture_system) if source else None
@@ -1586,6 +1590,7 @@ class App:
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"countdown": counts.report(), "names_font": "font", "names_time": "target"}
                                  if counts else {}),
+                              **({"text_plus": writes.report(), "names_font": "font"} if writes else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": self._params(host, inst, m, raw, kept),
                               "performance": performance_marks.marked(m, raw),     # its Performance marks (#552)

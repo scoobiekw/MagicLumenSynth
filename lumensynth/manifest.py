@@ -239,6 +239,7 @@ GLOBAL_QUANTIZE = "global"      # a Quantize choice's step that follows the glob
 QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar",
                    GLOBAL_QUANTIZE: "when the global Quantize says"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
+MAX_MULTILINE = 2000            # and in a multiline one, a block of text on screen
 DEFAULT_GLIDE = 0.05         # seconds
 ITEM_LISTS = ("surfaces",)  # the lists an instance holds that a parameter repeats over ("per_item")
 CURVES = ("linear", "log")
@@ -705,8 +706,9 @@ def _parameter(raw, where):
     elif ptype == "text":
         if multiline and isinstance(default, str):
             default = newlines(default)
-        if not isinstance(default, str) or not 0 < len(default.strip()) <= MAX_TEXT:
-            raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
+        most = MAX_MULTILINE if multiline else MAX_TEXT
+        if not isinstance(default, str) or not 0 < len(default.strip()) <= most:
+            raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {most} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
     renamed_choices = raw.get("renamed_choices", {})        # old names: none a choice it has, in any case

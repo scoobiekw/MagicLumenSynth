@@ -325,7 +325,7 @@ function buildInstances(state) {
       names.append(edit);
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
-    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz || inst.countdown) names.append(sends);
+    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz || inst.countdown || inst.text_plus) names.append(sends);
     let fitBtn = null;                  // a projector window scaling the Mapping to its screen (#346)
     if (inst.module === "mapping" && ["width", "height"].every(id => inst.params.some(p => p.id === id))) {
       fitBtn = Object.assign(document.createElement("button"), {className: "small", textContent: "Use the screen's size",

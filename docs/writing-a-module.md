@@ -624,7 +624,7 @@ Keys for a text:
 
 | Key | Value |
 |---|---|
-| `multiline` | `true`: it holds several lines. The Parameters pane gives it a text box (Shift+Enter starts a new line, Enter applies), and every line ending that comes in (`\r\n`, `\r`) is kept as `\n`. Without it the parameter is a one-line field. |
+| `multiline` | `true`: it holds several lines. The Parameters pane gives it a text box (Shift+Enter starts a new line, Enter applies), and every line ending that comes in (`\r\n`, `\r`) is kept as `\n`. It holds 2000 characters, where a one-line field, which the parameter is without this, holds 255. |
 
 How to choose:
 
