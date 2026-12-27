@@ -18,7 +18,7 @@ context: {"outputs": [(id, name)], "screens": [(width, height)], "canvas_sizes":
           Mappings, with their mapping.screen),
           "projector_screens": [{"n", "name", "x", "y", "width", "height"}] (projectors.py),
           "projector_error": why there are no projector windows, or None,
-          "canvas": [w, h], "patches": [names], "patch_name": str | None,
+          "canvas": [w, h], "patches": [names, the last saved first], "patch_name": str | None,
           "bundled": [(category, [names])] (bundled.categories(): under the saved patches, one
           submenu per category),
           "bundled_descriptions": {name: what it teaches} (their tooltips),

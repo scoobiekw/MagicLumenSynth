@@ -1475,6 +1475,26 @@ def instance_ids(app):
     return [i["id"] for i in app.json("/api/state")["instances"]]
 
 
+def test_open_patch_lists_the_last_saved_first(tmp_path):
+    """Not by name: the one being worked on is on top, and saving another over puts that there."""
+    needs_gl()
+    a = App(tmp_path)
+
+    def listed():
+        file = next(m for m in a.json("/api/menu?window=main")["menus"] if m["id"] == "file")
+        opens = next(i for i in file["items"] if i.get("label") == "Open patch")["items"]
+        return [i["label"] for i in opens if i.get("action") == "patch_open"]
+    try:
+        for age, name in enumerate(["beta", "Alpha", "gamma"]):
+            assert a.post("/api/patch/save", {"name": name})["ok"]
+            os.utime(tmp_path / "patches" / f"{name}.json", (1e9 + age, 1e9 + age))
+        assert listed() == ["gamma", "Alpha", "beta"]
+        assert a.post("/api/patch/save", {"name": "beta", "overwrite": True})["ok"]
+        assert listed() == ["beta", "gamma", "Alpha"]
+    finally:
+        a.close()
+
+
 def test_the_page_saves_lists_and_opens_patches_and_starts_a_new_one(tmp_path):
     needs_gl()
     (tmp_path / "last_patch.json").write_text(json.dumps(MINE), encoding="utf-8")
