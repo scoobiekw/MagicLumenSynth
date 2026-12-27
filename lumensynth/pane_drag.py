@@ -3,7 +3,8 @@ page/tiles.js).
 
 A pane is dragged by its bar in the page, and a pane window by its title bar in the system. Either way
 the window under the mouse shows where it would go, as a drag inside one window does, and letting go
-puts it there; a pane let go outside every window gets one of its own. Only the host can see which
+puts it there; a pane let go outside every window gets one of its own, outlined there meanwhile
+(Outline). Only the host can see which
 window is under the mouse, so it reads the mouse (read_pointer) and tells that window's page
 (`paneDrag` in tiles.js) what is over it and where.
 
@@ -20,6 +21,7 @@ from ctypes import wintypes
 DROP_MIN = (480, 320)                   # the smallest window a pane dragged out gets
 DROP_GRAB = (40, 12)                    # where the pointer is in it, from its top left
 LOOKS = 1 / 30                          # seconds between two looks at the mouse while a window is dragged
+OUTLINE_STAYS = 3                       # seconds an outline waits at most for the window that opens in it
 OURS = "ours"                           # read_pointer's "over": a window of the app's no pane goes in
 
 
@@ -40,6 +42,11 @@ def drop_frame(point, size, area):
     x = int(min(max(point[0] - DROP_GRAB[0], left), right - width))
     y = int(min(max(point[1] - DROP_GRAB[1], top), bottom - height))
     return [x, y, width, height]
+
+
+def outline_frame(bounds, scale):
+    """new_window's bounds as the screen has them: whole pixels, not pywebview's units."""
+    return [round(v * scale) for v in bounds]
 
 
 def new_window(found, width, height):
@@ -76,6 +83,8 @@ def _user32():
             ("GetWindowRect", [w.HWND, w.LPVOID], w.BOOL), ("GetDpiForWindow", [w.HWND], w.UINT),
             ("GetWindowThreadProcessId", [w.HWND, w.LPVOID], w.DWORD), ("IsWindowVisible", [w.HWND], w.BOOL),
             ("IsIconic", [w.HWND], w.BOOL), ("GetWindowLongW", [w.HWND, ctypes.c_int], w.LONG),
+            ("SetWindowLongW", [w.HWND, ctypes.c_int, w.LONG], w.LONG), ("ShowWindow", [w.HWND, ctypes.c_int], w.BOOL),
+            ("SetWindowPos", [w.HWND, w.HWND, *[ctypes.c_int] * 4, w.UINT], w.BOOL),
             ("ScreenToClient", [w.HWND, w.LPVOID], w.BOOL), ("GetAsyncKeyState", [ctypes.c_int], w.SHORT),
             ("SendMessageW", [w.HWND, w.UINT, w.WPARAM, w.LPARAM], ctypes.c_ssize_t)):
         getattr(user32, name).argtypes, getattr(user32, name).restype = args, result
@@ -169,6 +178,85 @@ def by_title_bar(form):
     return user32.SendMessageW(form.Handle.ToInt64(), 0x84, 0, at) == 2       # WM_NCHITTEST, HTCAPTION
 
 
+class Outline:
+    """Where a pane being dragged would open a window of its own: a see-through frame with its name, over
+    everything. It takes neither the mouse nor the focus, so the drag goes on under it. Windows only: a
+    form of the UI thread's, as pywebview's windows are."""
+
+    def __init__(self, owner):
+        """owner(): a pywebview window, whose UI thread this lives on, or None."""
+        self._owner = owner
+        self._want = None               # ([x, y, width, height], name) in screen pixels, or None: hidden
+        self._form = self._label = self._timer = None
+
+    def show(self, frame, name):
+        self._cancel()
+        self._ask((frame, str(name)))
+
+    def hide(self):
+        self._cancel()
+        if self._want is not None:
+            self._ask(None)
+
+    def hide_after(self, seconds):
+        self._cancel()
+        self._timer = threading.Timer(seconds, self.hide)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _cancel(self):
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def _ask(self, want):
+        owner = self._owner()
+        if owner is None or sys.platform != "win32":
+            return
+        from System import Action  # noqa: PLC0415  (.NET, there once pywebview has loaded it)
+        self._want = want
+        owner.native.BeginInvoke(Action(self._place))
+
+    def _place(self):                   # on the UI thread; the latest wish, however many asked
+        try:
+            if self._want is None:
+                if self._form is not None:
+                    _user32().ShowWindow(self._form.Handle.ToInt64(), 0)
+                return
+            (x, y, width, height), name = self._want
+            if self._form is None:
+                self._make()
+            if self._label.Text != name:
+                self._label.Text = name
+            # topmost (-1), shown (0x40) without the focus (0x10): losing it would end the drag
+            _user32().SetWindowPos(self._form.Handle.ToInt64(), -1, x, y, width, height, 0x50)
+        except Exception as e:          # an outline is never worth a drag
+            print(f"Can't outline where a pane would go: {e}", flush=True)
+
+    def _make(self):
+        from System.Drawing import ColorTranslator  # noqa: PLC0415
+        from System.Drawing import ContentAlignment  # noqa: PLC0415
+        from System.Drawing import Font  # noqa: PLC0415
+        from System.Windows.Forms import DockStyle  # noqa: PLC0415
+        from System.Windows.Forms import Form  # noqa: PLC0415
+        from System.Windows.Forms import FormBorderStyle  # noqa: PLC0415
+        from System.Windows.Forms import FormStartPosition  # noqa: PLC0415
+        from System.Windows.Forms import Label  # noqa: PLC0415
+        from System.Windows.Forms import Padding  # noqa: PLC0415
+        form, label = Form(), Label()
+        form.Text, form.ShowInTaskbar, form.StartPosition = "", False, FormStartPosition.Manual
+        form.FormBorderStyle = getattr(FormBorderStyle, "None")
+        form.BackColor, form.Padding, form.Opacity = ColorTranslator.FromHtml("#7fb4ff"), Padding(4), 0.6
+        label.Dock, label.TextAlign = DockStyle.Fill, ContentAlignment.MiddleCenter
+        label.BackColor, label.ForeColor = ColorTranslator.FromHtml("#16293f"), ColorTranslator.FromHtml("#ffffff")
+        label.Font = Font("Segoe UI", 16.0)
+        form.Controls.Add(label)
+        hwnd, user32 = form.Handle.ToInt64(), _user32()
+        # the mouse goes through it (0x20), it never takes the focus (0x08000000), not in Alt+Tab (0x80)
+        user32.SetWindowLongW(hwnd, -20, user32.GetWindowLongW(hwnd, -20) | 0x080000A0)
+        self._form, self._label = form, label
+
+
 class PaneDrag:
     """The drag going on, told to the page of the window under the mouse."""
 
@@ -176,6 +264,7 @@ class PaneDrag:
         """windows(): {window id: pywebview window} of the main window and the pane windows open now;
         others(): the app's other pywebview windows, which take no pane."""
         self._windows, self._others = windows, others
+        self._outline = Outline(lambda: next(iter(windows().values()), None))
         self._marked = None             # the window whose page shows where the drag would go
         self._lock = threading.Lock()   # one look at a time: a drag's last word is the last one said
 
@@ -207,15 +296,23 @@ class PaneDrag:
 
     # -- a pane, by its bar: the page it is dragged from follows the mouse and asks
 
-    def over(self, wid, pane):
+    def over(self, wid, pane, width=0, height=0, name=""):
         """A pane of window wid's is being dragged: the window under the mouse (its id, or None), told
-        where the pane is over it unless it is wid itself (which knows). pane None: the drag is over."""
+        where the pane is over it unless it is wid itself (which knows). Outside every window, the one
+        it would get is outlined, about width x height (0: letting go there does nothing). pane None:
+        the drag is over."""
         with self._lock:
             if pane is None:
                 self._mark(None)
+                self._outline.hide()
                 return None
             found, over = self._look()
             self._mark(over if over != wid else None, {"pane": pane}, found and found["client"])
+            bounds = new_window({**found, "held": False}, width, height) if found and width else None
+            if bounds:
+                self._outline.show(outline_frame(bounds, found["scale"]), name)
+            else:
+                self._outline.hide()
             return {"window": over}
 
     def let_go(self, wid, pane, width, height):
@@ -225,6 +322,8 @@ class PaneDrag:
         with self._lock:
             found, over = self._look()
             self._mark(None)
+            if found is None or found["over"] is not None or not width:
+                self._outline.hide()
             if found is None:
                 return None
             if over == wid:
@@ -232,7 +331,9 @@ class PaneDrag:
             if over is not None:
                 self._tell(over, "drop", {"pane": pane}, *found["client"])
                 return {}
-            bounds = new_window({**found, "held": False}, width, height)     # the page saw the button come up
+            bounds = new_window({**found, "held": False}, width, height) if width else None    # the page saw the button come up
+            if bounds:
+                self._outline.hide_after(OUTLINE_STAYS)     # until the window is there (watch)
             return {"bounds": bounds} if bounds else {}
 
     # -- a pane window, by its title bar: the system moves it, and says when a move begins and ends
@@ -246,6 +347,7 @@ class PaneDrag:
         def shown(*_):
             if not once.acquire(blocking=False):
                 return
+            self._outline.hide()                # it opened where that was
             form, ended = window.native, threading.Event()
 
             def begin(sender, args):

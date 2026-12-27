@@ -236,9 +236,9 @@ class WindowApi:
         does the host see the window under the mouse. Else it drags as a browser does (drop_bounds)."""
         return sys.platform == "win32"
 
-    def pane_over(self, wid, pane):
+    def pane_over(self, wid, pane, width=0, height=0, name=""):
         """A pane of window wid's is being dragged (None: no longer): pane_drag.PaneDrag.over."""
-        return self._dragged(self._drag.over, wid, pane)
+        return self._dragged(self._drag.over, wid, pane, width, height, name)
 
     def pane_let_go(self, wid, pane, width, height):
         """A pane width x height of window wid's was let go: pane_drag.PaneDrag.let_go."""

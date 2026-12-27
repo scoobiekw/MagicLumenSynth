@@ -11,7 +11,7 @@ Some words have an exact meaning in the app. They are in **bold** where they fir
 
 The window is made of **panes**. Drag a pane by its title onto another pane to move it: onto its middle to
 make tabs, onto an edge to split the space. Drag it out of the window and let go to give it a window of its
-own there, on whichever screen that is; drag it onto a pane in another window to move it there. **Esc** during
+own there, on whichever screen that is (an outline shows where); drag it onto a pane in another window to move it there. **Esc** during
 a drag cancels it. The **–** at its right hides it. **Window** lists every pane: choose one to show or hide it.
 
 To put a window's panes back, drag it by its title bar over another LumenSynth window: that window shows

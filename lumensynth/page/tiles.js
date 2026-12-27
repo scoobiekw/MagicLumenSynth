@@ -80,13 +80,14 @@ const tiles = (() => {
     for (const e of document.querySelectorAll("#tiles [draggable]")) e.draggable = !follows;
   }
   function pull(e, pane, box) {             // a press on a pane's bar or a tab: a drag once it has moved
-    const root = $("tiles"), what = {pane}, {width, height} = box.getBoundingClientRect();
+    const root = $("tiles"), what = {pane}, rect = box.getBoundingClientRect();
+    const [width, height] = alone ? [0, 0] : [rect.width, rect.height];      // of the window it would get: none for the only pane of one
     let on = false, asking = false, covered = false;       // covered: another window is under the mouse
     const here = m => m.clientX >= 0 && m.clientY >= 0 && m.clientX < innerWidth && m.clientY < innerHeight;
     const ask = async () => {
       if (asking) return;
       asking = true;
-      const r = await app().pane_over(WINDOW, pane);
+      const r = await app().pane_over(WINDOW, pane, width, height, name(pane, STATE));
       asking = false;
       covered = !!r && r.window !== WINDOW;
       if (on && covered) over(null);
@@ -117,7 +118,7 @@ const tiles = (() => {
       end();
       if (!was) return;
       const r = await app().pane_let_go(WINDOW, pane, width, height);
-      if (r && r.bounds) { if (!alone) change({op: "window", pane, window: null, bounds: r.bounds}); }
+      if (r && r.bounds) change({op: "window", pane, window: null, bounds: r.bounds});
       else if ((!r || r.window === WINDOW) && here(m)) drop(what, m.clientX, m.clientY);
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up);

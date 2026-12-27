@@ -195,7 +195,7 @@ def test_a_main_window_with_no_panes_left_takes_one_dropped_anywhere_in_it(app):
 
 APP = """window.under = 'main'; window.answer = {window: 'main'}; window.heard = [];
   window.pywebview = {api: {sync_windows: () => {}, pane_drags: async () => true,
-    pane_over: async (wid, pane) => { heard.push(pane); return pane && {window: under}; },
+    pane_over: async (wid, pane, ...size) => { heard.push(pane); window.size = size; return pane && {window: under}; },
     pane_let_go: async (wid, pane, w, h) => { heard.push(['let go', wid, pane, w > 100, h > 30]); return answer; }}};"""
 BAR = """(p => { const t = document.querySelector(`#tiles .tile[data-pane="${p}"]`);
   const b = (t.querySelector(`.tab[data-pane="${p}"]`) || t.querySelector('.tile-bar')).getBoundingClientRect(),
@@ -260,6 +260,8 @@ def test_a_pane_followed_outside_the_window_opens_one_where_the_host_says(follow
     followed.evaluate("under = null; answer = {bounds: [-1800, 50, 600, 400]}")
     mouse.to((1500, 450))                                                # right of the page: its moves still come
     assert followed.evaluate("heard.length") > 0 and followed.evaluate(MARK) is None
+    width, height, name = followed.evaluate("size")                      # what the host outlines
+    assert width > 100 and height > 30 and name == followed.evaluate("CFG.layout.names.clock || 'clock'")
     mouse.up()
     assert followed.evaluate("heard.at(-1)") == ["let go", "main", "clock", True, True]
     assert followed.evaluate("asked.splice(0)") == [{"op": "window", "pane": "clock", "window": None,

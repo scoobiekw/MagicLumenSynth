@@ -33,6 +33,22 @@ class FakeWindow:
         return told
 
 
+class FakeOutline:
+    """What the outline is asked to show."""
+
+    def __init__(self, owner):
+        self.shown = None
+
+    def show(self, frame, name):
+        self.shown = (frame, name)
+
+    def hide(self):
+        self.shown = None
+
+    def hide_after(self, seconds):
+        assert 0 < seconds < 10
+
+
 @pytest.fixture
 def drag(monkeypatch):
     """A PaneDrag of a main window and two pane windows, and the mouse read_pointer finds."""
@@ -40,6 +56,7 @@ def drag(monkeypatch):
     mouse = {"at": (1800, 900), "held": True, "ctrl": False, "over": None, "client": None, "scale": 1.5,
              "area": [0, 0, 3000, 1500]}
     monkeypatch.setattr(pane_drag, "read_pointer", lambda given, skip=None: dict(mouse))
+    monkeypatch.setattr(pane_drag, "Outline", FakeOutline)
     return pane_drag.PaneDrag(lambda: windows), windows, mouse
 
 
@@ -92,6 +109,24 @@ def test_a_pane_let_go_goes_where_the_mouse_is(drag):
     put(mouse, None)
     mouse["at"] = (1800, 900)
     assert follow.let_go("main", "clock", 600, 400) == {"bounds": [1160, 588, 600, 400]}      # pywebview's units
+
+
+def test_outside_every_window_the_one_a_pane_would_get_is_outlined_until_it_opens(drag):
+    follow, windows, mouse = drag
+    follow.over("main", "clock", 600, 400, "Clock")
+    assert follow._outline.shown == ([1740, 882, 900, 600], "Clock")     # 1.5 pixels to one of pywebview's units
+    put(mouse, windows["window2"])
+    follow.over("main", "clock", 600, 400, "Clock")
+    assert follow._outline.shown is None                                 # over a window: marked in it instead
+    put(mouse, None)
+    follow.over("main", "clock", 600, 400, "Clock")
+    follow.over("main", None)                                            # Esc
+    assert follow._outline.shown is None
+    follow.over("window2", "clock", 0, 0, "Clock")                       # the only pane of a window has one already
+    assert follow._outline.shown is None and follow.let_go("window2", "clock", 0, 0) == {}
+    follow.over("main", "clock", 600, 400, "Clock")
+    bounds = follow.let_go("main", "clock", 600, 400)["bounds"]
+    assert follow._outline.shown == (pane_drag.outline_frame(bounds, 1.5), "Clock")     # still there: the window opens in it
 
 
 def test_what_the_page_asks_never_raises_into_it(monkeypatch):
@@ -228,3 +263,48 @@ def test_a_real_window_that_starts_and_stops_moving_docks_in_the_one_under_it(tm
     main, pane, skipped = json.loads(said[0][5:])
     assert ["over", {"window": "window2"}, 7, 8] in main and main[-1] == ["drop", {"window": "window2"}, 7, 8]
     assert pane == [] and skipped
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows windows")
+def test_the_real_outline_is_where_it_should_be_and_takes_neither_mouse_nor_focus(tmp_path):
+    pytest.importorskip("webview")
+    script = tmp_path / "outline.py"
+    script.write_text(textwrap.dedent('''
+        import ctypes, json, time
+        from ctypes import wintypes
+        import webview
+        from lumensynth import pane_drag
+        main = webview.create_window("main", html="main", x=-9000, y=-9000, width=300, height=200, focus=False)
+        def go():
+            try:
+                main.events.loaded.wait(30)
+                user32, outline, rect = pane_drag._user32(), pane_drag.Outline(lambda: main), wintypes.RECT()
+                front = user32.GetForegroundWindow()
+                for x in range(-8000, -7900, 5):                        # as a drag asks, many times a second
+                    outline.show([x, -8000, 500, 340], "Clock")
+                    time.sleep(0.01)
+                time.sleep(0.4)
+                hwnd = outline._form.Handle.ToInt64()
+                user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                said = {"frame": [rect.left, rect.top, rect.right, rect.bottom], "shown": user32.IsWindowVisible(hwnd),
+                        "style": user32.GetWindowLongW(hwnd, -20), "name": outline._label.Text,
+                        "label": [outline._label.Width, outline._label.Height],
+                        "at": pane_drag._topmost_at(user32, wintypes.POINT(-7800, -7800), None) == hwnd,
+                        "focus": [front, user32.GetForegroundWindow(), hwnd, main.native.Handle.ToInt64()]}
+                outline.hide_after(0.1); time.sleep(0.5)
+                said["hidden"] = not user32.IsWindowVisible(hwnd)
+                print("SAID", json.dumps(said), flush=True)
+            finally:
+                main.destroy()
+        webview.start(go)
+    '''), encoding="utf-8")
+    ran = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=90,
+                         env={**os.environ, "PYTHONPATH": ROOT}, cwd=ROOT)
+    said = [line for line in ran.stdout.splitlines() if line.startswith("SAID ")]
+    assert said, (ran.stdout[-500:], ran.stderr[-1500:])
+    said = json.loads(said[0][5:])
+    assert said["frame"] == [-7905, -8000, -7405, -7660] and said["shown"] and said["hidden"], said
+    assert said["style"] & 0x080000A0 == 0x080000A0 and not said["at"], said     # the mouse goes through
+    before, after, outline, main = said["focus"]
+    assert after != outline and (after != main or before == main), said      # (someone at the PC may change windows meanwhile)
+    assert said["name"] == "Clock" and said["label"] == [492, 332], said
