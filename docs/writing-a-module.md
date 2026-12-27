@@ -620,6 +620,12 @@ Keys for a choice:
 | `renamed_choices` | `{"old": "now"}`: a choice renamed in place still answers to its old name. |
 | `retired_choices` | Choices that still work in old patches but are no longer offered. |
 
+Keys for a text:
+
+| Key | Value |
+|---|---|
+| `multiline` | `true`: it holds several lines. The Parameters pane gives it a text box (Shift+Enter starts a new line, Enter applies), and every line ending that comes in (`\r\n`, `\r`) is kept as `\n`. Without it the parameter is a one-line field. |
+
 How to choose:
 
 - **Range:** the whole range is the travel of a fader (`/norm`). Pick one that is

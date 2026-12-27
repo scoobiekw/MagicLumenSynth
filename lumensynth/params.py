@@ -54,6 +54,7 @@ import re
 
 from .clock import ClockReading
 from .manifest import MAX_TEXT
+from .manifest import newlines
 from .measurements import EMPTY
 from .messages import number
 from .modulators import LFO
@@ -419,6 +420,8 @@ class Values:
         if p.type == "color":
             return colour_of(args)
         if p.type == "text":
+            if isinstance(arg, str) and p.multiline:
+                arg = newlines(arg)
             if isinstance(arg, str) and 0 < len(arg.strip()) <= MAX_TEXT:
                 return arg.strip()
             return None

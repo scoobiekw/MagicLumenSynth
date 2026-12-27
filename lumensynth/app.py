@@ -663,7 +663,8 @@ def parameter(p, value, values=None):
            "default": p.default, "rate": p.rate, "follows": p.follows, "tip": p.tip,
            "shown_by": ({"parameter": p.shown_by[0], "in": list(p.shown_by[1])} if isinstance(p.shown_by, tuple)
                         else p.shown_by),
-           **({"name": p.name} if p.name else {}), **({"hidden": True} if p.hidden else {})}
+           **({"name": p.name} if p.name else {}), **({"hidden": True} if p.hidden else {}),
+           **({"multiline": True} if p.multiline else {})}
     span = values.range(p) if values is not None and p.type == "float" else p.range
     if values is not None:
         out["modulatable"] = values.modulatable(p)
