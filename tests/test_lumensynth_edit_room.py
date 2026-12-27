@@ -66,8 +66,7 @@ def test_an_edit_goes_in_with_room_off_air_or_where_the_card_isnt_known(host, ct
     if why == "off air":
         host.shown = []
     elif why != "room":
-        host.memory = edit_room.Memory(ctx)
-        host.memory._read = None
+        host.memory = edit_room.Memory(ctx, read=lambda: None)
         host.run_frame()
     assert host.edit_refused() == ""
     host.apply_edits(ADD)

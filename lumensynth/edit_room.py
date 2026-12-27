@@ -97,9 +97,9 @@ _counters = {}          # card: its Committed, one for the whole program
 
 
 def _reader(ctx):
-    """A function reading the bytes of room in ctx, the current context, or None if it can't."""
+    """A function reading the bytes of room in ctx, the current context (None where it can't)."""
     if sys.platform != "win32" or EXTENSION not in ctx.extensions:
-        return None
+        return lambda: None
     get = ctypes.WinDLL("opengl32").glGetIntegerv
     value, card = ctypes.c_int(0), card_name(ctx)
 
@@ -119,7 +119,7 @@ def _reader(ctx):
 
 class Memory:
     def __init__(self, ctx, read=None, now=time.monotonic):
-        self._read = read if read is not None else _reader(ctx)
+        self._ctx, self._read = ctx, read       # (the driver is first asked as frames run: look)
         self._now, self._due = now, None
         self.free = None
 
@@ -127,9 +127,11 @@ class Memory:
         """Read it again if EVERY seconds have passed: whether it did. On the frame thread, with no
         edit half built."""
         now = self._now()
-        if self._read is None or (self._due is not None and now < self._due):
+        if self._due is not None and now < self._due:
             return False
         self._due = now + EVERY
+        if self._read is None:
+            self._read = _reader(self._ctx)
         self.free = self._read()
         return True
 

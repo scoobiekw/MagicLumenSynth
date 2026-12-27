@@ -1635,7 +1635,7 @@ class App:
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "thumbs_paused": self.thumbs_paused,
-                "edit_refused": self.host.edit_refused() if self.host is not None else "",
+                "edit_refused": host.edit_refused(),
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
