@@ -792,14 +792,27 @@ class WebController:
                 return
             messages = [m for some, _, _ in batch for m in some]
             try:
-                self.host.at_next_frame(lambda messages=messages: self.osc.handle_many(messages))
+                oks = self.host.at_next_frame(lambda messages=messages: self.osc.handle_many(messages))
             except Exception:
                 log.exception("web controller: a page's messages")
                 continue
+            if self.osc.enabled:                    # off, nothing is taken: its controls stay where they were left
+                self._put_back(client, [a for (a, _, _), ok in zip(messages, oks) if not ok])
             for _, t, came in batch:
                 if t is not None:
                     threading.Thread(target=self._probe, args=(client, t, came), daemon=True,
                                      name="web controller probe").start()
+
+    def _put_back(self, client, addresses):
+        """Have the next feedback send the page the values at `addresses`, which it set to what the host
+        doesn't take (a Source its Matrix's Filter leaves out, #941): its controls show what is again."""
+        found = [f for f in map(self.host.resolve, dict.fromkeys(addresses)) if f is not None]
+        if not found:
+            return
+        with client.lock:
+            for inst, p, _ in found:
+                client.last.pop(f"/lumensynth/{inst.id}/{p.id}".lower(), None)
+        self.noted({(inst.id, p.id) for inst, p, _ in found})
 
     def _edit(self, client, asked, n=None):
         """A page's {"edit"} (the module docstring): done by the builder, then the page is brought

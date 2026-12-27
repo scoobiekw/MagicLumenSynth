@@ -370,6 +370,20 @@ def test_a_pages_messages_reach_the_host_as_osc_does(page, host, osc):
     assert value(host, "mode") == "difference"
 
 
+def test_a_page_is_sent_the_value_again_when_what_it_set_is_refused(page, host, osc):
+    """Its control has moved already: it goes back to what is, though that never changed (#941). With
+    OSC input off nothing is taken, and its controls stay where they were left, as before."""
+    synced(page)
+    assert host.apply_control_message(MODE, ["difference"])
+    page.until(lambda m: MODE in m.get("values", {}) and not m.get("full"))
+    page.send({"osc": [[MODE, ["no such mode"]]]})
+    assert page.until(lambda m: MODE in m.get("values", {}) and not m.get("full"))["values"][MODE] == ["difference"]
+    osc.enabled = False
+    page.send({"osc": [[MODE, ["add"]]]})
+    page.send({"ping": 1})
+    assert page.until(lambda m: "pong" in m or MODE in m.get("values", {})).get("pong")
+
+
 def test_a_sync_of_a_page_that_has_the_layout_sends_the_values_alone(wc, page):
     lay, _ = synced(page)
     again = Page(wc.port)

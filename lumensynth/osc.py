@@ -446,6 +446,9 @@ class OscServer:
                     oks += self.host.apply_control_messages(run, MONITOR_SOURCE, sender)
                 if sender:
                     self.feedback.seen(sender)
+                back = [a for (a, _), ok in zip(run, oks[i:]) if not ok]
+                if back and sender:                 # not taken (a Source its Matrix's Filter leaves out: #941): the
+                    self.feedback.restore(sender, back)     # control shows what is, not what it asked for
             else:
                 oks += self.host.apply_control_messages(run, MONITOR_SOURCE, sender)
             i = j

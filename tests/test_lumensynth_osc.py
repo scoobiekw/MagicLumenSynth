@@ -129,6 +129,25 @@ def test_feedback_sends_only_what_changed_with_its_norm(rig, host, ctl):
                               ("/lumensynth/pattern1/zoom/norm", [pytest.approx(0.25)])]
 
 
+def test_a_controller_is_sent_what_an_output_shows_when_its_pick_is_refused(ctx, ctl):
+    """A row that lists a Source the Matrix's Filter leaves out has moved to it by the time the Matrix
+    refuses: the controller is sent what the output shows, though that never changed (#941)."""
+    with Host((8, 6), ctx=ctx) as h:
+        h.load_patch({"format": 1, "instances": [
+            *({"id": f"p{n}", "module": "pattern"} for n in (1, 2)),
+            {"id": "m", "module": "matrix", "params": {"output1": 1, "quantize": "immediate"}, "filter": {"output1": [2]}}],
+            "wires": [{"from": [f"p{n}", "picture"], "to": ["m", f"input{n}"]} for n in (1, 2)]})
+        fb = OscFeedback(h, port=ctl.port)
+        try:
+            server = OscServer(h, fb)
+            server.handle("/lumensynth/m/output2", [2], sender="127.0.0.1")      # first contact: a full sync
+            assert values(ctl.received())["/lumensynth/m/output1"] == [1]
+            assert not server.handle("/lumensynth/m/output1", [2], sender="127.0.0.1")
+            assert values(ctl.received()) == {"/lumensynth/m/output1": [1], "/lumensynth/m/output1/norm": [1 / 64]}
+        finally:
+            fb.close()
+
+
 def test_a_controller_isnt_sent_back_what_it_just_set_but_gets_other_changes(rig, host, ctl):
     server, _ = rig
     server.handle("/lumensynth/pattern1/opacity", [0.5], sender="127.0.0.1")     # first contact: a full sync
