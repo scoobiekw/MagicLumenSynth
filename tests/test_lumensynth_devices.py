@@ -77,7 +77,8 @@ def test_your_own_patch_keeps_nothing_and_a_damaged_file_stops_nothing(tmp_path)
 def test_the_app_keeps_them_as_another_patch_loads_and_only_in_a_local_build(tmp_path, monkeypatch, local):
     monkeypatch.setattr(devices, "local_build", lambda: local)
     loaded = []
-    host = SimpleNamespace(graph=object(), patch=played, registry=REGISTRY, load_patch=loaded.append)
+    host = SimpleNamespace(graph=object(), patch=played, registry=REGISTRY, load_patch=loaded.append,
+                           check_unlocked=lambda: None)
     a = SimpleNamespace(folder=tmp_path, host=host, frame=1, patch_name=None,
                         on_frame_thread=lambda run: (True, run()))
     a._patch_kept = lambda name, file: None
