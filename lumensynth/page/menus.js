@@ -1404,6 +1404,7 @@ const menubar = (() => {
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
     graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
     graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
+    edit_lock: a => api("/api/edit_lock", {locked: !!a.locked}).then(done),
     midi_learn: () => showMidiLearn(!midiLearnShown()),
     midi_input: a => switchInput("midi", a.on),
     osc_input: a => switchInput("osc", a.on),

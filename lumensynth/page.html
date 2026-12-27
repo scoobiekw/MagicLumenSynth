@@ -415,6 +415,8 @@
   #graph .node.group-box .frame { fill: #20242b; stroke: #9aa3ad; stroke-dasharray: 5 3; }   /* a Group (groups.py) */
   #graph .node.group-edge .frame { fill: #15181c; stroke: #5d6570; stroke-dasharray: 2 3; }  /* an opened Group's In and Out */
   #graph .node .badge { fill: #9aa3ad; }
+  #graph .graph-bar .edit-lock { border-color: var(--warn); color: var(--warn); }     /* unlocked on air */
+  #graph .graph-bar .edit-lock.locked { border-color: var(--bad); background: var(--bad); color: #1f0000; font-weight: 600; }
   #graph .graph-bar .crumb { font-size: 12px; margin-left: 6px; }
   #graph .graph-bar .crumb button { padding: 0 6px; }
   #graph .graph-bar .graph-find { width: 150px; font-size: 12px; padding: 1px 6px; margin-left: 6px; }

@@ -6,8 +6,12 @@
 const GROUP_DRAG = "text/x-group";
 const MODULE_DRAG = "text/x-module";        // a module's id, dragged from the Shader manager (#472)
 // Swap (swap.py, #246): a Group's inside becomes a library Group's; it keeps its id, name and the
-// wires on its ports, so its Controls' addresses and MIDI maps keep working. One undo step.
-const swapGroup = (gid, name) => send(CFG.control.swap.replace("{instance}", gid), name);
+// wires on its ports, so its Controls' addresses and MIDI maps keep working. One undo step. From a
+// controller it is a cue; made here it is an edit, so the edit lock (edit_lock.py) stops it.
+const swapGroup = async (gid, name) => {
+  const why = STATE && STATE.edit_lock && STATE.edit_lock.why;
+  return why ? {ok: false, error: why} : send(CFG.control.swap.replace("{instance}", gid), name);
+};
 // Save chain to library (a Bus router input's right-click): the chain upstream of the input is
 // grouped, unless a Group already feeds it, and saved to the Group library (one undo step).
 async function saveChain(router, port) {

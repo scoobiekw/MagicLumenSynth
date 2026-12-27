@@ -304,6 +304,7 @@ Addresses are matched ignoring case (Magic Moire Studio's OSC lowercases them to
 of range clamp; an address or value the host doesn't know changes nothing and is logged.
 """
 import collections
+import contextlib
 import copy
 import dataclasses
 import logging
@@ -326,6 +327,7 @@ from . import combine as combine_module
 from . import compositor as compositor_module
 from . import controller_flag
 from . import controller_layout
+from . import edit_lock
 from . import edit_room
 from . import edits as edits_module
 from . import ffgl
@@ -771,6 +773,8 @@ class Host:
         self.pool = Pool(self.ctx)              # and their wires' textures and framebuffers (#735)
         self.memory = edit_room.Memory(self.ctx)    # the graphics card's free memory: whether a live edit fits
         self._pictures = 0                      # bytes the running graph's pictures took when it was last read
+        self._edit_lock = edit_lock.EditLock()  # on air nothing rebuilds the patch until it is unlocked
+        self._cue = False                       # the edit under way may go in though editing is locked (_as_cue)
         if folder is not None:
             shader_import.prepare(folder)
         self._own_shader_dirs = shader_dirs is None      # the Shaders folder's: they follow it (set_shaders_folder)
@@ -1291,6 +1295,9 @@ class Host:
         """Rebuild the patch if it has placeholders (an FFGL plugin's, or a stand-in for a missing
         module: missing.py), so those whose module has turned up become it."""
         if self.graph is not None and any(_placeholder(i.manifest) for i in self.graph.instances.values()):
+            if self.edit_lock()["locked"]:      # the next edit that rebuilds the patch does it
+                log.info("a missing module may have turned up: it comes in with the next edit, as editing is locked on air")
+                return
             self.apply_edits([])
 
     def pick_plugin(self, path):
@@ -1345,9 +1352,17 @@ class Host:
         folder that won't do, OSError for one that can't be made."""
         if self.folder is None:
             raise ManifestError("there is no settings folder to keep the Shaders folder in")
+        self._check_files_can_move()
         out = shader_import.relocate(self.folder, path, move)
         self._files_moved(out["moved"], dirs=True)
         return {"root": out["root"], "moved": len(out["moved"]), "left": out["left"]}
+
+    def _check_files_can_move(self):
+        """Raises ManifestError while editing is locked and the patch runs shaders or plugins, which
+        read their files again once those move (_files_moved rebuilds it)."""
+        with self.lock:
+            if self.graph is not None and any(i.manifest.hosted for i in self.graph.instances.values()):
+                self.check_unlocked()
 
     def _files_moved(self, moved, dirs=False):
         """Shaders and plugins moved ({old path: new path}): what the FFGL cache knows of each plugin
@@ -1380,6 +1395,7 @@ class Host:
                 if not file:
                     raise shader_sort.SortError(f"{mid} has no file: it is carried by a patch, not on disk")
                 paths.append(file)
+        self._check_files_can_move()
         out = shader_sort.move(self.folder, paths, kind, list(to), loaded=ffgl.loaded)
         if out["moved"]:                        # (dropped where they are: nothing to look for again)
             self._files_moved(out["moved"])
@@ -1434,6 +1450,7 @@ class Host:
         if op == "new":
             shader_sort.new_folder(self.folder, kind, parts)
         elif op == "rename":
+            self._check_files_can_move()
             self._files_moved(shader_sort.rename_folder(self.folder, kind, parts, name, loaded=ffgl.loaded)["moved"])
         elif op == "remove":
             shader_sort.remove_folder(self.folder, kind, parts)
@@ -1456,6 +1473,7 @@ class Host:
         its file again (retry_plugin). Raises ManifestError for an unknown instance."""
         if self.graph is None or instance_id not in self.graph.instances:
             raise ManifestError(f"no instance {instance_id!r}")
+        self.check_unlocked()
         plugin = self.graph.instances[instance_id].manifest.plugin
         self.ffgl.renew([instance_id])
         if isinstance(plugin, ffgl.Missing) and plugin.crash:
@@ -1558,6 +1576,7 @@ class Host:
             moved = [raw for raw in edited["instances"] if raw.get("module") == module_id and raw.get("version") != version]
             if not moved:
                 return
+            self.check_unlocked()
             for raw in moved:
                 raw["version"] = version
             if not self._apply_edited(before, edited, [], label, in_place=False):
@@ -1660,6 +1679,7 @@ class Host:
                 raise RuntimeError("no patch loaded")
             if self._staged is None and self.memory.look():     # (an edit half built holds memory it gives back)
                 self._pictures = sum(texture_bytes(*shape) for shape in self.graph.shapes())
+            self._edit_lock.step(self.shown_outputs, time.monotonic())
             self._land_triggers()
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
@@ -2628,7 +2648,8 @@ class Host:
             return False, "not a canvas: <width> <height>"
         try:
             size = canvas_size(*args)
-        except ValueError as e:
+            self.check_unlocked()
+        except ValueError as e:                             # ManifestError is a ValueError
             return False, str(e)
         if threading.get_ident() != self._gl_thread:
             self._pending_canvas = size
@@ -4021,10 +4042,10 @@ class Host:
     def swap_group(self, gid, name):
         """Swap Group gid's inside for the library Group `name` (swap.py), as one live edit
         (apply_edits: compiled and run once off air, swapped in on a frame boundary; one undo
-        step). Raises ValueError (ManifestError included): no such Group or library Group, or one
-        the host can't run; nothing changes."""
+        step), a cue: it goes in while editing is locked. Raises ValueError (ManifestError included):
+        no such Group or library Group, or one the host can't run; nothing changes."""
         doc = self.group_library.read(name)
-        with self.lock:
+        with self.lock, self._as_cue():
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             patch = self.patch()
@@ -4066,10 +4087,10 @@ class Host:
     def load_look(self, router_id, input_, name):
         """The deprecated Look alias: the library Group `name` onto a Router input (n, or its
         port id): a Swap of the Group feeding it, else its chain replaced by the Group, as one live
-        edit (swap.look_edits). Raises ValueError (ManifestError included): no such library Group
-        or input, or one the host can't run; nothing changes."""
+        edit (swap.look_edits), a cue as a Swap is. Raises ValueError (ManifestError included): no such
+        library Group or input, or one the host can't run; nothing changes."""
         doc = self.group_library.read(name)
-        with self.lock:
+        with self.lock, self._as_cue():
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             patch = self.patch()
@@ -4626,17 +4647,53 @@ class Host:
             shown |= {i for i, o in windows.statuses().items() if o.get("showing")}
         return sorted(shown)
 
+    def _shown_names(self):
+        """shown_outputs' names (host locked)."""
+        g = self.graph
+        return [g.instances[i].name if i in g.instances else i for i in self.shown_outputs()] if g is not None else []
+
+    def edit_lock(self):
+        """The edit lock (edit_lock.py): {"on_air": the names of the Outputs that engage it, "locked",
+        "why": what an edit is refused with, or ""}."""
+        with self.lock:
+            names = self._shown_names()
+            locked = self._edit_lock.locked(names)
+            return {"on_air": names, "locked": locked, "why": edit_lock.refusal(names) if locked else ""}
+
+    def lock_edits(self, locked=True):
+        """Lock editing on air again, or unlock it by hand (locked=False), until the Outputs have gone
+        off air. Off air it does nothing."""
+        with self.lock:
+            self._edit_lock.set(locked, self.shown_outputs())
+
+    def check_unlocked(self):
+        """Raises ManifestError while editing is locked (edit_lock): what would rebuild the running
+        patch asks this first, unless it is a cue."""
+        why = self.edit_lock()["why"]
+        if why:
+            raise ManifestError(why)
+
+    @contextlib.contextmanager
+    def _as_cue(self):
+        """An edit applied in here (host locked) goes in though editing is locked: one a show plays,
+        or one let in before the lock engaged."""
+        was, self._cue = self._cue, True
+        try:
+            yield
+        finally:
+            self._cue = was
+
     def edit_refused(self, count=None):
         """Why a live edit that rebuilds the patch, leaving `count` instances (the same if None),
-        can't go in now, or "": an Output is on air and the graphics card hasn't the room
-        (edit_room.py)."""
+        can't go in now even with editing unlocked, or "": an Output is on air and the graphics card
+        hasn't the room (edit_room.py)."""
         with self.lock:
             g = self.graph
-            shown = self.shown_outputs() if g is not None else []
-            if not shown:
+            names = self._shown_names()
+            if not names:
                 return ""
             grows = count / max(1, len(g.instances)) if count is not None else 1.0
-            return edit_room.refusal([g.instances[i].name if i in g.instances else i for i in shown], self.memory.free,
+            return edit_room.refusal(names, self.memory.free,
                                      edit_room.needed(self._pictures, self.pool.spare_bytes, grows),
                                      exact=quality_module.LEVELS[self.quality].wires == "f4")
 
@@ -4653,6 +4710,8 @@ class Host:
             if iid not in had and iid not in self._standins and inst.manifest.missing:     # opened with (#430)
                 raise ManifestError(inst.manifest.missing)
         if edits and self._ready is None:           # (one built ahead has its memory; [] is the host's own rebuild)
+            if not self._cue:
+                self.check_unlocked()
             why = self.edit_refused(len(instances))
             if why:
                 raise ManifestError(why)
@@ -4851,7 +4910,8 @@ class Host:
                 self._release_staged(staged[2])
             staged = None
             try:
-                self.apply_edits(edits, label)
+                with self._as_cue():                        # they were let in as they were sent
+                    self.apply_edits(edits, label)
             except ValueError as e:                         # the patch changed since they were checked
                 log.warning("ignored live edit %s: %s", edits, e)
             finally:
@@ -5231,6 +5291,12 @@ class Host:
         self._changed()
         return ok
 
+    def check_quality(self, doc):
+        """Raises ManifestError for a Quality that would rebuild the patch while editing is locked."""
+        with self.lock:
+            if quality_module.LEVELS[doc["level"]].wires != quality_module.LEVELS[self.quality].wires:
+                self.check_unlocked()
+
     def set_quality(self, doc):
         """Set the Quality ({"level"}: quality.LEVELS) and keep it in the settings folder. Where
         it changes how the wires are kept, the running patch is loaded again as it is, at once
@@ -5240,6 +5306,7 @@ class Host:
         with self.lock:
             doc = settings_module.check_quality(doc)
             wires = quality_module.LEVELS[self.quality].wires
+            self.check_quality(doc)
             self.quality = doc["level"]
             if self.graph is not None and quality_module.LEVELS[self.quality].wires != wires:
                 if threading.get_ident() == self._gl_thread:

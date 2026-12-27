@@ -93,9 +93,23 @@ All the keys are in [Settings and troubleshooting](settings.md#keyboard-shortcut
 
 During a show, the app prepares the change first, then swaps it in between two frames.
 
-Adding or removing a module can still hold the picture for a moment, so do that off air when you can. While an
-Output is on air, the app refuses an edit that the graphics card has no room for, because it could freeze the
-picture. The hint above the graph then says **Edits locked**. To make room, close other programs that use the
+Adding or removing a module can still hold the picture for a moment, so do that off air when you can.
+
+Editing locks by itself when an Output goes on air. Here that means a Full Screen or a projector that is showing,
+or an NDI or OMT Output with a receiver. Spout and Syphon Outputs don't lock it, because the app can't tell
+whether anyone is watching. To edit anyway, click **On air: unlock editing** above the node graph, or choose
+**Edit > Unlock editing**. Click the same button to lock it again. It also locks again the next time an Output
+goes on air.
+
+While editing is locked:
+
+- You can't add, remove or wire modules, undo those changes, open another patch, change the canvas size or change
+  **Quality**.
+- Faders, buttons, routers and cameras work as usual, and you can still move and rename boxes.
+- A Group's **Swap** and opening a patch still work from a controller or over OSC, because a show may use them as cues.
+
+Even with editing unlocked, the app refuses an edit on air that the graphics card has no room for, because it could
+freeze the picture. The hint above the graph then says **Edits locked**. To make room, close other programs that use the
 graphics card, or switch the Output off first. With **Quality** at Medium in **File > Settings**, an edit needs
 about half the room it needs at High, so change that before a show. Moving and renaming boxes always works. The app checks this only on
 Windows with an NVIDIA graphics card.

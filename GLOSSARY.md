@@ -525,6 +525,10 @@ _Avoid_: performance parameter, perform flag (the manifest's field, not the term
 What a module is on a frame. On air: its picture reaches an Output, so it runs every frame. Previewed: it isn't on air, but a shown Viewer shows it or a Bus router keeping its Preview running (Keep Preview, on by default) has it on Preview, so it runs as a preview. Idle: neither; it doesn't run and keeps its last frame. A Full Screen that is on but whose window isn't on its display (the display dropped out, or none is chosen) shows as previewed, not on air, and says why; it is on air again as soon as its window is back. A Mixer fully on one side, or a Compositor's layer at opacity 0, leaves what feeds the other idle, and a Matrix router keeps on air only the inputs its outputs that reach an Output show. Whether anyone watches an Output is another matter, and its status's `sending` doesn't say: an Output over Spout or Syphon sends every frame, received or not. Where that matters (the builder, ADR 0016) an Output counts when it is shown on a display or an NDI or OMT receiver takes it.
 _Avoid_: active, live, enabled
 
+**Edit lock**:
+What keeps anything from rebuilding the running patch while an Output is on air for someone: a Full Screen or projector showing, or an NDI or OMT Output with a receiver. It engages by itself; editing is unlocked by hand, above the node graph or in the Edit menu, until the Outputs have gone off air. Adding, removing and wiring modules, their Undo, another patch, the canvas size and a Quality that changes how wires are kept wait for it. Values, moving and naming boxes, and cues (a Swap, or a patch loaded over OSC) don't. The controller layout's Allow editing is another matter.
+_Avoid_: freeze, protect, show mode (the PC's), a Mapping's lock (its surfaces')
+
 **Quality**:
 File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
 _Avoid_: performance mode, LOD, resolution, Draft/Show, preset (one module's settings); a module has no quality of its own

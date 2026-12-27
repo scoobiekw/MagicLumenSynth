@@ -212,6 +212,17 @@ def test_edit_starts_with_undo_and_redo_naming_the_node_graph_step_they_take():
     assert nothing[0]["label"] == "Undo" and nothing[0]["enabled"] is False
 
 
+def test_edit_unlocks_and_locks_editing_while_an_output_is_on_air():
+    def lock_item(**lock):
+        return item(menu_of(menu.build("main", {**CTX, "unsaved": True, "edit_lock": lock}), "Edit"),
+                    "Unlock editing" if lock["locked"] else "Lock editing")
+    unlock = lock_item(on_air=["Projector"], locked=True)
+    assert (unlock["action"], unlock["args"], unlock.get("enabled", True)) == ("edit_lock", {"locked": False}, True)
+    assert "Projector" in unlock["title"] and "edit_lock" in menu.ACTIONS
+    assert lock_item(on_air=["Projector"], locked=False)["args"] == {"locked": True}
+    assert lock_item(on_air=[], locked=False)["enabled"] is False
+
+
 def test_edit_copies_pastes_and_duplicates_the_node_graphs_selection():
     # #242: the node graph pane takes the keys itself (Ctrl+C in a text box still copies text);
     # the menu shows them

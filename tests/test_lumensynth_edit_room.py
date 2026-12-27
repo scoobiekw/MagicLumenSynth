@@ -41,6 +41,7 @@ def host(ctx, monkeypatch):
         monkeypatch.setattr(host, "shown_outputs", lambda: host.shown)
         host.load_patch(one_pattern())
         host.run_frame()
+        host.lock_edits(False)          # (edit_lock.py: the lock on air is tested by itself)
         yield host
 
 

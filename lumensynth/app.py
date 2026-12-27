@@ -97,8 +97,10 @@ HTTP API (JSON in and out):
                               its module's histories hold or need)
                               and each instance's "thumb_frame" (the frame its thumbnail is from),
                               and "thumbs_paused": the thumbnails don't update now (an Output is
-                              on air, File > Settings > Thumbnails), and "edit_refused": why the
-                              node graph can't be edited now, or "" (Host.edit_refused)
+                              on air, File > Settings > Thumbnails), "edit_lock": {"on_air": the
+                              Outputs' names, "locked", "why"} (Host.edit_lock), and
+                              "edit_refused": why the node graph can't be edited now even
+                              unlocked, or "" (Host.edit_refused)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
@@ -145,6 +147,10 @@ HTTP API (JSON in and out):
                               (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
+  POST /api/edit_lock         {"locked"}: lock editing on air, or unlock it until the Outputs have
+                              gone off air (edit_lock.py): {"ok", "edit_lock"}. While it is locked,
+                              whatever would rebuild the running patch is refused: such an edit,
+                              another patch, a canvas size, a Quality that changes the wires
   POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
                               "camera", "ptz"?, "surface"?, "region"?} (Host.start_scan: lights all the
                               output, a region of it or a surface's part), {"action": "cancel"} or {"action":
@@ -1368,6 +1374,8 @@ class App:
                 if field == "now_playing" and isinstance(doc, dict):    # what it leaves out: as kept
                     doc = {**settings.read_now_playing(self.folder), **doc}
                 checked[field] = check(doc) if field in body else None
+                if field == "quality" and checked[field] is not None and self.host is not None:
+                    self.host.check_quality(checked[field])     # raises while editing is locked
             field = None
             ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, names, controller, playing = checked.values()
             out = {"ok": True}
@@ -1520,7 +1528,7 @@ class App:
                "unsaved": host is not None and host.unsaved()}
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
-            ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history())
+            ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history(), edit_lock=host.edit_lock())
             ctx.update(projector_outputs=[{"id": i.id, "name": i.name, "screen": i.send.projector_screen(i)}
                                  for i in list(host.graph.instances.values())
                                  if mapping_module.is_mapping(i) or combine_module.is_combine(i)],
@@ -1637,7 +1645,7 @@ class App:
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "thumbs_paused": self.thumbs_paused,
-                "edit_refused": host.edit_refused(),
+                "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(),
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
@@ -2097,6 +2105,7 @@ class App:
             return {"ok": False, "error": str(e)}
 
         def resize():
+            self.host.check_unlocked()
             patch = self.host.patch()
             patch["canvas"] = [w, h]
             self.host.load_patch(patch, opened=False)     # a new size is an unsaved change
@@ -2645,6 +2654,7 @@ class App:
 
     def _load(self, load, name, file=None):
         def run():
+            self.host.check_unlocked()          # another patch in place of the one on air
             if devices.local_build() and self.host.graph is not None:
                 try:                        # the running patch's cameras, for the next time it opens
                     devices.remember(self.folder, self.host.patch(),
@@ -2686,6 +2696,13 @@ class App:
             return {"ok": False, "error": result}
         frame, added = result
         return {"ok": True, "frame": frame, "added": added}     # added: the page selects a new box (#436)
+
+    @needs_host
+    def lock_edits(self, host, locked):
+        """Lock editing on air, or unlock it by hand (POST /api/edit_lock; Host.lock_edits): {"ok",
+        "edit_lock"}."""
+        host.lock_edits(locked)
+        return {"ok": True, "edit_lock": host.edit_lock()}
 
     def tidy(self):
         """Tidy the node graph (node_graph.tidy, one undo step): {"ok", "frame", "positions": {box
@@ -3100,6 +3117,8 @@ def _handler(app):
                 return self._json(app.new_patch())
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
+            if path == "/api/edit_lock":
+                return self._json(app.lock_edits(body.get("locked") is not False))
             if path == "/api/shader":
                 return self._json(app.add_shader(body))
             if path == "/api/import_shaders":
