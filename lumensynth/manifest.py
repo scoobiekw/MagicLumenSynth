@@ -51,6 +51,9 @@ the host reads the manifest and runs the passes. A manifest says:
                     "around": true on a float whose two ends are the same place (a hue's 0 and 360
                     degrees): a value past either end comes in at the other, not held there, and so
                     does its modulator.
+                    "down": true on a float that moves things down the picture as it rises (a Y
+                    under the shared contract): a controller's XY pad turns it over, so dragging
+                    up moves them up.
                     "glide": seconds a float takes to reach a new value (the suggested time; a
                     patch can override it per instance); DEFAULT_GLIDE when absent.
                     "rate": true marks a rate parameter (a speed, in unit per second); the host
@@ -364,6 +367,7 @@ class Parameter:
     per_bar: bool = False       # a rate in unit per bar of the master clock ("rate": "per_bar")
     absorbs: tuple = None       # floats: (rate id, units a turn) folded in as it is set ("absorbs")
     weighs: tuple = ()          # floats: the floats it gives weight to, in seconds ("weighs")
+    down: bool = False          # floats: raising it moves things down the picture ("down")
     around: bool = False        # floats: its two ends meet, so what passes one comes in at the other ("around")
     bend: tuple = None          # floats: (rate id, (conditions, as shown_by keeps one), seconds id) ("bend")
     tip: str = ""               # what the page shows on its label
@@ -761,6 +765,9 @@ def _parameter(raw, where):
     rate = raw.get("rate", False)
     if rate not in (True, False, "per_bar") or (rate and ptype != "float"):
         raise ManifestError(f"{where}: a rate is a float, with rate true or \"per_bar\" ({pid})")
+    down = raw.get("down", False)
+    if not isinstance(down, bool) or (down and ptype != "float"):
+        raise ManifestError(f"{where}: only a float counts down the picture, with down true ({pid})")
     absorbs = raw.get("absorbs")
     if absorbs is not None:
         if ptype != "float" or rate or not isinstance(absorbs, dict) or not isinstance(absorbs.get("rate"), str)                 or not isinstance(absorbs.get("per_turn"), (int, float)) or absorbs["per_turn"] <= 0:
@@ -794,7 +801,7 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, weighs=tuple(weighs), around=around, bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
+                     absorbs=absorbs, weighs=tuple(weighs), down=down, around=around, bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
                      renamed_choices=tuple(sorted(renamed_choices.items())),
                      retired_choices=tuple(retired_choices), perform=perform, multiline=multiline)
 

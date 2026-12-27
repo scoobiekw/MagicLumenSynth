@@ -1626,3 +1626,34 @@ def test_a_virtual_adapter_or_an_unplugged_cable_is_not_ethernet():
     assert not ethernet.is_wired(6, 1, 2)            # no cable
     assert not ethernet.is_wired(71, 1, 1)           # Wi-Fi
     assert ethernet.wired() <= {ip for ip, _ in ethernet._addresses(ctypes.WinDLL("iphlpapi"))} if sys.platform == "win32" else ethernet.wired() == set()
+
+
+@in_a_browser
+def test_a_pad_dragged_up_on_the_page_moves_geometrys_picture_up_and_follows_it(wc, host):
+    """Geometry's Position Y counts down the picture (its manifest's "down"): the pad turns it over."""
+    y = "/lumensynth/geometry1/position_y"
+    host.load_patch({"format": 3, "instances": [{"id": "pattern1", "module": "pattern"}, {"id": "geometry1", "module": "geometry"}],
+                     "wires": [{"from": ["pattern1", "picture"], "to": ["geometry1", "picture"]}],
+                     "groups": [{"id": "logo", "name": "Logo", "members": ["pattern1", "geometry1"],
+                                 "controls": [{"id": a, "name": a[-1].upper(), "param": ["geometry1", a]} for a in ("position_x", "position_y")]}]})
+    pad = """(() => { const walk = n => n.type === "XY" && n.messages.OSC.some(m => /\\/position_y\\/norm$/.test(m.address)) ? n
+        : n.children.map(walk).find(Boolean); return walk(window.__lumen.root); })()"""
+
+    def until(true, what):
+        end = time.monotonic() + 20
+        while not true():
+            assert time.monotonic() < end, what
+            time.sleep(0.05)
+
+    def at():
+        with host.lock:
+            return host.graph.instances["geometry1"].values.targets["position_y"]
+    with page_probe.Browser(f"http://127.0.0.1:{wc.port}/?k={CODE}", size=(1024, 768), gpu=False) as b:
+        until(lambda: b.evaluate(f"!!(window.__lumen && window.__lumen.root && {pad} && {pad}.el.getBoundingClientRect().width)"), "no pad shows")
+        left, top, w, h = b.evaluate(f"(() => {{ const r = {pad}.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+        b.drag((left + w / 2, top + h / 2), (left + w / 2, top + h * 0.2))
+        until(lambda: at() < -0.3, f"dragged up, the picture is at {at()} (negative: up)")
+        time.sleep(1)                                           # the page takes no value it may have sent itself
+        host.apply_control_message(y, [0.5])                    # set elsewhere, halfway down: the pad follows it down
+        host.run_frame()
+        until(lambda: abs(b.evaluate(f"{pad}.values.y") - 0.25) < 0.02, "the pad doesn't follow")

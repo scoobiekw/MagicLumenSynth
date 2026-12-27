@@ -2762,6 +2762,34 @@ def test_an_x_and_its_y_are_one_xy_pad_on_the_addresses_they_had(instrument, sty
                 assert a in fed and instrument.apply_control_message(a, [0.25]), a
 
 
+def test_dragging_a_pad_up_moves_the_picture_up(instrument):
+    """The app's modules count Y down the picture (CODING_STANDARDS.md) and a pad counts it up: a pad
+    turns such a Y over as it sends it, follows it and starts, in the blocks of the parameters
+    that say so ("down"), on its page and on the Source panel; every other axis goes as it is."""
+    data, _ = touchosc_export.for_patch(instrument.patch(), dict(instrument.graph.instances), "Rig", saved=instrument.saved_patch())
+    turned, straight = set(), set()
+    for n in tree(data).iter("node"):
+        if n.get("type") != "XY" or "reset:" not in (prop(n, "tag") or ""):      # a color pad picks a color
+            continue
+        entries, msgs = resets_of(n), n.findall("messages/osc")
+        marks = next((w[len("ydown:"):] for w in prop(n, "tag").split() if w.startswith("ydown:")), "0" * len(entries))
+        assert len(marks) == len(entries), prop(n, "name")
+        for k, addresses in enumerate(entries):
+            for m, address in zip(msgs[2 * k:2 * k + 2], addresses):
+                _, iid, pid = address.rsplit("/", 2)
+                p = instrument.graph.instances[iid].manifest.parameter(pid)
+                ends = [float(m.findtext(f"arguments/partial/{e}")) for e in ("scaleMin", "scaleMax")]
+                assert ends == ([1, 0] if p.down else [0, 1]), address
+                if pid.endswith("y"):
+                    assert marks[k] == str(int(p.down)), address
+                    (turned if p.down else straight).add(instrument.graph.instances[iid].manifest.id)
+                if m.findtext("enabled") == "1" and p.down:
+                    inst = instrument.graph.instances[iid]
+                    saved = touchosc_export.to_norm(p, instrument.saved_value(iid, pid), inst.values.range(p))
+                    assert default_of(n, "y") == pytest.approx(1 - saved, abs=1e-6), address
+    assert "geometry" in turned, (turned, straight)
+
+
 def overlap(a, b):
     return not (a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1])
 
@@ -3247,7 +3275,7 @@ def test_shared_faders_and_toggles_remember_each_targets_values(instrument):
             words = (prop(n, "tag") or "").split()
             if not words or set(words[0]) - {"0", "1"} or len(words[0]) < 2:
                 continue
-            kept = dict(w.split("=", 1) for w in words[1:] if not w.startswith("reset:"))    # DOUBLE_TAP_SCRIPT's
+            kept = dict(w.split("=", 1) for w in words[1:] if not w.startswith(("reset:", "ydown:")))    # DOUBLE_TAP_SCRIPT's, down_word
             toggle = n.get("type") == "BUTTON" and prop(n, "buttonType") == "2"
             if n.get("type") in ("FADER", "XY") or toggle:
                 kinds.add(n.get("type"))

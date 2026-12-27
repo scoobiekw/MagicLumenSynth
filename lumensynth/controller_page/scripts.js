@@ -385,7 +385,8 @@ B.MEMORY = (self, env) => {
     const places = where[lower(message[0])];
     if (places === undefined) return false;
     const arg = message[1][0];
-    if (arg !== undefined) for (const [v, t] of places) keep(t, v, arg.value);
+    const downs = /ydown:(\d+)/.exec(self.tag || "");      // a Y the pad turns over (down_word)
+    if (arg !== undefined) for (const [v, t] of places) keep(t, v, v === "y" && downs && downs[1][t - 1] === "1" ? 1 - arg.value : arg.value);
     return !places.some(([, t]) => t === (env.target || 1));
   };
   env.onValueChanged = key => {
@@ -429,7 +430,11 @@ B.DOUBLE_TAP = (self, env, text) => {
     for (let i = 0; i < resets.length; i++) {
       const addresses = resets[i], first = msgs[i * vars.length];
       if (addresses.length > 0 && first !== undefined && first.enabled) {
-        addresses.forEach((address, j) => { if (before[vars[j]] !== undefined) sendOSC(address + "/norm", before[vars[j]]); });
+        const downs = /ydown:(\d+)/.exec(self.tag || "");  // a Y the pad turns over (down_word)
+        addresses.forEach((address, j) => {
+          const v = before[vars[j]];
+          if (v !== undefined) sendOSC(address + "/norm", vars[j] === "y" && downs && downs[1][i] === "1" ? 1 - v : v);
+        });
         for (const address of addresses) sendOSC(address + "/reset");
         return;
       }

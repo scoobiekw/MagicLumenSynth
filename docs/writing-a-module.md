@@ -601,6 +601,7 @@ Keys for a float:
 | `rate` | `true`: a speed per second. `"per_bar"`: a speed per bar of the master clock. The shader gets the position ([Rates](#rates)). |
 | `whole` | `true`: whole numbers only, with no glide. |
 | `follows` | `"stage_white"`, `"canvas_width"` or `"canvas_height"`: takes the host's value until the instance sets its own. |
+| `down` | `true` on a Y that moves things down the picture as it rises: a controller's XY pad turns it over, so dragging up moves them up. |
 | `absorbs` | `{"rate": "<rate id>", "per_turn": n}`: setting it folds in what the rate has added (Geometry's Rotate and Spin). |
 | `around` | `true`: its two ends are the same place, so a value or a modulator past one comes in at the other (Color's Hue shift, 0 and 360). |
 | `weighs` | A list of floats this one gives inertia to, in seconds (Geometry's Weight). |
