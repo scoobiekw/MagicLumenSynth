@@ -570,8 +570,6 @@ const graphPane = (() => {
     keyBindings.on("graph_paste", e => { if (!inView(e)) return false; pasteInputs = false; }, {keepDefault: true});
     keyBindings.on("graph_paste_inputs", e => { if (!inView(e)) return false; pasteInputs = true; }, {keepDefault: true});
   }
-  // the patch's wire ([instance, input]) element t is the target of, or null: a held row's is none
-  const wireAt = t => t.classList.contains("hit") && !t.classList.contains("held") ? t.dataset.to.split("/") : null;
   // Right-click on the canvas: the modules by group (node_graph.add_menu: Shaders by kind, their
   // folders nested), then the Group library's Groups; the one picked is added where the click was,
   // or onto the wire clicked (main input to main output; a Group's first input and output port),
@@ -605,6 +603,8 @@ const graphPane = (() => {
     return edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
       .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); return r; });
   }
+  // the patch's wire ([instance, input]) element t is the target of, or null: a held row's is none
+  const wireAt = t => t.classList.contains("hit") && !t.classList.contains("held") ? t.dataset.to.split("/") : null;
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
   function at(k) { const p = ports[k]; return p ? {x: places[p.id].x + p.dx, y: places[p.id].y + p.dy} : null; }
@@ -1135,8 +1135,8 @@ const graphPane = (() => {
     // what a drop would wire (#434): any drawn input but the In and Out boxes', the nearest within
     // SNAP screen px of the pointer; it is highlighted, and the wire drawn to it
     const rowOf = (box, p) => (shown.boxes.find(b => b.id === box) || {inputs: []}).inputs.find(q => q.id === p);
-    const inputs = Object.keys(ports).filter(q => q.endsWith("/in")
-      && (real(...q.split("/", 2), "in") || (rowOf(...q.split("/", 2)) || {}).from)).map(spot);
+    const heldAt = q => q.endsWith("/in") && !!(rowOf(...q.split("/", 2)) || {}).from;       // a held row
+    const inputs = Object.keys(ports).filter(q => q.endsWith("/in") && real(...q.split("/", 2), "in") || heldAt(q)).map(spot);
     let snap = null;
     const pick = m => {
       const p = point(m), q = nearestPort(inputs, p, SNAP / cam.k);
