@@ -4,7 +4,9 @@ and every picture stops meanwhile. The card's free memory is a stand-in here.
 
 The GL tests skip without an OpenGL 3.3 context."""
 import copy
+import sys
 import threading
+import time
 
 import pytest
 
@@ -129,6 +131,38 @@ def test_the_card_is_read_at_most_once_in_a_while(ctx):
     assert memory.look() and not memory.look() and memory.free == 5 * MB
     now[0] = edit_room.EVERY
     assert memory.look() and len(reads) == 2
+
+
+def test_a_card_asked_for_more_than_it_has_has_no_room_whatever_the_driver_says_is_free():
+    # as measured on an 8 GB card: roomy, then with a second program drawing to 4 GB
+    assert edit_room.room(2888 * MB, 8192 * MB, 5976 * MB) == 2216 * MB
+    assert edit_room.room(978 * MB, 8192 * MB, 10202 * MB) == 0
+    assert edit_room.room(500 * MB, 8192 * MB, 5976 * MB) == 500 * MB       # the driver's, where that is less
+    assert edit_room.room(978 * MB, 8192 * MB, None) == 978 * MB            # Windows doesn't say
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' own count")
+def test_windows_count_of_the_card_gl_draws_on_is_read(ctx):
+    card = edit_room.card_name(ctx)
+    if card is None:
+        pytest.skip("this driver doesn't say which card it draws on")
+    counter = edit_room.Committed(card)
+    until = time.monotonic() + 20
+    while (asked := counter.read()) is None and time.monotonic() < until:
+        time.sleep(0.05)
+    assert asked is not None and MB < asked < 256 << 30
+    texture = ctx.texture((4096, 4096), 4, dtype="f4")          # 256 MB
+    fbo = ctx.framebuffer([texture])
+    try:
+        fbo.clear(1.0)
+        ctx.finish()
+        until = time.monotonic() + 10
+        while counter.read() < asked + 128 * MB and time.monotonic() < until:
+            time.sleep(0.05)
+        assert counter.read() >= asked + 128 * MB
+    finally:
+        fbo.release()
+        texture.release()
 
 
 def test_an_output_counts_as_shown_on_a_display_or_with_a_receiver(ctx, monkeypatch):

@@ -90,7 +90,13 @@ You can wire a loop. The wire that closes it carries the previous frame, so the 
 
 All the keys are in [Settings and troubleshooting](settings.md#keyboard-shortcuts), and you can change them.
 
-Edits are safe during a show. The app prepares the change first, then swaps it in between two frames.
+During a show, the app prepares the change first, then swaps it in between two frames.
+
+Adding or removing a module can still hold the picture for a moment, so do that off air when you can. While an
+Output is on air, the app refuses an edit that the graphics card has no room for, because it could freeze the
+picture. The hint above the graph then says **Edits locked**. To make room, close other programs that use the
+graphics card, or switch the Output off first. Moving and renaming boxes always works. The app checks this only on
+Windows with an NVIDIA graphics card.
 
 ## Parameters
 
